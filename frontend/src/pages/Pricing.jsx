@@ -35,21 +35,138 @@ function loadRazorpay() {
   });
 }
 
+/**
+ * Plain English, because this page sells to a parent or a club player, not
+ * to us. "LLM commentary & deep narratives" and "Priority Stockfish
+ * analysis queue" were engineering vocabulary on a sales page.
+ */
 const FREE_FEATURES = [
-  "5 game analyses per month",
-  "Basic coaching feedback",
-  "Pattern training",
-  "Game import from Chess.com & Lichess",
+  "5 of your games read each month",
+  "The habit behind your mistakes, named",
+  "Training built from your own games",
+  "Bring your games from Chess.com or Lichess",
 ];
 
 const PRO_FEATURES = [
-  "25 game analyses per month",
-  "Real-time coaching during games",
-  "LLM commentary & deep narratives",
-  "Priority Stockfish analysis queue",
-  "Auto-sync new games",
   "Everything in Free",
+  "25 of your games read each month",
+  "A coach beside you while you play",
+  "Every move explained in plain words",
+  "Your games read first, not in the queue",
+  "New games read as soon as you finish them",
 ];
+
+/**
+ * The Pro card's action while checkout is off.
+ *
+ * It used to be a disabled button repeating the card's own headline, so the
+ * most-wanted action on the page was a dead end. The waitlist already
+ * exists (routes/waitlist.py, POST /waitlist, "asking twice is fine"), so
+ * the visitor can do the one thing they came to do.
+ */
+function NotifyMe() {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState("idle"); // idle | sending | done | error
+
+  if (state === "done") {
+    return (
+      <div
+        className="flex min-h-[48px] items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/[0.08] px-4 text-sm text-emerald-300"
+        data-testid="notify-done"
+      >
+        You're on the list. We'll write once.
+      </div>
+    );
+  }
+
+  const send = async (e) => {
+    e.preventDefault();
+    if (!email.includes("@") || email.length < 5) {
+      setState("error");
+      return;
+    }
+    setState("sending");
+    try {
+      const res = await fetch(`${API}/waitlist`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, source: "pricing_pro" }),
+      });
+      setState(res.ok ? "done" : "error");
+    } catch (_) {
+      setState("error");
+    }
+  };
+
+  return (
+    <form onSubmit={send} className="grid gap-2" data-testid="notify-form">
+      <label htmlFor="notify-email" className="sr-only">
+        Your email
+      </label>
+      <input
+        id="notify-email"
+        type="email"
+        value={email}
+        onChange={(e) => {
+          setEmail(e.target.value);
+          if (state === "error") setState("idle");
+        }}
+        placeholder="you@example.com"
+        className="min-h-[48px] w-full rounded-lg border border-white/10 bg-white/[0.03] px-3.5 text-sm text-white placeholder:text-gray-600 focus:border-amber-500/50 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={state === "sending"}
+        data-testid="notify-submit"
+        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 to-amber-500 px-5 text-sm font-semibold text-black shadow-lg shadow-amber-500/20 transition-all hover:from-amber-300 hover:to-amber-400 disabled:opacity-60"
+      >
+        {state === "sending" ? <Loader2 className="h-4 w-4 animate-spin" /> : "Tell me when Pro opens"}
+      </button>
+      {state === "error" && (
+        <p className="text-[12.5px] text-red-400">
+          That didn't go through. Check the address and try again.
+        </p>
+      )}
+    </form>
+  );
+}
+
+/**
+ * The three things somebody actually hesitates over before paying for a
+ * chess coach. The answers are true today; none of them promises a result.
+ */
+const QUESTIONS = [
+  [
+    "Do you need my Chess.com password?",
+    "No. We read the games your account already makes public. We never ask for a password to another site.",
+  ],
+  [
+    "Can I stop whenever I want?",
+    "Yes, from your settings, and you keep everything we have already written about your games.",
+  ],
+  [
+    "Will this raise my rating?",
+    "We cannot promise that, and we do not. What we can show you is which habit is costing you points, and whether it is still happening.",
+  ],
+];
+
+function QuestionsPeopleAsk() {
+  return (
+    <section className="mt-16" data-testid="pricing-faq">
+      <h2 className="text-2xl font-semibold text-white sm:text-3xl">
+        Questions people ask
+      </h2>
+      <dl className="mt-6 grid gap-x-10 gap-y-7 md:grid-cols-3">
+        {QUESTIONS.map(([q, a]) => (
+          <div key={q}>
+            <dt className="text-[15px] font-semibold text-gray-100">{q}</dt>
+            <dd className="mt-1.5 text-sm leading-relaxed text-gray-400">{a}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
 
 export default function Pricing() {
   // Real rating curves since players joined. Public, anonymous, and always
@@ -214,10 +331,12 @@ export default function Pricing() {
           <h1 className="text-4xl md:text-5xl font-heading font-bold tracking-tight text-white mb-4">
             Train smarter, not just harder.
           </h1>
+          {/* Was an explanation of OUR billing-verification process, which is
+              not the visitor's problem. The reason Pro is not on sale yet is
+              still on the page -- once, quietly, under the cards. */}
           <p className="text-base text-gray-400 max-w-xl mx-auto">
-            Free lets you experience the current coach. Recurring Pro
-            subscriptions will open after the complete coaching and billing
-            lifecycle has been verified.
+            One coach who reads your games, names the habit costing you
+            points, and changes the plan when your chess does.
           </p>
           {config?.test_mode && (
             <div className="inline-block mt-6 px-3 py-1.5 rounded-md bg-amber-500/[0.08] border border-amber-500/20 text-amber-300 text-[12px]">
@@ -227,16 +346,18 @@ export default function Pricing() {
           )}
         </div>
 
-        <div className="grid md:grid-cols-2 gap-5 max-w-3xl mx-auto">
+        {/* items-stretch + flex cards: the Free card used to end early and
+            leave ~200px of dead space beside Pro. */}
+        <div className="grid md:grid-cols-2 gap-5 max-w-3xl mx-auto items-stretch">
           {/* Free */}
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-7">
+          <div className="flex flex-col rounded-2xl border border-white/10 bg-white/[0.02] p-7">
             <div className="text-xs uppercase tracking-wider text-gray-500 mb-2">Free</div>
             <div className="flex items-baseline gap-1 mb-1">
               <span className="text-4xl font-heading font-bold text-white">₹0</span>
               <span className="text-sm text-gray-500">/month</span>
             </div>
             <p className="text-sm text-gray-400 mb-6">
-              Get a feel for the coach. No credit card.
+              For as long as you like. No card.
             </p>
             <ul className="space-y-2.5 mb-8">
               {FREE_FEATURES.map((f) => (
@@ -248,29 +369,40 @@ export default function Pricing() {
             </ul>
             <button
               onClick={() => navigate(user ? "/home" : "/login")}
-              className="w-full px-5 py-2.5 text-sm text-gray-300 border border-white/10 rounded-lg hover:border-white/20 hover:text-white transition-all"
+              data-testid="free-cta"
+              className="mt-auto w-full min-h-[48px] px-5 text-sm text-gray-300 border border-white/10 rounded-lg hover:border-white/20 hover:text-white transition-all"
             >
-              {user ? "Go to your dashboard" : "Get started"}
+              {user ? "Go to your dashboard" : "Start free"}
             </button>
           </div>
 
           {/* Pro */}
-          <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-b from-amber-500/[0.04] to-transparent p-7 relative">
-            <div className="absolute top-4 right-4 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] uppercase tracking-wider font-semibold">
-              Recommended
+          <div className="flex flex-col rounded-2xl border border-amber-500/30 bg-gradient-to-b from-amber-500/[0.04] to-transparent p-7 relative">
+            {/* Not "Recommended". Recommending something nobody can buy is
+                the one thing a pricing page must never do. */}
+            <div
+              className="absolute top-4 right-4 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] uppercase tracking-wider font-semibold"
+              data-testid="pro-badge"
+            >
+              {config?.enabled ? "Recommended" : "Opens soon"}
             </div>
             <div className="text-xs uppercase tracking-wider text-amber-400/70 mb-2">Pro</div>
+            {/* The price goes in the price slot, always. It used to render
+                the string "Subscriptions temporarily unavailable" here, at
+                4xl bold -- an error message where the number belongs, and
+                the most prominent thing on the page. The amount comes from
+                /billing/config, so there is one source of truth and the
+                page cannot drift from what checkout would charge. */}
             <div className="flex items-baseline gap-1 mb-1">
-              <span className="text-4xl font-heading font-bold text-white">
-                {config?.enabled ? formatINR(config?.amount) : "Subscriptions temporarily unavailable"}
+              <span className="text-4xl font-heading font-bold text-white" data-testid="pro-price">
+                {config?.amount ? formatINR(config.amount) : "—"}
               </span>
-              {config?.enabled && <span className="text-sm text-gray-500">/month</span>}
+              <span className="text-sm text-gray-500">/month</span>
             </div>
             <p className="text-sm text-gray-400 mb-6">
-              We are not taking payments while complete coaching and billing are
-              still being finished. Ongoing coaching goes on sale only once
-              renewal, cancellation and verified-progress behaviour match what
-              this page promises.
+              {config?.enabled
+                ? "Cancel whenever you like."
+                : "Not on sale yet. Nothing to pay today."}
             </p>
             <ul className="space-y-2.5 mb-8">
               {PRO_FEATURES.map((f) => (
@@ -281,57 +413,78 @@ export default function Pricing() {
               ))}
             </ul>
 
-            {success ? (
-              <div className="text-center text-emerald-400 text-sm py-3">
-                ✓ Payment received. Redirecting…
-              </div>
-            ) : isPro ? (
-              <button
-                disabled
-                className="w-full px-5 py-3 text-sm font-semibold text-emerald-400 bg-emerald-500/[0.08] border border-emerald-500/30 rounded-lg cursor-default"
-              >
-                You're already Pro
-              </button>
-            ) : (
-              <button
-                onClick={handleSubscribe}
-                disabled={submitting || !config?.enabled}
-                data-testid="subscribe-button"
-                className="w-full px-5 py-3 text-sm font-semibold text-black rounded-lg bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 transition-all shadow-lg shadow-amber-500/20 disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                {submitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    {config?.enabled ? "Subscribe to Pro" : "Subscriptions temporarily unavailable"}
-                    <ChevronRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-            )}
+            <div className="mt-auto">
+              {success ? (
+                <div className="text-center text-emerald-400 text-sm py-3">
+                  ✓ Payment received. Redirecting…
+                </div>
+              ) : isPro ? (
+                <button
+                  disabled
+                  className="w-full min-h-[48px] px-5 text-sm font-semibold text-emerald-400 bg-emerald-500/[0.08] border border-emerald-500/30 rounded-lg cursor-default"
+                >
+                  You're already Pro
+                </button>
+              ) : config?.enabled ? (
+                <button
+                  onClick={handleSubscribe}
+                  disabled={submitting}
+                  data-testid="subscribe-button"
+                  className="w-full min-h-[48px] px-5 text-sm font-semibold text-black rounded-lg bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 transition-all shadow-lg shadow-amber-500/20 disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  {submitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <>
+                      Subscribe to Pro
+                      <ChevronRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              ) : (
+                /* A disabled button that repeated the headline was a dead
+                   end: the page's most-wanted action led nowhere. Now the
+                   one thing a visitor can do here, they can do. */
+                <NotifyMe />
+              )}
 
-            {error && (
-              <div className="mt-3 text-[12.5px] text-red-400 bg-red-500/[0.08] border border-red-500/20 rounded-lg px-3 py-2">
-                {error}
-              </div>
-            )}
+              {error && (
+                <div className="mt-3 text-[12.5px] text-red-400 bg-red-500/[0.08] border border-red-500/20 rounded-lg px-3 py-2">
+                  {error}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
+        {/* The reason, once, where it belongs: under the cards, in a normal
+            voice, not as a tier's headline. */}
+        {!config?.enabled && (
+          <p
+            className="mx-auto mt-5 max-w-3xl text-center text-[13px] leading-relaxed text-gray-500"
+            data-testid="why-not-on-sale"
+          >
+            Why not yet: we are not taking money until cancelling, renewing
+            and the progress we show you have each been checked end to end.
+          </p>
+        )}
+
         <SinceTheyJoined data={journeys} />
 
-        <p className="text-center text-xs text-gray-600 mt-10">
-          Payments processed securely by Razorpay. We never see or store
-          your card details.
+        <QuestionsPeopleAsk />
+
+        <p className="mt-14 text-center text-[13px] text-gray-500">
+          Payments are handled by Razorpay. We never see or store your card
+          details.
         </p>
 
         {/* Policy links near the Subscribe button — Razorpay-required
             "easily accessible at checkout" surface. */}
-        <p className="text-center text-xs text-gray-600 mt-4">
+        <p className="mt-3 text-center text-[13px] text-gray-500">
           By subscribing you agree to our{" "}
-          <a href="/terms" className="underline hover:text-gray-400">Terms</a>,{" "}
-          <a href="/privacy" className="underline hover:text-gray-400">Privacy Policy</a>, and{" "}
-          <a href="/refund" className="underline hover:text-gray-400">Refund Policy</a>.
+          <a href="/terms" className="underline hover:text-gray-200">Terms</a>,{" "}
+          <a href="/privacy" className="underline hover:text-gray-200">Privacy Policy</a>, and{" "}
+          <a href="/refund" className="underline hover:text-gray-200">Refund Policy</a>.
         </p>
       </div>
     </div>
