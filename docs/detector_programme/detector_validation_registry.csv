@@ -1,0 +1,76 @@
+registry_id,grade,recall_measured,precision_measured,negative_control,independent_positives,notes
+brain:hanging_piece_detector,shadow,not measured,not measured,no,-,no validation evidence on record
+brain:king_safety_detector,disabled,not measured,not measured,no,-,no validation evidence on record
+brain:trapped_piece_detector,disabled,not measured,not measured,no,-,no validation evidence on record
+concept:coached_development,caption,not measured,not measured,no,-,no validation evidence on record
+concept:concept_central_pawn_break,caption,not measured,not measured,no,-,no validation evidence on record
+concept:concept_iqp,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:concept_knight_outpost,caption,not measured,not measured,no,-,no validation evidence on record
+concept:concept_luft,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:concept_minority_attack,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:concept_prophylactic_king_tuck,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:concept_rook_open_file,caption,not measured,not measured,no,-,no validation evidence on record
+concept:concept_rook_seventh,caption,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_active_rook,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_create_passed_pawn,caption,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_king_centralization,caption,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_lucena,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_opposition,caption,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_philidor,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_rule_of_square,disabled,not measured,not measured,no,-,no validation evidence on record
+concept:endgame_stop_promotion,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:opening_castling,caption,not measured,not measured,no,-,no validation evidence on record
+concept:opening_center,caption,not measured,not measured,no,-,no validation evidence on record
+concept:opening_development_with_tempo,caption,not measured,not measured,no,-,no validation evidence on record
+concept:opening_plan_play,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:opening_play,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:opening_sound_deviation,shadow,not measured,not measured,no,-,no validation evidence on record
+concept:trap_detection,shadow,not measured,not measured,no,-,no validation evidence on record
+curriculum:endgame_exact_position,shadow,not measured,not measured,no,-,no validation evidence on record
+curriculum:opening_exact_decision,shadow,not measured,not measured,no,-,no validation evidence on record
+curriculum:opening_exact_position,shadow,not measured,not measured,no,-,no validation evidence on record
+curriculum:opening_plan_exact_decision,shadow,not measured,not measured,no,-,no validation evidence on record
+curriculum:opening_plan_exact_position,shadow,not measured,not measured,no,-,no validation evidence on record
+curriculum:trap_exact_decision,shadow,not measured,not measured,no,-,no validation evidence on record
+curriculum:trap_exact_position,shadow,not measured,not measured,no,-,no validation evidence on record
+gap:king_safety:allowed_mate_exact,shadow,not measured,not measured,no,-,no validation evidence on record
+gap:king_safety:ignored_king_attack,plan,not measured,not measured,no,-,no validation evidence on record
+gap:missed_tactic:fork_opportunity,shadow,71.3% geometry / 61.3% proved @200cp,no,yes,Lichess fork puzzles,precision needs a reviewed packet
+gap:missed_tactic:free_material,shadow,not measured,not measured,no,-,no validation evidence on record
+gap:missed_tactic:mate_in_one,shadow,exact,exact,yes,n/a,cannot be wrong arithmetically
+gap:missed_tactic:missed_discovered_attack,shadow,not measured,not measured,no,-,no validation evidence on record
+gap:missed_tactic:missed_fork,plan,65.1%,364/364 reviewed,no,Lichess,PLAN grade
+gap:missed_tactic:missed_mate,plan,not measured,not measured,no,-,no validation evidence on record
+gap:missed_tactic:missed_pin,plan,not measured,not measured,no,-,no validation evidence on record
+gap:missed_tactic:missed_skewer,plan,not measured,not measured,no,-,no validation evidence on record
+gap:missed_tactic:skewer_opportunity,shadow,64.9% creation / 54.2% proved @200cp,no,yes,Lichess skewer puzzles,v5 fixed a 58.0% overclaim
+gap:opening_knowledge:left_book_for_a_worse_move,shadow,not measured,not measured,no,-,no validation evidence on record
+gap:opening_knowledge:retreated_a_developed_piece,shadow,not measured,not measured,no,-,no validation evidence on record
+gap:piece_safety:destination_safety_exact,plan,n/a - denominator,reviewed to PLAN,yes,own corpus,"115,647 eligible decisions"
+gap:piece_safety:simple_hang,caption,not measured,not measured,no,-,no validation evidence on record
+gap:piece_safety:tactical_seq_loss,caption,not measured,not measured,no,-,no validation evidence on record
+gap:piece_safety:trapped_piece_exact,shadow,not measured,not measured,no,-,no validation evidence on record
+gap:time_management:chronic_timeout,plan,not measured,not measured,no,-,no validation evidence on record
+gap:time_management:slow_paralysis,plan,not measured,not measured,no,-,no validation evidence on record
+gap:time_management:time_pressure_blunder,plan,not measured,not measured,no,-,no validation evidence on record
+knowledge:development,plan,not measured,not measured,no,-,no validation evidence on record
+legacy_endgame:rule_of_square,disabled,not measured,not measured,no,-,no validation evidence on record
+principle:END_RULE_OF_SQUARE,disabled,not measured,not measured,no,-,no validation evidence on record
+principle:TAC_FORK_PATTERN,shadow,not measured,not measured,no,-,no validation evidence on record
+principle:TAC_HANGING_PIECE,shadow,not measured,not measured,no,-,no validation evidence on record
+review:board_transformation_causal_proof,shadow,not measured,not measured,no,-,no validation evidence on record
+review:endgame_geometry_causal_proof,shadow,not measured,not measured,no,-,no validation evidence on record
+review:exact_endgame_result_change,caption,not measured,not measured,no,-,no validation evidence on record
+review:forcing_tempo_causal_proof,shadow,not measured,not measured,no,-,no validation evidence on record
+review:target_line_causal_proof,shadow,not measured,not measured,no,-,no validation evidence on record
+review:verified_single_game_cause,caption,not measured,not measured,no,-,no validation evidence on record
+shape:free_piece,shadow,not measured,not measured,no,-,no validation evidence on record
+shape:pin,shadow,not measured,not measured,no,-,no validation evidence on record
+shape:skewer,shadow,not measured,not measured,no,-,no validation evidence on record
+tactic:aligned_with_stored_payoff,caption,not measured,not measured,no,-,no validation evidence on record
+tactic:back_rank_mate_exact,shadow,not measured,not measured,no,-,no validation evidence on record
+tactic:discovered_attack_with_stored_payoff,caption,not measured,not measured,no,-,no validation evidence on record
+tactic:forced_mate_exact,caption,measured,100%,yes,Lichess,exact
+tactic:fork_with_stored_payoff,caption,not measured,not measured,no,-,no validation evidence on record
+tactic:free_piece_exact,caption,measured,99.6%,yes,Lichess,best-validated detector
+tactic:remove_defender_with_stored_payoff,shadow,not measured,not measured,no,-,no validation evidence on record

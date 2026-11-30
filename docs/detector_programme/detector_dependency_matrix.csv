@@ -1,0 +1,13 @@
+consumer,depends_on,kind,note
+gap:missed_tactic:fork_opportunity,services/shape_detectors.py,geometry primitive,caps recall at 71.3%
+gap:missed_tactic:fork_opportunity,services/tactic_payoff.py,payoff prover,"3-ply exhaustive floor, no engine"
+gap:missed_tactic:skewer_opportunity,services/aligned_tactic_puzzle_proof.py,creating-side primitive,verify_created_alignment
+gap:missed_tactic:skewer_opportunity,services/tactic_payoff.py,payoff prover,same floor as fork
+gap:missed_tactic:missed_pin,services/aligned_tactic_puzzle_proof.py,creating-side primitive,NOT YET USED - this is the rebuild
+all opportunity ids,services/move_observation_deriver.py,storage,schema 25; manifest hashes 13 dependencies
+all ids,services/detector_quality.py,gate,PLAN/CAPTION/SHADOW/DISABLED; unknown ids fail closed
+behavioural traits,services/behaviour_profile.py,method,stability x spread x rising bar x negative control
+behavioural traits,services/game_context_enricher.py,conditioning inputs,"opponent_rating, time_control - UNUSED"
+review:exact_endgame_result_change,Syzygy tablebase,external data,NOT INSTALLED - blocked by dependency
+category 24 (13 rows),player interaction capture,product capability,quizzes/confidence - not built
+CG-23-09 retention,delayed assessment scheduling,product capability,not built

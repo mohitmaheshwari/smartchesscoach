@@ -1,0 +1,524 @@
+canonical_id,category,detector,intended_projection,current_projection,blocked_by
+CG-01-01,Confidence and opponent-dependent behavi,Overconfidence,behavioral_intelligence,not_built,not built
+CG-01-02,Confidence and opponent-dependent behavi,Underconfidence,behavioral_intelligence,not_built,not built
+CG-01-03,Confidence and opponent-dependent behavi,Rating intimidation,behavioral_intelligence,not_built,not built
+CG-01-04,Confidence and opponent-dependent behavi,Opponent underestimation,behavioral_intelligence,not_built,not built
+CG-01-05,Confidence and opponent-dependent behavi,Strong-opponent focus,behavioral_intelligence,not_built,not built
+CG-01-06,Confidence and opponent-dependent behavi,Excessive respect,behavioral_intelligence,not_built,not built
+CG-01-07,Confidence and opponent-dependent behavi,Unnecessary aggression,behavioral_intelligence,not_built,not built
+CG-01-08,Confidence and opponent-dependent behavi,Equal-opponent performance,behavioral_intelligence,not_built,not built
+CG-01-09,Confidence and opponent-dependent behavi,Winning-position complacency,behavioral_intelligence,not_built,not built
+CG-01-10,Confidence and opponent-dependent behavi,Material-advantage carelessness,behavioral_intelligence,not_built,not built
+CG-01-11,Confidence and opponent-dependent behavi,Confidence recovery,behavioral_intelligence,not_built,not built
+CG-01-12,Confidence and opponent-dependent behavi,Decision hesitation,behavioral_intelligence,live,-
+CG-02-01,Impulsiveness and patience,Impulsive move,behavioral_intelligence,not_built,not built
+CG-02-02,Impulsiveness and patience,Critical-position rushing,behavioral_intelligence,not_built,not built
+CG-02-03,Impulsiveness and patience,Capture temptation,behavioral_intelligence,not_built,not built
+CG-02-04,Impulsiveness and patience,Check temptation,behavioral_intelligence,not_built,not built
+CG-02-05,Impulsiveness and patience,Automatic recapture,behavioral_intelligence,not_built,not built
+CG-02-06,Impulsiveness and patience,Premature attack,behavioral_intelligence,not_built,not built
+CG-02-07,Impulsiveness and patience,Premature sacrifice,behavioral_intelligence,not_built,not built
+CG-02-08,Impulsiveness and patience,Premature pawn break,behavioral_intelligence,not_built,not built
+CG-02-09,Impulsiveness and patience,Impatient simplification,behavioral_intelligence,not_built,not built
+CG-02-10,Impulsiveness and patience,Quiet-position impatience,behavioral_intelligence,not_built,not built
+CG-02-11,Impulsiveness and patience,Unnecessary forcing moves,behavioral_intelligence,not_built,not built
+CG-02-12,Impulsiveness and patience,Overthinking,behavioral_intelligence,live,-
+CG-02-13,Impulsiveness and patience,Plan abandonment,behavioral_intelligence,not_built,not built
+CG-02-14,Impulsiveness and patience,Repetitive maneuvering,behavioral_intelligence,not_built,not built
+CG-03-01,Pressure handling and resilience,Time-pressure collapse,behavioral_intelligence,live,-
+CG-03-02,Pressure handling and resilience,Positional-pressure collapse,behavioral_intelligence,not_built,not built
+CG-03-03,Pressure handling and resilience,Complexity overload,behavioral_intelligence,not_built,not built
+CG-03-04,Pressure handling and resilience,Post-blunder collapse,behavioral_intelligence,not_built,not built
+CG-03-05,Pressure handling and resilience,Post-blunder recovery,behavioral_intelligence,not_built,not built
+CG-03-06,Pressure handling and resilience,Material-loss response,behavioral_intelligence,not_built,not built
+CG-03-07,Pressure handling and resilience,King-attack response,behavioral_intelligence,live,-
+CG-03-08,Pressure handling and resilience,Defensive resilience,behavioral_intelligence,not_built,not built
+CG-03-09,Pressure handling and resilience,Must-win performance,behavioral_intelligence,not_built,not built
+CG-03-10,Pressure handling and resilience,Critical-moment performance,behavioral_intelligence,not_built,not built
+CG-03-11,Pressure handling and resilience,Endgame pressure,behavioral_intelligence,not_built,not built
+CG-03-12,Pressure handling and resilience,Comeback ability,behavioral_intelligence,not_built,not built
+CG-03-13,Pressure handling and resilience,Counterplay resilience,behavioral_intelligence,not_built,not built
+CG-03-14,Pressure handling and resilience,Premature resignation,behavioral_intelligence,not_built,not built
+CG-03-15,Pressure handling and resilience,Excessive risk after setback,behavioral_intelligence,not_built,not built
+CG-04-01,"Tilt, consistency and session behavior",Loss-streak deterioration,behavioral_intelligence,not_built,not built
+CG-04-02,"Tilt, consistency and session behavior",Win-streak deterioration,behavioral_intelligence,not_built,not built
+CG-04-03,"Tilt, consistency and session behavior",Revenge-queue pattern,behavioral_intelligence,not_built,not built
+CG-04-04,"Tilt, consistency and session behavior",Possible tilt episode,behavioral_intelligence,not_built,not built
+CG-04-05,"Tilt, consistency and session behavior",Session fatigue pattern,behavioral_intelligence,not_built,not built
+CG-04-06,"Tilt, consistency and session behavior",Warm-up effect,behavioral_intelligence,not_built,not built
+CG-04-07,"Tilt, consistency and session behavior",Marathon-session decline,behavioral_intelligence,not_built,not built
+CG-04-08,"Tilt, consistency and session behavior",Break effectiveness,behavioral_intelligence,not_built,not built
+CG-04-09,"Tilt, consistency and session behavior",Opening repetition after loss,behavioral_intelligence,not_built,not built
+CG-04-10,"Tilt, consistency and session behavior",Rating-loss recovery pattern,behavioral_intelligence,not_built,not built
+CG-04-11,"Tilt, consistency and session behavior",Time-control switching,behavioral_intelligence,not_built,not built
+CG-04-12,"Tilt, consistency and session behavior",Performance volatility,behavioral_intelligence,not_built,not built
+CG-04-13,"Tilt, consistency and session behavior",Time-of-day performance,behavioral_intelligence,not_built,not built
+CG-04-14,"Tilt, consistency and session behavior",Session sweet spot,behavioral_intelligence,not_built,not built
+CG-04-15,"Tilt, consistency and session behavior",Abandonment pattern,behavioral_intelligence,not_built,not built
+CG-05-01,Attention and board awareness,Tunnel-vision pattern,behavioral_intelligence,not_built,not built
+CG-05-02,Attention and board awareness,Opponent-threat neglect,behavioral_intelligence,not_built,not built
+CG-05-03,Attention and board awareness,Own-piece neglect,behavioral_intelligence,not_built,not built
+CG-05-04,Attention and board awareness,Opposite-wing blindness,behavioral_intelligence,not_built,not built
+CG-05-05,Attention and board awareness,Long-range piece blindness,behavioral_intelligence,not_built,not built
+CG-05-06,Attention and board awareness,Knight-threat blindness,behavioral_intelligence,not_built,not built
+CG-05-07,Attention and board awareness,Backward-move blindness,behavioral_intelligence,not_built,not built
+CG-05-08,Attention and board awareness,Quiet-move blindness,behavioral_intelligence,not_built,not built
+CG-05-09,Attention and board awareness,Discovered-attack blindness,behavioral_intelligence,not_built,not built
+CG-05-10,Attention and board awareness,Last-move awareness,behavioral_intelligence,not_built,not built
+CG-05-11,Attention and board awareness,Attacking distraction,behavioral_intelligence,not_built,not built
+CG-05-12,Attention and board awareness,Defensive distraction,behavioral_intelligence,not_built,not built
+CG-05-13,Attention and board awareness,Board-edge neglect,behavioral_intelligence,not_built,not built
+CG-05-14,Attention and board awareness,Repeated oversight,behavioral_intelligence,not_built,not built
+CG-06-01,Risk-taking and playing personality,Natural aggressiveness,chess_dna,not_built,not built
+CG-06-02,Risk-taking and playing personality,Natural defensiveness,chess_dna,not_built,not built
+CG-06-03,Risk-taking and playing personality,Risk appetite,chess_dna,not_built,not built
+CG-06-04,Risk-taking and playing personality,Risk aversion,chess_dna,not_built,not built
+CG-06-05,Risk-taking and playing personality,Speculative sacrifice tendency,chess_dna,not_built,not built
+CG-06-06,Risk-taking and playing personality,Material attachment,chess_dna,not_built,not built
+CG-06-07,Risk-taking and playing personality,Pawn-grabbing tendency,chess_dna,not_built,not built
+CG-06-08,Risk-taking and playing personality,Exchange preference,chess_dna,not_built,not built
+CG-06-09,Risk-taking and playing personality,Queen dependency,chess_dna,not_built,not built
+CG-06-10,Risk-taking and playing personality,Tactical preference,chess_dna,not_built,not built
+CG-06-11,Risk-taking and playing personality,Positional preference,chess_dna,not_built,not built
+CG-06-12,Risk-taking and playing personality,Complexity preference,chess_dna,not_built,not built
+CG-06-13,Risk-taking and playing personality,Simplification preference,chess_dna,not_built,not built
+CG-06-14,Risk-taking and playing personality,Draw acceptance tendency,chess_dna,not_built,not built
+CG-06-15,Risk-taking and playing personality,Initiative preference,chess_dna,not_built,not built
+CG-06-16,Risk-taking and playing personality,Style adaptability,chess_dna,not_built,not built
+CG-07-01,Beginner and fundamental skills,Piece movement knowledge,personalized_training,not_built,not built
+CG-07-02,Beginner and fundamental skills,Basic piece safety,personalized_training,not_built,not built
+CG-07-03,Beginner and fundamental skills,Piece value understanding,personalized_training,not_built,not built
+CG-07-04,Beginner and fundamental skills,Check awareness,personalized_training,not_built,not built
+CG-07-05,Beginner and fundamental skills,Checkmate recognition,personalized_training,not_built,not built
+CG-07-06,Beginner and fundamental skills,Stalemate understanding,personalized_training,not_built,not built
+CG-07-07,Beginner and fundamental skills,Capture awareness,personalized_training,not_built,not built
+CG-07-08,Beginner and fundamental skills,Attacker-defender counting,personalized_training,not_built,not built
+CG-07-09,Beginner and fundamental skills,Single-move threat recognition,personalized_training,not_built,not built
+CG-07-10,Beginner and fundamental skills,Two-move threat recognition,personalized_training,not_built,not built
+CG-07-11,Beginner and fundamental skills,Development understanding,personalized_training,not_built,not built
+CG-07-12,Beginner and fundamental skills,Center-control understanding,personalized_training,not_built,not built
+CG-07-13,Beginner and fundamental skills,King-safety understanding,personalized_training,not_built,not built
+CG-07-14,Beginner and fundamental skills,Special-rule understanding,personalized_training,not_built,not built
+CG-07-15,Beginner and fundamental skills,Foundational skill readiness,personalized_training,not_built,not built
+CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,tactical_mastery,silent,precision review
+CG-08-02,"Tactical motifs: each has recognition, e",Pawn fork,tactical_mastery,silent,precision review
+CG-08-03,"Tactical motifs: each has recognition, e",Queen fork,tactical_mastery,silent,precision review
+CG-08-04,"Tactical motifs: each has recognition, e",Bishop fork,tactical_mastery,silent,precision review
+CG-08-05,"Tactical motifs: each has recognition, e",Rook fork,tactical_mastery,silent,precision review
+CG-08-06,"Tactical motifs: each has recognition, e",King fork,tactical_mastery,not_built,not built
+CG-08-07,"Tactical motifs: each has recognition, e",Absolute pin,tactical_mastery,silent,precision review
+CG-08-08,"Tactical motifs: each has recognition, e",Relative pin,tactical_mastery,silent,precision review
+CG-08-09,"Tactical motifs: each has recognition, e",Skewer,tactical_mastery,silent,precision review
+CG-08-10,"Tactical motifs: each has recognition, e",Discovered attack,tactical_mastery,silent,precision review
+CG-08-11,"Tactical motifs: each has recognition, e",Discovered check,tactical_mastery,not_built,not built
+CG-08-12,"Tactical motifs: each has recognition, e",Double check,tactical_mastery,not_built,not built
+CG-08-13,"Tactical motifs: each has recognition, e",Double attack,tactical_mastery,not_built,not built
+CG-08-14,"Tactical motifs: each has recognition, e",Deflection,tactical_mastery,not_built,not built
+CG-08-15,"Tactical motifs: each has recognition, e",Decoy,tactical_mastery,not_built,not built
+CG-08-16,"Tactical motifs: each has recognition, e",Attraction,tactical_mastery,not_built,not built
+CG-08-17,"Tactical motifs: each has recognition, e",Overloaded defender,tactical_mastery,not_built,not built
+CG-08-18,"Tactical motifs: each has recognition, e",Removal of defender,tactical_mastery,silent,precision review
+CG-08-19,"Tactical motifs: each has recognition, e",Interference,tactical_mastery,not_built,not built
+CG-08-20,"Tactical motifs: each has recognition, e",Zwischenzug / in-between move,tactical_mastery,not_built,not built
+CG-08-21,"Tactical motifs: each has recognition, e",Clearance sacrifice,tactical_mastery,not_built,not built
+CG-08-22,"Tactical motifs: each has recognition, e",Desperado,tactical_mastery,not_built,not built
+CG-08-23,"Tactical motifs: each has recognition, e",X-ray attack,tactical_mastery,not_built,not built
+CG-08-24,"Tactical motifs: each has recognition, e",Trapped piece,tactical_mastery,silent,precision review
+CG-08-25,"Tactical motifs: each has recognition, e",Loose piece,tactical_mastery,silent,precision review
+CG-08-26,"Tactical motifs: each has recognition, e",Underpromotion,tactical_mastery,not_built,not built
+CG-08-27,"Tactical motifs: each has recognition, e",Promotion combination,tactical_mastery,not_built,not built
+CG-08-28,"Tactical motifs: each has recognition, e",Perpetual check,tactical_mastery,not_built,not built
+CG-08-29,"Tactical motifs: each has recognition, e",Windmill combination,tactical_mastery,not_built,not built
+CG-08-30,"Tactical motifs: each has recognition, e",Battery attack,tactical_mastery,not_built,not built
+CG-08-31,"Tactical motifs: each has recognition, e",Sacrificial combination,tactical_mastery,not_built,not built
+CG-08-32,"Tactical motifs: each has recognition, e",Counter-tactic,tactical_mastery,not_built,not built
+CG-08-33,"Tactical motifs: each has recognition, e",Cross-pin,tactical_mastery,not_built,not built
+CG-08-34,"Tactical motifs: each has recognition, e",Exchange sacrifice,tactical_mastery,not_built,not built
+CG-08-35,"Tactical motifs: each has recognition, e",Back-rank weakness,tactical_mastery,not_built,not built
+CG-08-36,"Tactical motifs: each has recognition, e",Mating net,tactical_mastery,not_built,not built
+CG-08-37,"Tactical motifs: each has recognition, e",Tactical opportunity recognition,tactical_mastery,not_built,not built
+CG-08-38,"Tactical motifs: each has recognition, e",Tactical false positive,tactical_mastery,not_built,not built
+CG-08-39,"Tactical motifs: each has recognition, e",Tactical execution failure,tactical_mastery,not_built,not built
+CG-08-40,"Tactical motifs: each has recognition, e",Tactical depth,tactical_mastery,not_built,not built
+CG-08-41,"Tactical motifs: each has recognition, e",Tactical defense,tactical_mastery,not_built,not built
+CG-08-42,"Tactical motifs: each has recognition, e",Hidden tactic recognition,tactical_mastery,not_built,not built
+CG-08-43,"Tactical motifs: each has recognition, e",Multiple-threat handling,tactical_mastery,not_built,not built
+CG-08-44,"Tactical motifs: each has recognition, e",Tactical anticipation,tactical_mastery,not_built,not built
+CG-09-01,Checkmate patterns,Mate in one,tactical_mastery,silent,precision review
+CG-09-02,Checkmate patterns,Mate in two,tactical_mastery,live,-
+CG-09-03,Checkmate patterns,Mate in three,tactical_mastery,live,-
+CG-09-04,Checkmate patterns,Mate in four or more,tactical_mastery,live,-
+CG-09-05,Checkmate patterns,Back-rank mate,tactical_mastery,silent,precision review
+CG-09-06,Checkmate patterns,Smothered mate,tactical_mastery,not_built,not built
+CG-09-07,Checkmate patterns,Ladder mate,tactical_mastery,not_built,not built
+CG-09-08,Checkmate patterns,Arabian mate,tactical_mastery,not_built,not built
+CG-09-09,Checkmate patterns,Anastasia's mate,tactical_mastery,not_built,not built
+CG-09-10,Checkmate patterns,Boden's mate,tactical_mastery,not_built,not built
+CG-09-11,Checkmate patterns,Epaulette mate,tactical_mastery,not_built,not built
+CG-09-12,Checkmate patterns,Hook mate,tactical_mastery,not_built,not built
+CG-09-13,Checkmate patterns,Dovetail mate,tactical_mastery,not_built,not built
+CG-09-14,Checkmate patterns,Swallow's tail mate,tactical_mastery,not_built,not built
+CG-09-15,Checkmate patterns,Damiano's mate,tactical_mastery,not_built,not built
+CG-09-16,Checkmate patterns,Legal's mate,tactical_mastery,not_built,not built
+CG-09-17,Checkmate patterns,Greek gift attack,tactical_mastery,not_built,not built
+CG-09-18,Checkmate patterns,Queen and bishop battery,tactical_mastery,not_built,not built
+CG-09-19,Checkmate patterns,Queen and knight mate,tactical_mastery,not_built,not built
+CG-09-20,Checkmate patterns,Rook and bishop mate,tactical_mastery,not_built,not built
+CG-09-21,Checkmate patterns,Rook and knight mate,tactical_mastery,not_built,not built
+CG-09-22,Checkmate patterns,King and queen mate,tactical_mastery,not_built,not built
+CG-09-23,Checkmate patterns,King and rook mate,tactical_mastery,not_built,not built
+CG-09-24,Checkmate patterns,Two-bishop mate,tactical_mastery,not_built,not built
+CG-09-25,Checkmate patterns,Bishop and knight mate,tactical_mastery,not_built,not built
+CG-09-26,Checkmate patterns,Scholar's mate defense,tactical_mastery,not_built,not built
+CG-09-27,Checkmate patterns,Missed forced mate,tactical_mastery,live,-
+CG-09-28,Checkmate patterns,Allowed forced mate,tactical_mastery,silent,precision review
+CG-09-29,Checkmate patterns,Loss of existing mating opportunity,tactical_mastery,not_built,not built
+CG-09-30,Checkmate patterns,Inefficient mating technique,tactical_mastery,not_built,not built
+CG-09-31,Checkmate patterns,Failure to convert overwhelming material,tactical_mastery,not_built,not built
+CG-10-01,Openings,Opening repertoire strength,player_profile,not_built,not built
+CG-10-02,Openings,Opening repertoire coverage,player_profile,not_built,not built
+CG-10-03,Openings,Opening depth,player_profile,not_built,not built
+CG-10-04,Openings,Opening recall failure,player_profile,not_built,not built
+CG-10-05,Openings,Opening understanding,player_profile,not_built,not built
+CG-10-06,Openings,Opening deviation handling,player_profile,not_built,not built
+CG-10-07,Openings,Opening trap vulnerability,player_profile,not_built,not built
+CG-10-08,Openings,Opening trap recognition,player_profile,not_built,not built
+CG-10-09,Openings,Development delay,player_profile,not_built,not built
+CG-10-10,Openings,Repeated-piece movement,player_profile,not_built,not built
+CG-10-11,Openings,Premature queen development,player_profile,not_built,not built
+CG-10-12,Openings,Excessive pawn moves,player_profile,not_built,not built
+CG-10-13,Openings,Castling delay,player_profile,not_built,not built
+CG-10-14,Openings,Inappropriate castling,player_profile,not_built,not built
+CG-10-15,Openings,Center neglect,player_profile,not_built,not built
+CG-10-16,Openings,Opening time waste,player_profile,not_built,not built
+CG-10-17,Openings,Opening-to-middlegame transition,player_profile,not_built,not built
+CG-10-18,Openings,Opening advantage preservation,player_profile,not_built,not built
+CG-10-19,Openings,Opening disadvantage recovery,player_profile,not_built,not built
+CG-10-20,Openings,White repertoire effectiveness,player_profile,not_built,not built
+CG-10-21,Openings,Black repertoire effectiveness,player_profile,not_built,not built
+CG-10-22,Openings,Transposition recognition,player_profile,not_built,not built
+CG-10-23,Openings,Repertoire suitability,player_profile,not_built,not built
+CG-10-24,Openings,Repeated opening weakness,player_profile,not_built,not built
+CG-11-01,Middlegame positional skills,Piece activity,player_profile,not_built,not built
+CG-11-02,Middlegame positional skills,Worst-piece improvement,player_profile,not_built,not built
+CG-11-03,Middlegame positional skills,Piece coordination,player_profile,not_built,not built
+CG-11-04,Middlegame positional skills,Mobility awareness,player_profile,not_built,not built
+CG-11-05,Middlegame positional skills,Space advantage utilization,player_profile,not_built,not built
+CG-11-06,Middlegame positional skills,Cramped-position handling,player_profile,not_built,not built
+CG-11-07,Middlegame positional skills,Outpost recognition,player_profile,not_built,not built
+CG-11-08,Middlegame positional skills,Open-file control,player_profile,not_built,not built
+CG-11-09,Middlegame positional skills,Semi-open-file control,player_profile,not_built,not built
+CG-11-10,Middlegame positional skills,Seventh-rank occupation,player_profile,not_built,not built
+CG-11-11,Middlegame positional skills,Bishop-pair utilization,player_profile,not_built,not built
+CG-11-12,Middlegame positional skills,Good-bishop/bad-bishop awareness,player_profile,not_built,not built
+CG-11-13,Middlegame positional skills,Knight-versus-bishop judgment,player_profile,not_built,not built
+CG-11-14,Middlegame positional skills,Strong-piece exchange,player_profile,not_built,not built
+CG-11-15,Middlegame positional skills,Weak-piece exchange,player_profile,not_built,not built
+CG-11-16,Middlegame positional skills,Prophylaxis,player_profile,not_built,not built
+CG-11-17,Middlegame positional skills,Overprotection,player_profile,not_built,not built
+CG-11-18,Middlegame positional skills,Initiative preservation,player_profile,not_built,not built
+CG-11-19,Middlegame positional skills,Positional sacrifice,player_profile,not_built,not built
+CG-11-20,Middlegame positional skills,Restriction,player_profile,not_built,not built
+CG-11-21,Middlegame positional skills,Blockade,player_profile,not_built,not built
+CG-11-22,Middlegame positional skills,Color-complex exploitation,player_profile,not_built,not built
+CG-11-23,Middlegame positional skills,Centralization,player_profile,not_built,not built
+CG-11-24,Middlegame positional skills,Strategic simplification,player_profile,not_built,not built
+CG-11-25,Middlegame positional skills,Positional deterioration,player_profile,not_built,not built
+CG-12-01,Pawn structure,Isolated pawn handling,player_profile,not_built,not built
+CG-12-02,Pawn structure,Doubled pawn handling,player_profile,not_built,not built
+CG-12-03,Pawn structure,Backward pawn exploitation,player_profile,not_built,not built
+CG-12-04,Pawn structure,Hanging pawn handling,player_profile,not_built,not built
+CG-12-05,Pawn structure,Passed pawn recognition,player_profile,not_built,not built
+CG-12-06,Pawn structure,Passed pawn advancement,player_profile,not_built,not built
+CG-12-07,Pawn structure,Passed pawn blockade,player_profile,not_built,not built
+CG-12-08,Pawn structure,Connected passed pawns,player_profile,not_built,not built
+CG-12-09,Pawn structure,Protected passed pawns,player_profile,not_built,not built
+CG-12-10,Pawn structure,Pawn chain understanding,player_profile,not_built,not built
+CG-12-11,Pawn structure,Pawn break timing,player_profile,not_built,not built
+CG-12-12,Pawn structure,Pawn tension management,player_profile,not_built,not built
+CG-12-13,Pawn structure,Pawn majority utilization,player_profile,not_built,not built
+CG-12-14,Pawn structure,Pawn minority attack,player_profile,not_built,not built
+CG-12-15,Pawn structure,Pawn island management,player_profile,not_built,not built
+CG-12-16,Pawn structure,Irreversible pawn move,player_profile,not_built,not built
+CG-12-17,Pawn structure,Pawn shield damage,player_profile,not_built,not built
+CG-12-18,Pawn structure,Weak-square creation,player_profile,not_built,not built
+CG-12-19,Pawn structure,Closed-center handling,player_profile,not_built,not built
+CG-12-20,Pawn structure,Open-center handling,player_profile,not_built,not built
+CG-12-21,Pawn structure,Pawn structure transition,player_profile,not_built,not built
+CG-13-01,Attack and defense,Attack preparation,player_profile,not_built,not built
+CG-13-02,Attack and defense,Attack timing,player_profile,not_built,not built
+CG-13-03,Attack and defense,Attacking-piece coordination,player_profile,not_built,not built
+CG-13-04,Attack and defense,King exposure exploitation,player_profile,not_built,not built
+CG-13-05,Attack and defense,Attacking superiority,player_profile,not_built,not built
+CG-13-06,Attack and defense,Opening attacking lines,player_profile,not_built,not built
+CG-13-07,Attack and defense,Sacrifice soundness,player_profile,not_built,not built
+CG-13-08,Attack and defense,Attack continuation,player_profile,not_built,not built
+CG-13-09,Attack and defense,Switching attack wings,player_profile,not_built,not built
+CG-13-10,Attack and defense,Initiative maintenance,player_profile,not_built,not built
+CG-13-11,Attack and defense,Attacking with insufficient pieces,player_profile,not_built,not built
+CG-13-12,Attack and defense,Overextension,player_profile,not_built,not built
+CG-13-13,Attack and defense,Missed breakthrough,player_profile,not_built,not built
+CG-13-14,Attack and defense,Attack-to-endgame transition,player_profile,not_built,not built
+CG-13-15,Attack and defense,Failed mating attack,player_profile,not_built,not built
+CG-13-16,Attack and defense,Threat recognition,player_profile,not_built,not built
+CG-13-17,Attack and defense,Defensive move recognition,player_profile,not_built,not built
+CG-13-18,Attack and defense,Defensive resource recognition,player_profile,not_built,not built
+CG-13-19,Attack and defense,King evacuation,player_profile,not_built,not built
+CG-13-20,Attack and defense,Defensive piece coordination,player_profile,not_built,not built
+CG-13-21,Attack and defense,Closing dangerous lines,player_profile,not_built,not built
+CG-13-22,Attack and defense,Sacrifice refutation,player_profile,not_built,not built
+CG-13-23,Attack and defense,Attack neutralization,player_profile,not_built,not built
+CG-13-24,Attack and defense,Defensive flexibility,player_profile,not_built,not built
+CG-13-25,Attack and defense,Counterattack recognition,player_profile,not_built,not built
+CG-13-26,Attack and defense,Unnecessary passive defense,player_profile,not_built,not built
+CG-13-27,Attack and defense,Overdefending nonexistent threats,player_profile,not_built,not built
+CG-13-28,Attack and defense,Emergency defense,player_profile,not_built,not built
+CG-13-29,Attack and defense,Transition into a defensible endgame,player_profile,not_built,not built
+CG-13-30,Attack and defense,Fortress recognition,player_profile,not_built,not built
+CG-14-01,Endgame skills,Opposition,player_profile,not_built,not built
+CG-14-02,Endgame skills,Distant opposition,player_profile,not_built,not built
+CG-14-03,Endgame skills,Triangulation,player_profile,not_built,not built
+CG-14-04,Endgame skills,Key squares,player_profile,not_built,not built
+CG-14-05,Endgame skills,Rule of the square,player_profile,not_built,not built
+CG-14-06,Endgame skills,Pawn races,player_profile,not_built,not built
+CG-14-07,Endgame skills,Reserve tempi,player_profile,not_built,not built
+CG-14-08,Endgame skills,Breakthrough recognition,player_profile,not_built,not built
+CG-14-09,Endgame skills,Outside passed pawn creation,player_profile,not_built,not built
+CG-14-10,Endgame skills,Promotion races,player_profile,not_built,not built
+CG-14-11,Endgame skills,Zugzwang,player_profile,not_built,not built
+CG-14-12,Endgame skills,Lucena position,player_profile,not_built,not built
+CG-14-13,Endgame skills,Philidor position,player_profile,not_built,not built
+CG-14-14,Endgame skills,Rook activity,player_profile,not_built,not built
+CG-14-15,Endgame skills,Rook behind passed pawn,player_profile,not_built,not built
+CG-14-16,Endgame skills,Cutting off the king,player_profile,not_built,not built
+CG-14-17,Endgame skills,Checking distance,player_profile,not_built,not built
+CG-14-18,Endgame skills,Perpetual check (queen ending),player_profile,not_built,not built
+CG-14-19,Endgame skills,King exposure (queen ending),player_profile,not_built,not built
+CG-14-20,Endgame skills,Queen centralization,player_profile,not_built,not built
+CG-14-21,Endgame skills,Queen-versus-pawn technique,player_profile,not_built,not built
+CG-14-22,Endgame skills,Same-color bishop endings,player_profile,not_built,not built
+CG-14-23,Endgame skills,Opposite-color bishop endings,player_profile,not_built,not built
+CG-14-24,Endgame skills,Wrong-colored bishop and rook pawn,player_profile,not_built,not built
+CG-14-25,Endgame skills,Knight blockades,player_profile,not_built,not built
+CG-14-26,Endgame skills,Knight mobility,player_profile,not_built,not built
+CG-14-27,Endgame skills,Knight-versus-pawn technique,player_profile,not_built,not built
+CG-14-28,Endgame skills,Bishop versus knight,player_profile,not_built,not built
+CG-14-29,Endgame skills,Knight outposts (endgame),player_profile,not_built,not built
+CG-14-30,Endgame skills,Minor-piece sacrifice,player_profile,not_built,not built
+CG-14-31,Endgame skills,Pawn structure suitability,player_profile,not_built,not built
+CG-14-32,Endgame skills,Rook versus minor piece,player_profile,not_built,not built
+CG-14-33,Endgame skills,Queen versus rook,player_profile,not_built,not built
+CG-14-34,Endgame skills,Rook and pawn versus rook,player_profile,not_built,not built
+CG-14-35,Endgame skills,King activity,player_profile,not_built,not built
+CG-14-36,Endgame skills,King centralization,player_profile,not_built,not built
+CG-14-37,Endgame skills,Distant passed pawns,player_profile,not_built,not built
+CG-14-38,Endgame skills,Tempo management,player_profile,not_built,not built
+CG-14-39,Endgame skills,Active defense,player_profile,not_built,not built
+CG-14-40,Endgame skills,Winning endgame conversion,player_profile,not_built,not built
+CG-14-41,Endgame skills,Efficient conversion,player_profile,not_built,not built
+CG-14-42,Endgame skills,Advantage preservation (endgame),player_profile,not_built,not built
+CG-14-43,Endgame skills,Unnecessary complications (endgame),player_profile,not_built,not built
+CG-14-44,Endgame skills,Fortress defense,player_profile,not_built,not built
+CG-14-45,Endgame skills,Stalemate resources,player_profile,not_built,not built
+CG-14-46,Endgame skills,Perpetual check (draw preservation),player_profile,not_built,not built
+CG-14-47,Endgame skills,Tablebase draw preservation,player_profile,live,-
+CG-14-48,Endgame skills,Endgame transitions,player_profile,not_built,not built
+CG-15-01,Calculation,One-move calculation,chess_dna,not_built,not built
+CG-15-02,Calculation,Two-move calculation,chess_dna,not_built,not built
+CG-15-03,Calculation,Deep calculation,chess_dna,not_built,not built
+CG-15-04,Calculation,Calculation accuracy,chess_dna,not_built,not built
+CG-15-05,Calculation,Calculation consistency,chess_dna,not_built,not built
+CG-15-06,Calculation,Opponent best-response awareness,chess_dna,not_built,not built
+CG-15-07,Calculation,Defensive resource oversight,chess_dna,not_built,not built
+CG-15-08,Calculation,Candidate move omission,chess_dna,not_built,not built
+CG-15-09,Calculation,Forcing-line calculation,chess_dna,not_built,not built
+CG-15-10,Calculation,Non-forcing-line calculation,chess_dna,not_built,not built
+CG-15-11,Calculation,Variation branching,chess_dna,not_built,not built
+CG-15-12,Calculation,Visualization,chess_dna,not_built,not built
+CG-15-13,Calculation,Calculation horizon,chess_dna,not_built,not built
+CG-15-14,Calculation,Wishful-thinking pattern,chess_dna,not_built,not built
+CG-15-15,Calculation,Move-order calculation,chess_dna,not_built,not built
+CG-15-16,Calculation,Intermediate-move awareness,chess_dna,not_built,not built
+CG-15-17,Calculation,Final-position evaluation,chess_dna,not_built,not built
+CG-16-01,Judgment,Best-move selection,game_analysis,not_built,not built
+CG-16-02,Judgment,Good-move selection,game_analysis,not_built,not built
+CG-16-03,Judgment,Only-move recognition,game_analysis,not_built,not built
+CG-16-04,Judgment,Critical-decision recognition,game_analysis,not_built,not built
+CG-16-05,Judgment,Practical decision-making,game_analysis,not_built,not built
+CG-16-06,Judgment,Unnecessary complexity,game_analysis,not_built,not built
+CG-16-07,Judgment,Unnecessary passivity,game_analysis,not_built,not built
+CG-16-08,Judgment,Position evaluation,game_analysis,not_built,not built
+CG-16-09,Judgment,Material evaluation,game_analysis,not_built,not built
+CG-16-10,Judgment,Compensation evaluation,game_analysis,not_built,not built
+CG-16-11,Judgment,Imbalance evaluation,game_analysis,not_built,not built
+CG-16-12,Judgment,Exchange judgment,game_analysis,not_built,not built
+CG-16-13,Judgment,Long-term judgment,game_analysis,not_built,not built
+CG-16-14,Judgment,Short-term temptation,game_analysis,not_built,not built
+CG-16-15,Judgment,Risk-reward judgment,game_analysis,not_built,not built
+CG-16-16,Judgment,Threat prioritization,game_analysis,not_built,not built
+CG-16-17,Judgment,Defensive urgency,game_analysis,not_built,not built
+CG-16-18,Judgment,Winning-position judgment,game_analysis,not_built,not built
+CG-16-19,Judgment,Losing-position judgment,game_analysis,not_built,not built
+CG-16-20,Judgment,Equal-position judgment,game_analysis,not_built,not built
+CG-17-01,Planning and adaptability,Strategic plan formation,game_analysis,not_built,not built
+CG-17-02,Planning and adaptability,Plan consistency,game_analysis,not_built,not built
+CG-17-03,Planning and adaptability,Plan execution,game_analysis,not_built,not built
+CG-17-04,Planning and adaptability,Plan adjustment,game_analysis,not_built,not built
+CG-17-05,Planning and adaptability,Plan rigidity,game_analysis,not_built,not built
+CG-17-06,Planning and adaptability,Weakness identification,game_analysis,not_built,not built
+CG-17-07,Planning and adaptability,Weakness targeting,game_analysis,not_built,not built
+CG-17-08,Planning and adaptability,Two-weakness principle,game_analysis,not_built,not built
+CG-17-09,Planning and adaptability,Improving-move recognition,game_analysis,not_built,not built
+CG-17-10,Planning and adaptability,Prophylactic planning,game_analysis,not_built,not built
+CG-17-11,Planning and adaptability,Attack-to-defense switching,game_analysis,not_built,not built
+CG-17-12,Planning and adaptability,Defense-to-attack switching,game_analysis,not_built,not built
+CG-17-13,Planning and adaptability,Structural adaptability,game_analysis,not_built,not built
+CG-17-14,Planning and adaptability,Material adaptability,game_analysis,not_built,not built
+CG-17-15,Planning and adaptability,Unfamiliar-position adaptability,game_analysis,not_built,not built
+CG-18-01,Time management,Average thinking time,performance_analysis,not_built,not built
+CG-18-02,Time management,Critical-move time allocation,performance_analysis,not_built,not built
+CG-18-03,Time management,Easy-move time waste,performance_analysis,not_built,not built
+CG-18-04,Time management,Difficult-move rushing,performance_analysis,not_built,not built
+CG-18-05,Time management,Opening time consumption,performance_analysis,not_built,not built
+CG-18-06,Time management,Middlegame time consumption,performance_analysis,not_built,not built
+CG-18-07,Time management,Endgame time reserve,performance_analysis,not_built,not built
+CG-18-08,Time management,Self-created time trouble,performance_analysis,not_built,not built
+CG-18-09,Time management,Time-trouble effectiveness,performance_analysis,not_built,not built
+CG-18-10,Time management,Increment utilization,performance_analysis,not_built,not built
+CG-18-11,Time management,Flagging vulnerability,performance_analysis,live,-
+CG-18-12,Time management,Speed-versus-accuracy relationship,performance_analysis,not_built,not built
+CG-18-13,Time management,Fast-move reliability,performance_analysis,not_built,not built
+CG-18-14,Time management,Slow-move reliability,performance_analysis,not_built,not built
+CG-18-15,Time management,Time-advantage exploitation,performance_analysis,not_built,not built
+CG-18-16,Time management,Time-disadvantage resilience,performance_analysis,not_built,not built
+CG-18-17,Time management,Clock-awareness pattern,performance_analysis,not_built,not built
+CG-18-18,Time management,Optimal personal thinking time,performance_analysis,not_built,not built
+CG-19-01,Advantage conversion and survival,Winning-position conversion,performance_analysis,not_built,not built
+CG-19-02,Advantage conversion and survival,Material-advantage conversion,performance_analysis,not_built,not built
+CG-19-03,Advantage conversion and survival,Positional-advantage conversion,performance_analysis,not_built,not built
+CG-19-04,Advantage conversion and survival,Initiative conversion,performance_analysis,not_built,not built
+CG-19-05,Advantage conversion and survival,Opening advantage conversion,performance_analysis,not_built,not built
+CG-19-06,Advantage conversion and survival,Advantage leakage,performance_analysis,not_built,not built
+CG-19-07,Advantage conversion and survival,Winning-to-losing collapse,performance_analysis,not_built,not built
+CG-19-08,Advantage conversion and survival,Winning-to-drawn failure,performance_analysis,not_built,not built
+CG-19-09,Advantage conversion and survival,Draw-to-loss failure,performance_analysis,not_built,not built
+CG-19-10,Advantage conversion and survival,Losing-to-drawn recovery,performance_analysis,not_built,not built
+CG-19-11,Advantage conversion and survival,Losing-to-winning comeback,performance_analysis,not_built,not built
+CG-19-12,Advantage conversion and survival,Opponent-mistake exploitation,performance_analysis,not_built,not built
+CG-19-13,Advantage conversion and survival,Missed second chance,performance_analysis,not_built,not built
+CG-19-14,Advantage conversion and survival,Game-closing efficiency,performance_analysis,not_built,not built
+CG-19-15,Advantage conversion and survival,Practical survival,performance_analysis,not_built,not built
+CG-19-16,Advantage conversion and survival,Advantage volatility,performance_analysis,not_built,not built
+CG-20-01,Mistake signatures,Hanging piece,game_analysis,live,-
+CG-20-02,Mistake signatures,Hanging pawn,game_analysis,not_built,not built
+CG-20-03,Mistake signatures,Missed free material,game_analysis,silent,precision review
+CG-20-04,Mistake signatures,Unfavorable exchange,game_analysis,not_built,not built
+CG-20-05,Mistake signatures,Missed forced win,game_analysis,not_built,not built
+CG-20-06,Mistake signatures,Allowed forced loss,game_analysis,not_built,not built
+CG-20-07,Mistake signatures,King exposure mistake,game_analysis,not_built,not built
+CG-20-08,Mistake signatures,One-move blunder,game_analysis,not_built,not built
+CG-20-09,Mistake signatures,Multi-move blunder,game_analysis,live,-
+CG-20-10,Mistake signatures,Positional blunder,game_analysis,not_built,not built
+CG-20-11,Mistake signatures,Repeated small inaccuracies,game_analysis,not_built,not built
+CG-20-12,Mistake signatures,First-blunder timing,game_analysis,not_built,not built
+CG-20-13,Mistake signatures,Last-decisive-mistake timing,game_analysis,not_built,not built
+CG-20-14,Mistake signatures,Consecutive mistake cluster,game_analysis,not_built,not built
+CG-20-15,Mistake signatures,Recurring mistake signature,game_analysis,not_built,not built
+CG-20-16,Mistake signatures,Unpunished mistake,game_analysis,not_built,not built
+CG-20-17,Mistake signatures,Lucky-win dependency,game_analysis,not_built,not built
+CG-20-18,Mistake signatures,Unforced error,game_analysis,not_built,not built
+CG-20-19,Mistake signatures,High-difficulty error,game_analysis,not_built,not built
+CG-20-20,Mistake signatures,Familiar-pattern mistake,game_analysis,not_built,not built
+CG-21-01,Context-specific performance (observatio,White performance,supporting_internal_evidence,not_built,not built
+CG-21-02,Context-specific performance (observatio,Black performance,supporting_internal_evidence,not_built,not built
+CG-21-03,Context-specific performance (observatio,Bullet performance,supporting_internal_evidence,not_built,not built
+CG-21-04,Context-specific performance (observatio,Blitz performance,supporting_internal_evidence,not_built,not built
+CG-21-05,Context-specific performance (observatio,Rapid performance,supporting_internal_evidence,not_built,not built
+CG-21-06,Context-specific performance (observatio,Classical performance,supporting_internal_evidence,not_built,not built
+CG-21-07,Context-specific performance (observatio,Stronger opponents,supporting_internal_evidence,not_built,not built
+CG-21-08,Context-specific performance (observatio,Weaker opponents,supporting_internal_evidence,not_built,not built
+CG-21-09,Context-specific performance (observatio,Open positions,supporting_internal_evidence,not_built,not built
+CG-21-10,Context-specific performance (observatio,Closed positions,supporting_internal_evidence,not_built,not built
+CG-21-11,Context-specific performance (observatio,Semi-open positions,supporting_internal_evidence,not_built,not built
+CG-21-12,Context-specific performance (observatio,Tactical positions,supporting_internal_evidence,not_built,not built
+CG-21-13,Context-specific performance (observatio,Strategic positions,supporting_internal_evidence,not_built,not built
+CG-21-14,Context-specific performance (observatio,Complex positions,supporting_internal_evidence,not_built,not built
+CG-21-15,Context-specific performance (observatio,Simple positions,supporting_internal_evidence,not_built,not built
+CG-21-16,Context-specific performance (observatio,Symmetrical positions,supporting_internal_evidence,not_built,not built
+CG-21-17,Context-specific performance (observatio,Asymmetrical positions,supporting_internal_evidence,not_built,not built
+CG-21-18,Context-specific performance (observatio,Queenless positions,supporting_internal_evidence,not_built,not built
+CG-21-19,Context-specific performance (observatio,Opposite-side castling,supporting_internal_evidence,not_built,not built
+CG-21-20,Context-specific performance (observatio,Tournament performance,supporting_internal_evidence,not_built,not built
+CG-21-21,Context-specific performance (observatio,Casual versus rated,supporting_internal_evidence,not_built,not built
+CG-21-22,Context-specific performance (observatio,Familiar versus unfamiliar openings,supporting_internal_evidence,not_built,not built
+CG-22-01,Rating and development,Rating trend,progress_tracking,not_built,not built
+CG-22-02,Rating and development,Rating volatility,progress_tracking,not_built,not built
+CG-22-03,Rating and development,Rating plateau,progress_tracking,not_built,not built
+CG-22-04,Rating and development,Rating regression,progress_tracking,not_built,not built
+CG-22-05,Rating and development,Performance rating,progress_tracking,not_built,not built
+CG-22-06,Rating and development,Skill-rating mismatch,progress_tracking,not_built,not built
+CG-22-07,Rating and development,Hidden strength,progress_tracking,not_built,not built
+CG-22-08,Rating and development,Primary rating bottleneck,progress_tracking,not_built,not built
+CG-22-09,Rating and development,Secondary rating bottleneck,progress_tracking,not_built,not built
+CG-22-10,Rating and development,Rating readiness,progress_tracking,not_built,not built
+CG-22-11,Rating and development,Potential improvement range,progress_tracking,not_built,not built
+CG-22-12,Rating and development,Cross-time-control skill transfer,progress_tracking,not_built,not built
+CG-22-13,Rating and development,Plateau cause candidates,progress_tracking,live,-
+CG-23-01,Training effectiveness,Puzzle accuracy,progress_tracking,not_built,not built
+CG-23-02,Training effectiveness,First-attempt accuracy,progress_tracking,not_built,not built
+CG-23-03,Training effectiveness,Puzzle-solving speed,progress_tracking,not_built,not built
+CG-23-04,Training effectiveness,Hint dependency,progress_tracking,not_built,not built
+CG-23-05,Training effectiveness,Solution dependency,progress_tracking,not_built,not built
+CG-23-06,Training effectiveness,Guessing pattern,progress_tracking,not_built,not built
+CG-23-07,Training effectiveness,Puzzle difficulty readiness,progress_tracking,not_built,not built
+CG-23-08,Training effectiveness,Motif mastery,progress_tracking,not_built,not built
+CG-23-09,Training effectiveness,Knowledge retention,progress_tracking,not_built,not built
+CG-23-10,Training effectiveness,Forgetting rate,progress_tracking,not_built,not built
+CG-23-11,Training effectiveness,Relearning speed,progress_tracking,not_built,not built
+CG-23-12,Training effectiveness,Spaced repetition effectiveness,progress_tracking,not_built,not built
+CG-23-13,Training effectiveness,Training consistency,progress_tracking,not_built,not built
+CG-23-14,Training effectiveness,Training adherence,progress_tracking,not_built,not built
+CG-23-15,Training effectiveness,Training avoidance,progress_tracking,not_built,not built
+CG-23-16,Training effectiveness,Challenge avoidance,progress_tracking,not_built,not built
+CG-23-17,Training effectiveness,Difficulty tolerance,progress_tracking,not_built,not built
+CG-23-18,Training effectiveness,Real-game skill transfer,progress_tracking,not_built,not built
+CG-23-19,Training effectiveness,Training-to-rating relationship,progress_tracking,not_built,not built
+CG-23-20,Training effectiveness,Coaching recommendation effectiveness,progress_tracking,not_built,not built
+CG-24-01,Self-awareness and metacognition,Self-evaluation accuracy,ai_coaching,not_built,not built
+CG-24-02,Self-awareness and metacognition,Confidence calibration,ai_coaching,not_built,not built
+CG-24-03,Self-awareness and metacognition,Strength awareness,ai_coaching,not_built,not built
+CG-24-04,Self-awareness and metacognition,Weakness awareness,ai_coaching,not_built,not built
+CG-24-05,Self-awareness and metacognition,Mistake explanation,ai_coaching,not_built,not built
+CG-24-06,Self-awareness and metacognition,Opponent-intention understanding,ai_coaching,not_built,not built
+CG-24-07,Self-awareness and metacognition,Candidate-move awareness,ai_coaching,not_built,not built
+CG-24-08,Self-awareness and metacognition,Calculation self-awareness,ai_coaching,not_built,not built
+CG-24-09,Self-awareness and metacognition,Lesson comprehension,ai_coaching,not_built,not built
+CG-24-10,Self-awareness and metacognition,Concept application,ai_coaching,not_built,not built
+CG-24-11,Self-awareness and metacognition,Independent correction,ai_coaching,not_built,not built
+CG-24-12,Self-awareness and metacognition,Post-game reflection quality,ai_coaching,not_built,not built
+CG-24-13,Self-awareness and metacognition,Perceived-versus-actual weakness,ai_coaching,not_built,not built
+CG-25-01,Composite profiles (multi-signal only),Complete beginner detector,chess_dna,not_built,not built
+CG-25-02,Composite profiles (multi-signal only),Knows-but-doesn't-apply,chess_dna,not_built,not built
+CG-25-03,Composite profiles (multi-signal only),Plays-below-potential,chess_dna,not_built,not built
+CG-25-04,Composite profiles (multi-signal only),Self-sabotage pattern,chess_dna,not_built,not built
+CG-25-05,Composite profiles (multi-signal only),Memorization-without-understanding,chess_dna,not_built,not built
+CG-25-06,Composite profiles (multi-signal only),Primary improvement bottleneck (composite),chess_dna,not_built,not built
+CG-25-07,Composite profiles (multi-signal only),Breakthrough readiness,chess_dna,not_built,not built
+CG-25-08,Composite profiles (multi-signal only),Careless winner,chess_dna,not_built,not built
+CG-25-09,Composite profiles (multi-signal only),Intimidated player,chess_dna,not_built,not built
+CG-25-10,Composite profiles (multi-signal only),Impatient attacker,chess_dna,not_built,not built
+CG-25-11,Composite profiles (multi-signal only),Reluctant attacker,chess_dna,not_built,not built
+CG-25-12,Composite profiles (multi-signal only),One-dimensional player,chess_dna,not_built,not built
+CG-25-13,Composite profiles (multi-signal only),Overthinker,chess_dna,not_built,not built
+CG-25-14,Composite profiles (multi-signal only),Natural tactician,chess_dna,not_built,not built
+CG-25-15,Composite profiles (multi-signal only),Natural strategist,chess_dna,not_built,not built
+CG-25-16,Composite profiles (multi-signal only),Endgame specialist,chess_dna,not_built,not built
+CG-25-17,Composite profiles (multi-signal only),Opening-dependent player,chess_dna,not_built,not built
+CG-25-18,Composite profiles (multi-signal only),Resilient fighter,chess_dna,not_built,not built
+CG-25-19,Composite profiles (multi-signal only),Fragile advantage holder,chess_dna,not_built,not built
+CG-25-20,Composite profiles (multi-signal only),Puzzle specialist,chess_dna,not_built,not built
+CG-25-21,Composite profiles (multi-signal only),Inconsistent player,chess_dna,not_built,not built
+CG-25-22,Composite profiles (multi-signal only),Possible tilt-prone player,chess_dna,not_built,not built
+CG-25-23,Composite profiles (multi-signal only),Potentially fatigued player,chess_dna,not_built,not built
+CG-25-24,Composite profiles (multi-signal only),Unbalanced learner,chess_dna,not_built,not built
+CG-25-25,Composite profiles (multi-signal only),Ineffective learner,chess_dna,not_built,not built
