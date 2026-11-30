@@ -1,3 +1,23 @@
+"""SUPERSEDED by real_controls.py. Kept only as the record of a failure.
+
+Every position in here is one I built by hand, with an evaluation I made
+up. Four of the six turned out to be mislabelled by me, not by the model:
+the "forced" one had zero legal moves, the "sharp" one was easy by the
+actual definition (probability of error, not sharpness), the "wild" one was
+a lost position where five moves are equally bad, and the mate fixture was
+handed an evaluation of 9000 that I supplied myself. Every hand-made
+middlegame scored 0.018-0.052 against a 0.181 base rate, including the one
+built to be hard.
+
+A control set has to carry ground truth the model has not seen. Mine
+carried only my opinion. Use real_controls.py, which scores real positions
+against Glicko ratings earned from millions of real human attempts.
+
+The one control in here still worth running is the outcome-leakage check,
+and even that is better asserted structurally, in
+backend/tests/test_multipv_features.py and test_position_primitives.py.
+"""
+
 """Section 5 controls on the trained difficulty model, standalone.
 
 Each control carries a required direction. A model that scores the start

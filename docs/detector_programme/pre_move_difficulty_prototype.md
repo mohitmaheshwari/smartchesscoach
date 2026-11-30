@@ -142,3 +142,178 @@ dead-won from wild, and they are the features the mate control needs.
 
 Then rebuild the control set on real positions, and widen the corpus beyond
 31 players, before this primitive gates any detector.
+
+---
+
+# Second pass: engine multi-PV
+
+2026-11-30, same day. Section 2 asked the measurement to "identify all
+sound alternatives, not merely the single best engine move". The first pass
+did not, and the benchmark showed the damage. This pass adds it:
+`backend/scripts/difficulty/multipv_pass.py`, 13 features at depth 12,
+MultiPV 5. Measured 47.8 ms/position across 6 worker processes, 642s for
+13,431 positions, 100% extracted.
+
+## A structural fix first
+
+The first corpus never stored its FENs, so **any** new feature meant
+re-running Maia over everything. `difficulty_corpus.py` now stores them.
+This pass therefore cost no Maia time at all.
+
+## The features, and the one that matters
+
+The separator is `mpv_top5_min_eval` — where the FIFTH best move leaves
+the mover. Verified on positions where the answer is known:
+
+| position | sound_n | top5_min_eval | mate_for |
+|---|---:|---:|---:|
+| dead-won, Q+R up | 5 | **+2993** | 1 |
+| already lost, every move equally bad | 5 | **−874** | 0 |
+
+Same large absolute evaluation, opposite sign. That is the distinction
+`eval_before_abs` cannot make by construction.
+
+## Does it earn its 48ms?
+
+| | AUC | Brier | log loss |
+|---|---:|---:|---:|
+| position features only | 0.7080 | 0.13496 | 0.42677 |
+| **position + multi-PV** | **0.7782** | **0.12487** | **0.39700** |
+| multi-PV alone, no position features | 0.7146 | | |
+
+**+0.0702 AUC.** For comparison, Maia was worth +0.030. On **held-out
+players** — the number that matters, because the behavioural work needs a
+model that generalises to someone it has never seen — 0.7034 to **0.7644**,
+a gain of +0.061 that survives the stricter split.
+
+Multi-PV alone, with no position features at all, already beats the full
+first-pass model (0.7146 against 0.7080).
+
+## What is doing the work now
+
+| feature | permutation importance |
+|---|---:|
+| `mpv_gap_15` | **+0.11611** |
+| `mpv_top5_min_eval` | +0.03562 |
+| `maia_entropy` | +0.03455 |
+| `eval_before_signed` | +0.03078 |
+| `mpv_gap_12` | +0.01826 |
+| `eval_before_abs` | +0.01633 |
+
+`eval_before_abs` has gone from **1st of 15 to 7th of 28**, and the top
+feature is now the spread of the top five engine moves, at three times the
+importance of anything else. That is the defect closing.
+
+## Was the ambiguity real? One band says yes, two cannot tell
+
+My first version of this test held a position fixed and varied only
+`eval_before`. **With multi-PV in the vector that test is invalid**: it asks
+what happens when the evaluation changes while the engine's view of the
+alternatives does not, which is not a position that can exist. It returned
+a flat 0.858 at every evaluation and I nearly reported the flatness as a
+result. It was an artifact of an impossible question.
+
+The answerable question is about real positions. Inside one band of
+absolute evaluation, do dead-won positions (fifth best move still winning)
+carry a different human error rate from wild ones (fifth best already
+losing)?
+
+| abs eval | observed gap | multi-PV model | position-only | p | MDE |
+|---|---:|---:|---:|---:|---:|
+| 150-400 | +0.061 | +0.077 | **−0.069** | 0.209 | 15.48pp |
+| **400-900** | **+0.079** | +0.039 | +0.007 | **0.0005** | 5.78pp |
+| 900-3001 | −0.032 | −0.090 | −0.076 | 0.211 | 8.44pp |
+
+**One band of three is powered.** In it the gap is real — losing positions
+at the same absolute evaluation carry 7.9pp more human error, p=0.0005 —
+and the position-only model read +0.007, effectively blind, while multi-PV
+read +0.039 with the right sign.
+
+The other two bands are directionally interesting and **not evidence**. The
+150-400 band is the tempting one: position-only has the sign *backwards*
+there (−0.069 against an observed +0.061), which would be the cleanest
+illustration of the ambiguity in the whole document. Its MDE is 15.48pp, so
+nothing that size was detectable and the number means nothing. Quoting it
+would be the withdrawn tilt claim run in reverse.
+
+The AUC gain is the better-powered evidence that multi-PV helps. This table
+only says *why*.
+
+## Calibration
+
+Middle deciles track well; both ends do not.
+
+| decile | predicted | observed |
+|---|---:|---:|
+| 1 | 0.003 | 0.019 |
+| 5 | 0.100 | 0.121 |
+| 8 | 0.261 | 0.268 |
+| 10 | **0.586** | **0.483** |
+
+By rating band the gaps are +0.003 / −0.006 / +0.006 / +0.020, better than
+the first pass. But the top decile is **over-confident by 10pp** and the
+bottom under-predicts by a factor of six on tiny absolute numbers. So the
+sound use is unchanged and is now better supported: slice-level adjustment
+in aggregate, not a per-position claim, and in particular not a confident
+per-position claim at the top of the range.
+
+## Corpus: 31 players was my sampling, not the data
+
+`find().limit()` takes natural order, which is whatever was imported first,
+and the three largest accounts hold 2,421 / 1,814 / 1,767 games. **59
+players** have analysed games — 21,438 of them, 47 players with 20 or more
+and 43 with 50 or more. The selection is now stratified per player,
+round-robin.
+
+59 is a hard ceiling, not a choice. No corpus from this database can have
+more players than that, and it should be stated whenever a held-out-player
+number is quoted.
+
+## Section 5 controls, rebuilt on real positions
+
+`controls_only.py` is superseded and marked as such. **Four of its six
+fixtures were mislabelled by me**, not by the model: the "forced" one had
+zero legal moves, the "sharp" one is easy by the actual definition
+(probability of error, not sharpness), the "wild" one is a lost position
+where five moves are equally bad, and the mate fixture was handed an
+evaluation of 9000 that I supplied myself.
+
+`real_controls.py` replaces it. The Lichess puzzle corpus holds 4,423,645
+rows, each with a Glicko `rating` earned from real human attempts — an
+empirical measurement of how often humans fail in that position, from
+outside ChessGuru entirely. Section 2 forbids counting agreement with our
+own detectors as independent correctness; this is the opposite of that.
+
+It validates the **ordering**, not the level: every puzzle contains a
+decisive tactic and the solver knows one is there, which an in-game player
+does not, so a rank correlation is the honest statistic.
+
+Field types were checked rather than assumed, and I had them wrong. I wrote
+that `rating` is a string; it is an **int**, and my own inspection script
+had wrapped every value in `str()`. The consequence was worse than a slow
+query: a `{"rating": {"$gte": "600"}}` filter matches **nothing**, because
+BSON does not compare a string against an int field, so every band would
+have come back empty and the control would have reported on an empty
+sample. `moves` and `themes` are real lists too, so the `ast.literal_eval`
+was also wrong. There is an index on `rating`.
+
+## Structural no-leakage guarantee, now tested
+
+`backend/tests/test_multipv_features.py`. `multipv_features` accepts
+exactly `{fen, engine}` and the test asserts that set, so no outcome can
+reach a feature by construction — the same guarantee the primitives have.
+The stub-engine tests also catch an out-of-order multi-PV reply, which
+would silently corrupt every gap feature.
+
+The first version of that test parsed the function source counting commas,
+miscounted the ones inside `min()` calls, and failed correct code. A
+process check that is wrong about correct code is worse than no check.
+
+## Next
+
+- The two underpowered bands need the wide corpus to settle.
+- `real_controls.py` has not been run yet.
+- Reference rating, still open: a fixed reference (1500) for the
+  cross-player question "is this position hard", the player's own band for
+  the within-player question "does he err more than expected for him".
+  These are different quantities and I am building both.

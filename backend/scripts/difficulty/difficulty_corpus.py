@@ -36,12 +36,17 @@ from pymongo import MongoClient
 
 from maia2 import model as m2model, inference as m2inf
 
-URI = os.environ.get("CHESSGURU_RO_URI")
-if not URI:
-    raise SystemExit(
-        "set CHESSGURU_RO_URI to the read-only connection string; "
-        "it is deliberately not stored in the repository")
-db = MongoClient(URI, serverSelectionTimeoutMS=25000)["chess_coach"]
+def connect():
+    """Resolved lazily, not at import. Doing it at module level meant this
+    file could not be imported at all without the env var -- which broke
+    `real_controls.py` and any test that wants `position_features`, since
+    importing a feature extractor should never require a database."""
+    uri = os.environ.get("CHESSGURU_RO_URI")
+    if not uri:
+        raise SystemExit(
+            "set CHESSGURU_RO_URI to the read-only connection string; "
+            "it is deliberately not stored in the repository")
+    return MongoClient(uri, serverSelectionTimeoutMS=25000)["chess_coach"]
 
 # Parsed inside main(): module-level argv parsing breaks every importer,
 # and this module is imported by the benchmark for position_features.
@@ -93,21 +98,46 @@ def position_features(board, rating, eval_before, maia_probs):
 
 
 def main():
+    db = connect()
     N_GAMES = int(sys.argv[1]) if len(sys.argv) > 1 else 400
     OUT = sys.argv[2] if len(sys.argv) > 2 else "difficulty_corpus.npz"
     print("loading maia-2 ...", flush=True)
     mdl = m2model.from_pretrained(type="rapid", device="cpu")
     prepared = m2inf.prepare()
 
+    # PLAYER-STRATIFIED SELECTION. The first version took games in natural
+    # order, which is whatever was imported first: that gave 31 players out
+    # of the 59 who have analysed games, and the three largest accounts
+    # (2421, 1814, 1767 games) dominated. A model can learn a player that
+    # way, and the held-out-player test is the one that matters. So take up
+    # to PER_PLAYER games from EVERY player, round-robin.
+    #
+    # 59 is a hard ceiling, not a sampling choice: that is how many players
+    # have any analysed game at all.
+    GAME_FIELDS = {"_id": 0, "game_id": 1, "user_color": 1, "user_rating": 1,
+                   "time_control_category": 1, "user_id": 1}
+    base_q = {"is_analyzed": True,
+              "user_color": {"$in": ["white", "black"]},
+              "user_rating": {"$gte": 600, "$lte": 2600}}
+    players = [a["_id"] for a in db.games.aggregate([
+        {"$match": base_q}, {"$group": {"_id": "$user_id"}}])]
+    per_player = max(1, int(math.ceil(N_GAMES / float(max(1, len(players))))))
     meta = {}
-    for g in db.games.find(
-            {"is_analyzed": True, "user_color": {"$in": ["white", "black"]},
-             "user_rating": {"$gte": 600, "$lte": 2600}},
-            {"_id": 0, "game_id": 1, "user_color": 1, "user_rating": 1,
-             "time_control_category": 1, "user_id": 1}).limit(N_GAMES * 3):
-        meta[g["game_id"]] = g
-    gids = list(meta)[:N_GAMES * 2]
-    print("candidate games: %d" % len(gids), flush=True)
+    by_player = []
+    for uid in players:
+        q = dict(base_q)
+        q["user_id"] = uid
+        rows = list(db.games.find(q, GAME_FIELDS).limit(per_player))
+        for g in rows:
+            meta[g["game_id"]] = g
+        by_player.append([g["game_id"] for g in rows])
+    gids = []
+    for i in range(per_player):
+        for lst in by_player:
+            if i < len(lst):
+                gids.append(lst[i])
+    print("candidate games: %d from %d players (<= %d each)"
+          % (len(gids), len(players), per_player), flush=True)
 
     PROJ = {"_id": 0, "game_id": 1,
             "stockfish_analysis.move_evaluations.fen_before": 1,
@@ -119,7 +149,15 @@ def main():
     X, y, meta_rows = [], [], []
     seen_games = 0
     t0 = time.perf_counter()
-    for ga in db.game_analyses.find({"game_id": {"$in": gids}}, PROJ):
+    # game_analyses docs are large (301 KB each), so fetch them in batches
+    # rather than one $in over thousands of ids.
+    def _analyses(ids):
+        for k in range(0, len(ids), 200):
+            for doc in db.game_analyses.find(
+                    {"game_id": {"$in": ids[k:k + 200]}}, PROJ):
+                yield doc
+
+    for ga in _analyses(gids):
         g = meta.get(ga.get("game_id"))
         if not g:
             continue
@@ -162,7 +200,8 @@ def main():
             y.append(1 if float(cp) >= ERROR_CP else 0)
             meta_rows.append((g["game_id"], g.get("user_id", ""),
                               int(e.get("move_number") or 0), rating,
-                              g.get("time_control_category") or ""))
+                              g.get("time_control_category") or "",
+                              str(fen)))
         if seen_games % 50 == 0:
             print("  %d games, %d positions, %.0fs"
                   % (seen_games, len(X), time.perf_counter() - t0), flush=True)
@@ -177,8 +216,13 @@ def main():
         features=np.asarray(FEATURES),
         games=np.asarray([m[0] for m in meta_rows]),
         users=np.asarray([m[1] for m in meta_rows]),
+        moves=np.asarray([m[2] for m in meta_rows], dtype=np.int32),
         ratings=np.asarray([m[3] for m in meta_rows], dtype=np.int32),
-        tcs=np.asarray([m[4] for m in meta_rows]))
+        tcs=np.asarray([m[4] for m in meta_rows]),
+        # The FEN is stored so a later feature pass -- engine multi-PV, for
+        # one -- can extend the corpus without re-running Maia or touching
+        # prod again. Leaving it out the first time cost a full rebuild.
+        fens=np.asarray([m[5] for m in meta_rows]))
     print("wrote", OUT)
 
 
