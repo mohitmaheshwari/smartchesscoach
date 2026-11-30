@@ -101,3 +101,134 @@ test("survives a journey with a flat curve", async () => {
   expect(container.querySelector("polyline")).not.toBeNull();
   expect(container.textContent).toContain("1200");
 });
+
+/* ------------------------------------------------------------- carousel */
+
+/**
+ * Until 2026-11-30 the strip was a bare overflow-x-auto row with no
+ * controls: 1,876px of cards in a 976px box, verified on the live page.
+ * On a desktop with a mouse there is no gesture for that, so four of the
+ * eight cards could not be reached at all. These tests are that fault.
+ *
+ * jsdom reports every box as 0x0, so the overflow has to be declared
+ * before the component can be asked what it does about one.
+ */
+const EIGHT = {
+  ...DATA,
+  journeys: Array.from({ length: 8 }, (_, i) => ({
+    delta: 900 - i * 50,
+    start: 800,
+    end: 1700 - i * 50,
+    games: 400 + i,
+    curve: curve(800, 1700 - i * 50),
+  })),
+};
+
+/** Give the track a real geometry and a working scrollLeft. */
+const makeOverflowing = async (clientWidth = 400, scrollWidth = 1876) => {
+  const strip = container.querySelector('[data-testid="journey-strip"]');
+  let left = 0;
+  Object.defineProperty(strip, "clientWidth", { value: clientWidth, configurable: true });
+  Object.defineProperty(strip, "scrollWidth", { value: scrollWidth, configurable: true });
+  Object.defineProperty(strip, "scrollLeft", {
+    get: () => left,
+    set: (v) => {
+      left = Math.max(0, Math.min(v, scrollWidth - clientWidth));
+    },
+    configurable: true,
+  });
+  strip.scrollTo = (o) => {
+    strip.scrollLeft = o.left;
+    strip.dispatchEvent(new Event("scroll"));
+  };
+  await act(async () => {
+    window.dispatchEvent(new Event("resize"));
+  });
+  return strip;
+};
+
+const click = async (el) =>
+  act(async () => {
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+test("cards that do not fit get arrows and dots", async () => {
+  await render(EIGHT);
+  // Nothing overflows yet, so no controls: a carousel with one page of
+  // cards and a pair of dead arrows is worse than no carousel.
+  expect(container.querySelector('[data-testid="journey-next"]')).toBeNull();
+
+  await makeOverflowing();
+
+  expect(container.querySelector('[data-testid="journey-next"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="journey-prev"]')).not.toBeNull();
+  expect(container.querySelectorAll('[data-testid="journey-dots"] button').length).toBeGreaterThan(1);
+});
+
+test("the next arrow actually moves the track, and then the previous one works", async () => {
+  await render(EIGHT);
+  const strip = await makeOverflowing();
+
+  const next = container.querySelector('[data-testid="journey-next"]');
+  const prev = container.querySelector('[data-testid="journey-prev"]');
+  // At the left edge there is nowhere to go back to.
+  expect(prev.disabled).toBe(true);
+  expect(next.disabled).toBe(false);
+
+  await click(next);
+  expect(strip.scrollLeft).toBeGreaterThan(0);
+  expect(container.querySelector('[data-testid="journey-prev"]').disabled).toBe(false);
+
+  await click(container.querySelector('[data-testid="journey-prev"]'));
+  expect(strip.scrollLeft).toBe(0);
+});
+
+test("the last card can be reached, and the next arrow then stops offering", async () => {
+  await render(EIGHT);
+  const strip = await makeOverflowing();
+
+  for (let i = 0; i < 12; i++) {
+    const next = container.querySelector('[data-testid="journey-next"]');
+    if (next.disabled) break;
+    await click(next);
+  }
+
+  expect(strip.scrollLeft).toBe(1876 - 400);
+  expect(container.querySelector('[data-testid="journey-next"]').disabled).toBe(true);
+});
+
+test("a dot jumps to its page", async () => {
+  await render(EIGHT);
+  const strip = await makeOverflowing();
+
+  const dots = container.querySelectorAll('[data-testid="journey-dots"] button');
+  await click(dots[dots.length - 1]);
+  expect(strip.scrollLeft).toBe(1876 - 400);
+});
+
+test("dragging with a mouse scrolls the track", async () => {
+  // The desktop gesture people actually try first.
+  await render(EIGHT);
+  const strip = await makeOverflowing();
+
+  await act(async () => {
+    strip.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 500 }));
+    strip.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 300 }));
+  });
+  expect(strip.scrollLeft).toBe(200);
+
+  await act(async () => {
+    strip.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 300 }));
+  });
+  expect(strip.classList.contains("is-dragging")).toBe(false);
+});
+
+test("arrow keys drive the track once it has focus", async () => {
+  await render(EIGHT);
+  const strip = await makeOverflowing();
+
+  await act(async () => {
+    strip.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
+  expect(strip.scrollLeft).toBeGreaterThan(0);
+});

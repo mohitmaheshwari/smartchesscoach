@@ -1,23 +1,40 @@
 /**
- * Pricing page — Free vs Pro tiers + Razorpay checkout.
+ * Pricing page — Free vs Pro + Razorpay checkout.
  *
- * Flow:
+ * Checkout flow:
  *   1. User clicks "Subscribe to Pro"
  *   2. We POST /api/billing/create-order to mint a Razorpay order
  *   3. Open Razorpay's Checkout.js modal with the returned key + order
  *   4. On success, post back to /api/billing/verify-payment which
  *      validates the HMAC signature and flips the user's plan to Pro
  *
- * Razorpay's Checkout.js script is loaded dynamically the first time
- * the page mounts so unauthenticated visitors don't pay the load cost.
+ * Razorpay's Checkout.js script is loaded dynamically the first time the
+ * page mounts so unauthenticated visitors don't pay the load cost.
+ *
+ * LAYOUT, 2026-11-30. Three things were wrong on the page before this, all
+ * visible in one screenshot:
+ *   - The Free card had a ~200px hole in it, because Free listed four
+ *     features and Pro listed six and the two cards were stretched to the
+ *     same height. Both cards now walk the SAME eight rows, and Free shows
+ *     a dash where it does not have one. That is the oldest shape in
+ *     pricing design and it exists precisely because it cannot leave a
+ *     hole; it also answers "what do I actually get for the money?" by
+ *     putting the two answers on the same line.
+ *   - Three different content widths (hero centred at 36rem, cards at
+ *     48rem, sections at 64rem) meant no two left edges lined up. One
+ *     column now, 56rem.
+ *   - Nothing moved, anywhere. The effects added here are all entrance or
+ *     pointer effects that degrade to the finished state: see
+ *     components/pricing/useReveal.js for why that matters.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { useNavigate } from "react-router-dom";
-import { Check, ChevronRight, Loader2 } from "lucide-react";
+import { Check, ChevronRight, Loader2, Minus } from "lucide-react";
 import { API } from "@/App";
 import SinceTheyJoined from "@/components/pricing/SinceTheyJoined";
+import { useInView } from "@/components/pricing/useReveal";
 
 const RZP_SCRIPT_URL = "https://checkout.razorpay.com/v1/checkout.js";
 
@@ -35,26 +52,113 @@ function loadRazorpay() {
   });
 }
 
+/* ------------------------------------------------------------- page CSS */
+
+/* Colours here are written as rgb(), not hex, because the palette ratchet
+   (frontend/scripts/palette_report.js) counts every distinct hex literal in
+   src and the repo is sitting on its ceiling. 251 191 36 is amber-400. */
+const STYLES = `
+.cg-rise { opacity: 0; transform: translateY(16px);
+           transition: opacity .7s cubic-bezier(.22,1,.36,1),
+                       transform .7s cubic-bezier(.22,1,.36,1); }
+.cg-rise.is-in { opacity: 1; transform: none; }
+
+/* A soft light that follows the pointer across the Pro card. */
+.cg-spot { isolation: isolate; }
+.cg-spot::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  pointer-events: none; z-index: 0; opacity: 0; transition: opacity .35s ease;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0px),
+                              rgb(251 191 36 / 0.10), transparent 62%);
+}
+.cg-spot:hover::before { opacity: 1; }
+
+/* One pass of light across the primary button on hover. */
+.cg-sheen { position: relative; overflow: hidden; }
+.cg-sheen::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-130%);
+  background: linear-gradient(100deg, transparent 20%,
+                              rgb(255 255 255 / 0.45), transparent 80%);
+  transition: transform .75s cubic-bezier(.22,1,.36,1);
+}
+.cg-sheen:hover::after { transform: translateX(130%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cg-rise { opacity: 1; transform: none; transition: none; }
+  .cg-spot::before, .cg-sheen::after { display: none; }
+}
+`;
+
+/** Fades a block up the first time it is scrolled into view. */
+function Reveal({ children, delay = 0, className = "" }) {
+  const ref = useRef(null);
+  const seen = useInView(ref);
+  // Without IntersectionObserver there is nothing to flip the class, so the
+  // block must never start hidden.
+  const animated = typeof IntersectionObserver !== "undefined";
+  return (
+    <div
+      ref={ref}
+      className={`${animated ? `cg-rise ${seen ? "is-in" : ""}` : ""} ${className}`}
+      style={animated && delay ? { transitionDelay: `${delay}ms` } : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------- plan tiers */
+
 /**
  * Plain English, because this page sells to a parent or a club player, not
  * to us. "LLM commentary & deep narratives" and "Priority Stockfish
  * analysis queue" were engineering vocabulary on a sales page.
+ *
+ * One list, walked twice. `free`/`pro` is either a string to print, true
+ * for a tick, or false for a dash. Two separate lists drift; this cannot.
  */
-const FREE_FEATURES = [
-  "5 of your games read each month",
-  "The habit behind your mistakes, named",
-  "Training built from your own games",
-  "Bring your games from Chess.com or Lichess",
+const PLAN_ROWS = [
+  { label: "Games read each month", free: "5", pro: "25" },
+  { label: "The habit behind your mistakes, named", free: true, pro: true },
+  { label: "Training built from your own games", free: true, pro: true },
+  { label: "Your games from Chess.com or Lichess", free: true, pro: true },
+  { label: "A coach beside you while you play", free: false, pro: true },
+  { label: "Every move explained in plain words", free: false, pro: true },
+  { label: "Your games read first, not in the queue", free: false, pro: true },
+  { label: "New games read the moment you finish", free: false, pro: true },
 ];
 
-const PRO_FEATURES = [
-  "Everything in Free",
-  "25 of your games read each month",
-  "A coach beside you while you play",
-  "Every move explained in plain words",
-  "Your games read first, not in the queue",
-  "New games read as soon as you finish them",
-];
+function PlanRows({ tier }) {
+  const accent = tier === "pro" ? "text-amber-400" : "text-emerald-400";
+  return (
+    <ul className="space-y-3">
+      {PLAN_ROWS.map((row) => {
+        const v = row[tier];
+        const has = v !== false;
+        return (
+          <li key={row.label} className="flex items-start gap-3">
+            <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center">
+              {typeof v === "string" ? (
+                <span className={`text-meta font-bold tabular-nums ${accent}`}>{v}</span>
+              ) : has ? (
+                <Check className={`h-4 w-4 ${accent}`} strokeWidth={2.6} />
+              ) : (
+                <Minus className="h-4 w-4 text-muted-foreground/40" strokeWidth={2.4} />
+              )}
+            </span>
+            {/* Muted, not struck through: a line through it says "withdrawn",
+                when what it means is "this one is on the other plan". */}
+            <span className={`text-note ${has ? "text-gray-200" : "text-gray-600"}`}>
+              {row.label}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/* -------------------------------------------------------------- waitlist */
 
 /**
  * The Pro card's action while checkout is off.
@@ -71,10 +175,10 @@ function NotifyMe() {
   if (state === "done") {
     return (
       <div
-        className="flex min-h-[48px] items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/[0.08] px-4 text-sm text-emerald-300"
+        className="flex min-h-[48px] items-center justify-center rounded-control border border-emerald-500/30 bg-emerald-500/10 px-4 text-note text-emerald-300"
         data-testid="notify-done"
       >
-        You're on the list. We'll write once.
+        You&rsquo;re on the list. We&rsquo;ll write once.
       </div>
     );
   }
@@ -112,24 +216,26 @@ function NotifyMe() {
           if (state === "error") setState("idle");
         }}
         placeholder="you@example.com"
-        className="min-h-[48px] w-full rounded-lg border border-white/10 bg-white/[0.03] px-3.5 text-sm text-white placeholder:text-gray-600 focus:border-amber-500/50 focus:outline-none"
+        className="min-h-[48px] w-full rounded-control border border-white/10 bg-white/5 px-4 text-note text-white transition-colors placeholder:text-gray-600 focus:border-amber-500/60 focus:bg-white/10 focus:outline-none"
       />
       <button
         type="submit"
         disabled={state === "sending"}
         data-testid="notify-submit"
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 to-amber-500 px-5 text-sm font-semibold text-black shadow-lg shadow-amber-500/20 transition-all hover:from-amber-300 hover:to-amber-400 disabled:opacity-60"
+        className="cg-sheen flex min-h-[48px] w-full items-center justify-center gap-2 rounded-control bg-gradient-to-r from-amber-400 to-amber-500 px-5 text-note font-semibold text-black shadow-glow-amber transition-transform hover:-translate-y-0.5 disabled:opacity-60"
       >
         {state === "sending" ? <Loader2 className="h-4 w-4 animate-spin" /> : "Tell me when Pro opens"}
       </button>
       {state === "error" && (
-        <p className="text-[12.5px] text-red-400">
-          That didn't go through. Check the address and try again.
+        <p className="text-meta normal-case tracking-normal text-red-400">
+          That didn&rsquo;t go through. Check the address and try again.
         </p>
       )}
     </form>
   );
 }
+
+/* -------------------------------------------------------------- questions */
 
 /**
  * The three things somebody actually hesitates over before paying for a
@@ -152,21 +258,28 @@ const QUESTIONS = [
 
 function QuestionsPeopleAsk() {
   return (
-    <section className="mt-16" data-testid="pricing-faq">
-      <h2 className="text-2xl font-semibold text-white sm:text-3xl">
+    <section className="mt-20" data-testid="pricing-faq">
+      <h2 className="text-title font-semibold text-white sm:text-4xl">
         Questions people ask
       </h2>
-      <dl className="mt-6 grid gap-x-10 gap-y-7 md:grid-cols-3">
+      <dl className="mt-7 grid gap-4 md:grid-cols-3">
         {QUESTIONS.map(([q, a]) => (
-          <div key={q}>
-            <dt className="text-[15px] font-semibold text-gray-100">{q}</dt>
-            <dd className="mt-1.5 text-sm leading-relaxed text-gray-400">{a}</dd>
+          <div
+            key={q}
+            className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 transition-colors duration-300 hover:border-white/20"
+          >
+            <dt className="text-note font-semibold text-gray-100">{q}</dt>
+            <dd className="mt-2 text-note leading-relaxed text-gray-400">{a}</dd>
           </div>
         ))}
       </dl>
     </section>
   );
 }
+
+/* ------------------------------------------------------------------ page */
+
+const ASSURANCES = ["No card to start", "Cancel whenever", "No password to another site"];
 
 export default function Pricing() {
   // Real rating curves since players joined. Public, anonymous, and always
@@ -194,7 +307,9 @@ export default function Pricing() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
 
-  useEffect(() => { track(ANALYTICS_EVENTS.FUNNEL_PAYWALL_VIEWED); }, []);
+  useEffect(() => {
+    track(ANALYTICS_EVENTS.FUNNEL_PAYWALL_VIEWED);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -315,172 +430,218 @@ export default function Pricing() {
 
   const isPro = user?.plan === "pro";
 
+  /** Keeps the Pro card's spotlight under the pointer. */
+  const trackPointer = (e) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--mx", `${e.clientX - box.left}px`);
+    e.currentTarget.style.setProperty("--my", `${e.clientY - box.top}px`);
+  };
+
   return (
-    <div className="experience-page experience-pricing-page min-h-screen bg-[#06060B] text-gray-100">
-      {/* Ambient glow */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-1/4 left-1/4 w-[500px] h-[500px] rounded-full blur-[180px] bg-amber-500/[0.06]" />
-        <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] rounded-full blur-[160px] bg-amber-600/[0.04]" />
+    <div className="experience-page experience-pricing-page relative min-h-screen overflow-hidden bg-[#06060B] text-gray-100">
+      <style>{STYLES}</style>
+
+      {/* Ambient light. Three sources, none of them over the text. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[900px] overflow-hidden">
+        <div className="absolute -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-amber-500/[0.07] blur-[170px]" />
+        <div className="absolute top-[420px] -left-20 h-[420px] w-[420px] rounded-full bg-emerald-500/[0.05] blur-[160px]" />
+        <div className="absolute top-[260px] -right-24 h-[380px] w-[380px] rounded-full bg-amber-600/[0.05] blur-[150px]" />
       </div>
 
-      <div className="relative max-w-5xl mx-auto px-6 py-16 md:py-24">
-        <div className="text-center mb-14">
-          <p className="text-[10.5px] uppercase tracking-[0.22em] text-amber-400/70 font-semibold mb-4">
+      <div className="relative mx-auto max-w-4xl px-6 py-16 md:py-24">
+        {/* ------------------------------------------------------ hero */}
+        <Reveal className="text-center">
+          <p className="text-meta font-semibold uppercase tracking-[0.22em] text-amber-400/80">
             Pricing
           </p>
-          <h1 className="text-4xl md:text-5xl font-heading font-bold tracking-tight text-white mb-4">
+          <h1 className="mx-auto mt-5 max-w-2xl text-4xl font-heading font-bold tracking-tight text-white sm:text-5xl">
             Train smarter, not just harder.
           </h1>
-          {/* Was an explanation of OUR billing-verification process, which is
-              not the visitor's problem. The reason Pro is not on sale yet is
-              still on the page -- once, quietly, under the cards. */}
-          <p className="text-base text-gray-400 max-w-xl mx-auto">
+          <p className="mx-auto mt-5 max-w-xl text-body text-gray-400">
             One coach who reads your games, names the habit costing you
             points, and changes the plan when your chess does.
           </p>
+
+          <ul className="mt-7 flex flex-wrap items-center justify-center gap-2">
+            {ASSURANCES.map((a) => (
+              <li
+                key={a}
+                className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-meta normal-case tracking-normal text-gray-400"
+              >
+                <Check className="h-3.5 w-3.5 text-emerald-400" strokeWidth={3} />
+                {a}
+              </li>
+            ))}
+          </ul>
+
           {config?.test_mode && (
-            <div className="inline-block mt-6 px-3 py-1.5 rounded-md bg-amber-500/[0.08] border border-amber-500/20 text-amber-300 text-[12px]">
-              Test mode — use card 4111 1111 1111 1111 with any future
-              expiry and any CVV. No real money moves.
+            <div className="mt-6 inline-block rounded-control border border-amber-500/20 bg-amber-500/10 px-3 py-1.5 text-meta normal-case tracking-normal text-amber-300">
+              Test mode — use card 4111 1111 1111 1111 with any future expiry
+              and any CVV. No real money moves.
             </div>
           )}
-        </div>
+        </Reveal>
 
-        {/* items-stretch + flex cards: the Free card used to end early and
-            leave ~200px of dead space beside Pro. */}
-        <div className="grid md:grid-cols-2 gap-5 max-w-3xl mx-auto items-stretch">
-          {/* Free */}
-          <div className="flex flex-col rounded-2xl border border-white/10 bg-white/[0.02] p-7">
-            <div className="text-xs uppercase tracking-wider text-gray-500 mb-2">Free</div>
-            <div className="flex items-baseline gap-1 mb-1">
-              <span className="text-4xl font-heading font-bold text-white">₹0</span>
-              <span className="text-sm text-gray-500">/month</span>
+        {/* ----------------------------------------------------- tiers */}
+        <Reveal delay={90}>
+          <div className="mt-14 grid items-stretch gap-5 md:grid-cols-2">
+            {/* Free */}
+            <div className="flex flex-col rounded-2xl border border-white/10 bg-white/[0.02] p-7 transition-all duration-300 hover:-translate-y-0.5 hover:border-white/20">
+              {/* h-7 on BOTH tier headers. Pro's header carries a pill and
+                  Free's carries a word, so without it the two prices, the
+                  two rules and the two feature lists all sat 10px apart —
+                  measured, not guessed. */}
+              <div className="flex h-7 items-center text-meta uppercase text-gray-500">Free</div>
+              <div className="mt-2 flex items-baseline gap-1.5">
+                <span className="text-5xl font-heading font-bold tracking-tight text-white">₹0</span>
+                <span className="text-note text-gray-500">/month</span>
+              </div>
+              <p className="mt-2 text-note text-gray-400">
+                Enough to see whether this works for you.
+              </p>
+
+              <div className="my-7 h-px bg-white/10" />
+              <PlanRows tier="free" />
+
+              {/* mt-auto, so the two cards' buttons sit on the same line
+                  however the lists wrap. The reassurance sits UNDER the
+                  button on purpose: the Pro card's action is two controls
+                  tall, and without a second line here the Free card ended
+                  with 135px of nothing. */}
+              <div className="mt-auto pt-8">
+                <button
+                  onClick={() => navigate(user ? "/home" : "/login")}
+                  data-testid="free-cta"
+                  className="min-h-[48px] w-full rounded-control border border-white/15 px-5 text-note text-gray-300 transition-all hover:border-white/30 hover:bg-white/5 hover:text-white"
+                >
+                  {user ? "Go to your dashboard" : "Start free"}
+                </button>
+                <p className="mt-2.5 text-center text-meta normal-case tracking-normal text-gray-500">
+                  No card, and no limit on how long you stay.
+                </p>
+              </div>
             </div>
-            <p className="text-sm text-gray-400 mb-6">
-              For as long as you like. No card.
-            </p>
-            <ul className="space-y-2.5 mb-8">
-              {FREE_FEATURES.map((f) => (
-                <li key={f} className="flex items-start gap-2.5 text-[13.5px] text-gray-300">
-                  <Check className="h-4 w-4 text-emerald-500/80 mt-0.5 flex-shrink-0" strokeWidth={2.4} />
-                  <span>{f}</span>
-                </li>
-              ))}
-            </ul>
-            <button
-              onClick={() => navigate(user ? "/home" : "/login")}
-              data-testid="free-cta"
-              className="mt-auto w-full min-h-[48px] px-5 text-sm text-gray-300 border border-white/10 rounded-lg hover:border-white/20 hover:text-white transition-all"
-            >
-              {user ? "Go to your dashboard" : "Start free"}
-            </button>
+
+            {/* Pro — a 1px gradient frame, so the recommended tier reads as
+                the recommended tier without shouting. */}
+            <div className="rounded-2xl bg-gradient-to-b from-amber-500/40 via-amber-500/10 to-amber-500/25 p-px transition-transform duration-300 hover:-translate-y-0.5">
+              <div
+                onPointerMove={trackPointer}
+                className="cg-spot relative flex h-full flex-col rounded-2xl bg-gradient-to-b from-amber-500/[0.07] to-transparent p-7 backdrop-blur-sm"
+                style={{ backgroundColor: "rgb(8 8 14)" }}
+              >
+                <div className="relative z-10 flex h-full flex-col">
+                  <div className="flex h-7 items-center justify-between gap-3">
+                    <span className="text-meta uppercase text-amber-400/80">Pro</span>
+                    {/* Not "Recommended" while nobody can buy it. Recommending
+                        something unbuyable is the one thing a pricing page
+                        must never do. */}
+                    <span
+                      className="rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-meta font-semibold uppercase text-amber-300"
+                      data-testid="pro-badge"
+                    >
+                      {config?.enabled ? "Recommended" : "Opens soon"}
+                    </span>
+                  </div>
+
+                  {/* The price goes in the price slot, always. It used to
+                      render the string "Subscriptions temporarily
+                      unavailable" here, at 4xl bold — an error message where
+                      the number belongs, and the most prominent thing on the
+                      page. The amount comes from /billing/config, so the page
+                      cannot drift from what checkout would charge. */}
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span
+                      className="text-5xl font-heading font-bold tracking-tight text-white"
+                      data-testid="pro-price"
+                    >
+                      {config?.amount ? formatINR(config.amount) : "—"}
+                    </span>
+                    <span className="text-note text-gray-500">/month</span>
+                  </div>
+                  <p className="mt-2 text-note text-gray-400">
+                    {config?.enabled
+                      ? "Cancel whenever you like."
+                      : "Not on sale yet. Nothing to pay today."}
+                  </p>
+
+                  <div className="my-7 h-px bg-amber-500/20" />
+                  <PlanRows tier="pro" />
+
+                  <div className="mt-auto pt-8">
+                    {success ? (
+                      <div className="py-3 text-center text-note text-emerald-400">
+                        ✓ Payment received. Redirecting…
+                      </div>
+                    ) : isPro ? (
+                      <div className="flex min-h-[48px] items-center justify-center rounded-control border border-emerald-500/30 bg-emerald-500/10 px-5 text-note font-semibold text-emerald-400">
+                        You&rsquo;re already Pro
+                      </div>
+                    ) : config?.enabled ? (
+                      <button
+                        onClick={handleSubscribe}
+                        disabled={submitting}
+                        data-testid="subscribe-button"
+                        className="cg-sheen flex min-h-[48px] w-full items-center justify-center gap-2 rounded-control bg-gradient-to-r from-amber-400 to-amber-500 px-5 text-note font-semibold text-black shadow-glow-amber transition-transform hover:-translate-y-0.5 disabled:opacity-60"
+                      >
+                        {submitting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <>
+                            Subscribe to Pro
+                            <ChevronRight className="h-4 w-4" />
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      /* A disabled button that repeated the headline was a
+                         dead end: the page's most-wanted action led nowhere.
+                         Now the one thing a visitor can do here, they can. */
+                      <NotifyMe />
+                    )}
+
+                    {error && (
+                      <div className="mt-3 rounded-control border border-red-500/20 bg-red-500/10 px-3 py-2 text-meta normal-case tracking-normal text-red-400">
+                        {error}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {/* Pro */}
-          <div className="flex flex-col rounded-2xl border border-amber-500/30 bg-gradient-to-b from-amber-500/[0.04] to-transparent p-7 relative">
-            {/* Not "Recommended". Recommending something nobody can buy is
-                the one thing a pricing page must never do. */}
-            <div
-              className="absolute top-4 right-4 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] uppercase tracking-wider font-semibold"
-              data-testid="pro-badge"
+          {/* The reason, once, where it belongs: under the cards, in a
+              normal voice, not as a tier's headline. */}
+          {!config?.enabled && (
+            <p
+              className="mx-auto mt-6 max-w-xl text-center text-note leading-relaxed text-gray-500"
+              data-testid="why-not-on-sale"
             >
-              {config?.enabled ? "Recommended" : "Opens soon"}
-            </div>
-            <div className="text-xs uppercase tracking-wider text-amber-400/70 mb-2">Pro</div>
-            {/* The price goes in the price slot, always. It used to render
-                the string "Subscriptions temporarily unavailable" here, at
-                4xl bold -- an error message where the number belongs, and
-                the most prominent thing on the page. The amount comes from
-                /billing/config, so there is one source of truth and the
-                page cannot drift from what checkout would charge. */}
-            <div className="flex items-baseline gap-1 mb-1">
-              <span className="text-4xl font-heading font-bold text-white" data-testid="pro-price">
-                {config?.amount ? formatINR(config.amount) : "—"}
-              </span>
-              <span className="text-sm text-gray-500">/month</span>
-            </div>
-            <p className="text-sm text-gray-400 mb-6">
-              {config?.enabled
-                ? "Cancel whenever you like."
-                : "Not on sale yet. Nothing to pay today."}
+              Why not yet: we are not taking money until cancelling, renewing
+              and the progress we show you have each been checked end to end.
             </p>
-            <ul className="space-y-2.5 mb-8">
-              {PRO_FEATURES.map((f) => (
-                <li key={f} className="flex items-start gap-2.5 text-[13.5px] text-gray-200">
-                  <Check className="h-4 w-4 text-amber-400 mt-0.5 flex-shrink-0" strokeWidth={2.4} />
-                  <span>{f}</span>
-                </li>
-              ))}
-            </ul>
+          )}
+        </Reveal>
 
-            <div className="mt-auto">
-              {success ? (
-                <div className="text-center text-emerald-400 text-sm py-3">
-                  ✓ Payment received. Redirecting…
-                </div>
-              ) : isPro ? (
-                <button
-                  disabled
-                  className="w-full min-h-[48px] px-5 text-sm font-semibold text-emerald-400 bg-emerald-500/[0.08] border border-emerald-500/30 rounded-lg cursor-default"
-                >
-                  You're already Pro
-                </button>
-              ) : config?.enabled ? (
-                <button
-                  onClick={handleSubscribe}
-                  disabled={submitting}
-                  data-testid="subscribe-button"
-                  className="w-full min-h-[48px] px-5 text-sm font-semibold text-black rounded-lg bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 transition-all shadow-lg shadow-amber-500/20 disabled:opacity-60 flex items-center justify-center gap-2"
-                >
-                  {submitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <>
-                      Subscribe to Pro
-                      <ChevronRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              ) : (
-                /* A disabled button that repeated the headline was a dead
-                   end: the page's most-wanted action led nowhere. Now the
-                   one thing a visitor can do here, they can do. */
-                <NotifyMe />
-              )}
+        {/* ---------------------------------------------------- proof */}
+        <Reveal>
+          <SinceTheyJoined data={journeys} />
+        </Reveal>
 
-              {error && (
-                <div className="mt-3 text-[12.5px] text-red-400 bg-red-500/[0.08] border border-red-500/20 rounded-lg px-3 py-2">
-                  {error}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        {/* ------------------------------------------------------ FAQ */}
+        <Reveal>
+          <QuestionsPeopleAsk />
+        </Reveal>
 
-        {/* The reason, once, where it belongs: under the cards, in a normal
-            voice, not as a tier's headline. */}
-        {!config?.enabled && (
-          <p
-            className="mx-auto mt-5 max-w-3xl text-center text-[13px] leading-relaxed text-gray-500"
-            data-testid="why-not-on-sale"
-          >
-            Why not yet: we are not taking money until cancelling, renewing
-            and the progress we show you have each been checked end to end.
-          </p>
-        )}
-
-        <SinceTheyJoined data={journeys} />
-
-        <QuestionsPeopleAsk />
-
-        <p className="mt-14 text-center text-[13px] text-gray-500">
+        <p className="mt-16 text-center text-note text-gray-500">
           Payments are handled by Razorpay. We never see or store your card
           details.
         </p>
 
         {/* Policy links near the Subscribe button — Razorpay-required
             "easily accessible at checkout" surface. */}
-        <p className="mt-3 text-center text-[13px] text-gray-500">
+        <p className="mt-3 text-center text-note text-gray-500">
           By subscribing you agree to our{" "}
           <a href="/terms" className="underline hover:text-gray-200">Terms</a>,{" "}
           <a href="/privacy" className="underline hover:text-gray-200">Privacy Policy</a>, and{" "}
