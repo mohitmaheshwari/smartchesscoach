@@ -1,0 +1,602 @@
+"""All 125 conditioned-rate detectors, defined in one sentence each.
+
+Mohit, 2026-11-30: "try to define each one with your own claude classifier
+in one sentence ... so plan is first define each detector and then develop
+algorithm for that."
+
+This file is that step, for catalogue categories 01, 02, 03, 04, 18, 19, 21
+and 22 -- the rows whose contracts are a rate on a conditioned slice rather
+than a chess pattern on a board.
+
+Every row carries:
+  * the plain sentence, in terms a non-engineer can check,
+  * the exact slice, baseline and metric when it runs today,
+  * the NAMED blocker when it does not.
+
+The sentence and the configuration live in the same record on purpose. A
+definition kept in a separate document drifts away from the code within a
+week; this one cannot, because the runner reads the same object the reader
+does.
+
+A definition proved CHEAP TO TEST on 2026-11-30: CG-01-02's shorthand,
+"blunders more against +200 opponents", was defined, built and measured on
+14 players inside an hour, and it is false -- nine of the fourteen blunder
+LESS against stronger opponents, and think longer. The catalogue's own
+wording ("forgoes sound active options") had already said the sharper
+thing. That is what the definition step is for.
+
+STATUS values
+-------------
+READY        runs on behaviour_conditioned_rate today, fires or stays silent
+OBSERVATION  the contract asks for a reported summary, not a diagnosis, so
+             it reports rates and never "fires" (category 21 says this in
+             its own title: "observations, not diagnoses")
+PRIMITIVE    needs one chess classification we do not store; blocker names it
+SESSION      same shape, but the unit is a game or a session, not a move;
+             needs the sequence engine, which is not built yet
+DATA         needs data we do not capture; blocker names it
+COMPOSITE    combines other detectors, so it waits on its inputs
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional
+
+READY = "READY"
+OBSERVATION = "OBSERVATION"
+PRIMITIVE = "PRIMITIVE"
+SESSION = "SESSION"
+DATA = "DATA"
+COMPOSITE = "COMPOSITE"
+
+# A row may be READY and still carry a `confound`: the engine can run it,
+# but its own MUST NOT FIRE clause names a rival explanation we have not
+# excluded. Those fires are measurements, not findings, and must not
+# reach a player until the control exists.
+
+
+@dataclass(frozen=True)
+class Row:
+    detector_id: str
+    name: str
+    sentence: str
+    status: str
+    slice_key: Optional[str] = None
+    baseline_key: Optional[str] = None
+    metric_key: Optional[str] = None
+    direction: str = "higher"
+    corroborator: Optional[str] = None      # a second metric that must agree
+    blocker: Optional[str] = None
+    confound: Optional[str] = None   # it runs, but a named rival
+                                     # explanation is not yet excluded
+    min_slice: int = 60
+    min_baseline: int = 60
+
+
+def R(*a, **k) -> Row:
+    return Row(*a, **k)
+
+
+ROWS: List[Row] = [
+
+    # ---- 01  Confidence and opponent-dependent behaviour  (12) ----------
+    R("CG-01-01", "Overconfidence",
+      "Against opponents at least 200 points weaker, he makes avoidable "
+      "errors more often than in his even games, and rushes more while "
+      "doing it.",
+      READY, "opponent_weaker", "opponent_even", "avoidable_error_rate",
+      corroborator="rushed_rate"),
+    R("CG-01-02", "Underconfidence",
+      "Against stronger opponents he picks a passive move over a safe "
+      "active one more often than he normally does.",
+      PRIMITIVE,
+      blocker="move_activity_class: nothing stored says whether a move is "
+              "active or passive. Measured 2026-11-30, the blunder-rate "
+              "shorthand for this is false on our corpus."),
+    R("CG-01-03", "Rating intimidation",
+      "His avoidable-error rate is higher against opponents 200+ points "
+      "stronger than in his own even games, same time control.",
+      READY, "opponent_stronger", "opponent_even", "avoidable_error_rate"),
+    R("CG-01-04", "Opponent underestimation",
+      "Against weaker opponents he ignores a real opponent threat more "
+      "often than usual, and does it quickly.",
+      PRIMITIVE,
+      blocker="threat_was_ignorable: needs CG-05-02's prover -- a concrete "
+              "opponent threat existed and the move failed to address it."),
+    R("CG-01-05", "Strong-opponent focus",
+      "He finds the best move more often against stronger opponents than "
+      "in his even games, and spends longer doing it.",
+      READY, "opponent_stronger", "opponent_even", "best_move_rate",
+      corroborator="median_seconds"),
+    R("CG-01-06", "Excessive respect",
+      "Against stronger opponents he concedes ground when a safe active "
+      "move was available.",
+      PRIMITIVE, blocker="move_activity_class (same as CG-01-02)."),
+    R("CG-01-07", "Unnecessary aggression",
+      "Against weaker opponents he starts attacks that do not work when a "
+      "sound quiet move was there.",
+      PRIMITIVE,
+      blocker="unsound_attack_class: needs an attack-initiation classifier."),
+    R("CG-01-08", "Equal-opponent performance",
+      "What his results and decision quality look like against opponents "
+      "within 100 points, in one time control.",
+      OBSERVATION, "opponent_even", "all_decisions", "avoidable_error_rate"),
+    R("CG-01-09", "Winning-position complacency",
+      "Once he is clearly winning, his avoidable-error rate goes up "
+      "compared with his balanced positions.",
+      READY, "winning", "balanced", "avoidable_error_rate",
+      confound="winning positions are harder to convert, so a higher "
+              "error rate there may be difficulty, not complacency. The "
+              "contract's MUST NOT FIRE names 'Hard conversion' "
+              "explicitly. Needs a conversion-difficulty control."),
+    R("CG-01-10", "Material-advantage carelessness",
+      "After winning material he stops watching piece safety.",
+      PRIMITIVE,
+      blocker="material_balance: cheap to derive from fen_before, but no "
+              "stored field carries it and the loader does not read FENs."),
+    R("CG-01-11", "Confidence recovery",
+      "After a blunder, how his decision quality compares with his play "
+      "before it in the same games.",
+      OBSERVATION, "after_own_blunder", "before_any_blunder",
+      "best_move_rate"),
+    R("CG-01-12", "Decision hesitation",
+      "He spends longer on ordinary, non-critical decisions than on the "
+      "critical ones.",
+      PRIMITIVE,
+      blocker="is_critical is OUTCOME-DERIVED, so it cannot slice the position before the move. analysis_interpreter.py:440 sets it when cp_loss >= 100; verified in stored data 2026-11-30 -- 100% of >=100cp errors are marked critical and 90.6% of critical moves are >=100cp errors. Needs a pre-move criticality measure, not derived from the error (Mohit ruling 5)."),
+
+    # ---- 02  Impulsiveness and patience  (14) ---------------------------
+    R("CG-02-01", "Impulsive move",
+      "Moves he plays unusually fast for him carry a higher avoidable-"
+      "error rate than his normal-pace moves.",
+      READY, "rushed", "normal_pace", "avoidable_error_rate"),
+    R("CG-02-02", "Critical-position rushing",
+      "At decisions the analysis marks critical, the ones he rushes go "
+      "wrong more often than the critical ones he does not rush.",
+      PRIMITIVE,
+      blocker="is_critical is OUTCOME-DERIVED, so it cannot slice the position before the move. analysis_interpreter.py:440 sets it when cp_loss >= 100; verified in stored data 2026-11-30 -- 100% of >=100cp errors are marked critical and 90.6% of critical moves are >=100cp errors. Needs a pre-move criticality measure, not derived from the error (Mohit ruling 5)."),
+    R("CG-02-03", "Capture temptation",
+      "When he plays a capture, it is an avoidable error more often than "
+      "when he plays a non-capture.",
+      READY, "played_capture", "played_non_capture", "avoidable_error_rate",
+      confound="a forced recapture is a capture. The contract's MUST NOT "
+              "FIRE names 'forced capture'. Needs CG-02-05's is_recapture "
+              "to exclude them."),
+    R("CG-02-04", "Check temptation",
+      "When he gives check, it is an avoidable error more often than when "
+      "he does not.",
+      READY, "played_check", "played_non_check", "avoidable_error_rate",
+      confound="a forced or mate-delivering check is a check. The "
+              "contract's MUST NOT FIRE names 'forced mate' and 'sound "
+              "forcing check'. Needs a forced-move exclusion."),
+    R("CG-02-05", "Automatic recapture",
+      "He recaptures straight away when a better in-between move existed.",
+      PRIMITIVE,
+      blocker="is_recapture: needs the previous ply's capture square; the "
+              "loader does not carry opponent moves."),
+    R("CG-02-06", "Premature attack",
+      "He attacks before the preparation the attack needed.",
+      PRIMITIVE, blocker="attack_initiation_class (same as CG-01-07)."),
+    R("CG-02-07", "Premature sacrifice",
+      "His sacrifices are avoidable errors more often than his other "
+      "moves are.",
+      READY, "sacrifice", "all_decisions", "avoidable_error_rate"),
+    R("CG-02-08", "Premature pawn break",
+      "He breaks in the centre before the break is supported.",
+      PRIMITIVE, blocker="pawn_break_class: no stored field marks a break."),
+    R("CG-02-09", "Impatient simplification",
+      "He releases tension or trades into a worse position when holding "
+      "was safe.",
+      PRIMITIVE, blocker="tension_release_class."),
+    R("CG-02-10", "Quiet-position impatience",
+      "In calm positions he manufactures complications that do not work.",
+      PRIMITIVE, blocker="unsound_complication_class."),
+    R("CG-02-11", "Unnecessary forcing moves",
+      "When he plays a forcing move and the best move was not forcing, he "
+      "errs more often than when both he and the best move were quiet.",
+      READY, "forcing_when_best_was_not", "quiet_when_best_was_quiet",
+      "avoidable_error_rate"),
+    R("CG-02-12", "Overthinking",
+      "The extra time he spends on his slowest moves buys no extra "
+      "accuracy over his normal-pace moves.",
+      READY, "slow", "normal_pace", "best_move_rate", direction="lower",
+      confound="players think longer on harder positions, so slower moves "
+              "scoring worse may be difficulty, not overthinking. The "
+              "contract's MUST NOT FIRE names 'A difficult decision "
+              "deserving time'. Needs pre-move difficulty, itself "
+              "blocked."),
+    R("CG-02-13", "Plan abandonment",
+      "He drops a working plan with nothing on the board forcing him to.",
+      PRIMITIVE, blocker="plan_continuity_class."),
+    R("CG-02-14", "Repetitive maneuvering",
+      "He shuffles the same pieces without improving anything.",
+      PRIMITIVE,
+      blocker="maneuver_repetition: derivable from the move list, but the "
+              "loader keeps no per-piece move history."),
+
+    # ---- 03  Pressure handling and resilience  (15) ---------------------
+    R("CG-03-01", "Time-pressure collapse",
+      "His decision quality falls when his own clock is genuinely low.",
+      DATA,
+      blocker="clock remaining. human_model.clocks_s exists on 282 of 600 "
+              "sampled games (47%); the loader does not read it yet."),
+    R("CG-03-02", "Positional-pressure collapse",
+      "When he is somewhat worse but not lost, his avoidable-error rate "
+      "is higher than in balanced positions.",
+      READY, "slightly_worse", "balanced", "avoidable_error_rate",
+      confound="worse positions are harder, so a higher error rate there "
+              "may be difficulty, not collapse. The contract's MUST NOT "
+              "FIRE names 'simple disadvantage without further "
+              "deterioration'. Needs a viable-defence check."),
+    R("CG-03-03", "Complexity overload",
+      "His errors rise disproportionately in positions with several real "
+      "branches.",
+      PRIMITIVE,
+      blocker="pre_move_difficulty, and Mohit's ruling of 2026-11-30 "
+              "forbids defining it from the resulting error."),
+    R("CG-03-04", "Post-blunder collapse",
+      "In the ten plies after his own blunder, he errs more often than he "
+      "did before any blunder in the same games.",
+      READY, "after_own_blunder", "before_any_blunder",
+      "avoidable_error_rate",
+      confound="after a blunder the position is worse, and worse "
+              "positions already carry a higher error rate (measured by "
+              "CG-03-02 on the same players). Needs the comparison "
+              "matched on evaluation."),
+    R("CG-03-05", "Post-blunder recovery",
+      "After his own blunder he still finds the best move as often as "
+      "before it.",
+      READY, "after_own_blunder", "before_any_blunder", "best_move_rate",
+      confound="after a blunder more replies are forced, which raises the "
+              "best-move rate without any recovery. The contract's MUST "
+              "NOT FIRE names 'Only forced moves'. Needs a forced-move "
+              "exclusion."),
+    R("CG-03-06", "Material-loss response",
+      "His pace and quality change after he actually loses material.",
+      PRIMITIVE, blocker="material_balance (same as CG-01-10)."),
+    R("CG-03-07", "King-attack response",
+      "Facing a real threat to his king, he answers it or misses it.",
+      PRIMITIVE, blocker="king_threat_prover."),
+    R("CG-03-08", "Defensive resilience",
+      "In clearly worse positions he still finds the best move as often "
+      "as in balanced ones.",
+      READY, "losing", "balanced", "best_move_rate",
+      confound="in lost positions more replies are forced. Same exclusion "
+              "as CG-03-05."),
+    R("CG-03-09", "Must-win performance",
+      "How he plays when the situation genuinely requires a win.",
+      DATA, blocker="event standings and stated goals are not captured."),
+    R("CG-03-10", "Critical-moment performance",
+      "At decisions the analysis marks critical, he finds the best move "
+      "less often than at ordinary ones.",
+      PRIMITIVE,
+      blocker="is_critical is OUTCOME-DERIVED, so it cannot slice the position before the move. analysis_interpreter.py:440 sets it when cp_loss >= 100; verified in stored data 2026-11-30 -- 100% of >=100cp errors are marked critical and 90.6% of critical moves are >=100cp errors. Needs a pre-move criticality measure, not derived from the error (Mohit ruling 5)."),
+    R("CG-03-11", "Endgame pressure",
+      "His avoidable-error rate is higher in the endgame than in the "
+      "middlegame.",
+      READY, "endgame", "middlegame", "avoidable_error_rate"),
+    R("CG-03-12", "Comeback ability",
+      "He turns a sustained bad position back into a playable one.",
+      SESSION, blocker="needs per-game evaluation episodes."),
+    R("CG-03-13", "Counterplay resilience",
+      "When worse, he finds active resources instead of waiting.",
+      PRIMITIVE, blocker="move_activity_class (same as CG-01-02)."),
+    R("CG-03-14", "Premature resignation",
+      "He resigns while the position was still realistically playable.",
+      SESSION,
+      blocker="game-level: needs termination plus the evaluation at the "
+              "final ply; both stored, the sequence engine is not built."),
+    R("CG-03-15", "Excessive risk after setback",
+      "After a setback he chooses the sharper, worse continuation.",
+      PRIMITIVE, blocker="risk_class."),
+
+    # ---- 04  Tilt, consistency and session behaviour  (15) --------------
+    R("CG-04-01", "Loss-streak deterioration",
+      "His decision quality drops across a run of consecutive losses.",
+      SESSION, blocker="needs games ordered by played_at_utc into streaks."),
+    R("CG-04-02", "Win-streak deterioration",
+      "His error rate rises during a winning run even though he keeps "
+      "winning.",
+      SESSION, blocker="same streak sequencing."),
+    R("CG-04-03", "Revenge-queue pattern",
+      "He starts the next game unusually quickly after a loss, compared "
+      "with his own normal gap between games.",
+      SESSION, blocker="needs inter-game intervals from played_at_utc."),
+    R("CG-04-04", "Possible tilt episode",
+      "Several signals -- rushing, worsening quality, fast requeue -- "
+      "cluster together after a setback.",
+      COMPOSITE, blocker="waits on CG-04-01, CG-04-03 and CG-02-01."),
+    R("CG-04-05", "Session fatigue pattern",
+      "His quality declines as a sitting gets longer.",
+      SESSION, blocker="needs session boundaries from played_at_utc gaps."),
+    R("CG-04-06", "Warm-up effect",
+      "His first games of a sitting differ from his later ones.",
+      SESSION, blocker="same session boundaries."),
+    R("CG-04-07", "Marathon-session decline",
+      "In unusually long sittings he plays worse than in his short ones.",
+      SESSION, blocker="same session boundaries."),
+    R("CG-04-08", "Break effectiveness",
+      "His quality improves after an observable break.",
+      SESSION, blocker="same session boundaries."),
+    R("CG-04-09", "Opening repetition after loss",
+      "After losing to a specific opening mistake he plays the same "
+      "mistake again.",
+      SESSION, blocker="needs per-opening history ordered in time."),
+    R("CG-04-10", "Rating-loss recovery pattern",
+      "After a measurable rating drop his pace, risk or frequency changes.",
+      SESSION, blocker="needs the rating series over dated games."),
+    R("CG-04-11", "Time-control switching",
+      "He switches time control after setbacks more than he otherwise "
+      "would.",
+      SESSION, blocker="needs the ordered game sequence."),
+    R("CG-04-12", "Performance volatility",
+      "His game-to-game quality swings more than sampling noise explains.",
+      SESSION, blocker="needs per-game quality as a series."),
+    R("CG-04-13", "Time-of-day performance",
+      "He plays differently at different local times of day.",
+      DATA,
+      blocker="local timezone unknown. played_at_utc is stored, but the "
+              "contract forbids firing on an unknown timezone."),
+    R("CG-04-14", "Session sweet spot",
+      "A particular session length goes with his best play.",
+      SESSION, blocker="same session boundaries."),
+    R("CG-04-15", "Abandonment pattern",
+      "He abandons or disconnects repeatedly in one particular context.",
+      SESSION,
+      blocker="termination is stored; needs grouping by context."),
+
+    # ---- 18  Time management  (18) --------------------------------------
+    R("CG-18-01", "Average thinking time",
+      "How long he actually takes over a move, by time control.",
+      OBSERVATION, "all_decisions", "all_decisions", "median_seconds"),
+    R("CG-18-02", "Critical-move time allocation",
+      "He gives critical decisions less time than ordinary ones.",
+      PRIMITIVE,
+      blocker="is_critical is OUTCOME-DERIVED, so it cannot slice the position before the move. analysis_interpreter.py:440 sets it when cp_loss >= 100; verified in stored data 2026-11-30 -- 100% of >=100cp errors are marked critical and 90.6% of critical moves are >=100cp errors. Needs a pre-move criticality measure, not derived from the error (Mohit ruling 5)."),
+    R("CG-18-03", "Easy-move time waste",
+      "He burns his slowest thinks on decisions that are not critical.",
+      PRIMITIVE,
+      blocker="is_critical is OUTCOME-DERIVED, so it cannot slice the position before the move. analysis_interpreter.py:440 sets it when cp_loss >= 100; verified in stored data 2026-11-30 -- 100% of >=100cp errors are marked critical and 90.6% of critical moves are >=100cp errors. Needs a pre-move criticality measure, not derived from the error (Mohit ruling 5)."),
+    R("CG-18-04", "Difficult-move rushing",
+      "At critical decisions he rushes more often than at ordinary ones.",
+      PRIMITIVE,
+      blocker="is_critical is OUTCOME-DERIVED, so it cannot slice the position before the move. analysis_interpreter.py:440 sets it when cp_loss >= 100; verified in stored data 2026-11-30 -- 100% of >=100cp errors are marked critical and 90.6% of critical moves are >=100cp errors. Needs a pre-move criticality measure, not derived from the error (Mohit ruling 5)."),
+    R("CG-18-05", "Opening time consumption",
+      "How much time he actually uses in the opening.",
+      OBSERVATION, "opening", "middlegame", "median_seconds"),
+    R("CG-18-06", "Middlegame time consumption",
+      "How much time he actually uses in the middlegame.",
+      OBSERVATION, "middlegame", "endgame", "median_seconds"),
+    R("CG-18-07", "Endgame time reserve",
+      "How much clock he has left when the endgame starts.",
+      DATA, blocker="clock remaining (same as CG-03-01)."),
+    R("CG-18-08", "Self-created time trouble",
+      "He reaches a low clock because of his own earlier spending.",
+      DATA, blocker="clock remaining (same as CG-03-01)."),
+    R("CG-18-09", "Time-trouble effectiveness",
+      "How well he plays when the clock is genuinely short.",
+      DATA, blocker="clock remaining (same as CG-03-01)."),
+    R("CG-18-10", "Increment utilization",
+      "In increment games he uses the added time to keep a usable clock.",
+      DATA,
+      blocker="increment is not parsed; time_control stores a category "
+              "string such as 'blitz', not the base+increment."),
+    R("CG-18-11", "Flagging vulnerability",
+      "He loses on time repeatedly in positions that were still playable.",
+      SESSION,
+      blocker="termination is stored; needs the game-level pairing with "
+              "the final evaluation."),
+    R("CG-18-12", "Speed-versus-accuracy relationship",
+      "How his accuracy at his fastest moves compares with his slowest.",
+      OBSERVATION, "rushed", "slow", "best_move_rate"),
+    R("CG-18-13", "Fast-move reliability",
+      "His fast moves find the best move less often than his normal-pace "
+      "moves.",
+      READY, "rushed", "normal_pace", "best_move_rate", direction="lower"),
+    R("CG-18-14", "Slow-move reliability",
+      "His slow moves find the best move more often than his normal-pace "
+      "moves.",
+      READY, "slow", "normal_pace", "best_move_rate"),
+    R("CG-18-15", "Time-advantage exploitation",
+      "With a real clock lead he converts it without taking board risk.",
+      DATA, blocker="the opponent's clock is not stored."),
+    R("CG-18-16", "Time-disadvantage resilience",
+      "With a real clock deficit he keeps his decision quality.",
+      DATA, blocker="the opponent's clock is not stored."),
+    R("CG-18-17", "Clock-awareness pattern",
+      "He changes pace appropriately as his clock runs down.",
+      DATA, blocker="clock remaining (same as CG-03-01)."),
+    R("CG-18-18", "Optimal personal thinking time",
+      "The band of move times that goes with his best decisions.",
+      SESSION,
+      blocker="needs a multi-bucket curve, not a two-group comparison."),
+
+    # ---- 19  Advantage conversion and survival  (16) --------------------
+    R("CG-19-01", "Winning-position conversion",
+      "Once clearly winning, he reaches a board win.",
+      SESSION, blocker="needs per-game evaluation episodes."),
+    R("CG-19-02", "Material-advantage conversion",
+      "He converts a real material lead.",
+      SESSION, blocker="needs episodes plus material_balance."),
+    R("CG-19-03", "Positional-advantage conversion",
+      "He turns a stable positional edge into something concrete.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-04", "Initiative conversion",
+      "He turns temporary pressure into a lasting gain before it fades.",
+      SESSION, blocker="needs episodes plus an initiative measure."),
+    R("CG-19-05", "Opening advantage conversion",
+      "An edge he had leaving the opening is still there later.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-06", "Advantage leakage",
+      "A run of small concessions erodes an advantage he had.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-07", "Winning-to-losing collapse",
+      "A winning position becomes a losing one through his own moves.",
+      SESSION, blocker="needs episodes, counted once per episode."),
+    R("CG-19-08", "Winning-to-drawn failure",
+      "A winning position becomes a draw through an avoidable choice.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-09", "Draw-to-loss failure",
+      "A balanced position becomes losing through an avoidable choice.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-10", "Losing-to-drawn recovery",
+      "He saves a lost position into a draw.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-11", "Losing-to-winning comeback",
+      "He turns a lost position into a winning one and takes the chance.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-12", "Opponent-mistake exploitation",
+      "When the opponent errs, he plays the move that collects it.",
+      SESSION,
+      blocker="needs the opponent's rows, which the loader filters out."),
+    R("CG-19-13", "Missed second chance",
+      "Offered a renewed chance after missing one, he misses it again.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-14", "Game-closing efficiency",
+      "In a won game he finishes without taking needless risk.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-15", "Practical survival",
+      "In a worse but playable position he keeps real chances alive.",
+      SESSION, blocker="needs episodes."),
+    R("CG-19-16", "Advantage volatility",
+      "Several real swings happen inside one game.",
+      SESSION, blocker="needs episodes."),
+
+    # ---- 21  Context-specific performance (observations)  (22) ----------
+    R("CG-21-01", "White performance",
+      "How he plays as White compared with as Black.",
+      OBSERVATION, "as_white", "as_black", "avoidable_error_rate"),
+    R("CG-21-02", "Black performance",
+      "How he plays as Black compared with as White.",
+      OBSERVATION, "as_black", "as_white", "avoidable_error_rate"),
+    R("CG-21-03", "Bullet performance",
+      "How he plays in bullet.",
+      OBSERVATION, "tc_bullet", "all_decisions", "avoidable_error_rate",
+      min_slice=60, min_baseline=60),
+    R("CG-21-04", "Blitz performance",
+      "How he plays in blitz.",
+      OBSERVATION, "tc_blitz", "all_decisions", "avoidable_error_rate"),
+    R("CG-21-05", "Rapid performance",
+      "How he plays in rapid.",
+      OBSERVATION, "tc_rapid", "all_decisions", "avoidable_error_rate"),
+    R("CG-21-06", "Classical performance",
+      "How he plays in classical.",
+      OBSERVATION, "tc_classical", "all_decisions", "avoidable_error_rate"),
+    R("CG-21-07", "Stronger opponents",
+      "How he plays against opponents 200+ points above him.",
+      OBSERVATION, "opponent_stronger", "opponent_even",
+      "avoidable_error_rate"),
+    R("CG-21-08", "Weaker opponents",
+      "How he plays against opponents 200+ points below him.",
+      OBSERVATION, "opponent_weaker", "opponent_even",
+      "avoidable_error_rate"),
+    R("CG-21-09", "Open positions",
+      "How he plays with the centre open.",
+      PRIMITIVE, blocker="pawn_structure_class: open / closed / semi-open."),
+    R("CG-21-10", "Closed positions",
+      "How he plays with the centre locked.",
+      PRIMITIVE, blocker="pawn_structure_class."),
+    R("CG-21-11", "Semi-open positions",
+      "How he plays with the centre partly open.",
+      PRIMITIVE, blocker="pawn_structure_class."),
+    R("CG-21-12", "Tactical positions",
+      "How he plays where forcing options genuinely exist.",
+      OBSERVATION, "had_forcing_options", "no_forcing_options",
+      "avoidable_error_rate"),
+    R("CG-21-13", "Strategic positions",
+      "How he plays where no forcing option exists.",
+      OBSERVATION, "no_forcing_options", "had_forcing_options",
+      "avoidable_error_rate"),
+    R("CG-21-14", "Complex positions",
+      "How he plays where several real branches compete.",
+      PRIMITIVE,
+      blocker="pre_move_difficulty, not derived from the error (ruling 5)."),
+    R("CG-21-15", "Simple positions",
+      "How he plays where the choice is genuinely manageable.",
+      PRIMITIVE, blocker="pre_move_difficulty (same as CG-21-14)."),
+    R("CG-21-16", "Symmetrical positions",
+      "How he plays with mirrored structures.",
+      PRIMITIVE, blocker="structure_symmetry_class."),
+    R("CG-21-17", "Asymmetrical positions",
+      "How he plays with structural imbalance.",
+      PRIMITIVE, blocker="structure_symmetry_class."),
+    R("CG-21-18", "Queenless positions",
+      "How he plays once both queens are off.",
+      PRIMITIVE,
+      blocker="queens_on_board: one line from fen_before, but the loader "
+              "does not read FENs."),
+    R("CG-21-19", "Opposite-side castling",
+      "How he plays when the kings castle on opposite wings.",
+      PRIMITIVE, blocker="castling_sides: derivable from the move history."),
+    R("CG-21-20", "Tournament performance",
+      "How he plays in verified tournament games.",
+      DATA, blocker="event format and standings are not captured."),
+    R("CG-21-21", "Casual versus rated",
+      "How his rated games compare with his casual ones.",
+      DATA, blocker="rated/casual metadata is not stored on games."),
+    R("CG-21-22", "Familiar versus unfamiliar openings",
+      "How he plays openings he has met before versus new ones.",
+      SESSION,
+      blocker="needs each opening's prior exposure count, in time order."),
+
+    # ---- 22  Rating and development  (13) -------------------------------
+    R("CG-22-01", "Rating trend",
+      "His rating is moving in one direction over enough dated games.",
+      SESSION, blocker="needs the rating series over dated games."),
+    R("CG-22-02", "Rating volatility",
+      "His rating or measured performance swings more than noise.",
+      SESSION, blocker="needs the rating series."),
+    R("CG-22-03", "Rating plateau",
+      "Over an active stretch neither rating nor measured skill moves.",
+      SESSION, blocker="needs the rating series."),
+    R("CG-22-04", "Rating regression",
+      "A sustained decline beyond ordinary variation.",
+      SESSION, blocker="needs the rating series."),
+    R("CG-22-05", "Performance rating",
+      "What his results imply about his strength, with uncertainty.",
+      SESSION, blocker="needs results against reliable opponent ratings."),
+    R("CG-22-06", "Skill-rating mismatch",
+      "One measured skill is far from the benchmark for his rating band.",
+      SESSION,
+      blocker="needs a peer benchmark across players; 55 users have 40+ "
+              "analysed games, so the cohort exists but is not built."),
+    R("CG-22-07", "Hidden strength",
+      "One measured skill is well above what his rating would suggest.",
+      SESSION, blocker="needs the same peer benchmark."),
+    R("CG-22-08", "Primary rating bottleneck",
+      "The one trainable weakness costing him the most.",
+      COMPOSITE, blocker="waits on validated per-weakness opportunity rates."),
+    R("CG-22-09", "Secondary rating bottleneck",
+      "The next distinct trainable weakness after the first is separated.",
+      COMPOSITE, blocker="waits on CG-22-08."),
+    R("CG-22-10", "Rating readiness",
+      "Several validated skills approach the benchmark for a higher band.",
+      COMPOSITE, blocker="waits on CG-22-06."),
+    R("CG-22-11", "Potential improvement range",
+      "A conditional scenario, reported only when the assumptions hold.",
+      COMPOSITE,
+      blocker="abstains by default; the contract requires supported "
+              "assumptions and forbids an invented range."),
+    R("CG-22-12", "Cross-time-control skill transfer",
+      "A skill that improved in one time control shows up in another.",
+      SESSION, blocker="needs per-skill series by time control."),
+    R("CG-22-13", "Plateau cause candidates",
+      "During a confirmed plateau, which weaknesses plausibly explain it.",
+      COMPOSITE, blocker="waits on CG-22-03."),
+]
+
+
+BY_ID: Dict[str, Row] = {r.detector_id: r for r in ROWS}
+
+
+def runnable() -> List[Row]:
+    """Rows the conditioned-rate engine can evaluate today."""
+    return [r for r in ROWS if r.status in (READY, OBSERVATION)]
+
+
+def status_counts() -> Dict[str, int]:
+    out: Dict[str, int] = {}
+    for r in ROWS:
+        out[r.status] = out.get(r.status, 0) + 1
+    return out

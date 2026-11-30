@@ -1,0 +1,566 @@
+"""One engine for the conditioned-rate half of the detector catalogue.
+
+WHY THIS EXISTS
+---------------
+Reading the 125 contracts in catalogue categories 01, 02, 03, 04, 18, 19, 21
+and 22 together, they are not 125 algorithms. They are one algorithm asked
+125 questions:
+
+    take a SLICE of this player's own decisions,
+    measure a RATE we already store,
+    compare it against a matched BASELINE of the same player,
+    and require REPETITION before saying anything.
+
+CG-01-03 is (opponent stronger) x (decision quality) vs (his even games).
+CG-01-09 is (after a winning advantage) x (error rate) vs (matched positions).
+CG-18-04 is (unusually quick for him) x (error rate) vs (his normal pace).
+Same engine, three configurations.
+
+This matters because the expensive half of the catalogue -- proving a skewer
+exists on a board -- costs roughly a day per detector. These cost a row of
+configuration, because every field they need is already stored.
+
+WHAT IT REFUSES TO DO
+---------------------
+Nearly every MUST NOT FIRE clause in these categories says some version of
+"a difference alone is not a finding". So:
+
+  * The baseline is always the SAME PLAYER. Never another player, never a
+    population average. CG-01-02 forbids crediting "a stronger opponent
+    simply creating harder decisions"; only the player's own matched
+    decisions control for that.
+  * Every verdict carries a permutation test. The slice labels are shuffled
+    within the player's own data; if chance reproduces the observed gap
+    often, the detector stays silent. A rate difference without this is the
+    thing the contracts call "a single result is not a behavioral finding".
+  * Minimum sample on BOTH sides, declared per detector, checked before any
+    arithmetic.
+  * Time control is held fixed inside a comparison unless a detector names
+    it as the slice. A 393.9s median move inside a slice of blitz games is a
+    correspondence game leaking in, measured 2026-11-30.
+
+NOTHING HERE PROVES A MENTAL STATE. CG-01-01 says it outright: "Do not infer
+a mental state from rating gap alone." A fired detector here is a measured
+behavioural regularity, and the name it carries is a label for that
+regularity, never a claim about what the player felt.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import statistics
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+# ---------------------------------------------------------------- facts ---
+
+
+@dataclass(frozen=True)
+class GameFacts:
+    """Everything a game-level slice may condition on. All stored fields."""
+    game_id: str
+    rating_gap: Optional[int] = None
+    time_control: Optional[str] = None
+    result: Optional[str] = None
+    user_color: Optional[str] = None
+    played_at: Optional[str] = None
+    opening_name: Optional[str] = None
+    termination: Optional[str] = None
+    user_rating: Optional[int] = None
+    won: Optional[bool] = None
+    lost: Optional[bool] = None
+
+
+@dataclass(frozen=True)
+class MoveFacts:
+    """One of the player's own decisions. Every field here is stored today."""
+    game_id: str
+    move_number: Optional[int] = None
+    cp_loss: Optional[float] = None
+    eval_before: Optional[float] = None
+    eval_after: Optional[float] = None
+    is_best: Optional[bool] = None
+    is_critical: Optional[bool] = None
+    is_sacrifice: Optional[bool] = None
+    secs: Optional[float] = None
+    is_capture: Optional[bool] = None
+    is_check: Optional[bool] = None
+    forcing: Optional[bool] = None
+    best_was_forcing: Optional[bool] = None
+    had_forcing_options: Optional[bool] = None
+    phase: str = "middlegame"
+    secs_ratio: Optional[float] = None
+    plies_since_blunder: Optional[int] = None
+
+
+@dataclass
+class PlayerData:
+    user_id: str
+    games: Dict[str, GameFacts] = field(default_factory=dict)
+    moves: List[MoveFacts] = field(default_factory=list)
+
+    def game_of(self, m: MoveFacts) -> Optional[GameFacts]:
+        return self.games.get(m.game_id)
+
+
+# --------------------------------------------------------------- slices ---
+# A slice answers: does this decision belong in the group being measured?
+
+SliceFn = Callable[[MoveFacts, GameFacts], bool]
+SLICES: Dict[str, SliceFn] = {}
+
+
+def slice_fn(name: str):
+    def deco(fn: SliceFn) -> SliceFn:
+        SLICES[name] = fn
+        return fn
+    return deco
+
+
+def _gap(g: GameFacts) -> Optional[float]:
+    return g.rating_gap if isinstance(g.rating_gap, (int, float)) else None
+
+
+@slice_fn("opponent_stronger")
+def _sl_stronger(m, g):
+    v = _gap(g)
+    return v is not None and v >= 200
+
+
+@slice_fn("opponent_weaker")
+def _sl_weaker(m, g):
+    v = _gap(g)
+    return v is not None and v <= -200
+
+
+@slice_fn("opponent_even")
+def _sl_even(m, g):
+    v = _gap(g)
+    return v is not None and abs(v) <= 100
+
+
+@slice_fn("all_decisions")
+def _sl_all(m, g):
+    return True
+
+
+@slice_fn("winning")
+def _sl_winning(m, g):
+    return m.eval_before is not None and m.eval_before >= 300
+
+
+@slice_fn("losing")
+def _sl_losing(m, g):
+    return m.eval_before is not None and m.eval_before <= -300
+
+
+@slice_fn("slightly_worse")
+def _sl_worse(m, g):
+    return m.eval_before is not None and -300 < m.eval_before <= -100
+
+
+@slice_fn("balanced")
+def _sl_balanced(m, g):
+    return m.eval_before is not None and abs(m.eval_before) < 100
+
+
+@slice_fn("critical")
+def _sl_crit(m, g):
+    return m.is_critical is True
+
+
+@slice_fn("not_critical")
+def _sl_notcrit(m, g):
+    return m.is_critical is False
+
+
+@slice_fn("rushed")
+def _sl_rushed(m, g):
+    return m.secs_ratio is not None and m.secs_ratio <= 0.4
+
+
+@slice_fn("normal_pace")
+def _sl_normal(m, g):
+    return m.secs_ratio is not None and 0.6 <= m.secs_ratio <= 2.0
+
+
+@slice_fn("slow")
+def _sl_slow(m, g):
+    return m.secs_ratio is not None and m.secs_ratio >= 3.0
+
+
+@slice_fn("played_capture")
+def _sl_cap(m, g):
+    return m.is_capture is True
+
+
+@slice_fn("played_non_capture")
+def _sl_noncap(m, g):
+    return m.is_capture is False
+
+
+@slice_fn("played_check")
+def _sl_check(m, g):
+    return m.is_check is True
+
+
+@slice_fn("played_non_check")
+def _sl_noncheck(m, g):
+    return m.is_check is False
+
+
+@slice_fn("forcing_when_best_was_not")
+def _sl_forcing_wrong(m, g):
+    return m.forcing is True and m.best_was_forcing is False
+
+
+@slice_fn("quiet_when_best_was_quiet")
+def _sl_quiet_right(m, g):
+    return m.forcing is False and m.best_was_forcing is False
+
+
+@slice_fn("after_own_blunder")
+def _sl_after_blunder(m, g):
+    return (m.plies_since_blunder is not None
+            and 1 <= m.plies_since_blunder <= 10)
+
+
+@slice_fn("before_any_blunder")
+def _sl_before_blunder(m, g):
+    return m.plies_since_blunder is None
+
+
+@slice_fn("opening")
+def _sl_opening(m, g):
+    return m.phase == "opening"
+
+
+@slice_fn("middlegame")
+def _sl_middle(m, g):
+    return m.phase == "middlegame"
+
+
+@slice_fn("endgame")
+def _sl_endgame(m, g):
+    return m.phase == "endgame"
+
+
+@slice_fn("as_white")
+def _sl_white(m, g):
+    return g.user_color == "white"
+
+
+@slice_fn("as_black")
+def _sl_black(m, g):
+    return g.user_color == "black"
+
+
+@slice_fn("sacrifice")
+def _sl_sac(m, g):
+    return m.is_sacrifice is True
+
+
+@slice_fn("in_a_won_game")
+def _sl_won(m, g):
+    return g.won is True
+
+
+@slice_fn("in_a_lost_game")
+def _sl_lost(m, g):
+    return g.lost is True
+
+
+@slice_fn("tc_bullet")
+def _sl_bullet(m, g):
+    return (g.time_control or "").lower() == "bullet"
+
+
+@slice_fn("tc_blitz")
+def _sl_blitz(m, g):
+    return (g.time_control or "").lower() == "blitz"
+
+
+@slice_fn("tc_rapid")
+def _sl_rapid(m, g):
+    return (g.time_control or "").lower() == "rapid"
+
+
+@slice_fn("tc_classical")
+def _sl_classical(m, g):
+    return (g.time_control or "").lower() in ("classical", "daily")
+
+
+@slice_fn("had_forcing_options")
+def _sl_hadforcing(m, g):
+    return m.had_forcing_options is True
+
+
+@slice_fn("no_forcing_options")
+def _sl_noforcing(m, g):
+    return m.had_forcing_options is False
+
+
+def resolve_slice(key: str) -> SliceFn:
+    """A slice key may be a conjunction: "critical&rushed".
+
+    Several contracts condition on two things at once -- CG-02-02 is a
+    critical decision AND an unusually quick one -- so composition is part
+    of the vocabulary rather than a new slice per pair.
+    """
+    parts = [p.strip() for p in key.split("&") if p.strip()]
+    missing = [p for p in parts if p not in SLICES]
+    if missing:
+        raise KeyError("unknown slice(s): %s" % ", ".join(missing))
+    fns = [SLICES[p] for p in parts]
+    if len(fns) == 1:
+        return fns[0]
+
+    def conjunction(m, g):
+        return all(f(m, g) for f in fns)
+    return conjunction
+
+
+# -------------------------------------------------------------- metrics ---
+# A metric reduces a list of decisions to (numerator, denominator).
+
+MetricFn = Callable[[Sequence[MoveFacts]], Tuple[float, int]]
+METRICS: Dict[str, MetricFn] = {}
+
+# Cap on the pool a permutation test may shuffle, so a metric
+# without a closed form cannot make a run unaffordable.
+PERMUTATION_CAP = 4000
+
+
+def metric_fn(name: str):
+    def deco(fn: MetricFn) -> MetricFn:
+        METRICS[name] = fn
+        return fn
+    return deco
+
+
+def _count(ms, pred):
+    usable = [m for m in ms if pred(m) is not None]
+    return float(sum(1 for m in usable if pred(m))), len(usable)
+
+
+@metric_fn("blunder_rate")
+def _me_blunder(ms):
+    return _count(ms, lambda m: None if m.cp_loss is None else m.cp_loss >= 300)
+
+
+@metric_fn("avoidable_error_rate")
+def _me_error(ms):
+    return _count(ms, lambda m: None if m.cp_loss is None else m.cp_loss >= 100)
+
+
+@metric_fn("inaccuracy_rate")
+def _me_inacc(ms):
+    return _count(ms, lambda m: None if m.cp_loss is None else m.cp_loss >= 50)
+
+
+@metric_fn("best_move_rate")
+def _me_best(ms):
+    return _count(ms, lambda m: m.is_best)
+
+
+@metric_fn("rushed_rate")
+def _me_rushed(ms):
+    return _count(ms, lambda m: None if m.secs_ratio is None
+                  else m.secs_ratio <= 0.4)
+
+
+@metric_fn("slow_rate")
+def _me_slow(ms):
+    return _count(ms, lambda m: None if m.secs_ratio is None
+                  else m.secs_ratio >= 3.0)
+
+
+@metric_fn("mean_cp_loss")
+def _me_meancp(ms):
+    vals = [m.cp_loss for m in ms if m.cp_loss is not None]
+    if not vals:
+        return 0.0, 0
+    # Scaled so one comparator serves every metric: the "rate" it yields is
+    # mean cp_loss, in pawns-of-a-hundred, times the denominator.
+    return float(statistics.fmean(vals)) * len(vals) / 100.0, len(vals)
+
+
+@metric_fn("median_seconds")
+def _me_medsec(ms):
+    vals = [m.secs for m in ms if m.secs is not None]
+    if not vals:
+        return 0.0, 0
+    return float(statistics.median(vals)) * len(vals) / 100.0, len(vals)
+
+
+# Metrics that count successes out of trials. For these the permutation
+# distribution of the difference in proportions is exactly hypergeometric,
+# so the p-value has a closed form and does not need shuffling. That matters:
+# the shuffling version is O(trials x decisions), and the largest player in
+# the corpus has 67,254 of them.
+BINARY_METRICS = frozenset({
+    "blunder_rate", "avoidable_error_rate", "inaccuracy_rate",
+    "best_move_rate", "rushed_rate", "slow_rate",
+})
+
+
+def _one_sided_p(x1: float, n1: int, x2: float, n2: int) -> float:
+    """P(difference in proportions >= the observed one | same process).
+
+    Checked against the shuffling version it replaced, in
+    tests/test_behaviour_conditioned_rate.py, so the speed-up cannot
+    quietly change a verdict.
+
+    Shuffling the slice labels and keeping the group sizes fixed IS the
+    hypergeometric distribution of the slice's success count, so that is
+    what this evaluates: P(X1 >= x1) under the normal approximation to it,
+    with the half-step continuity correction the discreteness requires.
+    A pooled two-proportion z-test without that correction was tried first
+    and disagreed with the shuffling by 0.043 on a tied case.
+    """
+    if n1 <= 0 or n2 <= 0:
+        return 1.0
+    total_n = n1 + n2
+    total_k = x1 + x2
+    if total_k <= 0 or total_k >= total_n or total_n < 2:
+        return 1.0
+    expected = n1 * total_k / float(total_n)
+    var = (n1 * n2 * total_k * (total_n - total_k)
+           / float(total_n * total_n * (total_n - 1)))
+    if var <= 0.0:
+        return 1.0
+    z = (x1 - 0.5 - expected) / math.sqrt(var)
+    return 0.5 * math.erfc(z / math.sqrt(2.0))
+
+
+# -------------------------------------------------------------- verdict ---
+
+
+@dataclass(frozen=True)
+class Verdict:
+    detector_id: str
+    user_id: str
+    fired: bool
+    reason: str
+    slice_num: float = 0.0
+    slice_den: int = 0
+    base_num: float = 0.0
+    base_den: int = 0
+    delta: float = 0.0
+    p_value: float = 1.0
+
+    @property
+    def slice_rate(self) -> float:
+        return 100.0 * self.slice_num / self.slice_den if self.slice_den else 0.0
+
+    @property
+    def base_rate(self) -> float:
+        return 100.0 * self.base_num / self.base_den if self.base_den else 0.0
+
+
+@dataclass(frozen=True)
+class Definition:
+    """A detector. The sentence and the algorithm are the SAME object, so the
+    stated definition cannot drift away from what the code actually does."""
+    detector_id: str
+    name: str
+    sentence: str
+    slice_key: str
+    baseline_key: str
+    metric_key: str
+    direction: str = "higher"
+    min_slice: int = 60
+    min_baseline: int = 60
+    same_time_control: bool = True
+    trials: int = 400
+    alpha: float = 0.05
+
+
+def _apply(pd: PlayerData, key: str) -> List[MoveFacts]:
+    fn = resolve_slice(key)
+    out = []
+    for m in pd.moves:
+        g = pd.game_of(m)
+        if g is None:
+            continue
+        if fn(m, g):
+            out.append(m)
+    return out
+
+
+def evaluate(d: Definition, pd: PlayerData,
+             rng: Optional[random.Random] = None) -> Verdict:
+    """Run one detector for one player. Silent is a first-class answer."""
+    rng = rng or random.Random(20261130)
+    metric = METRICS[d.metric_key]
+
+    sl = _apply(pd, d.slice_key)
+    ba = _apply(pd, d.baseline_key)
+
+    # A decision cannot act as its own control.
+    sl_ids = {id(m) for m in sl}
+    ba = [m for m in ba if id(m) not in sl_ids]
+
+    if d.same_time_control:
+        def tc(m):
+            g = pd.game_of(m)
+            return g.time_control if g else None
+        common = Counter(tc(m) for m in sl + ba if tc(m))
+        if common:
+            keep = common.most_common(1)[0][0]
+            sl = [m for m in sl if tc(m) == keep]
+            ba = [m for m in ba if tc(m) == keep]
+
+    sn, sd = metric(sl)
+    bn, bd = metric(ba)
+    if sd < d.min_slice or bd < d.min_baseline:
+        return Verdict(d.detector_id, pd.user_id, False,
+                       "sample too small (%d vs %d, need %d/%d)"
+                       % (sd, bd, d.min_slice, d.min_baseline),
+                       sn, sd, bn, bd)
+
+    sr, br = 100.0 * sn / sd, 100.0 * bn / bd
+    delta = sr - br if d.direction == "higher" else br - sr
+
+    if d.metric_key in BINARY_METRICS:
+        # Closed form: the same question the shuffling asks, without the
+        # 27 million shuffles a 67,000-decision player would require.
+        if d.direction == "higher":
+            p = _one_sided_p(sn, sd, bn, bd)
+        else:
+            p = _one_sided_p(bn, bd, sn, sd)
+    else:
+        # A median or a mean has no such closed form. Permute, but cap the
+        # pool so cost stays bounded; the test then applies to the capped
+        # sample, which is why PERMUTATION_CAP is declared and not hidden.
+        pool = list(sl) + list(ba)
+        k = len(sl)
+        if len(pool) > PERMUTATION_CAP:
+            frac = PERMUTATION_CAP / float(len(pool))
+            pool = rng.sample(pool, PERMUTATION_CAP)
+            k = max(1, min(len(pool) - 1, int(round(k * frac))))
+        hits = 0
+        for _ in range(d.trials):
+            rng.shuffle(pool)
+            an, ad = metric(pool[:k])
+            cn, cd = metric(pool[k:])
+            if not ad or not cd:
+                continue
+            ar, cr = 100.0 * an / ad, 100.0 * cn / cd
+            shuffled = ar - cr if d.direction == "higher" else cr - ar
+            if shuffled >= delta:
+                hits += 1
+        p = hits / float(d.trials)
+
+    if delta <= 0:
+        return Verdict(d.detector_id, pd.user_id, False,
+                       "no difference in the stated direction",
+                       sn, sd, bn, bd, delta, p)
+    if p > d.alpha:
+        return Verdict(d.detector_id, pd.user_id, False,
+                       "difference not distinguishable from chance",
+                       sn, sd, bn, bd, delta, p)
+    return Verdict(d.detector_id, pd.user_id, True, "fired",
+                   sn, sd, bn, bd, delta, p)
