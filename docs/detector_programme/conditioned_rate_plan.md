@@ -178,3 +178,73 @@ two-proportion z-test and it disagreed with the permutation test by 0.043 on
 a tied case; the fix was the hypergeometric normal approximation with a
 continuity correction, which is what shuffling fixed-size groups actually
 computes.
+
+---
+
+# Episode detectors — the 16-row unlock, built 2026-11-30
+
+`backend/services/game_evaluation_episodes.py`, commits `5357126e` and
+`6a51a83f`. 12 controls. Eleven of the sixteen now run; the other five
+(CG-19-02 material, 19-03 positional, 19-04 initiative, 19-05 opening
+transition, 19-13 renewed chance) need one more input each.
+
+Measured on **3,708 games across 10 players**. Each rate has a real
+opportunity denominator — the chance had to arise before a miss can count.
+
+| detector | chances | fires | rate | per-player |
+|---|---:|---:|---:|---|
+| CG-19-01 Winning-position conversion | 2193 | 1556 | 71.0% | 67–76% |
+| CG-19-06 Advantage leakage | 2193 | 309 | 14.1% | 5–22% |
+| CG-19-07 Winning-to-losing collapse | 2193 | 248 | 11.3% | 1–17% |
+| CG-19-08 Winning-to-drawn failure | 2193 | 99 | 4.5% | 0–7% |
+| CG-19-09 Draw-to-loss failure | 3685 | 1408 | 38.2% | 2–45% |
+| CG-19-10 Losing-to-drawn recovery | 1694 | 293 | 17.3% | 12–23% |
+| CG-19-11 Losing-to-winning comeback | 1694 | 208 | 12.3% | 7–17% |
+| CG-19-14 Game-closing efficiency | 1556 | 1330 | 85.5% | 77–98% |
+| CG-19-16 Advantage volatility | 3706 | 40 | 1.1% | 0–2% |
+| CG-03-12 Comeback ability | 1694 | 357 | 21.1% | 15–26% |
+| CG-03-14 Premature resignation | 788 | 256 | 32.5% | 11–98% |
+
+## Two results that did not survive a second look
+
+**CG-19-06 first read 75.8%** — almost exactly the 71.0% that convert. Three
+defects, all mine: the 300cp threshold sat near the 30th percentile of a
+distribution I never plotted; the top deciles (10,090 and 18,693) are mate
+scores being summed as centipawns; and it never checked the advantage
+*eroded*, so a player bleeding 900cp while still winning fired. Rewritten to
+the contract's own wording — a sequence of at least three concessions, no
+single catastrophe, and the winning state must actually end. **75.8% →
+14.1%.**
+
+**CG-03-14 first read 61.3%**, i.e. three resignations in five were
+premature. People do not do that. `termination: "resignation"` says the
+*game* ended by resignation, **not that the user resigned**: on 1,401 such
+games the final evaluations came out symmetric about zero (deciles −5351 …
++10 … +5394) because in half of them the opponent resigned and the user won.
+Denominator narrowed to games the user lost by resignation: 1,622 → 788,
+rate 61.3% → **32.5%**.
+
+## Still not settled — three of the eleven carry a named caveat
+
+- **CG-19-09**: the denominator is near-universal — 3,685 of 3,708 games
+  hold an established balanced state, because games start equal. The chance
+  needs narrowing to a genuine mid-game equilibrium.
+- **CG-03-14**: the −500cp threshold is **not locked**. The premature share
+  runs 16.4% at −100cp, 32.5% at −500cp, 76.5% at −1200cp. One player reads
+  98% and needs explaining before this is quoted.
+- **CG-19-14**: "last state winning and no reversal" is not the contract's
+  "minimises avoidable risk through conversion". At 85.5% it is close to
+  measuring "won a won game".
+
+## Where the 125 stand now
+
+| status | rows |
+|---|---:|
+| running (READY 17 + OBSERVATION 16 + EPISODE 11) | **44** |
+| PRIMITIVE | 32 |
+| SESSION | 31 |
+| DATA | 12 |
+| COMPOSITE | 6 |
+
+Eleven of the 44 carry a named confound and must not reach a player as
+findings until the control exists.

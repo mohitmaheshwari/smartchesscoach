@@ -36,6 +36,8 @@ SESSION      same shape, but the unit is a game or a session, not a move;
              needs the sequence engine, which is not built yet
 DATA         needs data we do not capture; blocker names it
 COMPOSITE    combines other detectors, so it waits on its inputs
+EPISODE      runs today on services/game_evaluation_episodes, whose
+             unit is an established board state inside a game
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ PRIMITIVE = "PRIMITIVE"
 SESSION = "SESSION"
 DATA = "DATA"
 COMPOSITE = "COMPOSITE"
+EPISODE = "EPISODE"
 
 # A row may be READY and still carry a `confound`: the engine can run it,
 # but its own MUST NOT FIRE clause names a rival explanation we have not
@@ -278,7 +281,7 @@ ROWS: List[Row] = [
       READY, "endgame", "middlegame", "avoidable_error_rate"),
     R("CG-03-12", "Comeback ability",
       "He turns a sustained bad position back into a playable one.",
-      SESSION, blocker="needs per-game evaluation episodes."),
+      EPISODE, blocker="chances = games with an established losing state; fires on a recovery that held to the end"),
     R("CG-03-13", "Counterplay resilience",
       "When worse, he finds active resources instead of waiting.",
       PRIMITIVE, blocker="move_activity_class (same as CG-01-02)."),
@@ -286,7 +289,12 @@ ROWS: List[Row] = [
       "He resigns while the position was still realistically playable.",
       SESSION,
       blocker="game-level: needs termination plus the evaluation at the "
-              "final ply; both stored, the sequence engine is not built."),
+              "final ply; both stored, the sequence engine is not built.",
+      confound="the -500cp threshold is NOT locked. Measured on 788 games "
+              "the user lost by resignation, the premature share runs "
+              "16.4% at -100cp, 32.5% at -500cp and 76.5% at -1200cp, so "
+              "the verdict moves with the choice. One player reads 98%, "
+              "which needs explaining before this is quoted."),
     R("CG-03-15", "Excessive risk after setback",
       "After a setback he chooses the sharper, worse continuation.",
       PRIMITIVE, blocker="risk_class."),
@@ -294,7 +302,7 @@ ROWS: List[Row] = [
     # ---- 04  Tilt, consistency and session behaviour  (15) --------------
     R("CG-04-01", "Loss-streak deterioration",
       "His decision quality drops across a run of consecutive losses.",
-      SESSION, blocker="needs games ordered by played_at_utc into streaks."),
+      EPISODE, blocker="chances = games ended by resignation; fires when the last established state was not losing"),
     R("CG-04-02", "Win-streak deterioration",
       "His error rate rises during a winning run even though he keeps "
       "winning.",
@@ -415,7 +423,7 @@ ROWS: List[Row] = [
     # ---- 19  Advantage conversion and survival  (16) --------------------
     R("CG-19-01", "Winning-position conversion",
       "Once clearly winning, he reaches a board win.",
-      SESSION, blocker="needs per-game evaluation episodes."),
+      EPISODE, blocker="chances = games with an established winning state; fires when the game was won"),
     R("CG-19-02", "Material-advantage conversion",
       "He converts a real material lead.",
       SESSION, blocker="needs episodes plus material_balance."),
@@ -430,22 +438,28 @@ ROWS: List[Row] = [
       SESSION, blocker="needs episodes."),
     R("CG-19-06", "Advantage leakage",
       "A run of small concessions erodes an advantage he had.",
-      SESSION, blocker="needs episodes."),
+      EPISODE, blocker="chances = games with an established winning state; fires at >=300cp bled while still winning"),
     R("CG-19-07", "Winning-to-losing collapse",
       "A winning position becomes a losing one through his own moves.",
-      SESSION, blocker="needs episodes, counted once per episode."),
+      EPISODE, blocker="chances = games with an established winning state; fires on an attributed fall to established losing"),
     R("CG-19-08", "Winning-to-drawn failure",
       "A winning position becomes a draw through an avoidable choice.",
-      SESSION, blocker="needs episodes."),
+      EPISODE, blocker="chances = games with an established winning state; fires when the game was drawn"),
     R("CG-19-09", "Draw-to-loss failure",
       "A balanced position becomes losing through an avoidable choice.",
-      SESSION, blocker="needs episodes."),
+      EPISODE, blocker="chances = games with an established balanced state; fires on an attributed fall to established losing",
+      confound="the denominator is near-universal: 3,685 of 3,708 games "
+              "hold an established balanced state, because games start "
+              "equal. The 38.2% rate therefore reads close to 'did he "
+              "ever get badly worse'. The 2%-45% per-player spread shows "
+              "it still discriminates, but the chance needs narrowing to "
+              "a genuine mid-game equilibrium."),
     R("CG-19-10", "Losing-to-drawn recovery",
       "He saves a lost position into a draw.",
-      SESSION, blocker="needs episodes."),
+      EPISODE, blocker="chances = games with an established losing state; fires on a rise to established balanced"),
     R("CG-19-11", "Losing-to-winning comeback",
       "He turns a lost position into a winning one and takes the chance.",
-      SESSION, blocker="needs episodes."),
+      EPISODE, blocker="chances = games with an established losing state; fires on a rise to established winning"),
     R("CG-19-12", "Opponent-mistake exploitation",
       "When the opponent errs, he plays the move that collects it.",
       SESSION,
@@ -455,13 +469,17 @@ ROWS: List[Row] = [
       SESSION, blocker="needs episodes."),
     R("CG-19-14", "Game-closing efficiency",
       "In a won game he finishes without taking needless risk.",
-      SESSION, blocker="needs episodes."),
+      EPISODE, blocker="chances = won games that were established winning; fires when the win never wobbled",
+      confound="the numerator is weak: last state winning and no reversal "
+              "is not the contract's 'minimises avoidable risk through "
+              "conversion'. 85.5% fires, which is close to measuring 'won "
+              "a won game'."),
     R("CG-19-15", "Practical survival",
       "In a worse but playable position he keeps real chances alive.",
       SESSION, blocker="needs episodes."),
     R("CG-19-16", "Advantage volatility",
       "Several real swings happen inside one game.",
-      SESSION, blocker="needs episodes."),
+      EPISODE, blocker="chances = games with any established state; fires at two or more winning/losing reversals"),
 
     # ---- 21  Context-specific performance (observations)  (22) ----------
     R("CG-21-01", "White performance",
