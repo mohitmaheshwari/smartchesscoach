@@ -248,3 +248,78 @@ rate 61.3% → **32.5%**.
 
 Eleven of the 44 carry a named confound and must not reach a player as
 findings until the control exists.
+
+---
+
+# The game-sequence engine — built 2026-11-30, commit `529416f8`
+
+`backend/services/player_game_sequence.py`, 13 controls.
+
+Nineteen rows condition on a game's **position** rather than its contents.
+This computes the position once — session, index in session, session size,
+requeue gap, win/loss streak before the game, rating change — and the
+existing conditioned-rate engine then treats those as ordinary game-level
+slices. No second statistical machine, no second baseline, no second
+significance test.
+
+## The session boundary is a convention, and the code says so
+
+Measured on **15,491 inter-game gaps** across the 12 most active players,
+the distribution is heavy-tailed with **no clean bimodality**. Density per
+minute:
+
+| gap | per minute |
+|---|---:|
+| 5–10 min | **867** (peak) |
+| 10–15 | 321 |
+| 15–20 | 165 |
+| 20–30 | 55 |
+| 30–45 | 29 |
+| 45–60 | 23 |
+| 60–90 | 17 |
+| 120–180 | 8 |
+| 360–720 | 2 |
+
+Monotonic. There is no trough to put a boundary in. The knee — where the
+fall stops being steep — is around 20–30 minutes, and 72.4% of all gaps are
+under an hour.
+
+So `SESSION_GAP_MINUTES` is a **declared choice, not a discovered fact**.
+It is a function parameter rather than a constant, and the six detectors
+that read it carry a confound stating their verdict must be shown at other
+gap values before it is quoted.
+
+Dates: `played_at_utc` parses on 800 of 800 sampled games. `date_played`
+and `played_at_raw` manage 97.8%, `date_played_iso` only 54.2%. Undated
+games are **dropped** — guessing a game's place would invent the very
+structure these detectors measure.
+
+## Four corrupted rows, and why
+
+Rewriting the definitions table with a regex corrupted it. `blocker=`
+strings spanning two source lines did not match the pattern, so each
+replacement landed on the **next** row and cascaded: CG-03-14 → CG-04-01 →
+CG-04-02 → CG-04-03, stopping at the COMPOSITE row. CG-04-01 was carrying
+CG-03-14's resignation denominator while reporting itself as a running
+detector.
+
+The measured results reported earlier are unaffected — the episode runner
+carries its own detector list and never reads this table.
+
+Two invariants added so this cannot recur quietly: no two EPISODE rows may
+state the same denominator, and no two detectors may share a confound.
+Generic blockers still repeat by design — six rows share the `is_critical`
+explanation.
+
+## Where the 125 stand
+
+| status | rows |
+|---|---:|
+| **running** (READY 22 + OBSERVATION 17 + EPISODE 11) | **50** |
+| PRIMITIVE | 32 |
+| SESSION | 25 |
+| DATA | 12 |
+| COMPOSITE | 6 |
+
+17 of the 50 carry a named confound and must not reach a player as findings
+until the control exists.
