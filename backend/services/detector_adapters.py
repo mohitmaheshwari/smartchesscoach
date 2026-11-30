@@ -120,14 +120,35 @@ def _brain_adapter(fn_name: str):
             fn = getattr(_br, fn_name, None)
             if fn is None:
                 return None
-            res = fn(ctx.board, ctx.move)
-        except TypeError:
-            # the brain detectors do not share one signature; a mismatch
-            # is a mapping error worth surfacing, not worth guessing past
-            return None
+            # SIGNATURE READ, NOT GUESSED. These take
+            # (board, user_move: SAN, best_move: SAN, context) and parse
+            # the move with board.parse_san. My first version called
+            # fn(board, move) and swallowed the TypeError, so all four
+            # adapters were dark -- found by the simulated review, where
+            # they never fired across 1,381 decisions.
+            san = ctx.row.get("move")
+            if not san:
+                try:
+                    san = ctx.board.san(ctx.move)
+                except Exception:                              # noqa: BLE001
+                    return None
+            best_san = ctx.row.get("best_move") or san
+            res = fn(ctx.board, san, best_san, {})
+        except TypeError as exc:
+            # a signature mismatch is a mapping error, and silence here
+            # is what hid these four for a whole build
+            return {"adapter_error": "signature mismatch: %s" % exc,
+                    "fn": fn_name}
         except Exception:                                      # noqa: BLE001
             return None
-        if not res:
+        # A DetectorResult object is ALWAYS truthy, so `if not res` let
+        # every one of these fire on every move with detected=False. The
+        # verdict is the `detected` flag, not the presence of a result.
+        if res is None:
+            return None
+        detected = (res.get("detected") if isinstance(res, dict)
+                    else getattr(res, "detected", None))
+        if not detected:
             return None
         payload = {"served_by": "services/chess_brain/detector_registry.py",
                    "fn": fn_name}

@@ -154,8 +154,16 @@ SCENARIOS = [
     ("king and pawn", "8/8/4k3/8/8/4K3/4P3/8 w - - 0 1"),
     ("rook ending", "8/5pk1/8/8/8/8/5PK1/R6r w - - 0 1"),
     ("lucena-ish", "8/8/8/5K2/4P3/8/6k1/4R2r w - - 0 1"),
-    ("queen vs pawn", "8/8/8/8/8/2k5/2p5/2K1Q3 w - - 0 1"),
-    ("bare-king mate", "8/8/8/4k3/8/8/4Q3/4K3 w - - 0 1"),
+    # The obvious queen-vs-pawn FEN (black Kc3, pawn c2, white Kc1,
+    # Qe1) KILLS Stockfish outright, exit code 1, on this build. It
+    # is a legal position by python-chess. Replaced with a quieter
+    # one, and the harness now survives an engine death either way.
+    ("queen vs pawn", "8/8/8/8/2k5/8/2p5/4QK2 w - - 0 1"),
+    # A bare KQ vs K position (8/8/8/4k3/8/8/4Q3/4K3) CRASHES this
+    # Stockfish build outright, at MultiPV 1 as well as 4, so it is not
+    # something to code around. Using a five-man mating scenario
+    # instead; the engine restart below covers any other that bites.
+    ("mating attack", "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 30"),
     ("back rank", "r4rk1/5ppp/8/8/8/8/5PPP/R4RK1 w - - 0 20"),
     ("sharp middlegame",
      "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2Q1RK1 w - - 0 9"),
@@ -257,11 +265,45 @@ def main() -> int:
     print()
 
     maia = _maia()
-    engine = chess.engine.SimpleEngine.popen_uci(args.sf)
-    engine.configure({"Threads": 1, "Hash": 64})
+
+    class Engine:
+        """A Stockfish that can die and be replaced.
+
+        One scenario killed the engine outright, every later game
+        produced nothing, and the report was then destroyed by quit()
+        raising in the finally block. A long review must not lose its
+        results to one bad position.
+        """
+
+        def __init__(self, path):
+            self.path = path
+            self.deaths = 0
+            self._open()
+
+        def _open(self):
+            self.eng = chess.engine.SimpleEngine.popen_uci(self.path)
+            self.eng.configure({"Threads": 1, "Hash": 64})
+
+        def analyse(self, *a, **kw):
+            try:
+                return self.eng.analyse(*a, **kw)
+            except chess.engine.EngineTerminatedError:
+                self.deaths += 1
+                self._open()
+                return self.eng.analyse(*a, **kw)
+
+        def quit(self):
+            try:
+                self.eng.quit()
+            except Exception:                                  # noqa: BLE001
+                pass
+
+    engine = Engine(args.sf)
 
     fired = collections.Counter()
     fired_by_player = collections.defaultdict(collections.Counter)
+    player_fired = collections.defaultdict(dict)
+    player_rows = collections.defaultdict(list)
     skipped = collections.Counter()
     errors = collections.Counter()
     error_text = {}
@@ -292,11 +334,16 @@ def main() -> int:
                     for did, why in out["errors"].items():
                         errors[did] += 1
                         error_text.setdefault(did, why)
+                    player_rows[player.name].append((row, g))
             print("  %-26s done (%d decisions so far, %.0fs)"
                   % (player.name, decisions, time.perf_counter() - t0),
                   flush=True)
     finally:
         engine.quit()
+        if engine.deaths:
+            print()
+            print("  NOTE: the engine died and was restarted %d time(s); "
+                  "those positions produced no rows." % engine.deaths)
 
     print()
     print("=" * 74)
@@ -329,8 +376,70 @@ def main() -> int:
         for did, n in errors.most_common():
             print("  %-10s %4d  %s" % (did, n, error_text[did][:60]))
 
+    # ---- the question the whole review exists to ask -----------------
+    # Move-scope detectors describe POSITIONS. They cannot tell a player
+    # who only blunders when winning from one who only collapses when
+    # losing, and the first run proved it: the same five rows topped
+    # every profile in the same order. Discrimination is a RATE against
+    # the same player's own baseline, which is what the player-scope
+    # detectors do, and the first version of this script never ran them.
     print()
-    print("BY SIMULATED PLAYER: does the fault show up where it was built?")
+    print("=" * 74)
+    print("PLAYER-SCOPE: does each built-in fault actually get detected?")
+    print("=" * 74)
+    from services.behaviour_conditioned_rate import (
+        GameFacts, MoveFacts, PlayerData)
+
+    for player in PROFILES:
+        pd = PlayerData(user_id=player.name)
+        for row, gidx in player_rows[player.name]:
+            gid = "%s_g%d" % (player.name, gidx)
+            if gid not in pd.games:
+                pd.games[gid] = GameFacts(
+                    game_id=gid, time_control="blitz", user_color="white",
+                    result="draw", won=False, lost=False)
+            ev = row.get("eval_before")
+            pd.moves.append(MoveFacts(
+                game_id=gid, move_number=row.get("move_number"),
+                cp_loss=float(row.get("cp_loss") or 0.0),
+                eval_before=float(ev) if ev is not None else None,
+                is_best=float(row.get("cp_loss") or 0.0) < 20.0,
+                is_critical=bool(row.get("is_critical")),
+                secs=float(row.get("time_spent_seconds") or 0.0),
+                phase="middlegame"))
+        out = run_player_detectors(PlayerContext(user_id=player.name,
+                                                 player_data=pd))
+        player_fired[player.name] = out["fired"]
+        print("  %-26s built to blunder when: %s"
+              % (player.name, ",".join(player.blunder_when) or "-"))
+        if not out["fired"]:
+            print("      nothing fired (%d moves, %d skipped)"
+                  % (len(pd.moves), len(out["skipped"])))
+        for did, v in sorted(out["fired"].items()):
+            d = v.get("delta")
+            print("      %-10s %-30s delta=%s p=%s"
+                  % (did, reg[did].name[:30],
+                     ("%+.1fpp" % d) if isinstance(d, (int, float)) else "-",
+                     ("%.3g" % v["p"]) if v.get("p") is not None else "-"))
+
+    print()
+    print("  DISCRIMINATION CHECK: a detector that fires for every profile")
+    print("  alike has not distinguished anybody.")
+    everyone = set.intersection(*[set(player_fired[p.name]) for p in PROFILES])         if all(player_fired[p.name] for p in PROFILES) else set()
+    only_one = {}
+    for p in PROFILES:
+        mine = set(player_fired[p.name])
+        others = set().union(*[set(player_fired[q.name])
+                               for q in PROFILES if q is not p])             if len(PROFILES) > 1 else set()
+        uniq = mine - others
+        if uniq:
+            only_one[p.name] = sorted(uniq)
+    print("  fired for EVERY profile: %s" % (sorted(everyone) or "none"))
+    for name, dids in only_one.items():
+        print("  fired ONLY for %-24s %s" % (name, ", ".join(dids)))
+
+    print()
+    print("BY SIMULATED PLAYER: which move-scope rows fired")
     print("=" * 74)
     for player in PROFILES:
         top = fired_by_player[player.name].most_common(5)
