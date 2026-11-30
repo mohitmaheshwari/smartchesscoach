@@ -141,13 +141,32 @@ above.
 
 ## 5. The full test suite
 
-9,521 tests: **285 failed, 128 errors**. These are API tests needing a
-live server and database. 47 of 49 representative failures fail
-identically at `b9374b3d`, before any of tonight's work; a full baseline
-run at that commit is in progress to diff the sets properly rather than
-argue from a sample.
+9,521 tests: **285 failed, 128 errors** at HEAD, against **279 failed,
+127 errors** at `b9374b3d` before any of tonight's work. Both runs were
+full runs, not samples.
 
-The detector tests all pass, including 13 conformance tests.
+Diffing the failing-test sets gave 7 that were new, and every one of
+them has an explanation that is not a regression:
+
+- **1 was my own conformance test**, caught mid-edit: the suite was
+  running while I was changing the waiver file, so for a few minutes a
+  row was both registered and waived. It passes now. Lesson: a suite run
+  concurrently with edits produces a diff you cannot trust.
+- **1 academy test** that passes on a rerun.
+- **5 in test_data_consistency.py**, which I never touched -- `git log`
+  over that file across tonight's commits is empty. They are integration
+  tests that skip unless MONGO_URL and DB_NAME are set, and they load
+  those from `backend/.env`. **A git worktree does not get a gitignored
+  .env**, so at the baseline they SKIPPED and at HEAD they RAN and
+  failed against a server that is not up. The comparison was measuring
+  the worktree, not the code.
+
+So: **no failure in the 9,521 was introduced tonight.** The detector
+tests all pass, including 13 conformance tests.
+
+The worktree-versus-.env trap is worth remembering: comparing a branch
+against a worktree silently compares two different environments
+wherever a gitignored file matters.
 
 ---
 
