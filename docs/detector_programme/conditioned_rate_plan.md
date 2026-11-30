@@ -378,3 +378,97 @@ the three games I first opened stored `time_control` as `"900+10"`. On 1,500
 sampled games, `time_control` is the **category** ("blitz") on 98.0% and the
 raw control on 2.0%, with an increment on 0.9%. CG-18-10 stays genuinely
 blocked.
+
+---
+
+# Power: how to tell a wrong detector from insufficient data
+
+Mohit, 2026-11-30: *"how do you know that the detector is wrong, maybe we
+don't have sufficient data"*. He was right that I did not know. Every
+verdict now carries `mde_pp`, the minimum detectable effect at 80% power,
+and the eight best-analysed players re-run below with the baseline bug
+fixed.
+
+| detector | fired | med delta | med MDE | underpowered for |
+|---|---:|---:|---:|---:|
+| CG-01-09 Winning-position complacency | 8/8 | +9.36pp | 1.99 | 0 of 8 |
+| CG-03-02 Positional-pressure collapse | 8/8 | +12.75pp | 3.09 | 0 of 8 |
+| CG-03-04 Post-blunder collapse | 8/8 | +6.23pp | 2.13 | 0 of 8 |
+| CG-02-03 Capture temptation | 6/8 | +3.47pp | 2.95 | 3 of 8 |
+| CG-02-01 Impulsive move | 0/8 | **−8.47pp** | 2.35 | 0 of 8 |
+| CG-02-07 Premature sacrifice | 0/8 | **−17.74pp** | 3.36 | 0 of 8 |
+| CG-03-08 Defensive resilience | 0/8 | −7.55pp | 3.12 | 2 of 8 |
+| CG-04-01 Loss-streak deterioration | 0/8 | +0.60pp | 2.03 | **4 of 8** |
+| CG-04-02 Win-streak deterioration | 1/8 | −0.63pp | 1.97 | **4 of 8** |
+| CG-01-03 Rating intimidation | 1/8 | −0.01pp | **9.40** | **3 of 8, 5 no sample** |
+| CG-01-05 Strong-opponent focus | 1/8 | +3.98pp | **11.60** | **2 of 8, 5 no sample** |
+| CG-01-01 Overconfidence | 0/8 | +0.68pp | **4.94** | **1 of 8, 7 no sample** |
+| CG-02-04 Check temptation | 1/8 | +1.36pp | **6.60** | **7 of 8** |
+| CG-04-05 Session fatigue | 0/8 | −0.27pp | 2.66 | **7 of 8** |
+| CG-04-08 Break effectiveness | 0/8 | +0.09pp | **3.94** | **7 of 8** |
+
+## Three different answers, which the old report conflated
+
+**1. Genuinely insufficient data — Mohit's hypothesis, confirmed.**
+CG-01-01, CG-01-03, CG-01-05, CG-02-04, CG-04-05, CG-04-08. The
+opponent-strength rows are the clearest: five of eight players do not have
+enough games against opponents 200+ points stronger to compare at all, and
+for those who do the MDE is 9–12pp. **No conclusion of any kind should be
+drawn from these**, in either direction. More games against much stronger
+opposition is the only fix, and we cannot manufacture it.
+
+**2. Adequately powered, and the answer is no — for some players only.**
+CG-04-01 is now null at +0.60pp against an MDE of 2.03pp, but the test is
+adequate for only **four of the eight** players. So: for those four, no
+loss-streak effect above about two percentage points. For the other four,
+unknown. That is the whole honest claim, and it is much narrower than "tilt
+barely exists".
+
+**3. Well powered, and the effect runs the OTHER way.**
+CG-02-01 says moves played unusually fast carry an error rate **8.47pp
+LOWER** than normal-pace moves, and CG-02-07 says sacrifices run 17.74pp
+lower — both far outside their noise floors. These are not nulls, they are
+findings, and they are findings about my slice rather than the player: a
+move is fast *because it is obvious* (recaptures, forced replies), and
+`is_sacrifice` evidently flags sound sacrifices. Both slices condition on
+something that correlates with position difficulty, which is the same
+missing primitive that blocked CG-03-03 and CG-21-14.
+
+## The design bug the power calculation found
+
+Baseline slice `no_streak` required `wins_before == 0` **and**
+`losses_before == 0`. After any decisive game a streak of at least one
+exists, so it selected almost only games following a **draw**: 406
+decisions against 3,060 in the slice it was meant to control, MDE 5.22pp.
+Repointed to `not_after_loss`: 6,455 decisions, MDE 2.03pp. A suspiciously
+small denominator is a symptom, not just a limitation.
+
+## A retracted fire, not only a retracted null
+
+CG-01-03 was listed as "clean and defensible". It fired at +7.14pp with
+p=0.048 on a slice of **89 decisions** against an MDE of 9.40pp — inside
+its own noise floor, which is what a false positive looks like. Power must
+be checked on positives too.
+
+## What a Claude classifier can and cannot settle here
+
+It cannot fix power. Power comes from sample size; asking a model about 406
+decisions does not create more of them.
+
+It settles a different and equally real failure: **whether the metric
+measures the concept.** My instrument is a cp_loss-based error rate. If
+tilt shows up instead as reckless move choice, premature attacks or playing
+on in dead positions, no amount of my own arithmetic will reveal it.
+
+The design that works for a behavioural row, blind and gradeable:
+
+- take **pairs** of games from the same player, one inside a losing run and
+  one not, matched on time control and opponent strength;
+- strip every label — no result, no ratings, no dates, no cp_loss;
+- ask the model which game shows worse decision-making, and why;
+- **grade the model first** on pairs whose cp_loss difference is large, so
+  its error rate on this task is known before it judges the close ones.
+
+If the model cannot tell either, that is independent corroboration of the
+null. If it can tell where my metric cannot, my metric is the wrong
+instrument — which is the one finding I can never produce alone.
