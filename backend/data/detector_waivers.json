@@ -1976,34 +1976,6 @@
    "reason": "served by an existing runner; needs an adapter registration"
   },
   {
-   "id": "CG-20-01",
-   "name": "Hanging piece",
-   "category": "Mistake signatures",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-20-02",
-   "name": "Hanging pawn",
-   "category": "Mistake signatures",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-20-03",
-   "name": "Missed free material",
-   "category": "Mistake signatures",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-20-04",
-   "name": "Unfavorable exchange",
-   "category": "Mistake signatures",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-20-05",
    "name": "Missed forced win",
    "category": "Mistake signatures",
@@ -2013,34 +1985,6 @@
   {
    "id": "CG-20-06",
    "name": "Allowed forced loss",
-   "category": "Mistake signatures",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-20-07",
-   "name": "King exposure mistake",
-   "category": "Mistake signatures",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-20-08",
-   "name": "One-move blunder",
-   "category": "Mistake signatures",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-20-09",
-   "name": "Multi-move blunder",
-   "category": "Mistake signatures",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-20-10",
-   "name": "Positional blunder",
    "category": "Mistake signatures",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
@@ -2090,13 +2034,6 @@
   {
    "id": "CG-20-17",
    "name": "Lucky-win dependency",
-   "category": "Mistake signatures",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-20-18",
-   "name": "Unforced error",
    "category": "Mistake signatures",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"

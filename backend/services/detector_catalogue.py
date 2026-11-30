@@ -547,3 +547,141 @@ _FACT_ROWS = [
 for _did, _name, _qid, _fn, _needs in _FACT_ROWS:
     register(DetectorSpec(detector_id=_did, name=_name, quality_id=_qid,
                           fn=_fn, needs=_needs))
+
+
+# --------------------------------------------------------------------------
+# Mistake signatures: what KIND of error it was. All from the stored row
+# plus the board -- no engine. The cp_loss floor is the catalogue's.
+# --------------------------------------------------------------------------
+
+BLUNDER_CP = 200.0
+MISTAKE_CP = 100.0
+
+
+def _hanging_after(ctx: MoveContext, piece_types) -> Optional[Dict[str, Any]]:
+    mover = ctx.board.turn
+    before = set(_bf.hanging_men(ctx.board, mover))
+    after_board = ctx.after_board
+    out = []
+    for sq in _bf.hanging_men(after_board, mover):
+        p = after_board.piece_at(sq)
+        if p is None or p.piece_type not in piece_types:
+            continue
+        if sq in before and sq != ctx.move.to_square:
+            continue                      # it was already hanging
+        out.append(chess.square_name(sq))
+    if not out:
+        return None
+    return {"left_hanging": out, "move": ctx.move.uci(),
+            "cp_loss": ctx.cp_loss}
+
+
+def _hanging_piece(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    return _hanging_after(ctx, (chess.KNIGHT, chess.BISHOP, chess.ROOK,
+                                chess.QUEEN))
+
+
+def _hanging_pawn(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    return _hanging_after(ctx, (chess.PAWN,))
+
+
+def _missed_free_material(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    win = _bf.winning_capture(ctx.board)
+    if win is None or win == ctx.move or ctx.cp_loss < MISTAKE_CP:
+        return None
+    return {"available": win.uci(), "played": ctx.move.uci(),
+            "cp_loss": ctx.cp_loss}
+
+
+def _unfavorable_exchange(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    if not ctx.board.is_capture(ctx.move):
+        return None
+    if not _bf.square_is_losing(ctx.board, ctx.move):
+        return None
+    return {"move": ctx.move.uci(), "cp_loss": ctx.cp_loss}
+
+
+def _king_exposure_mistake(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    mover = ctx.board.turn
+    before_att, _ = _bf.zone_pressure(ctx.board, not mover)
+    after_att, _ = _bf.zone_pressure(ctx.after_board, not mover)
+    if after_att <= before_att or ctx.cp_loss < MISTAKE_CP:
+        return None
+    return {"attackers_before": before_att, "attackers_after": after_att,
+            "cp_loss": ctx.cp_loss, "move": ctx.move.uci()}
+
+
+def _one_move_blunder(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """A big error the opponent refutes with a single capture. The
+    distinction from CG-20-09 is whether the refutation is one move."""
+    if ctx.cp_loss < BLUNDER_CP:
+        return None
+    punish = _bf.winning_capture(ctx.after_board)
+    if punish is None:
+        return None
+    return {"refutation": punish.uci(), "cp_loss": ctx.cp_loss,
+            "move": ctx.move.uci()}
+
+
+def _multi_move_blunder(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    if ctx.cp_loss < BLUNDER_CP:
+        return None
+    if _bf.winning_capture(ctx.after_board) is not None:
+        return None                       # one move punishes it
+    return {"cp_loss": ctx.cp_loss, "move": ctx.move.uci(),
+            "no_single_capture_refutes": True}
+
+
+def _positional_blunder(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """A serious error with no tactic as the mechanism: nothing hangs, no
+    capture refutes it, and the move itself was quiet."""
+    if ctx.cp_loss < BLUNDER_CP:
+        return None
+    if _bf.winning_capture(ctx.after_board) is not None:
+        return None
+    if _hanging_piece(ctx) or _hanging_pawn(ctx):
+        return None
+    if ctx.board.is_capture(ctx.move) or ctx.board.gives_check(ctx.move):
+        return None
+    return {"cp_loss": ctx.cp_loss, "move": ctx.move.uci(),
+            "mechanism": "no_tactical_refutation_found"}
+
+
+def _unforced_error(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """A serious error where a sound alternative was plainly available.
+    Engine-tier: 'plainly available' means several moves were within
+    40cp, which is exactly the sound-alternatives set."""
+    if ctx.cp_loss < MISTAKE_CP or not ctx.multipv:
+        return None
+    best = ctx.multipv[0][0]
+    sound = [m for sc, m in ctx.multipv if (best - sc) <= 40.0]
+    if len(sound) < 3:
+        return None
+    return {"sound_alternatives": len(sound), "cp_loss": ctx.cp_loss,
+            "move": ctx.move.uci()}
+
+
+_SIGNATURE_ROWS = [
+    ("CG-20-01", "Hanging piece", "gap:piece_safety:hanging_piece",
+     _hanging_piece, frozenset({"after_board"})),
+    ("CG-20-02", "Hanging pawn", "gap:piece_safety:hanging_pawn",
+     _hanging_pawn, frozenset({"after_board"})),
+    ("CG-20-03", "Missed free material", "gap:missed_tactic:free_material_seen",
+     _missed_free_material, frozenset()),
+    ("CG-20-04", "Unfavorable exchange", "gap:piece_safety:bad_exchange",
+     _unfavorable_exchange, frozenset()),
+    ("CG-20-07", "King exposure mistake", "gap:king_safety:self_exposure",
+     _king_exposure_mistake, frozenset({"after_board"})),
+    ("CG-20-08", "One-move blunder", "gap:piece_safety:one_move_blunder",
+     _one_move_blunder, frozenset({"after_board"})),
+    ("CG-20-09", "Multi-move blunder", "gap:calculation_depth:multi_move",
+     _multi_move_blunder, frozenset({"after_board"})),
+    ("CG-20-10", "Positional blunder", "gap:pawn_structure:positional_blunder",
+     _positional_blunder, frozenset({"after_board"})),
+    ("CG-20-18", "Unforced error", "gap:piece_safety:unforced",
+     _unforced_error, frozenset({"multipv"})),
+]
+
+for _did, _name, _qid, _fn, _needs in _SIGNATURE_ROWS:
+    register(DetectorSpec(detector_id=_did, name=_name, quality_id=_qid,
+                          fn=_fn, needs=_needs))
