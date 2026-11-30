@@ -409,18 +409,36 @@ def main() -> int:
                 phase="middlegame"))
         out = run_player_detectors(PlayerContext(user_id=player.name,
                                                  player_data=pd))
-        player_fired[player.name] = out["fired"]
+        player_fired[player.name] = {
+            k: v for k, v in out["fired"].items()
+            if not v.get("_null")}
         print("  %-26s built to blunder when: %s"
               % (player.name, ",".join(player.blunder_when) or "-"))
-        if not out["fired"]:
-            print("      nothing fired (%d moves, %d skipped)"
-                  % (len(pd.moves), len(out["skipped"])))
-        for did, v in sorted(out["fired"].items()):
+        real = {k: v for k, v in out["fired"].items() if not v.get("_null")}
+        nulls = {k: v for k, v in out["fired"].items() if v.get("_null")}
+        if not real:
+            print("      NOTHING FIRED (%d moves, %d evaluated, %d skipped)"
+                  % (len(pd.moves), len(out["fired"]), len(out["skipped"])))
+        for did, v in sorted(real.items()):
             d = v.get("delta")
-            print("      %-10s %-30s delta=%s p=%s"
-                  % (did, reg[did].name[:30],
+            print("      FIRED %-10s %-26s delta=%s p=%s"
+                  % (did, reg[did].name[:26],
                      ("%+.1fpp" % d) if isinstance(d, (int, float)) else "-",
                      ("%.3g" % v["p"]) if v.get("p") is not None else "-"))
+        # the nulls that COULD have shown the built-in fault, with the
+        # smallest effect each had the power to see
+        powered, blind = [], []
+        for did, v in nulls.items():
+            mde = v.get("mde_pp")
+            (blind if (mde is None or mde > 15.0) else powered).append(
+                (did, mde))
+        if powered:
+            print("      measured nulls with power (MDE <= 15pp): %s"
+                  % ", ".join("%s %.1fpp" % (d, m) for d, m in
+                              sorted(powered, key=lambda t: t[1])[:4]))
+        if blind:
+            print("      nulls with NO power to see the fault: %d of %d"
+                  % (len(blind), len(nulls)))
 
     print()
     print("  DISCRIMINATION CHECK: a detector that fires for every profile")

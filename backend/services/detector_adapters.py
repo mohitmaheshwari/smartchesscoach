@@ -326,8 +326,15 @@ def _conditioned_rate_adapter(row):
             "served_by": "services/behaviour_conditioned_rate.py",
         }
         if not verdict["fired"]:
-            # a measured null is a result, but only with its power
-            return None
+            # A MEASURED NULL IS A RESULT, BUT ONLY WITH ITS POWER.
+            # Returning None here threw away the one number that tells
+            # "he does not do this" from "the sample could not have
+            # shown it". The simulated review then reported that three
+            # players built with specific faults triggered nothing, with
+            # no way to see whether the detectors were wrong or the
+            # sample was too small. The null travels now.
+            verdict["_null"] = True
+            return verdict
         if row.confound:
             verdict["confound"] = " ".join(row.confound.split())
         return verdict
