@@ -96,20 +96,20 @@ CG-07-08,Beginner and fundamental skills,Attacker-defender counting,personalized
 CG-07-09,Beginner and fundamental skills,Single-move threat recognition,personalized_training,not_built,not built
 CG-07-10,Beginner and fundamental skills,Two-move threat recognition,personalized_training,not_built,not built
 CG-07-11,Beginner and fundamental skills,Development understanding,personalized_training,live,-
-CG-07-12,Beginner and fundamental skills,Center-control understanding,personalized_training,live,-
+CG-07-12,Beginner and fundamental skills,Center-control understanding,personalized_training,silent,precision review
 CG-07-13,Beginner and fundamental skills,King-safety understanding,personalized_training,silent,precision review
 CG-07-14,Beginner and fundamental skills,Special-rule understanding,personalized_training,not_built,not built
 CG-07-15,Beginner and fundamental skills,Foundational skill readiness,personalized_training,not_built,not built
-CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,tactical_mastery,silent,precision review
+CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,tactical_mastery,live,-
 CG-08-02,"Tactical motifs: each has recognition, e",Pawn fork,tactical_mastery,silent,precision review
 CG-08-03,"Tactical motifs: each has recognition, e",Queen fork,tactical_mastery,silent,precision review
 CG-08-04,"Tactical motifs: each has recognition, e",Bishop fork,tactical_mastery,silent,precision review
 CG-08-05,"Tactical motifs: each has recognition, e",Rook fork,tactical_mastery,silent,precision review
 CG-08-06,"Tactical motifs: each has recognition, e",King fork,tactical_mastery,not_built,not built
-CG-08-07,"Tactical motifs: each has recognition, e",Absolute pin,tactical_mastery,silent,precision review
-CG-08-08,"Tactical motifs: each has recognition, e",Relative pin,tactical_mastery,silent,precision review
-CG-08-09,"Tactical motifs: each has recognition, e",Skewer,tactical_mastery,silent,precision review
-CG-08-10,"Tactical motifs: each has recognition, e",Discovered attack,tactical_mastery,silent,precision review
+CG-08-07,"Tactical motifs: each has recognition, e",Absolute pin,tactical_mastery,live,-
+CG-08-08,"Tactical motifs: each has recognition, e",Relative pin,tactical_mastery,live,-
+CG-08-09,"Tactical motifs: each has recognition, e",Skewer,tactical_mastery,live,-
+CG-08-10,"Tactical motifs: each has recognition, e",Discovered attack,tactical_mastery,live,-
 CG-08-11,"Tactical motifs: each has recognition, e",Discovered check,tactical_mastery,not_built,not built
 CG-08-12,"Tactical motifs: each has recognition, e",Double check,tactical_mastery,not_built,not built
 CG-08-13,"Tactical motifs: each has recognition, e",Double attack,tactical_mastery,not_built,not built
@@ -124,7 +124,7 @@ CG-08-21,"Tactical motifs: each has recognition, e",Clearance sacrifice,tactical
 CG-08-22,"Tactical motifs: each has recognition, e",Desperado,tactical_mastery,not_built,not built
 CG-08-23,"Tactical motifs: each has recognition, e",X-ray attack,tactical_mastery,not_built,not built
 CG-08-24,"Tactical motifs: each has recognition, e",Trapped piece,tactical_mastery,silent,precision review
-CG-08-25,"Tactical motifs: each has recognition, e",Loose piece,tactical_mastery,silent,precision review
+CG-08-25,"Tactical motifs: each has recognition, e",Loose piece,tactical_mastery,live,-
 CG-08-26,"Tactical motifs: each has recognition, e",Underpromotion,tactical_mastery,not_built,not built
 CG-08-27,"Tactical motifs: each has recognition, e",Promotion combination,tactical_mastery,not_built,not built
 CG-08-28,"Tactical motifs: each has recognition, e",Perpetual check,tactical_mastery,not_built,not built
@@ -187,9 +187,9 @@ CG-10-09,Openings,Development delay,player_profile,live,-
 CG-10-10,Openings,Repeated-piece movement,player_profile,silent,precision review
 CG-10-11,Openings,Premature queen development,player_profile,not_built,not built
 CG-10-12,Openings,Excessive pawn moves,player_profile,not_built,not built
-CG-10-13,Openings,Castling delay,player_profile,live,-
+CG-10-13,Openings,Castling delay,player_profile,silent,precision review
 CG-10-14,Openings,Inappropriate castling,player_profile,not_built,not built
-CG-10-15,Openings,Center neglect,player_profile,live,-
+CG-10-15,Openings,Center neglect,player_profile,silent,precision review
 CG-10-16,Openings,Opening time waste,player_profile,not_built,not built
 CG-10-17,Openings,Opening-to-middlegame transition,player_profile,not_built,not built
 CG-10-18,Openings,Opening advantage preservation,player_profile,not_built,not built
@@ -205,10 +205,10 @@ CG-11-03,Middlegame positional skills,Piece coordination,player_profile,not_buil
 CG-11-04,Middlegame positional skills,Mobility awareness,player_profile,not_built,not built
 CG-11-05,Middlegame positional skills,Space advantage utilization,player_profile,not_built,not built
 CG-11-06,Middlegame positional skills,Cramped-position handling,player_profile,not_built,not built
-CG-11-07,Middlegame positional skills,Outpost recognition,player_profile,live,-
-CG-11-08,Middlegame positional skills,Open-file control,player_profile,live,-
+CG-11-07,Middlegame positional skills,Outpost recognition,player_profile,silent,precision review
+CG-11-08,Middlegame positional skills,Open-file control,player_profile,silent,precision review
 CG-11-09,Middlegame positional skills,Semi-open-file control,player_profile,not_built,not built
-CG-11-10,Middlegame positional skills,Seventh-rank occupation,player_profile,live,-
+CG-11-10,Middlegame positional skills,Seventh-rank occupation,player_profile,silent,precision review
 CG-11-11,Middlegame positional skills,Bishop-pair utilization,player_profile,not_built,not built
 CG-11-12,Middlegame positional skills,Good-bishop/bad-bishop awareness,player_profile,not_built,not built
 CG-11-13,Middlegame positional skills,Knight-versus-bishop judgment,player_profile,not_built,not built
@@ -234,7 +234,7 @@ CG-12-07,Pawn structure,Passed pawn blockade,player_profile,silent,precision rev
 CG-12-08,Pawn structure,Connected passed pawns,player_profile,not_built,not built
 CG-12-09,Pawn structure,Protected passed pawns,player_profile,not_built,not built
 CG-12-10,Pawn structure,Pawn chain understanding,player_profile,not_built,not built
-CG-12-11,Pawn structure,Pawn break timing,player_profile,live,-
+CG-12-11,Pawn structure,Pawn break timing,player_profile,silent,precision review
 CG-12-12,Pawn structure,Pawn tension management,player_profile,not_built,not built
 CG-12-13,Pawn structure,Pawn majority utilization,player_profile,not_built,not built
 CG-12-14,Pawn structure,Pawn minority attack,player_profile,silent,precision review
@@ -275,15 +275,15 @@ CG-13-27,Attack and defense,Overdefending nonexistent threats,player_profile,not
 CG-13-28,Attack and defense,Emergency defense,player_profile,not_built,not built
 CG-13-29,Attack and defense,Transition into a defensible endgame,player_profile,not_built,not built
 CG-13-30,Attack and defense,Fortress recognition,player_profile,not_built,not built
-CG-14-01,Endgame skills,Opposition,player_profile,live,-
+CG-14-01,Endgame skills,Opposition,player_profile,silent,precision review
 CG-14-02,Endgame skills,Distant opposition,player_profile,not_built,not built
 CG-14-03,Endgame skills,Triangulation,player_profile,not_built,not built
 CG-14-04,Endgame skills,Key squares,player_profile,not_built,not built
 CG-14-05,Endgame skills,Rule of the square,player_profile,silent,precision review
 CG-14-06,Endgame skills,Pawn races,player_profile,not_built,not built
 CG-14-07,Endgame skills,Reserve tempi,player_profile,not_built,not built
-CG-14-08,Endgame skills,Breakthrough recognition,player_profile,live,-
-CG-14-09,Endgame skills,Outside passed pawn creation,player_profile,live,-
+CG-14-08,Endgame skills,Breakthrough recognition,player_profile,silent,precision review
+CG-14-09,Endgame skills,Outside passed pawn creation,player_profile,silent,precision review
 CG-14-10,Endgame skills,Promotion races,player_profile,not_built,not built
 CG-14-11,Endgame skills,Zugzwang,player_profile,not_built,not built
 CG-14-12,Endgame skills,Lucena position,player_profile,silent,precision review
@@ -310,7 +310,7 @@ CG-14-32,Endgame skills,Rook versus minor piece,player_profile,not_built,not bui
 CG-14-33,Endgame skills,Queen versus rook,player_profile,not_built,not built
 CG-14-34,Endgame skills,Rook and pawn versus rook,player_profile,not_built,not built
 CG-14-35,Endgame skills,King activity,player_profile,not_built,not built
-CG-14-36,Endgame skills,King centralization,player_profile,live,-
+CG-14-36,Endgame skills,King centralization,player_profile,silent,precision review
 CG-14-37,Endgame skills,Distant passed pawns,player_profile,not_built,not built
 CG-14-38,Endgame skills,Tempo management,player_profile,not_built,not built
 CG-14-39,Endgame skills,Active defense,player_profile,not_built,not built
@@ -409,7 +409,7 @@ CG-19-13,Advantage conversion and survival,Missed second chance,performance_anal
 CG-19-14,Advantage conversion and survival,Game-closing efficiency,performance_analysis,not_built,not built
 CG-19-15,Advantage conversion and survival,Practical survival,performance_analysis,not_built,not built
 CG-19-16,Advantage conversion and survival,Advantage volatility,performance_analysis,not_built,not built
-CG-20-01,Mistake signatures,Hanging piece,game_analysis,silent,precision review
+CG-20-01,Mistake signatures,Hanging piece,game_analysis,live,-
 CG-20-02,Mistake signatures,Hanging pawn,game_analysis,not_built,not built
 CG-20-03,Mistake signatures,Missed free material,game_analysis,silent,precision review
 CG-20-04,Mistake signatures,Unfavorable exchange,game_analysis,not_built,not built

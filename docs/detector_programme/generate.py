@@ -59,8 +59,20 @@ def canonical_rows():
 
 
 def registry():
-    from services.detector_quality import _AUTHORIZATIONS
-    return {q: a.grade.value for q, a in _AUTHORIZATIONS.items()}
+    """Grade per id, and whether it may ACTUALLY reach a surface.
+
+    Grade alone overstates. Eleven concept ids are CAPTION-graded and emit
+    nothing, because their runtime output has never been verified; counting
+    them as live would be exactly the inflated coverage number the brief
+    forbids. `reaches` asks the gate, which checks both halves.
+    """
+    from services.detector_quality import (
+        _AUTHORIZATIONS, QualitySurface, is_authorized,
+    )
+    return {q: a.grade.value for q, a in _AUTHORIZATIONS.items()}, {
+        q: is_authorized(q, QualitySurface.CAPTION)
+        for q in _AUTHORIZATIONS
+    }
 
 
 def outcomes_for(cg_id):
@@ -79,7 +91,7 @@ def write(name, header, rows):
 def main():
     canon = canonical_rows()
     by_id = {r["detector_id"]: r for r in canon}
-    grades = registry()
+    grades, reaches = registry()
     authored = {r["qid"]: r for r in AUTHORED}
 
     print("canonical rows : %d" % len(canon))
@@ -130,11 +142,11 @@ def main():
         for oc in outcomes_for(cg):
             who = supplied.get((cg, oc), [])
             impl = "implemented" if who else "not_implemented"
-            best = max((grades.get(q, "shadow") for q in who), default=None)
-            val = ("reviewed" if best in ("plan", "caption")
-                   else "unvalidated" if who else "n/a")
-            proj = ("live" if best in ("plan", "caption")
-                    else "silent" if who else "none")
+            # Ask the GATE, not the grade. Eleven CAPTION-graded concept
+            # ids emit nothing and must not count as live.
+            live = any(reaches.get(q) for q in who)
+            val = ("reviewed" if live else "unvalidated" if who else "n/a")
+            proj = ("live" if live else "silent" if who else "none")
             rows.append([cg, r["category"][:40], r["detector"], oc,
                          " ".join(who) or "-", impl, val, proj])
     write("detector_outcome_coverage.csv", header, rows)
@@ -150,9 +162,8 @@ def main():
         cg = r["detector_id"]
         cat = cg.split("-")[1]
         who = [a["qid"] for a in AUTHORED if cg in a["canonical"]]
-        best = max((grades.get(q, "shadow") for q in who), default=None)
-        cur = ("live" if best in ("plan", "caption")
-               else "silent" if who else "not_built")
+        live = any(reaches.get(q) for q in who)
+        cur = "live" if live else "silent" if who else "not_built"
         blocked = ("-" if cur == "live"
                    else "precision review" if who
                    else "not built")

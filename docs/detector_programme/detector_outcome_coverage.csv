@@ -100,7 +100,7 @@ CG-07-12,Beginner and fundamental skills,Center-control understanding,recognitio
 CG-07-13,Beginner and fundamental skills,King-safety understanding,recognition,-,not_implemented,n/a,none
 CG-07-14,Beginner and fundamental skills,Special-rule understanding,recognition,-,not_implemented,n/a,none
 CG-07-15,Beginner and fundamental skills,Foundational skill readiness,recognition,-,not_implemented,n/a,none
-CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,recognition,gap:missed_tactic:fork_opportunity gap:missed_tactic:missed_fork,implemented,unvalidated,silent
+CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,recognition,gap:missed_tactic:fork_opportunity gap:missed_tactic:missed_fork,implemented,reviewed,live
 CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,execution,tactic:fork_with_stored_payoff,implemented,reviewed,live
 CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,prevention,-,not_implemented,n/a,none
 CG-08-01,"Tactical motifs: each has recognition, e",Knight fork,retention,-,not_implemented,n/a,none
@@ -132,7 +132,7 @@ CG-08-08,"Tactical motifs: each has recognition, e",Relative pin,recognition,-,n
 CG-08-08,"Tactical motifs: each has recognition, e",Relative pin,execution,tactic:aligned_with_stored_payoff,implemented,reviewed,live
 CG-08-08,"Tactical motifs: each has recognition, e",Relative pin,prevention,-,not_implemented,n/a,none
 CG-08-08,"Tactical motifs: each has recognition, e",Relative pin,retention,-,not_implemented,n/a,none
-CG-08-09,"Tactical motifs: each has recognition, e",Skewer,recognition,gap:missed_tactic:skewer_opportunity gap:missed_tactic:missed_skewer,implemented,unvalidated,silent
+CG-08-09,"Tactical motifs: each has recognition, e",Skewer,recognition,gap:missed_tactic:skewer_opportunity gap:missed_tactic:missed_skewer,implemented,reviewed,live
 CG-08-09,"Tactical motifs: each has recognition, e",Skewer,execution,tactic:aligned_with_stored_payoff,implemented,reviewed,live
 CG-08-09,"Tactical motifs: each has recognition, e",Skewer,prevention,-,not_implemented,n/a,none
 CG-08-09,"Tactical motifs: each has recognition, e",Skewer,retention,-,not_implemented,n/a,none
