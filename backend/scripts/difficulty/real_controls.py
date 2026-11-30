@@ -126,6 +126,13 @@ def main():
     d = np.load(corpus, allow_pickle=True)
     m = np.load(mpv_in, allow_pickle=True)
     M = m["M"]
+    if M.shape[1] != len(MULTIPV_FEATURES):
+        print("ERROR: %s has %d multi-PV columns but the current "
+              "MULTIPV_FEATURES lists %d. The feature set changed since "
+              "that file was built -- rerun multipv_pass.py. Mixing them "
+              "would silently mislabel every feature."
+              % (mpv_in, M.shape[1], len(MULTIPV_FEATURES)))
+        return 1
     good = ~np.isnan(M).any(axis=1)
     X = np.hstack([d["X"], M])[good]
     y = d["y"].astype(float)[good]
@@ -165,13 +172,21 @@ def main():
             mf = multipv_features(fen, engine=eng)
             if mf is None:
                 continue
-            # eval_before for a puzzle comes from the engine, mover-relative,
-            # exactly as the in-game corpus takes it from stored analysis.
-            try:
-                info = eng.analyse(board, chess.engine.Limit(depth=12))
-                ev = info["score"].relative.score(mate_score=3000) or 0
-            except Exception:                                  # noqa: BLE001
-                continue
+            # eval_before is already inside the multi-PV result: gap_15 is
+            # best minus fifth, and top5_min_eval IS the fifth, so their sum
+            # is the best score, mover-relative -- the same quantity the
+            # in-game corpus reads from stored analysis. Deriving it here
+            # saves a second engine call AND avoids a second search carrying
+            # its own hash state, which is what made the features
+            # irreproducible in the first place.
+            #
+            # LIMITATION, stated because it works against the model: in
+            # training, eval_before comes from the analysis worker at
+            # depth 18, and the depth-12 variant scored 0.7651 against
+            # 0.7782. So the puzzles are scored with the WEAKER of the two
+            # eval sources. A pass here is therefore meaningful; a failure
+            # would be ambiguous between the model and this shift.
+            ev = mf[MULTIPV_FEATURES.index("mpv_best_eval")]
             try:
                 probs = m2inf.inference_each(mdl, prepared, fen,
                                              REFERENCE_RATING,

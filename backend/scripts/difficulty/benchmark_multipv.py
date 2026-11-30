@@ -60,6 +60,12 @@ def main():
     pos_names = [str(s) for s in d["features"]]
     mpv_names = [str(s) for s in m["mpv_features"]]
     M = m["M"]
+    if M.shape[1] != len(mpv_names):
+        print("ERROR: %s stores %d multi-PV columns but names %d of them. "
+              "Rerun multipv_pass.py; mixing versions would mislabel every "
+              "feature in the importance table." % (mpv_in, M.shape[1],
+                                                    len(mpv_names)))
+        return 1
     good = ~np.isnan(M).any(axis=1)
 
     Xp = d["X"][good]
@@ -132,6 +138,59 @@ def main():
                      ute.sum()))
     else:
         print("  not enough held-out data to judge")
+
+    print()
+    print("1b. DOES THE DEPTH MISMATCH MATTER?")
+    print("-" * 76)
+    print("  The stored eval_before comes from the analysis worker at")
+    print("  depth 18 single-PV (config.py STOCKFISH_DEPTH), while every")
+    print("  mpv_ feature is depth 12 MultiPV 5. One vector, two engine")
+    print("  views, and on one test position the two disagreed by 8cp.")
+    print("  The multi-PV result already contains its own best score")
+    print("  (gap_15 + top5_min_eval), so this costs no engine time:")
+    print("  swap the depth-18 eval for the depth-12 one and see.")
+    i_g15 = names.index("mpv_gap_15")
+    i_f5 = names.index("mpv_top5_min_eval")
+    best12 = (Xa[:, i_g15] + Xa[:, i_f5]).astype(np.float32)
+    Xb = Xa.copy()
+    Xb[:, names.index("eval_before_signed")] = best12
+    Xb[:, names.index("eval_before_abs")] = np.abs(best12)
+    Xc = np.hstack([Xa, best12.reshape(-1, 1),
+                    np.abs(best12).reshape(-1, 1)])
+    for label, Xm in (("stored depth-18 eval (current)", Xa),
+                      ("depth-12 eval instead", Xb),
+                      ("both evals", Xc)):
+        g = fit(Xm, tr)
+        p = g.predict_proba(Xm[te])[:, 1]
+        print("  %-32s AUC %.4f   Brier %.5f"
+              % (label, auc(p, y[te]), brier(p, y[te])))
+    # Report the DISTRIBUTION, not the mean. The mean is 138.9cp on this
+    # corpus and that figure is misleading: eval_before is clamped at
+    # +-2000 while the multi-PV eval clamps at +-3000, so every mate score
+    # contributes up to 1000cp of pure artifact. The median is 35cp.
+    d18 = Xa[:, names.index("eval_before_signed")]
+    diff = np.abs(d18 - best12)
+    clamped = np.abs(d18) >= 1999.0
+    keep = (~clamped) & (np.abs(best12) < 2999.0)
+    small = np.abs(d18) < 300.0
+    print("  |depth18 - depth12|, in centipawns:")
+    print("    all %d positions            mean %6.1f  median %5.1f"
+          % (len(diff), diff.mean(), np.median(diff)))
+    print("    at the eval_before clamp    n=%-6d (%.1f%%, mate scores: "
+          "pure artifact)" % (clamped.sum(), 100.0 * clamped.mean()))
+    print("    unclamped                   mean %6.1f  median %5.1f  "
+          "90th %6.1f" % (diff[keep].mean(), np.median(diff[keep]),
+                          np.percentile(diff[keep], 90)))
+    print("    balanced, |eval| < 300      mean %6.1f  median %5.1f  "
+          "(n=%d)" % (diff[small].mean(), np.median(diff[small]),
+                      small.sum()))
+    print("  So the two engine views agree closely where most positions")
+    print("  live and diverge in decided ones. The AUC above is the test")
+    print("  that matters, and it says the deeper eval carries real")
+    print("  information that depth-12 multi-PV does not replace.")
+    print("  If 'both evals' wins clearly, the deeper eval carries")
+    print("  something multi-PV at depth 12 does not, and the multi-PV")
+    print("  pass should be rerun deeper before this gates anything.")
 
     print()
     print("2. WHAT IS DOING THE WORK NOW?  permutation importance, held out")

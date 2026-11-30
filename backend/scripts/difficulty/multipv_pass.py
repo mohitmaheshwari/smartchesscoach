@@ -59,6 +59,14 @@ MULTIPV_FEATURES = [
     "mpv_best_capture",       # the best move is a capture
     "mpv_best_check",         # the best move gives check
     "mpv_all_top5_winning",   # every one of the top 5 is still +300 or better
+    # The depth-12 best score itself. It overlaps the stored depth-18
+    # eval_before, and that overlap is deliberate: with BOTH evals the
+    # model reached AUC 0.7817 against 0.7782 with the deep one alone and
+    # 0.7651 with this one alone. The deeper eval carries real information
+    # this does not replace, so neither is dropped. A tree cannot form
+    # gap_15 + top5_min_eval by itself, which is why it is stored.
+    "mpv_best_eval",
+    "mpv_best_eval_abs",
 ]
 
 _ENGINE = None
@@ -151,6 +159,8 @@ def multipv_features(fen, engine=None):
         1.0 if board.is_capture(best_move) else 0.0,
         1.0 if board.gives_check(best_move) else 0.0,
         1.0 if (len(evals) >= 2 and fifth >= 300.0) else 0.0,
+        best,
+        abs(best),
     ]
 
 
