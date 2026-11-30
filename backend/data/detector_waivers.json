@@ -807,11 +807,11 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-11-08",
-   "name": "Open-file control",
+   "id": "CG-11-09",
+   "name": "Semi-open-file control",
    "category": "Middlegame positional skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
   },
   {
    "id": "CG-11-11",

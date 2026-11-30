@@ -59,7 +59,7 @@ _SHAPE_ROWS = {
     "back_rank_trap":       ("CG-08-35", "Back-rank weakness", None),
     "h7_attack":            ("CG-09-17", "Greek gift attack", None),
     "queen_knight_mate":    ("CG-09-19", "Queen and knight mate", None),
-    "strong_knight_square": ("CG-11-07", "Outpost creation", None),
+    "strong_knight_square": ("CG-11-07", "Outpost recognition", None),
     "weak_squares":         ("CG-12-18", "Weak-square creation", None),
 }
 
@@ -205,8 +205,8 @@ _CONCEPT_ROWS = {
     "concept_minority_attack":   ("CG-12-14", "Pawn minority attack"),
     "concept_prophylactic_king_tuck":
                                  ("CG-17-10", "Prophylactic planning"),
-    "concept_rook_open_file":    ("CG-11-09", "Open-file control"),
-    "concept_rook_seventh":      ("CG-11-10", "Seventh-rank control"),
+    "concept_rook_open_file":    ("CG-11-08", "Open-file control"),
+    "concept_rook_seventh":      ("CG-11-10", "Seventh-rank occupation"),
 }
 
 

@@ -223,3 +223,44 @@ def test_an_expensive_detector_is_skipped_not_silently_dropped():
     for did, why in out["skipped"].items():
         assert "needs unavailable" in why
     assert not out["errors"], out["errors"]
+
+
+def test_a_registration_names_the_row_it_actually_claims():
+    """THE GUARD THE ID CHECK CANNOT GIVE. A registration against a real
+    but WRONG row passes every other test here: the id exists, it is not
+    waived twice, the namespace is fine. Only the name catches it.
+
+    Found on 2026-12-01: concept_rook_open_file was registered against
+    CG-11-09, which is Semi-open-file control, when it belongs to
+    CG-11-08, Open-file control. One digit, and the detector would have
+    reported on a skill nobody was measuring.
+
+    Matching is loose on purpose -- the registry carries a readable name,
+    not a copy of the catalogue string -- but a registration whose name
+    shares no significant word with its row is a mis-map.
+    """
+    import csv
+    import re
+
+    with io.open(CATALOGUE_CSV, encoding="utf-8-sig") as fh:
+        names = {r["detector_id"]: r["detector"] for r in csv.DictReader(fh)}
+
+    STOP = {"the", "a", "of", "and", "or", "in", "to", "for", "with", "on",
+            "understanding", "recognition", "handling", "awareness",
+            "management", "control", "usage", "use", "skill", "pattern",
+            "preference", "tendency"}
+
+    def words(text):
+        return {w for w in re.findall(r"[a-z]+", (text or "").lower())
+                if len(w) > 2 and w not in STOP}
+
+    mismatched = []
+    for did, spec in detector_bus.registry().items():
+        want, got = words(names.get(did, "")), words(spec.name)
+        if not want or not got:
+            continue
+        if not (want & got):
+            mismatched.append((did, names.get(did), spec.name))
+    assert not mismatched, (
+        "registered name shares no word with the catalogue row, which "
+        "usually means the wrong row: %s" % mismatched)
