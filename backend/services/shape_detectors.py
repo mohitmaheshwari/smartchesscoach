@@ -3224,6 +3224,15 @@ _DETECTORS = {
     "knight_fork":            detect_knight_fork,
     "bishop_fork":            detect_bishop_fork,
     "rook_fork":              detect_rook_fork,
+    # queen_fork was written on 2026-09-21 to close what its own docstring
+    # calls "the single biggest hole in our tactical coverage" -- and was
+    # never added to this registry, so detect_all_shapes has never called
+    # it. Measured 2026-11-30 on 400 Lichess-labelled fork puzzles: the
+    # runner found 50.0% while an independent exhaustive verifier found
+    # 72.0%, and 52 of the 95 misses were forks that give check, which is
+    # what a queen hitting the king and a piece looks like. The function
+    # worked the whole time; nothing called it.
+    "queen_fork":             detect_queen_fork,
     "pawn_fork":              detect_pawn_fork,
     "pin":                    detect_pin,
     "skewer":                 detect_skewer,

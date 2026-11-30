@@ -89,6 +89,25 @@ SHAPE_PATTERNS = [
         "verifier_policy": "engine_confirms_target",
     },
     {
+        # Added 2026-11-30 with the registry entry. detect_queen_fork was
+        # written on 2026-09-21 and wired to nothing: absent from
+        # _DETECTORS, so detect_all_shapes never called it, AND absent
+        # here, so verify_with_engine_data would have dropped its evidence
+        # even once it was called (a pattern_id with no spec is skipped).
+        # Both halves had to be closed for a queen fork to reach anything.
+        "id": "queen_fork",
+        "name": "Queen Fork",
+        "description": "Two enemy pieces your queen hits at once, along a "
+                       "rank, a file or a diagonal.",
+        "phase_in_scope": "any",
+        "priority": 92,
+        "geometry_hint": "own queen; >=2 enemy pieces of value >= knight, "
+                         "or the king, on its rank, file or diagonal rays "
+                         "from the destination; rays unobstructed up to "
+                         "each target",
+        "verifier_policy": "engine_confirms_target",
+    },
+    {
         "id": "pawn_fork",
         "name": "Pawn Fork",
         "description": "Two enemy pieces on the same rank, 2 squares apart. A single pawn push attacks both.",
@@ -369,7 +388,13 @@ PATTERNS_BY_ID = {p["id"]: p for p in SHAPE_PATTERNS}
 # 2026-05-16: 23 → 24 with `pawn_fork`.
 # 2026-05-20: 24 → 25 with `king_pawn_lifted` (Mohit f7 weakness teaching).
 # 2026-05-20: 25 → 26 with `clearance_for_attack` (Mohit Légal's / Fried Liver family).
-assert len(SHAPE_PATTERNS) == 26, f"shape catalog must be 26 entries, got {len(SHAPE_PATTERNS)}"
-assert len({p["id"] for p in SHAPE_PATTERNS}) == 26, "duplicate pattern ids"
+# 2026-11-30: 26 → 27 with `queen_fork`. The detector was written on
+# 2026-09-21 and wired to NOTHING: missing from _DETECTORS so
+# detect_all_shapes never called it, and missing here so
+# verify_with_engine_data would have dropped its evidence anyway. Measured
+# on 400 Lichess-labelled fork puzzles, closing both halves took the
+# runner's recall from 50.0% to 73.5%.
+assert len(SHAPE_PATTERNS) == 27, f"shape catalog must be 27 entries, got {len(SHAPE_PATTERNS)}"
+assert len({p["id"] for p in SHAPE_PATTERNS}) == 27, "duplicate pattern ids"
 _heuristic_count = sum(1 for p in SHAPE_PATTERNS if p["verifier_policy"] == "heuristic_only")
 assert _heuristic_count == 3, f"23 verified + 3 heuristic expected; got {_heuristic_count} heuristic"

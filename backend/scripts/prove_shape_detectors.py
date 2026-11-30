@@ -173,16 +173,26 @@ def detector_fork_names(board, move):
     # detector firing on 0.0% of 400 labelled fork puzzles. That zero was
     # my field names, not the detector -- which is why a zero gets a
     # positive control before it gets written down.
-    names = set()
+    # STRICT vs LOOSE, because the difference is the measurement.
+    # The detectors emit two kinds of fire: one names the executing move,
+    # and one (a knight ALREADY forking from where it stands) carries
+    # executing_move=None. Treating a null as a match counts a fork that
+    # was on the board before the solver moved as the detector having
+    # found the solver's move. That inflates recall, so both are returned
+    # and the strict figure is the one quoted.
+    strict, loose = set(), set()
     for sh in shapes:
         nm = str(sh.get("pattern_id") or "")
         if nm not in FORK_SHAPES and "fork" not in nm:
             continue
         mv = sh.get("executing_move")
-        if mv and str(mv) != "None" and str(mv) != move.uci():
-            continue
-        names.add(nm)
-    return names, False
+        if mv and str(mv) != "None":
+            if str(mv) == move.uci():
+                strict.add(nm)
+                loose.add(nm)
+        else:
+            loose.add(nm)
+    return (strict, loose), False
 
 
 def main():
@@ -190,6 +200,9 @@ def main():
     ap.add_argument("--limit", type=int, default=3000)
     ap.add_argument("--theme", default="fork")
     ap.add_argument("--show", type=int, default=6)
+    ap.add_argument("--not-theme", default="",
+                    help="skip puzzles carrying this theme, which with an "
+                         "empty --theme gives the precision half")
     args = ap.parse_args()
 
     uri = os.environ.get("CHESSGURU_RO_URI")
@@ -201,11 +214,16 @@ def main():
     tally = collections.Counter()
     disagree = {"det_only": [], "ver_only": []}
     for pid, board, move, themes in puzzle_positions(db, args.limit,
-                                                     args.theme):
-        det, err = detector_fork_names(board, move)
+                                                     args.theme or None):
+        if args.not_theme and args.not_theme in themes:
+            continue
+        pair, err = detector_fork_names(board, move)
         if err:
             tally["detector raised"] += 1
             continue
+        det, loose = pair
+        if loose and not det:
+            tally["loose only (pre-existing fork)"] += 1
         ok, why = verify_fork(board, move)
         tally["positions"] += 1
         if det and ok:
