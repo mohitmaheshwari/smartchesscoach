@@ -97,7 +97,9 @@ from services.shape_detectors import (
     detect_rook_fork,
 )
 from services.caption_facts import PIECE_VALUE_CP
-from services.tactic_payoff import proved_payoff_moves
+from services.tactic_payoff import (forced_material_gain,
+                                    horizon_limited,
+                                    proved_payoff_moves)
 
 TACTIC_OPPORTUNITY_VERSION = "tactic_opportunity.v5"
 
@@ -457,11 +459,46 @@ def skewer_moves(board: chess.Board) -> List[chess.Move]:
     negative floor. The same composition on pins proves 50.9%, which is why
     pin is not here.
     """
-    return sorted(
-        proved_payoff_moves(board, skewer_candidates(board),
-                            min_gain=MIN_SKEWER_GAIN_CP),
-        key=lambda mv: mv.uci(),
-    )
+    proved, _abstained = _skewer_verdicts(board)
+    return proved
+
+
+def _skewer_verdicts(board: chess.Board):
+    """(proved, abstained). Mohit's ruling of 2026-11-30, in two parts.
+
+    ATTRIBUTABLE. The payoff must come from the skewer's own alignment, not
+    from material that happened to be available. A skewer pays in exactly two
+    places: the attacker takes the rear man once the front one moves, or the
+    front man cannot move and the attacker takes IT. `must_capture_on` holds
+    the follow-up capture to those two squares. Allowing material from
+    anywhere is how v4 overclaimed on 58% of its fires.
+
+    ABSTAIN, DO NOT DRIFT. A floor below the bar can mean the move wins
+    nothing, or that three plies could not see what it wins. A sacrifice
+    inside a forcing line is the second, and denying it would turn a search
+    limit into a semantic claim. Those moves are returned as abstentions:
+    not a chance, not a non-chance, and never counted in either.
+    """
+    proved, abstained = [], []
+    for move in skewer_candidates(board):
+        created = verify_created_alignment(board, move, "skewer") or {}
+        squares = set()
+        for key in ("front_square", "rear_square"):
+            name = created.get(key)
+            if name:
+                try:
+                    squares.add(chess.parse_square(str(name)))
+                except (ValueError, TypeError):
+                    pass
+        if not squares:
+            continue
+        gain = forced_material_gain(board, move, must_capture_on=squares)
+        if gain is not None and gain >= MIN_SKEWER_GAIN_CP:
+            proved.append(move)
+        elif horizon_limited(board, move, gain):
+            abstained.append(move)
+    return (sorted(proved, key=lambda mv: mv.uci()),
+            sorted(abstained, key=lambda mv: mv.uci()))
 
 
 def _coachable(fires: bool, played_uci: Optional[str],

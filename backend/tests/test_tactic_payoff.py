@@ -129,3 +129,53 @@ def test_it_is_not_my_turn_so_i_capture_nothing():
 def test_material_balance_ignores_the_king():
     board = chess.Board("4k3/8/8/8/8/8/8/4K3 w - - 0 1")
     assert tp.material_balance(board, chess.WHITE) == 0
+
+
+def test_abstention_fires_on_a_sacrifice_and_not_on_a_quiet_move():
+    # Mohit's ruling 2026-11-30: a search limitation must produce abstention,
+    # not semantic drift. The predicate took three attempts to get right and
+    # the first two were near-universally True -- "a capture remains" and
+    # then "a check remains" are ordinary properties of ordinary positions.
+    # These controls are why the third was caught.
+    import chess
+    from services.tactic_payoff import forced_material_gain, horizon_limited
+
+    # NEGATIVE CONTROL. A quiet developing move settles at three plies.
+    quiet = chess.Board()
+    e4 = chess.Move.from_uci("e2e4")
+    assert horizon_limited(quiet, e4, forced_material_gain(quiet, e4)) is False
+
+    # NEGATIVE CONTROL. A conclusive win needs no abstention.
+    clean = chess.Board("4k2r/8/8/8/8/2K5/8/R7 w - - 0 1")
+    ra8 = chess.Move.from_uci("a1a8")
+    gain = forced_material_gain(clean, ra8)
+    assert gain == 500
+    assert horizon_limited(clean, ra8, gain) is False
+
+    # POSITIVE CONTROL. A real sacrifice whose payoff is past three plies.
+    # Lichess sacrifice puzzle; Qxh7+ reads -300 at the horizon.
+    sac = chess.Board("2r3k1/2r4p/4p1p1/1p1q1pP1/p2P1P1Q/P6R/4bB2/2R3K1 w - - 6 35")
+    qxh7 = chess.Move.from_uci("h4h7")
+    sac_gain = forced_material_gain(sac, qxh7)
+    assert sac_gain is not None and sac_gain < 0
+    assert horizon_limited(sac, qxh7, sac_gain) is True
+
+
+def test_a_payoff_from_elsewhere_is_not_the_skewers_payoff():
+    # Attributability. The rank skewer's gain survives being restricted to
+    # its own two squares, because the rook on h8 IS where the material
+    # comes from.
+    import chess
+    from services.tactic_payoff import forced_material_gain
+
+    board = chess.Board("4k2r/8/8/8/8/2K5/8/R7 w - - 0 1")
+    move = chess.Move.from_uci("a1a8")
+    anywhere = forced_material_gain(board, move)
+    attributable = forced_material_gain(
+        board, move, must_capture_on={chess.E8, chess.H8})
+    assert anywhere == attributable == 500
+
+    # And the control that the restriction does something: deny it the
+    # squares the alignment actually uses and the payoff disappears.
+    elsewhere = forced_material_gain(board, move, must_capture_on={chess.A1})
+    assert elsewhere is not None and elsewhere < 500

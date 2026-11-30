@@ -88,11 +88,84 @@ def best_followup_capture(board: chess.Board, me: chess.Color) -> int:
     return best
 
 
+def best_followup_capture_on(
+    board: chess.Board, me: chess.Color, squares
+) -> int:
+    """Most material I can add with one capture ON one of `squares`.
+
+    The attributable form of `best_followup_capture`. A motif's payoff has
+    specific destinations -- a skewer's are the front and rear squares of its
+    own alignment -- and material won anywhere else did not come from the
+    motif, whatever the engine thinks of the move.
+    """
+    if board.turn != me or not squares:
+        return 0
+    best = 0
+    for move in board.legal_moves:
+        if move.to_square not in squares or not board.is_capture(move):
+            continue
+        gain = static_exchange_eval(board, move.to_square, me)
+        if gain > best:
+            best = gain
+    return best
+
+
+def horizon_limited(
+    board: chess.Board, move: chess.Move, gain: Optional[int]
+) -> bool:
+    """Is a sub-par floor evidence of "no payoff", or of too short a search?
+
+    Mohit's ruling, 2026-11-30: a search limitation must produce abstention,
+    not semantic drift. So a floor below the bar needs splitting in two: the
+    move genuinely wins nothing, or three plies could not see what it wins.
+
+    The signature of the second is a SACRIFICE INSIDE A FORCING LINE -- the
+    mover gives material now for a payoff past the horizon. Measured on 882
+    Lichess fork positions: 41 came back with a negative floor, and a delay
+    theme (sacrifice, attraction, deflection, clearance, interference) was
+    12.8x enriched among them, 51% against 4%. That is the population this
+    predicate is for.
+
+    Two earlier attempts were near-universally true and so discriminated
+    nothing -- "a capture remains" and then "a check remains" are both
+    ordinary properties of ordinary positions. The control below is the point:
+    a quiet developing move in the opening must return False, or the
+    predicate is not a predicate.
+    """
+    if gain is None or gain >= 0:
+        # A non-negative floor settled the question; nothing to abstain over.
+        return False
+    if move not in board.legal_moves:
+        return False
+    after = board.copy(stack=False)
+    after.push(move)
+    # The signal is a SACRIFICE: the mover voluntarily leaves the moved piece
+    # where it can be taken. Checking is NOT the signal -- a skewer or a fork
+    # normally checks, so "gives check" marked nearly every one of them
+    # horizon-limited and produced 202 abstentions against 25 proofs on 4,000
+    # real positions. A move that is merely unattributable is not a move
+    # whose payoff lies past the horizon.
+    them = not board.turn
+    if not after.attackers(them, move.to_square):
+        return False          # nothing was offered; the floor is the answer
+    moved = board.piece_at(move.from_square)
+    if moved is None:
+        return False
+    offered = PIECE_VALUE_CP.get(moved.piece_type, 0)
+    taken = 0
+    captured = board.piece_at(move.to_square)
+    if captured is not None:
+        taken = PIECE_VALUE_CP.get(captured.piece_type, 0)
+    # Offering more than was won is the shape of a real sacrifice.
+    return offered > taken
+
+
 def forced_material_gain(
     board: chess.Board,
     move: chess.Move,
     *,
     give_up_below: Optional[int] = None,
+    must_capture_on=None,
 ) -> Optional[int]:
     """Centipawns `move` wins against the opponent's BEST defence. Or None.
 
@@ -128,7 +201,13 @@ def forced_material_gain(
 
         gain = material_balance(after_reply, me) - base
         if any(after_reply.legal_moves):
-            gain += best_followup_capture(after_reply, me)
+            if must_capture_on is None:
+                gain += best_followup_capture(after_reply, me)
+            else:
+                # Attributable: only a capture on the motif's own squares
+                # counts towards its payoff.
+                gain += best_followup_capture_on(
+                    after_reply, me, must_capture_on)
 
         if worst is None or gain < worst:
             worst = gain
