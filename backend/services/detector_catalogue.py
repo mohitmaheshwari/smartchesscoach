@@ -376,3 +376,170 @@ register(DetectorSpec("CG-05-11", "Attacking distraction",
 register(DetectorSpec("CG-05-12", "Defensive distraction",
                       "gap:piece_activity:passive_defence",
                       _defensive_distraction))
+
+
+# --------------------------------------------------------------------------
+# Attack, defence and fundamentals: thin readings of services/board_facts.
+# No engine; cp_loss and best_move_uci are already stored on every row.
+# --------------------------------------------------------------------------
+
+from services import board_facts as _bf                        # noqa: E402
+
+
+def _attacking_superiority(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    att, dfn = _bf.zone_pressure(ctx.board, ctx.board.turn)
+    if att < 2 or att <= dfn:
+        return None
+    return {"attackers": att, "defenders": dfn, "move": ctx.move.uci()}
+
+
+def _opening_attacking_lines(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    if not _bf.opens_line_to_king(ctx.board, ctx.move):
+        return None
+    att, dfn = _bf.zone_pressure(ctx.board, ctx.board.turn)
+    return {"move": ctx.move.uci(), "attackers_before": att,
+            "defenders": dfn}
+
+
+def _sacrifice_soundness(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """He gave material. Whether that was sound is the stored cp_loss,
+    which is the one thing here that is not a board fact -- and is said
+    so rather than dressed up as judgement."""
+    if not _bf.square_is_losing(ctx.board, ctx.move):
+        return None
+    return {"move": ctx.move.uci(), "cp_loss": ctx.cp_loss,
+            "sound": ctx.cp_loss < 50.0,
+            "basis": "stored engine cp_loss, not a board fact"}
+
+
+def _king_evacuation(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    piece = ctx.board.piece_at(ctx.move.from_square)
+    if piece is None or piece.piece_type != chess.KING:
+        return None
+    before_att, _ = _bf.zone_pressure(ctx.board, not ctx.board.turn)
+    after = ctx.after_board
+    after_att, _ = _bf.zone_pressure(after, ctx.board.turn)
+    if after_att >= before_att:
+        return None
+    return {"move": ctx.move.uci(), "attackers_before": before_att,
+            "attackers_after": after_att}
+
+
+def _threat_recognition(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """A real material threat stood against him. Did his move answer it?
+    'Real' means a plainly winning capture exists for the opponent, not
+    that the engine dislikes the position."""
+    after = ctx.after_board
+    threat = _bf.winning_capture(after)
+    before = ctx.board.copy(stack=False)
+    try:
+        before.push(chess.Move.null())
+    except Exception:                                          # noqa: BLE001
+        return None
+    standing = _bf.winning_capture(before)
+    if standing is None:
+        return None
+    return {"threat_before": standing.uci(),
+            "still_there": bool(threat),
+            "answered": not bool(threat),
+            "move": ctx.move.uci()}
+
+
+def _basic_piece_safety(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    mover = ctx.board.turn
+    before = set(_bf.hanging_men(ctx.board, mover))
+    after = set(_bf.hanging_men(ctx.after_board, mover))
+    saved = before - after
+    left = before & after
+    if not before:
+        return None
+    return {"was_hanging": [chess.square_name(s) for s in sorted(before)],
+            "saved": [chess.square_name(s) for s in sorted(saved)],
+            "still_hanging": [chess.square_name(s) for s in sorted(left)],
+            "move": ctx.move.uci()}
+
+
+def _piece_value_understanding(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    if not _bf.square_is_losing(ctx.board, ctx.move):
+        return None
+    return {"move": ctx.move.uci(),
+            "note": "the man moved can be taken for less than it is worth"}
+
+
+def _capture_awareness(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    win = _bf.winning_capture(ctx.board)
+    if win is None:
+        return None
+    return {"capture_available": win.uci(), "took_it": win == ctx.move,
+            "move": ctx.move.uci()}
+
+
+def _attacker_defender_counting(ctx: MoveContext) -> Optional[Dict]:
+    if not _bf.square_is_losing(ctx.board, ctx.move):
+        return None
+    sq = ctx.move.to_square
+    after = ctx.after_board
+    return {"square": chess.square_name(sq),
+            "attackers": len(after.attackers(not ctx.board.turn, sq)),
+            "defenders": len(after.attackers(ctx.board.turn, sq)),
+            "move": ctx.move.uci()}
+
+
+def _centre_control(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    mover = ctx.board.turn
+    before = _bf.centre_control(ctx.board, mover)
+    after = _bf.centre_control(ctx.after_board, mover)
+    if after <= before:
+        return None
+    return {"centre_before": before, "centre_after": after,
+            "move": ctx.move.uci()}
+
+
+def _special_rules(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    kind = _bf.is_special_move(ctx.board, ctx.move)
+    if kind is None:
+        return None
+    return {"rule": kind, "move": ctx.move.uci()}
+
+
+def _stalemate_understanding(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    after = ctx.after_board
+    if not after.is_stalemate():
+        return None
+    ev = ctx.eval_before
+    return {"move": ctx.move.uci(), "eval_before": ev,
+            "threw_a_win": bool(ev is not None and ev > 200),
+            "saved_a_loss": bool(ev is not None and ev < -200)}
+
+
+_FACT_ROWS = [
+    ("CG-13-05", "Attacking superiority", "gap:king_safety:zone_pressure",
+     _attacking_superiority, frozenset()),
+    ("CG-13-06", "Opening attacking lines", "gap:king_safety:line_opened",
+     _opening_attacking_lines, frozenset()),
+    ("CG-13-07", "Sacrifice soundness", "gap:piece_safety:sacrifice_sound",
+     _sacrifice_soundness, frozenset()),
+    ("CG-13-16", "Threat recognition", "gap:missed_tactic:threat_answered",
+     _threat_recognition, frozenset({"after_board"})),
+    ("CG-13-19", "King evacuation", "gap:king_safety:evacuation",
+     _king_evacuation, frozenset({"after_board"})),
+    ("CG-07-02", "Basic piece safety", "gap:piece_safety:basic",
+     _basic_piece_safety, frozenset({"after_board"})),
+    ("CG-07-03", "Piece value understanding", "gap:piece_safety:value",
+     _piece_value_understanding, frozenset()),
+    ("CG-07-06", "Stalemate understanding", "gap:endgame_technique:stalemate",
+     _stalemate_understanding, frozenset({"after_board"})),
+    ("CG-07-07", "Capture awareness", "gap:missed_tactic:capture_seen",
+     _capture_awareness, frozenset()),
+    ("CG-07-08", "Attacker-defender counting", "gap:piece_safety:counting",
+     _attacker_defender_counting, frozenset({"after_board"})),
+    ("CG-07-12", "Center-control understanding",
+     "gap:opening_knowledge:centre", _centre_control,
+     frozenset({"after_board"})),
+    ("CG-07-14", "Special-rule understanding",
+     "gap:opening_knowledge:special_rule", _special_rules, frozenset()),
+]
+
+for _did, _name, _qid, _fn, _needs in _FACT_ROWS:
+    register(DetectorSpec(detector_id=_did, name=_name, quality_id=_qid,
+                          fn=_fn, needs=_needs))

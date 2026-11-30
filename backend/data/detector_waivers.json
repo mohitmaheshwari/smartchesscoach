@@ -303,20 +303,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-07-02",
-   "name": "Basic piece safety",
-   "category": "Beginner and fundamental skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-07-03",
-   "name": "Piece value understanding",
-   "category": "Beginner and fundamental skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-07-04",
    "name": "Check awareness",
    "category": "Beginner and fundamental skills",
@@ -326,27 +312,6 @@
   {
    "id": "CG-07-05",
    "name": "Checkmate recognition",
-   "category": "Beginner and fundamental skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-07-06",
-   "name": "Stalemate understanding",
-   "category": "Beginner and fundamental skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-07-07",
-   "name": "Capture awareness",
-   "category": "Beginner and fundamental skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-07-08",
-   "name": "Attacker-defender counting",
    "category": "Beginner and fundamental skills",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
@@ -368,20 +333,6 @@
   {
    "id": "CG-07-11",
    "name": "Development understanding",
-   "category": "Beginner and fundamental skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-07-12",
-   "name": "Center-control understanding",
-   "category": "Beginner and fundamental skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-07-14",
-   "name": "Special-rule understanding",
    "category": "Beginner and fundamental skills",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
@@ -1108,27 +1059,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-13-05",
-   "name": "Attacking superiority",
-   "category": "Attack and defense",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-13-06",
-   "name": "Opening attacking lines",
-   "category": "Attack and defense",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-13-07",
-   "name": "Sacrifice soundness",
-   "category": "Attack and defense",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-13-08",
    "name": "Attack continuation",
    "category": "Attack and defense",
@@ -1185,13 +1115,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-13-16",
-   "name": "Threat recognition",
-   "category": "Attack and defense",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-13-17",
    "name": "Defensive move recognition",
    "category": "Attack and defense",
@@ -1201,13 +1124,6 @@
   {
    "id": "CG-13-18",
    "name": "Defensive resource recognition",
-   "category": "Attack and defense",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-13-19",
-   "name": "King evacuation",
    "category": "Attack and defense",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
