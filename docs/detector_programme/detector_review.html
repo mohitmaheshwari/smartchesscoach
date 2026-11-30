@@ -1,0 +1,266 @@
+<title>Detector Contract Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a review ledger. Sticky filter rail, then one dense row per
+   detector grouped by catalogue category; a row opens to put my reading
+   directly beside the canonical FIRE and MUST NOT FIRE clauses. */
+:root{
+  --bg:#f6f5f2; --panel:#fffefc; --fg:#1c1b19; --fg-dim:#5d5a54;
+  --line:#ddd9d1; --line-soft:#eae7e0;
+  --accent:#8a5a2b; --accent-soft:#f0e5d8;
+  --ok:#2f6b4a; --ok-soft:#e2eee7;
+  --warn:#8a6a14; --warn-soft:#f4ecd6;
+  --off:#6b6862; --off-soft:#ebe9e4;
+  --mine:#2b4a7a; --mine-soft:#e2e8f2;
+  --font:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#17161a; --panel:#1f1e23; --fg:#ebe9e4; --fg-dim:#a39f98;
+  --line:#34323a; --line-soft:#282730;
+  --accent:#d69a5c; --accent-soft:#3a2d1f;
+  --ok:#7fc39b; --ok-soft:#1f2e26;
+  --warn:#d9bd6b; --warn-soft:#302a1c;
+  --off:#8e8a84; --off-soft:#27262c;
+  --mine:#93b4e6; --mine-soft:#1e2635;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#17161a; --panel:#1f1e23; --fg:#ebe9e4; --fg-dim:#a39f98;
+  --line:#34323a; --line-soft:#282730;
+  --accent:#d69a5c; --accent-soft:#3a2d1f;
+  --ok:#7fc39b; --ok-soft:#1f2e26;
+  --warn:#d9bd6b; --warn-soft:#302a1c;
+  --off:#8e8a84; --off-soft:#27262c;
+  --mine:#93b4e6; --mine-soft:#1e2635;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);
+  font-size:15px;line-height:1.55;margin:0}
+.wrap{max-width:1040px;margin:0 auto;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:2.2rem 4rem}
+h1{font-size:clamp(1.5rem,4vw,2.1rem);font-weight:600;letter-spacing:-.01em;
+  margin:0 0 .4rem;text-wrap:balance}
+.sub{color:var(--fg-dim);max-width:62ch;margin:0 0 1.6rem}
+.sub strong{color:var(--fg);font-weight:600}
+.tally{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1.4rem}
+.tally button{font-family:var(--font);font-size:.8rem;cursor:pointer;
+  border:1px solid var(--line);background:var(--panel);color:var(--fg-dim);
+  border-radius:999px;padding:.3rem .7rem;display:flex;gap:.4rem;
+  align-items:baseline}
+.tally button:hover{border-color:var(--accent);color:var(--fg)}
+.tally button[aria-pressed="true"]{background:var(--accent-soft);
+  border-color:var(--accent);color:var(--fg)}
+.tally b{font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-weight:500;color:var(--fg)}
+.rail{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;
+  background:var(--bg);border-bottom:1px solid var(--line);
+  padding-block:.7rem;margin-bottom:1.2rem;
+  display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+body::before{content:"";position:fixed;inset:0 0 auto;
+  height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+input[type=search],select{font-family:var(--font);font-size:.9rem;
+  background:var(--panel);color:var(--fg);border:1px solid var(--line);
+  border-radius:7px;padding:.45rem .6rem;min-width:0}
+input[type=search]{flex:1 1 15rem}
+label.chk{font-size:.82rem;color:var(--fg-dim);display:flex;gap:.35rem;
+  align-items:center;cursor:pointer;white-space:nowrap}
+.count{font-family:var(--mono);font-size:.78rem;color:var(--fg-dim);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+h2.cat{font-size:.78rem;font-weight:600;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--fg-dim);
+  margin:2rem 0 .55rem;padding-bottom:.3rem;
+  border-bottom:1px solid var(--line-soft);display:flex;
+  justify-content:space-between;gap:1rem;align-items:baseline}
+h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
+  font-weight:400;font-variant-numeric:tabular-nums}
+.row{border:1px solid var(--line-soft);border-radius:9px;
+  background:var(--panel);margin-bottom:.4rem;overflow:hidden}
+.head{display:grid;grid-template-columns:5.6rem 1fr auto;gap:.7rem;
+  align-items:start;width:100%;text-align:left;cursor:pointer;
+  background:none;border:0;color:inherit;font:inherit;padding:.6rem .75rem}
+.head:hover{background:var(--line-soft)}
+.head:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.did{font-family:var(--mono);font-size:.78rem;color:var(--fg-dim);
+  padding-top:.15rem}
+.nm{font-weight:600;font-size:.94rem}
+.rd{color:var(--fg-dim);font-size:.88rem;margin-top:.12rem}
+.chip{font-family:var(--mono);font-size:.66rem;letter-spacing:.04em;
+  padding:.2rem .45rem;border-radius:5px;white-space:nowrap;
+  background:var(--off-soft);color:var(--off)}
+.chip.VALIDATED,.chip.READY,.chip.EPISODE{background:var(--ok-soft);color:var(--ok)}
+.chip.PARTIAL,.chip.OBSERVATION{background:var(--warn-soft);color:var(--warn)}
+.chip.PRIMITIVE,.chip.SESSION,.chip.DATA,.chip.COMPOSITE{
+  background:var(--accent-soft);color:var(--accent)}
+.body{padding:.1rem .75rem .85rem;border-top:1px solid var(--line-soft);
+  display:grid;gap:.75rem}
+.f{display:grid;gap:.18rem}
+.f dt{font-size:.68rem;font-weight:600;letter-spacing:.08em;
+  text-transform:uppercase;color:var(--fg-dim)}
+.f dd{margin:0;font-size:.88rem}
+.f.mine dd{color:var(--fg);border-left:2px solid var(--mine);
+  padding-left:.6rem;background:var(--mine-soft);
+  padding-block:.35rem;border-radius:0 5px 5px 0}
+.f.mine dt{color:var(--mine)}
+.f.never dd{color:var(--fg-dim)}
+.f.note dd{font-size:.84rem;color:var(--fg-dim)}
+.f.conf dd{font-size:.84rem;border-left:2px solid var(--warn);
+  padding-left:.6rem;color:var(--fg-dim)}
+.open .body{display:grid}
+.empty{color:var(--fg-dim);padding:2rem 0;text-align:center}
+.legend{font-size:.8rem;color:var(--fg-dim);margin:0 0 1.4rem;
+  display:grid;gap:.2rem}
+.legend code{font-family:var(--mono);font-size:.72rem;color:var(--fg)}
+@media (max-width:560px){
+  .head{grid-template-columns:1fr auto;gap:.45rem}
+  .did{grid-column:1;grid-row:1;padding-top:0}
+  .nm{grid-column:1;grid-row:2}
+  .rd{grid-column:1;grid-row:3}
+  .chip{grid-column:2;grid-row:1}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <h1>Detector Contract Review</h1>
+  <p class="sub">All <strong>523</strong> canonical detectors. Each row shows
+  <strong>my reading</strong> — what I think it asks me to measure — beside
+  the catalogue's own FIRE and MUST NOT FIRE clauses, so a misreading is
+  visible by comparison. Correct anything wrong; the reading is mine, the
+  clauses are yours.</p>
+
+  <div class="tally" id="tally"></div>
+
+  <div class="legend">
+    <div><code>VALIDATED</code> built, and recall measured against labels we did not write</div>
+    <div><code>READY · EPISODE</code> runs today on one of the two new engines</div>
+    <div><code>PARTIAL · OBSERVATION</code> code exists but unvalidated, or reports rather than diagnoses</div>
+    <div><code>PRIMITIVE · SESSION · DATA · COMPOSITE</code> blocked, with the blocker named</div>
+    <div><code>NOT BUILT</code> no detector code exists for this at all</div>
+  </div>
+
+  <div class="rail">
+    <input type="search" id="q" placeholder="Search id, name, reading or clause…"
+           autocomplete="off" aria-label="Search detectors">
+    <select id="cat" aria-label="Filter by category"><option value="">All categories</option></select>
+    <label class="chk"><input type="checkbox" id="expand"> open all</label>
+    <span class="count" id="count"></span>
+  </div>
+
+  <div id="list"><p class="empty">Loading the catalogue…</p></div>
+</div>
+
+<script>
+var DATA = null, STATUS = "", OPEN = {};
+
+function esc(s){ return String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+function tally(){
+  var counts = {}, order = ["VALIDATED","READY","EPISODE","PARTIAL",
+    "OBSERVATION","PRIMITIVE","SESSION","DATA","COMPOSITE","NOT BUILT"];
+  DATA.detectors.forEach(function(d){
+    counts[d.status] = (counts[d.status] || 0) + 1; });
+  var host = document.getElementById("tally");
+  host.innerHTML = "";
+  order.forEach(function(k){
+    if(!counts[k]) return;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-pressed", STATUS === k ? "true" : "false");
+    b.innerHTML = esc(k.toLowerCase()) + " <b>" + counts[k] + "</b>";
+    b.onclick = function(){ STATUS = (STATUS === k) ? "" : k; tally(); render(); };
+    host.appendChild(b);
+  });
+}
+
+function matches(d, q){
+  if(STATUS && d.status !== STATUS) return false;
+  var c = document.getElementById("cat").value;
+  if(c && d.category !== c) return false;
+  if(!q) return true;
+  return (d.id + " " + d.name + " " + d.reading + " " + d.fire + " " +
+          d.never + " " + d.note).toLowerCase().indexOf(q) >= 0;
+}
+
+function field(cls, label, text){
+  if(!text) return "";
+  return '<dl class="f ' + cls + '"><dt>' + esc(label) + '</dt><dd>' +
+         esc(text) + "</dd></dl>";
+}
+
+function render(){
+  var q = document.getElementById("q").value.trim().toLowerCase();
+  var all = document.getElementById("expand").checked;
+  var shown = DATA.detectors.filter(function(d){ return matches(d, q); });
+  document.getElementById("count").textContent =
+    shown.length + " of " + DATA.detectors.length;
+  var list = document.getElementById("list");
+  if(!shown.length){
+    list.innerHTML = '<p class="empty">Nothing matches that.</p>';
+    return;
+  }
+  var html = "", cat = null;
+  DATA.categories.forEach(function(c){
+    var rows = shown.filter(function(d){ return d.category === c; });
+    if(!rows.length) return;
+    var built = rows.filter(function(d){
+      return ["VALIDATED","READY","EPISODE"].indexOf(d.status) >= 0; }).length;
+    html += '<h2 class="cat">' + esc(c) + "<span>" + built + " running / " +
+            rows.length + "</span></h2>";
+    rows.forEach(function(d){
+      var open = all || OPEN[d.id];
+      html += '<div class="row' + (open ? " open" : "") + '">' +
+        '<button class="head" type="button" data-id="' + esc(d.id) + '"' +
+          ' aria-expanded="' + (open ? "true" : "false") + '">' +
+          '<span class="did">' + esc(d.id) + "</span>" +
+          '<span><span class="nm">' + esc(d.name) + "</span>" +
+            '<span class="rd">' + esc(d.reading) + "</span></span>" +
+          '<span class="chip ' + esc(d.status.replace(" ", "")) + '">' +
+            esc(d.status.toLowerCase()) + "</span>" +
+        "</button>";
+      if(open){
+        html += '<div class="body">' +
+          field("mine", "my reading", d.reading) +
+          field("fire", "fires when (yours)", d.fire) +
+          field("never", "must not fire (yours)", d.never) +
+          field("note", "what exists in code", d.note) +
+          field("conf", "not yet controlled for", d.confound) +
+          "</div>";
+      }
+      html += "</div>";
+    });
+  });
+  list.innerHTML = html;
+}
+
+document.getElementById("list").addEventListener("click", function(e){
+  var b = e.target.closest ? e.target.closest(".head") : null;
+  if(!b) return;
+  var id = b.getAttribute("data-id");
+  OPEN[id] = !OPEN[id];
+  render();
+});
+["q","cat"].forEach(function(id){
+  document.getElementById(id).addEventListener("input", render); });
+document.getElementById("expand").addEventListener("change", render);
+
+fetch("detectors.json").then(function(r){ return r.json(); })
+  .then(function(j){
+    DATA = j;
+    var sel = document.getElementById("cat");
+    j.categories.forEach(function(c){
+      var o = document.createElement("option");
+      o.value = c; o.textContent = c; sel.appendChild(o);
+    });
+    tally(); render();
+  })
+  .catch(function(err){
+    document.getElementById("list").innerHTML =
+      '<p class="empty">Could not load the catalogue: ' + esc(err) + "</p>";
+  });
+</script>
