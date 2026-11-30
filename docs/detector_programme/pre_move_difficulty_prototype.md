@@ -440,3 +440,134 @@ dominates at more than twice anything else. `mpv_top5_min_eval`, which I
 expected to be the main separator, is only 7th (+0.01002) — the gap carries
 it instead. My mechanism was right and my choice of which feature would
 express it was wrong.
+
+---
+
+# The independent control: measured against real human difficulty
+
+2026-11-30. This is the test that decides whether the model learned
+something true about positions or only learned to agree with our own
+Stockfish. Section 2 forbids counting agreement with ChessGuru detectors as
+independent correctness, so the yardstick comes from outside: the Lichess
+puzzle corpus in our own database, 4,423,645 rows, each carrying a Glicko
+`rating` earned from real human attempts. That rating IS a measurement of
+how often humans go wrong in that position, and nothing in it comes from
+our code.
+
+The player rating is held at a fixed reference of 1500 for every puzzle, so
+the answer is about positions rather than about who is playing. Positions
+are scored with the WEAKER of the two eval sources (depth-12, which lost to
+depth-18 by 0.008 AUC), which works against the model: a pass is therefore
+meaningful, while a failure would have been ambiguous.
+
+## The result: PASS
+
+| puzzle Elo | n | predicted P(error) | median |
+|---|---:|---:|---:|
+| 600-1000 | 200 | 0.202 | 0.179 |
+| 1000-1300 | 200 | 0.283 | 0.258 |
+| 1300-1600 | 200 | 0.360 | 0.353 |
+| 1600-1900 | 200 | 0.368 | 0.368 |
+| 1900-2200 | 200 | **0.401** | 0.419 |
+
+**Monotone across the whole range, and the prediction doubles.** Spearman
+rho **+0.3796** on n=1000; at that sample the standard error is about
+0.032, so this is roughly twelve standard errors from zero.
+
+The model was never shown a puzzle, never shown a Lichess rating, and was
+trained only on our own games. It orders positions the way millions of
+human attempts order them.
+
+## The named controls
+
+Overall mean across the sample is 0.323.
+
+| control | n | P(error) | want | |
+|---|---:|---:|---|---|
+| mate in one | 191 | **0.188** | LOW | PASS |
+| hanging piece, human Elo under 1300 | 29 | 0.164 | LOW | PASS |
+| a quiet move is required | 24 | **0.418** | HIGH | PASS |
+| hardest band present, 1900+ | 200 | 0.401 | HIGH | PASS |
+
+**The mate control is the one that matters.** On my hand-made fixture it
+FAILED, reading 0.214 against a 0.181 base rate, and that failure is what
+sent me to multi-PV in the first place. On 191 real mate-in-one positions
+it reads 0.188 against a 0.323 mean — comfortably the easiest thing in the
+sample, which is what it should be. The earlier failure was my fixture,
+which I had handed an evaluation of 9000.
+
+And "a quiet move is required" comes out hardest, which is the behaviour
+the definition wants: a position whose answer is neither a check nor a
+capture is exactly where a human looks past it.
+
+## Three faults in the controls themselves, all mine
+
+**1. Two of the controls were one control.** `mateIn1` and `oneMove` are
+the same puzzles: 615,442 of 615,442 mateIn1 rows also carry oneMove, a
+100% overlap. Reporting both looked like corroboration and was one result
+printed twice. Split now, and "one move, not a mate" correctly returns
+n=0.
+
+**2. Our puzzle copy is truncated at 2200.** The highest rating present is
+exactly 2200 and the lowest is 600, while Lichess's own set runs past
+3000. My first run included a 2200-2500 band, which therefore held nothing
+but puzzles rated exactly 2200 -- a pile-up at the ceiling -- and it read
+0.393 against the 1900-2200 band's 0.403. That dip was the sole reason the
+monotonicity check failed, and it was an artifact of a band that does not
+exist. A 2500+ band returns zero rows before any reliability filter is
+applied. **Difficulty above 2200 is untested here**, and that is a property
+of our import, not of the filters.
+
+**3. The "very long solutions" control was mis-specified.** `veryLong`
+describes the whole solution LINE, while this model scores the single
+decision it is handed, and a long combination often opens with a forced or
+obvious move. "Longer solution therefore harder first move" does not follow
+from the definition. It is left in place with the reason attached rather
+than deleted, and the honest version of the same intuition is
+rating-matched:
+
+| puzzle Elo | long | short | gap |
+|---|---:|---:|---:|
+| 1300-1900 | 0.339 (n=153) | 0.380 (n=247) | **-0.041** |
+| 1900-2200 | 0.395 (n=90) | 0.405 (n=110) | -0.010 |
+
+At a fixed human difficulty a long solution is scored slightly EASIER, not
+harder -- which is what the definition predicts, since the depth that makes
+the puzzle hard is not in the decision the model sees. This is the same
+error I made with the "sharp" fixture: confusing the character of a
+position with the probability that a human errs in it.
+
+## A reproducibility defect, caught by a control flipping
+
+The mis-specified control read 0.320 on one run and 0.329 on the next, and
+flipped FAIL to PASS, across two otherwise identical invocations. The cause
+was mine: this script configured Stockfish with `Threads: 2`, where lazy
+SMP is not deterministic, while the corpus the model trains on was built at
+`Threads: 1`. So the control was both irreproducible AND searched its
+positions differently from the training ones.
+
+Pinned to one thread, two consecutive runs now produce byte-identical
+output. A control that flips on a thread count was never decisive at n=54,
+and this is the second reproducibility fault in this workstream after the
+transposition table carrying between calls -- both from the engine session
+rather than the code.
+
+## Where the primitive now stands
+
+Sound, for the job it has:
+
+- Beats every baseline, AUC 0.7795 against 0.7217 without multi-PV.
+- Generalises to unseen players with no loss at all, 0.7793 on 19 held out.
+- Calibrated to within 0.014 in every decile and 0.008 in every rating
+  band.
+- **Orders positions the way real humans do**, rho +0.3796 against labels
+  from outside ChessGuru.
+
+Not sound, and the reason is now only one:
+
+- Per-position claims. At AUC 0.78 the ordering is wrong often enough that
+  calling one particular move hard would be wrong about a quarter of the
+  time. This is no longer a calibration objection, which the wide corpus
+  retired, and it is the honest remaining limit.
+- Difficulty above puzzle-Elo 2200 is unmeasured, because our corpus stops
+  there.

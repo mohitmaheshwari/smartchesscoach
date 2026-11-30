@@ -58,8 +58,19 @@ from difficulty_corpus import position_features
 from multipv_pass import multipv_features, MULTIPV_FEATURES, SF_DEFAULT
 
 REFERENCE_RATING = 1500
+# OUR COPY OF THE PUZZLE SET IS TRUNCATED. Measured 2026-11-30: the
+# highest rating present is exactly 2200 and the lowest is 600, while
+# Lichess's own set runs past 3000. A (2200, 2500) band therefore holds
+# nothing but puzzles rated exactly 2200 -- a pile-up at the ceiling, not a
+# harder band -- and it was the sole reason the monotonicity check failed
+# on the first run. A (2500, 3200) band returns zero rows, and that is the
+# corpus, not the reliability filters: there are 0 puzzles above 2200 even
+# before rating_dev and nb_plays are applied.
+#
+# So the bands stop at the ceiling, and the range this control can speak
+# for is 600-2200. Difficulty above 2200 is UNTESTED here.
 BANDS = [(600, 1000), (1000, 1300), (1300, 1600), (1600, 1900),
-         (1900, 2200), (2200, 2500), (2500, 3200)]
+         (1900, 2200)]
 PER_BAND = 200
 MIN_PLAYS = 200          # a Glicko rating from few attempts is noise
 MAX_RATING_DEV = 80
@@ -151,7 +162,14 @@ def main():
     mdl = m2model.from_pretrained(type="rapid", device="cpu")
     prepared = m2inf.prepare()
     eng = chess.engine.SimpleEngine.popen_uci(sf)
-    eng.configure({"Threads": 2, "Hash": 128})
+    # ONE THREAD, matching multipv_pass. Stockfish's lazy SMP is not
+    # deterministic above one thread, and the corpus this model trains on
+    # was built at Threads 1 -- so Threads 2 here both made the control
+    # irreproducible and searched the control positions differently from
+    # the training ones. Caught by a control flipping FAIL to PASS between
+    # two otherwise identical runs (0.320 then 0.329 on n=54), which is
+    # also a fair verdict on how decisive that control ever was.
+    eng.configure({"Threads": 1, "Hash": 128})
 
     PROJ = {"_id": 0, "puzzle_id": 1, "fen": 1, "moves": 1, "rating": 1,
             "rating_dev": 1, "nb_plays": 1, "themes": 1}
@@ -257,15 +275,54 @@ def main():
         print("  %-44s n=%-4d %.3f  want %-4s  %s"
               % (name, int(sel.sum()), got, want, "PASS" if ok else "FAIL"))
 
-    theme_control("mate in one", "LOW", lambda r: "mateIn1" in r[2])
-    theme_control("one-move puzzles", "LOW", lambda r: "oneMove" in r[2])
+    # mateIn1 and oneMove are NOT two controls: measured 2026-11-30, 615,442
+    # of 615,442 mateIn1 puzzles also carry oneMove, a 100% overlap. Listing
+    # both would report one result twice and look like corroboration.
+    theme_control("mate in one (= oneMove, 100% overlap)", "LOW",
+                  lambda r: "mateIn1" in r[2])
+    theme_control("one move, not a mate", "LOW",
+                  lambda r: "oneMove" in r[2] and "mateIn1" not in r[2])
     theme_control("hanging piece, human Elo under 1300", "LOW",
                   lambda r: "hangingPiece" in r[2] and r[0] < 1300)
-    theme_control("very long solutions", "HIGH",
-                  lambda r: "veryLong" in r[2])
+    # MIS-SPECIFIED, and left here with the reason rather than deleted.
+    # `veryLong` describes the whole solution LINE, while this model scores
+    # the single decision it is handed -- and a long combination can open
+    # with a forced or obvious move. So "longer solution therefore harder
+    # first move" does not follow from the definition, which is the
+    # probability of error at THIS decision. It read 0.320 against a 0.322
+    # mean on n=54: no effect, exactly as the definition predicts.
+    #
+    # This is the same error I made with the "sharp" fixture earlier:
+    # confusing a property of the position's character with the
+    # probability that a human errs in it. The honest test of the same
+    # intuition is rating-matched, below.
+    theme_control("very long solutions (MIS-SPECIFIED, see comment)",
+                  "HIGH", lambda r: "veryLong" in r[2])
     theme_control("a quiet move is required", "HIGH",
                   lambda r: "quietMove" in r[2])
-    theme_control("human Elo 2500+", "HIGH", lambda r: r[0] >= 2500)
+    theme_control("hardest band present (1900+)", "HIGH",
+                  lambda r: r[0] >= 1900)
+
+    print()
+    print("SOLUTION LENGTH AT A FIXED HUMAN DIFFICULTY")
+    print("-" * 76)
+    print("  Among puzzles of a SIMILAR rating, is a long solution scored")
+    print("  harder than a short one? It should NOT be: the model reads one")
+    print("  decision, and the puzzle rating already carries the difficulty")
+    print("  of the whole line. A large gap here would mean the model is")
+    print("  reading something it was not asked to read.")
+    for lo, hi in ((1300, 1900), (1900, 2200)):
+        band = np.asarray([lo <= r[0] < hi for r in rows], dtype=bool)
+        lng = np.asarray([("veryLong" in r[2] or "long" in r[2])
+                          for r in rows], dtype=bool)
+        a, b = band & lng, band & (~lng)
+        if a.sum() < 15 or b.sum() < 15:
+            print("  %-14s too few (%d long, %d short)"
+                  % ("%d-%d" % (lo, hi), int(a.sum()), int(b.sum())))
+            continue
+        print("  %-14s long n=%-4d %.3f   short n=%-4d %.3f   gap %+.3f"
+              % ("%d-%d" % (lo, hi), int(a.sum()), a_mean := pred[a].mean(),
+                 int(b.sum()), b_mean := pred[b].mean(), a_mean - b_mean))
 
     print()
     print("  Read these as an ORDERING check, not calibration: every puzzle")
