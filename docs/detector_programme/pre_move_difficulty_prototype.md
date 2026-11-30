@@ -317,3 +317,126 @@ process check that is wrong about correct code is worse than no check.
   cross-player question "is this position hard", the player's own band for
   the within-player question "does he err more than expected for him".
   These are different quantities and I am building both.
+
+---
+
+# Third pass: the wide corpus, 57 players
+
+2026-11-30. 40,889 positions from 1,254 games, **57 players**, base error
+rate 0.1742. Multi-PV extracted 40,889 of 40,889, 100%, in 2,501s across 8
+workers. The 13,431-position numbers above were measured before the
+reproducibility fix, so these supersede them.
+
+## Multi-PV holds up, and the player split now matters not at all
+
+| | AUC | Brier |
+|---|---:|---:|
+| position features only | 0.7217 | 0.13230 |
+| **position + multi-PV** | **0.7795** | **0.12259** |
+| multi-PV alone | 0.7342 | |
+
++0.058 AUC. And the stricter test, 19 held-out players over 14,850
+positions: position-only 0.7256, **position + multi-PV 0.7793** — the same
+as the by-game figure to three decimals. On 28 players there was a 0.02 drop
+between the two splits; on 57 there is none. **The model is not learning
+players.**
+
+## Calibration is now essentially exact
+
+| decile | predicted | observed |
+|---|---:|---:|
+| 1 | 0.005 | 0.007 |
+| 5 | 0.112 | 0.123 |
+| 8 | 0.262 | 0.249 |
+| 10 | **0.500** | **0.514** |
+
+By rating band: **−0.008 / −0.001 / +0.000 / −0.008**.
+
+This retires a limitation I stated earlier. On the narrow corpus the top
+decile predicted 0.586 against an observed 0.483 — over-confident by 10pp —
+and I used that to rule out per-position use. With three times the data it
+is 0.500 against 0.514, under by 1.4pp, and every decile lands within
+0.014. The over-confidence was a sample-size artifact of my own corpus, not
+a property of the model.
+
+Per-position use is still not sound, but the reason is now only
+discrimination: at AUC 0.78 the ordering is wrong often enough that calling
+one particular move hard would be wrong roughly a quarter of the time. That
+is a weaker objection than a calibration failure, and it is the honest one.
+
+## The ambiguity is real in every band. Multi-PV fixes two of three
+
+| `\|eval\|` | n | observed gap | multi-PV | position-only | p | MDE |
+|---|---:|---:|---:|---:|---:|---:|
+| 150-400 | 1,288 | +0.066 | +0.052 | **−0.053** | 0.0342 | 8.60pp |
+| 400-900 | 2,950 | +0.030 | +0.018 | **−0.005** | 0.0161 | 3.44pp |
+| 900-3001 | 1,051 | **−0.091** | −0.052 | −0.079 | 0.0001 | 5.82pp |
+
+All three are significant now, where only one was on 13,431 positions.
+
+**The decisive finding is that the sign inverts.** Below 900cp, the losing
+position carries more human error than the winning one at the same absolute
+evaluation. Above 900cp it reverses: dead-won positions run 0.221 against
+0.130 for lost ones, because a player who is already lost has little left
+to throw away while a player who is winning by a queen still can. One
+feature value, opposite error rates, decided by something
+`eval_before_abs` cannot see. That is the ambiguity, demonstrated rather
+than argued.
+
+And position-only features do not merely miss it — in both lower bands
+they get the sign **backwards**, reading −0.053 and −0.005 where the truth
+is +0.066 and +0.030.
+
+**But multi-PV loses the top band.** At 900-3001 the real gap is −0.091;
+position-only reads −0.079 and multi-PV reads −0.052, so position-only is
+closer. Multi-PV understates the most extreme case. The claim that
+survives is "multi-PV resolves the ambiguity in 2 of 3 bands, including
+both where position-only has the sign wrong", not "multi-PV resolves the
+ambiguity".
+
+### A fault in my own test, found by this run
+
+Two of these bands were reported UNDERPOWERED on the previous run. They
+were not. My gate required the observed effect to exceed the minimum
+detectable effect before counting a result, and **that is the wrong test
+for a positive finding**: the MDE is the effect detectable at 80% power,
+a strictly higher bar than significance, so a real effect can be
+significant and still sit below it. The MDE answers "could I have seen it
+if it were there", which is a question about a NULL.
+
+So the standing rule stands as written — a null needs its power — and I
+had over-applied it to positives, suppressing two true results. Fixed: a
+positive is judged by its p-value, the MDE is printed for context, and
+only a non-significant band can be called underpowered.
+
+## And a correction to the previous section
+
+On 13,431 positions, carrying both evals won (0.7817 against 0.7782). On
+40,889 it does not: stored depth-18 alone 0.7795, both 0.7791, depth-12
+alone 0.7716. The "both wins" result was inside the noise of the smaller
+corpus. `mpv_best_eval` was added on the strength of it and is kept, since
+it costs nothing and does no harm, but the claim that the two evals carry
+complementary information is **withdrawn**. What survives is the one-sided
+part: the depth-18 eval beats the depth-12 one by 0.008, so a depth-12
+multi-PV best score is not a substitute for the stored analysis.
+
+The eval disagreement on this corpus: mean 136.6cp, median 32.0cp; 7.1% of
+positions sit at the clamp; unclamped median 25.0cp; balanced positions
+(56% of the corpus) median 10.0cp.
+
+## What is doing the work
+
+| feature | importance |
+|---|---:|
+| `mpv_gap_15` | **+0.10153** |
+| `maia_entropy` | +0.04284 |
+| `eval_before_signed` | +0.02156 |
+| `move_number` | +0.01818 |
+| `mpv_gap_12` | +0.01794 |
+| `eval_before_abs` | +0.01307 |
+
+`eval_before_abs` is 6th of 30, and the spread of the top five engine moves
+dominates at more than twice anything else. `mpv_top5_min_eval`, which I
+expected to be the main separator, is only 7th (+0.01002) — the gap carries
+it instead. My mechanism was right and my choice of which feature would
+express it was wrong.

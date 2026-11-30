@@ -305,15 +305,21 @@ def main():
             under = abs(og) * 100.0 < mde
         print("  %-14s %+11.3f %+11.3f %+11.3f %8s %8s"
               % ("%d-%d" % k, og, ag, pg, pstr, mstr))
-        powered = (_one_sided_p is not None and not under
-                    and float(pstr) < 0.05)
-        if powered:
+        # A SIGNIFICANT result is evidence, full stop. My first version
+        # required the effect to also exceed the MDE, which discounted two
+        # genuinely significant bands: the MDE is the effect detectable at
+        # 80% POWER, a higher bar than significance, so an observed gap can
+        # be real and still sit below it. The MDE answers "could I have
+        # seen it if it were there", which is a question about a NULL.
+        significant = (_one_sided_p is not None and float(pstr) < 0.05)
+        if significant:
             total += 1
-            if (og > 0) == (ag > 0) and abs(ag) > abs(pg):
+            if (og > 0) == (ag > 0) and abs(ag - og) < abs(pg - og):
                 tracked += 1
-        if under:
+        elif under:
             print("  %14s   UNDERPOWERED: nothing below %s pp was "
-                  "detectable here, so this gap is not evidence" % ("", mstr))
+                  "detectable here, so this null is not evidence of absence"
+                  % ("", mstr))
 
     print()
     print("  'obs gap' is the REAL difference in human error rate between a")
@@ -323,8 +329,8 @@ def main():
     print("  model's, multi-PV is what resolved it.")
     print("  bands with a SIGNIFICANT observed gap: %d of %d tested"
           % (total, len(pairs)))
-    print("  of those, bands where multi-PV tracks it better than"
-          " position-only: %d" % tracked)
+    print("  of those, bands where multi-PV's gap is CLOSER to the real one"
+          " than position-only's: %d" % tracked)
     if not total:
         print("  VERDICT: UNDECIDED -- no band had the power to show the")
         print("           gap at all. Widen the corpus before claiming this.")
