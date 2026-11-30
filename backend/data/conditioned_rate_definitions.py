@@ -287,9 +287,11 @@ ROWS: List[Row] = [
       PRIMITIVE, blocker="move_activity_class (same as CG-01-02)."),
     R("CG-03-14", "Premature resignation",
       "He resigns while the position was still realistically playable.",
-      SESSION,
-      blocker="game-level: needs termination plus the evaluation at the "
-              "final ply; both stored, the sequence engine is not built.",
+      EPISODE,
+      blocker="chances = games the USER lost by resignation; fires when "
+              "the final evaluation was better than -500cp. `termination` "
+              "says the GAME ended by resignation, NOT who resigned, so "
+              "the result and colour must narrow it.",
       confound="the -500cp threshold is NOT locked. Measured on 788 games "
               "the user lost by resignation, the premature share runs "
               "16.4% at -100cp, 32.5% at -500cp and 76.5% at -1200cp, so "
@@ -302,31 +304,60 @@ ROWS: List[Row] = [
     # ---- 04  Tilt, consistency and session behaviour  (15) --------------
     R("CG-04-01", "Loss-streak deterioration",
       "His decision quality drops across a run of consecutive losses.",
-      EPISODE, blocker="chances = games ended by resignation; fires when the last established state was not losing"),
+      READY, "after_loss_streak", "no_streak",
+      "avoidable_error_rate", direction="higher",
+      confound="the contract's MUST NOT FIRE excludes 'stronger "
+               "opponents' and 'changed time control'. The engine holds "
+               "time control fixed but NOT opponent strength, so a losing "
+               "run against stronger opposition would read as "
+               "deterioration."),
     R("CG-04-02", "Win-streak deterioration",
       "His error rate rises during a winning run even though he keeps "
       "winning.",
-      SESSION, blocker="same streak sequencing."),
+      READY, "after_win_streak", "no_streak",
+      "avoidable_error_rate", direction="higher",
+      confound="the contract's MUST NOT FIRE excludes 'harder opponents'; "
+               "opponent strength is not held fixed."),
     R("CG-04-03", "Revenge-queue pattern",
       "He starts the next game unusually quickly after a loss, compared "
       "with his own normal gap between games.",
-      SESSION, blocker="needs inter-game intervals from played_at_utc."),
+      SESSION,
+      blocker="the metric is an INTERVAL, not a move rate: the median gap "
+              "before a game after a loss against his own normal gap. "
+              "player_game_sequence supplies gap_before_minutes; the "
+              "engine has no game-level interval metric yet."),
     R("CG-04-04", "Possible tilt episode",
       "Several signals -- rushing, worsening quality, fast requeue -- "
       "cluster together after a setback.",
       COMPOSITE, blocker="waits on CG-04-01, CG-04-03 and CG-02-01."),
     R("CG-04-05", "Session fatigue pattern",
       "His quality declines as a sitting gets longer.",
-      SESSION, blocker="needs session boundaries from played_at_utc gaps."),
+      READY, "late_in_session", "early_in_session",
+      "avoidable_error_rate", direction="higher",
+      confound="depends on the session boundary, which is a declared "
+              "CONVENTION and not a discovered fact: the gap distribution "
+              "has no trough (measured 2026-11-30, 15,491 gaps). Any "
+              "verdict must be shown at other gap values before it is "
+              "quoted."),
     R("CG-04-06", "Warm-up effect",
       "His first games of a sitting differ from his later ones.",
-      SESSION, blocker="same session boundaries."),
+      OBSERVATION, "first_in_session", "late_in_session",
+      "avoidable_error_rate", direction="higher",
+      confound="same session-boundary convention as CG-04-05."),
     R("CG-04-07", "Marathon-session decline",
       "In unusually long sittings he plays worse than in his short ones.",
-      SESSION, blocker="same session boundaries."),
+      READY, "in_long_session", "in_short_session",
+      "avoidable_error_rate", direction="higher",
+      confound="same session-boundary convention as CG-04-05, and the "
+              "contract's MUST NOT FIRE excludes 'long session alone'."),
     R("CG-04-08", "Break effectiveness",
       "His quality improves after an observable break.",
-      SESSION, blocker="same session boundaries."),
+      READY, "after_break", "late_in_session",
+      "best_move_rate", direction="higher",
+      confound="same session-boundary convention as CG-04-05, plus the "
+              "240-minute break length is itself a convention; the "
+              "contract's MUST NOT FIRE excludes 'easier opponents' after "
+              "the break."),
     R("CG-04-09", "Opening repetition after loss",
       "After losing to a specific opening mistake he plays the same "
       "mistake again.",

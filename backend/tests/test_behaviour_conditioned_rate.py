@@ -173,6 +173,60 @@ def test_every_runnable_definition_resolves():
         assert row.sentence and row.sentence[0].isupper(), row.detector_id
 
 
+def test_no_two_detectors_share_a_blocker_or_confound_string():
+    """Catches a shifted copy, which is how four rows were corrupted.
+
+    On 2026-11-30 a regex rewrite of this table matched the wrong row --
+    `blocker=` strings spanning two source lines did not match the pattern,
+    so each replacement landed on the NEXT row and cascaded through
+    CG-03-14 -> CG-04-01 -> CG-04-02 -> CG-04-03. The visible symptom was
+    two rows carrying identical prose about different detectors, which is
+    exactly what this asserts against.
+    """
+    from collections import Counter
+
+    from data.conditioned_rate_definitions import EPISODE, ROWS
+
+    # Generic blockers repeat by design -- six rows share the is_critical
+    # explanation, and "needs episodes." covers several. What must NEVER
+    # repeat is a DETECTOR-SPECIFIC statement, and the two kinds here are an
+    # EPISODE row's denominator ("chances = ...") and a confound.
+    specific = [r.blocker for r in ROWS
+                if r.status == EPISODE and r.blocker]
+    dupes = [t for t, n in Counter(specific).items() if n > 1]
+    assert not dupes, "two EPISODE rows state the same denominator: %r" % dupes
+
+    confounds = [r.confound for r in ROWS
+                 if r.confound and "CG-" not in r.confound]
+    dupes = [t for t, n in Counter(confounds).items() if n > 1]
+    assert not dupes, "two detectors share a confound: %r" % [d[:70]
+                                                              for d in dupes]
+
+
+def test_every_running_row_has_a_shape_and_every_blocked_row_has_a_reason():
+    """A row must never be able to look healthy while carrying nothing."""
+    from data.conditioned_rate_definitions import (
+        EPISODE, OBSERVATION, READY, ROWS)
+    from services.behaviour_conditioned_rate import METRICS
+
+    for r in ROWS:
+        if r.status in (READY, OBSERVATION):
+            assert r.slice_key and r.baseline_key, r.detector_id
+            assert r.metric_key in METRICS, r.detector_id
+            resolve_slice(r.slice_key)
+            resolve_slice(r.baseline_key)
+        elif r.status == EPISODE:
+            # EPISODE rows run on game_evaluation_episodes, so they carry no
+            # slice; their blocker field states the chance and the fire.
+            assert r.slice_key is None, r.detector_id
+            assert r.blocker and r.blocker.startswith("chances ="), (
+                "%s: EPISODE rows must state their denominator" % r.detector_id)
+        else:
+            assert r.blocker, "%s has no named blocker" % r.detector_id
+            assert r.slice_key is None, (
+                "%s is blocked but carries a slice" % r.detector_id)
+
+
 def test_the_catalogue_is_fully_accounted_for():
     from data.conditioned_rate_definitions import ROWS, BY_ID
     assert len(ROWS) == 125

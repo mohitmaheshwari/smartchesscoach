@@ -71,6 +71,13 @@ class GameFacts:
     user_rating: Optional[int] = None
     won: Optional[bool] = None
     lost: Optional[bool] = None
+    # Filled from services.player_game_sequence. A game's POSITION is what
+    # nineteen catalogue rows condition on, and it is not in the document.
+    index_in_session: Optional[int] = None
+    session_size: Optional[int] = None
+    gap_before_minutes: Optional[float] = None
+    wins_before: Optional[int] = None
+    losses_before: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -300,6 +307,69 @@ def _sl_hadforcing(m, g):
 @slice_fn("no_forcing_options")
 def _sl_noforcing(m, g):
     return m.had_forcing_options is False
+
+
+# --- sequence slices: where the GAME sits, not what is on the board ------
+# These come from services.player_game_sequence. The session boundary behind
+# them is a declared convention, not a discovered fact -- the gap
+# distribution has no trough -- so any detector using a session slice must
+# be shown at more than one gap value.
+
+
+@slice_fn("after_loss_streak")
+def _sl_loss_streak(m, g):
+    return g.losses_before is not None and g.losses_before >= 2
+
+
+@slice_fn("after_win_streak")
+def _sl_win_streak(m, g):
+    return g.wins_before is not None and g.wins_before >= 2
+
+
+@slice_fn("no_streak")
+def _sl_no_streak(m, g):
+    return (g.wins_before is not None and g.losses_before is not None
+            and g.wins_before == 0 and g.losses_before == 0)
+
+
+@slice_fn("first_in_session")
+def _sl_first_in_session(m, g):
+    return g.index_in_session == 0
+
+
+@slice_fn("late_in_session")
+def _sl_late_in_session(m, g):
+    return (g.index_in_session is not None and g.session_size is not None
+            and g.session_size >= 4
+            and g.index_in_session >= (2 * g.session_size) // 3)
+
+
+@slice_fn("early_in_session")
+def _sl_early_in_session(m, g):
+    return (g.index_in_session is not None and g.session_size is not None
+            and g.session_size >= 4 and g.index_in_session <= 1)
+
+
+@slice_fn("in_long_session")
+def _sl_long_session(m, g):
+    return g.session_size is not None and g.session_size >= 8
+
+
+@slice_fn("in_short_session")
+def _sl_short_session(m, g):
+    return g.session_size is not None and 1 <= g.session_size <= 3
+
+
+@slice_fn("after_quick_requeue")
+def _sl_quick_requeue(m, g):
+    return (g.gap_before_minutes is not None
+            and g.gap_before_minutes <= 5.0)
+
+
+@slice_fn("after_break")
+def _sl_after_break(m, g):
+    return (g.gap_before_minutes is not None
+            and g.gap_before_minutes >= 240.0)
 
 
 def resolve_slice(key: str) -> SliceFn:
