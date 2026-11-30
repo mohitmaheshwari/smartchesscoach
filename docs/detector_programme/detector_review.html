@@ -47,6 +47,7 @@ h1{font-size:clamp(1.5rem,4vw,2.1rem);font-weight:600;letter-spacing:-.01em;
   margin:0 0 .4rem;text-wrap:balance}
 .sub{color:var(--fg-dim);max-width:62ch;margin:0 0 1.6rem}
 .sub strong{color:var(--fg);font-weight:600}
+.rowlab{font-size:.68rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--fg-dim);margin:0 0 .4rem}
 .tally{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1.4rem}
 .tally button{font-family:var(--font);font-size:.8rem;cursor:pointer;
   border:1px solid var(--line);background:var(--panel);color:var(--fg-dim);
@@ -55,6 +56,9 @@ h1{font-size:clamp(1.5rem,4vw,2.1rem);font-weight:600;letter-spacing:-.01em;
 .tally button:hover{border-color:var(--accent);color:var(--fg)}
 .tally button[aria-pressed="true"]{background:var(--accent-soft);
   border-color:var(--accent);color:var(--fg)}
+.f.block dd{font-size:.85rem;border-left:2px solid var(--accent);
+  padding-left:.6rem;color:var(--fg-dim)}
+.f.block dt{color:var(--accent)}
 .tally b{font-family:var(--mono);font-variant-numeric:tabular-nums;
   font-weight:500;color:var(--fg)}
 .rail{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;
@@ -133,7 +137,10 @@ h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
   visible by comparison. Correct anything wrong; the reading is mine, the
   clauses are yours.</p>
 
+  <p class="rowlab">by build status</p>
   <div class="tally" id="tally"></div>
+  <p class="rowlab">by what it is waiting on</p>
+  <div class="tally" id="buckets"></div>
 
   <div class="legend">
     <div><code>VALIDATED</code> built, and recall measured against labels we did not write</div>
@@ -155,7 +162,7 @@ h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
 </div>
 
 <script>
-var DATA = null, STATUS = "", OPEN = {};
+var DATA = null, STATUS = "", BUCKET = "", OPEN = {};
 
 function esc(s){ return String(s == null ? "" : s)
   .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
@@ -178,13 +185,33 @@ function tally(){
   });
 }
 
+function buckets(){
+  var counts = {}, order = ["runs","confounded","unproven","prerequisite",
+    "board","definition","tablebase","downstream","product"];
+  DATA.detectors.forEach(function(d){
+    counts[d.bucket] = (counts[d.bucket] || 0) + 1; });
+  var host = document.getElementById("buckets");
+  host.innerHTML = "";
+  order.forEach(function(k){
+    if(!counts[k]) return;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-pressed", BUCKET === k ? "true" : "false");
+    b.innerHTML = esc(k) + " <b>" + counts[k] + "</b>";
+    b.onclick = function(){ BUCKET = (BUCKET === k) ? "" : k;
+      buckets(); render(); };
+    host.appendChild(b);
+  });
+}
+
 function matches(d, q){
   if(STATUS && d.status !== STATUS) return false;
+  if(BUCKET && d.bucket !== BUCKET) return false;
   var c = document.getElementById("cat").value;
   if(c && d.category !== c) return false;
   if(!q) return true;
   return (d.id + " " + d.name + " " + d.reading + " " + d.fire + " " +
-          d.never + " " + d.note).toLowerCase().indexOf(q) >= 0;
+          d.never + " " + d.note + " " + d.blocker).toLowerCase().indexOf(q) >= 0;
 }
 
 function field(cls, label, text){
@@ -228,6 +255,7 @@ function render(){
           field("mine", "my reading", d.reading) +
           field("fire", "fires when (yours)", d.fire) +
           field("never", "must not fire (yours)", d.never) +
+          field("block", "waiting on", d.blocker) +
           field("note", "what exists in code", d.note) +
           field("conf", "not yet controlled for", d.confound) +
           "</div>";
@@ -257,7 +285,7 @@ fetch("detectors.json").then(function(r){ return r.json(); })
       var o = document.createElement("option");
       o.value = c; o.textContent = c; sel.appendChild(o);
     });
-    tally(); render();
+    tally(); buckets(); render();
   })
   .catch(function(err){
     document.getElementById("list").innerHTML =

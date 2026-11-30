@@ -138,6 +138,89 @@ STATUS_MEANING = {
 }
 
 
+# What is each detector actually WAITING ON? Measured 2026-11-30, not
+# guessed: no .rtbw/.rtbz file exists on this machine or the prod box, and
+# 0 of 5,436 user_concept_understanding rows have ever been marked mastered
+# (mastered_at is null everywhere).
+RUNS_STATUSES = {"READY", "OBSERVATION", "EPISODE", "VALIDATED"}
+
+BLOCKER_BY_CATEGORY = {
+    "Endgame skills":
+        "SYZYGY. Needs an exact adjudicator to say whether a position was "
+        "won, drawn or thrown away. No tablebase file exists on this "
+        "machine or the prod box, so these cannot start at all.",
+    "Training effectiveness":
+        "PRODUCT, not algorithm. Needs a before/after on training, and 0 "
+        "of 5,436 user_concept_understanding rows have ever been marked "
+        "mastered.",
+    "Rating and development":
+        "PRODUCT. Needs a rating series over time: a data-capture "
+        "question before it is a detector.",
+    "Judgment":
+        "DEFINITION. No board fact decides this, so my reading would BE "
+        "the specification and I would be marking my own homework. Needs "
+        "Mohit's correction before any code.",
+    "Planning and adaptability":
+        "DEFINITION. Nothing on the board settles whether a plan was "
+        "good, so the standard has to come from Mohit.",
+    "Self-awareness and metacognition":
+        "DEFINITION. Measures what the player knew about his own play, "
+        "which no position proves.",
+    "Composite profiles (multi-signal only)":
+        "DOWNSTREAM. Combines other detectors by definition, so it waits "
+        "on its inputs and cannot be built earlier.",
+    "Calculation":
+        "DEFINITION, then board. I can propose a reading from engine "
+        "lines and depth, but it needs Mohit's steer on what counts as a "
+        "calculation failure rather than a knowledge gap.",
+    "Risk-taking and playing personality":
+        "DEFINITION, then board. Risk is a preference, not an error, so "
+        "the standard is a product decision first.",
+}
+BOARD_BLOCKER = (
+    "BOARD-PROVABLE. Needs its own prover: a fact established on the "
+    "board, engine-checked, with recall measured against labels we did "
+    "not write. No external blocker -- this is throughput. Fork and "
+    "skewer, the two done properly, each took about a day.")
+
+
+def blocker_for(category, status, note, confound):
+    """One line saying what this detector is waiting on."""
+    if status in RUNS_STATUSES:
+        if confound:
+            return ("RUNS, but a rival explanation its own contract names "
+                    "is not excluded yet.")
+        return "RUNS today."
+    if status == "PARTIAL":
+        return ("BUILT BUT UNPROVEN. Code exists and has never been "
+                "validated, or is held off every surface. " + (note or ""))
+    if status in ("PRIMITIVE", "SESSION", "DATA", "COMPOSITE"):
+        return note or ("Blocked on a named prerequisite (%s)." % status)
+    return BLOCKER_BY_CATEGORY.get(category, BOARD_BLOCKER)
+
+
+# The one-word answer to "what is this waiting on", so the page can group
+# by it without parsing prose in the browser.
+def bucket_for(category, status, confound):
+    if status in RUNS_STATUSES:
+        return "confounded" if confound else "runs"
+    if status == "PARTIAL":
+        return "unproven"
+    if status in ("PRIMITIVE", "SESSION", "DATA", "COMPOSITE"):
+        return "prerequisite"
+    if category == "Endgame skills":
+        return "tablebase"
+    if category in ("Training effectiveness", "Rating and development"):
+        return "product"
+    if category == "Composite profiles (multi-signal only)":
+        return "downstream"
+    if category in ("Judgment", "Planning and adaptability",
+                    "Self-awareness and metacognition", "Calculation",
+                    "Risk-taking and playing personality"):
+        return "definition"
+    return "board"
+
+
 def main():
     rows = list(csv.DictReader(io.open(CSV_PATH, encoding="utf-8-sig")))
     assert len(rows) == 523, len(rows)
@@ -169,6 +252,8 @@ def main():
             "status": status,
             "note": note,
             "confound": confound,
+            "blocker": blocker_for(r["category"], status, note, confound),
+            "bucket": bucket_for(r["category"], status, confound),
         })
     assert not missing, "no reading written for: %s" % missing[:10]
 
