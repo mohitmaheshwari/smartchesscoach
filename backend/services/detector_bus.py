@@ -45,8 +45,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "DetectorSpec", "MoveContext", "register", "registered_ids",
-    "registry", "run_move_detectors", "NEEDS",
+    "DetectorSpec", "MoveContext", "PlayerContext", "register",
+    "registered_ids", "registry", "run_move_detectors",
+    "run_player_detectors", "NEEDS",
 ]
 
 # What a detector may ask for beyond the plain board and move. Each is
@@ -278,6 +279,57 @@ def run_move_detectors(ctx: MoveContext,
         except Exception as exc:                               # noqa: BLE001
             errors[did] = "%s: %s" % (type(exc).__name__, exc)
             logger.warning("[detector-bus] %s raised: %s", did, exc)
+            continue
+        if out:
+            out.setdefault("detector_id", did)
+            out.setdefault("quality_id", spec.quality_id)
+            fired[did] = out
+    return {"fired": fired, "skipped": skipped, "errors": errors}
+
+
+@dataclass
+class PlayerContext:
+    """Everything a PLAYER-scope detector reads.
+
+    A player detector answers a question about a person across many
+    games -- "does he err more after a loss than after a win" -- which no
+    single move can answer. It is handed the already-loaded player data
+    rather than loading it, so one load serves every such detector.
+    """
+    user_id: str
+    player_data: Any = None            # services.behaviour_conditioned_rate
+    games: Any = None
+    note: str = ""
+
+
+def run_player_detectors(ctx: "PlayerContext",
+                         only: Optional[Sequence[str]] = None
+                         ) -> Dict[str, Any]:
+    """Run every registered player-scope detector for one person.
+
+    Same three-way result as the move bus: fired, skipped with a reason,
+    errored. A player detector that cannot run because its slice is too
+    small is SKIPPED, never silently absent -- a missing verdict and a
+    verdict of "no effect" are different facts, and the second one needs
+    its minimum detectable effect before anybody believes it.
+    """
+    fired: Dict[str, Any] = {}
+    skipped: Dict[str, str] = {}
+    errors: Dict[str, str] = {}
+    wanted = set(only) if only else None
+    for did, spec in _REGISTRY.items():
+        if spec.scope != "player":
+            continue
+        if wanted is not None and did not in wanted:
+            continue
+        try:
+            out = spec.fn(ctx)
+        except Exception as exc:                               # noqa: BLE001
+            errors[did] = "%s: %s" % (type(exc).__name__, exc)
+            logger.warning("[detector-bus] %s raised: %s", did, exc)
+            continue
+        if isinstance(out, dict) and out.get("_skipped"):
+            skipped[did] = str(out.get("_skipped"))
             continue
         if out:
             out.setdefault("detector_id", did)

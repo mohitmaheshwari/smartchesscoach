@@ -2,13 +2,6 @@
  "generated": "2026-11-30",
  "waivers": [
   {
-   "id": "CG-01-01",
-   "name": "Overconfidence",
-   "category": "Confidence and opponent-dependent behavior",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-01-02",
    "name": "Underconfidence",
    "category": "Confidence and opponent-dependent behavior",
@@ -16,25 +9,11 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-01-03",
-   "name": "Rating intimidation",
-   "category": "Confidence and opponent-dependent behavior",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-01-04",
    "name": "Opponent underestimation",
    "category": "Confidence and opponent-dependent behavior",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-01-05",
-   "name": "Strong-opponent focus",
-   "category": "Confidence and opponent-dependent behavior",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-01-06",
@@ -51,32 +30,11 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-01-08",
-   "name": "Equal-opponent performance",
-   "category": "Confidence and opponent-dependent behavior",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-01-09",
-   "name": "Winning-position complacency",
-   "category": "Confidence and opponent-dependent behavior",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
    "id": "CG-01-10",
    "name": "Material-advantage carelessness",
    "category": "Confidence and opponent-dependent behavior",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-01-11",
-   "name": "Confidence recovery",
-   "category": "Confidence and opponent-dependent behavior",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-01-12",
@@ -86,32 +44,11 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-02-01",
-   "name": "Impulsive move",
-   "category": "Impulsiveness and patience",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-02-02",
    "name": "Critical-position rushing",
    "category": "Impulsiveness and patience",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-02-03",
-   "name": "Capture temptation",
-   "category": "Impulsiveness and patience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
-   "id": "CG-02-04",
-   "name": "Check temptation",
-   "category": "Impulsiveness and patience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
   },
   {
    "id": "CG-02-05",
@@ -126,13 +63,6 @@
    "category": "Impulsiveness and patience",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-02-07",
-   "name": "Premature sacrifice",
-   "category": "Impulsiveness and patience",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-02-08",
@@ -156,20 +86,6 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-02-11",
-   "name": "Unnecessary forcing moves",
-   "category": "Impulsiveness and patience",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-02-12",
-   "name": "Overthinking",
-   "category": "Impulsiveness and patience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
    "id": "CG-02-13",
    "name": "Plan abandonment",
    "category": "Impulsiveness and patience",
@@ -191,32 +107,11 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-03-02",
-   "name": "Positional-pressure collapse",
-   "category": "Pressure handling and resilience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
    "id": "CG-03-03",
    "name": "Complexity overload",
    "category": "Pressure handling and resilience",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-03-04",
-   "name": "Post-blunder collapse",
-   "category": "Pressure handling and resilience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
-   "id": "CG-03-05",
-   "name": "Post-blunder recovery",
-   "category": "Pressure handling and resilience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
   },
   {
    "id": "CG-03-06",
@@ -233,13 +128,6 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-03-08",
-   "name": "Defensive resilience",
-   "category": "Pressure handling and resilience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
    "id": "CG-03-09",
    "name": "Must-win performance",
    "category": "Pressure handling and resilience",
@@ -252,13 +140,6 @@
    "category": "Pressure handling and resilience",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-03-11",
-   "name": "Endgame pressure",
-   "category": "Pressure handling and resilience",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-03-12",
@@ -289,20 +170,6 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-04-01",
-   "name": "Loss-streak deterioration",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
-   "id": "CG-04-02",
-   "name": "Win-streak deterioration",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
    "id": "CG-04-03",
    "name": "Revenge-queue pattern",
    "category": "Tilt, consistency and session behavior",
@@ -315,34 +182,6 @@
    "category": "Tilt, consistency and session behavior",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-04-05",
-   "name": "Session fatigue pattern",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
-   "id": "CG-04-06",
-   "name": "Warm-up effect",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
-   "id": "CG-04-07",
-   "name": "Marathon-session decline",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
-   "id": "CG-04-08",
-   "name": "Break effectiveness",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
   },
   {
    "id": "CG-04-09",
@@ -2025,13 +1864,6 @@
    "reason": "needs an operational definition before an algorithm can be written"
   },
   {
-   "id": "CG-18-01",
-   "name": "Average thinking time",
-   "category": "Time management",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-18-02",
    "name": "Critical-move time allocation",
    "category": "Time management",
@@ -2051,20 +1883,6 @@
    "category": "Time management",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-18-05",
-   "name": "Opening time consumption",
-   "category": "Time management",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-18-06",
-   "name": "Middlegame time consumption",
-   "category": "Time management",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-18-07",
@@ -2100,27 +1918,6 @@
    "category": "Time management",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-18-12",
-   "name": "Speed-versus-accuracy relationship",
-   "category": "Time management",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-18-13",
-   "name": "Fast-move reliability",
-   "category": "Time management",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-18-14",
-   "name": "Slow-move reliability",
-   "category": "Time management",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-18-15",
@@ -2403,62 +2200,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-21-01",
-   "name": "White performance",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-02",
-   "name": "Black performance",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-03",
-   "name": "Bullet performance",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-04",
-   "name": "Blitz performance",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-05",
-   "name": "Rapid performance",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-06",
-   "name": "Classical performance",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-07",
-   "name": "Stronger opponents",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-08",
-   "name": "Weaker opponents",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-21-09",
    "name": "Open positions",
    "category": "Context-specific performance (observations, not diagnoses)",
@@ -2478,20 +2219,6 @@
    "category": "Context-specific performance (observations, not diagnoses)",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-21-12",
-   "name": "Tactical positions",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-21-13",
-   "name": "Strategic positions",
-   "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-21-14",

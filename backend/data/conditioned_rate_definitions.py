@@ -654,3 +654,43 @@ def status_counts() -> Dict[str, int]:
     for r in ROWS:
         out[r.status] = out.get(r.status, 0) + 1
     return out
+
+
+def to_definition(row: "Row"):
+    """Turn a catalogue Row into the engine's Definition.
+
+    The Row and the Definition were written separately -- the Row carries
+    the catalogue's sentence and its blockers, the Definition carries what
+    the engine needs -- and nothing converted between them, so a caller
+    outside this file could not run a row at all. The detector bus found
+    that the hard way: 39 player-scope adapters registered against rows
+    they could never evaluate, caught by a positive control rather than by
+    a crash, because the adapter swallowed the ImportError as "engine
+    unavailable".
+
+    Raises ValueError for a row the engine cannot run, so a blocked row
+    fails loudly here instead of quietly reporting no finding.
+    """
+    from services.behaviour_conditioned_rate import Definition
+
+    if not row.slice_key or not row.metric_key:
+        raise ValueError(
+            "%s has no slice or metric: it is a configuration, not a "
+            "runnable definition" % row.detector_id)
+    if row.blocker:
+        raise ValueError("%s is blocked: %s"
+                         % (row.detector_id, " ".join(row.blocker.split())))
+
+    kwargs = dict(
+        detector_id=row.detector_id,
+        name=row.name,
+        sentence=row.sentence,
+        slice_key=row.slice_key,
+        baseline_key=row.baseline_key,
+        metric_key=row.metric_key,
+        direction=row.direction,
+        min_slice=row.min_slice,
+        min_baseline=row.min_baseline,
+    )
+    fields = getattr(Definition, "__dataclass_fields__", {})
+    return Definition(**{k: v for k, v in kwargs.items() if k in fields})

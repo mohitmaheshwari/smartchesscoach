@@ -248,3 +248,95 @@ for _skill, (_did, _name) in _CONCEPT_ROWS.items():
         quality_id="concept:%s" % _skill,
         fn=_concept_adapter(_skill),
     ))
+
+
+# --------------------------------------------------------------------------
+# The conditioned-rate engine: 125 catalogue rows behind one algorithm.
+#
+# These are PLAYER-scope. "Does he err more after a loss than after a
+# win" is not a question about a move, and answering it from one move is
+# the exact mistake the catalogue's MUST NOT FIRE clauses forbid. The
+# engine compares a slice against the SAME player's matched baseline and
+# runs a significance test, and it reports the minimum detectable effect
+# so a null can be told from an absence of power.
+#
+# Only the rows the engine can actually run are registered. The rest keep
+# their waiver, which already names the prerequisite each is waiting on --
+# registering a row that can never fire is the dark-detector problem this
+# bus exists to prevent.
+# --------------------------------------------------------------------------
+
+def _conditioned_rate_adapter(row):
+    def run(ctx) -> Optional[Dict[str, Any]]:
+        pd = getattr(ctx, "player_data", None)
+        if pd is None:
+            return {"_skipped": "no player data loaded"}
+        try:
+            from services.behaviour_conditioned_rate import (
+                Definition, evaluate)
+            from data.conditioned_rate_definitions import to_definition
+        except ImportError:
+            return {"_skipped": "conditioned-rate engine unavailable"}
+        try:
+            d = to_definition(row)
+        except Exception:                                      # noqa: BLE001
+            # not every Row carries a complete configuration; that is a
+            # blocked row, not a broken one
+            return {"_skipped": "row has no runnable definition"}
+        try:
+            v = evaluate(d, pd)
+        except Exception as exc:                               # noqa: BLE001
+            return {"_skipped": "engine declined: %s" % exc}
+        # Field names read off Verdict rather than guessed. The first
+        # version asked for delta_pp and slice_n, which do not exist, so
+        # every fire carried None where its numbers should have been and
+        # looked like a verdict with no evidence behind it.
+        verdict = {
+            "fired": bool(getattr(v, "fired", False)),
+            "delta": getattr(v, "delta", None),
+            "p": getattr(v, "p_value", None),
+            "mde_pp": getattr(v, "mde_pp", None),
+            "underpowered": getattr(v, "underpowered", None),
+            "slice": [getattr(v, "slice_num", None),
+                      getattr(v, "slice_den", None)],
+            "baseline": [getattr(v, "base_num", None),
+                         getattr(v, "base_den", None)],
+            "reason": getattr(v, "reason", None),
+            "served_by": "services/behaviour_conditioned_rate.py",
+        }
+        if not verdict["fired"]:
+            # a measured null is a result, but only with its power
+            return None
+        if row.confound:
+            verdict["confound"] = " ".join(row.confound.split())
+        return verdict
+    return run
+
+
+def _register_conditioned_rate_rows() -> int:
+    try:
+        from data.conditioned_rate_definitions import ROWS
+    except ImportError:
+        return 0
+    n = 0
+    for row in ROWS:
+        if row.status not in ("READY", "OBSERVATION", "EPISODE"):
+            continue
+        if not (row.slice_key and row.metric_key):
+            continue
+        try:
+            register(DetectorSpec(
+                detector_id=row.detector_id,
+                name=row.name,
+                quality_id="behaviour:%s" % row.detector_id.lower().replace(
+                    "-", "_"),
+                fn=_conditioned_rate_adapter(row),
+                scope="player",
+            ))
+            n += 1
+        except ValueError:
+            continue          # already served by a move-scope detector
+    return n
+
+
+CONDITIONED_RATE_REGISTERED = _register_conditioned_rate_rows()
