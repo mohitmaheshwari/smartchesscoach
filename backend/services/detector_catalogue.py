@@ -365,9 +365,13 @@ def _defensive_distraction(ctx: MoveContext) -> Optional[Dict[str, Any]]:
         return None
     if miss.played_was_forcing or miss.is_quiet:
         return None                      # the best move was quiet too
+    # Structured, not prose. The caption guard flagged the sentence that
+    # used to live here: a player-facing line must come from the central
+    # caption layer so it is auto-verified, and a detector emitting its
+    # own wording routes round that.
     return {"played": miss.played_uci, "best_move": miss.best_uci,
             "cp_loss": miss.cp_loss,
-            "note": "a forcing move was better and he played a quiet one"}
+            "best_was_forcing": True, "played_was_forcing": False}
 
 
 register(DetectorSpec("CG-05-11", "Attacking distraction",
