@@ -23,7 +23,19 @@ import statistics
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-SCHEMA_VERSION = 25  # v25 (2026-11-28): a fork or skewer must be a SUBSTANTIVE
+SCHEMA_VERSION = 26  # v26 (2026-11-30): forcedness comes from the BOARD, not
+# the cct_* flags. analysis_worker joins cct tags with tagged_by_ply.get(i)
+# where i indexes move_evaluations, while cct_detector numbers `ply` as the
+# full-game ply; that is only correct when move_evaluations carries opponent
+# rows, and 14 of 24,188 documents (0.1%) do. Measured against the board on
+# 1,238 moves: cct_is_capture wrong 36.6%, cct_is_check 14.8%, cct_forcing
+# 46.5%. The register verdict agreed on 35.6% of moves, and of 464 that
+# printed "Played in the wrong register" only 99 were supported, so 78.7% of
+# that coaching line was wrong -- and wrong in the direction of criticising
+# correct play. Every stored observation below v26 carries those flags and
+# must be re-derived. Coverage RISES: fen_before and move_uci are on 100% of
+# rows, against the ~13% that carried a cct flag.
+# v25 (2026-11-28): a fork or skewer must be a SUBSTANTIVE
 # shape before its payoff counts -- two attacked men, or one plus check; and a
 # skewer's rear man must be a real piece. v24 proved the shape and proved 200cp
 # and never linked them, so 58.0% of its skewers were a pawn behind the front
@@ -68,7 +80,7 @@ D_LIVE_CP_LOSS_FLOOR = 150
 # moved to 22, 23 and 24, so the identity named a deriver that no longer
 # existed. Nothing outside this module and its test reads it -- grepped --
 # so no stored comparison breaks; it is kept level with SCHEMA_VERSION.
-DERIVER_SEMANTIC_VERSION = "move_observation_deriver.24.0"
+DERIVER_SEMANTIC_VERSION = "move_observation_deriver.26.0"
 
 
 @lru_cache(maxsize=1)
@@ -259,11 +271,19 @@ def _derive_d_live_fact(mv: Dict[str, Any]) -> Dict[str, Any]:
         return fact
 
 
-def _classify_register(mv: Dict[str, Any]) -> Optional[str]:
+def _classify_register(mv: Dict[str, Any],
+                       facts: Optional[Dict[str, bool]] = None) -> Optional[str]:
     """forcing_when_best_was_forcing | quiet_when_best_was_quiet | wrong_register | None"""
-    user_played_forcing = bool(mv.get("cct_forcing"))
-    best_was_forcing = bool(mv.get("cct_best_was_forcing"))
-    had_forcing_options = bool(mv.get("cct_had_forcing_options"))
+    facts = facts if facts is not None else _forcing_facts_of(mv)
+    if facts is None or facts.get("best_forcing") is None:
+        # No board to stand on, or no legal best move to compare against.
+        # The cct_* flags are NOT used as a fallback: measured 2026-11-30
+        # they make this verdict wrong on 64.4% of moves, so falling back
+        # would mean preferring a known-wrong answer to no answer.
+        return None
+    user_played_forcing = bool(facts["played_forcing"])
+    best_was_forcing = bool(facts["best_forcing"])
+    had_forcing_options = bool(facts["had_forcing_options"])
 
     if not had_forcing_options:
         return None  # no decision to make about register
@@ -414,6 +434,77 @@ def _san_indicates_capture(san: str) -> bool:
     cct_is_capture flag (which returns False for real captures like
     Rxc3, Qxc8 in some analyses)."""
     return isinstance(san, str) and "x" in san
+
+
+def _forcing_facts(fen_before: str, move_uci: str,
+                   best_move_uci: Optional[str]) -> Optional[Dict[str, bool]]:
+    """Forcedness from the BOARD, replacing the misaligned cct_* flags.
+
+    WHY. analysis_worker.py joins cct tags onto move_evaluations with
+    `tagged_by_ply.get(i)` where i indexes move_evaluations, while
+    cct_detector numbers `ply` as the FULL-GAME ply. That is only correct
+    when move_evaluations holds one entry per ply, opponent moves included.
+    Measured 2026-11-30: 14 of 24,188 analysis documents (0.1%) carry any
+    opponent row, so for essentially the whole corpus index == user-move
+    index and the tag for ply i lands on a different move.
+
+    Measured against the board on 1,238 moves: cct_is_capture wrong 36.6%,
+    cct_is_check wrong 14.8%, cct_forcing wrong 46.5%. The register verdict
+    built from them agreed with the board on 35.6% of moves, and of 464
+    moves that printed "Played in the wrong register" only 99 were
+    supported -- 78.7% of that coaching line was wrong, and it ran in the
+    direction of criticising correct play.
+
+    This needs no engine and no new stored field: fen_before, move_uci and
+    best_move_uci are each present on 100% of the user's rows. Coverage
+    therefore RISES from the ~13% of moves that carry a cct flag to every
+    move, rather than falling.
+
+    "Forcing" keeps the definition this file already treats as true at
+    _san_indicates_capture and its caller -- a capture or a check -- but
+    asks the board, so en passant and promotion-with-check are right
+    instead of inferred from notation.
+
+    Returns None when the position cannot be read. A verdict that cannot be
+    supported is not emitted; it is not silenced, because the board path
+    covers far more moves than the flags ever did.
+    """
+    if not fen_before or not move_uci:
+        return None
+    import chess
+    try:
+        board = chess.Board(str(fen_before))
+        played = chess.Move.from_uci(str(move_uci))
+    except (ValueError, TypeError, AssertionError):
+        return None
+    if played not in board.legal_moves:
+        return None
+
+    def _forcing(mv) -> bool:
+        return bool(board.is_capture(mv) or board.gives_check(mv))
+
+    best = None
+    if best_move_uci:
+        try:
+            cand = chess.Move.from_uci(str(best_move_uci))
+            if cand in board.legal_moves:
+                best = cand
+        except (ValueError, TypeError):
+            best = None
+
+    return {
+        "played_capture": bool(board.is_capture(played)),
+        "played_check": bool(board.gives_check(played)),
+        "played_forcing": _forcing(played),
+        "best_forcing": _forcing(best) if best is not None else None,
+        "had_forcing_options": any(_forcing(m) for m in board.legal_moves),
+    }
+
+
+def _forcing_facts_of(mv: Dict[str, Any]) -> Optional[Dict[str, bool]]:
+    """Same, read off a move_evaluations row."""
+    return _forcing_facts(mv.get("fen_before"), mv.get("move_uci"),
+                          mv.get("best_move_uci") or mv.get("best_move"))
 
 
 def _is_king_move(fen_before: str, move_uci: str) -> bool:
@@ -1046,6 +1137,9 @@ def derive_observations_for_game(
             severity = "critical"
 
         development_decision = _development_decision(mv, user_color)
+        # Computed once per move: the register verdict and the three was_*
+        # fields all need it, and it walks the legal moves.
+        _ff = _forcing_facts_of(mv)
 
         obs = {
             "user_id": user_id,
@@ -1086,9 +1180,14 @@ def derive_observations_for_game(
             "cp_loss": mv.get("cp_loss") or 0,
             "eval_before": mv.get("eval_before"),
             "eval_after": mv.get("eval_after"),
-            "was_forcing": bool(mv.get("cct_forcing")),
-            "was_check": bool(mv.get("cct_is_check")),
-            "was_capture": bool(mv.get("cct_is_capture")),
+            # From the board, not the cct_* flags: those are joined onto
+            # the wrong move (see _forcing_facts) and were measured wrong
+            # 46.5% / 14.8% / 36.6% of the time on 2026-11-30. This file
+            # already treated them as unreliable at _san_indicates_capture
+            # while emitting them verbatim here -- two answers in one file.
+            "was_forcing": bool((_ff or {}).get("played_forcing")),
+            "was_check": bool((_ff or {}).get("played_check")),
+            "was_capture": bool((_ff or {}).get("played_capture")),
             "was_castle": (mv.get("move") or "") in ("O-O", "O-O-O", "0-0", "0-0-0"),
 
             # Tactics this move missed, found or allowed, proved on the board
@@ -1117,7 +1216,7 @@ def derive_observations_for_game(
             "missed_opponent_blunder": missed_opponent_blunder,
 
             # Decision style
-            "decision_register": _classify_register(mv),
+            "decision_register": _classify_register(mv, _ff),
 
             # PIC comparable decision. Exact nested version is mandatory for
             # proof queries; schemas <16 are never eligible for PIC evidence.

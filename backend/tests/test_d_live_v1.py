@@ -54,11 +54,23 @@ def test_schema_bumps_for_additive_d_live_fact():
     # Every one of the others is additive: no existing field changed meaning
     # and D_live is untouched throughout.
     #
+    # v26 (2026-11-30) forcedness comes from the board instead of the cct_*
+    # flags. NOT additive: was_forcing, was_check, was_capture and
+    # decision_register all change meaning, so a stored v25 value is not
+    # comparable with a v26 one. analysis_worker joins cct tags by
+    # tagged_by_ply.get(i) where i indexes move_evaluations, while
+    # cct_detector numbers ply as the full-game ply; only 14 of 24,188
+    # analysis documents carry opponent rows, so the join lands on the wrong
+    # move for 99.9% of the corpus. Measured on 1,238 moves: cct_is_capture
+    # wrong 36.6%, cct_is_check 14.8%, cct_forcing 46.5%; the register
+    # verdict agreed on 35.6%, and of 464 moves printing "Played in the
+    # wrong register" only 99 were supported.
+    #
     # This assertion is a deliberate pin on the record shape, so it firing
     # is the point -- bump it only alongside a real, described change. It had
     # been left at 19 through five bumps, so it was firing for no one; the
     # descriptions above are the debt it was meant to collect.
-    assert SCHEMA_VERSION == 25
+    assert SCHEMA_VERSION == 26
 
 
 def test_legally_capturable_losing_piece_is_miss_when_both_gates_pass():
