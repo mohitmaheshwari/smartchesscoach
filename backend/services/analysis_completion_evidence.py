@@ -272,6 +272,27 @@ def complete_analyzed_game_evidence_sync(
             events=prepared["events"],
         )
 
+    # The 48 concept detectors, connected 2026-11-30. Until that date their
+    # recorder was called by no production path, so eleven CAPTION-grade
+    # detectors had never emitted anything. Non-fatal by the same rule as the
+    # observation write above: a detector bug must not fail a game's analysis.
+    # Everything it writes is held off every surface by
+    # detector_quality.RUNTIME_UNVALIDATED until its output has been read.
+    concept_evidence = None
+    try:
+        from services.concept_application_evidence import (
+            record_concept_evidence_sync,
+        )
+
+        concept_evidence = record_concept_evidence_sync(
+            db, user_id=user_id, game=game, analysis=analysis,
+        )
+    except Exception as concept_err:                           # noqa: BLE001
+        logger.warning(
+            "[CONCEPT-EVIDENCE] completion failed (non-fatal, retryable): %s",
+            concept_err,
+        )
+
     marker = _marker(prepared, context)
     db.games.update_one(
         {"user_id": user_id, "game_id": prepared["game_id"]},
@@ -282,6 +303,7 @@ def complete_analyzed_game_evidence_sync(
         "observations_data": prepared["observations"],
         "focus_envelope": focus_envelope,
         "pwc_evidence": _pwc_envelope(prepared, context),
+        "concept_evidence": concept_evidence,
     }
 
 
@@ -315,6 +337,23 @@ async def complete_analyzed_game_evidence(
             db.learning_sessions,
             user_id=user_id,
             events=prepared["events"],
+        )
+
+    # Concept detectors, connected 2026-11-30. Same contract as the sync
+    # path: non-fatal, idempotent, and held off every surface by
+    # detector_quality.RUNTIME_UNVALIDATED until its output has been read.
+    try:
+        from services.concept_application_evidence import (
+            record_concept_evidence,
+        )
+
+        await record_concept_evidence(
+            db, user_id=user_id, game=game, analysis=analysis,
+        )
+    except Exception as concept_err:                           # noqa: BLE001
+        logger.warning(
+            "[CONCEPT-EVIDENCE] async completion failed (non-fatal): %s",
+            concept_err,
         )
 
     # The observations this game just wrote are what the behavioural block is

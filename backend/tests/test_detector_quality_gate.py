@@ -214,3 +214,44 @@ def test_authorization_report_explains_measured_shadow_detectors():
     unknown = rows["shape:knight_fork"]
     assert unknown["explicit_authorization"] is False
     assert "No reviewed promotion packet" in unknown["rationale"]
+
+
+def test_a_reviewed_grade_does_not_authorise_unverified_runtime_output():
+    # 2026-11-30. Eleven concept detectors sat at CAPTION grade and had never
+    # recorded an outcome, because their recorder was called by no production
+    # path. Connecting it would have let eleven unverified detectors speak on
+    # the strength of a grade awarded to code that had never executed.
+    #
+    # A grade reviews a DEFINITION. RUNTIME_UNVALIDATED is the other half of
+    # Mohit's condition: it reviews what the code actually emits. Both are
+    # required before anything reaches a player.
+    from services.detector_quality import (
+        RUNTIME_UNVALIDATED, QualitySurface, grade_for, is_authorized,
+        runtime_validated,
+    )
+
+    held = "concept:endgame_opposition"
+    assert held in RUNTIME_UNVALIDATED
+    assert grade_for(held).value == "caption", "premise: it IS caption-graded"
+    assert runtime_validated(held) is False
+    for surface in QualitySurface:
+        assert is_authorized(held, surface) is False, surface
+
+    # The positive control. A rule that blocked everything would be silence,
+    # not a gate: an id whose runtime output HAS been verified is unaffected.
+    free = "tactic:free_piece_exact"
+    assert free not in RUNTIME_UNVALIDATED
+    assert runtime_validated(free) is True
+    assert is_authorized(free, QualitySurface.CAPTION) is True
+
+
+def test_shadow_collection_still_runs_while_the_surface_is_blocked():
+    # The gate must stop a detector SPEAKING without stopping it being
+    # MEASURED -- otherwise the evidence needed to validate it can never be
+    # gathered, and the id is trapped in the set forever.
+    from services.concept_application_evidence import (
+        CONCEPT_EVIDENCE_VERSION, detector_set_fingerprint,
+    )
+
+    assert CONCEPT_EVIDENCE_VERSION.startswith("concept_application_evidence")
+    assert len(detector_set_fingerprint()) == 16

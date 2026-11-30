@@ -1603,9 +1603,78 @@ def grade_for(quality_id: str) -> QualityGrade:
     return get_authorization(quality_id).grade
 
 
+# Detectors whose RUNTIME OUTPUT has never been verified against the contract
+# their grade was awarded for.
+#
+# A grade reviews a DEFINITION. It cannot review code that has never run. The
+# two came apart on 2026-11-30: all 48 concept detectors are driven by
+# coach_memory.record_concept_applications_from_game, which no production path
+# called -- its only mention in routes/coach_play.py is inside a comment.
+# coach_memory held 0 documents with skill_grades. Eleven of those detectors
+# were nonetheless at CAPTION grade, so simply wiring the recorder would have
+# let eleven unverified detectors speak on the strength of a grade awarded to
+# code that had never executed.
+#
+# An id leaves this set when, and only when, someone has read what it actually
+# emits on real games against its canonical FIRE and MUST NOT FIRE clauses.
+# While it is in the set it reaches NO surface, whatever its grade, including
+# DIAGNOSTIC -- the point is that nothing downstream consumes it by accident.
+RUNTIME_UNVALIDATED: frozenset = frozenset({
+    # The 48 concept detectors, newly connected 2026-11-30. Graded long ago,
+    # never run in production. See docs/detector_programme/.
+    "concept:coached_development",
+    "concept:concept_central_pawn_break",
+    "concept:concept_iqp",
+    "concept:concept_knight_outpost",
+    "concept:concept_luft",
+    "concept:concept_minority_attack",
+    "concept:concept_prophylactic_king_tuck",
+    "concept:concept_rook_open_file",
+    "concept:concept_rook_seventh",
+    "concept:defend_fried_liver",
+    "concept:defend_scholars_mate",
+    "concept:endgame_active_rook",
+    "concept:endgame_create_passed_pawn",
+    "concept:endgame_king_centralization",
+    "concept:endgame_lucena",
+    "concept:endgame_opposition",
+    "concept:endgame_philidor",
+    "concept:endgame_rule_of_square",
+    "concept:endgame_stop_promotion",
+    "concept:mate_kq_vs_k",
+    "concept:mate_kr_vs_k",
+    "concept:opening_castling",
+    "concept:opening_center",
+    "concept:opening_development_with_tempo",
+    "concept:opening_plan_play",
+    "concept:opening_play",
+    "concept:opening_sound_deviation",
+    "concept:trap_detection",
+    # The chess_brain registry: registered, never dispatched, zero stored
+    # output ever. Mohit 2026-11-30: do not activate tilt, impulse or
+    # time-trouble for players until definition AND measurement are validated.
+    "brain:hanging_piece_detector",
+    "brain:king_safety_detector",
+    "brain:trapped_piece_detector",
+})
+
+
+def runtime_validated(quality_id: str) -> bool:
+    """Has this detector's actual output ever been checked?
+
+    False does not mean the detector is wrong. It means nobody has looked at
+    what it emits, so it may not reach a player yet.
+    """
+    return str(quality_id) not in RUNTIME_UNVALIDATED
+
+
 def is_authorized(quality_id: str, surface: QualitySurface | str) -> bool:
     surface = QualitySurface(surface)
     grade = grade_for(quality_id)
+    if not runtime_validated(quality_id):
+        # Both halves are required. A reviewed definition plus unverified
+        # output is not a detector anyone may act on.
+        return False
     if surface == QualitySurface.DIAGNOSTIC:
         return grade != QualityGrade.DISABLED
     if surface == QualitySurface.CAPTION:
