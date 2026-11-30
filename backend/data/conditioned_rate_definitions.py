@@ -334,30 +334,35 @@ ROWS: List[Row] = [
       "His quality declines as a sitting gets longer.",
       READY, "late_in_session", "early_in_session",
       "avoidable_error_rate", direction="higher",
-      confound="depends on the session boundary, which is a declared "
-              "CONVENTION and not a discovered fact: the gap distribution "
-              "has no trough (measured 2026-11-30, 15,491 gaps). Any "
-              "verdict must be shown at other gap values before it is "
-              "quoted."),
+      confound="MEASURED UNSTABLE 2026-11-30. Run at 30/60/120-minute "
+              "session gaps the verdict FLIPS SIGN: 1 of 8 players at "
+              "+0.62pp, then 0 of 8 at -0.27pp, then 0 of 8 at -0.08pp. "
+              "The sign depends on a convention, so this cannot be quoted "
+              "at all."),
     R("CG-04-06", "Warm-up effect",
       "His first games of a sitting differ from his later ones.",
       OBSERVATION, "first_in_session", "late_in_session",
       "avoidable_error_rate", direction="higher",
-      confound="same session-boundary convention as CG-04-05."),
+      confound="same session-boundary convention as CG-04-05, which was "
+              "MEASURED UNSTABLE: see that row."),
     R("CG-04-07", "Marathon-session decline",
       "In unusually long sittings he plays worse than in his short ones.",
       READY, "in_long_session", "in_short_session",
       "avoidable_error_rate", direction="higher",
-      confound="same session-boundary convention as CG-04-05, and the "
-              "contract's MUST NOT FIRE excludes 'long session alone'."),
+      confound="MEASURED UNSTABLE 2026-11-30. Run at 30/60/120-minute "
+              "session gaps the effect swings forty-fold -- +0.03pp (2 of "
+              "8 players), +1.23pp (3 of 8), +0.26pp (2 of 8). The only "
+              "detector in this family that fired, and its size is set by "
+              "the convention rather than the player."),
     R("CG-04-08", "Break effectiveness",
       "His quality improves after an observable break.",
       READY, "after_break", "late_in_session",
       "best_move_rate", direction="higher",
-      confound="same session-boundary convention as CG-04-05, plus the "
-              "240-minute break length is itself a convention; the "
-              "contract's MUST NOT FIRE excludes 'easier opponents' after "
-              "the break."),
+      confound="MEASURED UNSTABLE 2026-11-30. Run at 30/60/120-minute "
+              "session gaps the verdict FLIPS SIGN: 1 of 8 at -0.37pp, "
+              "then 0 of 8 at +0.09pp, then 0 of 8 at +0.38pp. The "
+              "240-minute break length is a second convention on top of "
+              "the first."),
     R("CG-04-09", "Opening repetition after loss",
       "After losing to a specific opening mistake he plays the same "
       "mistake again.",

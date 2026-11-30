@@ -323,3 +323,58 @@ explanation.
 
 17 of the 50 carry a named confound and must not reach a player as findings
 until the control exists.
+
+---
+
+# Tilt, measured — and the sensitivity test that killed four of it
+
+Six Tilt detectors, 8 most-analysed players, each slice against the **same
+player's** matched baseline with a significance test.
+
+| detector | 30 min | 60 min | 120 min |
+|---|---|---|---|
+| CG-04-01 Loss-streak deterioration | 0/8, +0.64pp | 0/8, +0.64pp | 0/8, +0.64pp |
+| CG-04-02 Win-streak deterioration | 0/8, +0.61pp | 0/8, +0.61pp | 0/8, +0.61pp |
+| CG-04-05 Session fatigue | 1/8, **+0.62** | 0/8, **−0.27** | 0/8, **−0.08** |
+| CG-04-07 Marathon decline | 2/8, **+0.03** | 3/8, **+1.23** | 2/8, **+0.26** |
+| CG-04-08 Break effectiveness | 1/8, **−0.37** | 0/8, **+0.09** | 0/8, **+0.38** |
+
+## Two findings, and they point opposite ways
+
+**Tilt as a shift in error rate barely exists.** Two or more consecutive
+losses move the avoidable-error rate by about two-thirds of a percentage
+point, and not distinguishably from chance for any of the eight players.
+Same for a winning run, session fatigue and breaks. This is the same shape
+as the +200-opponent result, where nine of fourteen players blunder *less*
+against stronger opponents.
+
+So a coaching line like *"you tilt after losses"* is **not supported by our
+own data** and must not ship. If the behaviour is real it lives somewhere
+other than the blunder rate — move choice, pace, risk, requeue speed — and
+those are the primitives the blocked rows name.
+
+**The four session-based detectors are unstable under their own
+convention.** CG-04-05 and CG-04-08 *flip sign* between a 30-minute and a
+60-minute session gap. CG-04-07 — the only one that fires — swings
+forty-fold, from +0.03pp to +1.23pp, and fires for 2, then 3, then 2
+players depending on a number nobody measured. Their `confound` fields now
+read MEASURED UNSTABLE, which is stronger than the earlier "must be shown
+at other values": it was shown, and it did not survive.
+
+**CG-04-01 and CG-04-02 have no session dependency and are identical to the
+second decimal across all three passes.** That is the control for this whole
+exercise: the pipeline is deterministic, so the instability above comes from
+the convention and not from noise.
+
+## Next unlock, groundwork done
+
+`human_model.clocks_s` is per-ply **remaining** seconds, alternating sides,
+length equal to `clock_ply_count` — even indices White, odd Black. Present
+on **51.5%** of 1,500 sampled games. That unlocks CG-03-01, 18-07, 18-08,
+18-09 and 18-17.
+
+One correction: I nearly concluded the increment was parsable too, because
+the three games I first opened stored `time_control` as `"900+10"`. On 1,500
+sampled games, `time_control` is the **category** ("blitz") on 98.0% and the
+raw control on 2.0%, with an increment on 0.9%. CG-18-10 stays genuinely
+blocked.
