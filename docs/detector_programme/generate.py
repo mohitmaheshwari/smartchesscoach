@@ -24,7 +24,10 @@ sys.path.insert(0, HERE)
 
 CANON = os.path.join(ROOT, "backend", "data", "detector_catalogue_v1.csv")
 
-from mapping_source import ROWS as AUTHORED  # noqa: E402
+from mapping_source import ROWS as _BASE  # noqa: E402
+from mapping_resolved import RESOLVED as _RESOLVED  # noqa: E402
+
+AUTHORED = _BASE + _RESOLVED
 
 # Outcome sets. Category 08's header names four; most rows have one.
 FOUR = ("recognition", "execution", "prevention", "retention")

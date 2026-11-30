@@ -95,7 +95,7 @@ CG-07-07,Beginner and fundamental skills,Capture awareness,recognition,-,not_imp
 CG-07-08,Beginner and fundamental skills,Attacker-defender counting,recognition,-,not_implemented,n/a,none
 CG-07-09,Beginner and fundamental skills,Single-move threat recognition,recognition,-,not_implemented,n/a,none
 CG-07-10,Beginner and fundamental skills,Two-move threat recognition,recognition,-,not_implemented,n/a,none
-CG-07-11,Beginner and fundamental skills,Development understanding,recognition,-,not_implemented,n/a,none
+CG-07-11,Beginner and fundamental skills,Development understanding,recognition,knowledge:development,implemented,reviewed,live
 CG-07-12,Beginner and fundamental skills,Center-control understanding,recognition,-,not_implemented,n/a,none
 CG-07-13,Beginner and fundamental skills,King-safety understanding,recognition,-,not_implemented,n/a,none
 CG-07-14,Beginner and fundamental skills,Special-rule understanding,recognition,-,not_implemented,n/a,none
@@ -405,11 +405,11 @@ CG-10-02,Openings,Opening repertoire coverage,recognition,-,not_implemented,n/a,
 CG-10-03,Openings,Opening depth,recognition,-,not_implemented,n/a,none
 CG-10-04,Openings,Opening recall failure,recognition,-,not_implemented,n/a,none
 CG-10-05,Openings,Opening understanding,recognition,-,not_implemented,n/a,none
-CG-10-06,Openings,Opening deviation handling,recognition,-,not_implemented,n/a,none
+CG-10-06,Openings,Opening deviation handling,recognition,gap:opening_knowledge:left_book_for_a_worse_move,implemented,unvalidated,silent
 CG-10-07,Openings,Opening trap vulnerability,recognition,-,not_implemented,n/a,none
 CG-10-08,Openings,Opening trap recognition,recognition,-,not_implemented,n/a,none
-CG-10-09,Openings,Development delay,recognition,-,not_implemented,n/a,none
-CG-10-10,Openings,Repeated-piece movement,recognition,-,not_implemented,n/a,none
+CG-10-09,Openings,Development delay,recognition,knowledge:development,implemented,reviewed,live
+CG-10-10,Openings,Repeated-piece movement,recognition,gap:opening_knowledge:retreated_a_developed_piece,implemented,unvalidated,silent
 CG-10-11,Openings,Premature queen development,recognition,-,not_implemented,n/a,none
 CG-10-12,Openings,Excessive pawn moves,recognition,-,not_implemented,n/a,none
 CG-10-13,Openings,Castling delay,recognition,-,not_implemented,n/a,none
