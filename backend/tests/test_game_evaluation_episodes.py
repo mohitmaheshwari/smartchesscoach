@@ -77,11 +77,39 @@ def test_reversals_count_only_winning_losing_swings():
     assert calm.reversals == 0
 
 
-def test_leakage_sums_only_meaningful_losses_while_still_winning():
-    evals = _flat(600, 5)
-    losses = [10.0, 120.0, 30.0, 200.0, 10.0]   # 10 and 30 are below the floor
-    ep = extract(evals, losses)
-    assert ep.leaked_cp_while_winning == 320.0
+def test_leakage_needs_a_sequence_that_actually_ends_the_advantage():
+    """CG-19-06: "a SEQUENCE of independent avoidable concessions ERODES an
+    established advantage", and its MUST NOT FIRE excludes "One forced
+    tactic". The first implementation checked none of that and fired on
+    75.8% of winning games.
+    """
+    # three concessions AND the winning state ends -> leakage
+    evals = _flat(600, 4) + _flat(0, 3)
+    losses = [120.0, 140.0, 160.0, 130.0, 10.0, 10.0, 10.0]
+    assert extract(evals, losses).leak_episodes == 1
+
+    # same concessions but the advantage never ends -> not leakage
+    held = extract(_flat(600, 7), losses)
+    assert held.leak_episodes == 0
+
+    # one catastrophe doing all the work -> a tactic, not leakage
+    tactic = extract(_flat(600, 4) + _flat(0, 3),
+                     [10.0, 10.0, 10.0, 1400.0, 10.0, 10.0, 10.0])
+    assert tactic.leak_episodes == 0
+
+    # two concessions is not a sequence
+    two = extract(_flat(600, 4) + _flat(0, 3),
+                  [120.0, 140.0, 10.0, 10.0, 10.0, 10.0, 10.0])
+    assert two.leak_episodes == 0
+
+
+def test_mate_scores_do_not_masquerade_as_leaked_centipawns():
+    """Top deciles of summed cp_loss inside winning episodes were 10,090 and
+    18,693 on real data -- mate scores, not centipawns."""
+    ep = extract(_flat(600, 4) + _flat(0, 3),
+                 [120.0, 140.0, 160.0, 29000.0, 10.0, 10.0, 10.0])
+    assert ep.leak_episodes == 0
+    assert ep.leaked_cp_while_winning == 420.0
 
 
 def test_the_band_between_bands_establishes_nothing():

@@ -56,6 +56,20 @@ BALANCED_CP = 100
 # window cost at least this much.
 ATTRIBUTE_CP = 150
 
+# A concession worth counting towards leakage.
+CONCESSION_CP = 50
+
+# Above this, a single decision is a catastrophe or a mate score, not a
+# concession. Measured 2026-11-30: the top deciles of summed cp_loss inside
+# winning episodes are 10,090 and 18,693, which are mate scores rather than
+# centipawns. CG-19-06's MUST NOT FIRE excludes "One forced tactic", so a
+# single huge loss is not leakage either way.
+CATASTROPHE_CP = 1000
+
+# CG-19-06 says "a SEQUENCE of independent avoidable concessions", so one
+# or two is not a sequence.
+LEAK_MIN_CONCESSIONS = 3
+
 WINNING = "winning"
 BALANCED = "balanced"
 LOSING = "losing"
@@ -101,6 +115,8 @@ class GameEpisodes:
     episodes: List[Episode] = field(default_factory=list)
     transitions: List[Transition] = field(default_factory=list)
     leaked_cp_while_winning: float = 0.0
+    leak_episodes: int = 0          # CG-19-06, contract-strict
+    leak_concessions: int = 0
 
     @property
     def states(self) -> List[str]:
@@ -190,13 +206,32 @@ def extract(evals_player_relative: Sequence[Optional[float]],
             attributed_to_player=bool(worst >= ATTRIBUTE_CP),
             worst_cp_loss=float(worst)))
 
-    # --- CG-19-06: material bled away while the advantage still held -----
-    for ep in out.episodes:
+    # --- CG-19-06: advantage leakage -------------------------------------
+    # The contract is strict and the first implementation was not. Leakage
+    # is "a SEQUENCE of independent avoidable concessions ERODES an
+    # established advantage, with meaningful aggregate effect", and its
+    # MUST NOT FIRE excludes "One forced tactic". So all four must hold:
+    #   the winning state actually ended,
+    #   at least LEAK_MIN_CONCESSIONS of the player's own decisions conceded,
+    #   no single decision was a catastrophe doing the work alone,
+    #   the concessions add up to something meaningful.
+    # The first version summed every loss over 50cp inside a winning episode
+    # and fired on 75.8% of winning games -- a threshold set without looking
+    # at the distribution, on a condition the contract does not state.
+    for idx, ep in enumerate(out.episodes):
         if ep.state != WINNING:
             continue
-        out.leaked_cp_while_winning += sum(
-            float(c) for c in cp_losses[ep.start:ep.end + 1]
-            if isinstance(c, (int, float)) and c >= 50)
+        ended = idx + 1 < len(out.episodes)
+        window = [float(c) for c in cp_losses[ep.start:ep.end + 2]
+                  if isinstance(c, (int, float))]
+        concessions = [c for c in window
+                       if CONCESSION_CP <= c < CATASTROPHE_CP]
+        catastrophe = any(c >= CATASTROPHE_CP for c in window)
+        out.leaked_cp_while_winning += sum(concessions)
+        if (ended and not catastrophe
+                and len(concessions) >= LEAK_MIN_CONCESSIONS):
+            out.leak_episodes += 1
+            out.leak_concessions += len(concessions)
 
     return out
 
