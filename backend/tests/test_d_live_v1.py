@@ -66,11 +66,16 @@ def test_schema_bumps_for_additive_d_live_fact():
     # verdict agreed on 35.6%, and of 464 moves printing "Played in the
     # wrong register" only 99 were supported.
     #
+    # v27 (2026-11-30) every observation carries `detectors`, the verdict
+    # of every detector registered on the bus. Additive: no existing field
+    # changed meaning, so a stored v26 value stays comparable; a v26 row
+    # simply has no detector verdicts and must be re-derived to get them.
+    #
     # This assertion is a deliberate pin on the record shape, so it firing
     # is the point -- bump it only alongside a real, described change. It had
     # been left at 19 through five bumps, so it was firing for no one; the
     # descriptions above are the debt it was meant to collect.
-    assert SCHEMA_VERSION == 26
+    assert SCHEMA_VERSION == 27
 
 
 def test_legally_capturable_losing_piece_is_miss_when_both_gates_pass():

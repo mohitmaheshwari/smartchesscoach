@@ -1589,10 +1589,36 @@ def observation_concept_quality_id(concept_id: str) -> str:
     return f"observation_concept:{concept_id}"
 
 
+# Authorizations earned by a recorded measurement rather than by a reviewed
+# packet. services/detector_evidence.py registers these at import time, each
+# carrying the label set, sample size, score and date that bought the grade.
+# They are consulted AFTER the hand-written table, so a reviewed decision
+# always beats an automatic promotion and can be used to demote one.
+_MEASURED: Dict[str, Authorization] = {}
+
+
+def register_measured_authorization(quality_id: str,
+                                    authorization: Authorization) -> None:
+    """Record a grade earned by measurement. Never overrides an explicit one."""
+    if not isinstance(authorization, Authorization):
+        raise TypeError("expected an Authorization")
+    if not str(authorization.evidence_ref or "").strip():
+        raise ValueError(
+            "a measured authorization must name its evidence: %s" % quality_id)
+    _MEASURED[str(quality_id)] = authorization
+
+
+def measured_authorizations() -> Dict[str, Authorization]:
+    return dict(_MEASURED)
+
+
 def get_authorization(quality_id: str) -> Authorization:
     if str(quality_id).startswith("concept:endgame_curriculum__"):
         return _EXACT_ENDGAME_CURRICULUM
-    return _AUTHORIZATIONS.get(quality_id, _UNKNOWN)
+    explicit = _AUTHORIZATIONS.get(quality_id)
+    if explicit is not None:
+        return explicit
+    return _MEASURED.get(quality_id, _UNKNOWN)
 
 
 def explicit_authorizations() -> Dict[str, Authorization]:

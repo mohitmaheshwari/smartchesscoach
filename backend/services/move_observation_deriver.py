@@ -23,7 +23,12 @@ import statistics
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-SCHEMA_VERSION = 26  # v26 (2026-11-30): forcedness comes from the BOARD, not
+SCHEMA_VERSION = 27  # v27 (2026-11-30): every observation now carries
+# `detectors`, the verdict of every detector registered on the bus, with
+# fired / skipped / errors kept apart. Additive: no existing field changed
+# meaning, so a v26 row stays comparable, but a v26 row has no detector
+# verdicts and must be re-derived to get them.
+# v26 (2026-11-30): forcedness comes from the BOARD, not
 # the cct_* flags. analysis_worker joins cct tags with tagged_by_ply.get(i)
 # where i indexes move_evaluations, while cct_detector numbers `ply` as the
 # full-game ply; that is only correct when move_evaluations carries opponent
@@ -80,7 +85,7 @@ D_LIVE_CP_LOSS_FLOOR = 150
 # moved to 22, 23 and 24, so the identity named a deriver that no longer
 # existed. Nothing outside this module and its test reads it -- grepped --
 # so no stored comparison breaks; it is kept level with SCHEMA_VERSION.
-DERIVER_SEMANTIC_VERSION = "move_observation_deriver.26.0"
+DERIVER_SEMANTIC_VERSION = "move_observation_deriver.27.0"
 
 
 @lru_cache(maxsize=1)
@@ -505,6 +510,46 @@ def _forcing_facts_of(mv: Dict[str, Any]) -> Optional[Dict[str, bool]]:
     """Same, read off a move_evaluations row."""
     return _forcing_facts(mv.get("fen_before"), mv.get("move_uci"),
                           mv.get("best_move_uci") or mv.get("best_move"))
+
+
+# --------------------------------------------------------------------------
+# The detector bus. Imported lazily and guarded, because this file runs on
+# every analysed game and a detector must never be able to stop a game
+# deriving. DETECTOR_BUS=off turns it off without a deploy.
+# --------------------------------------------------------------------------
+
+_BUS_READY = None
+
+
+def _bus_enabled() -> bool:
+    import os
+    return os.environ.get("DETECTOR_BUS", "on").lower() not in (
+        "0", "off", "false", "no")
+
+
+def _run_detector_bus(mv: Dict[str, Any]) -> Dict[str, Any]:
+    """Run every registered detector against one stored move row."""
+    global _BUS_READY
+    empty = {"fired": {}, "skipped": {}, "errors": {}}
+    if not _bus_enabled():
+        return empty
+    fen, uci = mv.get("fen_before"), mv.get("move_uci")
+    if not fen or not uci:
+        return empty
+    try:
+        if _BUS_READY is None:
+            from services import detector_bus as _db
+            import services.detector_catalogue  # noqa: F401
+            _BUS_READY = _db
+        import chess as _chess
+        board = _chess.Board(str(fen))
+        move = _chess.Move.from_uci(str(uci))
+        if move not in board.legal_moves:
+            return empty
+        ctx = _BUS_READY.MoveContext(board=board, move=move, row=mv)
+        return _BUS_READY.run_move_detectors(ctx)
+    except Exception as exc:                                   # noqa: BLE001
+        return {"fired": {}, "skipped": {}, "errors": {"_bus": str(exc)}}
 
 
 def _is_king_move(fen_before: str, move_uci: str) -> bool:
@@ -1140,6 +1185,11 @@ def derive_observations_for_game(
         # Computed once per move: the register verdict and the three was_*
         # fields all need it, and it walks the legal moves.
         _ff = _forcing_facts_of(mv)
+        # THE ONE WIRING. Every detector registered on the bus runs here,
+        # so adding a detector is a registration rather than a trip
+        # through this file. queen_fork sat correct and uncalled for ten
+        # weeks because nobody edited a dict; this is the dict.
+        _bus = _run_detector_bus(mv)
 
         obs = {
             "user_id": user_id,
@@ -1217,6 +1267,12 @@ def derive_observations_for_game(
 
             # Decision style
             "decision_register": _classify_register(mv, _ff),
+
+            # Every bus-registered detector's verdict for this move.
+            # Three keys, never collapsed: what fired, what could not run
+            # and why, and what raised. An abstention that reads as "no
+            # finding" makes every player look flawless.
+            "detectors": _bus,
 
             # PIC comparable decision. Exact nested version is mandatory for
             # proof queries; schemas <16 are never eligible for PIC evidence.

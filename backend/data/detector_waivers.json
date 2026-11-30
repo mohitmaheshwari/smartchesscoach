@@ -1,0 +1,3274 @@
+{
+ "generated": "2026-11-30",
+ "waivers": [
+  {
+   "id": "CG-01-01",
+   "name": "Overconfidence",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-01-02",
+   "name": "Underconfidence",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-01-03",
+   "name": "Rating intimidation",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-01-04",
+   "name": "Opponent underestimation",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-01-05",
+   "name": "Strong-opponent focus",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-01-06",
+   "name": "Excessive respect",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-01-07",
+   "name": "Unnecessary aggression",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-01-08",
+   "name": "Equal-opponent performance",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-01-09",
+   "name": "Winning-position complacency",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-01-10",
+   "name": "Material-advantage carelessness",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-01-11",
+   "name": "Confidence recovery",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-01-12",
+   "name": "Decision hesitation",
+   "category": "Confidence and opponent-dependent behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-01",
+   "name": "Impulsive move",
+   "category": "Impulsiveness and patience",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-02-02",
+   "name": "Critical-position rushing",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-03",
+   "name": "Capture temptation",
+   "category": "Impulsiveness and patience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-02-04",
+   "name": "Check temptation",
+   "category": "Impulsiveness and patience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-02-05",
+   "name": "Automatic recapture",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-06",
+   "name": "Premature attack",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-07",
+   "name": "Premature sacrifice",
+   "category": "Impulsiveness and patience",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-02-08",
+   "name": "Premature pawn break",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-09",
+   "name": "Impatient simplification",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-10",
+   "name": "Quiet-position impatience",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-11",
+   "name": "Unnecessary forcing moves",
+   "category": "Impulsiveness and patience",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-02-12",
+   "name": "Overthinking",
+   "category": "Impulsiveness and patience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-02-13",
+   "name": "Plan abandonment",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-02-14",
+   "name": "Repetitive maneuvering",
+   "category": "Impulsiveness and patience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-01",
+   "name": "Time-pressure collapse",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-02",
+   "name": "Positional-pressure collapse",
+   "category": "Pressure handling and resilience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-03-03",
+   "name": "Complexity overload",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-04",
+   "name": "Post-blunder collapse",
+   "category": "Pressure handling and resilience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-03-05",
+   "name": "Post-blunder recovery",
+   "category": "Pressure handling and resilience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-03-06",
+   "name": "Material-loss response",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-07",
+   "name": "King-attack response",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-08",
+   "name": "Defensive resilience",
+   "category": "Pressure handling and resilience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-03-09",
+   "name": "Must-win performance",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-10",
+   "name": "Critical-moment performance",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-11",
+   "name": "Endgame pressure",
+   "category": "Pressure handling and resilience",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-03-12",
+   "name": "Comeback ability",
+   "category": "Pressure handling and resilience",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-03-13",
+   "name": "Counterplay resilience",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-03-14",
+   "name": "Premature resignation",
+   "category": "Pressure handling and resilience",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-03-15",
+   "name": "Excessive risk after setback",
+   "category": "Pressure handling and resilience",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-01",
+   "name": "Loss-streak deterioration",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-04-02",
+   "name": "Win-streak deterioration",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-04-03",
+   "name": "Revenge-queue pattern",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-04",
+   "name": "Possible tilt episode",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-05",
+   "name": "Session fatigue pattern",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-04-06",
+   "name": "Warm-up effect",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-04-07",
+   "name": "Marathon-session decline",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-04-08",
+   "name": "Break effectiveness",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-04-09",
+   "name": "Opening repetition after loss",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-10",
+   "name": "Rating-loss recovery pattern",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-11",
+   "name": "Time-control switching",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-12",
+   "name": "Performance volatility",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-13",
+   "name": "Time-of-day performance",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-14",
+   "name": "Session sweet spot",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-04-15",
+   "name": "Abandonment pattern",
+   "category": "Tilt, consistency and session behavior",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-05-01",
+   "name": "Tunnel-vision pattern",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-02",
+   "name": "Opponent-threat neglect",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-03",
+   "name": "Own-piece neglect",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-04",
+   "name": "Opposite-wing blindness",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-05",
+   "name": "Long-range piece blindness",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-06",
+   "name": "Knight-threat blindness",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-07",
+   "name": "Backward-move blindness",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-08",
+   "name": "Quiet-move blindness",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-09",
+   "name": "Discovered-attack blindness",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-10",
+   "name": "Last-move awareness",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-11",
+   "name": "Attacking distraction",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-12",
+   "name": "Defensive distraction",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-13",
+   "name": "Board-edge neglect",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-05-14",
+   "name": "Repeated oversight",
+   "category": "Attention and board awareness",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-06-03",
+   "name": "Risk appetite",
+   "category": "Risk-taking and playing personality",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-06-04",
+   "name": "Risk aversion",
+   "category": "Risk-taking and playing personality",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-06-09",
+   "name": "Queen dependency",
+   "category": "Risk-taking and playing personality",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-06-14",
+   "name": "Draw acceptance tendency",
+   "category": "Risk-taking and playing personality",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-06-16",
+   "name": "Style adaptability",
+   "category": "Risk-taking and playing personality",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-07-01",
+   "name": "Piece movement knowledge",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-02",
+   "name": "Basic piece safety",
+   "category": "Beginner and fundamental skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-07-03",
+   "name": "Piece value understanding",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-04",
+   "name": "Check awareness",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-05",
+   "name": "Checkmate recognition",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-06",
+   "name": "Stalemate understanding",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-07",
+   "name": "Capture awareness",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-08",
+   "name": "Attacker-defender counting",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-09",
+   "name": "Single-move threat recognition",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-10",
+   "name": "Two-move threat recognition",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-11",
+   "name": "Development understanding",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-12",
+   "name": "Center-control understanding",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-14",
+   "name": "Special-rule understanding",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-07-15",
+   "name": "Foundational skill readiness",
+   "category": "Beginner and fundamental skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-06",
+   "name": "King fork",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-08",
+   "name": "Relative pin",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-08-11",
+   "name": "Discovered check",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-12",
+   "name": "Double check",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-14",
+   "name": "Deflection",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-15",
+   "name": "Decoy",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-16",
+   "name": "Attraction",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-19",
+   "name": "Interference",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-20",
+   "name": "Zwischenzug / in-between move",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-08-22",
+   "name": "Desperado",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-23",
+   "name": "X-ray attack",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-26",
+   "name": "Underpromotion",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-27",
+   "name": "Promotion combination",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-28",
+   "name": "Perpetual check",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-29",
+   "name": "Windmill combination",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-30",
+   "name": "Battery attack",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-31",
+   "name": "Sacrificial combination",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-32",
+   "name": "Counter-tactic",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-33",
+   "name": "Cross-pin",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-34",
+   "name": "Exchange sacrifice",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-36",
+   "name": "Mating net",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-37",
+   "name": "Tactical opportunity recognition",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-38",
+   "name": "Tactical false positive",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-39",
+   "name": "Tactical execution failure",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-40",
+   "name": "Tactical depth",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-41",
+   "name": "Tactical defense",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-42",
+   "name": "Hidden tactic recognition",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-43",
+   "name": "Multiple-threat handling",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-08-44",
+   "name": "Tactical anticipation",
+   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-09-03",
+   "name": "Mate in three",
+   "category": "Checkmate patterns",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-09-04",
+   "name": "Mate in four or more",
+   "category": "Checkmate patterns",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-09-15",
+   "name": "Damiano's mate",
+   "category": "Checkmate patterns",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-09-16",
+   "name": "Legal's mate",
+   "category": "Checkmate patterns",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-09-20",
+   "name": "Rook and bishop mate",
+   "category": "Checkmate patterns",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-09-26",
+   "name": "Scholar's mate defense",
+   "category": "Checkmate patterns",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-09-31",
+   "name": "Failure to convert overwhelming material",
+   "category": "Checkmate patterns",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-01",
+   "name": "Opening repertoire strength",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-02",
+   "name": "Opening repertoire coverage",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-03",
+   "name": "Opening depth",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-04",
+   "name": "Opening recall failure",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-05",
+   "name": "Opening understanding",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-06",
+   "name": "Opening deviation handling",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-07",
+   "name": "Opening trap vulnerability",
+   "category": "Openings",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-10-08",
+   "name": "Opening trap recognition",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-09",
+   "name": "Development delay",
+   "category": "Openings",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-10-10",
+   "name": "Repeated-piece movement",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-11",
+   "name": "Premature queen development",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-12",
+   "name": "Excessive pawn moves",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-13",
+   "name": "Castling delay",
+   "category": "Openings",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-10-14",
+   "name": "Inappropriate castling",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-15",
+   "name": "Center neglect",
+   "category": "Openings",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-10-16",
+   "name": "Opening time waste",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-17",
+   "name": "Opening-to-middlegame transition",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-18",
+   "name": "Opening advantage preservation",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-19",
+   "name": "Opening disadvantage recovery",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-20",
+   "name": "White repertoire effectiveness",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-21",
+   "name": "Black repertoire effectiveness",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-22",
+   "name": "Transposition recognition",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-23",
+   "name": "Repertoire suitability",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-10-24",
+   "name": "Repeated opening weakness",
+   "category": "Openings",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-01",
+   "name": "Piece activity",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-02",
+   "name": "Worst-piece improvement",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-03",
+   "name": "Piece coordination",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-04",
+   "name": "Mobility awareness",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-05",
+   "name": "Space advantage utilization",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-06",
+   "name": "Cramped-position handling",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-08",
+   "name": "Open-file control",
+   "category": "Middlegame positional skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-11-09",
+   "name": "Semi-open-file control",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-10",
+   "name": "Seventh-rank occupation",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-11",
+   "name": "Bishop-pair utilization",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-12",
+   "name": "Good-bishop/bad-bishop awareness",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-13",
+   "name": "Knight-versus-bishop judgment",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-14",
+   "name": "Strong-piece exchange",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-15",
+   "name": "Weak-piece exchange",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-16",
+   "name": "Prophylaxis",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-17",
+   "name": "Overprotection",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-18",
+   "name": "Initiative preservation",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-19",
+   "name": "Positional sacrifice",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-20",
+   "name": "Restriction",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-21",
+   "name": "Blockade",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-22",
+   "name": "Color-complex exploitation",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-23",
+   "name": "Centralization",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-24",
+   "name": "Strategic simplification",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-11-25",
+   "name": "Positional deterioration",
+   "category": "Middlegame positional skills",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-02",
+   "name": "Doubled pawn handling",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-03",
+   "name": "Backward pawn exploitation",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-04",
+   "name": "Hanging pawn handling",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-06",
+   "name": "Passed pawn advancement",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-07",
+   "name": "Passed pawn blockade",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-08",
+   "name": "Connected passed pawns",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-09",
+   "name": "Protected passed pawns",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-10",
+   "name": "Pawn chain understanding",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-11",
+   "name": "Pawn break timing",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-12",
+   "name": "Pawn tension management",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-13",
+   "name": "Pawn majority utilization",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-14",
+   "name": "Pawn minority attack",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-15",
+   "name": "Pawn island management",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-16",
+   "name": "Irreversible pawn move",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-17",
+   "name": "Pawn shield damage",
+   "category": "Pawn structure",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-12-19",
+   "name": "Closed-center handling",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-20",
+   "name": "Open-center handling",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-12-21",
+   "name": "Pawn structure transition",
+   "category": "Pawn structure",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-01",
+   "name": "Attack preparation",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-02",
+   "name": "Attack timing",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-03",
+   "name": "Attacking-piece coordination",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-04",
+   "name": "King exposure exploitation",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-05",
+   "name": "Attacking superiority",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-06",
+   "name": "Opening attacking lines",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-07",
+   "name": "Sacrifice soundness",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-08",
+   "name": "Attack continuation",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-09",
+   "name": "Switching attack wings",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-10",
+   "name": "Initiative maintenance",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-11",
+   "name": "Attacking with insufficient pieces",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-12",
+   "name": "Overextension",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-13",
+   "name": "Missed breakthrough",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-14",
+   "name": "Attack-to-endgame transition",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-15",
+   "name": "Failed mating attack",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-16",
+   "name": "Threat recognition",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-17",
+   "name": "Defensive move recognition",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-18",
+   "name": "Defensive resource recognition",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-19",
+   "name": "King evacuation",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-20",
+   "name": "Defensive piece coordination",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-21",
+   "name": "Closing dangerous lines",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-22",
+   "name": "Sacrifice refutation",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-23",
+   "name": "Attack neutralization",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-24",
+   "name": "Defensive flexibility",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-25",
+   "name": "Counterattack recognition",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-26",
+   "name": "Unnecessary passive defense",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-27",
+   "name": "Overdefending nonexistent threats",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-28",
+   "name": "Emergency defense",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-29",
+   "name": "Transition into a defensible endgame",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-13-30",
+   "name": "Fortress recognition",
+   "category": "Attack and defense",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-14-01",
+   "name": "Opposition",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-02",
+   "name": "Distant opposition",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-03",
+   "name": "Triangulation",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-04",
+   "name": "Key squares",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-05",
+   "name": "Rule of the square",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-06",
+   "name": "Pawn races",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-07",
+   "name": "Reserve tempi",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-08",
+   "name": "Breakthrough recognition",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-09",
+   "name": "Outside passed pawn creation",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-10",
+   "name": "Promotion races",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-11",
+   "name": "Zugzwang",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-12",
+   "name": "Lucena position",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-13",
+   "name": "Philidor position",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-15",
+   "name": "Rook behind passed pawn",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-16",
+   "name": "Cutting off the king",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-17",
+   "name": "Checking distance",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-18",
+   "name": "Perpetual check (queen ending)",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-19",
+   "name": "King exposure (queen ending)",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-20",
+   "name": "Queen centralization",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-21",
+   "name": "Queen-versus-pawn technique",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-22",
+   "name": "Same-color bishop endings",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-23",
+   "name": "Opposite-color bishop endings",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-24",
+   "name": "Wrong-colored bishop and rook pawn",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-25",
+   "name": "Knight blockades",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-26",
+   "name": "Knight mobility",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-27",
+   "name": "Knight-versus-pawn technique",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-28",
+   "name": "Bishop versus knight",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-29",
+   "name": "Knight outposts (endgame)",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-30",
+   "name": "Minor-piece sacrifice",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-31",
+   "name": "Pawn structure suitability",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-32",
+   "name": "Rook versus minor piece",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-33",
+   "name": "Queen versus rook",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-34",
+   "name": "Rook and pawn versus rook",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-35",
+   "name": "King activity",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-36",
+   "name": "King centralization",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-37",
+   "name": "Distant passed pawns",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-38",
+   "name": "Tempo management",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-39",
+   "name": "Active defense",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-40",
+   "name": "Winning endgame conversion",
+   "category": "Endgame skills",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-14-41",
+   "name": "Efficient conversion",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-42",
+   "name": "Advantage preservation (endgame)",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-43",
+   "name": "Unnecessary complications (endgame)",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-44",
+   "name": "Fortress defense",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-45",
+   "name": "Stalemate resources",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-46",
+   "name": "Perpetual check (draw preservation)",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-47",
+   "name": "Tablebase draw preservation",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-14-48",
+   "name": "Endgame transitions",
+   "category": "Endgame skills",
+   "bucket": "tablebase",
+   "reason": "needs the tablebase oracle wired in"
+  },
+  {
+   "id": "CG-15-01",
+   "name": "One-move calculation",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-02",
+   "name": "Two-move calculation",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-03",
+   "name": "Deep calculation",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-04",
+   "name": "Calculation accuracy",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-05",
+   "name": "Calculation consistency",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-06",
+   "name": "Opponent best-response awareness",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-07",
+   "name": "Defensive resource oversight",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-08",
+   "name": "Candidate move omission",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-09",
+   "name": "Forcing-line calculation",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-10",
+   "name": "Non-forcing-line calculation",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-11",
+   "name": "Variation branching",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-12",
+   "name": "Visualization",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-13",
+   "name": "Calculation horizon",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-14",
+   "name": "Wishful-thinking pattern",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-15",
+   "name": "Move-order calculation",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-16",
+   "name": "Intermediate-move awareness",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-15-17",
+   "name": "Final-position evaluation",
+   "category": "Calculation",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-01",
+   "name": "Best-move selection",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-02",
+   "name": "Good-move selection",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-03",
+   "name": "Only-move recognition",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-04",
+   "name": "Critical-decision recognition",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-05",
+   "name": "Practical decision-making",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-06",
+   "name": "Unnecessary complexity",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-07",
+   "name": "Unnecessary passivity",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-08",
+   "name": "Position evaluation",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-09",
+   "name": "Material evaluation",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-10",
+   "name": "Compensation evaluation",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-11",
+   "name": "Imbalance evaluation",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-12",
+   "name": "Exchange judgment",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-13",
+   "name": "Long-term judgment",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-14",
+   "name": "Short-term temptation",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-15",
+   "name": "Risk-reward judgment",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-16",
+   "name": "Threat prioritization",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-17",
+   "name": "Defensive urgency",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-18",
+   "name": "Winning-position judgment",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-19",
+   "name": "Losing-position judgment",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-16-20",
+   "name": "Equal-position judgment",
+   "category": "Judgment",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-01",
+   "name": "Strategic plan formation",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-02",
+   "name": "Plan consistency",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-03",
+   "name": "Plan execution",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-04",
+   "name": "Plan adjustment",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-05",
+   "name": "Plan rigidity",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-06",
+   "name": "Weakness identification",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-07",
+   "name": "Weakness targeting",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-08",
+   "name": "Two-weakness principle",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-09",
+   "name": "Improving-move recognition",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-10",
+   "name": "Prophylactic planning",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-11",
+   "name": "Attack-to-defense switching",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-12",
+   "name": "Defense-to-attack switching",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-13",
+   "name": "Structural adaptability",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-14",
+   "name": "Material adaptability",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-17-15",
+   "name": "Unfamiliar-position adaptability",
+   "category": "Planning and adaptability",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-18-01",
+   "name": "Average thinking time",
+   "category": "Time management",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-18-02",
+   "name": "Critical-move time allocation",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-03",
+   "name": "Easy-move time waste",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-04",
+   "name": "Difficult-move rushing",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-05",
+   "name": "Opening time consumption",
+   "category": "Time management",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-18-06",
+   "name": "Middlegame time consumption",
+   "category": "Time management",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-18-07",
+   "name": "Endgame time reserve",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-08",
+   "name": "Self-created time trouble",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-09",
+   "name": "Time-trouble effectiveness",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-10",
+   "name": "Increment utilization",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-11",
+   "name": "Flagging vulnerability",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-12",
+   "name": "Speed-versus-accuracy relationship",
+   "category": "Time management",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-18-13",
+   "name": "Fast-move reliability",
+   "category": "Time management",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-18-14",
+   "name": "Slow-move reliability",
+   "category": "Time management",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-18-15",
+   "name": "Time-advantage exploitation",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-16",
+   "name": "Time-disadvantage resilience",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-17",
+   "name": "Clock-awareness pattern",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-18-18",
+   "name": "Optimal personal thinking time",
+   "category": "Time management",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-01",
+   "name": "Winning-position conversion",
+   "category": "Advantage conversion and survival",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-19-02",
+   "name": "Material-advantage conversion",
+   "category": "Advantage conversion and survival",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-03",
+   "name": "Positional-advantage conversion",
+   "category": "Advantage conversion and survival",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-04",
+   "name": "Initiative conversion",
+   "category": "Advantage conversion and survival",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-05",
+   "name": "Opening advantage conversion",
+   "category": "Advantage conversion and survival",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-06",
+   "name": "Advantage leakage",
+   "category": "Advantage conversion and survival",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-19-07",
+   "name": "Winning-to-losing collapse",
+   "category": "Advantage conversion and survival",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-19-08",
+   "name": "Winning-to-drawn failure",
+   "category": "Advantage conversion and survival",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-19-09",
+   "name": "Draw-to-loss failure",
+   "category": "Advantage conversion and survival",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-19-10",
+   "name": "Losing-to-drawn recovery",
+   "category": "Advantage conversion and survival",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-19-11",
+   "name": "Losing-to-winning comeback",
+   "category": "Advantage conversion and survival",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-19-12",
+   "name": "Opponent-mistake exploitation",
+   "category": "Advantage conversion and survival",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-13",
+   "name": "Missed second chance",
+   "category": "Advantage conversion and survival",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-14",
+   "name": "Game-closing efficiency",
+   "category": "Advantage conversion and survival",
+   "bucket": "confounded",
+   "reason": "served by an existing runner; a named confound is open"
+  },
+  {
+   "id": "CG-19-15",
+   "name": "Practical survival",
+   "category": "Advantage conversion and survival",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-19-16",
+   "name": "Advantage volatility",
+   "category": "Advantage conversion and survival",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-20-01",
+   "name": "Hanging piece",
+   "category": "Mistake signatures",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-20-02",
+   "name": "Hanging pawn",
+   "category": "Mistake signatures",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-20-03",
+   "name": "Missed free material",
+   "category": "Mistake signatures",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-20-04",
+   "name": "Unfavorable exchange",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-05",
+   "name": "Missed forced win",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-06",
+   "name": "Allowed forced loss",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-07",
+   "name": "King exposure mistake",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-08",
+   "name": "One-move blunder",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-09",
+   "name": "Multi-move blunder",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-10",
+   "name": "Positional blunder",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-11",
+   "name": "Repeated small inaccuracies",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-12",
+   "name": "First-blunder timing",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-13",
+   "name": "Last-decisive-mistake timing",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-14",
+   "name": "Consecutive mistake cluster",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-15",
+   "name": "Recurring mistake signature",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-16",
+   "name": "Unpunished mistake",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-17",
+   "name": "Lucky-win dependency",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-18",
+   "name": "Unforced error",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-19",
+   "name": "High-difficulty error",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-20-20",
+   "name": "Familiar-pattern mistake",
+   "category": "Mistake signatures",
+   "bucket": "board",
+   "reason": "board-provable; algorithm not yet written"
+  },
+  {
+   "id": "CG-21-01",
+   "name": "White performance",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-02",
+   "name": "Black performance",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-03",
+   "name": "Bullet performance",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-04",
+   "name": "Blitz performance",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-05",
+   "name": "Rapid performance",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-06",
+   "name": "Classical performance",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-07",
+   "name": "Stronger opponents",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-08",
+   "name": "Weaker opponents",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-09",
+   "name": "Open positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-10",
+   "name": "Closed positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-11",
+   "name": "Semi-open positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-12",
+   "name": "Tactical positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-13",
+   "name": "Strategic positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "runs",
+   "reason": "served by an existing runner; needs an adapter registration"
+  },
+  {
+   "id": "CG-21-14",
+   "name": "Complex positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-15",
+   "name": "Simple positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-16",
+   "name": "Symmetrical positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-17",
+   "name": "Asymmetrical positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-18",
+   "name": "Queenless positions",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-19",
+   "name": "Opposite-side castling",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-20",
+   "name": "Tournament performance",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-21",
+   "name": "Casual versus rated",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-21-22",
+   "name": "Familiar versus unfamiliar openings",
+   "category": "Context-specific performance (observations, not diagnoses)",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-01",
+   "name": "Rating trend",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-02",
+   "name": "Rating volatility",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-03",
+   "name": "Rating plateau",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-04",
+   "name": "Rating regression",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-05",
+   "name": "Performance rating",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-06",
+   "name": "Skill-rating mismatch",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-07",
+   "name": "Hidden strength",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-08",
+   "name": "Primary rating bottleneck",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-09",
+   "name": "Secondary rating bottleneck",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-10",
+   "name": "Rating readiness",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-11",
+   "name": "Potential improvement range",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-12",
+   "name": "Cross-time-control skill transfer",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-22-13",
+   "name": "Plateau cause candidates",
+   "category": "Rating and development",
+   "bucket": "prerequisite",
+   "reason": "blocked on a named prerequisite recorded in the catalogue"
+  },
+  {
+   "id": "CG-23-01",
+   "name": "Puzzle accuracy",
+   "category": "Training effectiveness",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-23-02",
+   "name": "First-attempt accuracy",
+   "category": "Training effectiveness",
+   "bucket": "unproven",
+   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
+  },
+  {
+   "id": "CG-23-03",
+   "name": "Puzzle-solving speed",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-04",
+   "name": "Hint dependency",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-05",
+   "name": "Solution dependency",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-06",
+   "name": "Guessing pattern",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-07",
+   "name": "Puzzle difficulty readiness",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-08",
+   "name": "Motif mastery",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-09",
+   "name": "Knowledge retention",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-10",
+   "name": "Forgetting rate",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-11",
+   "name": "Relearning speed",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-12",
+   "name": "Spaced repetition effectiveness",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-13",
+   "name": "Training consistency",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-14",
+   "name": "Training adherence",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-15",
+   "name": "Training avoidance",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-16",
+   "name": "Challenge avoidance",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-17",
+   "name": "Difficulty tolerance",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-18",
+   "name": "Real-game skill transfer",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-19",
+   "name": "Training-to-rating relationship",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-23-20",
+   "name": "Coaching recommendation effectiveness",
+   "category": "Training effectiveness",
+   "bucket": "product",
+   "reason": "needs a product surface or data capture that does not exist"
+  },
+  {
+   "id": "CG-24-01",
+   "name": "Self-evaluation accuracy",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-02",
+   "name": "Confidence calibration",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-03",
+   "name": "Strength awareness",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-04",
+   "name": "Weakness awareness",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-05",
+   "name": "Mistake explanation",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-06",
+   "name": "Opponent-intention understanding",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-07",
+   "name": "Candidate-move awareness",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-08",
+   "name": "Calculation self-awareness",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-09",
+   "name": "Lesson comprehension",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-10",
+   "name": "Concept application",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-11",
+   "name": "Independent correction",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-12",
+   "name": "Post-game reflection quality",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-24-13",
+   "name": "Perceived-versus-actual weakness",
+   "category": "Self-awareness and metacognition",
+   "bucket": "definition",
+   "reason": "needs an operational definition before an algorithm can be written"
+  },
+  {
+   "id": "CG-25-01",
+   "name": "Complete beginner detector",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-02",
+   "name": "Knows-but-doesn't-apply",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-03",
+   "name": "Plays-below-potential",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-04",
+   "name": "Self-sabotage pattern",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-05",
+   "name": "Memorization-without-understanding",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-06",
+   "name": "Primary improvement bottleneck (composite)",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-07",
+   "name": "Breakthrough readiness",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-08",
+   "name": "Careless winner",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-09",
+   "name": "Intimidated player",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-10",
+   "name": "Impatient attacker",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-11",
+   "name": "Reluctant attacker",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-12",
+   "name": "One-dimensional player",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-13",
+   "name": "Overthinker",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-14",
+   "name": "Natural tactician",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-15",
+   "name": "Natural strategist",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-16",
+   "name": "Endgame specialist",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-17",
+   "name": "Opening-dependent player",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-18",
+   "name": "Resilient fighter",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-19",
+   "name": "Fragile advantage holder",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-20",
+   "name": "Puzzle specialist",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-21",
+   "name": "Inconsistent player",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-22",
+   "name": "Possible tilt-prone player",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-23",
+   "name": "Potentially fatigued player",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-24",
+   "name": "Unbalanced learner",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  },
+  {
+   "id": "CG-25-25",
+   "name": "Ineffective learner",
+   "category": "Composite profiles (multi-signal only)",
+   "bucket": "downstream",
+   "reason": "composite; waits on its input detectors"
+  }
+ ]
+}
