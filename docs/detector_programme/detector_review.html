@@ -1,16 +1,17 @@
-<title>Detector Contract Review</title>
+<title>Detector Programme Board</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: a review ledger. Sticky filter rail, then one dense row per
-   detector grouped by catalogue category; a row opens to put my reading
-   directly beside the canonical FIRE and MUST NOT FIRE clauses. */
+/* Layout: a working board. A fixed ledger strip of where the 523 stand,
+   then the decisions Mohit owes, then one dense row per detector. Status
+   comes from a shared store so the page moves without being republished. */
 :root{
   --bg:#f6f5f2; --panel:#fffefc; --fg:#1c1b19; --fg-dim:#5d5a54;
   --line:#ddd9d1; --line-soft:#eae7e0;
   --accent:#8a5a2b; --accent-soft:#f0e5d8;
   --ok:#2f6b4a; --ok-soft:#e2eee7;
   --warn:#8a6a14; --warn-soft:#f4ecd6;
+  --stop:#8c3a33; --stop-soft:#f2e2e0;
   --off:#6b6862; --off-soft:#ebe9e4;
   --mine:#2b4a7a; --mine-soft:#e2e8f2;
   --font:"IBM Plex Sans",system-ui,-apple-system,Segoe UI,sans-serif;
@@ -22,6 +23,7 @@
   --accent:#d69a5c; --accent-soft:#3a2d1f;
   --ok:#7fc39b; --ok-soft:#1f2e26;
   --warn:#d9bd6b; --warn-soft:#302a1c;
+  --stop:#e09289; --stop-soft:#36211f;
   --off:#8e8a84; --off-soft:#27262c;
   --mine:#93b4e6; --mine-soft:#1e2635;
   color-scheme:dark;
@@ -32,6 +34,7 @@
   --accent:#d69a5c; --accent-soft:#3a2d1f;
   --ok:#7fc39b; --ok-soft:#1f2e26;
   --warn:#d9bd6b; --warn-soft:#302a1c;
+  --stop:#e09289; --stop-soft:#36211f;
   --off:#8e8a84; --off-soft:#27262c;
   --mine:#93b4e6; --mine-soft:#1e2635;
   color-scheme:dark;
@@ -39,16 +42,71 @@
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:var(--font);
   font-size:15px;line-height:1.55;margin:0}
-.wrap{max-width:1040px;margin:0 auto;
+body::before{content:"";position:fixed;inset:0 0 auto;
+  height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:1060px;margin:0 auto;
   padding-left:max(16px,env(safe-area-inset-left,0px));
   padding-right:max(16px,env(safe-area-inset-right,0px));
-  padding-block:2.2rem 4rem}
-h1{font-size:clamp(1.5rem,4vw,2.1rem);font-weight:600;letter-spacing:-.01em;
-  margin:0 0 .4rem;text-wrap:balance}
-.sub{color:var(--fg-dim);max-width:62ch;margin:0 0 1.6rem}
+  padding-block:2rem 4rem}
+h1{font-size:clamp(1.5rem,4vw,2.05rem);font-weight:600;letter-spacing:-.01em;
+  margin:0 0 .3rem;text-wrap:balance}
+.sub{color:var(--fg-dim);max-width:64ch;margin:0 0 1.5rem}
 .sub strong{color:var(--fg);font-weight:600}
-.rowlab{font-size:.68rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--fg-dim);margin:0 0 .4rem}
-.tally{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1.4rem}
+
+/* ---- the ledger strip ------------------------------------------------ */
+.ledger{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));
+  gap:.55rem;margin:0 0 1rem}
+.cell{background:var(--panel);border:1px solid var(--line-soft);
+  border-radius:9px;padding:.65rem .75rem;display:grid;gap:.1rem}
+.cell b{font-family:var(--mono);font-size:1.45rem;font-weight:500;
+  font-variant-numeric:tabular-nums;line-height:1.1}
+.cell span{font-size:.72rem;color:var(--fg-dim);letter-spacing:.03em}
+.cell.good b{color:var(--ok)} .cell.warn b{color:var(--warn)}
+.cell.stop b{color:var(--stop)}
+
+.bar{display:flex;height:1.5rem;border-radius:6px;overflow:hidden;
+  border:1px solid var(--line-soft);margin:0 0 .45rem}
+.bar i{display:block;min-width:2px}
+.barkey{display:flex;flex-wrap:wrap;gap:.1rem 1rem;margin:0 0 1.6rem;
+  font-size:.74rem;color:var(--fg-dim)}
+.barkey span{display:flex;align-items:center;gap:.35rem}
+.barkey em{width:.6rem;height:.6rem;border-radius:2px;display:block}
+.barkey b{font-family:var(--mono);font-weight:500;color:var(--fg);
+  font-variant-numeric:tabular-nums}
+
+/* ---- decisions -------------------------------------------------------- */
+h2.sec{font-size:.78rem;font-weight:600;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--fg-dim);margin:2.1rem 0 .6rem;
+  padding-bottom:.3rem;border-bottom:1px solid var(--line-soft);
+  display:flex;justify-content:space-between;gap:1rem;align-items:baseline}
+h2.sec span{font-family:var(--mono);letter-spacing:0;text-transform:none;
+  font-weight:400;font-variant-numeric:tabular-nums}
+.dec{border:1px solid var(--line-soft);border-left:3px solid var(--accent);
+  border-radius:9px;background:var(--panel);padding:.75rem .85rem;
+  margin-bottom:.5rem;display:grid;gap:.4rem}
+.dec.done{border-left-color:var(--ok)}
+.dec h3{margin:0;font-size:.95rem;font-weight:600;display:flex;
+  gap:.6rem;align-items:baseline;flex-wrap:wrap}
+.dec h3 u{text-decoration:none;font-family:var(--mono);font-size:.72rem;
+  color:var(--fg-dim);font-weight:400}
+.dec p{margin:0;font-size:.88rem;color:var(--fg-dim)}
+.dec p.prop{color:var(--fg);border-left:2px solid var(--mine);
+  padding:.3rem .6rem;background:var(--mine-soft);border-radius:0 5px 5px 0}
+.dec .acts{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
+.dec button{font-family:var(--font);font-size:.8rem;cursor:pointer;
+  border:1px solid var(--line);background:var(--bg);color:var(--fg);
+  border-radius:7px;padding:.3rem .75rem}
+.dec button:hover{border-color:var(--accent)}
+.dec button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.dec button[aria-pressed="true"]{background:var(--ok-soft);
+  border-color:var(--ok);color:var(--ok);font-weight:600}
+.answered{font-size:.78rem;color:var(--ok);font-family:var(--mono)}
+.offline{font-size:.78rem;color:var(--fg-dim)}
+
+/* ---- filters + rows --------------------------------------------------- */
+.rowlab{font-size:.68rem;font-weight:600;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--fg-dim);margin:0 0 .4rem}
+.tally{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1rem}
 .tally button{font-family:var(--font);font-size:.8rem;cursor:pointer;
   border:1px solid var(--line);background:var(--panel);color:var(--fg-dim);
   border-radius:999px;padding:.3rem .7rem;display:flex;gap:.4rem;
@@ -56,17 +114,12 @@ h1{font-size:clamp(1.5rem,4vw,2.1rem);font-weight:600;letter-spacing:-.01em;
 .tally button:hover{border-color:var(--accent);color:var(--fg)}
 .tally button[aria-pressed="true"]{background:var(--accent-soft);
   border-color:var(--accent);color:var(--fg)}
-.f.block dd{font-size:.85rem;border-left:2px solid var(--accent);
-  padding-left:.6rem;color:var(--fg-dim)}
-.f.block dt{color:var(--accent)}
 .tally b{font-family:var(--mono);font-variant-numeric:tabular-nums;
   font-weight:500;color:var(--fg)}
 .rail{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;
   background:var(--bg);border-bottom:1px solid var(--line);
-  padding-block:.7rem;margin-bottom:1.2rem;
+  padding-block:.7rem;margin-bottom:1.1rem;
   display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
-body::before{content:"";position:fixed;inset:0 0 auto;
-  height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
 input[type=search],select{font-family:var(--font);font-size:.9rem;
   background:var(--panel);color:var(--fg);border:1px solid var(--line);
   border-radius:7px;padding:.45rem .6rem;min-width:0}
@@ -75,13 +128,6 @@ label.chk{font-size:.82rem;color:var(--fg-dim);display:flex;gap:.35rem;
   align-items:center;cursor:pointer;white-space:nowrap}
 .count{font-family:var(--mono);font-size:.78rem;color:var(--fg-dim);
   font-variant-numeric:tabular-nums;white-space:nowrap}
-h2.cat{font-size:.78rem;font-weight:600;letter-spacing:.09em;
-  text-transform:uppercase;color:var(--fg-dim);
-  margin:2rem 0 .55rem;padding-bottom:.3rem;
-  border-bottom:1px solid var(--line-soft);display:flex;
-  justify-content:space-between;gap:1rem;align-items:baseline}
-h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
-  font-weight:400;font-variant-numeric:tabular-nums}
 .row{border:1px solid var(--line-soft);border-radius:9px;
   background:var(--panel);margin-bottom:.4rem;overflow:hidden}
 .head{display:grid;grid-template-columns:5.6rem 1fr auto;gap:.7rem;
@@ -100,8 +146,9 @@ h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
 .chip.PARTIAL,.chip.OBSERVATION{background:var(--warn-soft);color:var(--warn)}
 .chip.PRIMITIVE,.chip.SESSION,.chip.DATA,.chip.COMPOSITE{
   background:var(--accent-soft);color:var(--accent)}
+.chip.moved{background:var(--mine-soft);color:var(--mine);font-weight:600}
 .body{padding:.1rem .75rem .85rem;border-top:1px solid var(--line-soft);
-  display:grid;gap:.75rem}
+  display:grid;gap:.7rem}
 .f{display:grid;gap:.18rem}
 .f dt{font-size:.68rem;font-weight:600;letter-spacing:.08em;
   text-transform:uppercase;color:var(--fg-dim)}
@@ -111,14 +158,13 @@ h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
   padding-block:.35rem;border-radius:0 5px 5px 0}
 .f.mine dt{color:var(--mine)}
 .f.never dd{color:var(--fg-dim)}
-.f.note dd{font-size:.84rem;color:var(--fg-dim)}
+.f.note dd,.f.block dd{font-size:.84rem;color:var(--fg-dim)}
+.f.block dd{border-left:2px solid var(--accent);padding-left:.6rem}
+.f.block dt{color:var(--accent)}
 .f.conf dd{font-size:.84rem;border-left:2px solid var(--warn);
   padding-left:.6rem;color:var(--fg-dim)}
 .open .body{display:grid}
 .empty{color:var(--fg-dim);padding:2rem 0;text-align:center}
-.legend{font-size:.8rem;color:var(--fg-dim);margin:0 0 1.4rem;
-  display:grid;gap:.2rem}
-.legend code{font-family:var(--mono);font-size:.72rem;color:var(--fg)}
 @media (max-width:560px){
   .head{grid-template-columns:1fr auto;gap:.45rem}
   .did{grid-column:1;grid-row:1;padding-top:0}
@@ -130,32 +176,36 @@ h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
 </style>
 
 <div class="wrap">
-  <h1>Detector Contract Review</h1>
-  <p class="sub">All <strong>523</strong> canonical detectors. Each row shows
-  <strong>my reading</strong> — what I think it asks me to measure — beside
-  the catalogue's own FIRE and MUST NOT FIRE clauses, so a misreading is
-  visible by comparison. Correct anything wrong; the reading is mine, the
-  clauses are yours.</p>
+  <h1>Detector Programme Board</h1>
+  <p class="sub">All <strong>523</strong> canonical detectors: what runs, what
+  is blocked and on what. Status is read from a shared store, so it moves as
+  work lands without the page being rebuilt. Each row carries
+  <strong>my reading</strong> beside the catalogue's own FIRE and MUST NOT
+  FIRE clauses — correct anything wrong.</p>
+
+  <div class="ledger" id="ledger">
+    <div class="cell"><b>523</b><span>canonical detectors</span></div>
+    <div class="cell"><b>—</b><span>loading the catalogue</span></div>
+  </div>
+
+  <div class="bar" id="bar"></div>
+  <div class="barkey" id="barkey"></div>
+
+  <h2 class="sec">Decisions I need from you <span id="decn"></span></h2>
+  <div id="decisions"></div>
+
+  <h2 class="sec">Every detector <span id="count"></span></h2>
 
   <p class="rowlab">by build status</p>
   <div class="tally" id="tally"></div>
   <p class="rowlab">by what it is waiting on</p>
   <div class="tally" id="buckets"></div>
 
-  <div class="legend">
-    <div><code>VALIDATED</code> built, and recall measured against labels we did not write</div>
-    <div><code>READY · EPISODE</code> runs today on one of the two new engines</div>
-    <div><code>PARTIAL · OBSERVATION</code> code exists but unvalidated, or reports rather than diagnoses</div>
-    <div><code>PRIMITIVE · SESSION · DATA · COMPOSITE</code> blocked, with the blocker named</div>
-    <div><code>NOT BUILT</code> no detector code exists for this at all</div>
-  </div>
-
   <div class="rail">
     <input type="search" id="q" placeholder="Search id, name, reading or clause…"
            autocomplete="off" aria-label="Search detectors">
     <select id="cat" aria-label="Filter by category"><option value="">All categories</option></select>
     <label class="chk"><input type="checkbox" id="expand"> open all</label>
-    <span class="count" id="count"></span>
   </div>
 
   <div id="list"><p class="empty">Loading the catalogue…</p></div>
@@ -163,15 +213,120 @@ h2.cat span{font-family:var(--mono);letter-spacing:0;text-transform:none;
 
 <script>
 var DATA = null, STATUS = "", BUCKET = "", OPEN = {};
+var DB = null, OVERRIDE = {}, ANSWERS = {}, CANWRITE = false;
+
+/* The six decisions. Each carries my proposal, so the answer is a
+   correction rather than an authoring job. */
+var DECISIONS = [
+  {key:"syzygy", n:"unblocks 36",
+   q:"Download Syzygy tablebases?",
+   why:"All 48 endgame detectors need an exact adjudicator for won, drawn or thrown away. No tablebase file exists on this PC or the prod box. 51 GB free here.",
+   prop:"Pull the 5-piece set (~1 GB) onto this PC first, prove the endgame provers locally, then put it on prod.",
+   opts:["Yes, download it","Not yet"]},
+  {key:"thinking", n:"decides ~18",
+   q:"Build a “tell me your thinking” surface?",
+   why:"Calculation accuracy needs him to submit a line; candidate-move omission needs him to list candidates; most of Self-awareness needs his own assessment. A game cannot show any of them. This contradicts the tap-only, no-typing ruling.",
+   prop:"Drop all ~18 and mark them “needs a surface we chose not to build”.",
+   opts:["Drop them","Build the surface"]},
+  {key:"plan", n:"unblocks ~14",
+   q:"What counts as a plan?",
+   why:"Every Planning detector hangs on one operational definition. Plan consistency is “a run of moves serving the same objective”; plan rigidity is “the objective stopped being right and he continued”.",
+   prop:"A plan is a TARGET — a square, file, pawn or piece — plus moves that measurably increase pressure on it. Same target across consecutive moves is the same plan. Checkable on the board, no engine.",
+   opts:["That works","Different unit"]},
+  {key:"style", n:"decides 16",
+   q:"Do we report playing style at all?",
+   why:"Risk-taking is “given several equally good moves he picks the one that makes threats”. Nothing here is an error, so nothing is coachable in the usual sense.",
+   prop:"Build them as observations for the player file, never as findings that drive training. Aggressive is not wrong.",
+   opts:["Observations only","Leave them out"]},
+  {key:"training", n:"decides 18",
+   q:"Training effectiveness — drop or fix?",
+   why:"Verified: 0 of 5,436 user_concept_understanding rows have ever been marked mastered, and mastered_at is null everywhere. Mastery granting has been dead since 2026-09-17.",
+   prop:"Take these 18 out of the denominator until mastery granting works. They are not an algorithm problem.",
+   opts:["Drop for now","Fix mastery first"]},
+  {key:"deploy", n:"operational",
+   q:"Deploy today’s work?",
+   why:"Nothing is live. The forcedness fix changes real output — “Played in the wrong register” stops appearing on ~4 in 5 of the moves where it shows now — and needs 24,188 observation docs re-derived at schema 26.",
+   prop:"Deploy the fix, then re-derive in the background.",
+   opts:["Deploy","Hold"]}
+];
 
 function esc(s){ return String(s == null ? "" : s)
   .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+function statusOf(d){ var o = OVERRIDE[d.id];
+  return (o && o.status) ? o.status : d.status; }
+function bucketOf(d){ var o = OVERRIDE[d.id];
+  return (o && o.bucket) ? o.bucket : d.bucket; }
+function moved(d){ var o = OVERRIDE[d.id];
+  return !!(o && o.status && o.status !== d.status); }
+
+var RUNS = ["VALIDATED","READY","EPISODE","OBSERVATION"];
+var BUCKET_ORDER = ["runs","confounded","unproven","prerequisite","board",
+                    "definition","tablebase","downstream","product"];
+var BUCKET_COLOUR = {runs:"var(--ok)", confounded:"var(--warn)",
+  unproven:"var(--warn-soft)", prerequisite:"var(--accent)",
+  board:"var(--mine)", definition:"var(--accent-soft)",
+  tablebase:"var(--stop)", downstream:"var(--off)",
+  product:"var(--off-soft)"};
+
+function ledger(){
+  var ds = DATA.detectors;
+  var runs = ds.filter(function(d){ return RUNS.indexOf(statusOf(d)) >= 0; });
+  var conf = ds.filter(function(d){ return bucketOf(d) === "confounded"; });
+  var nb = ds.filter(function(d){ return statusOf(d) === "NOT BUILT"; });
+  var cells = [
+    ["", ds.length, "canonical detectors"],
+    ["good", runs.length - conf.length, "defensible today"],
+    ["warn", conf.length, "run, but confounded"],
+    ["", ds.length - runs.length - nb.length, "have code, blocked"],
+    ["stop", nb.length, "no algorithm yet"]
+  ];
+  document.getElementById("ledger").innerHTML = cells.map(function(c){
+    return '<div class="cell ' + c[0] + '"><b>' + c[1] + "</b><span>" +
+      esc(c[2]) + "</span></div>"; }).join("");
+
+  var counts = {};
+  ds.forEach(function(d){ var b = bucketOf(d);
+    counts[b] = (counts[b] || 0) + 1; });
+  var bar = "", key = "";
+  BUCKET_ORDER.forEach(function(b){
+    if(!counts[b]) return;
+    var pct = (100 * counts[b] / ds.length).toFixed(2);
+    bar += '<i style="width:' + pct + "%;background:" + BUCKET_COLOUR[b] +
+           '" title="' + esc(b) + ": " + counts[b] + '"></i>';
+    key += '<span><em style="background:' + BUCKET_COLOUR[b] + '"></em>' +
+           esc(b) + " <b>" + counts[b] + "</b></span>";
+  });
+  document.getElementById("bar").innerHTML = bar;
+  document.getElementById("barkey").innerHTML = key;
+}
+
+function renderDecisions(){
+  var open = DECISIONS.filter(function(d){ return !ANSWERS[d.key]; }).length;
+  document.getElementById("decn").textContent =
+    open + " open of " + DECISIONS.length;
+  document.getElementById("decisions").innerHTML = DECISIONS.map(function(d){
+    var a = ANSWERS[d.key];
+    var acts = d.opts.map(function(o){
+      return '<button type="button" data-dec="' + esc(d.key) + '" data-ans="' +
+        esc(o) + '" aria-pressed="' + (a && a.answer === o) + '">' +
+        esc(o) + "</button>"; }).join("");
+    var tail = a
+      ? '<span class="answered">answered: ' + esc(a.answer) + "</span>"
+      : (CANWRITE ? "" : '<span class="offline">open the page signed in to answer</span>');
+    return '<div class="dec' + (a ? " done" : "") + '">' +
+      "<h3>" + esc(d.q) + "<u>" + esc(d.n) + "</u></h3>" +
+      "<p>" + esc(d.why) + "</p>" +
+      '<p class="prop">My proposal: ' + esc(d.prop) + "</p>" +
+      '<div class="acts">' + acts + tail + "</div></div>";
+  }).join("");
+}
 
 function tally(){
   var counts = {}, order = ["VALIDATED","READY","EPISODE","PARTIAL",
     "OBSERVATION","PRIMITIVE","SESSION","DATA","COMPOSITE","NOT BUILT"];
   DATA.detectors.forEach(function(d){
-    counts[d.status] = (counts[d.status] || 0) + 1; });
+    var s = statusOf(d); counts[s] = (counts[s] || 0) + 1; });
   var host = document.getElementById("tally");
   host.innerHTML = "";
   order.forEach(function(k){
@@ -186,13 +341,12 @@ function tally(){
 }
 
 function buckets(){
-  var counts = {}, order = ["runs","confounded","unproven","prerequisite",
-    "board","definition","tablebase","downstream","product"];
+  var counts = {};
   DATA.detectors.forEach(function(d){
-    counts[d.bucket] = (counts[d.bucket] || 0) + 1; });
+    var b = bucketOf(d); counts[b] = (counts[b] || 0) + 1; });
   var host = document.getElementById("buckets");
   host.innerHTML = "";
-  order.forEach(function(k){
+  BUCKET_ORDER.forEach(function(k){
     if(!counts[k]) return;
     var b = document.createElement("button");
     b.type = "button";
@@ -205,13 +359,14 @@ function buckets(){
 }
 
 function matches(d, q){
-  if(STATUS && d.status !== STATUS) return false;
-  if(BUCKET && d.bucket !== BUCKET) return false;
+  if(STATUS && statusOf(d) !== STATUS) return false;
+  if(BUCKET && bucketOf(d) !== BUCKET) return false;
   var c = document.getElementById("cat").value;
   if(c && d.category !== c) return false;
   if(!q) return true;
   return (d.id + " " + d.name + " " + d.reading + " " + d.fire + " " +
-          d.never + " " + d.note + " " + d.blocker).toLowerCase().indexOf(q) >= 0;
+          d.never + " " + d.note + " " + d.blocker)
+         .toLowerCase().indexOf(q) >= 0;
 }
 
 function field(cls, label, text){
@@ -231,31 +386,34 @@ function render(){
     list.innerHTML = '<p class="empty">Nothing matches that.</p>';
     return;
   }
-  var html = "", cat = null;
+  var html = "";
   DATA.categories.forEach(function(c){
     var rows = shown.filter(function(d){ return d.category === c; });
     if(!rows.length) return;
     var built = rows.filter(function(d){
-      return ["VALIDATED","READY","EPISODE"].indexOf(d.status) >= 0; }).length;
-    html += '<h2 class="cat">' + esc(c) + "<span>" + built + " running / " +
+      return RUNS.indexOf(statusOf(d)) >= 0; }).length;
+    html += '<h2 class="sec">' + esc(c) + "<span>" + built + " running / " +
             rows.length + "</span></h2>";
     rows.forEach(function(d){
       var open = all || OPEN[d.id];
+      var st = statusOf(d);
+      var ov = OVERRIDE[d.id] || {};
       html += '<div class="row' + (open ? " open" : "") + '">' +
         '<button class="head" type="button" data-id="' + esc(d.id) + '"' +
           ' aria-expanded="' + (open ? "true" : "false") + '">' +
           '<span class="did">' + esc(d.id) + "</span>" +
           '<span><span class="nm">' + esc(d.name) + "</span>" +
             '<span class="rd">' + esc(d.reading) + "</span></span>" +
-          '<span class="chip ' + esc(d.status.replace(" ", "")) + '">' +
-            esc(d.status.toLowerCase()) + "</span>" +
+          '<span class="chip ' + esc(st.replace(" ", "")) +
+            (moved(d) ? " moved" : "") + '">' +
+            esc(st.toLowerCase()) + "</span>" +
         "</button>";
       if(open){
         html += '<div class="body">' +
           field("mine", "my reading", d.reading) +
           field("fire", "fires when (yours)", d.fire) +
           field("never", "must not fire (yours)", d.never) +
-          field("block", "waiting on", d.blocker) +
+          field("block", "waiting on", ov.note || d.blocker) +
           field("note", "what exists in code", d.note) +
           field("conf", "not yet controlled for", d.confound) +
           "</div>";
@@ -269,13 +427,25 @@ function render(){
 document.getElementById("list").addEventListener("click", function(e){
   var b = e.target.closest ? e.target.closest(".head") : null;
   if(!b) return;
-  var id = b.getAttribute("data-id");
-  OPEN[id] = !OPEN[id];
+  OPEN[b.getAttribute("data-id")] = !OPEN[b.getAttribute("data-id")];
   render();
+});
+document.getElementById("decisions").addEventListener("click", function(e){
+  var b = e.target.closest ? e.target.closest("button[data-dec]") : null;
+  if(!b || !DB || !CANWRITE) return;
+  var key = b.getAttribute("data-dec"), ans = b.getAttribute("data-ans");
+  ANSWERS[key] = {answer: ans, at: new Date().toISOString()};
+  renderDecisions();
+  DB.doc("decisions/" + key)
+    .set({answer: ans, at: new Date().toISOString()})
+    .catch(function(){ /* a refused write leaves the optimistic view; the
+                          snapshot below corrects it */ });
 });
 ["q","cat"].forEach(function(id){
   document.getElementById(id).addEventListener("input", render); });
 document.getElementById("expand").addEventListener("change", render);
+
+function paint(){ ledger(); tally(); buckets(); renderDecisions(); render(); }
 
 fetch("detectors.json").then(function(r){ return r.json(); })
   .then(function(j){
@@ -285,10 +455,35 @@ fetch("detectors.json").then(function(r){ return r.json(); })
       var o = document.createElement("option");
       o.value = c; o.textContent = c; sel.appendChild(o);
     });
-    tally(); buckets(); render();
+    paint();
+    return window.claude && window.claude.use
+      ? window.claude.use("db") : null;
+  })
+  .then(function(db){
+    if(!db) return;
+    DB = db;
+    var user = window.claude.use("user");
+    Promise.resolve(user).then(function(u){
+      return u ? u.can("data.write") : null; })
+      .then(function(w){ CANWRITE = (w !== false); renderDecisions(); })
+      .catch(function(){ CANWRITE = true; renderDecisions(); });
+    db.collection("decisions").onSnapshot(function(docs){
+      ANSWERS = {};
+      (docs || []).forEach(function(d){
+        ANSWERS[d.id] = d.data || d; });
+      renderDecisions();
+    });
+    db.collection("status").onSnapshot(function(docs){
+      OVERRIDE = {};
+      (docs || []).forEach(function(d){
+        OVERRIDE[d.id] = d.data || d; });
+      paint();
+    });
   })
   .catch(function(err){
-    document.getElementById("list").innerHTML =
-      '<p class="empty">Could not load the catalogue: ' + esc(err) + "</p>";
+    if(!DATA){
+      document.getElementById("list").innerHTML =
+        '<p class="empty">Could not load the catalogue: ' + esc(err) + "</p>";
+    }
   });
 </script>
