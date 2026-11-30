@@ -304,7 +304,7 @@ ROWS: List[Row] = [
     # ---- 04  Tilt, consistency and session behaviour  (15) --------------
     R("CG-04-01", "Loss-streak deterioration",
       "His decision quality drops across a run of consecutive losses.",
-      READY, "after_loss_streak", "no_streak",
+      READY, "after_loss_streak", "not_after_loss",
       "avoidable_error_rate", direction="higher",
       confound="the contract's MUST NOT FIRE excludes 'stronger "
                "opponents' and 'changed time control'. The engine holds "
@@ -314,7 +314,7 @@ ROWS: List[Row] = [
     R("CG-04-02", "Win-streak deterioration",
       "His error rate rises during a winning run even though he keeps "
       "winning.",
-      READY, "after_win_streak", "no_streak",
+      READY, "after_win_streak", "not_after_win",
       "avoidable_error_rate", direction="higher",
       confound="the contract's MUST NOT FIRE excludes 'harder opponents'; "
                "opponent strength is not held fixed."),

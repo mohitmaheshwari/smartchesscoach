@@ -328,8 +328,30 @@ def _sl_win_streak(m, g):
 
 @slice_fn("no_streak")
 def _sl_no_streak(m, g):
+    """NEARLY EMPTY -- kept only so the defect stays visible.
+
+    After any decisive game a streak of at least one exists, so requiring
+    BOTH counters to be zero selects almost nothing but games following a
+    DRAW. Measured 2026-11-30: 406 decisions against 3,060 in the slice it
+    was supposed to control, giving a minimum detectable effect of 5.22pp --
+    large enough to miss a blunder rate going 15% to 20%. It is also
+    semantically wrong, because "after a draw" is not "normal".
+    Use `not_after_loss` or `not_after_win`.
+    """
     return (g.wins_before is not None and g.losses_before is not None
             and g.wins_before == 0 and g.losses_before == 0)
+
+
+@slice_fn("not_after_loss")
+def _sl_not_after_loss(m, g):
+    """The previous game was not a loss. The correct control for a losing
+    run: large, and it means what the contract means by comparable."""
+    return g.losses_before == 0
+
+
+@slice_fn("not_after_win")
+def _sl_not_after_win(m, g):
+    return g.wins_before == 0
 
 
 @slice_fn("first_in_session")
@@ -505,6 +527,30 @@ def _one_sided_p(x1: float, n1: int, x2: float, n2: int) -> float:
     return 0.5 * math.erfc(z / math.sqrt(2.0))
 
 
+Z_ALPHA_ONE_SIDED = 1.645      # 0.05
+Z_POWER_80 = 0.8416
+
+
+def minimum_detectable_effect(x1: float, n1: int, x2: float, n2: int
+                              ) -> Optional[float]:
+    """Smallest true difference, in percentage points, this comparison could
+    find at 80% power -- the number that separates "no effect" from "could
+    not tell".
+
+    Mohit, 2026-11-30: "how do you know that the detector is wrong, maybe we
+    don't have sufficient data". He was right. Four Tilt detectors had been
+    reported as nulls with no power stated; CG-04-01's was 5.22pp, because
+    its baseline slice held 406 decisions against 3,060 in the slice.
+    """
+    if n1 <= 0 or n2 <= 0:
+        return None
+    pooled = (x1 + x2) / float(n1 + n2)
+    if pooled <= 0.0 or pooled >= 1.0:
+        return None
+    se = math.sqrt(pooled * (1.0 - pooled) * (1.0 / n1 + 1.0 / n2))
+    return 100.0 * (Z_ALPHA_ONE_SIDED + Z_POWER_80) * se
+
+
 # -------------------------------------------------------------- verdict ---
 
 
@@ -520,6 +566,12 @@ class Verdict:
     base_den: int = 0
     delta: float = 0.0
     p_value: float = 1.0
+    # The smallest effect this comparison could have found, in percentage
+    # points, at 80% power. A null without this number is not a result:
+    # measured 2026-11-30, CG-04-01's "0 of 8 players" sat on an MDE of
+    # 5.22pp, so a blunder rate going 15% to 20% would have been missed.
+    mde_pp: Optional[float] = None
+    underpowered: bool = False
 
     @property
     def slice_rate(self) -> float:
@@ -546,6 +598,9 @@ class Definition:
     same_time_control: bool = True
     trials: int = 400
     alpha: float = 0.05
+    # The smallest effect worth telling a player about. A null
+    # above this is 'underpowered', not 'no effect'.
+    min_effect_pp: float = 2.0
 
 
 def _apply(pd: PlayerData, key: str) -> List[MoveFacts]:
@@ -593,6 +648,14 @@ def evaluate(d: Definition, pd: PlayerData,
 
     sr, br = 100.0 * sn / sd, 100.0 * bn / bd
     delta = sr - br if d.direction == "higher" else br - sr
+    mde = (minimum_detectable_effect(sn, sd, bn, bd)
+           if d.metric_key in BINARY_METRICS else None)
+    # Underpowered means BOTH: the test could not resolve an effect
+    # worth caring about, AND what it saw sits inside that noise
+    # floor. A large effect in the WRONG direction is a finding, not
+    # a lack of resolution, so it is excluded by the second clause.
+    weak = bool(mde is not None and mde > d.min_effect_pp
+                and abs(delta) < mde)
 
     if d.metric_key in BINARY_METRICS:
         # Closed form: the same question the shuffling asks, without the
@@ -625,12 +688,24 @@ def evaluate(d: Definition, pd: PlayerData,
         p = hits / float(d.trials)
 
     if delta <= 0:
-        return Verdict(d.detector_id, pd.user_id, False,
-                       "no difference in the stated direction",
-                       sn, sd, bn, bd, delta, p)
+        reason = ("no difference in the stated direction"
+                  if not weak else
+                  "UNDERPOWERED: nothing below %.2fpp was detectable, so "
+                  "this is not evidence of absence" % mde)
+        return Verdict(d.detector_id, pd.user_id, False, reason,
+                       sn, sd, bn, bd, delta, p, mde, weak)
     if p > d.alpha:
-        return Verdict(d.detector_id, pd.user_id, False,
-                       "difference not distinguishable from chance",
-                       sn, sd, bn, bd, delta, p)
-    return Verdict(d.detector_id, pd.user_id, True, "fired",
-                   sn, sd, bn, bd, delta, p)
+        reason = ("difference not distinguishable from chance"
+                  if not weak else
+                  "UNDERPOWERED: nothing below %.2fpp was detectable, so "
+                  "this is not evidence of absence" % mde)
+        return Verdict(d.detector_id, pd.user_id, False, reason,
+                       sn, sd, bn, bd, delta, p, mde, weak)
+    # A fire whose effect is smaller than the test could reliably resolve is
+    # reported, with the fact attached. CG-01-03 fired at +7.14pp, p=0.048,
+    # on a slice of 89 decisions against an MDE of 9.40pp.
+    return Verdict(d.detector_id, pd.user_id, True,
+                   "fired" if not weak else
+                   "fired, but the effect is below the %.2fpp this "
+                   "comparison can resolve" % mde,
+                   sn, sd, bn, bd, delta, p, mde, weak)

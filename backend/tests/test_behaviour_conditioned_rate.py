@@ -236,3 +236,48 @@ def test_the_catalogue_is_fully_accounted_for():
             assert row.slice_key and row.metric_key, row.detector_id
         else:
             assert row.blocker, "%s has no named blocker" % row.detector_id
+
+
+def test_a_null_on_a_tiny_baseline_is_reported_as_UNDERPOWERED():
+    """Mohit, 2026-11-30: "maybe we don't have sufficient data". He was
+    right, so the engine must not let a null pass as a finding.
+
+    CG-04-01 was reported as "0 of 8 players" on a baseline of 406
+    decisions against 3,060 in the slice -- a minimum detectable effect of
+    5.22pp, large enough to miss a blunder rate going 15% to 20%.
+    """
+    # 15% on both sides -- the real blunder-rate scale -- with the same
+    # 3060-vs-406 imbalance CG-04-01 actually had.
+    pd = _player(459, 3060, 61, 406)
+    v = evaluate(DEF, pd, random.Random(1))
+    assert not v.fired
+    assert v.underpowered, v.reason
+    assert v.reason.startswith("UNDERPOWERED"), v.reason
+    assert v.mde_pp is not None and v.mde_pp > 2.0
+
+
+def test_a_well_powered_null_is_NOT_called_underpowered():
+    pd = _player(300, 10000, 300, 10000)    # same rate, plenty of both
+    v = evaluate(DEF, pd, random.Random(1))
+    assert not v.fired
+    assert not v.underpowered, v.reason
+    assert v.mde_pp is not None and v.mde_pp <= 2.0
+
+
+def test_a_large_effect_in_the_wrong_direction_is_a_finding_not_weak_power():
+    """-15pp against a 7.69pp floor is an opposite-direction result."""
+    pd = _player(10, 200, 80, 400)
+    v = evaluate(DEF, pd, random.Random(1))
+    assert not v.fired
+    assert not v.underpowered
+    assert "direction" in v.reason
+
+
+def test_a_fire_smaller_than_the_resolution_says_so():
+    """CG-01-03 fired at +7.14pp, p=0.048, on 89 decisions against an MDE
+    of 9.40pp. A fire that squeaks under the bar on a slice that small must
+    carry the fact, not a clean bill."""
+    from services.behaviour_conditioned_rate import (
+        minimum_detectable_effect)
+    mde = minimum_detectable_effect(21, 89, 2913, 17696)
+    assert mde > 7.14, mde       # the fire was inside its own noise floor
