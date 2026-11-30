@@ -283,3 +283,96 @@ for _did, (_name, _axis, _want) in _STYLE_ROWS.items():
 # Rows served by code that already exists. Imported last so a duplicate
 # id between a new algorithm and an adapter fails loudly at import.
 from services import detector_adapters  # noqa: E402,F401
+
+
+# --------------------------------------------------------------------------
+# Attention and board awareness: ten rows, one description of the move he
+# should have played. No engine -- best_move_uci is stored on every row.
+#
+# Four of the fourteen are NOT here and stay waived, because they need
+# something a single move cannot show: CG-05-01 tunnel vision and CG-05-14
+# repeated oversight are patterns across positions, and CG-05-02 and
+# CG-05-10 need the opponent's previous move.
+# --------------------------------------------------------------------------
+
+from services.missed_kind import (                              # noqa: E402
+    describe_miss, own_piece_left_hanging)
+
+_MISS_ROWS = {
+    "CG-05-04": ("Opposite-wing blindness", "opposite_wing"),
+    "CG-05-05": ("Long-range piece blindness", "is_long_range"),
+    "CG-05-06": ("Knight-threat blindness", "is_knight_move"),
+    "CG-05-07": ("Backward-move blindness", "is_backward"),
+    "CG-05-08": ("Quiet-move blindness", "is_quiet"),
+    "CG-05-09": ("Discovered-attack blindness", "is_discovered"),
+    "CG-05-13": ("Board-edge neglect", "on_edge"),
+}
+
+
+def _miss_detector(axis: str):
+    def run(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+        miss = describe_miss(ctx.board, ctx.move,
+                             ctx.row.get("best_move_uci"), ctx.cp_loss)
+        if miss is None or not getattr(miss, axis):
+            return None
+        return {
+            "axis": axis,
+            "best_move": miss.best_uci,
+            "played": miss.played_uci,
+            "cp_loss": miss.cp_loss,
+            "claim": "the board fact for this move; whether he is blind to "
+                     "this kind of move is a rate over many positions",
+        }
+    return run
+
+
+for _did, (_name, _axis) in _MISS_ROWS.items():
+    register(DetectorSpec(
+        detector_id=_did, name=_name,
+        quality_id="gap:missed_tactic:%s" % _axis,
+        fn=_miss_detector(_axis),
+    ))
+
+
+def _own_piece_neglect(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    return own_piece_left_hanging(ctx.board, ctx.move)
+
+
+register(DetectorSpec("CG-05-03", "Own-piece neglect",
+                      "gap:piece_safety:left_loose", _own_piece_neglect))
+
+
+def _attacking_distraction(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """CG-05-11: his move makes a threat AND leaves something of his own
+    free to take. Both halves required, which is what separates it from
+    plain carelessness."""
+    miss = describe_miss(ctx.board, ctx.move,
+                         ctx.row.get("best_move_uci"), ctx.cp_loss)
+    if miss is None or not miss.played_was_forcing:
+        return None
+    loose = own_piece_left_hanging(ctx.board, ctx.move)
+    if not loose:
+        return None
+    return {"played": miss.played_uci, "best_move": miss.best_uci,
+            "loose": loose["loose"], "cp_loss": miss.cp_loss}
+
+
+def _defensive_distraction(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """CG-05-12: he answered passively when the better move was active."""
+    miss = describe_miss(ctx.board, ctx.move,
+                         ctx.row.get("best_move_uci"), ctx.cp_loss)
+    if miss is None:
+        return None
+    if miss.played_was_forcing or miss.is_quiet:
+        return None                      # the best move was quiet too
+    return {"played": miss.played_uci, "best_move": miss.best_uci,
+            "cp_loss": miss.cp_loss,
+            "note": "a forcing move was better and he played a quiet one"}
+
+
+register(DetectorSpec("CG-05-11", "Attacking distraction",
+                      "gap:king_safety:attacking_distraction",
+                      _attacking_distraction))
+register(DetectorSpec("CG-05-12", "Defensive distraction",
+                      "gap:piece_activity:passive_defence",
+                      _defensive_distraction))

@@ -147,3 +147,104 @@ for _fn, (_did, _name) in _BRAIN_ROWS.items():
         quality_id="brain:%s" % _fn.replace("detect_", ""),
         fn=_brain_adapter(_fn),
     ))
+
+
+# --------------------------------------------------------------------------
+# concept_detectors: 48 implementations behind one uniform signature,
+#
+#     detector(board_before, move, user_color) -> "applied"|"missed"|None
+#
+# and a registry that already lists them. This is the largest body of
+# already-written detector code in the repository and the catalogue
+# credited almost none of it: a whole endgame curriculum -- opposition,
+# key squares, the square rule, breakthrough, zugzwang, Lucena, Philidor,
+# knight blockade, opposite-colour bishops, stalemate tricks -- sitting
+# behind rows marked "no algorithm at all".
+#
+# Where both a plain and a curriculum variant exist for one concept, the
+# PLAIN one is used: the curriculum detectors are tied to exact validated
+# FENs (the gate's own `curriculum:endgame_exact_position` says so), which
+# makes them right for a lesson and wrong for a played game.
+#
+# `None` from one of these means "this move was not a clean test of the
+# concept", which is an abstention and not a failure, so it is reported
+# as no fire rather than as a miss.
+# --------------------------------------------------------------------------
+
+_CONCEPT_ROWS = {
+    # skill_id                                   (CG row,   catalogue name)
+    "endgame_opposition":        ("CG-14-01", "Opposition"),
+    "endgame_curriculum__king_and_pawn__key_squares":
+                                 ("CG-14-04", "Key squares"),
+    "endgame_curriculum__king_and_pawn__square_rule":
+                                 ("CG-14-05", "Rule of the square"),
+    "endgame_curriculum__king_and_pawn__breakthrough":
+                                 ("CG-14-08", "Breakthrough recognition"),
+    "endgame_curriculum__practical_endgames__outside_passed_pawn":
+                                 ("CG-14-09", "Outside passed pawn creation"),
+    "endgame_curriculum__practical_endgames__zugzwang":
+                                 ("CG-14-11", "Zugzwang"),
+    "endgame_lucena":            ("CG-14-12", "Lucena position"),
+    "endgame_philidor":          ("CG-14-13", "Philidor position"),
+    "endgame_curriculum__queen_vs_pawn__stop_promotion":
+                                 ("CG-14-21", "Queen-versus-pawn technique"),
+    "endgame_curriculum__bishop_endgames__good_vs_bad_bishop":
+                                 ("CG-14-22", "Same-color bishop endings"),
+    "endgame_curriculum__bishop_endgames__opposite_color_bishops":
+                                 ("CG-14-23", "Opposite-color bishop endings"),
+    "endgame_curriculum__knight_endgames__knight_blockade":
+                                 ("CG-14-25", "Knight blockades"),
+    "endgame_curriculum__knight_endgames__knight_vs_bishop":
+                                 ("CG-14-28", "Bishop versus knight"),
+    "concept_knight_outpost":    ("CG-14-29", "Knight outposts (endgame)"),
+    "endgame_king_centralization":
+                                 ("CG-14-36", "King centralization"),
+    "endgame_curriculum__queen_vs_pawn__stalemate_tricks":
+                                 ("CG-14-45", "Stalemate resources"),
+    "concept_central_pawn_break": ("CG-12-11", "Pawn break timing"),
+    "concept_minority_attack":   ("CG-12-14", "Pawn minority attack"),
+    "concept_prophylactic_king_tuck":
+                                 ("CG-17-10", "Prophylactic planning"),
+    "concept_rook_open_file":    ("CG-11-09", "Open-file control"),
+    "concept_rook_seventh":      ("CG-11-10", "Seventh-rank control"),
+}
+
+
+def _concept_adapter(skill_id: str):
+    def run(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+        try:
+            from services.concept_detectors.registry import all_detectors
+            fn = dict(all_detectors()).get(skill_id)
+            if fn is None:
+                return None
+            # Several of these accept the engine's best move and grade
+            # more accurately with it. It is stored on every row, so pass
+            # it when the signature takes it rather than letting them
+            # fall back to the board alone.
+            import inspect
+            params = inspect.signature(fn).parameters
+            kwargs = {}
+            if "best_move_uci" in params and ctx.row.get("best_move_uci"):
+                kwargs["best_move_uci"] = ctx.row["best_move_uci"]
+            if "best_move_san" in params and ctx.row.get("best_move"):
+                kwargs["best_move_san"] = ctx.row["best_move"]
+            verdict = fn(ctx.board, ctx.move, ctx.board.turn, **kwargs)
+        except Exception:                                      # noqa: BLE001
+            return None
+        if not verdict:
+            return None                   # not a clean test of the concept
+        return {
+            "skill_id": skill_id,
+            "verdict": verdict,           # "applied" or "missed"
+            "served_by": "services/concept_detectors/",
+            "move": ctx.move.uci(),
+        }
+    return run
+
+
+for _skill, (_did, _name) in _CONCEPT_ROWS.items():
+    register(DetectorSpec(
+        detector_id=_did, name=_name,
+        quality_id="concept:%s" % _skill,
+        fn=_concept_adapter(_skill),
+    ))

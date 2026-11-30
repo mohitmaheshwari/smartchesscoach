@@ -50,7 +50,7 @@ CATALOGUE_CSV = os.path.join(BACKEND, "data", "detector_catalogue_v1.csv")
 WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 
 # The ratchet. Raise it when coverage grows; it must never fall.
-COVERAGE_FLOOR = 56
+COVERAGE_FLOOR = 87
 
 VALID_NAMESPACES = {
     "gap", "shape", "principle", "concept", "brain", "curriculum",

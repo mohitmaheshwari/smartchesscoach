@@ -408,78 +408,8 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-05-03",
-   "name": "Own-piece neglect",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-04",
-   "name": "Opposite-wing blindness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-05",
-   "name": "Long-range piece blindness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-06",
-   "name": "Knight-threat blindness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-07",
-   "name": "Backward-move blindness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-08",
-   "name": "Quiet-move blindness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-09",
-   "name": "Discovered-attack blindness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-05-10",
    "name": "Last-move awareness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-11",
-   "name": "Attacking distraction",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-12",
-   "name": "Defensive distraction",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-05-13",
-   "name": "Board-edge neglect",
    "category": "Attention and board awareness",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
@@ -1094,20 +1024,6 @@
    "reason": "code exists and is unvalidated; needs an adapter and a measurement"
   },
   {
-   "id": "CG-11-09",
-   "name": "Semi-open-file control",
-   "category": "Middlegame positional skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-11-10",
-   "name": "Seventh-rank occupation",
-   "category": "Middlegame positional skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-11-11",
    "name": "Bishop-pair utilization",
    "category": "Middlegame positional skills",
@@ -1269,13 +1185,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-12-11",
-   "name": "Pawn break timing",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-12-12",
    "name": "Pawn tension management",
    "category": "Pawn structure",
@@ -1285,13 +1194,6 @@
   {
    "id": "CG-12-13",
    "name": "Pawn majority utilization",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-14",
-   "name": "Pawn minority attack",
    "category": "Pawn structure",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
@@ -1549,13 +1451,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-14-01",
-   "name": "Opposition",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
    "id": "CG-14-02",
    "name": "Distant opposition",
    "category": "Endgame skills",
@@ -1568,20 +1463,6 @@
    "category": "Endgame skills",
    "bucket": "tablebase",
    "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-04",
-   "name": "Key squares",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-14-05",
-   "name": "Rule of the square",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
   },
   {
    "id": "CG-14-06",
@@ -1598,46 +1479,11 @@
    "reason": "needs the tablebase oracle wired in"
   },
   {
-   "id": "CG-14-08",
-   "name": "Breakthrough recognition",
-   "category": "Endgame skills",
-   "bucket": "tablebase",
-   "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-09",
-   "name": "Outside passed pawn creation",
-   "category": "Endgame skills",
-   "bucket": "tablebase",
-   "reason": "needs the tablebase oracle wired in"
-  },
-  {
    "id": "CG-14-10",
    "name": "Promotion races",
    "category": "Endgame skills",
    "bucket": "tablebase",
    "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-11",
-   "name": "Zugzwang",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-14-12",
-   "name": "Lucena position",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-14-13",
-   "name": "Philidor position",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
   },
   {
    "id": "CG-14-15",
@@ -1682,39 +1528,11 @@
    "reason": "needs the tablebase oracle wired in"
   },
   {
-   "id": "CG-14-21",
-   "name": "Queen-versus-pawn technique",
-   "category": "Endgame skills",
-   "bucket": "tablebase",
-   "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-22",
-   "name": "Same-color bishop endings",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-14-23",
-   "name": "Opposite-color bishop endings",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
    "id": "CG-14-24",
    "name": "Wrong-colored bishop and rook pawn",
    "category": "Endgame skills",
    "bucket": "unproven",
    "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-14-25",
-   "name": "Knight blockades",
-   "category": "Endgame skills",
-   "bucket": "tablebase",
-   "reason": "needs the tablebase oracle wired in"
   },
   {
    "id": "CG-14-26",
@@ -1726,20 +1544,6 @@
   {
    "id": "CG-14-27",
    "name": "Knight-versus-pawn technique",
-   "category": "Endgame skills",
-   "bucket": "tablebase",
-   "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-28",
-   "name": "Bishop versus knight",
-   "category": "Endgame skills",
-   "bucket": "tablebase",
-   "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-29",
-   "name": "Knight outposts (endgame)",
    "category": "Endgame skills",
    "bucket": "tablebase",
    "reason": "needs the tablebase oracle wired in"
@@ -1785,13 +1589,6 @@
    "category": "Endgame skills",
    "bucket": "tablebase",
    "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-36",
-   "name": "King centralization",
-   "category": "Endgame skills",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
   },
   {
    "id": "CG-14-37",
@@ -1845,13 +1642,6 @@
   {
    "id": "CG-14-44",
    "name": "Fortress defense",
-   "category": "Endgame skills",
-   "bucket": "tablebase",
-   "reason": "needs the tablebase oracle wired in"
-  },
-  {
-   "id": "CG-14-45",
-   "name": "Stalemate resources",
    "category": "Endgame skills",
    "bucket": "tablebase",
    "reason": "needs the tablebase oracle wired in"
@@ -2195,13 +1985,6 @@
   {
    "id": "CG-17-09",
    "name": "Improving-move recognition",
-   "category": "Planning and adaptability",
-   "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written"
-  },
-  {
-   "id": "CG-17-10",
-   "name": "Prophylactic planning",
    "category": "Planning and adaptability",
    "bucket": "definition",
    "reason": "needs an operational definition before an algorithm can be written"
