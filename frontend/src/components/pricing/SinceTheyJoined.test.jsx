@@ -232,3 +232,123 @@ test("arrow keys drive the track once it has focus", async () => {
   });
   expect(strip.scrollLeft).toBeGreaterThan(0);
 });
+
+/* -------------------------------------------------------------- autoplay */
+
+/**
+ * Mohit, 2026-11-30: the strip should move on its own.
+ *
+ * It arms only off a live IntersectionObserver reading, which is also why
+ * the six tests above still describe a still carousel: without one, nothing
+ * moves by itself. That is load-bearing, so it is the first test here.
+ */
+const withObserver = () => {
+  const instances = [];
+  global.IntersectionObserver = class {
+    constructor(cb) {
+      this.cb = cb;
+      instances.push(this);
+    }
+    observe(el) {
+      this.cb([{ isIntersecting: true, target: el }]);
+    }
+    disconnect() {}
+  };
+  return () => {
+    delete global.IntersectionObserver;
+    instances.length = 0;
+  };
+};
+
+test("nothing moves on its own when there is no IntersectionObserver", async () => {
+  // jsdom, a crawler, a browser with the API missing: the strip holds still
+  // rather than scrolling a reader's card away under an API we cannot see.
+  jest.useFakeTimers();
+  try {
+    await render(EIGHT);
+    const strip = await makeOverflowing();
+    await act(async () => {
+      jest.advanceTimersByTime(30000);
+    });
+    expect(strip.scrollLeft).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("on screen, the strip advances by itself and rewinds at the end", async () => {
+  const restore = withObserver();
+  jest.useFakeTimers();
+  try {
+    await render(EIGHT);
+    const strip = await makeOverflowing();
+    expect(strip.scrollLeft).toBe(0);
+
+    await act(async () => {
+      jest.advanceTimersByTime(4600);
+    });
+    const first = strip.scrollLeft;
+    expect(first).toBeGreaterThan(0);
+
+    // Keep going and it must come back to the start rather than stalling on
+    // the last card: a reader who never touches it still sees all eight.
+    let rewound = false;
+    for (let i = 0; i < 12; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(4600);
+      });
+      if (strip.scrollLeft === 0) {
+        rewound = true;
+        break;
+      }
+    }
+    expect(rewound).toBe(true);
+  } finally {
+    jest.useRealTimers();
+    restore();
+  }
+});
+
+test("taking over stops it for good, so it never yanks the card away", async () => {
+  const restore = withObserver();
+  jest.useFakeTimers();
+  try {
+    await render(EIGHT);
+    const strip = await makeOverflowing();
+
+    await click(container.querySelector('[data-testid="journey-next"]'));
+    const mine = strip.scrollLeft;
+    expect(mine).toBeGreaterThan(0);
+
+    // Thirty seconds of nothing. A carousel that resumes after an idle
+    // moment is how the hated version of this pattern behaves.
+    await act(async () => {
+      jest.advanceTimersByTime(30000);
+    });
+    expect(strip.scrollLeft).toBe(mine);
+  } finally {
+    jest.useRealTimers();
+    restore();
+  }
+});
+
+test("a pointer resting on the strip holds it still", async () => {
+  const restore = withObserver();
+  jest.useFakeTimers();
+  try {
+    await render(EIGHT);
+    const strip = await makeOverflowing();
+    const frame = container.querySelector('[data-testid="journey-strip"]').parentElement;
+
+    await act(async () => {
+      frame.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+    await act(async () => {
+      jest.advanceTimersByTime(14000);
+    });
+    expect(strip.scrollLeft).toBe(0);
+  } finally {
+    jest.useRealTimers();
+    restore();
+  }
+});

@@ -53,6 +53,30 @@ export function useInView(ref) {
  * motion, or no IntersectionObserver to trigger it — the number is simply
  * the number, from the first render.
  */
+/**
+ * Like useInView, but it keeps reporting: true while the element is on
+ * screen, false once it leaves. useInView latches and disconnects, which is
+ * right for a one-shot reveal and wrong for anything that should stop when
+ * nobody is looking at it.
+ *
+ * Returns false where IntersectionObserver does not exist, which is the
+ * opposite of useInView on purpose: a reveal has to end up visible without
+ * one, and a thing that moves by itself has to stay still without one.
+ */
+export function useLiveInView(ref) {
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined" || !ref.current) return undefined;
+    const io = new IntersectionObserver(
+      (entries) => setLive(entries.some((e) => e.isIntersecting)),
+      { threshold: 0.2 }
+    );
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [ref]);
+  return live;
+}
+
 export function useCountUp(target, run, ms = 900) {
   const animatable =
     run && typeof requestAnimationFrame === "function" && typeof IntersectionObserver !== "undefined";

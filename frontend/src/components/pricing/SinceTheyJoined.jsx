@@ -36,7 +36,7 @@
 
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCountUp, useInView, useReducedMotion } from "./useReveal";
+import { useCountUp, useInView, useLiveInView, useReducedMotion } from "./useReveal";
 
 /* ------------------------------------------------------------- sparkline */
 
@@ -142,6 +142,10 @@ function JourneyCard({ journey }) {
 
 /* -------------------------------------------------------------- carousel */
 
+// Long enough to read a card, short enough that a reader who is only
+// glancing still sees the strip is alive.
+const AUTOPLAY_MS = 4500;
+
 const STYLES = `
 .cg-track { scrollbar-width: none; cursor: grab; }
 .cg-track::-webkit-scrollbar { display: none; }
@@ -192,6 +196,19 @@ function Carousel({ children, count }) {
   const reduced = useReducedMotion();
   const [state, setState] = useState({ page: 0, pages: 1, atStart: true, atEnd: true });
 
+  /* Autoplay. Mohit asked for the strip to move on its own.
+     Two rules make an autoplaying carousel bearable rather than hostile:
+     it never moves while a pointer or the keyboard focus is inside it, and
+     the first time the reader drives it themselves it stops for good. A
+     carousel that keeps yanking the card out from under the person reading
+     it is the single most hated pattern on the web, and resuming after a
+     few idle seconds is how that happens. */
+  const frame = useRef(null);
+  const live = useLiveInView(frame);
+  const [auto, setAuto] = useState(true);
+  const hold = useRef(false);
+  const takeOver = useCallback(() => setAuto(false), []);
+
   const measure = useCallback(() => {
     const el = track.current;
     if (!el) return;
@@ -229,12 +246,14 @@ function Carousel({ children, count }) {
   const step = (dir) => {
     const el = track.current;
     if (!el) return;
+    takeOver();
     scrollTo(el.scrollLeft + dir * Math.max(120, el.clientWidth - 48));
   };
 
   const goToPage = (i) => {
     const el = track.current;
     if (!el) return;
+    takeOver();
     const max = el.scrollWidth - el.clientWidth;
     scrollTo((max * i) / Math.max(1, state.pages - 1));
   };
@@ -245,6 +264,7 @@ function Carousel({ children, count }) {
   const onPointerDown = (e) => {
     const el = track.current;
     if (!el || e.pointerType === "touch") return;
+    takeOver();
     drag.current = { x: e.clientX, left: el.scrollLeft, moved: false };
     if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
   };
@@ -279,10 +299,35 @@ function Carousel({ children, count }) {
     }
   };
 
+  useEffect(() => {
+    // No IntersectionObserver means no live in-view signal, so `live` is
+    // false and this never arms: nothing moves by itself in jsdom or in a
+    // crawler, which is what we want in both.
+    if (!auto || reduced || !live || (state.atStart && state.atEnd)) return undefined;
+    const id = setInterval(() => {
+      const el = track.current;
+      if (!el || hold.current) return;
+      const max = el.scrollWidth - el.clientWidth;
+      // At the end, rewind rather than stall. The whole point is that a
+      // reader who never touches it still sees all eight.
+      const to = el.scrollLeft >= max - 4 ? 0 : el.scrollLeft + Math.max(120, el.clientWidth - 48);
+      if (el.scrollTo) el.scrollTo({ left: to, behavior: "smooth" });
+      else el.scrollLeft = to;
+    }, AUTOPLAY_MS);
+    return () => clearInterval(id);
+  }, [auto, reduced, live, state.atStart, state.atEnd]);
+
   const scrollable = !(state.atStart && state.atEnd);
 
   return (
-    <div className="relative mt-7">
+    <div
+      ref={frame}
+      className="relative mt-7"
+      onMouseEnter={() => { hold.current = true; }}
+      onMouseLeave={() => { hold.current = false; }}
+      onFocusCapture={() => { hold.current = true; }}
+      onBlurCapture={() => { hold.current = false; }}
+    >
       <style>{STYLES}</style>
 
       {/* The edge fade says "there is more" without a scrollbar. It sits
