@@ -54,6 +54,28 @@ __all__ = [
     "state_of", "ROLE_RECIPES", "recipe_for", "FORMATS", "metamorphic",
 ]
 
+#: THE RATE DIALS, LISTED. Not matched by prefix.
+#:
+#: _scaled rescaled any float field whose name began with "late_",
+#: "in_", "after_" and so on. Adding `late_hour_share` -- a SHARE of
+#: games, not an error rate -- therefore made every extreme actor play
+#: 90% of its games at 23:00. The scheduler advances to the next
+#: occurrence of that hour, which put up to a day between games, which
+#: split every session into one game, which made `late_in_session`
+#: impossible, which made the session-fatigue and warm-up rows abstain.
+#: Two rows that passed yesterday broke on a field name.
+#:
+#: A prefix is a guess about meaning. This is the list.
+RATE_DIALS = frozenset({
+    "when_winning", "when_losing", "when_critical", "when_not_critical",
+    "vs_stronger", "vs_weaker", "after_own_blunder", "after_a_loss",
+    "during_loss_streak", "during_win_streak", "first_in_session",
+    "late_in_session", "in_long_session", "after_break", "low_clock",
+    "after_material_gain", "after_material_loss", "late_hour",
+    "queens_off", "opposite_castling", "asymmetrical",
+    "volatile_per_game",
+})
+
 #: The confounder control's uniform error rate. High enough to populate
 #: both arms of a narrow slice; the point of the role is the SIZE of his
 #: errors varying by context, not how often he errs.
@@ -246,10 +268,7 @@ def _scaled(d: Dials, strength: float) -> Dials:
                     "max_games", "sound_only", "prefer", "rush_when_error",
                     "ignore_clock"):
             continue
-        if isinstance(v, float) and name.startswith(
-                ("when_", "vs_", "after_", "during_", "first_", "late_",
-                 "in_", "low_", "queens_", "opposite_", "asymmetrical",
-                 "volatile_")):
+        if name in RATE_DIALS and v is not None:
             out[name] = strength
         elif isinstance(v, dict) and v and name.startswith("by_"):
             # keep which keys are pushed; rescale the pushed ones
@@ -270,9 +289,7 @@ def _weaken_everywhere(d: Dials, rate: float) -> Dials:
     flat: Dict[str, Any] = {"base_error": rate}
     for name in d.__dataclass_fields__:
         v = getattr(d, name)
-        if isinstance(v, float) and v is not None and name not in (
-                "base_error", "base_seconds", "prefer_rate",
-                "sound_margin_cp"):
+        if name in RATE_DIALS and v is not None:
             flat[name] = None
         elif isinstance(v, dict) and name.startswith("by_"):
             flat[name] = {}
@@ -650,6 +667,9 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
     from services import player_game_sequence as pgs
 
     rng = random.Random(seed)
+    # A SEPARATE stream for the schedule, so adding or removing a
+    # per-decision draw cannot shift which formats the games get.
+    fmt_rng = random.Random(seed * 7919 + 13)
     d = actor.dials
     trunks = list(bank["trunks"])[:n_games if not d.max_games
                                  else min(n_games, d.max_games)]
@@ -669,7 +689,13 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
         else:
             when = when + timedelta(minutes=12)
         session_n += 1
-        fmt = FORMATS[gi % len(FORMATS)]
+        # NOT gi % 4. Session sizes are 8 and 16, both multiples of 4,
+        # so a positional format made the first game of EVERY session
+        # bullet -- "first_in_session" and "bullet" became the same
+        # slice, and same_time_control then emptied one arm of the
+        # warm-up row. Two contextual factors must never be functions of
+        # each other. A seeded draw keeps it reproducible.
+        fmt = FORMATS[fmt_rng.randrange(len(FORMATS))]
         colour = "white" if tr.get("user_white") else "black"
         gap = tr.get("rating_gap")
         try:
@@ -1247,3 +1273,77 @@ def measure_evidence_floor(bank, detector_id: str, scope: str,
                    "no more than %.0f%% of the time; below this the "
                    "detector is reading noise" % (100 * alpha))
     return out
+
+
+# --------------------------------------------------------------------------
+# Independence WITHIN a corpus, which comparability cannot see.
+#
+# comparability() compares each factor's distribution ACROSS roles, and
+# every role replays the same trunks, so a factor that is a function of
+# another is identical in all of them and passes. That is exactly how an
+# empty slice got through: all forty first-in-session games were bullet,
+# so "first in session" and "bullet" were one slice, and the detector
+# that compares them had nothing in one arm.
+#
+# This asks a different question: inside ONE corpus, is any pair of
+# contextual factors perfectly predictable from the other?
+# --------------------------------------------------------------------------
+def factor_independence(corpus: "Corpus") -> Dict[str, Any]:
+    """Pairs of game-level factors that determine each other."""
+    pd = corpus.player_data
+    games = list(pd.games.values())
+    if not games:
+        return {"checked": False, "why": "no games"}
+
+    def band(g):
+        gap = g.rating_gap or 0
+        return "stronger" if gap >= 150 else ("weaker" if gap <= -150
+                                              else "even")
+
+    FACTORS = {
+        "time_control": lambda g: g.time_control,
+        "user_color": lambda g: g.user_color,
+        "rating_band": band,
+        "first_in_session": lambda g: (g.index_in_session == 0),
+        "long_session": lambda g: ((g.session_size or 0) >= 12),
+        "result": lambda g: g.result,
+    }
+    names = sorted(FACTORS)
+    # What actually emptied the arm was narrower than a functional
+    # dependency, and my first version of this check missed it. All forty
+    # first-in-session games were bullet, but plenty of NON-first games
+    # were bullet too -- so neither factor is a function of the other,
+    # and "does A determine B" came back False.
+    #
+    # The condition that matters: is any VALUE of one factor confined to
+    # a single value of another, while that other factor varies overall?
+    # A detector slicing on that value, while holding the other fixed,
+    # then has one arm with nothing in it.
+    #
+    # A factor with one value overall is skipped: a constant is not a
+    # correlation, it is an absence, and treating it as one made this
+    # check report eight pairs on a fixture that had one real problem.
+    spread = {n: {FACTORS[n](g) for g in games} for n in names}
+    varying = [n for n in names if len(spread[n]) > 1]
+    collapsed = []
+    for a in varying:
+        for b in varying:
+            if a == b:
+                continue
+            for va in sorted(spread[a], key=str):
+                subset = {FACTORS[b](g) for g in games
+                          if FACTORS[a](g) == va}
+                n_games = sum(1 for g in games if FACTORS[a](g) == va)
+                if len(subset) == 1 and n_games >= 5:
+                    collapsed.append({
+                        "slice": "%s=%s" % (a, va),
+                        "confined_to": "%s=%s" % (b, list(subset)[0]),
+                        "games": n_games,
+                        "why_it_matters":
+                            "every game in this slice has the same %s, so "
+                            "a detector that slices on it while holding "
+                            "%s fixed loses one arm entirely" % (b, b),
+                    })
+    return {"checked": True, "games": len(games),
+            "collapsed_pairs": collapsed,
+            "independent": not collapsed}

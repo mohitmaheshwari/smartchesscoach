@@ -45,8 +45,8 @@ import services.detector_catalogue                             # noqa: E402,F401
 from services.detector_scenes import SCENES, Scene             # noqa: E402
 from services.detector_test_harness import (                   # noqa: E402
     Actor, Corpus, METAMORPHIC, comparability, metamorphic,
-    measure_evidence_floor, move_scope_rate, projection_check, recipe_for,
-    state_of, synthesize, two_proportion_p)
+    factor_independence, measure_evidence_floor, move_scope_rate,
+    projection_check, recipe_for, state_of, synthesize, two_proportion_p)
 from services.detector_test_vocabulary import (                # noqa: E402
     ControlRole, EvalState, SceneResult, Shape, ValidationGrade,
     judge_scene)
@@ -224,6 +224,10 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
     matched = [c for r, c in corpora.items()
                if r is not ControlRole.INSUFFICIENT_EVIDENCE_ACTOR]
     cmp = comparability(matched)
+    # Comparability is ACROSS roles and cannot see a factor that is a
+    # function of another INSIDE the corpus. That gap emptied the warm-up
+    # row's slice: every first-in-session game was bullet.
+    ind = factor_independence(corpora[ControlRole.HEALTHY_CONTROL])
 
     res = SceneResult(detector_id=scene.detector_id,
                       shape=Shape.FAULT, strength=strength,
@@ -260,6 +264,14 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
             # whole negative control.
             judged.remove(ControlRole.WEAK_CONTROL)
     verdict = judge_scene(res, {r: "" for r in judged})
+    if ind.get("checked") and not ind["independent"]:
+        verdict.passed = False
+        verdict.grade = ValidationGrade.NOT_TESTED
+        verdict.failures.insert(0, (
+            "the corpus confounds two contextual factors, so no slice "
+            "comparison on them means anything: %s"
+            % [p["slice"] + " -> " + p["confined_to"]
+               for p in ind["collapsed_pairs"][:3]]))
     if not cmp["all_comparable"]:
         verdict.passed = False
         verdict.grade = ValidationGrade.NOT_TESTED
@@ -281,6 +293,8 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
         "detail": {r.value: res.detail.get(r, "") for r in res.states},
         "comparable": cmp["all_comparable"],
         "thin_role_staged": thin_ok,
+        "factors_independent": ind.get("independent"),
+        "collapsed_factor_pairs": ind.get("collapsed_pairs", []),
         "confound_unstageable": scene.confound_unstageable,
         "comparability": cmp,
         "passed": verdict.passed,

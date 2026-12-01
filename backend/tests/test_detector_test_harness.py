@@ -224,3 +224,130 @@ def test_the_real_sequence_module_fills_the_session_fields():
     assert len({g.user_color for g in gs}) > 1, "one colour only"
     assert len({g.rating_gap for g in gs}) > 1, "one rating band only"
     assert any(g.gap_before_minutes for g in gs), "no breaks"
+
+
+def test_rescaling_touches_only_the_declared_rate_dials():
+    """A PREFIX IS A GUESS ABOUT MEANING, and it cost two passing rows.
+
+    _scaled rescaled any float field whose name began with "late_", so
+    adding `late_hour_share` -- a share of GAMES, not an error rate --
+    made every extreme actor play 90% of its games at 23:00. The
+    scheduler advances to the next occurrence of that hour, which put up
+    to a day between games, which split every session into one game,
+    which made `late_in_session` impossible, which made session fatigue
+    and warm-up abstain.
+    """
+    from services.detector_test_harness import RATE_DIALS
+
+    # every declared dial is a real field, or the list is lying
+    assert not (RATE_DIALS - set(Dials.__dataclass_fields__))
+
+    fault = Dials(base_error=0.02, late_in_session=0.90, severity_cp=100,
+                  base_seconds=25.0)
+    actor = recipe_for(ControlRole.EXTREME_ACTOR, fault, 0.55)
+    assert actor.late_in_session == 0.55
+    # the near-miss name must NOT be touched
+    assert actor.late_hour_share == 0.0
+    # nor anything that is not a rate
+    assert actor.base_seconds == 25.0
+    assert actor.severity_cp == 100
+    assert actor.base_error == 0.02
+
+    # and a dial the fault did NOT push stays unpushed
+    assert actor.when_winning is None
+    assert actor.vs_stronger is None
+
+
+def test_the_weak_control_keeps_no_context_pattern_of_any_kind():
+    """It kept rate_overrides, so the control defined by having no
+    pattern still carried the behaviour and fired like the actor."""
+    fault = Dials(base_error=0.35, rate_overrides={"vs_stronger": 0.02},
+                  harsh_in_context="winning", late_hour_share=0.4,
+                  requeue_fast_after_loss=0.03, terminate_as="timeout")
+    w = recipe_for(ControlRole.WEAK_CONTROL, fault, 0.90)
+    assert w.rate_overrides == {}
+    assert w.harsh_in_context is None
+    assert w.requeue_fast_after_loss is None
+    assert w.terminate_as is None
+    assert w.late_hour_share == 0.0
+    assert w.base_error > 0.1, "a weak control must actually err a lot"
+
+
+def test_the_inverted_actor_mirrors_a_rate_override():
+    """It ignored them, so the inverted actor for a better-somewhere row
+    was identical to the actor."""
+    fault = Dials(base_error=0.35, rate_overrides={"vs_stronger": 0.02})
+    inv = recipe_for(ControlRole.INVERTED_ACTOR, fault, 0.90)
+    assert inv.rate_overrides == {"vs_weaker": 0.02}, inv.rate_overrides
+    assert inv.rate_overrides != fault.rate_overrides
+
+
+def test_factor_independence_catches_a_slice_confined_to_one_other_value():
+    """THE POSITIVE CONTROL, and the bug it exists for.
+
+    Formats were assigned by game index modulo four, and session sizes
+    were 8 and 16 -- both multiples of four -- so the first game of every
+    session was bullet. "first in session" and "bullet" were one slice,
+    and same_time_control then emptied one arm of the warm-up row, which
+    reported ABSTAIN across all six roles and looked like a detector with
+    no power.
+
+    comparability() could not see it: it compares factors ACROSS roles,
+    and every role replays the same trunks, so the correlation is
+    identical in all of them and passes.
+    """
+    from services.detector_test_harness import Corpus, factor_independence
+    from services.behaviour_conditioned_rate import GameFacts, PlayerData
+
+    FMT = ("bullet", "blitz", "rapid", "classical")
+
+    def corpus(positional):
+        import random
+        r = random.Random(5)
+        pd = PlayerData(user_id="x")
+        for gi in range(200):
+            fmt = FMT[gi % 4] if positional else FMT[r.randrange(4)]
+            pd.games["g%03d" % gi] = GameFacts(
+                game_id="g%03d" % gi, time_control=fmt,
+                user_color="white", result="win", won=True, lost=False,
+                rating_gap=0, index_in_session=gi % 8, session_size=8)
+        return Corpus(actor=Actor("x", ControlRole.HEALTHY_CONTROL,
+                                  Dials()), player_data=pd, games=[],
+                      decisions=0, injected_errors=0, eligible=0)
+
+    bad = factor_independence(corpus(True))
+    assert not bad["independent"], "the check cannot fail; it is decoration"
+    pairs = {p["slice"] + "|" + p["confined_to"] for p in
+             bad["collapsed_pairs"]}
+    assert any("time_control=blitz" in x and "first_in_session=False" in x
+               for x in pairs), pairs
+
+    good = factor_independence(corpus(False))
+    assert good["independent"], good["collapsed_pairs"]
+
+
+def test_a_constant_factor_is_not_reported_as_a_correlation():
+    """A constant determines everything, which made the first version of
+    this check report eight pairs on a fixture with one real problem."""
+    from services.detector_test_harness import Corpus, factor_independence
+    from services.behaviour_conditioned_rate import GameFacts, PlayerData
+    import random
+
+    r = random.Random(3)
+    pd = PlayerData(user_id="x")
+    for gi in range(200):
+        pd.games["g%03d" % gi] = GameFacts(
+            game_id="g%03d" % gi,
+            time_control=("bullet", "blitz", "rapid", "classical")[
+                r.randrange(4)],
+            user_color="white",             # constant on purpose
+            result=("win", "loss")[r.randrange(2)],
+            won=True, lost=False, rating_gap=r.choice([220, -220, 10]),
+            index_in_session=r.randrange(8), session_size=8)
+    out = factor_independence(Corpus(
+        actor=Actor("x", ControlRole.HEALTHY_CONTROL, Dials()),
+        player_data=pd, games=[], decisions=0, injected_errors=0,
+        eligible=0))
+    for p in out["collapsed_pairs"]:
+        assert "user_color" not in p["slice"], p
+        assert "user_color" not in p["confined_to"], p
