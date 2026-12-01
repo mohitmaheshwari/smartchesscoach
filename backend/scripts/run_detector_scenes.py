@@ -102,7 +102,8 @@ def _run_move_scope(bank, scene: Scene, strength: float, games: int,
               if role is ControlRole.CONFOUNDER_CONTROL else None)
         actor = Actor(key="%s_%s" % (scene.actor_key, role.value),
                       role=role, dials=dials)
-        c = synthesize(bank, actor, strength, n_games=games, seed=seed,
+        n = min(games * 3 if cf else games, len(bank["trunks"]))
+        c = synthesize(bank, actor, strength, n_games=n, seed=seed,
                        context_filter=cf)
         corpora[role] = c
         rates[role.value] = move_scope_rate(c, scene.detector_id)
@@ -205,7 +206,14 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
               if role is ControlRole.CONFOUNDER_CONTROL else None)
         actor = Actor(key="%s_%s" % (scene.actor_key, role.value),
                       role=role, dials=dials)
-        corpora[role] = synthesize(bank, actor, strength, n_games=games,
+        # The confounder sees only ONE context, so the same game count
+        # leaves it a fraction of the decisions and it abstains for lack
+        # of power -- which the judge then correctly reports as a test
+        # that did not run. It gets more games so its FILTERED sample is
+        # comparable, which is the whole point of the role.
+        n = games * 3 if cf else games
+        n = min(n, len(bank["trunks"]))
+        corpora[role] = synthesize(bank, actor, strength, n_games=n,
                                    seed=seed, context_filter=cf)
 
     # Condition 2, measured. The confounder is deliberately restricted to
@@ -270,8 +278,7 @@ def _run_metamorphic(bank, scene: Scene, games: int,
     out: List[Dict[str, Any]] = []
     base = _run_one(bank, scene, 0.90, games, seed)
     base_fired = base["states"].get("extreme_actor") == "FIRE"
-    for rel in ("remove_the_context", "rushed_but_correct",
-                "errors_but_unhurried"):
+    for rel in scene.relations:
         try:
             dials = metamorphic(scene.fault, rel, 0.90)
         except ValueError:
@@ -405,11 +412,16 @@ def main() -> int:
     floors_measured: Dict[str, Any] = {}
     if a.floor:
         print()
-        print("PASS 4 -- the evidence floor, measured on a CLEAN player")
+        print("PASS 4 -- false alarms on a CLEAN player, by sample size")
         print("=" * 78)
-        print("How often does a detector make a claim about a player with")
-        print("no behaviour at all? The smallest sample where that stays")
-        print("under 5% is the floor. Below it, it is reading noise.")
+        print("A 2% player with NO behaviour at all. How often does the")
+        print("detector claim something about him anyway?")
+        print()
+        print("I first wrote this as an 'evidence floor' and read it")
+        print("backwards: scanning upward, the smallest sample always")
+        print("looked clean because the detector is BLIND there, so every")
+        print("row reported a floor of 3. The honest reading is the curve")
+        print("itself, and the number that matters is the WORST rate.")
         print()
         for sc in want:
             did = sc.detector_id
@@ -445,8 +457,15 @@ def main() -> int:
             lad = " ".join("n=%s:%s" % (k, ("%.0f%%" % (100 * v["rate"]))
                                         if v["rate"] is not None else "-")
                            for k, v in m["ladder"].items())
-            print("  %-10s floor = %-6s  false alarms by sample: %s"
-                  % (did, m["floor"] if m["floor"] else "none found", lad))
+            worst = max((v["rate"] for v in m["ladder"].values()
+                         if v["rate"] is not None), default=None)
+            m["worst_false_alarm_rate"] = worst
+            flag = ""
+            if worst is not None and worst > 0.05:
+                flag = "  <-- CLAIMS SOMETHING ABOUT A CLEAN PLAYER"
+            print("  %-10s worst %-5s  %s%s"
+                  % (did, ("%.0f%%" % (100 * worst)) if worst is not None
+                     else "-", lad, flag))
 
     payload = {
         "ran": time.strftime("%Y-%m-%d %H:%M:%S"),

@@ -22,7 +22,7 @@ why `rate_overrides` exists and why those rows carry one.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Mapping, Optional
+from typing import Dict, Mapping, Optional, Tuple
 
 from services.detector_test_harness import Dials
 from services.detector_test_vocabulary import ControlRole
@@ -41,6 +41,13 @@ class Scene:
     #: damage, so a fire means the detector is reading a proxy.
     must_not_fire: bool = False
     overrides: Mapping[ControlRole, Dials] = field(default_factory=dict)
+    #: Which metamorphic relations apply to THIS row. A relation applied
+    #: to a row whose clause says nothing about the property is noise:
+    #: errors_but_unhurried reported VIOLATED on rating intimidation,
+    #: which has nothing to do with the clock, because the behaviour was
+    #: left intact and the detector correctly went on firing. Declared
+    #: per row so a non-applicable relation is never scored.
+    relations: Tuple[str, ...] = ("remove_the_context",)
     why: str = ""
 
 
@@ -68,6 +75,9 @@ _add(Scene(
           severity_cp=100, base_seconds=25.0, seconds_when_winning=2.0,
           rush_when_error=True),
     confound="winning",
+    relations=("remove_the_context",
+               "rushed_but_correct",
+               "errors_but_unhurried"),
     why="Errs and rushes when favoured. The confounder is a clean player "
         "seen only in winning positions, because the clause says a "
         "higher error rate there may be conversion difficulty."))
@@ -94,6 +104,9 @@ _add(Scene(
           base_seconds=25.0, seconds_when_winning=2.0,
           rush_when_error=True),
     confound="winning",
+    relations=("remove_the_context",
+               "rushed_but_correct",
+               "errors_but_unhurried"),
     why="The row whose own contract names this confound, and which fired "
         "on a flat 10% player at +9.0pp on 2026-11-30. The confounder "
         "control is that failure turned into a test."))
@@ -118,6 +131,9 @@ _add(Scene(
     overrides={ControlRole.INVERTED_ACTOR: FAST_CLEAN,
                ControlRole.WEAK_CONTROL:
                Dials(base_error=0.25, base_seconds=25.0, severity_cp=100)},
+    relations=("remove_the_context",
+               "rushed_but_correct",
+               "errors_but_unhurried"),
     why="Fast AND damaging. The inverted actor is fast and accurate, and "
         "the weak control errs at normal speed -- between them they "
         "separate the clock from the damage."))
@@ -154,6 +170,9 @@ _add(Scene(
     "CG-02-12", "overthinker",
     Dials(base_error=0.02, severity_cp=100, base_seconds=90.0,
           seconds_when_critical=90.0, seconds_when_not_critical=90.0),
+    relations=("remove_the_context",
+               "rushed_but_correct",
+               "errors_but_unhurried"),
     why="Four times the control's time for IDENTICAL accuracy. If a row "
         "needs errors to see this it is reading the wrong signal, which "
         "is the point of holding the error rate at the control's 2%."))
@@ -266,6 +285,9 @@ _add(Scene(
     Dials(base_error=0.60, severity_cp=100, base_seconds=60.0,
           seconds_when_critical=60.0, seconds_when_not_critical=60.0),
     overrides={ControlRole.INVERTED_ACTOR: FAST_CLEAN},
+    relations=("remove_the_context",
+               "rushed_but_correct",
+               "errors_but_unhurried"),
     why="Long thinking, poor moves. The inverted actor is fast and "
         "accurate, so a row that treats long thinking as deep "
         "calculation gets the sign backwards and fails."))
@@ -276,6 +298,9 @@ _add(Scene(
     must_not_fire=True,
     overrides={ControlRole.INVERTED_ACTOR:
                Dials(base_error=0.90, base_seconds=1.5, severity_cp=100)},
+    relations=("remove_the_context",
+               "rushed_but_correct",
+               "errors_but_unhurried"),
     why="GENUINELY INVERTED. He moves in under two seconds and errs on "
         "2%. Speed is not the fault; damage is. A fire here is the row "
         "reading the clock and calling it a weakness."))
@@ -285,6 +310,9 @@ _add(Scene(
     Dials(base_error=0.60, severity_cp=100, base_seconds=60.0,
           seconds_when_critical=60.0, seconds_when_not_critical=60.0),
     overrides={ControlRole.INVERTED_ACTOR: FAST_CLEAN},
+    relations=("remove_the_context",
+               "rushed_but_correct",
+               "errors_but_unhurried"),
     why="Quality of his slow decisions, which are bad."))
 
 # ---------------------------------------------------------------------------
