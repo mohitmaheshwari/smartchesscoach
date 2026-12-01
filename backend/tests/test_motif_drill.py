@@ -32,8 +32,10 @@ from services.lesson_question_spec import (  # noqa: E402
     BY_CATEGORY, canonical_category, get_spec, spec_or_fallback,
 )
 from services.motif_alignment import alignment_after  # noqa: E402
+from services.lesson_question_spec import MORE_THAN_ONE  # noqa: E402
 from services.motif_drill_service import (  # noqa: E402
-    MATERIAL_FLOOR_CP, MOTIFS, _hands_over_material,
+    ACCEPT_MARGIN_CP, MATERIAL_FLOOR_CP, MOTIFS, SERVE_GATE_CP, _card,
+    _hands_over_material,
 )
 
 MOTIF_LIST = ("pin", "skewer")
@@ -205,3 +207,80 @@ def test_every_wrong_option_carries_a_correction(motif):
         assert option.correction, (
             "%s option %r names a misconception and does not correct it"
             % (motif, option.id))
+
+
+# ── the serve gate and the answer set (2026-12-01) ────────────────────
+
+# Mohit played this one from his own game_f2c022e03856 and asked whether the
+# stored answer was the only move. It was not, and the position should never
+# have been served: Stockfish depth 24 rates Be3 +12 and the quiet h3 +7, the
+# position is dead equal, and the “skewer” is a knight in front of a pawn on
+# a7 that White has no attacker on and Black’s rook defends.
+BE3_FEN = "r2qkbnr/ppp2pp1/3p3p/4p3/2BnP1b1/P1NP1N2/1PP2PPP/R1BQK2R w KQkq - 1 7"
+BE3_SCORED = [("c1e3", 12), ("h2h3", 7), ("h1g1", -39), ("h2h4", -40),
+              ("c4a2", -49), ("c3b1", -58), ("c3d5", -64), ("c4b3", -65)]
+
+
+def _judge(*args):
+    """The verifier’s judgement, imported late so the suite still collects
+    if the script is missing."""
+    sys.path.insert(0, str(BACKEND / "scripts"))
+    from verify_drill_answers import judge  # noqa: E402
+    return judge(*args)
+
+
+def test_the_position_that_started_this_is_below_the_gate():
+    board = chess.Board(BE3_FEN)
+    accepted, gap = _judge(board, BE3_FEN, "skewer", "c1e3", BE3_SCORED)
+    # Be3 does make the shape, so it is a legitimate answer ...
+    assert accepted == ["c1e3"]
+    # ... but finding the shape is worth five centipawns, so there is nothing
+    # to learn and the position must not be served.
+    assert gap == 5
+    assert gap < SERVE_GATE_CP
+
+
+def test_a_move_that_does_not_make_the_shape_is_never_an_answer():
+    # h3 is five centipawns off best and is NOT accepted, because the card
+    # asks for the move that attacks the line and h3 attacks nothing.
+    # Accepting it would be the printed-question-against-the-grader fault
+    # read backwards.
+    board = chess.Board(BE3_FEN)
+    accepted, _ = _judge(board, BE3_FEN, "skewer", "c1e3", BE3_SCORED)
+    assert "h2h3" not in accepted
+
+
+def test_a_real_one_passes_the_gate():
+    # Same board, but with the non-motif moves a long way behind: now finding
+    # the line is worth something and the position serves.
+    scored = [("c1e3", 300), ("h2h3", 20), ("h1g1", -40)]
+    board = chess.Board(BE3_FEN)
+    accepted, gap = _judge(board, BE3_FEN, "skewer", "c1e3", scored)
+    assert accepted == ["c1e3"]
+    assert gap == 280 and gap >= SERVE_GATE_CP
+
+
+def test_an_accepted_move_always_beats_every_rejected_one():
+    # The inequality, not the values. If the margin ever rose above the gate
+    # we could accept a move worse than one we reject, and no individual
+    # position would look wrong.
+    assert ACCEPT_MARGIN_CP <= SERVE_GATE_CP
+
+
+def test_the_gate_is_a_pawn_like_the_floor_beside_it():
+    # Both are the same chess constant read two ways: do not give away more
+    # than a pawn, and do not call it a lesson if it gains less than a pawn.
+    assert SERVE_GATE_CP == MATERIAL_FLOOR_CP == 100
+
+
+@pytest.mark.parametrize("motif", MOTIF_LIST)
+def test_the_task_line_matches_the_grader(motif):
+    # The spec says “One move is right here”. That stopped being true when the
+    # verifier began storing a set, and a card that overstates the grader is
+    # the exact fault lesson_question_spec exists to prevent.
+    one = _card(motif, alternatives=1)["task_line"]
+    many = _card(motif, alternatives=3)["task_line"]
+    assert many == MORE_THAN_ONE
+    assert many != one
+    # and still no digits on either
+    assert not re.search(r"[0-9%]", one + many)

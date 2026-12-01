@@ -37,7 +37,7 @@ from typing import Any, Dict, List, Optional
 
 import chess
 
-from services.lesson_question_spec import spec_or_fallback
+from services.lesson_question_spec import MORE_THAN_ONE, spec_or_fallback
 from services.motif_alignment import alignment_after
 from services.pattern_confidence.see import static_exchange_eval
 
@@ -57,6 +57,23 @@ SOURCES = (
 # Giving away more than a pawn is not an answer to "attack the line".
 MATERIAL_FLOOR_CP = 100
 
+# The 2026-12-01 repair. Mohit played a position from his own game and asked
+# whether the stored answer was the only move. It was not: Stockfish rated it
+# +12 and a quiet pawn move +7, the position was dead equal, nothing was
+# winnable, and the grader still accepted 1 of the 39 legal moves.
+#
+# Finding the line has to be WORTH something or the card teaches nothing, and
+# the same pawn above is the unit: scripts/verify_drill_answers.py stores how
+# much better the best answer is than the best move that is NOT an answer,
+# and a position under a pawn is not served. Measured over 320 positions the
+# p10 of that gap is 0cp -- a tenth of the pool gained nothing at all from
+# finding the motif.
+SERVE_GATE_CP = 100
+# Half of it, and the inequality is what matters rather than the value: every
+# accepted move is then nearer to best than any rejected non-motif move, by
+# construction, so we can never accept a move worse than one we reject.
+ACCEPT_MARGIN_CP = 50
+
 
 def _position_id(collection: str, doc) -> str:
     """Stable id that says which collection to look in when it comes back.
@@ -69,12 +86,21 @@ def _position_id(collection: str, doc) -> str:
                       or doc["_id"])
 
 
-def _card(motif: str) -> Dict[str, Any]:
-    """The words on the card, from the one file that owns them."""
+def _card(motif: str, alternatives: int = 0) -> Dict[str, Any]:
+    """The words on the card, from the one file that owns them.
+
+    The task line has to match the grader that will mark the answer, which
+    is the whole reason lesson_question_spec exists. The spec says "One move
+    is right here" for these categories, and that stopped being true the
+    moment the verifier began storing a SET, so a position with more than
+    one accepted move now says so. Still no digits: the count is not printed.
+    """
     spec = spec_or_fallback(motif)
+    task_line = (MORE_THAN_ONE if alternatives > 1
+                 else spec.task_line_for(spec.accepts))
     return {
         "question": spec.question_for(spec.accepts),
-        "task_line": spec.task_line_for(spec.accepts),
+        "task_line": task_line,
         "reason_prompt": spec.reason_prompt,
         # Order is shuffled per position by the caller so the expected answer
         # never sits first on screen.
@@ -113,7 +139,16 @@ async def get_drill_positions(db, user_id: str, motif: str,
     for collection, owner_field, source in SOURCES:
         if len(out) >= limit:
             break
-        query: Dict[str, Any] = {"drill_motif": motif}
+        # Verified-and-failing rows are dropped; rows the verifier has not
+        # reached yet still serve, so the drill never goes dark while the
+        # backfill runs and quality only rises as it lands. Lichess rows
+        # never carry the field on purpose -- a Lichess puzzle ships with a
+        # uniquely winning solver-checked line, which IS this gate.
+        query: Dict[str, Any] = {
+            "drill_motif": motif,
+            "$or": [{"drill_serve_gap_cp": {"$gte": SERVE_GATE_CP}},
+                    {"drill_serve_gap_cp": {"$exists": False}}],
+        }
         if owner_field and source == "own_game":
             query[owner_field] = user_id
         elif owner_field:
@@ -121,7 +156,7 @@ async def get_drill_positions(db, user_id: str, motif: str,
         cursor = db[collection].find(query, {
             "fen": 1, "drill_fen": 1, "puzzle_id": 1, "position_id": 1,
             "move_number": 1, "user_color": 1, "opening_name": 1,
-            "source_game_id": 1, "rating": 1,
+            "source_game_id": 1, "rating": 1, "drill_alt_uci": 1,
         }).limit(limit * 4)
         async for doc in cursor:
             tagged_anywhere += 1
@@ -141,7 +176,7 @@ async def get_drill_positions(db, user_id: str, motif: str,
                 "source_game_id": doc.get("source_game_id"),
                 "move_number": doc.get("move_number"),
                 "opening_name": doc.get("opening_name"),
-                **_card(motif),
+                **_card(motif, alternatives=len(doc.get("drill_alt_uci") or ())),
             })
             if len(out) >= limit:
                 break
@@ -203,9 +238,20 @@ async def grade(db, user_id: str, position_id: str, move_uci: str,
     exact = bool(submitted) and submitted == answer
     # The question asked for a move that attacks the line, so any move that
     # makes the line is an answer to it -- provided it does not cost material.
-    also_works = (not exact
-                  and alignment_after(fen, submitted) == motif
-                  and not _hands_over_material(fen, submitted))
+    #
+    # The verified set comes first where it exists. The geometry test below
+    # it was the only check until 2026-12-01 and it is too narrow on its own:
+    # on the position Mohit raised it accepted 1 of 39 legal moves, because
+    # it asks only whether the shape appears and never whether the move is
+    # any good. scripts/verify_drill_answers.py asks the engine instead and
+    # stores every move that is both near best AND makes the shape.
+    verified = [str(u) for u in (doc.get("drill_alt_uci") or ())]
+    if verified:
+        also_works = not exact and submitted in verified
+    else:
+        also_works = (not exact
+                      and alignment_after(fen, submitted) == motif
+                      and not _hands_over_material(fen, submitted))
     correct = exact or also_works
 
     spec = spec_or_fallback(motif)
