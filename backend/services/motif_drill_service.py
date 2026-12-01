@@ -146,8 +146,18 @@ async def get_drill_positions(db, user_id: str, motif: str,
         # uniquely winning solver-checked line, which IS this gate.
         query: Dict[str, Any] = {
             "drill_motif": motif,
-            "$or": [{"drill_serve_gap_cp": {"$gte": SERVE_GATE_CP}},
-                    {"drill_serve_gap_cp": {"$exists": False}}],
+            "$or": [
+                # Verified AND servable. The second clause mirrors the
+                # verifier: it calls a row servable only when the gap
+                # clears the gate AND something was accepted. Without it a
+                # row whose stored answer is not even near best would still
+                # be served and quietly fall back to the geometry check,
+                # which is the behaviour this whole change replaces.
+                # Measured 2026-12-01: 5 of the first 520 verified rows.
+                {"drill_serve_gap_cp": {"$gte": SERVE_GATE_CP},
+                 "drill_alt_uci.0": {"$exists": True}},
+                {"drill_serve_gap_cp": {"$exists": False}},
+            ],
         }
         if owner_field and source == "own_game":
             query[owner_field] = user_id
