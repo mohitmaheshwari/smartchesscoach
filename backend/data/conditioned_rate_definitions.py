@@ -136,11 +136,12 @@ ROWS: List[Row] = [
     R("CG-01-09", "Winning-position complacency",
       "Once he is clearly winning, his avoidable-error rate goes up "
       "compared with his balanced positions.",
-      READY, "winning", "balanced", "avoidable_error_rate",
+      READY, "winning", "balanced", "avoidable_error_rate_when_available",
       confound="winning positions are harder to convert, so a higher "
               "error rate there may be difficulty, not complacency. The "
               "contract's MUST NOT FIRE names 'Hard conversion' "
-              "explicitly. Needs a conversion-difficulty control."),
+              "explicitly. Needs a conversion-difficulty control.",
+      min_effect_pp=4.0),
     R("CG-01-10", "Material-advantage carelessness",
       "After winning material he stops watching piece safety.",
       PRIMITIVE,
@@ -235,11 +236,12 @@ ROWS: List[Row] = [
     R("CG-03-02", "Positional-pressure collapse",
       "When he is somewhat worse but not lost, his avoidable-error rate "
       "is higher than in balanced positions.",
-      READY, "slightly_worse", "balanced", "avoidable_error_rate",
+      READY, "slightly_worse", "balanced", "avoidable_error_rate_when_available",
       confound="worse positions are harder, so a higher error rate there "
               "may be difficulty, not collapse. The contract's MUST NOT "
               "FIRE names 'simple disadvantage without further "
-              "deterioration'. Needs a viable-defence check."),
+              "deterioration'. Needs a viable-defence check.",
+      min_effect_pp=4.0),
     R("CG-03-03", "Complexity overload",
       "His errors rise disproportionately in positions with several real "
       "branches.",

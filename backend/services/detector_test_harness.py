@@ -873,6 +873,9 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
                 "secs_ratio": float(secs / (budget / 40.0)),
                 "plies_since_blunder": (None if seen_blunder_ply is None
                                         else node["ply"] - seen_blunder_ply),
+                # L1: what the position actually offered, from the bank's
+                # ranked evaluations. The denominator the error rate needs.
+                "available_loss": float(node.get("available_loss") or 0.0),
             }))
             material += 0
 

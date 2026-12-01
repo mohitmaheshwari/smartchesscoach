@@ -100,6 +100,19 @@ class MoveFacts:
     phase: str = "middlegame"
     secs_ratio: Optional[float] = None
     plies_since_blunder: Optional[int] = None
+    #: The largest centipawn loss the position ACTUALLY OFFERED -- the
+    #: engine's best-to-worst spread over its ranked moves, computed
+    #: before the player chose. None when the analysis did not record it.
+    #:
+    #: WHY IT MATTERS, measured 2026-12-01 on a simulated player with ONE
+    #: uniform 25% error policy everywhere: the measured avoidable-error
+    #: rate came out 14.8% in balanced positions, 17.0% losing and 21.8%
+    #: winning. A 7.0pp spread with no behavioural difference at all,
+    #: because a winning position offers bigger mistakes to make and a
+    #: 100cp threshold counts more of them. Read over decisions where a
+    #: 100cp error was available, the same player gives 24.8 / 22.1 /
+    #: 24.9 -- a 2.8pp spread, around the true 25%.
+    available_loss: Optional[float] = None
 
 
 @dataclass
@@ -492,6 +505,52 @@ def _me_inacc(ms):
     return _count(ms, lambda m: None if m.cp_loss is None else m.cp_loss >= 50)
 
 
+def _count_available(ms, pred, threshold):
+    """Count over decisions that actually OFFERED an error of this size.
+
+    A decision with no recorded availability is EXCLUDED, not assumed
+    eligible. If none of them has it the denominator is zero and the
+    engine's own min_slice check skips the row -- which is the point:
+    better no verdict than a confounded one.
+    """
+    num = den = 0
+    for m in ms:
+        a = m.available_loss
+        if a is None or a < threshold:
+            continue
+        v = pred(m)
+        if v is None:
+            continue
+        den += 1
+        num += 1 if v else 0
+    return num, den
+
+
+@metric_fn("avoidable_error_rate_when_available")
+def _me_error_avail(ms):
+    """The error rate over decisions that offered a 100cp error.
+
+    This is the opportunity denominator applied to the error rate itself.
+    Use it in place of avoidable_error_rate on any row whose slices
+    differ in difficulty -- which is every row slicing on the evaluation.
+    """
+    return _count_available(
+        ms, lambda m: None if m.cp_loss is None else m.cp_loss >= 100, 100)
+
+
+@metric_fn("blunder_rate_when_available")
+def _me_blunder_avail(ms):
+    return _count_available(
+        ms, lambda m: None if m.cp_loss is None else m.cp_loss >= 300, 300)
+
+
+#: The residual confound after conditioning, measured 2026-12-01: 2.8pp
+#: across evaluation bands on a uniform policy. A minimum effect below
+#: this would still fire on a player with no behaviour, so a conditioned
+#: row's threshold is set from it rather than chosen.
+RESIDUAL_CONFOUND_PP = 2.8
+
+
 @metric_fn("best_move_rate")
 def _me_best(ms):
     return _count(ms, lambda m: m.is_best)
@@ -695,6 +754,26 @@ def evaluate(d: Definition, pd: PlayerData,
     sn, sd = metric(sl)
     bn, bd = metric(ba)
     if sd < d.min_slice or bd < d.min_baseline:
+        # SAY WHICH KIND OF EMPTY IT IS. "Sample too small" hid a
+        # contradiction in a definition for weeks: four format rows could
+        # never return a verdict because same_time_control emptied an arm,
+        # and the reason string read like thin data. An
+        # availability-conditioned metric with no availability recorded is
+        # the same shape of lie, so it gets its own sentence.
+        if d.metric_key.endswith("_when_available"):
+            recorded = sum(1 for m in list(sl) + list(ba)
+                           if m.available_loss is not None)
+            if not recorded:
+                return Verdict(
+                    d.detector_id, pd.user_id, False,
+                    "AVAILABILITY NOT RECORDED on any of these %d "
+                    "decisions, so the opportunity denominator cannot be "
+                    "built. This is not thin data: the analysis never "
+                    "computed what loss the position offered, and "
+                    "reporting the unconditioned rate instead would mix "
+                    "position difficulty into the behaviour"
+                    % (len(list(sl)) + len(list(ba))),
+                    sn, sd, bn, bd)
         return Verdict(d.detector_id, pd.user_id, False,
                        "sample too small (%d vs %d, need %d/%d)"
                        % (sd, bd, d.min_slice, d.min_baseline),
