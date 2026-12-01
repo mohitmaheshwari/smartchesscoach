@@ -50,7 +50,14 @@ CATALOGUE_CSV = os.path.join(BACKEND, "data", "detector_catalogue_v1.csv")
 WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 
 # The ratchet. Raise it when coverage grows; it must never fall.
-COVERAGE_FLOOR = 177
+#
+# 2026-12-01: 177 -> 193. The nineteen remaining Pawn-structure rows were
+# built (CG-12-02 to CG-12-21), of which sixteen were newly registered and
+# three took over from a detector that already existed. Measured on 13,058
+# real decisions, those three incumbents fired 0, 0 and 1,548 times: two
+# never answered their row at all, and the third answered a different
+# question. Waivers fell 346 -> 330, and 330 + 193 = 523.
+COVERAGE_FLOOR = 193
 
 VALID_NAMESPACES = {
     "gap", "shape", "principle", "concept", "brain", "curriculum",
