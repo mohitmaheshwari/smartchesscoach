@@ -46,8 +46,8 @@ from services.detector_scenes import SCENES, Scene             # noqa: E402
 from services.detector_test_harness import (                   # noqa: E402
     Actor, Corpus, METAMORPHIC, comparability, metamorphic,
     factor_independence, factors_of, measure_evidence_floor,
-    move_scope_rate, projection_check, recipe_for, state_of, synthesize,
-    two_proportion_p)
+    move_scope_rate, null_without_power, projection_check, recipe_for,
+    state_of, synthesize, two_proportion_p)
 
 
 def _slice_keys(detector_id: str):
@@ -212,6 +212,8 @@ def _run_move_scope(bank, scene: Scene, strength: float, games: int,
         "passed": verdict.passed,
         "grade": verdict.grade.value,
         "failures": verdict.failures,
+        "scene_unresolved": verdict.scene_unresolved,
+        "licensed_by_actor": [r.value for r in verdict.licensed_by_actor],
     }
 
 
@@ -263,6 +265,10 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
         res.states[role] = st
         res.effects[role] = delta
         res.detail[role] = why
+        # Which silences are an answer of no, and which are no answer.
+        # judge_scene may license only the second, and only when the
+        # actor arm in this same scene fired.
+        res.unresolved[role] = null_without_power(why)
         inj[role.value] = c.injected_errors
 
     judged = list(ROLES)
@@ -320,6 +326,8 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
         "passed": verdict.passed,
         "grade": verdict.grade.value,
         "failures": verdict.failures,
+        "scene_unresolved": verdict.scene_unresolved,
+        "licensed_by_actor": [r.value for r in verdict.licensed_by_actor],
     }
 
 
@@ -419,7 +427,8 @@ def main() -> int:
         r["scope"] = scope
         results.append(r)
         st = r["states"]
-        tag = "PASS" if r["passed"] else "FAIL"
+        tag = ("PASS" if r["passed"]
+               else ("BLIND" if r.get("scene_unresolved") else "FAIL"))
         print("%-10s %-4s actor=%-13s healthy=%-9s weak=%-9s conf=%-9s "
               "inv=%-9s thin=%s"
               % (s.detector_id, tag, st.get("extreme_actor"),
@@ -433,7 +442,21 @@ def main() -> int:
     print("pass 1 took %.0fs" % (time.time() - t0))
 
     passers = [r["detector_id"] for r in results if r["passed"]]
+    blind = [r["detector_id"] for r in results
+             if not r["passed"] and r.get("scene_unresolved")]
+    broken = [r["detector_id"] for r in results
+              if not r["passed"] and not r.get("scene_unresolved")]
     print("passed: %d of %d" % (len(passers), len(results)))
+    # A blind scene is a sample that could not test the row, not a row
+    # that failed. Reported apart so the two are never added together.
+    print("blind (the actor arm never answered, so the scene tested "
+          "nothing): %d%s" % (len(blind),
+                              ("  " + " ".join(blind)) if blind else ""))
+    print("failed on evidence: %d%s"
+          % (len(broken), ("  " + " ".join(broken)) if broken else ""))
+    licensed = sum(len(r.get("licensed_by_actor") or []) for r in results)
+    print("control arms whose unresolved silence the actor arm licensed: "
+          "%d" % licensed)
 
     if a.sweep and passers:
         print()

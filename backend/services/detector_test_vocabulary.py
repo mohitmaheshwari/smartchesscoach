@@ -292,6 +292,11 @@ class SceneResult:
     #: True when a fire reports a STRENGTH rather than a fault.
     reports_strength: bool = False
     injection_layer: InjectionLayer = InjectionLayer.L0_MOVES
+    #: Per role: the silence came from a measurement with no resolution
+    #: behind it, rather than from a resolved answer of no. Set by the
+    #: runner from `detector_test_harness.null_without_power`. Only these
+    #: may be licensed by the actor arm (see `judge_scene`).
+    unresolved: Dict[ControlRole, bool] = field(default_factory=dict)
 
 
 @dataclass
@@ -303,6 +308,13 @@ class Verdict:
     failures: List[str] = field(default_factory=list)
     untested_roles: List[ControlRole] = field(default_factory=list)
     note: str = ""
+    #: The scene itself could not see the behaviour -- its actor arm did
+    #: not fire with resolution -- so nothing about the detector follows
+    #: from it. NOT the same as a failure, and must not be counted as one.
+    scene_unresolved: bool = False
+    #: Roles whose unresolved silence was accepted because the actor arm
+    #: in the same scene did fire. Named so the licence can be argued with.
+    licensed_by_actor: List[ControlRole] = field(default_factory=list)
 
 
 def judge_scene(result: SceneResult,
@@ -322,12 +334,43 @@ def judge_scene(result: SceneResult,
     """
     failures: List[str] = []
     untested: List[ControlRole] = []
+    licensed: List[ControlRole] = []
+
+    # A ZERO NEEDS A POSITIVE CONTROL, AND THE ACTOR ARM IS IT.
+    #
+    # Two questions were being answered with one rule. "Is this delta
+    # real in a population" needs the arm's own power. "Did the detector
+    # stay silent on a corpus built to be silent" needs only proof that
+    # the harness CAN see the behaviour at this sample size -- and the
+    # actor arm, firing on the same bank at the same n, is that proof.
+    #
+    # Measured on the 300-game sweep of 2026-12-01: requiring each
+    # control arm to carry its own power turned 4 roles of nearly every
+    # conditioned-rate row into ABSTAIN and the board into 11 of 36, with
+    # the weak, confounder and inverted arms failing on rows whose actor
+    # fired at +41pp and +69pp. The silence was right; the licence for
+    # reading it was in the wrong place.
+    #
+    # Where the actor arm did NOT fire, nothing is licensed and the scene
+    # is reported unresolved rather than failed: a blind harness is not a
+    # broken detector.
+    actor_state = result.states.get(ControlRole.EXTREME_ACTOR)
+    unresolved_map = getattr(result, "unresolved", None) or {}
+    scene_resolved = (not result.must_not_fire
+                      and actor_state is EvalState.FIRE)
 
     for role in roles:
         got = result.states.get(role, EvalState.NOT_EXECUTED)
         want = expected_state(role, result.must_not_fire,
                               getattr(result, "reports_strength", False))
         detail = result.detail.get(role, "")
+
+        if (got is EvalState.ABSTAIN and scene_resolved
+                and unresolved_map.get(role)
+                and EvalState.NO_FIRE in want
+                and role is not ControlRole.EXTREME_ACTOR):
+            licensed.append(role)
+            got = EvalState.NO_FIRE
 
         if got in SILENT_BUT_NOT_EVALUATED and got not in want:
             untested.append(role)
@@ -360,6 +403,12 @@ def judge_scene(result: SceneResult,
                 "nothing whatever its verdict says" % ", ".join(sorted(also)))
 
     passed = not failures
+    # The actor arm did not answer, so this scene tested nothing. It is
+    # neither a pass nor a defect: the sample, not the detector, is what
+    # came up short, and counting it as a failure reads a blind harness
+    # as a broken algorithm.
+    scene_unresolved = (not result.must_not_fire
+                        and actor_state in SILENT_BUT_NOT_EVALUATED)
     return Verdict(
         detector_id=result.detector_id,
         passed=passed,
@@ -367,6 +416,8 @@ def judge_scene(result: SceneResult,
                else ValidationGrade.NOT_TESTED),
         failures=failures,
         untested_roles=untested,
+        scene_unresolved=scene_unresolved,
+        licensed_by_actor=licensed,
         note=("passed at strength %.2f on %d decisions; synthetic only, "
               "which says the algorithm can see the behaviour and nothing "
               "about real players"

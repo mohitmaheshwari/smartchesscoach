@@ -21,7 +21,11 @@ if any row has none:
   TESTED_SYNTHETIC   a scene exists, it ran, and it passed
   RULE_TESTED        a composite: its combination rule is tested, and an
                      end-to-end scene waits on its inputs
-  SCENE_READY        a scene exists and has not been run or did not pass
+  SCENE_READY        a scene exists and has not been run, or ran and its
+                     controls refuted the row
+  SCENE_BLIND        the scene ran and its ACTOR arm never answered, so
+                     nothing was tested: the sample came up short, not
+                     the algorithm
   NEEDS_SCENE        the detector is registered; nobody has authored one
   NEEDS_DETECTOR     a scene or an actor exists; the detector does not
   CANNOT_SIMULATE    no simulated player can produce the evidence, with
@@ -121,12 +125,19 @@ def build(root: str, results_path: str) -> Dict[str, Any]:
 
     passed: Dict[str, bool] = {}
     ran: Dict[str, bool] = {}
+    blind: Dict[str, bool] = {}
     if results_path and os.path.exists(results_path):
         rr = json.load(io.open(results_path, encoding="utf-8"))
         for r in rr.get("results", []):
             if abs(float(r.get("strength", 0)) - 0.90) < 1e-9:
                 ran[r["detector_id"]] = True
                 passed[r["detector_id"]] = bool(r.get("passed"))
+                # A scene whose ACTOR arm never answered tested nothing,
+                # which is not the same fact as a scene whose controls
+                # refuted the row. Recording both as "ran and did not
+                # pass" would file a sample that came up short as a
+                # defect in the algorithm.
+                blind[r["detector_id"]] = bool(r.get("scene_unresolved"))
 
     rows: List[Dict[str, Any]] = []
     for d in board["detectors"]:
@@ -147,8 +158,13 @@ def build(root: str, results_path: str) -> Dict[str, Any]:
                           "something; no simulated player can supply it")
         elif has_scene and passed.get(did):
             state, why = "TESTED_SYNTHETIC", ""
+        elif has_scene and blind.get(did):
+            state, why = ("SCENE_BLIND",
+                          "the scene ran and the actor arm never "
+                          "answered, so nothing was tested: the sample "
+                          "came up short, not the algorithm")
         elif has_scene and ran.get(did):
-            state, why = "SCENE_READY", "scene ran and did not pass"
+            state, why = "SCENE_READY", "scene ran and its controls refuted it"
         elif has_scene:
             state, why = "SCENE_READY", "scene authored, not yet run"
         elif registered and shape == "composite":

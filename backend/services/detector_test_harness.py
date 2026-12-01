@@ -1001,6 +1001,23 @@ def comparability(corpora: Sequence[Corpus]) -> Dict[str, Any]:
 # --------------------------------------------------------------------------
 # Condition 4: turn a bus result into exactly one state.
 # --------------------------------------------------------------------------
+#: The one reason `state_of` writes when a null could not see the effect
+#: the row claims to care about. Written here and read by
+#: `null_without_power` below, so no caller ever parses the sentence.
+NULL_WITHOUT_POWER = "measured null with no power"
+
+
+def null_without_power(reason: str) -> bool:
+    """True when this reason says the null had no resolution behind it.
+
+    A caller needs to tell the two silences apart: one where the sample
+    resolved the question and the answer was no, and one where the
+    sample could say nothing. Only the second may be rescued by a
+    positive control elsewhere in the same scene.
+    """
+    return bool(reason) and reason.startswith(NULL_WITHOUT_POWER)
+
+
 def _margin_for(detector_id: str) -> Optional[float]:
     """The smallest effect this row claims to care about, from the one
     file that defines it. Nothing here invents a number."""
@@ -1057,10 +1074,27 @@ def state_of(detector_id: str, bus_out: Mapping[str, Any]) -> Tuple[
             # it NO_FIRE. A detector that cannot see its own margin has
             # not said no, it has said nothing.
             margin = _margin_for(detector_id)
-            if mde is None or (margin is not None and mde > margin):
+            if mde is None:
                 return (EvalState.ABSTAIN, delta,
-                        "measured null with no power: mde=%s against a "
-                        "%s margin" % (mde, margin))
+                        "%s: the comparison reported no resolution at all"
+                        % NULL_WITHOUT_POWER)
+            # AND A NULL ON AN EFFECT THE SAMPLE ALREADY RESOLVED IS A NO.
+            #
+            # The margin asks "could it have seen 2pp". That is the wrong
+            # question when the observed effect is nowhere near 2pp.
+            # CG-04-06's inverted actor measured -45.86pp with an mde of
+            # 7.28pp: the sample resolves the effect six times over, and
+            # the detector declined to fire on the wrong sign, which is
+            # exactly right. Calling that "a null with no power" graded a
+            # correct answer as no answer.
+            if delta is not None and abs(delta) >= mde:
+                return (EvalState.NO_FIRE, delta,
+                        "measured null on a %+.1fpp effect this sample "
+                        "resolves at %.1fpp" % (delta, mde))
+            if margin is not None and mde > margin:
+                return (EvalState.ABSTAIN, delta,
+                        "%s: mde=%s against a %s margin"
+                        % (NULL_WITHOUT_POWER, mde, margin))
             return (EvalState.NO_FIRE, delta,
                     "measured null, powered to %.1fpp" % mde)
         if v.get("underpowered"):

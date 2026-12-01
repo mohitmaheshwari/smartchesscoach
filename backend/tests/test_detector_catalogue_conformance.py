@@ -388,7 +388,8 @@ def test_the_test_coverage_ledger_covers_every_canonical_id():
     # Every row lands in exactly one named state, and a state that means
     # "not tested" must carry its reason. A silent gap is the failure
     # this whole ledger exists to prevent.
-    STATES = {"TESTED_SYNTHETIC", "SCENE_READY", "NEEDS_SCENE",
+    STATES = {"TESTED_SYNTHETIC", "SCENE_READY", "SCENE_BLIND",
+              "NEEDS_SCENE",
               "NEEDS_DETECTOR", "CANNOT_SIMULATE", "OUT_OF_SCOPE",
               "RULE_TESTED"}
     for r in cov["rows"]:
