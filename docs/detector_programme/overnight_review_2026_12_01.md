@@ -25,7 +25,7 @@ any row is both, or if a registration names a row that does not exist.
 Nobody can write a coverage figure in a report and be wrong by 21 again,
 which is what happened to "351 with no algorithm" yesterday.
 
-Nothing is deployed. Twenty-one commits on `working-code`.
+Nothing is deployed. Twenty-seven commits on `working-code`.
 
 ---
 
@@ -169,6 +169,45 @@ against a worktree silently compares two different environments
 wherever a gitignored file matters.
 
 ---
+
+---
+
+## 5a. The board was reporting a number nobody recomputed
+
+Mohit opened the live board and it still said **"351 no algorithm
+yet"**. That figure was hand-written, and it had been wrong for a day:
+147 rows were registered and running behind it.
+
+The fix is not a new number, it is removing the chance to type one.
+`backend/scripts/build_detector_board.py` now derives every status on
+that page from the live registry and the waiver file: a registered row
+gets its authorisation grade from `detector_quality`, its scope, its
+`quality_id`, its declared needs and the module its algorithm actually
+lives in; an unregistered row gets its waiver bucket and that waiver's
+own reason. Only the prose -- the catalogue's clauses and my reading of
+each row -- is carried across, because that is not derivable.
+
+A conformance test (now 14) regenerates the board and fails if the
+committed file has drifted from the registry. I corrupted one row's
+status to `NOT BUILT` -- the exact stale value that caused this -- and
+confirmed the test fails on it before restoring the file.
+
+### And rebuilding it found six detectors that may speak without evidence
+
+Eight rows are cleared to CAPTION. **Two bought it with a
+measurement**: mate in one and mate in two, against Lichess labels with
+a negative control. **The other six did not.** Open-file control
+(CG-11-08), seventh-rank occupation (CG-11-10), pawn break timing
+(CG-12-11), opposition (CG-14-01), knight outposts (CG-14-29) and king
+centralization (CG-14-36) carry a caption grade from the hand-written
+table in `detector_quality`, written before the evidence bar existed,
+with no recall and no false-positive rate on record anywhere.
+
+The gate is working exactly as designed -- a human decision beats an
+automatic promotion, deliberately. But six positional concept detectors
+can speak to a player today on a decision nobody can now audit, and
+positional concepts are where a wrong caption costs most. The board
+asks whether to demote them to shadow until each is measured; I would.
 
 ## 6. What I would not claim
 

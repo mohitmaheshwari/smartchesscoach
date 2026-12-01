@@ -264,3 +264,53 @@ def test_a_registration_names_the_row_it_actually_claims():
     assert not mismatched, (
         "registered name shares no word with the catalogue row, which "
         "usually means the wrong row: %s" % mismatched)
+
+
+def test_the_published_board_matches_the_live_registry():
+    """The board that reports our status must be regenerated, not typed.
+
+    THIS TEST EXISTS BECAUSE OF A REAL FAILURE. The board at
+    claude.ai/artifact/QC6ybMic8Ng4b5pgwbYDmN carried a hand-written
+    status per row. On 2026-12-01 it still read "351 no algorithm yet"
+    while 147 rows were registered and running: Mohit was reading a
+    number that had been wrong for a day. The statuses are derived now,
+    and this test fails if the committed data file has drifted from the
+    registry that produced it, so the staleness cannot come back quietly.
+
+    It compares the DERIVED fields only. The prose -- the catalogue's
+    clauses and my reading of each row -- is carried across by the
+    generator and is not recomputed, so it is not compared here.
+    """
+    import json
+    import os
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    board_path = os.path.join(root, "data", "detector_board.json")
+    assert os.path.exists(board_path), (
+        "data/detector_board.json is missing. Run "
+        "python scripts/build_detector_board.py")
+
+    sys.path.insert(0, os.path.join(root, "scripts"))
+    import build_detector_board as gen
+
+    with io.open(board_path, encoding="utf-8") as fh:
+        committed = {d["id"]: d for d in json.load(fh)["detectors"]}
+
+    fresh = {d["id"]: d for d in gen.build(root, "")["detectors"]}
+
+    assert set(committed) == set(fresh), "the board is missing rows"
+
+    DERIVED = ("status", "bucket", "scope", "quality_id", "needs",
+               "algorithm", "evidence", "grade_source", "blocker")
+    drifted = []
+    for did in sorted(fresh):
+        for key in DERIVED:
+            if committed[did].get(key) != fresh[did].get(key):
+                drifted.append((did, key, committed[did].get(key),
+                                fresh[did].get(key)))
+    assert not drifted, (
+        "data/detector_board.json is stale against the live registry in "
+        "%d place(s); run python scripts/build_detector_board.py and "
+        "republish the board. First few: %s"
+        % (len(drifted), drifted[:5]))
