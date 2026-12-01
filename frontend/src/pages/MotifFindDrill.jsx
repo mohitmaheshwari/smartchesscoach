@@ -332,11 +332,11 @@ export default function MotifFindDrill({ user, source = "motif" }) {
             />
           </div>
 
-          <div className="mt-3 flex max-w-[520px] flex-wrap items-center justify-between gap-2">
-            {phase === "solving" ? (
+          {/* Left-aligned, not justify-between: once the task line goes the
+              chip was left floating alone against the right edge. */}
+          <div className="mt-3 flex max-w-[520px] flex-wrap items-center gap-3">
+            {phase === "solving" && (
               <p className="text-note text-muted-foreground">{position.task_line}</p>
-            ) : (
-              <span />
             )}
             {fromOwnGame && (
               <span className="rounded-full border border-border px-2.5 py-1 text-meta uppercase tracking-wider text-muted-foreground">
