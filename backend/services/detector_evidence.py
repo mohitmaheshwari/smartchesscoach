@@ -167,6 +167,181 @@ MEASUREMENTS: List[Measurement] = [
         label_set="lichess:killBoxMate", n=300, recall=0.80,
         measured_on="2026-11-30",
         script="backend/scripts/prove_mate_patterns.py"),
+    # ------------------------------------------------------------------
+    # 2026-12-01. Tactical motifs, measured against Lichess themes.
+    #
+    # RECALL ONLY for most of these: the solver's own move is moves[1]
+    # and a theme can apply anywhere in the solution line, so a miss at
+    # moves[1] is not proof of blindness and these are FLOORS. Where a
+    # hard negative was run it is recorded, and nothing here is near the
+    # 0.95 CAPTION bar, so every row stays shadow.
+    #
+    # The scripts are one-off measurement harnesses in the session
+    # scratchpad rather than committed tooling; each row names the
+    # method in its note so it can be re-run.
+    # ------------------------------------------------------------------
+
+    # --- the five fork rows, filtered by the piece that actually moved,
+    # because Lichess has ONE `fork` theme for all five -------------
+    Measurement(
+        quality_id="shape:knight_fork", detector_id="CG-08-01",
+        label_set="lichess:fork (solution moves a knight)", n=400,
+        recall=0.908, measured_on="2026-12-01",
+        note="through the detector bus, shapes read from the board "
+             "before the move as production reads them"),
+    Measurement(
+        quality_id="shape:pawn_fork", detector_id="CG-08-02",
+        label_set="lichess:fork (solution moves a pawn)", n=319,
+        recall=0.398, measured_on="2026-12-01",
+        note="lowest of the five fork rows"),
+    Measurement(
+        quality_id="shape:queen_fork", detector_id="CG-08-03",
+        label_set="lichess:fork (solution moves the queen)", n=400,
+        recall=0.958, measured_on="2026-12-01",
+        note="highest recall of the five; no negative control yet, so "
+             "it cannot be promoted on this alone"),
+    Measurement(
+        quality_id="shape:bishop_fork", detector_id="CG-08-04",
+        label_set="lichess:fork (solution moves a bishop)", n=400,
+        recall=0.762, measured_on="2026-12-01"),
+    Measurement(
+        quality_id="shape:rook_fork", detector_id="CG-08-05",
+        label_set="lichess:fork (solution moves a rook)", n=400,
+        recall=0.698, measured_on="2026-12-01"),
+
+    # --- pin and skewer: TWO implementations exist and they win
+    # opposite rows, which is why each row is measured, not the family
+    Measurement(
+        quality_id="shape:pin", detector_id="CG-08-07",
+        label_set="lichess:pin", n=400, recall=0.510,
+        measured_on="2026-12-01",
+        note="the static census BEATS the created-alignment prover here "
+             "(51.0% against 24.8%): a pin puzzle is usually about "
+             "exploiting a pin that already stands, so this row keeps "
+             "shape_detectors"),
+    Measurement(
+        quality_id="alignment:skewer", detector_id="CG-08-09",
+        label_set="lichess:skewer", n=400, recall=0.648,
+        measured_on="2026-12-01",
+        note="the row was RE-POINTED today. detect_skewer raised a shape "
+             "on 7.5% and named the played move on 0.0%; "
+             "verify_created_alignment proves 64.8% and takes the move as "
+             "an argument, so it is attributed by construction"),
+    Measurement(
+        quality_id="motif:relative_pin", detector_id="CG-08-08",
+        label_set="none: Lichess has no relativePin theme", n=0,
+        measured_on="2026-12-01",
+        note="NOT VALIDATED against outside labels -- the `pin` theme is "
+             "mostly absolute pins, which this row excludes by name. "
+             "Fires on 1.746% of 13,058 real decisions, and 45.6% of "
+             "those have a rear piece that walks off the ray for free "
+             "(reported per ray as rear_can_dissolve_it)"),
+
+    # --- the rest of the already-wired rows -------------------------
+    Measurement(
+        quality_id="shape:hidden_attack", detector_id="CG-08-10",
+        label_set="lichess:discoveredAttack", n=400, recall=0.795,
+        measured_on="2026-12-01"),
+    Measurement(
+        quality_id="shape:remove_the_guard", detector_id="CG-08-18",
+        label_set="lichess:capturingDefender", n=400, recall=0.372,
+        measured_on="2026-12-01",
+        note="a static census that names the played move on 0% of "
+             "labelled positions; the same defect the skewer row had"),
+    Measurement(
+        quality_id="shape:clearance_for_attack", detector_id="CG-08-21",
+        label_set="lichess:clearance", n=400, recall=0.190,
+        control_label_set="lichess:sacrifice, not labelled clearance",
+        control_n=400, false_positive_rate=0.140,
+        measured_on="2026-12-01",
+        note="was 1.5% until today: the detector pops the board to see "
+             "which line opened, and production built the context from a "
+             "FEN with an empty move stack, so it could never fire. It "
+             "reads ctx.after_board now. The control is high -- it cannot "
+             "separate a clearance from a sacrifice in general -- and it "
+             "fires on 1.26% of 13,058 real decisions"),
+    Measurement(
+        quality_id="shape:no_safe_square", detector_id="CG-08-24",
+        label_set="lichess:trappedPiece", n=400, recall=0.005,
+        measured_on="2026-12-01",
+        note="effectively blind. An event-shaped replacement measured "
+             "72% recall and 0.0% on mateIn2, but 14.99% of all real "
+             "decisions, so it is NOT yet accepted: see the session "
+             "measurement before replacing this row"),
+    Measurement(
+        quality_id="shape:free_piece", detector_id="CG-08-25",
+        label_set="lichess:hangingPiece", n=400, recall=1.0,
+        measured_on="2026-12-01",
+        note="400 of 400. NO negative control, so it stays shadow: a "
+             "detector that answers yes everywhere also scores 100%"),
+    Measurement(
+        quality_id="shape:back_rank_trap", detector_id="CG-08-35",
+        label_set="lichess:backRankMate", n=400, recall=0.612,
+        measured_on="2026-12-01"),
+
+    # --- the ten rows built today -----------------------------------
+    Measurement(
+        quality_id="motif:double_check", detector_id="CG-08-12",
+        label_set="lichess:doubleCheck", n=300, recall=0.637,
+        measured_on="2026-12-01",
+        note="a floor: the theme can apply anywhere in the line, and this "
+             "is measured at moves[1] only. Fires on 0.023% of 13,058 "
+             "real decisions"),
+    Measurement(
+        quality_id="motif:xray", detector_id="CG-08-23",
+        label_set="lichess:xRayAttack", n=300, recall=0.710,
+        measured_on="2026-12-01",
+        note="REBUILT today. The first definition recalled 4.7% while "
+             "firing on 3.50% of arbitrary decisions -- no discrimination "
+             "-- so the mechanism was read off twelve labelled positions: "
+             "support THROUGH the enemy piece that will recapture. Now "
+             "0.023% of real decisions"),
+    Measurement(
+        quality_id="motif:underpromotion", detector_id="CG-08-26",
+        label_set="lichess:underPromotion", n=300, recall=0.323,
+        measured_on="2026-12-01",
+        note="limited by the three-ply horizon: most underpromotions pay "
+             "off later in the line. 0 of 13,058 real decisions"),
+    Measurement(
+        quality_id="motif:interference", detector_id="CG-08-19",
+        label_set="lichess:interference", n=300, recall=0.193,
+        measured_on="2026-12-01",
+        note="plus 10.0% abstentions where the payoff lies past the "
+             "three-ply horizon. 0.230% of 13,058 real decisions"),
+    Measurement(
+        quality_id="motif:king_fork", detector_id="CG-08-06",
+        label_set="lichess:fork (solution moves the king)", n=77,
+        recall=0.013, measured_on="2026-12-01",
+        note="1 fire in the 77 king-move solutions among 25,000 labelled "
+             "forks, and 0 of 13,058 real decisions. The motif is that "
+             "rare: two hand-built positives were correctly refused "
+             "because the defence held"),
+    Measurement(
+        quality_id="motif:discovered_check", detector_id="CG-08-11",
+        label_set="none: discoveredAttack is CG-08-10's theme", n=0,
+        measured_on="2026-12-01",
+        note="NOT VALIDATED against outside labels -- Lichess has no "
+             "discoveredCheck theme and most discoveredAttack puzzles are "
+             "not checks. 4 fires on 13,058 real decisions, each read and "
+             "verified by hand"),
+    Measurement(
+        quality_id="motif:desperado", detector_id="CG-08-22",
+        label_set="none: Lichess has no desperado theme", n=0,
+        measured_on="2026-12-01",
+        note="NOT VALIDATED against outside labels. 0.207% of 13,058 real "
+             "decisions"),
+    Measurement(
+        quality_id="motif:battery", detector_id="CG-08-30",
+        label_set="none: Lichess has no battery theme", n=0,
+        measured_on="2026-12-01",
+        note="NOT VALIDATED against outside labels. 0.682% of 13,058 real "
+             "decisions, plus 17 abstentions"),
+    Measurement(
+        quality_id="motif:cross_pin", detector_id="CG-08-33",
+        label_set="none: Lichess has no crossPin theme", n=0,
+        measured_on="2026-12-01",
+        note="NOT VALIDATED against outside labels. 0.107% of 13,058 real "
+             "decisions, plus 23 abstentions"),
 ]
 
 

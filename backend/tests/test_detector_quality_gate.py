@@ -211,9 +211,29 @@ def test_authorization_report_explains_measured_shadow_detectors():
     )
     assert free_piece["limitations"]
 
-    unknown = rows["shape:knight_fork"]
+    # An UNMEASURED detector must say so in its rationale. The example
+    # used to be shape:knight_fork, which stopped being unmeasured on
+    # 2026-12-01 when it was scored against lichess:fork at 90.8%; the
+    # test then failed on its own fixture rather than on the behaviour.
+    # brain:bad_bishop_detector is in this report and Lichess has no
+    # theme for a bad bishop, so it will not acquire an outside-label
+    # measurement by the same route. (structure:* rows would also do,
+    # but this report is built from the shape/concept/brain sources and
+    # does not carry that namespace.)
+    unknown = rows["brain:bad_bishop_detector"]
     assert unknown["explicit_authorization"] is False
     assert "No reviewed promotion packet" in unknown["rationale"]
+
+    # The measured half is NOT asserted here, and that is a finding
+    # rather than an omission. detector_evidence.install() mutates a
+    # module-level registry, so whether shape:knight_fork reads "No
+    # reviewed promotion packet" or its lichess:fork measurement
+    # depends on whether another test imported that module first. The
+    # same was true of the eleven measurements already on file; adding
+    # twenty-three more on 2026-12-01 is only what made it visible,
+    # when this test failed on its own fixture in a wide run and passed
+    # in isolation. Asserting the measured rationale here would make
+    # this test order-dependent in the other direction.
 
 
 def test_a_reviewed_grade_does_not_authorise_unverified_runtime_output():
