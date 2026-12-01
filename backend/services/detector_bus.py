@@ -40,7 +40,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set
+from typing import (Any, Callable, Dict, List, Mapping, Optional, Sequence,
+                    Set)
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,7 @@ class DetectorSpec:
         if bad:
             raise ValueError("%s asks for unknown needs: %s"
                              % (self.detector_id, sorted(bad)))
-        if self.scope not in ("move", "game", "player"):
+        if self.scope not in ("move", "game", "player", "composite"):
             raise ValueError("%s has unknown scope %r"
                              % (self.detector_id, self.scope))
 
@@ -319,6 +320,83 @@ def run_player_detectors(ctx: "PlayerContext",
     wanted = set(only) if only else None
     for did, spec in _REGISTRY.items():
         if spec.scope != "player":
+            continue
+        if wanted is not None and did not in wanted:
+            continue
+        try:
+            out = spec.fn(ctx)
+        except Exception as exc:                               # noqa: BLE001
+            errors[did] = "%s: %s" % (type(exc).__name__, exc)
+            logger.warning("[detector-bus] %s raised: %s", did, exc)
+            continue
+        if isinstance(out, dict) and out.get("_skipped"):
+            skipped[did] = str(out.get("_skipped"))
+            continue
+        if out:
+            out.setdefault("detector_id", did)
+            out.setdefault("quality_id", spec.quality_id)
+            fired[did] = out
+    return {"fired": fired, "skipped": skipped, "errors": errors}
+
+
+@dataclass
+class CompositeContext:
+    """What a COMPOSITE detector reads: other detectors' verdicts.
+
+    A composite is the one shape allowed to read detector output, because
+    combining verdicts is its entire job. Two separate facts are carried,
+    and keeping them apart is the whole point: `verdicts` is what fired,
+    and `evaluated` is what actually RAN. A detector that was never run
+    is not a detector that found nothing, and a composite that cannot
+    tell them apart would read a pipeline gap as a clean bill of health.
+    """
+    user_id: str
+    verdicts: Dict[str, Any] = field(default_factory=dict)
+    evaluated: Set[str] = field(default_factory=set)
+    note: str = ""
+
+    def fired(self, detector_id: str) -> bool:
+        return bool(self.verdicts.get(detector_id))
+
+    def was_evaluated(self, detector_id: str) -> bool:
+        return detector_id in self.evaluated
+
+    @classmethod
+    def from_runs(cls, user_id: str, *runs: Mapping[str, Any]
+                  ) -> "CompositeContext":
+        """Build from the output of the move and player runners."""
+        verdicts: Dict[str, Any] = {}
+        evaluated: Set[str] = set()
+        for run in runs:
+            for did, v in (run.get("fired") or {}).items():
+                # a measured null is an answer, not a fire
+                if isinstance(v, dict) and v.get("_null"):
+                    evaluated.add(did)
+                    continue
+                verdicts[did] = v
+                evaluated.add(did)
+            for did in (run.get("skipped") or {}):
+                evaluated.add(did)
+            # an ERROR is deliberately NOT evaluated: it is an absence of
+            # evidence, and a composite must not treat it as a no.
+        return cls(user_id=user_id, verdicts=verdicts, evaluated=evaluated)
+
+
+def run_composite_detectors(ctx: "CompositeContext",
+                            only: Optional[Sequence[str]] = None
+                            ) -> Dict[str, Any]:
+    """Run every registered composite for one person.
+
+    Same three outcomes, never collapsed. A composite whose inputs did
+    not run is SKIPPED with the missing ids named, so an unbuilt input
+    can never read as a profile that does not apply.
+    """
+    fired: Dict[str, Any] = {}
+    skipped: Dict[str, str] = {}
+    errors: Dict[str, str] = {}
+    wanted = set(only) if only else None
+    for did, spec in _REGISTRY.items():
+        if spec.scope != "composite":
             continue
         if wanted is not None and did not in wanted:
             continue

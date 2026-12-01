@@ -685,3 +685,16 @@ _SIGNATURE_ROWS = [
 for _did, _name, _qid, _fn, _needs in _SIGNATURE_ROWS:
     register(DetectorSpec(detector_id=_did, name=_name, quality_id=_qid,
                           fn=_fn, needs=_needs))
+
+
+# --------------------------------------------------------------------------
+# Composite profiles: the 25 CG-25 rows, built on Mohit's ruling of
+# 2026-11-30 ("build them fully, assume inputs are correct").
+#
+# Imported last, after every detector they read has registered, so a
+# composite naming an id that does not exist fails at import rather than
+# going quiet in production. They run on their own scope and their own
+# runner, because combining verdicts needs the other detectors' output
+# and no move or player context can supply it.
+# --------------------------------------------------------------------------
+from services import detector_composites  # noqa: E402,F401

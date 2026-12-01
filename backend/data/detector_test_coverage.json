@@ -9759,12 +9759,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9778,12 +9778,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9797,12 +9797,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9816,12 +9816,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9835,12 +9835,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9854,12 +9854,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9873,12 +9873,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9892,12 +9892,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9911,12 +9911,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9930,12 +9930,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9949,12 +9949,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9968,12 +9968,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -9987,12 +9987,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10006,12 +10006,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10025,12 +10025,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10044,12 +10044,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10063,12 +10063,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10082,12 +10082,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10101,12 +10101,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10120,12 +10120,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10139,12 +10139,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10158,12 +10158,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10177,12 +10177,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10196,12 +10196,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   },
   {
@@ -10215,12 +10215,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'composite'",
    "grade": "not_tested"
   }
  ]

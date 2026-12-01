@@ -50,12 +50,18 @@ CATALOGUE_CSV = os.path.join(BACKEND, "data", "detector_catalogue_v1.csv")
 WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 
 # The ratchet. Raise it when coverage grows; it must never fall.
-COVERAGE_FLOOR = 147
+COVERAGE_FLOOR = 172
 
 VALID_NAMESPACES = {
     "gap", "shape", "principle", "concept", "brain", "curriculum",
     "knowledge", "legacy_endgame", "review", "tactic",
     "observation_concept", "endgame", "behaviour",
+    # Added 2026-12-01 with the 25 CG-25 composite profiles. Deliberately
+    # NOT folded into "behaviour": a composite is an ASSEMBLY of
+    # behaviour measurements, not one of them, and its grade can never
+    # exceed the weakest input it reads. Sharing the namespace would hide
+    # exactly the distinction that cap depends on.
+    "composite",
 }
 
 
@@ -377,3 +383,26 @@ def test_every_authored_scene_names_a_registered_detector():
     orphans = sorted(set(SCENES) - set(reg))
     assert not orphans, (
         "scenes authored against unregistered detectors: %s" % orphans)
+
+
+def test_no_composite_can_reach_a_player_on_its_own_authority():
+    """A composite inherits its inputs' grades and can never exceed the
+    weakest of them. None has a measurement, so every one must fail
+    closed to shadow and be barred from every surface.
+
+    This is checked at the gate rather than trusted to the composites'
+    own code, because the gate is what production consults.
+    """
+    from services import detector_quality as dq
+    from services.detector_composites import COMPOSITES
+
+    for c in COMPOSITES:
+        qid = "composite:%s" % c.detector_id.lower().replace("-", "_")
+        grade = getattr(dq.grade_for(qid), "value", str(dq.grade_for(qid)))
+        assert grade.lower() == "shadow", (
+            "%s is graded %r with no measurement on record"
+            % (c.detector_id, grade))
+        for surface in ("plan", "caption"):
+            assert not dq.can_influence(qid, surface), (
+                "%s can influence the %s surface" % (c.detector_id,
+                                                     surface))
