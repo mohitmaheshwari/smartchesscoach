@@ -3,7 +3,7 @@
  "generated_by": "backend/scripts/build_detector_test_coverage.py",
  "ids": 523,
  "outcome_pairs": 803,
- "tested_outcome_pairs": 0,
+ "tested_outcome_pairs": 21,
  "note": "Coverage is counted over (id, outcome) pairs because one id can owe several outcomes -- a tactical motif owes recognition, execution, prevention and retention. MUST_NOT_FIRE is cross-cutting and owed by every row.",
  "rows": [
   {
@@ -19,11 +19,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-01-02",
@@ -57,10 +57,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
    "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "why": "scene ran and its controls refuted it",
    "grade": "not_tested"
   },
   {
@@ -95,10 +95,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
    "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "why": "scene ran and its controls refuted it",
    "grade": "not_tested"
   },
   {
@@ -171,10 +171,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
    "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "why": "scene ran and its controls refuted it",
    "grade": "not_tested"
   },
   {
@@ -209,11 +209,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-01-12",
@@ -247,10 +247,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -285,11 +285,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-02-04",
@@ -304,10 +304,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -361,10 +361,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -437,11 +437,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-02-12",
@@ -456,10 +456,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -532,10 +532,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
    "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "why": "scene ran and its controls refuted it",
    "grade": "not_tested"
   },
   {
@@ -570,11 +570,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-03-05",
@@ -589,11 +589,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-03-06",
@@ -646,11 +646,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-03-09",
@@ -703,10 +703,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
    "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "why": "scene ran and its controls refuted it",
    "grade": "not_tested"
   },
   {
@@ -798,10 +798,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -817,10 +817,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -874,11 +874,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-04-06",
@@ -893,11 +893,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-04-07",
@@ -912,10 +912,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -931,11 +931,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-04-09",
@@ -1349,11 +1349,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-02",
@@ -1368,11 +1368,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-03",
@@ -1425,11 +1425,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-06",
@@ -1444,11 +1444,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-07",
@@ -1463,11 +1463,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-08",
@@ -1482,11 +1482,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-09",
@@ -1520,11 +1520,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-11",
@@ -1539,11 +1539,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-12",
@@ -1558,11 +1558,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-13",
@@ -1577,11 +1577,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-14",
@@ -1615,11 +1615,11 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
-   "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
-   "grade": "not_tested"
+   "ran": true,
+   "passed": true,
+   "state": "TESTED_SYNTHETIC",
+   "why": "",
+   "grade": "synthetic_tested"
   },
   {
    "id": "CG-06-16",
@@ -2064,12 +2064,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2108,12 +2108,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2174,12 +2174,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2196,12 +2196,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2350,12 +2350,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2416,12 +2416,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2438,12 +2438,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2504,12 +2504,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2592,12 +2592,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -2658,12 +2658,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "neither detector nor scene exists yet",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'opportunity'",
    "grade": "not_tested"
   },
   {
@@ -7652,10 +7652,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
@@ -7671,10 +7671,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
    "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "why": "scene ran and its controls refuted it",
    "grade": "not_tested"
   },
   {
@@ -7690,10 +7690,10 @@
    ],
    "registered": true,
    "has_scene": true,
-   "ran": false,
+   "ran": true,
    "passed": false,
-   "state": "SCENE_READY",
-   "why": "scene authored, not yet run",
+   "state": "SCENE_BLIND",
+   "why": "the scene ran and the actor arm never answered, so nothing was tested: the sample came up short, not the algorithm",
    "grade": "not_tested"
   },
   {
