@@ -6,10 +6,30 @@ not overlap. This script makes that true again after detectors are added,
 so the bookkeeping is a command rather than a chore somebody forgets.
 
 It only ever REMOVES waivers for rows that are now registered, and ADDS
-waivers for rows that are in the catalogue and registered nowhere. It
-never invents a reason for a row that already has one: an existing
-waiver's text is preserved, because somebody may have written something
-more useful than the generated default.
+waivers for rows that are in the catalogue and registered nowhere.
+
+A REASON COMES FROM THE MOST SPECIFIC SOURCE THERE IS. The bucket
+sentences below are a last resort, and on 2026-12-01 they were what 306
+of 309 waived rows were showing -- nine sentences shared between them,
+only three naming anything specific to the row. One of them was wrong
+about its own location: CG-01-02 read "blocked on a named prerequisite
+recorded in the catalogue" while the catalogue has five columns and
+cannot record a prerequisite, and the real blocker ("move_activity_class:
+nothing stored says whether a move is active or passive") sat in
+data/conditioned_rate_definitions.py.
+
+Precedence, most specific first:
+
+  1. a reason already in the file that is NOT one of the generated
+     bucket sentences -- somebody wrote it, so it stands
+  2. the row's `blocker` in data/conditioned_rate_definitions.py, which
+     names the one missing primitive
+  3. the scene's `blocked` or `out_of_scope` note in
+     data/behaviour_sim_spec.json
+  4. the bucket sentence
+
+Each waiver records `reason_source`, because a reason you cannot trace
+is the thing this is fixing.
 
 Run:  python scripts/sync_detector_waivers.py [--check]
 --check exits non-zero instead of writing, for CI.
@@ -50,6 +70,44 @@ REASON = {
 }
 
 
+def _specific_reasons():
+    """{detector_id: (reason, source)} from the two files that hold the
+    real blockers. Nothing here invents text."""
+    out = {}
+    try:
+        from data.conditioned_rate_definitions import ROWS
+        for row in ROWS:
+            blocker = (getattr(row, "blocker", None) or "").strip()
+            if blocker:
+                out[row.detector_id] = (
+                    " ".join(blocker.split()),
+                    "data/conditioned_rate_definitions.py: blocker")
+    except Exception:                                          # noqa: BLE001
+        pass
+    spec_path = os.path.join(BACKEND, "data", "behaviour_sim_spec.json")
+    if os.path.exists(spec_path):
+        try:
+            spec = json.load(io.open(spec_path, encoding="utf-8"))
+            for scene in spec.get("scenes") or ():
+                did = scene.get("id")
+                if not did or did in out:
+                    continue       # the definitions file is more specific
+                for key in ("blocked", "out_of_scope"):
+                    note = (scene.get(key) or "").strip()
+                    if note:
+                        out[did] = (" ".join(note.split()),
+                                    "data/behaviour_sim_spec.json: %s" % key)
+                        break
+        except Exception:                                      # noqa: BLE001
+            pass
+    return out
+
+
+#: The generated sentences, so an existing reason can be told from one
+#: somebody wrote by hand.
+_GENERATED = frozenset(REASON.values()) | {"not yet implemented"}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true",
@@ -78,21 +136,42 @@ def main() -> int:
         for w in json.load(io.open(WAIVERS, encoding="utf-8"))["waivers"]:
             existing[w["id"]] = w
 
+    specific = _specific_reasons()
     out = []
+    upgraded = []
     for did in catalogue:
         if did in registered:
             continue
         prev = existing.get(did)
-        if prev:
-            out.append(prev)                 # keep whatever was written
+        bucket = (prev or {}).get("bucket") or buckets.get(did, "board")
+        name = (prev or {}).get("name") or names.get(did, "")
+        category = (prev or {}).get("category") or cats.get(did, "")
+
+        # 1. a hand-written reason stands.
+        if prev and prev.get("reason") not in _GENERATED:
+            row = dict(prev)
+            row.setdefault("reason_source", "written in this file")
+            out.append(row)
             continue
-        bucket = buckets.get(did, "board")
+
+        # 2 and 3. the files that hold the real blocker.
+        hit = specific.get(did)
+        if hit:
+            reason, source = hit
+            if prev and prev.get("reason") in _GENERATED:
+                upgraded.append(did)
+            out.append({"id": did, "name": name, "category": category,
+                        "bucket": bucket, "reason": reason,
+                        "reason_source": source})
+            continue
+
+        # 4. the bucket sentence, and it says so.
         out.append({
-            "id": did,
-            "name": names.get(did, ""),
-            "category": cats.get(did, ""),
+            "id": did, "name": name, "category": category,
             "bucket": bucket,
             "reason": REASON.get(bucket, "not yet implemented"),
+            "reason_source": "generated from the bucket; no specific "
+                             "blocker is recorded anywhere",
         })
 
     freed = sorted(set(existing) - {w["id"] for w in out})
@@ -106,6 +185,13 @@ def main() -> int:
               % (len(freed), ", ".join(freed[:12])))
     if added:
         print("  newly waived (%d): %s" % (len(added), ", ".join(added[:12])))
+    if upgraded:
+        print("  reason upgraded from the bucket sentence to the real "
+              "blocker (%d)" % len(upgraded))
+    generic = [w for w in out
+               if w.get("reason_source", "").startswith("generated")]
+    print("  reasons by source: %d specific, %d still generic"
+          % (len(out) - len(generic), len(generic)))
     if len(registered) + len(out) != len(catalogue):
         print("  MISMATCH: a row is both registered and waived, or missing")
         return 2

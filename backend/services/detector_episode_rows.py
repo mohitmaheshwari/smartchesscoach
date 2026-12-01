@@ -300,6 +300,28 @@ def _premature_resignation(ctx) -> Optional[Dict[str, Any]]:
                           "cannot be distinguished here")
 
 
+def _missed_second_chance(ctx) -> Optional[Dict[str, Any]]:
+    """CG-19-13. Offered a renewed chance after missing one, he misses it
+    again.
+
+    Its blocker read "needs episodes" until 2026-12-01, which stopped
+    being true the moment the extractor ran. Expressible on the object
+    as it stands: two or more ESTABLISHED winning episodes inside one
+    game -- so the edge came back after he let it go -- and the game
+    still not won.
+
+    The denominator is the games where the chance came back at all. Over
+    all his games this would measure how often he gets second chances.
+    """
+    def _two_chances(_facts, eps):
+        return sum(1 for e in eps.episodes if e.state == WINNING) >= 2
+    return _rate(ctx,
+                 asked=_two_chances,
+                 answered=lambda f, e: not _won(f),
+                 label="of the games where a winning position came back "
+                       "after he let it slip, he failed to win anyway")
+
+
 _ROWS = (
     ("CG-03-12", "Comeback ability", "episode:comeback", _comeback),
     ("CG-03-14", "Premature resignation", "episode:premature_resignation",
@@ -318,6 +340,8 @@ _ROWS = (
      _losing_to_drawn),
     ("CG-19-11", "Losing-to-winning comeback", "episode:losing_to_winning",
      _losing_to_winning),
+    ("CG-19-13", "Missed second chance", "episode:missed_second_chance",
+     _missed_second_chance),
     ("CG-19-14", "Game-closing efficiency", "episode:closing_efficiency",
      _closing_efficiency),
     ("CG-19-16", "Advantage volatility", "episode:volatility", _volatility),

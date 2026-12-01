@@ -31,8 +31,8 @@ from services.game_evaluation_episodes import (BALANCED,       # noqa: E402
                                                LOSING, WINNING)
 
 ROWS = ["CG-03-12", "CG-03-14", "CG-19-01", "CG-19-06", "CG-19-07",
-        "CG-19-08", "CG-19-09", "CG-19-10", "CG-19-11", "CG-19-14",
-        "CG-19-16"]
+        "CG-19-08", "CG-19-09", "CG-19-10", "CG-19-11", "CG-19-13",
+        "CG-19-14", "CG-19-16"]
 
 
 def _game(pd, gid, evals, *, colour="white", result="win",
@@ -56,7 +56,7 @@ def _run(pd, only=None):
 # registration
 # ---------------------------------------------------------------------------
 
-def test_all_eleven_are_registered_at_player_scope():
+def test_all_twelve_are_registered_at_player_scope():
     reg = registry()
     for did in ROWS:
         assert did in reg, did
@@ -184,6 +184,21 @@ def test_the_resignation_row_carries_its_confound():
 # ---------------------------------------------------------------------------
 # none of them is silent
 # ---------------------------------------------------------------------------
+
+def test_a_second_chance_that_came_back_and_was_missed_again():
+    """CG-19-13, whose blocker read "needs episodes" until the extractor
+    ran. Winning, slipped to balanced, winning again, still lost: two
+    established winning episodes in one game and no win."""
+    pd = PlayerData(user_id="t")
+    for i in range(6):
+        _game(pd, "s%d" % i, [600, 650, 20, 30, 600, 650],
+              result="loss", cp=400.0)
+    for i in range(6):
+        _game(pd, "o%d" % i, [600, 650, 700], result="win", cp=20.0)
+    got = (_run(pd, ["CG-19-13"])["fired"] or {}).get("CG-19-13")
+    assert got["of_games_where_it_could"] == 6,         "only the games where the chance came back should count"
+    assert got["games"] == 6 and got["rate"] == 100.0
+
 
 def test_every_row_answers_rather_than_saying_nothing():
     """Registered is not answering. Three rows the board called `wired`

@@ -75,7 +75,11 @@ WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 # them at scope="game" would have been worse than waiving them, because
 # the bus has no run_game_detectors. They are player scope, where a
 # runner exists. Waivers 320 -> 309, and 309 + 214 = 523.
-COVERAGE_FLOOR = 214
+# 215 on 2026-12-01: CG-19-13's blocker read "needs episodes", which
+# stopped being true the moment the extractor ran. The stale blocker is
+# why the waiver reasons now come from the file that holds them rather
+# than a bucket sentence.
+COVERAGE_FLOOR = 215
 
 VALID_NAMESPACES = {
     "gap", "shape", "principle", "concept", "brain", "curriculum",
