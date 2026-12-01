@@ -360,7 +360,21 @@ def _run_metamorphic(bank, scene: Scene, games: int,
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bank", required=True)
-    ap.add_argument("--games", type=int, default=150)
+    # 150 -> 300, MEASURED, not raised until it passed.
+    #
+    # At 150 games the corpus gives a minimum detectable effect of 2.68 to
+    # 6.49pp, and these rows claim margins of 2.0 to 5.0pp. So three rows
+    # failed the sweep for having no power rather than for being wrong:
+    # CG-01-11 and CG-03-05 measured a uniform recoverer at +1.05pp
+    # against an mde of 6.49, and CG-04-06 fired on a clean player at
+    # +2.18pp against an mde of 2.68. Had that sweep been reported as it
+    # stood, three working detectors would be on file as broken.
+    #
+    # At 300 games: mde 4.42 < margin 5.0 for the two recovery rows, both
+    # correctly firing; mde 1.84 < margin 2.0 for the warm-up row, and the
+    # clean player correctly silent. 450 games buys little beyond that
+    # (3.98 and 1.73), so 300 is where the curve stops paying.
+    ap.add_argument("--games", type=int, default=300)
     ap.add_argument("--seed", type=int, default=20261201)
     ap.add_argument("--only", default="", help="comma-separated ids")
     ap.add_argument("--sweep", action="store_true",

@@ -1001,6 +1001,33 @@ def comparability(corpora: Sequence[Corpus]) -> Dict[str, Any]:
 # --------------------------------------------------------------------------
 # Condition 4: turn a bus result into exactly one state.
 # --------------------------------------------------------------------------
+def _margin_for(detector_id: str) -> Optional[float]:
+    """The smallest effect this row claims to care about, from the one
+    file that defines it. Nothing here invents a number."""
+    try:
+        from data.conditioned_rate_definitions import ROWS
+        from services.behaviour_conditioned_rate import Definition
+    except ImportError:                                        # noqa: BLE001
+        return None
+    for row in ROWS:
+        if row.detector_id != detector_id:
+            continue
+        if row.min_effect_pp is not None:
+            return row.min_effect_pp
+        # 121 of the 125 rows leave it unset and inherit the engine's
+        # default, so the default is resolved HERE rather than treated as
+        # "no margin" -- otherwise the check would be skipped for almost
+        # every row, which is the bug with extra steps. Read off the
+        # dataclass so there is one definition of it.
+        import dataclasses
+        for f in dataclasses.fields(Definition):
+            if f.name == "min_effect_pp":
+                return f.default if f.default is not dataclasses.MISSING \
+                    else None
+        return None
+    return None
+
+
 def state_of(detector_id: str, bus_out: Mapping[str, Any]) -> Tuple[
         EvalState, Optional[float], str]:
     """Read one detector's outcome out of a bus run, as ONE of the seven.
@@ -1019,13 +1046,33 @@ def state_of(detector_id: str, bus_out: Mapping[str, Any]) -> Tuple[
     if detector_id in fired:
         v = fired[detector_id] or {}
         delta = v.get("delta")
+        mde = v.get("mde_pp")
         if v.get("_null"):
-            mde = v.get("mde_pp")
-            if mde is None or mde > 15.0:
+            # THE BAR IS THE ROW'S OWN MARGIN, NOT A NUMBER I PICKED.
+            #
+            # This read `mde > 15.0`, an invented threshold, and it cost
+            # three rows a sweep. CG-01-11 measured a null at mde 6.49pp
+            # against a margin of 5.0pp: genuinely unable to see what the
+            # row claims, and 6.49 < 15.0 called it "powered" and graded
+            # it NO_FIRE. A detector that cannot see its own margin has
+            # not said no, it has said nothing.
+            margin = _margin_for(detector_id)
+            if mde is None or (margin is not None and mde > margin):
                 return (EvalState.ABSTAIN, delta,
-                        "measured null with no power: mde=%s" % mde)
+                        "measured null with no power: mde=%s against a "
+                        "%s margin" % (mde, margin))
             return (EvalState.NO_FIRE, delta,
                     "measured null, powered to %.1fpp" % mde)
+        if v.get("underpowered"):
+            # And a FIRE below the floor is not a clean yes either. The
+            # engine says so in its own reason -- "fired, but the effect
+            # is below the 2.68pp this comparison can resolve" -- and
+            # grading that as FIRE made a clean player with no warm-up
+            # effect look like a false positive in CG-04-06. A positive
+            # needs its power the same way a null does.
+            return (EvalState.ABSTAIN, delta,
+                    "fired at %s but below the %spp this sample can "
+                    "resolve" % (delta, mde))
         return EvalState.FIRE, delta, ""
 
     skipped = bus_out.get("skipped") or {}
