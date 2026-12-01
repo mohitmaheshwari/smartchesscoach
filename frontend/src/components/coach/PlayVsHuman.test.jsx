@@ -172,6 +172,100 @@ describe("while the Lichess game is live", () => {
   });
 });
 
+describe("stepping back through the moves", () => {
+  // Reported live on 2026-12-01: "the moves should be clickable so I can see
+  // what moves are on the board". They were not -- the move list was dead
+  // until the game ended. Reading your own game back is not outside help;
+  // every chess client does it, Lichess's own board included. What must not
+  // happen is a move being SENT from a position that is not the live one.
+  const TWO_MOVES = {
+    ...LIVE_GAME,
+    game: {
+      ...LIVE_GAME.game,
+      moves: "e2e4 e7e5",
+      fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      our_turn: true,
+    },
+  };
+
+  const mount = async () => {
+    mockApi([
+      ["/time-controls", () => ({ body: { options: ["10+5"], default: "10+5" } })],
+      ["/state", () => ({ body: TWO_MOVES })],
+    ]);
+    return render(<PlayVsHuman onExit={() => {}} />);
+  };
+
+  it("lets the player click a move WHILE the game is live", async () => {
+    const { host } = await mount();
+    const cells = host
+      .querySelector('[data-testid="live-move-list"]')
+      .querySelectorAll("button");
+    expect(cells.length).toBe(2);
+    for (const cell of cells) expect(cell.disabled).toBe(false);
+
+    const live = lastBoardProps.fen;
+    await act(async () => {
+      cells[0].click();
+    });
+    // The board went back to the position after 1.e4, not the live one.
+    expect(lastBoardProps.fen).not.toBe(live);
+    expect(lastBoardProps.fen).toContain("4P3");
+    expect(lastBoardProps.fen).not.toContain("4p3");
+  });
+
+  it("freezes the pieces while the board is not on the live position", async () => {
+    const { host } = await mount();
+    // It is our turn, so the pieces start movable.
+    expect(lastBoardProps.interactive).toBe(true);
+
+    const cells = host
+      .querySelector('[data-testid="live-move-list"]')
+      .querySelectorAll("button");
+    await act(async () => {
+      cells[0].click();
+    });
+
+    // This is the whole safety of the feature: a move can never be sent from
+    // a position the game is no longer in.
+    expect(lastBoardProps.interactive).toBe(false);
+    expect(lastBoardProps.viewOnly).toBe(true);
+  });
+
+  it("offers one tap back to the game, and only while browsing", async () => {
+    const { host } = await mount();
+    expect(host.querySelector('[data-testid="live-back-to-live"]')).toBeNull();
+
+    const cells = host
+      .querySelector('[data-testid="live-move-list"]')
+      .querySelectorAll("button");
+    await act(async () => {
+      cells[0].click();
+    });
+
+    const back = host.querySelector('[data-testid="live-back-to-live"]');
+    expect(back).not.toBeNull();
+    await act(async () => {
+      back.click();
+    });
+    expect(host.querySelector('[data-testid="live-back-to-live"]')).toBeNull();
+    expect(lastBoardProps.interactive).toBe(true);
+  });
+
+  it("shows the finished position when the game ends, not the start", async () => {
+    // The browsing index used to start at 0 and only be read once the game
+    // was over, so the board snapped to the STARTING position the moment a
+    // game finished.
+    mockApi([
+      ["/time-controls", () => ({ body: { options: ["10+5"], default: "10+5" } })],
+      ["/state", () => ({ body: { ...FINISHED_GAME, game: { ...TWO_MOVES.game, status: "resign", winner: "white", finished: true } } })],
+      ["/review/", () => ({ body: { ready: false } })],
+    ]);
+    await render(<PlayVsHuman onExit={() => {}} />);
+    expect(lastBoardProps.fen).toContain("4p3");
+  });
+});
+
 describe("once the game is over", () => {
   it("asks where the review is and offers it when ready", async () => {
     mockApi([

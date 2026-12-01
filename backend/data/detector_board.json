@@ -2375,9 +2375,9 @@
    "scope": "move",
    "quality_id": "shape:clearance_for_attack",
    "needs": [
-    "shapes"
+    "after_board"
    ],
-   "algorithm": "services.detector_adapters.run",
+   "algorithm": "services.detector_adapters._clearance_adapter",
    "grade_source": "no grade on record, so it falls to shadow (fail-closed)",
    "evidence": "",
    "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate.",

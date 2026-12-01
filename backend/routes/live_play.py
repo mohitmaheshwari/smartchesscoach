@@ -143,6 +143,7 @@ async def time_controls(user: User = Depends(get_current_user)):
     does no database work at all; this is read once when the screen mounts.
     """
     me = {}
+    doc = None
     if db is not None:
         doc = await db.users.find_one(
             {"user_id": user.user_id},
@@ -150,9 +151,41 @@ async def time_controls(user: User = Depends(get_current_user)):
              "lichess_token": 1, "lichess_scopes": 1},
         )
         if doc:
+            rating = doc.get("lichess_rating")
+            # Ask Lichess what this account is rated NOW, rather than showing
+            # the snapshot taken when the account was first connected.
+            #
+            # Reported live on 2026-12-01: the lobby showed a rating that was
+            # not the player's Lichess rating. It was written once, by the
+            # OAuth callback, and nothing ever wrote it again -- so it was
+            # however many months out of date the connection was.
+            #
+            # Safe to do here and nowhere else: this handler runs once, when
+            # the screen mounts, before any game exists. /state is polled
+            # every 1.5s and must stay free of network calls.
+            token = doc.get("lichess_token")
+            if token:
+                fresh = await play.current_rating(token)
+                if fresh and fresh != rating:
+                    rating = fresh
+                    try:
+                        await db.users.update_one(
+                            {"user_id": user.user_id},
+                            {"$set": {
+                                "lichess_rating": fresh,
+                                "lichess_rating_perf": play.RATING_PERF,
+                            }},
+                        )
+                    except Exception as exc:
+                        logger.info("live lobby: could not store the rating: %s", exc)
             me = {
                 "username": doc.get("lichess_username"),
-                "rating": doc.get("lichess_rating"),
+                "rating": rating,
+                # Which rating this is. Lichess gives a player a separate
+                # number per pool, so a bare figure on its own invites "that
+                # is not my rating" even when it is the right one for the
+                # games this screen offers.
+                "perf": play.RATING_PERF,
             }
     blocker = play_blocker(doc) if doc else {
         "reason": "lichess_not_connected",

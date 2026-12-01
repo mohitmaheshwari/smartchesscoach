@@ -99,8 +99,13 @@ export default function PlayVsHuman({ onExit }) {
   // "you are logged out". Reported live on 2026-11-26 after twelve 401s in
   // fifteen seconds left the page looking perfectly normal.
   const [signedOut, setSignedOut] = useState(false);
-  // Which half-move the board is showing. Only meaningful once the game ends.
-  const [ply, setPly] = useState(0);
+  // Which half-move the board is showing. null means "follow the live game";
+  // a number means the player has deliberately stepped back to look at that
+  // half-move. It used to start at 0 and only be read once the game ended,
+  // which had two costs: the move list was dead the whole time you were
+  // playing, and the board jumped to the STARTING position the moment a game
+  // finished, because 0 was still sitting there.
+  const [ply, setPly] = useState(null);
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -170,10 +175,13 @@ export default function PlayVsHuman({ onExit }) {
     return () => clearInterval(id);
   }, [poll, watching]);
 
-  // A new game means the announcement is owed again.
+  // A new game means the announcement is owed again, and the board goes back
+  // to following the live position rather than staying wherever the last
+  // game was left parked.
   const gameId = game ? game.game_id : null;
   useEffect(() => {
     setResultSeen(false);
+    setPly(null);
   }, [gameId]);
 
   // The rating arrives AFTER the result does, and the main poll has already
@@ -507,10 +515,17 @@ export default function PlayVsHuman({ onExit }) {
 
   const { sans, fens } = replay(game.initial_fen, game.moves);
   const livePly = sans.length;
-  // While the game is live the board always shows the live position. Browsing
-  // only unlocks once it is over -- a board that can show some OTHER position
-  // mid-game is one refactor away from showing an analysed one.
-  const shownPly = finished ? Math.min(ply, livePly) : livePly;
+  // Browsing the moves played so far is not outside help -- it is what every
+  // chess client, Lichess's own board included, does with the arrow keys. The
+  // rule this screen lives under is that nothing may help you CHOOSE a move:
+  // no evaluation, no arrow, no hint. Stepping back over your own game is
+  // none of those, and `atLive` below already keeps the pieces frozen while
+  // you are not on the live position, so a move can never be sent from a
+  // past one.
+  //
+  // Following is the default (ply === null), so a new move always brings the
+  // board back to the game on its own.
+  const shownPly = ply === null ? livePly : Math.min(ply, livePly);
   const shownFen = fens[shownPly] || game.fen;
   const atLive = shownPly === livePly;
 
@@ -674,12 +689,23 @@ export default function PlayVsHuman({ onExit }) {
                 </button>
               )}
             </div>
-            <MoveList sans={sans} ply={shownPly} onSeek={setPly} canSeek={finished} />
-            {finished && (
-              <div className="border-t border-border px-2 pb-2">
-                <MoveNav ply={shownPly} total={livePly} onSeek={setPly} enabled />
-              </div>
-            )}
+            <MoveList sans={sans} ply={shownPly} onSeek={setPly} canSeek />
+            <div className="border-t border-border px-2 pb-2">
+              <MoveNav ply={shownPly} total={livePly} onSeek={setPly} enabled />
+              {/* Mid-game, stepping back freezes the pieces -- so the way
+                  back has to be obvious and one tap away, or the player is
+                  stranded looking at move 4 with their clock running. */}
+              {!finished && !atLive && (
+                <button
+                  type="button"
+                  onClick={() => setPly(null)}
+                  data-testid="live-back-to-live"
+                  className="mt-2 w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white"
+                >
+                  Back to the game
+                </button>
+              )}
+            </div>
           </div>
 
           {finished ? (

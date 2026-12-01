@@ -415,6 +415,46 @@ async def _begin(db: Any, user_id: str, token: str, info: Dict[str, Any]) -> Non
     _track(user_id, asyncio.create_task(_run_game_stream(db, user_id, token, game_id)))
 
 
+# Which Lichess rating belongs on this screen. Every time control we offer
+# (10+0, 10+5, 15+10) is in Lichess's Rapid band, so the rapid rating is the
+# one a game here will move, and the only one it is honest to show. A blitz
+# or bullet number on a Rapid screen is a different number about a different
+# pool.
+RATING_PERF = "rapid"
+
+
+async def current_rating(token: str) -> Optional[int]:
+    """This account's Rapid rating on Lichess, right now, or None.
+
+    Lichess owns this number. We used to capture it once, at the moment the
+    account was connected, and then show that snapshot forever -- so a player
+    who had moved 150 points since connecting saw a rating that was simply
+    not theirs any more.
+
+    Best-effort by design: a failure here means the caller keeps whatever it
+    already had, so a slow or unreachable Lichess costs the freshness of one
+    number and nothing else. It never raises.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            response = await client.get(
+                f"{LICHESS}/api/account",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/json",
+                },
+            )
+        if response.status_code != 200:
+            return None
+        perf = (response.json().get("perfs") or {}).get(RATING_PERF) or {}
+        rating = perf.get("rating")
+        return int(rating) if rating else None
+    except Exception as exc:
+        logger.info("live play: could not read the current rating: %s", exc)
+        return None
+
+
 async def _fill_result_from_lichess(game: LiveGame) -> None:
     """Ask Lichess what the game was worth. It owns that number, not us.
 
@@ -450,6 +490,23 @@ async def _finish(db: Any, user_id: str) -> None:
     game = _GAMES.get(user_id)
     if game:
         await _fill_result_from_lichess(game)
+        # Lichess has just told us what this account is rated AFTER the game
+        # it has only now finished. That is the freshest this number ever
+        # gets, and it was being shown on the result card and then thrown
+        # away, leaving the stored rating at whatever it was when the account
+        # was first connected.
+        if game.rated and game.our_rating and db is not None:
+            try:
+                await db.users.update_one(
+                    {"user_id": user_id},
+                    {"$set": {
+                        "lichess_rating": int(game.our_rating),
+                        "lichess_rating_perf": RATING_PERF,
+                        "lichess_rating_read_at": datetime.now(timezone.utc).isoformat(),
+                    }},
+                )
+            except Exception as exc:
+                logger.info("live play: could not store the new rating: %s", exc)
     await release_live_game(db, user_id)
     if game:
         logger.info(

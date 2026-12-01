@@ -86,8 +86,13 @@ const STYLES = `
 }
 `;
 
-/** One player row: a tile, a name, a rating. Same shape both ends of the board. */
-function Plate({ glyph, name, rating, tone, pulse, align, testId, landed }) {
+/** One player row: a tile, a name, a rating. Same shape both ends of the board.
+ *
+ * `perf` names which Lichess rating the number is. A player has a separate
+ * one per pool, so a bare figure reads as wrong to anyone looking at a
+ * different one on their profile. Every game offered here is Rapid.
+ */
+function Plate({ glyph, name, rating, perf, tone, pulse, align, testId, landed }) {
   return (
     <div
       className={`flex min-w-0 items-center gap-3 ${
@@ -109,8 +114,9 @@ function Plate({ glyph, name, rating, tone, pulse, align, testId, landed }) {
         >
           {name}
         </div>
-        <div className="text-xs tabular-nums text-muted-foreground">
-          {rating || "—"}
+        <div className="text-xs text-muted-foreground">
+          <span className="tabular-nums">{rating || "—"}</span>
+          {rating && perf ? <span className="ml-1">{perf}</span> : null}
         </div>
       </div>
     </div>
@@ -240,6 +246,7 @@ export default function LiveSearchBoard({
           glyph={"♚"}
           name={(me && me.username) || "You"}
           rating={me && me.rating}
+          perf={me && me.perf}
           tone="border-border bg-muted text-foreground"
           pulse={!paired}
           testId="search-me"

@@ -66,7 +66,13 @@ _SHAPE_ROWS = {
     "double_attack_line":   ("CG-08-13", "Double attack", None),
     "tired_defender":       ("CG-08-17", "Overloaded defender", None),
     "remove_the_guard":     ("CG-08-18", "Removal of defender", None),
-    "clearance_for_attack": ("CG-08-21", "Clearance sacrifice", None),
+    # CG-08-21 MOVED 2026-12-01 to its own adapter below.
+    # detect_clearance_for_attack needs the board to carry the played
+    # move so it can pop it and see which line opened. The shared
+    # `shapes` list is built from ctx.board, whose stack is empty in
+    # production, so the pop raised and the row returned nothing on
+    # every decision it has ever seen. Measured on three labelled
+    # `clearance` puzzles: one shape with the stack, zero without it.
     "no_safe_square":       ("CG-08-24", "Trapped piece", None),
     "free_piece":           ("CG-08-25", "Loose piece", None),
     "back_rank_trap":       ("CG-08-35", "Back-rank weakness", None),
@@ -119,6 +125,42 @@ def _alignment_adapter(kind: str):
                             if k not in ("board", "board_before")}
         return out
     return run
+
+
+# --------------------------------------------------------------------------
+# A detector that reconstructs the position BEFORE the move needs the
+# move on the board's stack. ctx.after_board carries exactly one move,
+# which is what detect_clearance_for_attack pops.
+# --------------------------------------------------------------------------
+
+def _clearance_adapter(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    try:
+        from services.shape_detectors import detect_clearance_for_attack
+    except ImportError:                                        # noqa: BLE001
+        return None
+    hits = [h for h in detect_clearance_for_attack(ctx.after_board)
+            if str(h.get("pattern_id")) == "clearance_for_attack"]
+    if not hits:
+        return None
+    chosen = hits[0]
+    return {
+        "pattern_id": "clearance_for_attack",
+        "served_by": "services/shape_detectors.py, on the after-board",
+        "executing_move": ctx.move.uci(),
+        "on_played_move": True,
+        "cleared_for": chosen.get("clearer_piece_type"),
+        "targets": chosen.get("targets"),
+        "evidence": chosen.get("evidence"),
+        "count": len(hits),
+    }
+
+
+register(DetectorSpec(
+    detector_id="CG-08-21", name="Clearance sacrifice",
+    quality_id="shape:clearance_for_attack",
+    fn=_clearance_adapter,
+    needs=frozenset({"after_board"}),
+))
 
 
 for _kind, (_did, _name) in _ALIGNMENT_ROWS.items():
