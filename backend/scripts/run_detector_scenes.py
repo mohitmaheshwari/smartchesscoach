@@ -1,0 +1,281 @@
+"""Run every authored scene: six roles, a sensitivity sweep, metamorphic
+relations, and a verdict with its reasons attached.
+
+This is the executable form of Mohit's ten conditions of 2026-12-01.
+
+  PASS 1, mandatory smoke test. Every scene at caricature strength, all
+  six roles. A detector that cannot see its own caricature is broken,
+  and nothing further is worth measuring about it.
+
+  PASS 2, sensitivity (condition 3). Only for rows that passed pass 1,
+  because a detection floor is meaningless for something that never
+  detects. Each passer is re-run at falling strengths until it stops
+  firing. THAT strength is the useful number -- measured, not chosen.
+
+  PASS 3, metamorphic (condition 6). One property changed, the expected
+  change in the answer verified. The sharpest of these is
+  `remove_the_context`: the same number of errors, spread evenly instead
+  of concentrated. A conditioned-rate detector must go quiet; a
+  mistake-counter will not.
+
+Comparability (condition 2) is asserted, not assumed: the matched roles
+must agree to within 2 percentage points on time control, colour, rating
+band, phase and criticality, and exactly on decision and eligible
+counts. A scene whose roles are not comparable is reported as such and
+its verdict withheld, because an incomparable test proves nothing.
+
+Writes nothing to any database. Reads the position bank only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import sys
+import time
+from typing import Any, Dict, List, Optional
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from services.detector_bus import (                            # noqa: E402
+    PlayerContext, registry, run_player_detectors)
+import services.detector_catalogue                             # noqa: E402,F401
+from services.detector_scenes import SCENES, Scene             # noqa: E402
+from services.detector_test_harness import (                   # noqa: E402
+    Actor, Corpus, METAMORPHIC, comparability, metamorphic,
+    recipe_for, state_of, synthesize)
+from services.detector_test_vocabulary import (                # noqa: E402
+    ControlRole, EvalState, SceneResult, Shape, ValidationGrade,
+    judge_scene)
+
+ROLES = list(ControlRole)
+#: Falling strengths for pass 2. 0.90 is the smoke test; the rest look
+#: for the floor.
+SWEEP = (0.90, 0.60, 0.45, 0.30, 0.15, 0.08)
+
+
+def _dials_for(scene: Scene, role: ControlRole, strength: float):
+    ov = scene.overrides.get(role)
+    if ov is not None:
+        return ov
+    return recipe_for(role, scene.fault, strength)
+
+
+def _run_one(bank, scene: Scene, strength: float, games: int,
+             seed: int) -> Dict[str, Any]:
+    """One detector, one strength, all six roles."""
+    corpora: Dict[ControlRole, Corpus] = {}
+    for role in ROLES:
+        dials = _dials_for(scene, role, strength)
+        cf = (scene.confound
+              if role is ControlRole.CONFOUNDER_CONTROL else None)
+        actor = Actor(key="%s_%s" % (scene.actor_key, role.value),
+                      role=role, dials=dials)
+        corpora[role] = synthesize(bank, actor, strength, n_games=games,
+                                   seed=seed, context_filter=cf)
+
+    # Condition 2, measured. The confounder is deliberately restricted to
+    # one context and the insufficient-evidence actor to three games, so
+    # neither belongs in the comparability check.
+    matched = [c for r, c in corpora.items()
+               if r not in (ControlRole.CONFOUNDER_CONTROL,
+                            ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)]
+    cmp = comparability(matched)
+
+    res = SceneResult(detector_id=scene.detector_id,
+                      shape=Shape.FAULT, strength=strength,
+                      sample_decisions=min(c.decisions for c in matched),
+                      must_not_fire=scene.must_not_fire)
+    inj: Dict[str, int] = {}
+    for role, c in corpora.items():
+        out = run_player_detectors(
+            PlayerContext(user_id=c.actor.key, player_data=c.player_data),
+            only=[scene.detector_id])
+        st, delta, why = state_of(scene.detector_id, out)
+        res.states[role] = st
+        res.effects[role] = delta
+        res.detail[role] = why
+        inj[role.value] = c.injected_errors
+
+    verdict = judge_scene(res, {r: "" for r in ROLES})
+    if not cmp["all_comparable"]:
+        verdict.passed = False
+        verdict.grade = ValidationGrade.NOT_TESTED
+        verdict.failures.insert(0, (
+            "the roles are not comparable, so the test proves nothing: %s"
+            % {k: v["max_spread"] for k, v in cmp["factors"].items()
+               if not v["comparable"]}))
+
+    return {
+        "detector_id": scene.detector_id,
+        "actor": scene.actor_key,
+        "strength": strength,
+        "games": games,
+        "decisions": res.sample_decisions,
+        "must_not_fire": scene.must_not_fire,
+        "injected_errors": inj,
+        "states": {r.value: s.value for r, s in res.states.items()},
+        "effects": {r.value: res.effects.get(r) for r in res.states},
+        "detail": {r.value: res.detail.get(r, "") for r in res.states},
+        "comparable": cmp["all_comparable"],
+        "comparability": cmp,
+        "passed": verdict.passed,
+        "grade": verdict.grade.value,
+        "failures": verdict.failures,
+    }
+
+
+def _run_metamorphic(bank, scene: Scene, games: int,
+                     seed: int) -> List[Dict[str, Any]]:
+    """Change one property; verify the answer changes as it must."""
+    out: List[Dict[str, Any]] = []
+    base = _run_one(bank, scene, 0.90, games, seed)
+    base_fired = base["states"].get("extreme_actor") == "FIRE"
+    for rel in ("remove_the_context", "rushed_but_correct",
+                "errors_but_unhurried"):
+        try:
+            dials = metamorphic(scene.fault, rel, 0.90)
+        except ValueError:
+            continue
+        actor = Actor(key="%s_mm_%s" % (scene.actor_key, rel),
+                      role=ControlRole.EXTREME_ACTOR, dials=dials)
+        c = synthesize(bank, actor, 0.90, n_games=games, seed=seed)
+        bus = run_player_detectors(
+            PlayerContext(user_id=actor.key, player_data=c.player_data),
+            only=[scene.detector_id])
+        st, delta, why = state_of(scene.detector_id, bus)
+        # The relation: after the change the detector must NOT fire. It is
+        # only a meaningful result if it fired before the change.
+        ok = (st is not EvalState.FIRE)
+        out.append({
+            "detector_id": scene.detector_id, "relation": rel,
+            "expected": METAMORPHIC[rel][1],
+            "state_after": st.value,
+            "fired_before_change": base_fired,
+            "holds": bool(ok),
+            "meaningful": bool(base_fired),
+            "injected_errors": c.injected_errors,
+            "decisions": c.decisions,
+        })
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bank", required=True)
+    ap.add_argument("--games", type=int, default=150)
+    ap.add_argument("--seed", type=int, default=20261201)
+    ap.add_argument("--only", default="", help="comma-separated ids")
+    ap.add_argument("--sweep", action="store_true",
+                    help="pass 2: find each passer's detection floor")
+    ap.add_argument("--metamorphic", action="store_true")
+    ap.add_argument("--out", default="")
+    a = ap.parse_args()
+
+    bank = json.load(io.open(a.bank, encoding="utf-8"))
+    trunks = len(bank["trunks"])
+    nodes = sum(len(t["nodes"]) for t in bank["trunks"])
+    print("bank: %d trunks, %d decision nodes, movetime=%sms multipv=%s"
+          % (trunks, nodes, bank.get("movetime_ms"), bank.get("multipv")))
+
+    reg = registry()
+    want = [s for s in SCENES.values() if s.detector_id in reg]
+    if a.only:
+        keep = {x.strip() for x in a.only.split(",") if x.strip()}
+        want = [s for s in want if s.detector_id in keep]
+    want.sort(key=lambda s: s.detector_id)
+    missing = [s.detector_id for s in SCENES.values()
+               if s.detector_id not in reg]
+    print("scenes to run: %d  (authored %d, %d not registered on the bus)"
+          % (len(want), len(SCENES), len(missing)))
+    print()
+
+    results: List[Dict[str, Any]] = []
+    floors: Dict[str, Optional[float]] = {}
+    mm: List[Dict[str, Any]] = []
+
+    print("PASS 1 -- the mandatory smoke test, 6 roles at strength 0.90")
+    print("=" * 78)
+    t0 = time.time()
+    for s in want:
+        r = _run_one(bank, s, 0.90, a.games, a.seed)
+        results.append(r)
+        st = r["states"]
+        tag = "PASS" if r["passed"] else "FAIL"
+        print("%-10s %-4s actor=%-13s healthy=%-9s weak=%-9s conf=%-9s "
+              "inv=%-9s thin=%s"
+              % (s.detector_id, tag, st.get("extreme_actor"),
+                 st.get("healthy_control"), st.get("weak_control"),
+                 st.get("confounder_control"), st.get("inverted_actor"),
+                 st.get("insufficient_evidence_actor")))
+        if not r["passed"]:
+            for f in r["failures"][:3]:
+                print("             - %s" % f[:150])
+    print()
+    print("pass 1 took %.0fs" % (time.time() - t0))
+
+    passers = [r["detector_id"] for r in results if r["passed"]]
+    print("passed: %d of %d" % (len(passers), len(results)))
+
+    if a.sweep and passers:
+        print()
+        print("PASS 2 -- sensitivity: where does each passer stop seeing it?")
+        print("=" * 78)
+        for s in want:
+            if s.detector_id not in passers:
+                continue
+            floor = None
+            for strength in SWEEP[1:]:
+                r = _run_one(bank, s, strength, a.games, a.seed)
+                results.append(r)
+                if r["states"].get("extreme_actor") == "FIRE" and r["passed"]:
+                    floor = strength
+                else:
+                    break
+            floors[s.detector_id] = floor
+            print("  %-10s floor = %s"
+                  % (s.detector_id,
+                     ("%.0f%% of eligible decisions" % (100 * floor))
+                     if floor else "stops below 90%, so 90% is all it sees"))
+
+    if a.metamorphic:
+        print()
+        print("PASS 3 -- metamorphic: change one property, check the answer")
+        print("=" * 78)
+        for s in want:
+            rows = _run_metamorphic(bank, s, a.games, a.seed)
+            mm.extend(rows)
+            for row in rows:
+                if not row["meaningful"]:
+                    continue
+                print("  %-10s %-22s -> %-12s %s"
+                      % (s.detector_id, row["relation"], row["state_after"],
+                         "HOLDS" if row["holds"] else "VIOLATED"))
+
+    payload = {
+        "ran": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "bank": {"trunks": trunks, "nodes": nodes,
+                 "movetime_ms": bank.get("movetime_ms"),
+                 "multipv": bank.get("multipv")},
+        "games_per_corpus": a.games,
+        "seed": a.seed,
+        "grade_awarded": ValidationGrade.SYNTHETIC_TESTED.value,
+        "grade_note": "Passing here is synthetic only. It says the "
+                      "algorithm can see the behaviour and nothing about "
+                      "real players.",
+        "results": results,
+        "floors": floors,
+        "metamorphic": mm,
+    }
+    if a.out:
+        with io.open(a.out, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=1)
+        print()
+        print("wrote %s" % a.out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,832 @@
+"""Actors, controls and comparable corpora, built from the position bank.
+
+This is the machinery behind Mohit's ten conditions of 2026-12-01. What
+it does, and which condition each part answers:
+
+  Dials + Actor          the behaviour, declared as a policy
+  ROLE_RECIPES           six roles per scene, not one actor and one
+                         control                                    (1)
+  synthesize()           every actor plays THE SAME trunks in the same
+                         order against the same opponents, so
+                         comparability is true by construction rather
+                         than matched afterwards                    (2)
+  comparability()        and then measured anyway, and asserted      (2)
+  strength parameter     the caricature is one point on a sweep      (3)
+  state_of()             seven states, and silence that is not an
+                         answer never counts as a pass               (4)
+  metamorphic()          one property changed, expected change
+                         verified                                    (6)
+  INJECTION              only L0 is written; every derived field is
+                         computed by the real pipeline               (7)
+
+WHY A DIAL AND NOT A PROFILE. The previous harness had five hand-made
+profiles and, inside them, GameFacts was built with time_control="blitz",
+user_color="white", result="draw", won=False and lost=False for every
+single game, and index_in_session, wins_before, is_capture, is_check,
+forcing and secs_ratio were never set at all. Every game-level slice was
+a constant, so no detector reading colour, format, result, streak,
+session or move-kind could fire whatever the player did. That is the real
+reason 37 of 39 reported nothing on 2026-11-30, and it was not a power
+problem.
+
+ONE DELIBERATE DISAGREEMENT WITH PRODUCTION. `is_critical` here means the
+ENGINE's branching -- best move at least 100cp better than the second
+best -- computed before the player chooses. Production sets is_critical
+from the player's own cp_loss, which makes it the error label itself and
+is why it correlates perfectly with error. Using the stored definition
+would build that circularity into every test, so the harness uses the
+independent one and says so.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from services.detector_test_vocabulary import (
+    ControlRole, EvalState, InjectionLayer, Shape)
+
+__all__ = [
+    "Dials", "Actor", "Corpus", "synthesize", "comparability",
+    "state_of", "ROLE_RECIPES", "recipe_for", "FORMATS", "metamorphic",
+]
+
+#: The epoch the synthetic schedule starts from. Fixed so a corpus is
+#: reproducible: a harness whose timestamps move is not a measurement.
+EPOCH = datetime(2026, 1, 5, 18, 0, tzinfo=timezone.utc)
+
+FORMATS = ("bullet", "blitz", "rapid", "classical")
+#: Seconds a format affords, used for the clock dial's budget.
+FORMAT_BUDGET = {"bullet": 60.0, "blitz": 300.0, "rapid": 600.0,
+                 "classical": 1800.0}
+
+
+@dataclass(frozen=True)
+class Dials:
+    """One actor's policy. Every field is a dial from the approved spec.
+
+    An error rate is the chance of choosing a WORSE ranked move at a
+    decision where such a move exists at `severity_cp` or more. Where a
+    context rate is None the base rate applies, so an actor pushes one
+    dial and leaves the rest at the control's setting.
+    """
+    # --- the error dials ------------------------------------------------
+    base_error: float = 0.02
+    severity_cp: int = 100
+    when_winning: Optional[float] = None
+    when_losing: Optional[float] = None
+    when_critical: Optional[float] = None
+    when_not_critical: Optional[float] = None
+    vs_stronger: Optional[float] = None
+    vs_weaker: Optional[float] = None
+    after_own_blunder: Optional[float] = None
+    during_loss_streak: Optional[float] = None
+    during_win_streak: Optional[float] = None
+    first_in_session: Optional[float] = None
+    late_in_session: Optional[float] = None
+    in_long_session: Optional[float] = None
+    after_break: Optional[float] = None
+    low_clock: Optional[float] = None
+    after_material_gain: Optional[float] = None
+    after_material_loss: Optional[float] = None
+    late_hour: Optional[float] = None
+    by_phase: Mapping[str, float] = field(default_factory=dict)
+    by_centre: Mapping[str, float] = field(default_factory=dict)
+    by_colour: Mapping[str, float] = field(default_factory=dict)
+    by_format: Mapping[str, float] = field(default_factory=dict)
+    queens_off: Optional[float] = None
+    opposite_castling: Optional[float] = None
+    asymmetrical: Optional[float] = None
+    volatile_per_game: Optional[float] = None
+
+    # --- the clock dials ------------------------------------------------
+    base_seconds: float = 15.0
+    seconds_when_critical: Optional[float] = None
+    seconds_when_winning: Optional[float] = None
+    seconds_when_not_critical: Optional[float] = None
+    seconds_in_opening: Optional[float] = None
+    rush_when_error: bool = False
+    ignore_clock: bool = False
+
+    # --- the choice dial ------------------------------------------------
+    #: capture | check | forcing | quiet | passive | active | sacrifice
+    prefer: Optional[str] = None
+    prefer_rate: float = 0.0
+    #: A preference actor never errs: the bias is among SOUND moves, so
+    #: the move chosen is within `sound_margin_cp` of the best.
+    sound_only: bool = False
+    sound_margin_cp: int = 25
+
+    # --- the evidence dial ----------------------------------------------
+    #: Cap the corpus, for the insufficient-evidence role.
+    max_games: Optional[int] = None
+
+    #: A context whose rate REPLACES the max instead of joining it.
+    #: Needed because several rows are about being BETTER somewhere --
+    #: defensive resilience, strong-opponent focus, break effectiveness --
+    #: and a max over candidates can only ever push a rate up.
+    rate_overrides: Mapping[str, float] = field(default_factory=dict)
+
+    #: Force every game's result. Win-streak deterioration says errors
+    #: rise "despite continued favorable results", which the default
+    #: errors-cause-losses rule makes impossible to stage.
+    force_result: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Actor:
+    key: str
+    role: ControlRole
+    dials: Dials
+    note: str = ""
+
+
+@dataclass
+class Corpus:
+    """One actor's synthesized evidence, plus what it is made of."""
+    actor: Actor
+    player_data: Any
+    games: List[Dict[str, Any]]
+    decisions: int
+    injected_errors: int
+    eligible: int
+    layer: InjectionLayer = InjectionLayer.L0_MOVES
+    diagnostics: Dict[str, Any] = field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------
+# The six roles, built from one fault description.
+# --------------------------------------------------------------------------
+def _scaled(d: Dials, strength: float) -> Dials:
+    """Rescale every pushed context rate to `strength`, leaving the base.
+
+    This is what makes condition 3 cheap: a scene is defined once at
+    caricature strength and re-run at any strength without re-authoring.
+    """
+    out: Dict[str, Any] = {}
+    for name in d.__dataclass_fields__:
+        v = getattr(d, name)
+        if name in ("base_error", "severity_cp", "sound_margin_cp",
+                    "max_games", "sound_only", "prefer", "rush_when_error",
+                    "ignore_clock"):
+            continue
+        if isinstance(v, float) and name.startswith(
+                ("when_", "vs_", "after_", "during_", "first_", "late_",
+                 "in_", "low_", "queens_", "opposite_", "asymmetrical",
+                 "volatile_")):
+            out[name] = strength
+        elif isinstance(v, dict) and v and name.startswith("by_"):
+            # keep which keys are pushed; rescale the pushed ones
+            hi = max(v.values())
+            out[name] = {k: (strength if val >= hi else d.base_error)
+                         for k, val in v.items()}
+    if d.prefer:
+        out["prefer_rate"] = strength
+    return replace(d, **out) if out else d
+
+
+def _weaken_everywhere(d: Dials, rate: float) -> Dials:
+    """The weak control: errs a lot, uniformly, with NO context pattern.
+
+    This is the role the old harness had no answer for, and the one that
+    separates a behaviour from plain mistake frequency.
+    """
+    flat: Dict[str, Any] = {"base_error": rate}
+    for name in d.__dataclass_fields__:
+        v = getattr(d, name)
+        if isinstance(v, float) and v is not None and name not in (
+                "base_error", "base_seconds", "prefer_rate",
+                "sound_margin_cp"):
+            flat[name] = None
+        elif isinstance(v, dict) and name.startswith("by_"):
+            flat[name] = {}
+    flat["prefer"] = None
+    flat["prefer_rate"] = 0.0
+    return replace(d, **{k: v for k, v in flat.items()
+                         if k in d.__dataclass_fields__})
+
+
+def _invert(d: Dials) -> Dials:
+    """The inverted actor: the same dial pushed the other way.
+
+    Implemented by swapping the pushed context for its opposite where one
+    exists, so "errs when winning" becomes "errs when losing".
+    """
+    OPPOSITE = {
+        "when_winning": "when_losing", "when_losing": "when_winning",
+        "when_critical": "when_not_critical",
+        "when_not_critical": "when_critical",
+        "vs_stronger": "vs_weaker", "vs_weaker": "vs_stronger",
+        "during_loss_streak": "during_win_streak",
+        "during_win_streak": "during_loss_streak",
+        "first_in_session": "late_in_session",
+        "late_in_session": "first_in_session",
+        "after_material_gain": "after_material_loss",
+        "after_material_loss": "after_material_gain",
+    }
+    out: Dict[str, Any] = {}
+    for a, b in OPPOSITE.items():
+        va = getattr(d, a)
+        if va is not None:
+            out[a] = None
+            out[b] = va
+    if d.prefer:
+        MIRROR = {"capture": "quiet", "quiet": "capture",
+                  "check": "quiet", "forcing": "quiet",
+                  "active": "passive", "passive": "active",
+                  "sacrifice": "quiet"}
+        out["prefer"] = MIRROR.get(d.prefer, "quiet")
+    return replace(d, **out) if out else d
+
+
+#: How each role is derived from the fault's own dials. Condition 1.
+ROLE_RECIPES: Dict[ControlRole, str] = {
+    ControlRole.EXTREME_ACTOR: "the fault's dials at the test strength",
+    ControlRole.HEALTHY_CONTROL: "base error 2%, no dial pushed",
+    ControlRole.WEAK_CONTROL: "base error 25% everywhere, no dial pushed",
+    ControlRole.CONFOUNDER_CONTROL:
+        "base error 2%, no dial pushed, but the corpus is restricted to "
+        "the context the clause names as its confound, so difficulty and "
+        "not behaviour explains any rate difference",
+    ControlRole.INVERTED_ACTOR: "the same dial pushed the opposite way",
+    ControlRole.INSUFFICIENT_EVIDENCE_ACTOR:
+        "the fault's dials at the test strength, on 3 games only",
+}
+
+
+def recipe_for(role: ControlRole, fault: Dials, strength: float,
+               weak_rate: float = 0.25) -> Dials:
+    """Derive one role's dials from the fault description."""
+    if role is ControlRole.EXTREME_ACTOR:
+        return _scaled(fault, strength)
+    if role is ControlRole.HEALTHY_CONTROL:
+        return Dials(base_error=0.02, base_seconds=fault.base_seconds,
+                     severity_cp=fault.severity_cp)
+    if role is ControlRole.WEAK_CONTROL:
+        return _weaken_everywhere(fault, weak_rate)
+    if role is ControlRole.CONFOUNDER_CONTROL:
+        return Dials(base_error=0.02, base_seconds=fault.base_seconds,
+                     severity_cp=fault.severity_cp)
+    if role is ControlRole.INVERTED_ACTOR:
+        return _scaled(_invert(fault), strength)
+    if role is ControlRole.INSUFFICIENT_EVIDENCE_ACTOR:
+        return replace(_scaled(fault, strength), max_games=3)
+    raise ValueError("unknown role %r" % role)
+
+
+# --------------------------------------------------------------------------
+# Synthesis: L0 only.
+# --------------------------------------------------------------------------
+def _ctx_rate(d: Dials, ctx: Mapping[str, Any]) -> float:
+    """The error probability at this decision, from the pushed dials.
+
+    The MAXIMUM of the applicable dials, not a sum: two pushed contexts
+    coinciding must not produce a rate above 1.
+    """
+    cands = [d.base_error]
+
+    def add(v):
+        if v is not None:
+            cands.append(v)
+
+    if ctx["winning"]:
+        add(d.when_winning)
+    if ctx["losing"]:
+        add(d.when_losing)
+    if ctx["critical"]:
+        add(d.when_critical)
+    else:
+        add(d.when_not_critical)
+    if ctx["vs_stronger"]:
+        add(d.vs_stronger)
+    if ctx["vs_weaker"]:
+        add(d.vs_weaker)
+    if ctx["after_own_blunder"]:
+        add(d.after_own_blunder)
+    if ctx["loss_streak"]:
+        add(d.during_loss_streak)
+    if ctx["win_streak"]:
+        add(d.during_win_streak)
+    if ctx["first_in_session"]:
+        add(d.first_in_session)
+    if ctx["late_in_session"]:
+        add(d.late_in_session)
+    if ctx["in_long_session"]:
+        add(d.in_long_session)
+    if ctx["after_break"]:
+        add(d.after_break)
+    if ctx["low_clock"]:
+        add(d.low_clock)
+    if ctx["after_material_gain"]:
+        add(d.after_material_gain)
+    if ctx["after_material_loss"]:
+        add(d.after_material_loss)
+    if ctx["late_hour"]:
+        add(d.late_hour)
+    if not ctx["queens_on"]:
+        add(d.queens_off)
+    if ctx["castle_side"] == "opposite":
+        add(d.opposite_castling)
+    if not ctx["symmetrical"]:
+        add(d.asymmetrical)
+    if d.by_phase:
+        add(d.by_phase.get(ctx["phase"]))
+    if d.by_centre:
+        add(d.by_centre.get(ctx["centre"]))
+    if d.by_colour:
+        add(d.by_colour.get(ctx["colour"]))
+    if d.by_format:
+        add(d.by_format.get(ctx["format"]))
+    if d.volatile_per_game is not None and ctx["hot_game"]:
+        add(d.volatile_per_game)
+
+    # An override wins outright. It is the only way to say "and he is
+    # BETTER here", which three registered rows are entirely about.
+    for name, rate in (d.rate_overrides or {}).items():
+        hit = ctx.get(name)
+        if name == "queens_off":
+            hit = not ctx["queens_on"]
+        elif name == "asymmetrical":
+            hit = not ctx["symmetrical"]
+        if hit:
+            return min(1.0, float(rate))
+    return min(1.0, max(cands))
+
+
+def _seconds(d: Dials, ctx: Mapping[str, Any], erred: bool) -> float:
+    if d.ignore_clock:
+        return d.base_seconds
+    s = d.base_seconds
+    if ctx["critical"] and d.seconds_when_critical is not None:
+        s = d.seconds_when_critical
+    elif not ctx["critical"] and d.seconds_when_not_critical is not None:
+        s = d.seconds_when_not_critical
+    if ctx["winning"] and d.seconds_when_winning is not None:
+        s = d.seconds_when_winning
+    if ctx["phase"] == "opening" and d.seconds_in_opening is not None:
+        s = d.seconds_in_opening
+    if erred and d.rush_when_error:
+        s = min(s, 2.0)
+    return max(0.1, s)
+
+
+def _choose(node: Mapping[str, Any], d: Dials, erred: bool,
+            board_kind: Mapping[str, bool],
+            rng: random.Random) -> Tuple[str, float]:
+    """Choose a move from the bank's ranked list: (uci, cp_loss).
+
+    The cp_loss is real Stockfish arithmetic over real ranked
+    evaluations, never a number this module invents.
+    """
+    ranked = [r for r in node["ranked"] if r.get("cp") is not None]
+    if not ranked:
+        return node["played_uci"], 0.0
+    best = ranked[0]["cp"]
+
+    if erred:
+        bad = [r for r in ranked if (best - r["cp"]) >= d.severity_cp]
+        if bad:
+            # Capture temptation, check temptation and premature sacrifice
+            # are all "chose a BAD move OF THIS KIND". Without this the
+            # kind would only ever be expressed among sound moves and
+            # those three rows could not be staged at all.
+            if d.prefer and not d.sound_only:
+                of_kind = [r for r in bad
+                           if board_kind.get(r["uci"] + ":" + d.prefer)]
+                if of_kind:
+                    chosen = rng.choice(of_kind)
+                    return chosen["uci"], float(best - chosen["cp"])
+            chosen = rng.choice(bad)
+            return chosen["uci"], float(best - chosen["cp"])
+        # No error of the required size exists here. Play the best move:
+        # pretending otherwise would put an error in the numerator that
+        # the position never offered.
+        return ranked[0]["uci"], 0.0
+
+    if d.prefer and d.prefer_rate and rng.random() < d.prefer_rate:
+        # Among SOUND moves only, when sound_only -- a preference is not
+        # an error and must never be scored as one.
+        pool = [r for r in ranked
+                if (best - r["cp"]) <= d.sound_margin_cp] if d.sound_only \
+            else ranked
+        wanted = [r for r in pool if board_kind.get(r["uci"] + ":"
+                                                    + d.prefer)]
+        if wanted:
+            chosen = rng.choice(wanted)
+            return chosen["uci"], float(best - chosen["cp"])
+    return ranked[0]["uci"], 0.0
+
+
+#: Memoized per (fen, moves). The same positions are replayed by every
+#: role, every strength and every detector, so without this the sweep
+#: spends its whole life re-parsing the same boards.
+_KINDS_CACHE: Dict[Tuple[str, Tuple[str, ...]], Dict[str, bool]] = {}
+
+
+def _move_kinds(fen: str, ucis: Sequence[str]) -> Dict[str, bool]:
+    key = (fen, tuple(ucis))
+    hit = _KINDS_CACHE.get(key)
+    if hit is not None:
+        return hit
+    out = _move_kinds_uncached(fen, ucis)
+    if len(_KINDS_CACHE) < 400000:
+        _KINDS_CACHE[key] = out
+    return out
+
+
+def _move_kinds_uncached(fen: str, ucis: Sequence[str]) -> Dict[str, bool]:
+    """Which of capture / check / forcing / quiet each move is.
+
+    L0: read off the board, no engine and no detector.
+    """
+    import chess
+    out: Dict[str, bool] = {}
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        return out
+    for u in ucis:
+        try:
+            mv = chess.Move.from_uci(u)
+        except Exception:
+            continue
+        if mv not in board.legal_moves:
+            continue
+        cap = board.is_capture(mv)
+        board.push(mv)
+        chk = board.is_check()
+        board.pop()
+        # A sacrifice: the move puts a man where it can be taken for less
+        # than it is worth. Read off the board by the same plain
+        # attacker/defender count a beginner is taught.
+        try:
+            from services.board_facts import square_is_losing
+            sac = bool(square_is_losing(board, mv))
+        except Exception:
+            sac = False
+        out[u + ":capture"] = cap
+        out[u + ":check"] = chk
+        out[u + ":forcing"] = cap or chk
+        out[u + ":quiet"] = not (cap or chk)
+        out[u + ":active"] = chk or cap
+        out[u + ":passive"] = not (cap or chk)
+        out[u + ":sacrifice"] = sac
+        out[u + ":_is_capture"] = cap
+        out[u + ":_is_check"] = chk
+    return out
+
+
+def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
+               n_games: int, seed: int = 7,
+               context_filter: Optional[str] = None) -> Corpus:
+    """Build one actor's corpus from the shared bank. Writes L0 only.
+
+    `context_filter` restricts the corpus to one context, which is how the
+    confounder control is built: same clean 2% player, but seen only in
+    the context the clause names as its confound.
+    """
+    from services.behaviour_conditioned_rate import (
+        GameFacts, MoveFacts, PlayerData)
+    from services import player_game_sequence as pgs
+
+    rng = random.Random(seed)
+    d = actor.dials
+    trunks = list(bank["trunks"])[:n_games if not d.max_games
+                                 else min(n_games, d.max_games)]
+
+    # --- the synthetic schedule (L0): sessions, breaks, hours ----------
+    # Eight games a sitting, a long sitting every fifth, a real break
+    # between sittings. Fixed, so every actor meets the same structure.
+    games_l0: List[Dict[str, Any]] = []
+    when = EPOCH
+    session_i, session_n = 0, 0
+    for gi, tr in enumerate(trunks):
+        size = 20 if (gi // 8) % 5 == 4 else 8
+        if session_n >= size:
+            when = when + timedelta(minutes=600)      # a real break
+            session_i += 1
+            session_n = 0
+        else:
+            when = when + timedelta(minutes=12)
+        session_n += 1
+        fmt = FORMATS[gi % len(FORMATS)]
+        colour = "white" if tr.get("user_white") else "black"
+        gap = tr.get("rating_gap")
+        try:
+            gap = int(gap) if gap is not None else 0
+        except Exception:
+            gap = 0
+        # Spread the opponent bands evenly so no actor sees more strong
+        # opponents than another.
+        band = (gi % 3)
+        gap = (220 if band == 0 else (-220 if band == 1 else 10))
+        games_l0.append({
+            "game_id": "%s_g%03d" % (actor.key, gi),
+            "trunk": tr,
+            "played_at": when,
+            "user_color": colour,
+            "time_control": fmt,
+            "rating_gap": gap,
+            "user_rating": 1400,
+            "session_hint": session_i,
+        })
+
+    # --- walk the games, choose moves, carry state ---------------------
+    decisions = injected = eligible = 0
+    rows: List[Tuple[str, Dict[str, Any]]] = []
+    results: Dict[str, str] = {}
+    win_streak = loss_streak = 0
+    diag_ctx: Dict[str, int] = {}
+
+    for g in games_l0:
+        hot = (d.volatile_per_game is not None and rng.random() < 0.5)
+        seen_blunder_ply = None
+        material = 0
+        gerrs = 0
+        for node in g["trunk"]["nodes"]:
+            ranked = [r for r in node["ranked"] if r.get("cp") is not None]
+            if not ranked:
+                continue
+            ev = ranked[0]["cp"]
+            facts = node.get("facts") or {}
+            ctx = {
+                "winning": ev >= 200, "losing": ev <= -200,
+                "critical": bool(node.get("is_critical")),
+                "vs_stronger": g["rating_gap"] >= 150,
+                "vs_weaker": g["rating_gap"] <= -150,
+                "after_own_blunder": seen_blunder_ply is not None,
+                "loss_streak": loss_streak >= 3,
+                "win_streak": win_streak >= 3,
+                "first_in_session": False, "late_in_session": False,
+                "in_long_session": False, "after_break": False,
+                "low_clock": False,
+                "after_material_gain": material > 0,
+                "after_material_loss": material < 0,
+                "late_hour": g["played_at"].hour >= 22,
+                "phase": node.get("phase", "middlegame"),
+                "centre": facts.get("centre", "semi_open"),
+                "colour": g["user_color"], "format": g["time_control"],
+                "queens_on": bool(facts.get("queens_on", True)),
+                "castle_side": facts.get("castle_side", ""),
+                "symmetrical": bool(facts.get("symmetrical", True)),
+                "hot_game": hot,
+            }
+            if context_filter and not ctx.get(context_filter):
+                continue
+
+            is_elig = bool((node.get("eligible") or {}).get(
+                str(d.severity_cp), node.get("available_loss", 0)
+                >= d.severity_cp))
+            if is_elig:
+                eligible += 1
+            p = _ctx_rate(d, ctx)
+            erred = is_elig and (rng.random() < p)
+
+            kinds = _move_kinds(node["fen"],
+                                [r["uci"] for r in ranked]) \
+                if (d.prefer and d.prefer_rate) else {}
+            uci, cp_loss = _choose(node, d, erred, kinds, rng)
+            if cp_loss >= d.severity_cp:
+                injected += 1
+                gerrs += 1
+                if seen_blunder_ply is None:
+                    seen_blunder_ply = node["ply"]
+            decisions += 1
+            for k, v in ctx.items():
+                if v is True:
+                    diag_ctx[k] = diag_ctx.get(k, 0) + 1
+
+            k2 = _move_kinds(node["fen"], [uci])
+            secs = _seconds(d, ctx, cp_loss >= d.severity_cp)
+            budget = FORMAT_BUDGET[g["time_control"]]
+            rows.append((g["game_id"], {
+                "move_number": 1 + node["ply"] // 2,
+                "cp_loss": float(cp_loss),
+                "eval_before": float(ev),
+                "eval_after": float(ev - cp_loss),
+                "is_best": cp_loss < 20.0,
+                # ENGINE branching, not our cp_loss label. See the module
+                # docstring: production's definition is the error label.
+                "is_critical": bool(node.get("is_critical")),
+                "is_sacrifice": False,
+                "secs": float(secs),
+                "is_capture": bool(k2.get(uci + ":_is_capture")),
+                "is_check": bool(k2.get(uci + ":_is_check")),
+                "forcing": bool(k2.get(uci + ":forcing")),
+                "best_was_forcing": bool(
+                    _move_kinds(node["fen"], [ranked[0]["uci"]])
+                    .get(ranked[0]["uci"] + ":forcing")),
+                "had_forcing_options": any(
+                    _move_kinds(node["fen"], [r["uci"]])
+                    .get(r["uci"] + ":forcing") for r in ranked[:3]),
+                "phase": node.get("phase", "middlegame"),
+                "secs_ratio": float(secs / (budget / 40.0)),
+                "plies_since_blunder": (None if seen_blunder_ply is None
+                                        else node["ply"] - seen_blunder_ply),
+            }))
+            material += 0
+
+        # the result follows from how badly he played this game: L0.
+        if d.force_result:
+            lost = (d.force_result == "loss")
+        else:
+            lost = gerrs >= max(
+                2, int(0.08 * max(1, len(g["trunk"]["nodes"]))))
+        results[g["game_id"]] = "loss" if lost else "win"
+        if lost:
+            loss_streak += 1
+            win_streak = 0
+        else:
+            win_streak += 1
+            loss_streak = 0
+
+    # --- let the REAL sequence module compute sessions and streaks -----
+    seq_input = [{"game_id": g["game_id"],
+                  "played_at_utc": g["played_at"].isoformat(),
+                  "result": results[g["game_id"]],
+                  "user_color": g["user_color"],
+                  "user_rating": g["user_rating"]} for g in games_l0]
+    pos = pgs.positions(seq_input)
+
+    pd = PlayerData(user_id=actor.key)
+    for g in games_l0:
+        gid = g["game_id"]
+        p = pos.get(gid)
+        res = results[gid]
+        pd.games[gid] = GameFacts(
+            game_id=gid, rating_gap=g["rating_gap"],
+            time_control=g["time_control"], result=res,
+            user_color=g["user_color"],
+            played_at=g["played_at"].isoformat(),
+            user_rating=g["user_rating"],
+            won=(res == "win"), lost=(res == "loss"),
+            index_in_session=(p.index_in_session if p else None),
+            session_size=(p.session_size if p else None),
+            gap_before_minutes=(p.gap_before_minutes if p else None),
+            wins_before=(p.wins_before if p else None),
+            losses_before=(p.losses_before if p else None))
+    for gid, r in rows:
+        pd.moves.append(MoveFacts(game_id=gid, **r))
+
+    return Corpus(actor=actor, player_data=pd, games=games_l0,
+                  decisions=decisions, injected_errors=injected,
+                  eligible=eligible,
+                  diagnostics={"contexts": diag_ctx,
+                               "results": {"win": sum(
+                                   1 for v in results.values() if v == "win"),
+                                   "loss": sum(1 for v in results.values()
+                                               if v == "loss")}})
+
+
+# --------------------------------------------------------------------------
+# Condition 2, measured rather than assumed.
+# --------------------------------------------------------------------------
+def comparability(corpora: Sequence[Corpus]) -> Dict[str, Any]:
+    """Are these corpora actually comparable on everything but behaviour?
+
+    Shared trunks make this true by construction, so this function exists
+    to catch the day that stops being true. It reports the spread of each
+    contextual factor across corpora; anything but a near-zero spread on
+    a factor that is not the behaviour under test is a confound.
+    """
+    out: Dict[str, Any] = {"n": len(corpora), "factors": {}}
+    if not corpora:
+        return out
+
+    def dist(c: Corpus, key):
+        vals: Dict[Any, int] = {}
+        for m in c.player_data.moves:
+            g = c.player_data.game_of(m)
+            v = key(m, g)
+            vals[v] = vals.get(v, 0) + 1
+        tot = sum(vals.values()) or 1
+        return {k: v / tot for k, v in vals.items()}
+
+    FACTORS = {
+        "time_control": lambda m, g: g.time_control if g else None,
+        "user_color": lambda m, g: g.user_color if g else None,
+        "rating_gap_band": lambda m, g: (
+            "stronger" if (g and (g.rating_gap or 0) >= 150) else
+            "weaker" if (g and (g.rating_gap or 0) <= -150) else "even"),
+        "phase": lambda m, g: m.phase,
+        "is_critical": lambda m, g: bool(m.is_critical),
+    }
+    for name, key in FACTORS.items():
+        dists = [dist(c, key) for c in corpora]
+        keys = set()
+        for dd in dists:
+            keys |= set(dd)
+        spread = {}
+        for k in keys:
+            vs = [dd.get(k, 0.0) for dd in dists]
+            spread[str(k)] = round(max(vs) - min(vs), 4)
+        worst = max(spread.values()) if spread else 0.0
+        out["factors"][name] = {"max_spread": worst, "by_value": spread,
+                                "comparable": worst <= 0.02}
+    out["eligible_spread"] = (max(c.eligible for c in corpora)
+                              - min(c.eligible for c in corpora))
+    out["decision_spread"] = (max(c.decisions for c in corpora)
+                              - min(c.decisions for c in corpora))
+    out["all_comparable"] = all(f["comparable"]
+                                for f in out["factors"].values())
+    return out
+
+
+# --------------------------------------------------------------------------
+# Condition 4: turn a bus result into exactly one state.
+# --------------------------------------------------------------------------
+def state_of(detector_id: str, bus_out: Mapping[str, Any]) -> Tuple[
+        EvalState, Optional[float], str]:
+    """Read one detector's outcome out of a bus run, as ONE of the seven.
+
+    The distinction the old harness lost: a row in `errors` is ERROR, a
+    row in `skipped` is NOT_APPLICABLE or MISSING_DATA depending on its
+    reason, a fired row carrying `_null` is a measured null and therefore
+    NO_FIRE or ABSTAIN depending on whether it had the power to see
+    anything, and a row in none of them was NOT_EXECUTED.
+    """
+    errs = bus_out.get("errors") or {}
+    if detector_id in errs:
+        return EvalState.ERROR, None, str(errs[detector_id])[:160]
+
+    fired = bus_out.get("fired") or {}
+    if detector_id in fired:
+        v = fired[detector_id] or {}
+        delta = v.get("delta")
+        if v.get("_null"):
+            mde = v.get("mde_pp")
+            if mde is None or mde > 15.0:
+                return (EvalState.ABSTAIN, delta,
+                        "measured null with no power: mde=%s" % mde)
+            return (EvalState.NO_FIRE, delta,
+                    "measured null, powered to %.1fpp" % mde)
+        return EvalState.FIRE, delta, ""
+
+    skipped = bus_out.get("skipped") or {}
+    if detector_id in skipped:
+        why = str(skipped[detector_id])
+        low = why.lower()
+        if any(w in low for w in ("missing", "no data", "absent",
+                                 "unavailable", "not enough", "too few")):
+            return EvalState.MISSING_DATA, None, why[:160]
+        return EvalState.NOT_APPLICABLE, None, why[:160]
+
+    return EvalState.NOT_EXECUTED, None, "not present in the bus result"
+
+
+# --------------------------------------------------------------------------
+# Condition 6: metamorphic relations.
+# --------------------------------------------------------------------------
+#: Each entry: change one property of the actor, and say what must happen
+#: to the detector's answer. These are relations, not thresholds, so they
+#: hold at every strength.
+METAMORPHIC = {
+    "reverse_opponent_bands": (
+        "swap vs_stronger and vs_weaker",
+        "a detector keyed on opponent strength must stop firing, and its "
+        "mirror row must start"),
+    "remove_the_context": (
+        "move the pushed rate onto the base rate, same total errors",
+        "a detector keyed on the CONTEXT must stop firing even though the "
+        "error count is unchanged -- this is the test that separates a "
+        "conditioned rate from a mistake count"),
+    "rushed_but_correct": (
+        "keep the short move times, remove the errors",
+        "a detector reading speed as a fault must stop firing"),
+    "errors_but_unhurried": (
+        "keep the errors, restore normal move times",
+        "a detector that claims rushing must stop firing"),
+    "necessary_not_passive": (
+        "make the passive move the objectively best one",
+        "a detector calling it passivity must stop firing"),
+}
+
+
+def metamorphic(fault: Dials, relation: str, strength: float) -> Dials:
+    """Apply one metamorphic change to a fault's dials."""
+    d = _scaled(fault, strength)
+    if relation == "reverse_opponent_bands":
+        return replace(d, vs_stronger=d.vs_weaker, vs_weaker=d.vs_stronger)
+    if relation == "remove_the_context":
+        # Same expected number of errors, spread evenly instead of
+        # concentrated in the context. The numerator stays, the pattern
+        # goes.
+        pushed = [getattr(d, n) for n in d.__dataclass_fields__
+                  if isinstance(getattr(d, n), float)
+                  and n.startswith(("when_", "vs_", "after_", "during_",
+                                    "first_", "late_", "in_", "low_"))]
+        flat = _weaken_everywhere(d, max(pushed) / 3.0 if pushed
+                                  else d.base_error)
+        return flat
+    if relation == "rushed_but_correct":
+        return replace(_weaken_everywhere(d, 0.02),
+                       base_seconds=1.5, seconds_when_critical=1.5)
+    if relation == "errors_but_unhurried":
+        return replace(d, base_seconds=30.0, seconds_when_critical=30.0,
+                       seconds_when_winning=30.0, rush_when_error=False)
+    if relation == "necessary_not_passive":
+        return replace(d, prefer=None, prefer_rate=0.0)
+    raise ValueError("unknown metamorphic relation %r" % relation)

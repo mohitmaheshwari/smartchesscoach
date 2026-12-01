@@ -599,7 +599,7 @@
    "actor": "focuses_on_stronger",
    "control": "intimidated_by_stronger",
    "note": "",
-   "shape": "must_not_fire",
+   "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
    "runs_now": true
@@ -695,7 +695,7 @@
    "actor": "recovers_after_error",
    "control": "post_blunder_collapse",
    "note": "",
-   "shape": "must_not_fire",
+   "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
    "runs_now": true
@@ -1015,7 +1015,7 @@
    "actor": "recovers_after_error",
    "control": "post_blunder_collapse",
    "note": "",
-   "shape": "must_not_fire",
+   "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
    "runs_now": true
@@ -1063,7 +1063,7 @@
    "actor": "defensive_resilient",
    "control": "collapses_under_pressure",
    "note": "",
-   "shape": "must_not_fire",
+   "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
    "runs_now": true
@@ -1127,7 +1127,7 @@
    "actor": "comeback_player",
    "control": "flat_control",
    "note": "",
-   "shape": "must_not_fire",
+   "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
    "runs_now": false
@@ -1303,7 +1303,7 @@
    "actor": "session_fatigue",
    "control": "flat_control",
    "note": "",
-   "shape": "must_not_fire",
+   "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
    "runs_now": true

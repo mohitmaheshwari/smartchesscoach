@@ -673,8 +673,15 @@ for _i in ("CG-01-08", "CG-18-01", "CG-18-05", "CG-18-06", "CG-18-07",
            "CG-21-13", "CG-21-14", "CG-21-15", "CG-21-16", "CG-21-17",
            "CG-21-18", "CG-21-19", "CG-21-20", "CG-21-21", "CG-21-22"):
     SHAPE_OF[_i] = "slice"
-for _i in ("CG-18-13", "CG-18-16", "CG-03-05", "CG-01-11", "CG-03-08",
-           "CG-03-12", "CG-01-05", "CG-04-08"):
+# CORRECTED 2026-12-01. I had eight rows here, conflating "the actor is
+# a good player" with "the detector must stay silent". Strong-opponent
+# focus, confidence recovery, post-blunder recovery, defensive
+# resilience, comeback ability and break effectiveness all FIRE to
+# report something good -- their actor must make them fire, like any
+# other fault-shaped row. Only two are genuinely inverted: the actor
+# does the surface behaviour WITHOUT the damage, and a fire is the
+# detector reading a proxy.
+for _i in ("CG-18-13", "CG-18-16"):
     SHAPE_OF[_i] = "must_not_fire"
 for _i in list(SCENES):
     if _i.startswith("CG-06-"):
