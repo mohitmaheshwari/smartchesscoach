@@ -239,6 +239,9 @@ async def grade(db, user_id: str, position_id: str, move_uci: str,
         "correct": bool(correct),
         "accepted_as": "best" if exact else "also_works" if also_works else None,
         "answer_san": answer_san,
+        # The board draws the answer when he gets it wrong. Naming a move in
+        # prose and leaving a static board above it makes him find it twice.
+        "answer_uci": answer if answer_san else "",
         "teaching": teaching,
         # What they believed, when they got it wrong and told us why.
         "belief_lead": (option.belief_lead if option and not correct else ""),
@@ -438,4 +441,5 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
         answer_san = board.san(chess.Move.from_uci(answer))
     except Exception:
         answer_san = ""
-    return {"ok": True, "correct": bool(correct), "answer_san": answer_san}
+    return {"ok": True, "correct": bool(correct), "answer_san": answer_san,
+            "answer_uci": answer if answer_san else ""}

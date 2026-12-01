@@ -23,8 +23,24 @@
  * drill.
  *
  * NO NUMBERS anywhere the player can see -- not a score, not a count, not
- * "3 of 10". A test asserts it, because an authored string that drifts never
- * errors on its own.
+ * "3 of 10". MotifFindDrill.test.jsx asserts it. (Until 2026-12-01 this
+ * header claimed a test already did; there was no test file for this page at
+ * all, which is exactly how an authored string drifts without erroring.)
+ *
+ * THE ANSWER IS DRAWN, NOT ONLY NAMED (2026-12-01). Mohit, on the live page:
+ * "very very bad UX, completely rough". The worst of it was not the spacing.
+ * Getting it wrong printed "The move was Be3." under a board still showing
+ * the move he had just played, so he had to find the answer a second time,
+ * unaided, in his head. Now a wrong answer puts the ORIGINAL position back
+ * with two arrows on it -- red for what he played, green for the move -- and
+ * the board is the explanation rather than a decoration above one.
+ *
+ * Two smaller faults fixed with it:
+ *   - LichessBoard defaults showCoordinates to TRUE, which labels all 64
+ *     squares. Its own comment calls that "clutter on a board you are actually
+ *     playing on". This page never overrode it. Now: edge coordinates only.
+ *   - The question and the verdict were the same amber card, so the eye could
+ *     not tell the prompt from the answer.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -33,7 +49,7 @@ import LichessBoard from "@/components/LichessBoard";
 import { API } from "@/App";
 import Layout from "@/components/Layout";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
-import { ArrowRight, Check, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 
 // Two sources, one page. `motif` serves pin and skewer from positions this
 // player's own games produced; `theme` serves topics our own games cannot prove
@@ -56,6 +72,25 @@ const TITLES = {
   pin: "Pins",
   skewer: "Skewers",
 };
+
+/** "e2e4" -> ["e2", "e4"]. Anything else -> null, so a bad value draws nothing. */
+const squaresOf = (uci) => {
+  const s = String(uci || "");
+  return /^[a-h][1-8][a-h][1-8]/.test(s) ? [s.slice(0, 2), s.slice(2, 4)] : null;
+};
+
+function Shell({ user, children, testid }) {
+  return (
+    <Layout user={user}>
+      <div
+        className="experience-page experience-learning-page mx-auto max-w-5xl px-5 py-8 lg:px-8"
+        data-testid={testid}
+      >
+        {children}
+      </div>
+    </Layout>
+  );
+}
 
 export default function MotifFindDrill({ user, source = "motif" }) {
   const api = SOURCES[source] || SOURCES.motif;
@@ -102,9 +137,26 @@ export default function MotifFindDrill({ user, source = "motif" }) {
     };
   }, [motif, count]);
 
-  // The board shows the position until a move is made, then the move, so the
-  // player sees what they played while they read the verdict.
-  const shownFen = boardFen || position?.fen || "";
+  const wrong = phase === "done" && verdict && !verdict.correct;
+
+  /* The board shows the position until a move is made, then the move, so he
+     sees what he played while he reads the verdict. EXCEPT when he was wrong:
+     then it goes back to the position the question was asked about, because
+     that is the only board the answer is a legal move on. */
+  const shownFen = wrong ? position?.fen || "" : boardFen || position?.fen || "";
+
+  /* Red for what he played, green for the move. Colour NAMES, never hex --
+     LichessBoard maps names to chessground brushes and silently turns an
+     unrecognised value blue (memory: one-chessboard, 2026-11-26). */
+  const arrows = useMemo(() => {
+    if (!wrong) return [];
+    const out = [];
+    const played = squaresOf(moveUci);
+    const answer = squaresOf(verdict && verdict.answer_uci);
+    if (played) out.push([played[0], played[1], "red"]);
+    if (answer) out.push([answer[0], answer[1], "green"]);
+    return out;
+  }, [wrong, moveUci, verdict]);
 
   const orientation = useMemo(
     () => (position?.to_move === "black" ? "black" : "white"),
@@ -185,23 +237,22 @@ export default function MotifFindDrill({ user, source = "motif" }) {
   const title = source === "theme"
     ? TOPIC_TITLES[motif] || (dailyIdea ? lesson.title || "Today's idea" : undefined)
     : TITLES[motif];
+
   if (!title) {
     return (
-      <Layout user={user}>
-        <div className="max-w-[620px] mx-auto px-6 py-8">
-          <p className="text-[14px] text-foreground">There is no drill for that.</p>
-        </div>
-      </Layout>
+      <Shell user={user}>
+        <p className="text-body text-foreground">There is no drill for that.</p>
+      </Shell>
     );
   }
 
   if (loading) {
     return (
-      <Layout user={user}>
-        <div className="max-w-[620px] mx-auto px-6 py-8">
-          <p className="text-[14px] text-muted-foreground">Loading…</p>
-        </div>
-      </Layout>
+      <Shell user={user}>
+        {/* A board-shaped hole, so the page does not jump when it arrives. */}
+        <div className="h-5 w-28 animate-pulse rounded bg-foreground/10" />
+        <div className="mt-6 aspect-square w-full max-w-[520px] animate-pulse rounded-2xl bg-foreground/5" />
+      </Shell>
     );
   }
 
@@ -211,14 +262,12 @@ export default function MotifFindDrill({ user, source = "motif" }) {
   // Every puzzle of today's task answered: back to the day card, which ticks it.
   if (!position && fromToday && idx > 0) {
     return (
-      <Layout user={user}>
-        <div className="mx-auto max-w-[620px] px-6 py-8" data-testid="motif-find-drill-today-done">
-          <p className="mb-4 text-body text-foreground">That is today's set done.</p>
-          <button onClick={() => navigate("/home")} className="cg-primary-action">
-            Back to today <ArrowRight className="h-4 w-4" strokeWidth={2} />
-          </button>
-        </div>
-      </Layout>
+      <Shell user={user} testid="motif-find-drill-today-done">
+        <p className="text-lead text-foreground">That is today&rsquo;s set done.</p>
+        <button onClick={() => navigate("/home")} className="cg-primary-action mt-5">
+          Back to today <ArrowRight className="h-4 w-4" strokeWidth={2} />
+        </button>
+      </Shell>
     );
   }
 
@@ -230,131 +279,174 @@ export default function MotifFindDrill({ user, source = "motif" }) {
         ? "This drill is not ready yet."
         : "There is nothing to practise here right now.";
     return (
-      <Layout user={user}>
-        <div className="max-w-[620px] mx-auto px-6 py-8" data-testid="motif-find-drill-empty">
-          <p className="text-[14px] text-foreground mb-4">{message}</p>
-          <button
-            onClick={() => navigate("/lab")}
-            className="h-10 px-5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[14px] inline-flex items-center gap-2"
-          >
-            Back to the lab <ArrowRight className="h-4 w-4" strokeWidth={2} />
-          </button>
-        </div>
-      </Layout>
+      <Shell user={user} testid="motif-find-drill-empty">
+        <p className="max-w-md text-lead text-foreground">{message}</p>
+        <button onClick={() => navigate("/lab")} className="cg-primary-action mt-5">
+          Back to the lab <ArrowRight className="h-4 w-4" strokeWidth={2} />
+        </button>
+      </Shell>
     );
   }
 
   const fromOwnGame = position.source === "own_game";
 
   return (
-    <Layout user={user}>
-      <div
-        className="experience-page experience-learning-page max-w-[620px] mx-auto px-6 py-8"
-        data-testid="motif-find-drill"
+    <Shell user={user} testid="motif-find-drill">
+      <button
+        onClick={() => navigate(fromToday ? "/home" : "/training")}
+        className="inline-flex items-center gap-1.5 text-meta uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
       >
-        <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground font-semibold">
-          {title}
-        </span>
+        <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2.2} /> Back
+      </button>
 
-        {dailyIdea && lesson.blurb && (
-          <p className="mt-3 text-body text-foreground" data-testid="motif-find-drill-idea">{lesson.blurb}</p>
-        )}
+      <h1 className="mt-3 text-title font-semibold text-foreground">{title}</h1>
 
-        <div className="mt-4 rounded-lg border border-amber-200/60 bg-amber-50/50 dark:bg-amber-950/20 dark:border-amber-900/50 p-3 mb-4">
-          <p className="text-[14px] text-foreground">{position.question}</p>
-        </div>
+      {dailyIdea && lesson.blurb && (
+        <p className="mt-2 max-w-2xl text-note text-muted-foreground" data-testid="motif-find-drill-idea">
+          {lesson.blurb}
+        </p>
+      )}
 
-        <div className="aspect-square w-full max-w-[440px] mx-auto">
-          <LichessBoard
-            fen={shownFen}
-            orientation={orientation}
-            onMove={(m) => m && onDrop(m.from, m.to)}
-            interactive={phase === "solving"}
-            viewOnly={phase !== "solving"}
-            showDests={phase === "solving"}
-          />
-        </div>
+      {/* The prompt, stated once, in the reading column. Deliberately NOT the
+          amber of the verdict: the question and the answer were the same card
+          before this, and the eye could not tell them apart. */}
+      <p className="mt-4 max-w-2xl text-lead leading-snug text-foreground">
+        {position.question}
+      </p>
 
-        {phase === "solving" && (
-          <p className="mt-3 text-[12px] text-muted-foreground text-center">
-            {position.task_line}
-          </p>
-        )}
-
-        {fromOwnGame && (
-          <p className="mt-3 text-[12px] text-muted-foreground text-center">
-            This one came from one of your own games.
-          </p>
-        )}
-
-        {phase === "reason" && (
-          <div className="mt-5 rounded-lg border border-border p-4" data-testid="motif-find-drill-reason">
-            <p className="text-[14px] text-foreground mb-3">{position.reason_prompt}</p>
-            <div className="space-y-2">
-              {(position.reason_options || []).map((option) => (
-                <button
-                  key={option.id}
-                  onClick={() => submit(option.id)}
-                  className="w-full text-left px-3 py-2.5 rounded-lg border border-border hover:border-amber-500 text-[13px] text-foreground"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+      <div className="mt-7 grid gap-7 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-9">
+        <div>
+          <div className="aspect-square w-full max-w-[520px] overflow-hidden rounded-xl ring-1 ring-border">
+            <LichessBoard
+              fen={shownFen}
+              orientation={orientation}
+              onMove={(m) => m && onDrop(m.from, m.to)}
+              interactive={phase === "solving"}
+              viewOnly={phase !== "solving"}
+              showDests={phase === "solving"}
+              arrows={arrows}
+              // All 64 squares labelled is clutter on a board being played on;
+              // the edge letters and numbers are what every chess site shows.
+              showCoordinates={false}
+              edgeCoordinates
+            />
           </div>
-        )}
 
-        {phase === "done" && verdict && (
-          <div
-            className={`mt-5 rounded-lg border-l-4 p-4 ${
-              verdict.correct
-                ? "border-l-emerald-500 bg-emerald-500/10"
-                : "border-l-amber-500 bg-amber-500/10"
-            }`}
-            data-testid="motif-find-drill-verdict"
-          >
-            <p className="text-[14px] font-medium text-foreground mb-1 inline-flex items-center gap-2">
-              {verdict.correct ? (
-                <Check className="h-4 w-4 text-emerald-600" strokeWidth={2.5} />
-              ) : (
-                <X className="h-4 w-4 text-amber-600" strokeWidth={2.5} />
-              )}
-              {verdict.correct
-                ? verdict.accepted_as === "also_works"
-                  ? "That works too — it makes the same line."
-                  : "That is the move."
-                : "Not this one."}
-            </p>
+          <div className="mt-3 flex max-w-[520px] flex-wrap items-center justify-between gap-2">
+            {phase === "solving" ? (
+              <p className="text-note text-muted-foreground">{position.task_line}</p>
+            ) : (
+              <span />
+            )}
+            {fromOwnGame && (
+              <span className="rounded-full border border-border px-2.5 py-1 text-meta uppercase tracking-wider text-muted-foreground">
+                From your own game
+              </span>
+            )}
+          </div>
+        </div>
 
-            {verdict.belief_lead && (
-              <p className="text-[13px] text-foreground mt-2">{verdict.belief_lead}</p>
-            )}
-            {verdict.correction && (
-              <p className="text-[13px] text-foreground mt-2">{verdict.correction}</p>
-            )}
-            {!verdict.correct && verdict.answer_san && (
-              <p className="text-[13px] text-foreground mt-2">
-                The move was {verdict.answer_san}.
+        <div className="lg:sticky lg:top-8">
+          {phase === "solving" && (
+            <div className="rounded-xl border border-dashed border-border p-5">
+              <p className="text-note text-muted-foreground">
+                Make the move on the board when you see it.
               </p>
-            )}
+            </div>
+          )}
 
-            <p className="text-[12px] text-muted-foreground mt-3">{verdict.teaching}</p>
+          {phase === "reason" && (
+            <div className="rounded-xl border border-border bg-card p-5" data-testid="motif-find-drill-reason">
+              <p className="text-note font-medium text-foreground">{position.reason_prompt}</p>
+              <div className="mt-4 space-y-2">
+                {(position.reason_options || []).map((option) => (
+                  <button
+                    key={option.id}
+                    onClick={() => submit(option.id)}
+                    className="min-h-[48px] w-full rounded-lg border border-border px-4 py-3 text-left text-note text-foreground transition-all hover:-translate-y-px hover:border-amber-500 hover:bg-amber-500/5"
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-            <button
-              onClick={next}
-              className="mt-4 h-10 px-5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[14px] inline-flex items-center gap-2"
+          {phase === "done" && verdict && (
+            <div
+              className={`overflow-hidden rounded-xl border ${
+                verdict.correct ? "border-emerald-500/40" : "border-amber-500/40"
+              }`}
+              data-testid="motif-find-drill-verdict"
             >
-              Next one <ArrowRight className="h-4 w-4" strokeWidth={2} />
-            </button>
-          </div>
-        )}
+              <div
+                className={`flex items-center gap-2.5 px-5 py-4 ${
+                  verdict.correct ? "bg-emerald-500/10" : "bg-amber-500/10"
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                    verdict.correct ? "bg-emerald-500/20" : "bg-amber-500/20"
+                  }`}
+                >
+                  {verdict.correct ? (
+                    <Check className="h-4 w-4 text-emerald-600" strokeWidth={2.6} />
+                  ) : (
+                    <X className="h-4 w-4 text-amber-600" strokeWidth={2.6} />
+                  )}
+                </span>
+                <p className="text-lead font-semibold leading-tight text-foreground">
+                  {verdict.correct
+                    ? verdict.accepted_as === "also_works"
+                      ? "That works too."
+                      : "That is the move."
+                    : "Not this one."}
+                </p>
+              </div>
 
-        {error && (
-          <p className="mt-4 text-[12px] text-red-600 dark:text-red-400" role="alert">
-            {error}
-          </p>
-        )}
+              <div className="space-y-3 px-5 py-4">
+                {verdict.correct && verdict.accepted_as === "also_works" && (
+                  <p className="text-note text-foreground">It makes the same line.</p>
+                )}
+
+                {!verdict.correct && verdict.answer_san && (
+                  // The arrows on the board carry this; the words name it.
+                  <p className="text-note text-foreground">
+                    The move was{" "}
+                    <strong className="font-semibold">{verdict.answer_san}</strong>
+                    {arrows.length > 1 ? (
+                      <span className="text-muted-foreground"> — green on the board.</span>
+                    ) : null}
+                  </p>
+                )}
+
+                {verdict.belief_lead && (
+                  <p className="text-note text-foreground">{verdict.belief_lead}</p>
+                )}
+                {verdict.correction && (
+                  <p className="text-note text-foreground">{verdict.correction}</p>
+                )}
+
+                {verdict.teaching && (
+                  <p className="border-t border-border pt-3 text-note text-muted-foreground">
+                    {verdict.teaching}
+                  </p>
+                )}
+
+                <button onClick={next} className="cg-primary-action mt-1 w-full justify-center">
+                  Next one <ArrowRight className="h-4 w-4" strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <p className="mt-4 text-note text-red-600 dark:text-red-400" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       </div>
-    </Layout>
+    </Shell>
   );
 }
