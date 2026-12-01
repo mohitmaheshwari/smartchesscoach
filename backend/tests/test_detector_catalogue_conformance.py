@@ -62,6 +62,12 @@ VALID_NAMESPACES = {
     # exceed the weakest input it reads. Sharing the namespace would hide
     # exactly the distinction that cap depends on.
     "composite",
+    # Added 2026-12-01 with the nineteen Pawn-structure rows. Separate
+    # from "gap" because these are STRUCTURE reads -- what the pawns are
+    # doing -- and separate from "concept" because the three incumbents
+    # under that namespace were measured and two of them were silent on
+    # all 13,058 decisions while the third answered a different question.
+    "structure",
 }
 
 

@@ -817,6 +817,17 @@ from services import detector_session_outcomes  # noqa: E402,F401
 
 
 # --------------------------------------------------------------------------
+# The nineteen remaining Pawn-structure rows. Built after CG-12-01 and
+# CG-12-05 were measured firing on 36.7% and 19.1% of every decision for
+# the same reason -- each asked what the board CONTAINED, not what the
+# move DID -- and after reading all 21 "must not fire" columns together
+# showed they exclude the same three things: forced, nominal, justified.
+# That gate lives once, in services/pawn_structure_facts.py.
+# --------------------------------------------------------------------------
+from services import pawn_structure_detectors  # noqa: E402,F401
+
+
+# --------------------------------------------------------------------------
 # Composite profiles: the 25 CG-25 rows, built on Mohit's ruling of
 # 2026-11-30 ("build them fully, assume inputs are correct").
 #

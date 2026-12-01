@@ -45,8 +45,19 @@ import services.detector_catalogue                             # noqa: E402,F401
 from services.detector_scenes import SCENES, Scene             # noqa: E402
 from services.detector_test_harness import (                   # noqa: E402
     Actor, Corpus, METAMORPHIC, comparability, metamorphic,
-    factor_independence, measure_evidence_floor, move_scope_rate,
-    projection_check, recipe_for, state_of, synthesize, two_proportion_p)
+    factor_independence, factors_of, measure_evidence_floor,
+    move_scope_rate, projection_check, recipe_for, state_of, synthesize,
+    two_proportion_p)
+
+
+def _slice_keys(detector_id: str):
+    """The slice and baseline this row compares, from the one definition
+    file that owns them, so the runner cannot drift from the engine."""
+    from data.conditioned_rate_definitions import ROWS
+    for row in ROWS:
+        if row.detector_id == detector_id:
+            return row.slice_key, row.baseline_key
+    return None, None
 from services.detector_test_vocabulary import (                # noqa: E402
     ControlRole, EvalState, SceneResult, Shape, ValidationGrade,
     judge_scene)
@@ -227,7 +238,16 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
     # Comparability is ACROSS roles and cannot see a factor that is a
     # function of another INSIDE the corpus. That gap emptied the warm-up
     # row's slice: every first-in-session game was bullet.
-    ind = factor_independence(corpora[ControlRole.HEALTHY_CONTROL])
+    #
+    # Scoped to the factors THIS ROW slices on. Unscoped it blocked 25 of
+    # 36 rows on one sweep, because the healthy control wins nearly every
+    # game by construction, so `result` is near-constant in his corpus
+    # and colour, format and session length each collapse onto it -- and
+    # not one of the blocked rows reads colour, format or result.
+    ind = factor_independence(
+        corpora[ControlRole.HEALTHY_CONTROL],
+        factors=factors_of(_slice_keys(scene.detector_id)[0],
+                           _slice_keys(scene.detector_id)[1]))
 
     res = SceneResult(detector_id=scene.detector_id,
                       shape=Shape.FAULT, strength=strength,

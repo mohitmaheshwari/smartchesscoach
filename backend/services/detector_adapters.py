@@ -60,7 +60,13 @@ _SHAPE_ROWS = {
     "h7_attack":            ("CG-09-17", "Greek gift attack", None),
     "queen_knight_mate":    ("CG-09-19", "Queen and knight mate", None),
     "strong_knight_square": ("CG-11-07", "Outpost recognition", None),
-    "weak_squares":         ("CG-12-18", "Weak-square creation", None),
+    # REMOVED 2026-12-01. CG-12-11, CG-12-14 and CG-12-18 are now
+    # served by services/pawn_structure_detectors.py. Measured on
+    # 13,058 real decisions, the adapters here fired 0, 0 and 1,548
+    # times: two never answered their row at all, and the third
+    # answered a different question -- a static colour-complex read
+    # with `executing_move: null`, where CG-12-18 asks whether a
+    # PAWN MOVE gave up sustainable pawn control of a square.
 }
 
 
@@ -222,8 +228,6 @@ _CONCEPT_ROWS = {
                                  ("CG-14-36", "King centralization"),
     "endgame_curriculum__queen_vs_pawn__stalemate_tricks":
                                  ("CG-14-45", "Stalemate resources"),
-    "concept_central_pawn_break": ("CG-12-11", "Pawn break timing"),
-    "concept_minority_attack":   ("CG-12-14", "Pawn minority attack"),
     "concept_prophylactic_king_tuck":
                                  ("CG-17-10", "Prophylactic planning"),
     "concept_rook_open_file":    ("CG-11-08", "Open-file control"),

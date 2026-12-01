@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-30",
+ "generated": "2026-12-01",
  "waivers": [
   {
    "id": "CG-01-02",
@@ -887,118 +887,6 @@
    "id": "CG-11-25",
    "name": "Positional deterioration",
    "category": "Middlegame positional skills",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-02",
-   "name": "Doubled pawn handling",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-03",
-   "name": "Backward pawn exploitation",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-04",
-   "name": "Hanging pawn handling",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-06",
-   "name": "Passed pawn advancement",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-07",
-   "name": "Passed pawn blockade",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-08",
-   "name": "Connected passed pawns",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-09",
-   "name": "Protected passed pawns",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-10",
-   "name": "Pawn chain understanding",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-12",
-   "name": "Pawn tension management",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-13",
-   "name": "Pawn majority utilization",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-15",
-   "name": "Pawn island management",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-16",
-   "name": "Irreversible pawn move",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-17",
-   "name": "Pawn shield damage",
-   "category": "Pawn structure",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-12-19",
-   "name": "Closed-center handling",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-20",
-   "name": "Open-center handling",
-   "category": "Pawn structure",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-12-21",
-   "name": "Pawn structure transition",
-   "category": "Pawn structure",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
   },

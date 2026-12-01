@@ -44,7 +44,8 @@ import math
 import random
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import (Any, Dict, List, Mapping, Optional, Sequence, Set,
+                    Tuple)
 
 from services.detector_test_vocabulary import (
     ControlRole, EvalState, InjectionLayer, Shape)
@@ -1291,8 +1292,52 @@ def measure_evidence_floor(bank, detector_id: str, scope: str,
 # This asks a different question: inside ONE corpus, is any pair of
 # contextual factors perfectly predictable from the other?
 # --------------------------------------------------------------------------
-def factor_independence(corpus: "Corpus") -> Dict[str, Any]:
-    """Pairs of game-level factors that determine each other."""
+#: Which game-level factor each slice key reads. A collapsed pair only
+#: spoils a row that slices on one of the factors in it, so the check
+#: needs this to tell a real block from an irrelevant one.
+SLICE_FACTOR = {
+    "opponent_stronger": "rating_band", "opponent_weaker": "rating_band",
+    "opponent_even": "rating_band",
+    "as_white": "user_color", "as_black": "user_color",
+    "tc_bullet": "time_control", "tc_blitz": "time_control",
+    "tc_rapid": "time_control", "tc_classical": "time_control",
+    "in_a_won_game": "result", "in_a_lost_game": "result",
+    "after_loss_streak": "result", "after_win_streak": "result",
+    "not_after_loss": "result", "not_after_win": "result",
+    "no_streak": "result",
+    "first_in_session": "first_in_session",
+    "late_in_session": "first_in_session",
+    "early_in_session": "first_in_session",
+    "in_long_session": "long_session",
+    "in_short_session": "long_session",
+}
+
+
+def factors_of(slice_key: Optional[str],
+               baseline_key: Optional[str]) -> Set[str]:
+    """The game-level factors a row actually slices on. Everything else is
+    a move-level or session-level read and cannot be spoiled by a
+    game-factor pair collapsing."""
+    out: Set[str] = set()
+    for k in (slice_key, baseline_key):
+        if k and k in SLICE_FACTOR:
+            out.add(SLICE_FACTOR[k])
+    return out
+
+
+def factor_independence(corpus: "Corpus",
+                        factors: Optional[Set[str]] = None) -> Dict[str, Any]:
+    """Pairs of game-level factors that determine each other.
+
+    `factors` names the ones THIS ROW slices on. Without it every pair is
+    reported, and that is how 25 of 36 rows came back blocked on one
+    sweep: the healthy control wins nearly every game by construction, so
+    `result` is near-constant in his corpus, so colour, format and
+    session length each collapse onto it -- and not one of the rows
+    blocked that way slices on colour, format or result. A guard that
+    stops a row over a pair the row never reads is a silence, which is
+    the thing it was written to prevent.
+    """
     pd = corpus.player_data
     games = list(pd.games.values())
     if not games:
@@ -1338,15 +1383,22 @@ def factor_independence(corpus: "Corpus") -> Dict[str, Any]:
                           if FACTORS[a](g) == va}
                 n_games = sum(1 for g in games if FACTORS[a](g) == va)
                 if len(subset) == 1 and n_games >= 5:
+                    relevant = (factors is None
+                                or a in factors or b in factors)
                     collapsed.append({
                         "slice": "%s=%s" % (a, va),
                         "confined_to": "%s=%s" % (b, list(subset)[0]),
                         "games": n_games,
+                        "relevant_to_this_row": relevant,
                         "why_it_matters":
                             "every game in this slice has the same %s, so "
                             "a detector that slices on it while holding "
                             "%s fixed loses one arm entirely" % (b, b),
                     })
+    blocking = [c for c in collapsed if c["relevant_to_this_row"]]
     return {"checked": True, "games": len(games),
-            "collapsed_pairs": collapsed,
-            "independent": not collapsed}
+            "row_factors": sorted(factors) if factors else None,
+            "collapsed_pairs": blocking,
+            "collapsed_pairs_elsewhere_in_the_corpus":
+                [c for c in collapsed if not c["relevant_to_this_row"]],
+            "independent": not blocking}
