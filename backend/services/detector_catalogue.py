@@ -828,6 +828,18 @@ from services import pawn_structure_detectors  # noqa: E402,F401
 
 
 # --------------------------------------------------------------------------
+# Tactical-motif rows the board can prove on its own. The fifteen already
+# served here are served by shape_detectors, whose every function reads
+# `detect_x(board)` -- a census of the position, which is the one thing
+# these rows' own "must not fire" columns refuse. The mechanism and the
+# payoff live once, in services/tactic_event_facts.py, and the payoff is
+# proved exhaustively off the board because a stored PV is present on
+# only 30.9% of moves.
+# --------------------------------------------------------------------------
+from services import tactic_motif_detectors  # noqa: E402,F401
+
+
+# --------------------------------------------------------------------------
 # Composite profiles: the 25 CG-25 rows, built on Mohit's ruling of
 # 2026-11-30 ("build them fully, assume inputs are correct").
 #

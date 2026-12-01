@@ -57,7 +57,16 @@ WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 # real decisions, those three incumbents fired 0, 0 and 1,548 times: two
 # never answered their row at all, and the third answered a different
 # question. Waivers fell 346 -> 330, and 330 + 193 = 523.
-COVERAGE_FLOOR = 193
+# 2026-12-01: 193 -> 203. Ten Tactical-motif rows, each measured twice --
+# on 13,058 real decisions from 400 real games, and against the theme
+# labels on 4,423,645 Lichess puzzles, which nobody here wrote. Two of
+# the ten changed shape because of that second measurement: the x-ray
+# row recalled 4.7% of 300 labelled xRayAttack puzzles against 3.50% of
+# arbitrary decisions -- no discrimination at all -- and was rebuilt
+# from the labelled positions to 71.0%, while the algorithm it replaced
+# turned out to be CG-08-08 almost word for word and moved there.
+# Waivers fell 330 -> 320, and 320 + 203 = 523.
+COVERAGE_FLOOR = 203
 
 VALID_NAMESPACES = {
     "gap", "shape", "principle", "concept", "brain", "curriculum",
@@ -75,6 +84,14 @@ VALID_NAMESPACES = {
     # under that namespace were measured and two of them were silent on
     # all 13,058 decisions while the third answered a different question.
     "structure",
+    # Added 2026-12-01 with the eight Tactical-motif rows the board can
+    # prove alone. Separate from "shape" on purpose: every "shape" row is
+    # served by shape_detectors.detect_x(board), a CENSUS of the
+    # position, and each of these rows' own "must not fire" column
+    # refuses a census -- "mere adjacency", "any collinear pieces", "two
+    # aligned pieces that do not cooperate". A motif row claims what the
+    # MOVE did, which is a different claim and so a different namespace.
+    "motif",
 }
 
 

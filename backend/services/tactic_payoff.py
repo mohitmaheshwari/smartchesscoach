@@ -242,5 +242,6 @@ __all__ = [
     "material_balance",
     "best_followup_capture",
     "forced_material_gain",
+    "horizon_limited",
     "proved_payoff_moves",
 ]

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-01",
+ "generated": "2026-11-30",
  "waivers": [
   {
    "id": "CG-01-02",
@@ -317,34 +317,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-08-06",
-   "name": "King fork",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-08-08",
-   "name": "Relative pin",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "unproven",
-   "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-08-11",
-   "name": "Discovered check",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-08-12",
-   "name": "Double check",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-08-14",
    "name": "Deflection",
    "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
@@ -366,39 +338,11 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-08-19",
-   "name": "Interference",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-08-20",
    "name": "Zwischenzug / in-between move",
    "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
    "bucket": "unproven",
    "reason": "code exists and is unvalidated; needs an adapter and a measurement"
-  },
-  {
-   "id": "CG-08-22",
-   "name": "Desperado",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-08-23",
-   "name": "X-ray attack",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-08-26",
-   "name": "Underpromotion",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
   },
   {
    "id": "CG-08-27",
@@ -422,13 +366,6 @@
    "reason": "board-provable; algorithm not yet written"
   },
   {
-   "id": "CG-08-30",
-   "name": "Battery attack",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
    "id": "CG-08-31",
    "name": "Sacrificial combination",
    "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
@@ -438,13 +375,6 @@
   {
    "id": "CG-08-32",
    "name": "Counter-tactic",
-   "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written"
-  },
-  {
-   "id": "CG-08-33",
-   "name": "Cross-pin",
    "category": "Tactical motifs: each has recognition, execution, prevention and retention outcomes",
    "bucket": "board",
    "reason": "board-provable; algorithm not yet written"
