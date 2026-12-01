@@ -19,6 +19,8 @@ Every row lands in exactly one state, and the generator refuses to emit
 if any row has none:
 
   TESTED_SYNTHETIC   a scene exists, it ran, and it passed
+  RULE_TESTED        a composite: its combination rule is tested, and an
+                     end-to-end scene waits on its inputs
   SCENE_READY        a scene exists and has not been run or did not pass
   NEEDS_SCENE        the detector is registered; nobody has authored one
   NEEDS_DETECTOR     a scene or an actor exists; the detector does not
@@ -105,6 +107,8 @@ def build(root: str, results_path: str) -> Dict[str, Any]:
     from services.detector_scenes import SCENES
     from services import detector_bus as bus
     import services.detector_catalogue  # noqa: F401
+    from services.detector_composites import COMPOSITES
+    composite_inputs = {c.detector_id: c.inputs() for c in COMPOSITES}
 
     board = json.load(io.open(os.path.join(root, "data",
                                            "detector_board.json"),
@@ -147,6 +151,23 @@ def build(root: str, results_path: str) -> Dict[str, Any]:
             state, why = "SCENE_READY", "scene ran and did not pass"
         elif has_scene:
             state, why = "SCENE_READY", "scene authored, not yet run"
+        elif registered and shape == "composite":
+            # A composite's test is not an actor-control scene: it has no
+            # behaviour of its own to act out, only a rule over other
+            # detectors' verdicts. That rule IS tested -- no single
+            # signal fires it, two signals from one group do not satisfy
+            # a two-group rule, a veto vetoes, missing inputs skip rather
+            # than quietly say no, and an errored input is not a no. What
+            # it cannot have yet is an end-to-end scene, because most of
+            # its inputs are not built.
+            live = sum(1 for i in composite_inputs.get(did, ())
+                       if i in reg)
+            total = len(composite_inputs.get(did, ()))
+            state = "RULE_TESTED"
+            why = ("the combination rule is tested in "
+                   "tests/test_detector_composites.py; %d of %d inputs are "
+                   "built, so an end-to-end scene waits on the rest"
+                   % (live, total))
         elif registered:
             state, why = ("NEEDS_SCENE",
                           "registered and running, with no scene authored "
