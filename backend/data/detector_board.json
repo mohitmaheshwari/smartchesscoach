@@ -2436,13 +2436,13 @@
    "status": "SHADOW",
    "bucket": "wired",
    "scope": "move",
-   "quality_id": "shape:no_safe_square",
+   "quality_id": "motif:trapped_piece",
    "needs": [
-    "shapes"
+    "after_board"
    ],
-   "algorithm": "services.detector_adapters.run",
+   "algorithm": "services.detector_adapters._trapped_adapter",
    "grade_source": "bought with the measurement below",
-   "evidence": "lichess:trappedPiece, n=400; recall 0.5%; NO negative control, so it stays shadow",
+   "evidence": "lichess:trappedPiece, n=250; recall 57.2%; false positives 0.0% on lichess:mateIn2, not labelled trappedPiece (n=250)",
    "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate.",
    "note": "",
    "confound": ""

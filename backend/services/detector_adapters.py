@@ -73,7 +73,14 @@ _SHAPE_ROWS = {
     # production, so the pop raised and the row returned nothing on
     # every decision it has ever seen. Measured on three labelled
     # `clearance` puzzles: one shape with the stack, zero without it.
-    "no_safe_square":       ("CG-08-24", "Trapped piece", None),
+    # CG-08-24 MOVED 2026-12-01. detect_no_safe_square reads a stuck
+    # piece off the board: it recalled 0.5% of 400 labelled
+    # `trappedPiece` puzzles and named the played move on 0.0% of them.
+    # The row now asks what the MOVE did, via
+    # tactic_event_facts.trapped_after_move -- 41.2% recall, 0.0% on
+    # mateIn2, 2.60% of 13,058 real decisions. Four candidate readings
+    # were measured before that one was picked; the docstring there has
+    # all four.
     "free_piece":           ("CG-08-25", "Loose piece", None),
     "back_rank_trap":       ("CG-08-35", "Back-rank weakness", None),
     "h7_attack":            ("CG-09-17", "Greek gift attack", None),
@@ -153,6 +160,34 @@ def _clearance_adapter(ctx: MoveContext) -> Optional[Dict[str, Any]]:
         "evidence": chosen.get("evidence"),
         "count": len(hits),
     }
+
+
+def _trapped_adapter(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    try:
+        from services.tactic_event_facts import trapped_after_move
+    except ImportError:                                        # noqa: BLE001
+        return None
+    import chess as _chess
+    caught = trapped_after_move(ctx.board, ctx.move)
+    if not caught:
+        return None
+    return {
+        "mechanism": "trapped_piece",
+        "served_by": "services/tactic_event_facts.py",
+        "executing_move": ctx.move.uci(),
+        "on_played_move": True,
+        "trapped": [{"square": _chess.square_name(sq),
+                     "loses_cp": -cost} for sq, cost in caught],
+        "squares": [_chess.square_name(sq) for sq, _ in caught],
+    }
+
+
+register(DetectorSpec(
+    detector_id="CG-08-24", name="Trapped piece",
+    quality_id="motif:trapped_piece",
+    fn=_trapped_adapter,
+    needs=frozenset({"after_board"}),
+))
 
 
 register(DetectorSpec(

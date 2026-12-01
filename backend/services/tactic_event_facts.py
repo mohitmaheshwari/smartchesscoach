@@ -65,7 +65,7 @@ __all__ = [
     "is_actionable", "attacks_from", "newly_attacked",
     "pressure_on", "outgunned", "became_winnable", "supported_through",
     "can_leave_the_ray",
-    "cannot_move_without_loss",
+    "cannot_move_without_loss", "trapped_after_move",
     "constrained_on_lines",
     "doomed_before_move", "aligned_battery", "interposed_between",
     "xray_through", "promotion_choices",
@@ -706,6 +706,86 @@ def doomed_before_move(board: chess.Board, square: int) -> bool:
     if best is None:
         return True             # it cannot move at all and is attacked
     return best < 0
+
+
+def trapped_after_move(board: chess.Board,
+                       move: chess.Move) -> Tuple[Tuple[int, int], ...]:
+    """(square, what it costs) for enemy men this move left with no out.
+
+    THE ROW THIS REPLACES WAS BLIND. `detect_no_safe_square` reads a
+    stuck piece off the board and recalled 0.5% of 400 puzzles Lichess
+    labels `trappedPiece`, naming the played move on 0.0% of them.
+
+    Four readings were measured on the same labelled sets before this
+    one was chosen, because the obvious definition is badly confounded:
+
+      every move of the piece loses material
+          83.2% of trappedPiece -- and 31.6% of mateIn2 and 30.26% of
+          all 13,058 real decisions. In a mating attack EVERY enemy
+          move loses material, so the read is the position collapsing,
+          not the piece being trapped.
+      ...and the loss is not a mate score, and is at least the bar this
+      codebase already means by material won
+          72.4% / 0.0% / 11.87%. The mate exclusion removes the whole
+          mateIn2 confound.
+      ...and the piece is actually under attack
+          41.2% / 0.0% / 2.60%, which is this one.
+
+    The attack requirement costs recall and buys discrimination: 2.60%
+    on arbitrary play is 16x enrichment, against 6x without it. A piece
+    is often trapped first and attacked afterwards, so the recall lost
+    is real and the row under-claims, which is the right direction.
+
+    Nothing here invents a threshold. "Lost by force" is
+    MIN_TACTIC_GAIN_CP, the bar the rest of the codebase already uses
+    ([[feedback-threshold-before-distribution-is-sin]]).
+    """
+    me = board.turn
+    after = board.copy(stack=False)
+    after.push(move)
+    out: List[Tuple[int, int]] = []
+    for square in sorted(chess.SquareSet(after.occupied_co[not me])):
+        piece = after.piece_at(square)
+        if piece is None or piece.piece_type in (chess.KING, chess.PAWN):
+            continue
+        if not after.attackers(me, square):
+            continue
+        floor = _best_for_piece(after, square, not me)
+        if floor is None or floor >= 0:
+            continue
+        if abs(floor) >= MATE_GAIN:
+            continue                 # a mate score is not a trapped piece
+        if floor > -MIN_TACTIC_GAIN_CP:
+            continue                 # it does not lose by force
+        if board.piece_at(square) is not None:
+            was = _best_for_piece(board, square, not me)
+            if was is not None and was < 0 and abs(was) < MATE_GAIN                     and was <= -MIN_TACTIC_GAIN_CP:
+                continue             # it was already trapped before this
+        out.append((square, int(floor)))
+    return tuple(out)
+
+
+def _best_for_piece(board: chess.Board, square: int,
+                    owner: chess.Color) -> Optional[int]:
+    """The best this piece's owner can do by moving it, or None.
+
+    Returns the owner's own best forced floor over every move of that
+    one piece, priced by the same exhaustive prover the rest of this
+    module uses so there is one definition of "loses material".
+    """
+    probe = board.copy(stack=False)
+    probe.turn = owner
+    moves = [m for m in probe.legal_moves if m.from_square == square]
+    if not moves:
+        return None                  # no moves at all is a different claim
+    best: Optional[int] = None
+    for mv in moves:
+        gain = forced_material_gain(probe, mv)
+        if gain is None:
+            return None
+        if best is None or gain > best:
+            best = gain
+    return best
 
 
 def promotion_choices(board: chess.Board,

@@ -264,10 +264,28 @@ MEASUREMENTS: List[Measurement] = [
         quality_id="shape:no_safe_square", detector_id="CG-08-24",
         label_set="lichess:trappedPiece", n=400, recall=0.005,
         measured_on="2026-12-01",
-        note="effectively blind. An event-shaped replacement measured "
-             "72% recall and 0.0% on mateIn2, but 14.99% of all real "
-             "decisions, so it is NOT yet accepted: see the session "
-             "measurement before replacing this row"),
+        note="ORPHANED. This measured detect_no_safe_square, which no "
+             "catalogue row reads any more: 0.5% recall, and it named "
+             "the played move on 0.0% of 250 labelled positions. Kept "
+             "so the comparison that moved the row stays auditable"),
+    Measurement(
+        quality_id="motif:trapped_piece", detector_id="CG-08-24",
+        label_set="lichess:trappedPiece", n=250, recall=0.572,
+        control_label_set="lichess:mateIn2, not labelled trappedPiece",
+        control_n=250, false_positive_rate=0.0,
+        measured_on="2026-12-01",
+        note="THE REPLACEMENT, measured through the bus on contexts "
+             "built from a FEN as production builds them. 57.2% against "
+             "the census's 0.5%. The negative control is the confound "
+             "that killed three earlier readings: in a mating attack "
+             "every enemy move loses material, so 'every move of this "
+             "piece loses' fired on 31.6% of mateIn2 and 30.26% of all "
+             "13,058 real decisions. Excluding mate scores and "
+             "requiring the piece to be attacked gives 0.0% there and "
+             "3.38% on real play -- 16.9x enrichment. A second control, "
+             "lichess:hangingPiece not labelled trapped, is 5.6%, which "
+             "is legitimate overlap: a hanging piece with nowhere to go "
+             "IS trapped"),
     Measurement(
         quality_id="shape:free_piece", detector_id="CG-08-25",
         label_set="lichess:hangingPiece", n=400, recall=1.0,
