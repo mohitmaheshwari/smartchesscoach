@@ -1704,9 +1704,14 @@ const CoachPlaySidebar = ({
                     </span>
                   </div>
                   <p className="font-serif text-[15px] text-foreground leading-snug">
-                    {lessonInstruction.is_user_move
-                      ? `Your turn — play ${lessonInstruction.move}`
-                      : `Coach plays ${lessonInstruction.move}…`}
+                    {/* An avoidance lesson hides the answer on purpose, so
+                        `move` is absent. Interpolating it printed the literal
+                        "play undefined"; show the lesson's own prompt. */}
+                    {!lessonInstruction.move
+                      ? lessonInstruction.message || "Your turn — find the move."
+                      : lessonInstruction.is_user_move
+                        ? `Your turn — play ${lessonInstruction.move}`
+                        : `Coach plays ${lessonInstruction.move}…`}
                   </p>
                   <button
                     onClick={() => handleExitLesson("continue_game", {})}

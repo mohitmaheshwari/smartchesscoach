@@ -75,6 +75,14 @@ class Row:
                                      # explanation is not yet excluded
     min_slice: int = 60
     min_baseline: int = 60
+    #: Smallest effect worth telling a player about. For an EQUIVALENCE
+    #: row it is also the margin inside which "returned to normal" is
+    #: claimed, and it cannot be set below what the sample can resolve:
+    #: measured 2026-12-01, the minimum detectable effect on a
+    #: post-blunder best-move comparison is 4.3pp at 400 games, so
+    #: nothing tighter than 5pp is supportable there. The engine refuses
+    #: the claim itself when the floor exceeds the margin.
+    min_effect_pp: Optional[float] = None
 
 
 def R(*a, **k) -> Row:
@@ -139,10 +147,10 @@ ROWS: List[Row] = [
       blocker="material_balance: cheap to derive from fen_before, but no "
               "stored field carries it and the loader does not read FENs."),
     R("CG-01-11", "Confidence recovery",
-      "After a blunder, how his decision quality compares with his play "
-      "before it in the same games.",
-      OBSERVATION, "after_own_blunder", "before_any_blunder",
-      "best_move_rate"),
+      "After a blunder, whether his decision quality comes back to what "
+      "it is further away from one in the same games.",
+      OBSERVATION, "after_own_blunder", "long_after_own_blunder",
+      "best_move_rate", direction="equivalent", min_effect_pp=5.0),
     R("CG-01-12", "Decision hesitation",
       "He spends longer on ordinary, non-critical decisions than on the "
       "critical ones.",
@@ -240,17 +248,18 @@ ROWS: List[Row] = [
               "forbids defining it from the resulting error."),
     R("CG-03-04", "Post-blunder collapse",
       "In the ten plies after his own blunder, he errs more often than he "
-      "did before any blunder in the same games.",
-      READY, "after_own_blunder", "before_any_blunder",
+      "does further away from one in the same games.",
+      READY, "after_own_blunder", "long_after_own_blunder",
       "avoidable_error_rate",
       confound="after a blunder the position is worse, and worse "
               "positions already carry a higher error rate (measured by "
               "CG-03-02 on the same players). Needs the comparison "
               "matched on evaluation."),
     R("CG-03-05", "Post-blunder recovery",
-      "After his own blunder he still finds the best move as often as "
-      "before it.",
-      READY, "after_own_blunder", "before_any_blunder", "best_move_rate",
+      "After his own blunder he still finds the best move as often as he "
+      "does further away from one.",
+      READY, "after_own_blunder", "long_after_own_blunder",
+      "best_move_rate", direction="equivalent", min_effect_pp=5.0,
       confound="after a blunder more replies are forced, which raises the "
               "best-move rate without any recovery. The contract's MUST "
               "NOT FIRE names 'Only forced moves'. Needs a forced-move "
@@ -692,5 +701,7 @@ def to_definition(row: "Row"):
         min_slice=row.min_slice,
         min_baseline=row.min_baseline,
     )
+    if row.min_effect_pp is not None:
+        kwargs["min_effect_pp"] = row.min_effect_pp
     fields = getattr(Definition, "__dataclass_fields__", {})
     return Definition(**{k: v for k, v in kwargs.items() if k in fields})

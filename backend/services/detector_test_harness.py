@@ -54,6 +54,11 @@ __all__ = [
     "state_of", "ROLE_RECIPES", "recipe_for", "FORMATS", "metamorphic",
 ]
 
+#: The confounder control's uniform error rate. High enough to populate
+#: both arms of a narrow slice; the point of the role is the SIZE of his
+#: errors varying by context, not how often he errs.
+CONFOUNDER_ERROR_RATE = 0.25
+
 #: The epoch the synthetic schedule starts from. Fixed so a corpus is
 #: reproducible: a harness whose timestamps move is not a measurement.
 EPOCH = datetime(2026, 1, 5, 18, 0, tzinfo=timezone.utc)
@@ -83,6 +88,9 @@ class Dials:
     vs_stronger: Optional[float] = None
     vs_weaker: Optional[float] = None
     after_own_blunder: Optional[float] = None
+    #: How many plies the post-blunder effect lasts. Matches the
+    #: detector's window so actor and detector mean the same thing.
+    after_blunder_plies: int = 10
     during_loss_streak: Optional[float] = None
     during_win_streak: Optional[float] = None
     first_in_session: Optional[float] = None
@@ -271,6 +279,18 @@ def _weaken_everywhere(d: Dials, rate: float) -> Dials:
     flat["prefer"] = None
     flat["prefer_axis"] = None
     flat["prefer_rate"] = 0.0
+    # AND the overrides, for the same reason the inverter needed them.
+    # The weak control is defined by having NO context pattern at all,
+    # and rate_overrides is a context pattern. Leaving it in place meant
+    # the "weak control" for strong-opponent focus and defensive
+    # resilience still carried the behaviour, fired exactly like the
+    # actor, and the scene reported a detector that cannot tell a
+    # behaviour from plain weakness. It was the control that was broken.
+    flat["rate_overrides"] = {}
+    flat["harsh_in_context"] = None
+    flat["requeue_fast_after_loss"] = None
+    flat["terminate_as"] = None
+    flat["late_hour_share"] = 0.0
     return replace(d, **{k: v for k, v in flat.items()
                          if k in d.__dataclass_fields__})
 
@@ -299,6 +319,29 @@ def _invert(d: Dials) -> Dials:
         if va is not None:
             out[a] = None
             out[b] = va
+    # RATE OVERRIDES MUST BE MIRRORED TOO.
+    #
+    # The three better-somewhere rows carry their behaviour in
+    # rate_overrides, not in a pushed context rate, and the inverter
+    # ignored it -- so the "inverted actor" for strong-opponent focus and
+    # defensive resilience was IDENTICAL to the actor, fired exactly like
+    # it, and the scene reported a detector that cannot tell a behaviour
+    # from its opposite. Measured on a uniform player, the opponent-band
+    # metrics differ by only ~1.3pp, so no structural artifact explained
+    # it. The harness did.
+    if d.rate_overrides:
+        mirrored = {}
+        for name, rate in d.rate_overrides.items():
+            mirrored[OPPOSITE.get(
+                "when_" + name,
+                {"losing": "winning", "winning": "losing",
+                 "vs_stronger": "vs_weaker", "vs_weaker": "vs_stronger",
+                 "after_break": "late_in_session",
+                 "late_in_session": "after_break",
+                 "critical": "not_critical",
+                 "not_critical": "critical"}.get(name, name)
+            ).replace("when_", "")] = rate
+        out["rate_overrides"] = mirrored
     if d.prefer:
         MIRROR = {"capture": "quiet", "quiet": "capture",
                   "check": "quiet", "forcing": "quiet",
@@ -314,9 +357,9 @@ ROLE_RECIPES: Dict[ControlRole, str] = {
     ControlRole.HEALTHY_CONTROL: "base error 2%, no dial pushed",
     ControlRole.WEAK_CONTROL: "base error 25% everywhere, no dial pushed",
     ControlRole.CONFOUNDER_CONTROL:
-        "base error 2%, no dial pushed, but the corpus is restricted to "
-        "the context the clause names as its confound, so difficulty and "
-        "not behaviour explains any rate difference",
+        "a uniform 25% error policy everywhere, with the CONSEQUENCES of "
+        "an error harsher inside the context the clause names -- so "
+        "difficulty, not behaviour, explains any rate difference",
     ControlRole.INVERTED_ACTOR: "the same dial pushed the opposite way",
     ControlRole.INSUFFICIENT_EVIDENCE_ACTOR:
         "the fault's dials at the test strength, on 3 games only",
@@ -334,7 +377,16 @@ def recipe_for(role: ControlRole, fault: Dials, strength: float,
     if role is ControlRole.WEAK_CONTROL:
         return _weaken_everywhere(fault, weak_rate)
     if role is ControlRole.CONFOUNDER_CONTROL:
-        return Dials(base_error=0.02, base_seconds=fault.base_seconds,
+        # A MODERATE rate, not 2%. The confounder's defining property is
+        # that his POLICY is uniform while the consequences differ by
+        # context -- not that he plays well. At 2% he produced too few
+        # errors inside a ten-ply window to power anything, so the role
+        # abstained on three post-blunder rows and the judge correctly
+        # called that a test that did not run. 25% errors, uniform
+        # everywhere, harsher only where the clause says difficulty
+        # explains it.
+        return Dials(base_error=CONFOUNDER_ERROR_RATE,
+                     base_seconds=fault.base_seconds,
                      severity_cp=fault.severity_cp)
     if role is ControlRole.INVERTED_ACTOR:
         return _scaled(_invert(fault), strength)
@@ -697,7 +749,14 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
                 "critical": bool(node.get("is_critical")),
                 "vs_stronger": g["rating_gap"] >= 150,
                 "vs_weaker": g["rating_gap"] <= -150,
-                "after_own_blunder": seen_blunder_ply is not None,
+                # WINDOWED to match the detector's own definition
+                # (plies_since_blunder 1..10). An unwindowed dial put the
+                # behaviour in BOTH arms of the matched comparison, so
+                # nothing could be measured and the detector looked blind.
+                "after_own_blunder": (
+                    seen_blunder_ply is not None
+                    and 1 <= (node["ply"] - seen_blunder_ply)
+                    <= d.after_blunder_plies),
                 "after_a_loss": prev_lost,
                 "loss_streak": loss_streak >= 3,
                 "win_streak": win_streak >= 3,

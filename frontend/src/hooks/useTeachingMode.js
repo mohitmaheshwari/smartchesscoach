@@ -345,6 +345,21 @@ const useTeachingMode = ({
               },
             ]);
           }
+        } else {
+          // The server has no lesson running -- it was exited, or never
+          // started -- while the client still thinks it is in one. Every
+          // move was being routed here and swallowed, which is what froze
+          // the board. Leave teaching mode and give the game back.
+          let detail = "";
+          try {
+            detail = (await response.json())?.detail || "";
+          } catch {
+            /* no body to read */
+          }
+          if (detail === "lesson_not_active") {
+            toast.error("That lesson is no longer running — back to your game.");
+            resetTeachingState();
+          }
         }
       } catch (error) {
         console.error("Teaching move error:", error);
@@ -358,6 +373,7 @@ const useTeachingMode = ({
       currentFen,
       handleLessonComplete,
       handleTeachingMoveValidated,
+      resetTeachingState,
       setChatMessages,
       setCurrentFen,
     ]

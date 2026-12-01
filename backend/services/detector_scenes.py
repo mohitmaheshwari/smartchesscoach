@@ -40,6 +40,19 @@ class Scene:
     #: True only where the actor does the surface behaviour WITHOUT the
     #: damage, so a fire means the detector is reading a proxy.
     must_not_fire: bool = False
+    #: True when a fire reports a STRENGTH. The healthy control then has
+    #: the strength too, so he is not a negative control and the
+    #: inverted actor carries that job.
+    reports_strength: bool = False
+    #: True when the claim is an EQUIVALENCE ("comes back to normal")
+    #: rather than a difference. A uniform player satisfies it by being
+    #: uniform, so neither the healthy nor the weak control discriminates.
+    equivalence: bool = False
+    #: Why the confounder role cannot be staged for this row, if it
+    #: cannot. Excluded from the verdict rather than reported as a
+    #: detector failure, the same way the thin role is on move-scope
+    #: rows. A role that cannot be staged has to say so.
+    confound_unstageable: str = ""
     overrides: Mapping[ControlRole, Dials] = field(default_factory=dict)
     #: Which metamorphic relations apply to THIS row. A relation applied
     #: to a row whose clause says nothing about the property is noise:
@@ -94,6 +107,7 @@ _add(Scene(
     Dials(base_error=0.35, severity_cp=100,
           rate_overrides={"vs_stronger": 0.02}),
     confound="vs_stronger",
+    reports_strength=True,
     why="Errs generally and is clean against stronger opponents, so the "
         "row must fire to REPORT the focus. Needs a rate override: the "
         "behaviour is being better somewhere."))
@@ -118,6 +132,17 @@ _add(Scene(
     overrides={ControlRole.INVERTED_ACTOR:
                Dials(base_error=0.15, after_own_blunder=0.90,
                      severity_cp=100)},
+    reports_strength=True,
+    equivalence=True,
+    confound_unstageable=(
+        "the difficulty confound is self-defeating here. Staging it means "
+        "errors are mild outside the window -- but a blunder IS an error "
+        "past the same threshold, so no blunder ever occurs to open the "
+        "window, and both arms come back empty. The confound this row's "
+        "own clause names is forcedness, not severity: after a blunder "
+        "more replies are forced. That needs choosing different POSITIONS "
+        "per role, which would break the shared-trunk comparability the "
+        "whole design rests on."),
     why="Blunders sometimes and returns straight to baseline. The "
         "inverted actor collapses after his own error instead; the "
         "generic inverter cannot derive that from a flat base rate."))
@@ -193,6 +218,15 @@ _add(Scene(
     confound="after_own_blunder",
     overrides={ControlRole.INVERTED_ACTOR:
                Dials(base_error=0.15, severity_cp=100)},
+    confound_unstageable=(
+        "the difficulty confound is self-defeating here. Staging it means "
+        "errors are mild outside the window -- but a blunder IS an error "
+        "past the same threshold, so no blunder ever occurs to open the "
+        "window, and both arms come back empty. The confound this row's "
+        "own clause names is forcedness, not severity: after a blunder "
+        "more replies are forced. That needs choosing different POSITIONS "
+        "per role, which would break the shared-trunk comparability the "
+        "whole design rests on."),
     why="Errors cluster after his first error. The inverted actor "
         "blunders as often and does NOT cluster, so clustering is what "
         "is being measured rather than the error count."))
@@ -204,6 +238,17 @@ _add(Scene(
     overrides={ControlRole.INVERTED_ACTOR:
                Dials(base_error=0.15, after_own_blunder=0.90,
                      severity_cp=100)},
+    reports_strength=True,
+    equivalence=True,
+    confound_unstageable=(
+        "the difficulty confound is self-defeating here. Staging it means "
+        "errors are mild outside the window -- but a blunder IS an error "
+        "past the same threshold, so no blunder ever occurs to open the "
+        "window, and both arms come back empty. The confound this row's "
+        "own clause names is forcedness, not severity: after a blunder "
+        "more replies are forced. That needs choosing different POSITIONS "
+        "per role, which would break the shared-trunk comparability the "
+        "whole design rests on."),
     why="Stabilises after an error. Fires to report the recovery."))
 
 _add(Scene(
@@ -211,6 +256,7 @@ _add(Scene(
     Dials(base_error=0.35, severity_cp=100,
           rate_overrides={"losing": 0.02}),
     confound="losing",
+    reports_strength=True,
     why="Errs generally and holds inferior positions. Another "
         "better-somewhere row, so another rate override."))
 
@@ -275,6 +321,7 @@ _add(Scene(
     Dials(base_error=0.40, severity_cp=100,
           rate_overrides={"after_break": 0.02}),
     confound="after_break",
+    reports_strength=True,
     why="Improves after an observable break. Fires to report it."))
 
 # ---------------------------------------------------------------------------

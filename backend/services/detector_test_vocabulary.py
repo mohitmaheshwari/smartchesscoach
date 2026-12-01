@@ -240,7 +240,8 @@ class ValidationGrade(str, Enum):
 
 
 def expected_state(role: ControlRole,
-                   must_not_fire: bool = False) -> Tuple[EvalState, ...]:
+                   must_not_fire: bool = False,
+                   reports_strength: bool = False) -> Tuple[EvalState, ...]:
     """The states that count as a pass for this role.
 
     The insufficient-evidence actor is the only role allowed a
@@ -251,6 +252,18 @@ def expected_state(role: ControlRole,
         return (EvalState.NO_FIRE,)
     if role is ControlRole.EXTREME_ACTOR:
         return (EvalState.FIRE,)
+    # A ROW THAT REPORTS A STRENGTH HAS NO USE FOR THE HEALTHY CONTROL.
+    #
+    # Recovery, resilience, strong-opponent focus and break effectiveness
+    # all fire to report something GOOD. A clean 2% player legitimately
+    # has those strengths, so his firing is correct and he cannot serve
+    # as the negative control -- expecting silence from him marked a
+    # right answer wrong. The discriminating control is the INVERTED
+    # actor, who lacks the strength, and the weak control, who also
+    # lacks it. The caller excludes the healthy role for these rows; this
+    # is here so the asymmetry is stated in one place.
+    if reports_strength and role is ControlRole.HEALTHY_CONTROL:
+        return (EvalState.FIRE, EvalState.NO_FIRE)
     if role is ControlRole.INSUFFICIENT_EVIDENCE_ACTOR:
         return (EvalState.NO_FIRE, EvalState.ABSTAIN, EvalState.MISSING_DATA)
     return (EvalState.NO_FIRE,)
@@ -276,6 +289,8 @@ class SceneResult:
     effects: Dict[ControlRole, Optional[float]] = field(default_factory=dict)
     detail: Dict[ControlRole, str] = field(default_factory=dict)
     must_not_fire: bool = False
+    #: True when a fire reports a STRENGTH rather than a fault.
+    reports_strength: bool = False
     injection_layer: InjectionLayer = InjectionLayer.L0_MOVES
 
 
@@ -310,7 +325,8 @@ def judge_scene(result: SceneResult,
 
     for role in roles:
         got = result.states.get(role, EvalState.NOT_EXECUTED)
-        want = expected_state(role, result.must_not_fire)
+        want = expected_state(role, result.must_not_fire,
+                              getattr(result, "reports_strength", False))
         detail = result.detail.get(role, "")
 
         if got in SILENT_BUT_NOT_EVALUATED and got not in want:

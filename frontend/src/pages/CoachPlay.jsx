@@ -4167,11 +4167,19 @@ const CoachPlay = ({ user }) => {
       >
         {/* Left: Board + controls */}
         <div className="pwc-board-col">
+        {/* boardOrientation: a lesson can put the player on the other colour
+            from the game -- an avoidance lesson makes you the victim, not the
+            trapper. Face the board the way the lesson needs, or the only legal
+            move belongs to the side at the far end. */}
         <CoachPlayBoard
           ref={boardRef}
           session={session}
           currentFen={currentFen}
-          boardOrientation={boardOrientation}
+          boardOrientation={
+            isInTeachingMode && activeLesson?.user_color
+              ? activeLesson.user_color
+              : boardOrientation
+          }
           gameMode={gameMode}
           lastMove={gameMode === "play" ? null : lastMove}
           isPlayerTurn={isPlayerTurn}

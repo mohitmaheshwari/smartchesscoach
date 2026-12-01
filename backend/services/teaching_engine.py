@@ -156,9 +156,15 @@ async def start_trap_lesson(db, session_id: str, user_id: str, params: Dict) -> 
     current_move_index = move_idx
     teaching_fen = board.fen()
 
+    # Store the lesson position too. It used to be left at whatever the game
+    # was on (a fresh session: the start position), so the board showed the
+    # lesson while the session still said "white to move from the start".
     await db.coach_sessions.update_one(
         {"session_id": session_id},
-        {"$set": {"current_move_index": current_move_index}}
+        {"$set": {
+            "current_move_index": current_move_index,
+            "current_fen": teaching_fen,
+        }}
     )
 
     next_user_move = full_sequence[current_move_index] if current_move_index < len(full_sequence) else None
@@ -185,6 +191,12 @@ async def start_trap_lesson(db, session_id: str, user_id: str, params: Dict) -> 
         "lesson_name": trap["name"],
         "lesson_key": trap_key,
         "teaching_fen": teaching_fen,
+        # The side the player takes FOR THIS LESSON. An avoidance lesson puts
+        # you on the victim's side, which is the opposite colour to the trap,
+        # and need not match the colour you picked for the game. Without this
+        # the board stayed on the game's colour and the only legal lesson move
+        # belonged to the other side.
+        "user_color": trap.get("user_color", "white"),
         "instruction": instruction,
         "auto_played_moves": auto_played,
         "trap_info": {
@@ -208,6 +220,14 @@ async def process_trap_move(db, session_id: str, move: str) -> Dict:
     user_moves = trap_data.get("user_moves", [])
     engine_moves = trap_data.get("engine_moves", [])
     current_idx = session_doc.get("current_move_index", 0)
+
+    # No lesson state on the session -- it was exited, or never started.
+    # This used to fall into the "complete" branch below, because 0 >= len([]).
+    # The client then stayed in teaching mode with nothing behind it and every
+    # move came back "Trap complete!", so the board looked frozen. A missing
+    # lesson is an error, not a finished one.
+    if not full_sequence:
+        return {"error": "lesson_not_active"}
 
     if current_idx >= len(full_sequence):
         return {"complete": True, "message": "Trap complete!"}

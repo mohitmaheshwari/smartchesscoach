@@ -236,7 +236,37 @@ def _sl_after_blunder(m, g):
 
 @slice_fn("before_any_blunder")
 def _sl_before_blunder(m, g):
+    """Decisions taken before his first blunder of the game.
+
+    DO NOT USE THIS AS A BASELINE FOR A POST-BLUNDER ROW. The window is
+    defined by the ABSENCE of the thing being measured, so it contains no
+    blunder by construction: measured on a uniform 25% player it returns
+    an avoidable-error rate of exactly 0.0% over 525 decisions, and a
+    best-move rate of exactly 100.0%.
+
+    Against a mechanical zero, "errors cluster after a blunder" fires for
+    anybody who ever blunders -- including a clean 2% player, at +0.8pp.
+    Against a mechanical 100%, "quality returns to normal afterwards" can
+    never fire at all. One bad baseline, both failure directions, which
+    is exactly what the six-role sweep showed on 2026-12-01.
+
+    Use `long_after_own_blunder`: still after a blunder, so not
+    mechanically clean, just further from it.
+    """
     return m.plies_since_blunder is None
+
+
+@slice_fn("long_after_own_blunder")
+def _sl_long_after_blunder(m, g):
+    """More than ten plies after his blunder -- the matched control for
+    `after_own_blunder`.
+
+    Both arms sit after a blunder, so neither is free of blunders by
+    construction, and the comparison measures CLUSTERING rather than the
+    arithmetic of a window that cannot contain the event.
+    """
+    return (m.plies_since_blunder is not None
+            and m.plies_since_blunder > 10)
 
 
 @slice_fn("opening")
@@ -671,7 +701,10 @@ def evaluate(d: Definition, pd: PlayerData,
                        sn, sd, bn, bd)
 
     sr, br = 100.0 * sn / sd, 100.0 * bn / bd
-    delta = sr - br if d.direction == "higher" else br - sr
+    if d.direction == "equivalent":
+        delta = sr - br
+    else:
+        delta = sr - br if d.direction == "higher" else br - sr
     mde = (minimum_detectable_effect(sn, sd, bn, bd)
            if d.metric_key in BINARY_METRICS else None)
     # Underpowered means BOTH: the test could not resolve an effect
@@ -680,6 +713,57 @@ def evaluate(d: Definition, pd: PlayerData,
     # a lack of resolution, so it is excluded by the second clause.
     weak = bool(mde is not None and mde > d.min_effect_pp
                 and abs(delta) < mde)
+
+    if d.direction == "equivalent":
+        # "RETURNS TO NORMAL" IS NOT A ONE-SIDED HIGHER TEST.
+        #
+        # Two rows claim recovery: quality after an error returns to the
+        # player's normal, which means EQUAL, not greater. Asking whether
+        # it is significantly higher can only ever fail, and that is what
+        # the 2026-12-01 sweep saw -- both rows silent on an actor built
+        # to recover.
+        #
+        # So this is a non-inferiority test, and it is deliberately
+        # harder to satisfy than a difference test: an equivalence claim
+        # needs the power to have SEEN a drop before the absence of one
+        # means anything. Fire only when the test could resolve a
+        # difference worth caring about AND no such drop is there.
+        margin = d.min_effect_pp
+        if mde is None:
+            return Verdict(d.detector_id, pd.user_id, False,
+                           "equivalence needs a measurable floor and this "
+                           "metric has none", sn, sd, bn, bd, delta, None,
+                           None, True)
+        # ORDER MATTERS, and I had it backwards. A drop larger than the
+        # noise floor is a FINDING, not a lack of resolution: the
+        # collapser's -73.1pp came back labelled "underpowered" because
+        # its mde was 7.0. Same rule the `weak` flag above already
+        # states -- a large effect in the wrong direction is evidence.
+        if delta < -margin and abs(delta) >= mde:
+            return Verdict(
+                d.detector_id, pd.user_id, False,
+                "did not return to normal: %.1fpp below the matched "
+                "baseline, past both the %.1fpp margin and the %.2fpp "
+                "noise floor" % (delta, margin, mde),
+                sn, sd, bn, bd, delta, None, mde, False)
+        if mde > margin:
+            return Verdict(
+                d.detector_id, pd.user_id, False,
+                "UNDERPOWERED FOR AN EQUIVALENCE CLAIM: nothing below "
+                "%.2fpp was detectable, so 'returned to normal' is not "
+                "supported by the absence of a difference" % mde,
+                sn, sd, bn, bd, delta, None, mde, True)
+        if delta < -margin:
+            return Verdict(
+                d.detector_id, pd.user_id, False,
+                "did not return to normal: %.1fpp below the matched "
+                "baseline" % delta,
+                sn, sd, bn, bd, delta, None, mde, False)
+        return Verdict(
+            d.detector_id, pd.user_id, True,
+            "returned to normal: within %.1fpp of the matched baseline, "
+            "and the test could have resolved %.2fpp" % (margin, mde),
+            sn, sd, bn, bd, delta, None, mde, False)
 
     if d.metric_key in BINARY_METRICS:
         # Closed form: the same question the shuffling asks, without the

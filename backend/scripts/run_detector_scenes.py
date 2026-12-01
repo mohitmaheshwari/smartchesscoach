@@ -228,7 +228,8 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
     res = SceneResult(detector_id=scene.detector_id,
                       shape=Shape.FAULT, strength=strength,
                       sample_decisions=min(c.decisions for c in matched),
-                      must_not_fire=scene.must_not_fire)
+                      must_not_fire=scene.must_not_fire,
+                      reports_strength=scene.reports_strength)
     inj: Dict[str, int] = {}
     for role, c in corpora.items():
         out = run_player_detectors(
@@ -244,6 +245,20 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
     thin_ok = _thin_is_stageable(games)
     if not thin_ok:
         judged.remove(ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)
+    if scene.confound_unstageable:
+        judged.remove(ControlRole.CONFOUNDER_CONTROL)
+    if scene.reports_strength:
+        # A clean player HAS the strength, so his firing is the right
+        # answer and he cannot be the negative control.
+        judged.remove(ControlRole.HEALTHY_CONTROL)
+        if scene.equivalence:
+            # And for an EQUIVALENCE strength -- "his quality comes back
+            # to normal" -- a uniformly bad player is uniform, so he
+            # returns to normal too, and legitimately fires. The weak
+            # control is not discriminating here either. The inverted
+            # actor, who is NOT uniform across the window, carries the
+            # whole negative control.
+            judged.remove(ControlRole.WEAK_CONTROL)
     verdict = judge_scene(res, {r: "" for r in judged})
     if not cmp["all_comparable"]:
         verdict.passed = False
@@ -266,6 +281,7 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
         "detail": {r.value: res.detail.get(r, "") for r in res.states},
         "comparable": cmp["all_comparable"],
         "thin_role_staged": thin_ok,
+        "confound_unstageable": scene.confound_unstageable,
         "comparability": cmp,
         "passed": verdict.passed,
         "grade": verdict.grade.value,

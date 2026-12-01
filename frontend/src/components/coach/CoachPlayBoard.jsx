@@ -289,9 +289,13 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                       </span>
                     </div>
                     <p className="text-sm font-medium">
-                      {lessonInstruction.is_user_move
-                        ? `Your turn → play ${lessonInstruction.move}`
-                        : `Coach plays ${lessonInstruction.move}...`}
+                      {/* No `move` on an avoidance lesson -- the answer is
+                          hidden by design. This printed "play undefined". */}
+                      {!lessonInstruction.move
+                        ? lessonInstruction.message || "Your turn → find the move."
+                        : lessonInstruction.is_user_move
+                          ? `Your turn → play ${lessonInstruction.move}`
+                          : `Coach plays ${lessonInstruction.move}...`}
                     </p>
                   </div>
                 </div>
