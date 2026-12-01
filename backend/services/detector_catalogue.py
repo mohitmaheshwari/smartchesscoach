@@ -416,17 +416,137 @@ def _sacrifice_soundness(ctx: MoveContext) -> Optional[Dict[str, Any]]:
             "basis": "stored engine cp_loss, not a board fact"}
 
 
+def _standing_threat(board: Any) -> Optional[Any]:
+    """A plainly winning capture the opponent has if he is given the move.
+
+    `winning_capture` on a null-moved board, the same primitive
+    `_threat_recognition` uses, so "a concrete threat" means one thing in
+    this file.
+    """
+    probe = board.copy(stack=False)
+    try:
+        probe.push(chess.Move.null())
+    except Exception:                                          # noqa: BLE001
+        return None
+    return _bf.winning_capture(probe)
+
+
 def _king_evacuation(ctx: MoveContext) -> Optional[Dict[str, Any]]:
-    piece = ctx.board.piece_at(ctx.move.from_square)
-    if piece is None or piece.piece_type != chess.KING:
+    """Did he walk the king out of concrete danger, or miss the chance to?
+
+    The canonical row says "moves king toward a demonstrably safer refuge
+    TO RESOLVE A CONCRETE THREAT, or misses a viable evacuation", and
+    excludes a "routine king move" and a "forced check response with no
+    choice".
+
+    The first version of this asked only whether a king move reduced the
+    attacker count on the king zone. Measured on 13,058 real decisions it
+    fired 738 times, and on 274 of those -- 37% -- no threat stood against
+    him at all. Those are the catalogue's routine king moves.
+    """
+    board = ctx.board
+    mover = board.turn
+    in_check = board.is_check()
+    threat = None if in_check else _standing_threat(board)
+    if threat is None and not in_check:
+        return None                      # a routine king move, by the row
+
+    # "forced check response with no choice": one legal move is not a
+    # decision, so there is nothing to credit or to coach.
+    choices = board.legal_moves.count()
+    if choices <= 1:
         return None
-    before_att, _ = _bf.zone_pressure(ctx.board, not ctx.board.turn)
+
+    before_att, _ = _bf.zone_pressure(board, not mover)
+
+    def _relief(move: Any) -> Optional[int]:
+        """Attackers removed from the king zone by this king move, or None
+        if it is not a king move or does not help."""
+        pc = board.piece_at(move.from_square)
+        if pc is None or pc.piece_type != chess.KING:
+            return None
+        nxt = board.copy(stack=False)
+        nxt.push(move)
+        att, _ = _bf.zone_pressure(nxt, mover)
+        return (before_att - att) if att < before_att else None
+
+    def _answered(nxt: Any) -> bool:
+        """Is the threat that STOOD no longer a winning capture?
+
+        Not "does the opponent have any winning capture", which two
+        earlier versions of this asked and which is a different question.
+        On `8/4r3/7p/2p3k1/P1B3P1/1P2R1P1/4K1P1/8 b` the threat was Rxe7;
+        Black answered it with Rxe3+, taking the rook that made it. The
+        opponent then has Kxe3 -- a recapture in an even trade -- and
+        reading that as an unanswered threat reported a MISSED evacuation
+        for a move that dealt with the threat directly.
+
+        A loss his move newly created is piece safety's finding, not this
+        row's.
+        """
+        if in_check:
+            return True                  # he is out of check or it is illegal
+        if threat is None:
+            return True
+        if threat not in nxt.legal_moves:
+            return True
+        return _bf.capture_gain(nxt, threat) <= 0
+
+    played_relief = _relief(ctx.move)
     after = ctx.after_board
-    after_att, _ = _bf.zone_pressure(after, ctx.board.turn)
-    if after_att >= before_att:
-        return None
-    return {"move": ctx.move.uci(), "attackers_before": before_att,
-            "attackers_after": after_att}
+    resolved = _answered(after)
+
+    if played_relief is not None:
+        return {"side": "taken", "move": ctx.move.uci(),
+                "in_check": in_check,
+                "threat_before": threat.uci() if threat is not None else None,
+                "attackers_before": before_att,
+                "attackers_after": before_att - played_relief,
+                "threat_resolved": resolved,
+                "legal_moves": choices}
+
+    # THE MISSED SIDE, which the row asks for in the same sentence and
+    # which was never implemented: an evacuation was available and he
+    # played something else that left the danger standing.
+    if resolved:
+        return None                      # he answered it another way
+    best = None
+    for mv in board.legal_moves:
+        rel = _relief(mv)
+        if rel is None:
+            continue
+        nxt = board.copy(stack=False)
+        nxt.push(mv)
+        if not _answered(nxt) or _bf.winning_capture(nxt) is not None:
+            continue                     # not a refuge, just a different seat
+        if best is None or rel > best[1]:
+            best = (mv, rel)
+    if best is None:
+        return None                      # no viable evacuation existed
+    # Whether anything OTHER than a king move also answered the threat.
+    # On `r1b1k1nr/pppp1ppp/2n5/2b1p1q1/2B1P3/8/PPPP1PPP/RNBQK2R w` the
+    # evacuation Kf1 does answer Qxg2 -- and Nf3 answers it better. The
+    # board can say an evacuation existed; it cannot say the king walk was
+    # the move. So the count travels with the finding and whoever writes
+    # to a surface decides what to require of it, rather than this row
+    # quietly asserting he should have walked.
+    others = 0
+    for mv in board.legal_moves:
+        pc = board.piece_at(mv.from_square)
+        if pc is not None and pc.piece_type == chess.KING:
+            continue
+        nxt = board.copy(stack=False)
+        nxt.push(mv)
+        if _answered(nxt) and _bf.winning_capture(nxt) is None:
+            others += 1
+    return {"side": "missed", "move": ctx.move.uci(),
+            "in_check": in_check,
+            "threat_before": threat.uci() if threat is not None else None,
+            "evacuation_available": best[0].uci(),
+            "attackers_before": before_att,
+            "attackers_after_evacuating": before_att - best[1],
+            "other_answers_existed": others,
+            "legal_moves": choices}
 
 
 def _threat_recognition(ctx: MoveContext) -> Optional[Dict[str, Any]]:

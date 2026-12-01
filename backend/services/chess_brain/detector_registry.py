@@ -21,7 +21,7 @@ V1 Detectors:
 
 import chess
 import logging
-from typing import Dict, List, Callable, Optional, Any, Tuple
+from typing import Dict, List, Callable, Optional, Any, Set, Tuple
 from dataclasses import dataclass
 
 from .schemas import DetectorResult
@@ -1348,8 +1348,93 @@ def detect_removal(
 
 
 # ==============================================================================
-# STRATEGIC DETECTORS  
+# STRATEGIC DETECTORS
 # ==============================================================================
+
+# --- shared structure reads for the two pawn-structure detectors -------------
+#
+# These two detectors used to answer "does the board contain one of these
+# pawns?" and report that as a detection. Measured on 13,058 real decisions
+# from 400 real games: an isolated pawn was present on 36.7% of them and a
+# passed pawn on 19.1%. A detector that fires on a third of every decision
+# has distinguished nothing.
+#
+# The canonical catalogue already says so in its own words. CG-12-01 is
+# explicitly NOT "isolated pawn presence alone ... harmless isolated pawn",
+# and CG-12-05 is explicitly NOT a "blocked ordinary pawn, or a passer with
+# no relevant decision". So the gate below is the catalogue's, not a
+# threshold of mine:
+#
+#   it must be an EVENT    -- this move changed the structure, and
+#   it must be MATERIAL    -- the change can actually be acted on.
+#
+# Measured fire rates on the same 13,058 decisions:
+#   isolated   presence 36.7%  ->  event 3.3%  ->  event+material 2.1%
+#   passed     presence 19.1%  ->  event 4.9%  ->  event+material 4.2%
+#
+# Of the 295 isolated pawns a move created, 159 (54%) stood on a file where
+# the opponent still had a pawn, so they could never be attacked along it:
+# that is the catalogue's "harmless isolated pawn", and it is what the
+# material rung removes.
+
+
+def _isolated_pawn_squares(board: chess.Board,
+                           color: chess.Color) -> Set[int]:
+    """Pawns of `color` with no friendly pawn on either adjacent file."""
+    pawns = board.pieces(chess.PAWN, color)
+    files = {chess.square_file(s) for s in pawns}
+    return {s for s in pawns
+            if (chess.square_file(s) - 1) not in files
+            and (chess.square_file(s) + 1) not in files}
+
+
+def _passed_pawn_squares(board: chess.Board,
+                         color: chess.Color) -> Set[int]:
+    """Pawns of `color` with no enemy pawn ahead on own or adjacent file.
+
+    This is the full definition, not a candidate passer: the catalogue
+    excludes candidates explicitly.
+    """
+    out: Set[int] = set()
+    enemy = board.pieces(chess.PAWN, not color)
+    for sq in board.pieces(chess.PAWN, color):
+        f, r = chess.square_file(sq), chess.square_rank(sq)
+        ahead = range(r + 1, 8) if color == chess.WHITE \
+            else range(r - 1, -1, -1)
+        opposed = False
+        for cf in (f - 1, f, f + 1):
+            if not 0 <= cf <= 7:
+                continue
+            for cr in ahead:
+                if chess.square(cf, cr) in enemy:
+                    opposed = True
+                    break
+            if opposed:
+                break
+        if not opposed:
+            out.add(sq)
+    return out
+
+
+def _file_is_open_for_enemy(board: chess.Board, sq: int,
+                            color: chess.Color) -> bool:
+    """No enemy pawn on this pawn's file, so a rook or queen can attack it.
+
+    This is what makes an isolated pawn a weakness rather than a detail:
+    it cannot ever be defended by a pawn, and the file in front of it is
+    a highway for the opponent's heavy pieces.
+    """
+    f = chess.square_file(sq)
+    return not any(chess.square_file(s) == f
+                   for s in board.pieces(chess.PAWN, not color))
+
+
+def _square_in_front(sq: int, color: chess.Color) -> Optional[int]:
+    r = chess.square_rank(sq) + (1 if color == chess.WHITE else -1)
+    if not 0 <= r <= 7:
+        return None
+    return chess.square(chess.square_file(sq), r)
+
 
 def detect_isolated_pawn(
     board: chess.Board,
@@ -1357,60 +1442,90 @@ def detect_isolated_pawn(
     best_move: str,
     context: Dict[str, Any]
 ) -> DetectorResult:
-    """Detect isolated pawn creation or exploitation."""
+    """Did this move CREATE a weak isolated pawn, or RESOLVE one?
+
+    Not whether an isolated pawn exists. See the note above
+    `_isolated_pawn_squares`: presence alone was true on 36.7% of real
+    decisions, and the canonical row for CG-12-01 excludes "isolated pawn
+    presence alone" and a "harmless isolated pawn" in those words.
+    """
     result = DetectorResult(
         detector_id="isolated_pawn_detector",
         detected=False,
         pattern_type=StrategicConcept.ISOLATED_PAWN.value,
         category=MistakeCategory.STRATEGIC.value
     )
-    
+
     try:
         move = board.parse_san(user_move)
         board_after = board.copy()
         board_after.push(move)
-        
+
         user_color = not board_after.turn
-        
-        # Check for isolated pawns
-        isolated_pawns = []
-        
-        for sq in chess.SQUARES:
-            piece = board_after.piece_at(sq)
-            if piece and piece.piece_type == chess.PAWN and piece.color == user_color:
-                file = chess.square_file(sq)
-                
-                # Check adjacent files for friendly pawns
-                has_neighbor = False
-                for adj_file in [file - 1, file + 1]:
-                    if 0 <= adj_file <= 7:
-                        for rank in range(8):
-                            adj_sq = chess.square(adj_file, rank)
-                            adj_piece = board_after.piece_at(adj_sq)
-                            if adj_piece and adj_piece.piece_type == chess.PAWN and adj_piece.color == user_color:
-                                has_neighbor = True
-                                break
-                    if has_neighbor:
-                        break
-                
-                if not has_neighbor:
-                    isolated_pawns.append(chess.square_name(sq))
-        
-        if isolated_pawns:
+
+        before = _isolated_pawn_squares(board, user_color)
+        after = _isolated_pawn_squares(board_after, user_color)
+
+        created = after - before
+        resolved = before - after
+
+        # A pawn that merely stepped forward is the same isolated pawn on
+        # a new square, not a new structural fact.
+        if (len(after) == len(before)
+                and move.from_square in before
+                and move.to_square in after):
+            return result
+
+        # MATERIALITY. An isolated pawn whose file still holds an enemy
+        # pawn cannot be attacked along that file, which is the catalogue's
+        # "harmless isolated pawn". 54% of created ones were of that kind.
+        weak = [s for s in created
+                if _file_is_open_for_enemy(board_after, s, user_color)]
+
+        if weak:
             result.detected = True
             result.confidence = 0.7
+            names = [chess.square_name(s) for s in sorted(weak)]
+            front_held = [chess.square_name(s) for s in sorted(weak)
+                          if _square_in_front(s, user_color) is not None
+                          and board_after.is_attacked_by(
+                              not user_color,
+                              _square_in_front(s, user_color))]
             result.details = {
-                "isolated_pawns": isolated_pawns
+                "event": "created",
+                "isolated_pawns": names,
+                "on_a_file_the_opponent_can_attack": True,
+                "attacked_now": [n for n in names
+                                 if board_after.is_attacked_by(
+                                     not user_color,
+                                     chess.parse_square(n))],
+                "cannot_advance": front_held,
             }
-            result.key_squares = isolated_pawns
-            if len(isolated_pawns) == 1:
-                result.teaching_hook = f"Isolated pawn on {isolated_pawns[0]}"
-            else:
-                result.teaching_hook = "Multiple isolated pawns"
-    
+            result.key_squares = names
+            result.teaching_hook = (
+                f"This leaves the pawn on {names[0]} with no pawn beside it, "
+                f"on a file the opponent can line up against"
+                if len(names) == 1 else
+                "This leaves pawns with no neighbours on open files"
+            )
+        elif resolved:
+            result.detected = True
+            result.confidence = 0.7
+            names = [chess.square_name(s) for s in sorted(resolved)]
+            result.details = {
+                "event": "resolved",
+                "isolated_pawns_before": names,
+            }
+            result.key_squares = names
+            result.teaching_hook = (
+                f"This clears up the lone pawn on {names[0]}"
+                if len(names) == 1 else
+                "This clears up the lone pawns"
+            )
+
     except Exception as e:
         logger.debug(f"Isolated pawn detection error: {e}")
-    
+
     return result
 
 
@@ -1420,71 +1535,94 @@ def detect_passed_pawn(
     best_move: str,
     context: Dict[str, Any]
 ) -> DetectorResult:
-    """Detect passed pawn creation or advancement."""
+    """Did this move make, move, or hand over a passed pawn that can run?
+
+    Not whether a passed pawn exists. Presence alone was true on 19.1% of
+    real decisions. The canonical row for CG-12-05 excludes a "blocked
+    ordinary pawn, or a passer with no relevant decision", so the move has
+    to be the decision and the pawn has to be able to advance.
+    """
     result = DetectorResult(
         detector_id="passed_pawn_detector",
         detected=False,
         pattern_type=StrategicConcept.PASSED_PAWN.value,
         category=MistakeCategory.STRATEGIC.value
     )
-    
+
     try:
         move = board.parse_san(user_move)
         board_after = board.copy()
         board_after.push(move)
-        
+
         user_color = not board_after.turn
         enemy_color = board_after.turn
-        
-        passed_pawns = []
-        
-        for sq in chess.SQUARES:
-            piece = board_after.piece_at(sq)
-            if piece and piece.piece_type == chess.PAWN and piece.color == user_color:
-                file = chess.square_file(sq)
-                rank = chess.square_rank(sq)
-                
-                # Check if no enemy pawns can block or capture
-                is_passed = True
-                
-                # Direction depends on color
-                if user_color == chess.WHITE:
-                    check_ranks = range(rank + 1, 8)
-                else:
-                    check_ranks = range(rank - 1, -1, -1)
-                
-                for check_file in [file - 1, file, file + 1]:
-                    if 0 <= check_file <= 7:
-                        for check_rank in check_ranks:
-                            check_sq = chess.square(check_file, check_rank)
-                            check_piece = board_after.piece_at(check_sq)
-                            if check_piece and check_piece.piece_type == chess.PAWN and check_piece.color == enemy_color:
-                                is_passed = False
-                                break
-                    if not is_passed:
-                        break
-                
-                if is_passed:
-                    passed_pawns.append({
-                        "square": chess.square_name(sq),
-                        "rank": rank
-                    })
-        
-        if passed_pawns:
-            result.detected = True
-            result.confidence = 0.8
-            result.details = {
-                "passed_pawns": passed_pawns
-            }
-            result.key_squares = [p["square"] for p in passed_pawns]
-            
-            # Teaching hook based on advancement
-            most_advanced = max(passed_pawns, key=lambda p: p["rank"] if user_color == chess.WHITE else 7 - p["rank"])
-            result.teaching_hook = f"Passed pawn on {most_advanced['square']} - push it!"
-    
+
+        own_before = _passed_pawn_squares(board, user_color)
+        own_after = _passed_pawn_squares(board_after, user_color)
+        opp_before = _passed_pawn_squares(board, enemy_color)
+        opp_after = _passed_pawn_squares(board_after, enemy_color)
+
+        created = own_after - own_before
+        conceded = opp_after - opp_before
+        advanced = (move.from_square in own_before
+                    and move.to_square in own_after)
+
+        if created:
+            event, owner, subject = "created", user_color, created
+        elif advanced:
+            event, owner, subject = "advanced", user_color, {move.to_square}
+        elif conceded:
+            event, owner, subject = "conceded", enemy_color, conceded
+        else:
+            # No passer was made, moved or given away by this move. An
+            # existing passer sitting where it sat is not a decision.
+            return result
+
+        # MATERIALITY. A passer with a man parked in front of it is the
+        # catalogue's "blocked ordinary pawn".
+        runnable = []
+        for sq in sorted(subject):
+            front = _square_in_front(sq, owner)
+            if front is not None and board_after.piece_at(front) is None:
+                runnable.append(sq)
+        if not runnable:
+            result.details = {"skipped": "every such pawn is blockaded",
+                              "event": event}
+            return result
+
+        names = [chess.square_name(s) for s in runnable]
+        far = max(runnable,
+                  key=lambda s: chess.square_rank(s) if owner == chess.WHITE
+                  else 7 - chess.square_rank(s))
+        steps = (7 - chess.square_rank(far)) if owner == chess.WHITE \
+            else chess.square_rank(far)
+
+        result.detected = True
+        result.confidence = 0.8
+        result.details = {
+            "event": event,
+            "owner": "user" if owner == user_color else "opponent",
+            "passed_pawns": names,
+            "squares_from_promotion": steps,
+            "blockaded": False,
+        }
+        result.key_squares = names
+        if event == "created":
+            result.teaching_hook = (
+                f"No enemy pawn can stop the pawn on "
+                f"{chess.square_name(far)} any more")
+        elif event == "advanced":
+            result.teaching_hook = (
+                f"The free pawn moves up to {chess.square_name(far)}, "
+                f"{steps} squares from the end")
+        else:
+            result.teaching_hook = (
+                f"This gives the opponent a free pawn on "
+                f"{chess.square_name(far)}")
+
     except Exception as e:
         logger.debug(f"Passed pawn detection error: {e}")
-    
+
     return result
 
 

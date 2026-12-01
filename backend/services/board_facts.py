@@ -106,21 +106,33 @@ def square_is_losing(board: chess.Board, move: chess.Move) -> bool:
     return cheapest < mine and (mine - cheapest) > gained
 
 
+def capture_gain(board: chess.Board, mv: chess.Move) -> int:
+    """Material this capture plainly wins: what it takes, less what it
+    gives back if the square is defended. Zero or less for a quiet move
+    or an even trade.
+
+    Extracted from `winning_capture` so that a caller can ask about ONE
+    move -- "is the threat that stood against him still there?" -- without
+    restating the arithmetic. `winning_capture` is this, maximised.
+    """
+    if not board.is_capture(mv):
+        return 0
+    victim = board.piece_at(mv.to_square)
+    taken = VALUE.get(victim.piece_type, 0) if victim else VALUE[chess.PAWN]
+    mine = VALUE.get(board.piece_type_at(mv.from_square), 0)
+    after = board.copy(stack=False)
+    after.push(mv)
+    recaptured = after.is_attacked_by(not board.turn, mv.to_square)
+    return taken - (mine if recaptured else 0)
+
+
 def winning_capture(board: chess.Board) -> Optional[chess.Move]:
     """A capture that plainly wins material: an undefended man, or a
     cheaper attacker taking a dearer one."""
     best = None
     best_gain = 0
     for mv in board.legal_moves:
-        if not board.is_capture(mv):
-            continue
-        victim = board.piece_at(mv.to_square)
-        taken = VALUE.get(victim.piece_type, 0) if victim else VALUE[chess.PAWN]
-        mine = VALUE.get(board.piece_type_at(mv.from_square), 0)
-        after = board.copy(stack=False)
-        after.push(mv)
-        recaptured = after.is_attacked_by(not board.turn, mv.to_square)
-        gain = taken - (mine if recaptured else 0)
+        gain = capture_gain(board, mv)
         if gain > best_gain:
             best, best_gain = mv, gain
     return best
