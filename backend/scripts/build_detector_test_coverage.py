@@ -126,7 +126,19 @@ def build(root: str, results_path: str) -> Dict[str, Any]:
     passed: Dict[str, bool] = {}
     ran: Dict[str, bool] = {}
     blind: Dict[str, bool] = {}
-    if results_path and os.path.exists(results_path):
+    if results_path and not os.path.exists(results_path):
+        # A MISSING RESULTS FILE MUST NOT BE A QUIET ZERO.
+        #
+        # This silently skipped, and the ledger it then wrote said every
+        # scene was untested -- 36 SCENE_READY, 0 TESTED_SYNTHETIC,
+        # tested_outcome_pairs 0 of 803. It happened on 2026-12-01
+        # because the sweep had not finished writing its json yet, and
+        # the output looked like a measurement rather than an absence.
+        raise SystemExit("--results %s does not exist. Refusing to write "
+                         "a coverage ledger that would read as 'nothing "
+                         "was tested' when the truth is 'the results "
+                         "were not there'." % results_path)
+    if results_path:
         rr = json.load(io.open(results_path, encoding="utf-8"))
         for r in rr.get("results", []):
             if abs(float(r.get("strength", 0)) - 0.90) < 1e-9:

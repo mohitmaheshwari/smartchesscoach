@@ -48,7 +48,20 @@ _SHAPE_ROWS = {
                              "detect_pin does not separate an absolute pin "
                              "from a relative one, so CG-08-08 is NOT served "
                              "by this and stays waived"),
-    "skewer":               ("CG-08-09", "Skewer", None),
+    # CG-08-09 MOVED 2026-12-01. detect_skewer reads a skewer STANDING
+    # on the board and never names the move that made it. Measured on
+    # 400 puzzles Lichess labels `skewer`: it raised a shape on 7.5% of
+    # them and named the played move on 0.0%, while
+    # aligned_tactic_puzzle_proof.verify_created_alignment -- which
+    # takes the move as an argument and so is attributed by
+    # construction -- proved 64.8%. opportunity_gate says why in its own
+    # docstring: a created alignment is "invisible to the shape
+    # detectors". The row now reads the prover; see _ALIGNMENT_ROWS.
+    #
+    # CG-08-07 stays here on the same measurement running the other way:
+    # the static detector gets 51.0% of 400 `pin` puzzles against the
+    # prover's 24.8%, because a pin puzzle is usually about exploiting a
+    # pin that already stands rather than making one.
     "hidden_attack":        ("CG-08-10", "Discovered attack", None),
     "double_attack_line":   ("CG-08-13", "Double attack", None),
     "tired_defender":       ("CG-08-17", "Overloaded defender", None),
@@ -68,6 +81,53 @@ _SHAPE_ROWS = {
     # with `executing_move: null`, where CG-12-18 asks whether a
     # PAWN MOVE gave up sustainable pawn control of a square.
 }
+
+
+# --------------------------------------------------------------------------
+# aligned_tactic_puzzle_proof: a pin or skewer the MOVE created, proved
+# off the board and attributed to the move by construction, since the
+# move is an argument rather than something inferred afterwards.
+# --------------------------------------------------------------------------
+
+_ALIGNMENT_ROWS = {
+    # kind       (CG row,      catalogue name)
+    "skewer":    ("CG-08-09", "Skewer"),
+}
+
+
+def _alignment_adapter(kind: str):
+    def run(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+        try:
+            from services.aligned_tactic_puzzle_proof import (
+                verify_created_alignment)
+        except ImportError:                                    # noqa: BLE001
+            return None
+        proof = verify_created_alignment(ctx.board, ctx.move.uci(), kind)
+        if not proof:
+            return None
+        out = {
+            "kind": kind,
+            "served_by": "services/aligned_tactic_puzzle_proof.py",
+            "executing_move": ctx.move.uci(),
+            "on_played_move": True,
+            "recall_on_independent_labels": "64.8% of 400 Lichess "
+                                            "`skewer` puzzles, against "
+                                            "7.5% for detect_skewer",
+        }
+        if isinstance(proof, dict):
+            out["proof"] = {k: v for k, v in proof.items()
+                            if k not in ("board", "board_before")}
+        return out
+    return run
+
+
+for _kind, (_did, _name) in _ALIGNMENT_ROWS.items():
+    register(DetectorSpec(
+        detector_id=_did, name=_name,
+        quality_id="alignment:%s" % _kind,
+        fn=_alignment_adapter(_kind),
+        needs=frozenset(),
+    ))
 
 
 def _shape_adapter(pattern_id: str, caveat: Optional[str]):

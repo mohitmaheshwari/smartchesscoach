@@ -2131,12 +2131,10 @@
    "status": "SHADOW",
    "bucket": "wired",
    "scope": "move",
-   "quality_id": "shape:skewer",
-   "needs": [
-    "shapes"
-   ],
+   "quality_id": "alignment:skewer",
+   "needs": [],
    "algorithm": "services.detector_adapters.run",
-   "grade_source": "decided by hand in detector_quality, not measured here",
+   "grade_source": "no grade on record, so it falls to shadow (fail-closed)",
    "evidence": "",
    "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate.",
    "note": "",

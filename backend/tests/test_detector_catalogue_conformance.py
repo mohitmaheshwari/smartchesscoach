@@ -92,6 +92,13 @@ VALID_NAMESPACES = {
     # aligned pieces that do not cooperate". A motif row claims what the
     # MOVE did, which is a different claim and so a different namespace.
     "motif",
+    # Added 2026-12-01 with CG-08-09. Separate from "shape" because the
+    # row moved OFF shape_detectors: measured on 400 puzzles Lichess
+    # labels `skewer`, detect_skewer raised a shape on 7.5% and named
+    # the played move on 0.0%, while verify_created_alignment proved
+    # 64.8% and is attributed by construction. The namespace records
+    # which of the two a row reads.
+    "alignment",
 }
 
 

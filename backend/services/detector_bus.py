@@ -60,6 +60,17 @@ NEEDS = {
     "after_board",  # the position the played move produced
     "stored_line",  # the engine PV already in the analysis document
     "shapes",       # detect_all_shapes once per move, shared by ~15 rows
+    # The move the OPPONENT played immediately before this one. Nothing
+    # on the bus has ever had it: production builds the context from
+    # chess.Board(fen_before), whose move stack is empty, so a detector
+    # that needs history silently answered no. Measured on a labelled
+    # intermezzo position -- r2q1rk1/pppB1ppp/8/3pP3/3n4/5N2/PP1Q1PPP/
+    # R4RK1 b, white has just taken on d7 and the solution is Nxf3+
+    # before recapturing -- detect_in_between_move returns 2 shapes with
+    # the previous move and 0 without it. A row declaring this need is
+    # skipped with a reason where the caller cannot supply it, which is
+    # the whole point of declaring it.
+    "prev_move",
 }
 
 # Needs that cost real time, and what they cost, MEASURED rather than
@@ -137,6 +148,11 @@ class MoveContext:
     phase: str = "middlegame"
     engine: Any = None                      # an open engine, or None
     tb: Any = None                          # an open tablebase, or None
+    #: The opponent's immediately preceding move, where the caller knows
+    #: it. A zwischenzug, a recapture obligation and an in-between move
+    #: are each a claim about what came just before, and none of them can
+    #: be read off one position.
+    prev_move: Any = None
 
     _cache: Dict[str, Any] = field(default_factory=dict, repr=False)
     unavailable: Set[str] = field(default_factory=set, repr=False)
@@ -247,6 +263,11 @@ class MoveContext:
         """Is this input actually available here?"""
         if need in ("legal_moves", "after_board", "stored_line", "shapes"):
             return True
+        if need == "prev_move":
+            # Not lazily computable from one position by definition: the
+            # caller either knows the previous move or does not, and a
+            # row that needs it must be SKIPPED rather than told no.
+            return self.prev_move is not None
         getattr(self, need)                 # force the lazy compute
         return need not in self.unavailable
 

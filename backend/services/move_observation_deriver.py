@@ -527,8 +527,15 @@ def _bus_enabled() -> bool:
         "0", "off", "false", "no")
 
 
-def _run_detector_bus(mv: Dict[str, Any]) -> Dict[str, Any]:
-    """Run every registered detector against one stored move row."""
+def _run_detector_bus(mv: Dict[str, Any],
+                      prev_mv: Optional[Dict[str, Any]] = None
+                      ) -> Dict[str, Any]:
+    """Run every registered detector against one stored move row.
+
+    `prev_mv` is the opponent's preceding row, which the caller already
+    has in hand for `_build_opponent_previous`. Passing it here is what
+    lets a detector reason about an in-between move at all.
+    """
     global _BUS_READY
     empty = {"fired": {}, "skipped": {}, "errors": {}}
     if not _bus_enabled():
@@ -546,7 +553,15 @@ def _run_detector_bus(mv: Dict[str, Any]) -> Dict[str, Any]:
         move = _chess.Move.from_uci(str(uci))
         if move not in board.legal_moves:
             return empty
-        ctx = _BUS_READY.MoveContext(board=board, move=move, row=mv)
+        prev_move = None
+        prev_uci = (prev_mv or {}).get("move_uci")
+        if prev_uci:
+            try:
+                prev_move = _chess.Move.from_uci(str(prev_uci))
+            except Exception:                                  # noqa: BLE001
+                prev_move = None
+        ctx = _BUS_READY.MoveContext(board=board, move=move, row=mv,
+                                     prev_move=prev_move)
         return _BUS_READY.run_move_detectors(ctx)
     except Exception as exc:                                   # noqa: BLE001
         return {"fired": {}, "skipped": {}, "errors": {"_bus": str(exc)}}
@@ -1189,7 +1204,7 @@ def derive_observations_for_game(
         # so adding a detector is a registration rather than a trip
         # through this file. queen_fork sat correct and uncalled for ten
         # weeks because nobody edited a dict; this is the dict.
-        _bus = _run_detector_bus(mv)
+        _bus = _run_detector_bus(mv, prev)
 
         obs = {
             "user_id": user_id,
