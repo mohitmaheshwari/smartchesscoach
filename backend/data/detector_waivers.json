@@ -142,25 +142,11 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-03-12",
-   "name": "Comeback ability",
-   "category": "Pressure handling and resilience",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-03-13",
    "name": "Counterplay resilience",
    "category": "Pressure handling and resilience",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-03-14",
-   "name": "Premature resignation",
-   "category": "Pressure handling and resilience",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
   },
   {
    "id": "CG-03-15",
@@ -1647,13 +1633,6 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-19-01",
-   "name": "Winning-position conversion",
-   "category": "Advantage conversion and survival",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-19-02",
    "name": "Material-advantage conversion",
    "category": "Advantage conversion and survival",
@@ -1682,48 +1661,6 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-19-06",
-   "name": "Advantage leakage",
-   "category": "Advantage conversion and survival",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-19-07",
-   "name": "Winning-to-losing collapse",
-   "category": "Advantage conversion and survival",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-19-08",
-   "name": "Winning-to-drawn failure",
-   "category": "Advantage conversion and survival",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-19-09",
-   "name": "Draw-to-loss failure",
-   "category": "Advantage conversion and survival",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
-   "id": "CG-19-10",
-   "name": "Losing-to-drawn recovery",
-   "category": "Advantage conversion and survival",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
-   "id": "CG-19-11",
-   "name": "Losing-to-winning comeback",
-   "category": "Advantage conversion and survival",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
-  },
-  {
    "id": "CG-19-12",
    "name": "Opponent-mistake exploitation",
    "category": "Advantage conversion and survival",
@@ -1738,25 +1675,11 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-19-14",
-   "name": "Game-closing efficiency",
-   "category": "Advantage conversion and survival",
-   "bucket": "confounded",
-   "reason": "served by an existing runner; a named confound is open"
-  },
-  {
    "id": "CG-19-15",
    "name": "Practical survival",
    "category": "Advantage conversion and survival",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-19-16",
-   "name": "Advantage volatility",
-   "category": "Advantage conversion and survival",
-   "bucket": "runs",
-   "reason": "served by an existing runner; needs an adapter registration"
   },
   {
    "id": "CG-20-05",

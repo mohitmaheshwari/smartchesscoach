@@ -66,7 +66,16 @@ WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 # from the labelled positions to 71.0%, while the algorithm it replaced
 # turned out to be CG-08-08 almost word for word and moved there.
 # Waivers fell 330 -> 320, and 320 + 203 = 523.
-COVERAGE_FLOOR = 203
+# 2026-12-01: 203 -> 214. The eleven EPISODE rows. All eleven were
+# defined in data/conditioned_rate_definitions.py with no slice_key and
+# no metric_key, so the conditioned-rate registration loop skipped every
+# one and nothing had ever run them. The catalogue called the blocker
+# "needs an adapter registration", which understated it twice: an
+# episode question is not a slice-against-baseline rate, and registering
+# them at scope="game" would have been worse than waiving them, because
+# the bus has no run_game_detectors. They are player scope, where a
+# runner exists. Waivers 320 -> 309, and 309 + 214 = 523.
+COVERAGE_FLOOR = 214
 
 VALID_NAMESPACES = {
     "gap", "shape", "principle", "concept", "brain", "curriculum",
@@ -99,6 +108,12 @@ VALID_NAMESPACES = {
     # 64.8% and is attributed by construction. The namespace records
     # which of the two a row reads.
     "alignment",
+    # Added 2026-12-01 with the eleven EPISODE rows. Separate from
+    # "behaviour" because a behaviour row is a rate on a SLICE of his
+    # moves against a baseline slice, and an episode row is a rate over
+    # GAMES whose unit is an established state and its transitions. The
+    # namespace records which of the two a row is.
+    "episode",
 }
 
 

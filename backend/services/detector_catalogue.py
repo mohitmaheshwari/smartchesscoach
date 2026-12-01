@@ -840,6 +840,19 @@ from services import tactic_motif_detectors  # noqa: E402,F401
 
 
 # --------------------------------------------------------------------------
+# The eleven EPISODE rows. All eleven are defined in
+# data/conditioned_rate_definitions.py with no slice_key and no
+# metric_key, so the conditioned-rate registration loop skipped every
+# one of them and no runner has ever executed them. An episode question
+# is not a slice-against-baseline rate, and registering them at
+# scope="game" would have been worse than waiving them: the bus has no
+# game-scope runner, so they would have counted as registered and been
+# unable to answer.
+# --------------------------------------------------------------------------
+from services import detector_episode_rows  # noqa: E402,F401
+
+
+# --------------------------------------------------------------------------
 # Composite profiles: the 25 CG-25 rows, built on Mohit's ruling of
 # 2026-11-30 ("build them fully, assume inputs are correct").
 #
