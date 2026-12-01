@@ -279,6 +279,16 @@ def _sl_lost(m, g):
     return g.lost is True
 
 
+#: Slices that partition by time control. A row conditioning ON one of
+#: these cannot also hold the time control fixed, because the two
+#: instructions contradict each other and the restriction wins by
+#: emptying an arm. Kept beside the slices themselves so adding a fifth
+#: format slice puts it in view.
+TIME_CONTROL_SLICES = frozenset({
+    "tc_bullet", "tc_blitz", "tc_rapid", "tc_classical",
+})
+
+
 @slice_fn("tc_bullet")
 def _sl_bullet(m, g):
     return (g.time_control or "").lower() == "bullet"
@@ -628,7 +638,21 @@ def evaluate(d: Definition, pd: PlayerData,
     sl_ids = {id(m) for m in sl}
     ba = [m for m in ba if id(m) not in sl_ids]
 
-    if d.same_time_control:
+    # same_time_control holds the format fixed so a rate difference is not
+    # really a format difference. It MUST NOT be applied to a row whose
+    # slice IS a format: it keeps only the most common time control in
+    # both arms, which empties one of them outright.
+    #
+    # Found 2026-12-01 by a simulated player built to err 26.1% in bullet
+    # and ~1.3% elsewhere. All four format rows returned "sample too
+    # small" with one arm at exactly 0 -- CG-21-03 slice 1441 against
+    # baseline 0, the other three slice 0 against baseline 1441 -- so
+    # they could never have produced a verdict for anybody, real or
+    # simulated. With this exemption CG-21-03 fires at +24.7pp, which
+    # recovers the injected difference, and the other three correctly
+    # stay silent.
+    if d.same_time_control and not (
+            {d.slice_key, d.baseline_key} & TIME_CONTROL_SLICES):
         def tc(m):
             g = pd.game_of(m)
             return g.time_control if g else None
