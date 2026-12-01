@@ -45,7 +45,8 @@ import services.detector_catalogue                             # noqa: E402,F401
 from services.detector_scenes import SCENES, Scene             # noqa: E402
 from services.detector_test_harness import (                   # noqa: E402
     Actor, Corpus, METAMORPHIC, comparability, metamorphic,
-    recipe_for, state_of, synthesize)
+    move_scope_rate, projection_check, recipe_for, state_of, synthesize,
+    two_proportion_p)
 from services.detector_test_vocabulary import (                # noqa: E402
     ControlRole, EvalState, SceneResult, Shape, ValidationGrade,
     judge_scene)
@@ -61,6 +62,129 @@ def _dials_for(scene: Scene, role: ControlRole, strength: float):
     if ov is not None:
         return ov
     return recipe_for(role, scene.fault, strength)
+
+
+#: A move-scope row fires on single positions, so its "FIRE" is a rate
+#: significantly above the control's -- tested, not compared with a
+#: chosen ratio. The first version of this bar demanded 3x and 3pp, both
+#: invented, and both wrong: CG-06-01's actor fired on 46.8% against a
+#: 20.7% baseline and failed. Significance answers the question a
+#: detection test actually asks. Whether a difference MATTERS is the
+#: separate materiality gate and the separate argument.
+MOVE_RATE_ALPHA = 0.001
+
+#: The insufficient-evidence role is capped to 3 games. If the whole
+#: corpus is that small the role is not thin at all -- it is the extreme
+#: actor again, and it fires, and the scene reports a detector failure
+#: that is really a bank too small to stage the test. A role that cannot
+#: be staged must say so rather than produce a verdict.
+THIN_GAMES = 3
+
+
+def _thin_is_stageable(games: int) -> bool:
+    return games >= 2 * THIN_GAMES
+
+
+
+def _run_move_scope(bank, scene: Scene, strength: float, games: int,
+                    seed: int) -> Dict[str, Any]:
+    """A move-scope scene: the eleven style rows read one choice each.
+
+    Running these through the player path would have reported them as
+    untested while claiming they passed, so they get their own path and
+    their own bar.
+    """
+    rates: Dict[str, Any] = {}
+    corpora: Dict[ControlRole, Corpus] = {}
+    for role in ROLES:
+        dials = _dials_for(scene, role, strength)
+        cf = (scene.confound
+              if role is ControlRole.CONFOUNDER_CONTROL else None)
+        actor = Actor(key="%s_%s" % (scene.actor_key, role.value),
+                      role=role, dials=dials)
+        c = synthesize(bank, actor, strength, n_games=games, seed=seed,
+                       context_filter=cf)
+        corpora[role] = c
+        rates[role.value] = move_scope_rate(c, scene.detector_id)
+
+    matched = [c for r, c in corpora.items()
+               if r not in (ControlRole.CONFOUNDER_CONTROL,
+                            ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)]
+    cmp = comparability(matched)
+
+    base = rates[ControlRole.HEALTHY_CONTROL.value]["rate"]
+    res = SceneResult(detector_id=scene.detector_id, shape=Shape.PREFERENCE,
+                      strength=strength,
+                      sample_decisions=min(c.decisions for c in matched),
+                      must_not_fire=scene.must_not_fire)
+    for role in ROLES:
+        r = rates[role.value]
+        if r["errors"]:
+            res.states[role] = EvalState.ERROR
+            res.detail[role] = r["first_error"]
+            continue
+        if not r["evaluated"]:
+            res.states[role] = EvalState.NOT_EXECUTED
+            res.detail[role] = "no decision was evaluable"
+            continue
+        if r["rate"] is None:
+            res.states[role] = EvalState.MISSING_DATA
+            continue
+        if role is ControlRole.HEALTHY_CONTROL:
+            # The control's own rate is the baseline, so it cannot be
+            # compared with itself. It passes by not being absurd.
+            res.states[role] = EvalState.NO_FIRE
+            res.effects[role] = r["rate"]
+            res.detail[role] = "baseline rate %.3f" % r["rate"]
+            continue
+        hc = rates[ControlRole.HEALTHY_CONTROL.value]
+        pval = two_proportion_p(r["fires"], r["evaluated"],
+                                hc["fires"], hc["evaluated"])
+        fired = (pval is not None and pval < MOVE_RATE_ALPHA)
+        res.states[role] = EvalState.FIRE if fired else EvalState.NO_FIRE
+        res.effects[role] = r["rate"]
+        res.detail[role] = (
+            "rate %.3f vs baseline %.3f, p=%s"
+            % (r["rate"], base or 0.0,
+               ("%.2g" % pval) if pval is not None else "n/a"))
+
+    judged = list(ROLES)
+    thin_ok = _thin_is_stageable(games)
+    if not thin_ok:
+        judged.remove(ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)
+    verdict = judge_scene(res, {r: "" for r in judged})
+    proj = projection_check(scene.detector_id)
+    if not proj.get("safe_for_a_preference"):
+        verdict.passed = False
+        verdict.failures.append(
+            "PROJECTION (condition 9): this preference can influence a "
+            "plan, so a style can arrive at the player as something to "
+            "fix. %s" % proj)
+    if not cmp["all_comparable"]:
+        verdict.passed = False
+        verdict.failures.insert(0, "the roles are not comparable")
+
+    return {
+        "detector_id": scene.detector_id, "actor": scene.actor_key,
+        "scope": "move", "strength": strength, "games": games,
+        "decisions": res.sample_decisions,
+        "must_not_fire": scene.must_not_fire,
+        "fire_rates": {k: v["rate"] for k, v in rates.items()},
+        "fires": {k: v["fires"] for k, v in rates.items()},
+        "alpha": MOVE_RATE_ALPHA,
+        "evaluated": {k: v["evaluated"] for k, v in rates.items()},
+        "top_skip_reason": rates[ControlRole.EXTREME_ACTOR.value][
+            "top_skip_reason"],
+        "states": {r.value: s.value for r, s in res.states.items()},
+        "effects": {r.value: res.effects.get(r) for r in res.states},
+        "detail": {r.value: res.detail.get(r, "") for r in res.states},
+        "projection": proj,
+        "thin_role_staged": thin_ok,
+        "comparable": cmp["all_comparable"],
+        "passed": verdict.passed,
+        "grade": verdict.grade.value,
+        "failures": verdict.failures,
+    }
 
 
 def _run_one(bank, scene: Scene, strength: float, games: int,
@@ -99,7 +223,11 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
         res.detail[role] = why
         inj[role.value] = c.injected_errors
 
-    verdict = judge_scene(res, {r: "" for r in ROLES})
+    judged = list(ROLES)
+    thin_ok = _thin_is_stageable(games)
+    if not thin_ok:
+        judged.remove(ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)
+    verdict = judge_scene(res, {r: "" for r in judged})
     if not cmp["all_comparable"]:
         verdict.passed = False
         verdict.grade = ValidationGrade.NOT_TESTED
@@ -120,6 +248,7 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
         "effects": {r.value: res.effects.get(r) for r in res.states},
         "detail": {r.value: res.detail.get(r, "") for r in res.states},
         "comparable": cmp["all_comparable"],
+        "thin_role_staged": thin_ok,
         "comparability": cmp,
         "passed": verdict.passed,
         "grade": verdict.grade.value,
@@ -200,7 +329,11 @@ def main() -> int:
     print("=" * 78)
     t0 = time.time()
     for s in want:
-        r = _run_one(bank, s, 0.90, a.games, a.seed)
+        scope = reg[s.detector_id].scope
+        r = (_run_move_scope(bank, s, 0.90, a.games, a.seed)
+             if scope == "move"
+             else _run_one(bank, s, 0.90, a.games, a.seed))
+        r["scope"] = scope
         results.append(r)
         st = r["states"]
         tag = "PASS" if r["passed"] else "FAIL"
@@ -228,7 +361,9 @@ def main() -> int:
                 continue
             floor = None
             for strength in SWEEP[1:]:
-                r = _run_one(bank, s, strength, a.games, a.seed)
+                r = (_run_move_scope(bank, s, strength, a.games, a.seed)
+                     if reg[s.detector_id].scope == "move"
+                     else _run_one(bank, s, strength, a.games, a.seed))
                 results.append(r)
                 if r["states"].get("extreme_actor") == "FIRE" and r["passed"]:
                     floor = strength
@@ -245,6 +380,8 @@ def main() -> int:
         print("PASS 3 -- metamorphic: change one property, check the answer")
         print("=" * 78)
         for s in want:
+            if reg[s.detector_id].scope == "move":
+                continue   # metamorphic relations are about rates over time
             rows = _run_metamorphic(bank, s, a.games, a.seed)
             mm.extend(rows)
             for row in rows:

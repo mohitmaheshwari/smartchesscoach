@@ -330,8 +330,14 @@ def judge_scene(result: SceneResult,
     # Rule 3: firing on the actor AND on a control finds nothing.
     actor = result.states.get(ControlRole.EXTREME_ACTOR)
     if actor is EvalState.FIRE and not result.must_not_fire:
+        # Only roles being JUDGED count here. A role the caller could not
+        # stage -- the insufficient-evidence actor on a bank too small to
+        # make it thin -- is excluded from `roles`, and letting its state
+        # trip this rule reported a detector failure that was really a
+        # bank too small to run the test.
         also = [r.value for r, s in result.states.items()
-                if s is EvalState.FIRE and r is not ControlRole.EXTREME_ACTOR]
+                if s is EvalState.FIRE and r is not ControlRole.EXTREME_ACTOR
+                and r in roles]
         if also:
             failures.append(
                 "fires on the actor AND on %s, so it has distinguished "

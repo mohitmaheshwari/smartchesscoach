@@ -114,6 +114,24 @@ class Dials:
     # --- the choice dial ------------------------------------------------
     #: capture | check | forcing | quiet | passive | active | sacrifice
     prefer: Optional[str] = None
+    #: A style AXIS from services.style_choice, biased on instead of a
+    #: move kind. The style rows read an axis (creates_threat,
+    #: gives_material, is_forcing...), so an actor biasing on "capture"
+    #: while the detector reads "creates_threat" shifts the rate barely
+    #: at all -- measured on the probe bank, 0.252 against a 0.207
+    #: baseline. The actor must reach for the same property the detector
+    #: is watching.
+    #:
+    #: NOT CIRCULAR, but narrower than it looks: the axis is a BOARD
+    #: description of a move, not the detector's verdict, so the detector
+    #: still has to notice it among sound alternatives and turn it into a
+    #: rate. What this tests is the choice-detection and rate path. It
+    #: does NOT validate the axis definition itself, and no outside
+    #: label set exists that could -- the Lichess themes are entirely
+    #: tactical, with no positional or stylistic label in all 74.
+    prefer_axis: Optional[str] = None
+    #: True to bias TOWARD the axis, False to bias away from it.
+    prefer_axis_value: bool = True
     prefer_rate: float = 0.0
     #: A preference actor never errs: the bias is among SOUND moves, so
     #: the move chosen is within `sound_margin_cp` of the best.
@@ -155,6 +173,10 @@ class Corpus:
     eligible: int
     layer: InjectionLayer = InjectionLayer.L0_MOVES
     diagnostics: Dict[str, Any] = field(default_factory=dict)
+    #: (fen, chosen uci, the bank's ranked list) per decision, so a
+    #: MOVE-scope detector can be replayed over the same choices without
+    #: re-running an engine: the bank's ranked list IS multi-PV.
+    chosen: List[Dict[str, Any]] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------
@@ -183,7 +205,7 @@ def _scaled(d: Dials, strength: float) -> Dials:
             hi = max(v.values())
             out[name] = {k: (strength if val >= hi else d.base_error)
                          for k, val in v.items()}
-    if d.prefer:
+    if d.prefer or d.prefer_axis:
         out["prefer_rate"] = strength
     return replace(d, **out) if out else d
 
@@ -204,6 +226,7 @@ def _weaken_everywhere(d: Dials, rate: float) -> Dials:
         elif isinstance(v, dict) and name.startswith("by_"):
             flat[name] = {}
     flat["prefer"] = None
+    flat["prefer_axis"] = None
     flat["prefer_rate"] = 0.0
     return replace(d, **{k: v for k, v in flat.items()
                          if k in d.__dataclass_fields__})
@@ -406,6 +429,31 @@ def _choose(node: Mapping[str, Any], d: Dials, erred: bool,
         # the position never offered.
         return ranked[0]["uci"], 0.0
 
+    if d.prefer_axis and d.prefer_rate and rng.random() < d.prefer_rate:
+        import chess
+        from services.style_choice import characterise
+        try:
+            board = chess.Board(node["fen"])
+        except Exception:
+            board = None
+        if board is not None:
+            pool = [r for r in ranked
+                    if (best - r["cp"]) <= d.sound_margin_cp]
+            wanted = []
+            for r in pool:
+                try:
+                    mv = chess.Move.from_uci(r["uci"])
+                except Exception:
+                    continue
+                if mv not in board.legal_moves:
+                    continue
+                ch = characterise(board, mv)
+                if bool(getattr(ch, d.prefer_axis, None)) is                         d.prefer_axis_value:
+                    wanted.append(r)
+            if wanted:
+                chosen = rng.choice(wanted)
+                return chosen["uci"], float(best - chosen["cp"])
+
     if d.prefer and d.prefer_rate and rng.random() < d.prefer_rate:
         # Among SOUND moves only, when sound_only -- a preference is not
         # an error and must never be scored as one.
@@ -536,6 +584,7 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
 
     # --- walk the games, choose moves, carry state ---------------------
     decisions = injected = eligible = 0
+    chosen_log: List[Dict[str, Any]] = []
     rows: List[Tuple[str, Dict[str, Any]]] = []
     results: Dict[str, str] = {}
     win_streak = loss_streak = 0
@@ -599,6 +648,10 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
                 if v is True:
                     diag_ctx[k] = diag_ctx.get(k, 0) + 1
 
+            chosen_log.append({"fen": node["fen"], "uci": uci,
+                               "ranked": ranked, "phase": node.get(
+                                   "phase", "middlegame"),
+                               "cp_loss": cp_loss})
             k2 = _move_kinds(node["fen"], [uci])
             secs = _seconds(d, ctx, cp_loss >= d.severity_cp)
             budget = FORMAT_BUDGET[g["time_control"]]
@@ -673,7 +726,7 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
 
     return Corpus(actor=actor, player_data=pd, games=games_l0,
                   decisions=decisions, injected_errors=injected,
-                  eligible=eligible,
+                  eligible=eligible, chosen=chosen_log,
                   diagnostics={"contexts": diag_ctx,
                                "results": {"win": sum(
                                    1 for v in results.values() if v == "win"),
@@ -830,3 +883,136 @@ def metamorphic(fault: Dials, relation: str, strength: float) -> Dials:
     if relation == "necessary_not_passive":
         return replace(d, prefer=None, prefer_rate=0.0)
     raise ValueError("unknown metamorphic relation %r" % relation)
+
+
+# --------------------------------------------------------------------------
+# Move-scope detectors over the same corpus.
+#
+# Eleven of the authored scenes are on MOVE-scope rows -- the whole
+# CG-06 style family, which reads a single choice and needs multi-PV. A
+# player-scope runner cannot execute them, and running them through the
+# wrong path would have reported eleven detectors as untested while
+# claiming they passed.
+#
+# The bank's ranked list IS multi-PV, in the exact (score, move) shape
+# MoveContext caches, so the context is SEEDED rather than re-searched:
+# no engine, and the same evaluations every role saw.
+# --------------------------------------------------------------------------
+def move_scope_rate(corpus: "Corpus", detector_id: str) -> Dict[str, Any]:
+    """How often one move detector fires over this actor's own choices."""
+    import chess
+    from services.detector_bus import MoveContext, run_move_detectors
+
+    fires = evaluated = errors = 0
+    skipped: Dict[str, int] = {}
+    first_error = ""
+    for rec in corpus.chosen:
+        try:
+            board = chess.Board(rec["fen"])
+            mv = chess.Move.from_uci(rec["uci"])
+        except Exception:
+            continue
+        if mv not in board.legal_moves:
+            continue
+        ctx = MoveContext(board=board, move=mv, phase=rec.get("phase",
+                                                              "middlegame"),
+                          row={"move": board.san(mv),
+                               "cp_loss": rec.get("cp_loss", 0.0)})
+        # seed multi-PV from the bank: (mover-relative score, move)
+        seeded = []
+        for r in rec["ranked"]:
+            if r.get("cp") is None:
+                continue
+            try:
+                seeded.append((float(max(-3000, min(3000, r["cp"]))),
+                               chess.Move.from_uci(r["uci"])))
+            except Exception:
+                continue
+        seeded.sort(key=lambda t: -t[0])
+        ctx._cache["multipv"] = seeded or None
+
+        out = run_move_detectors(ctx, only=[detector_id])
+        evaluated += 1
+        if detector_id in (out.get("errors") or {}):
+            errors += 1
+            if not first_error:
+                first_error = str(out["errors"][detector_id])[:160]
+        elif detector_id in (out.get("fired") or {}):
+            fires += 1
+        else:
+            why = str((out.get("skipped") or {}).get(detector_id, ""))
+            skipped[why] = skipped.get(why, 0) + 1
+    return {"fires": fires, "evaluated": evaluated, "errors": errors,
+            "rate": (fires / evaluated) if evaluated else None,
+            "first_error": first_error,
+            "top_skip_reason": (max(skipped.items(), key=lambda kv: kv[1])[0]
+                                if skipped else "")}
+
+
+# --------------------------------------------------------------------------
+# Condition 9: projection.
+#
+# A preference must never arrive at a player as a weakness. The guard is
+# not a string search over generated prose -- that would pass the day the
+# wording changes -- but the authorisation gate itself: a style row must
+# not be allowed to influence a plan or a training item, whatever any
+# surface would like to say about it.
+# --------------------------------------------------------------------------
+def projection_check(detector_id: str) -> Dict[str, Any]:
+    """Can this detector's verdict reach a surface that implies a fault?"""
+    from services import detector_quality as dq
+    from services.detector_bus import registry
+
+    spec = registry().get(detector_id)
+    if spec is None:
+        return {"detector_id": detector_id, "checked": False,
+                "why": "not registered"}
+    qid = spec.quality_id
+    out = {"detector_id": detector_id, "quality_id": qid, "checked": True}
+    for surface in ("plan", "caption"):
+        try:
+            out["can_influence_" + surface] = bool(
+                dq.can_influence(qid, surface))
+        except Exception as exc:                               # noqa: BLE001
+            out["can_influence_" + surface] = None
+            out["error"] = str(exc)[:120]
+    # A preference reaching a PLAN is semantic drift: a plan is a thing
+    # to fix, and aggressive is not wrong.
+    out["safe_for_a_preference"] = (
+        out.get("can_influence_plan") is False)
+    return out
+
+
+# --------------------------------------------------------------------------
+# A rate difference, judged by a test rather than by a chosen ratio.
+#
+# The first version of the move-scope bar required the actor's fire rate
+# to be 3x the control's AND 3pp above it. Both numbers were invented,
+# which is the one thing Mohit has told me never to do, and they were
+# also wrong: CG-06-01's actor fired on 46.8% against a 20.7% baseline --
+# obviously detected -- and failed the 3x test.
+#
+# So the bar is a two-proportion test. The question a detection test asks
+# is "did it notice", and significance answers exactly that. Whether a
+# difference MATTERS is a separate gate and a separate argument.
+# --------------------------------------------------------------------------
+def two_proportion_p(k1: int, n1: int, k2: int, n2: int) -> Optional[float]:
+    """One-sided p for p1 > p2, normal approximation with continuity.
+
+    Returns None when either arm is empty, because a test on no data is
+    not a result.
+    """
+    if n1 <= 0 or n2 <= 0:
+        return None
+    p1, p2 = k1 / n1, k2 / n2
+    pool = (k1 + k2) / (n1 + n2)
+    if pool <= 0 or pool >= 1:
+        return None
+    se = math.sqrt(pool * (1 - pool) * (1 / n1 + 1 / n2))
+    if se <= 0:
+        return None
+    diff = (p1 - p2)
+    cc = 0.5 * (1 / n1 + 1 / n2)
+    z = (diff - cc) / se if diff > 0 else (diff + cc) / se
+    # upper-tail of the standard normal
+    return 0.5 * math.erfc(z / math.sqrt(2.0))

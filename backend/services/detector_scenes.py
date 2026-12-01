@@ -294,43 +294,60 @@ _add(Scene(
 # a preference is reading the wrong signal, and a row that reports a
 # preference as a weakness fails condition 9 at projection.
 # ---------------------------------------------------------------------------
-def _pref(did: str, key: str, kind: str, mirror: str, why: str) -> None:
+def _pref(did: str, key: str, axis: str, want: bool, why: str) -> None:
+    """A preference scene biases on the AXIS the row itself reads.
+
+    Taken from detector_catalogue._STYLE_ROWS, which is where each row's
+    axis is declared, so the actor and the detector are talking about the
+    same property. Biasing on a move KIND instead shifted the rate barely
+    at all: measured on the probe bank, 0.252 against a 0.207 baseline.
+
+    The inverted actor biases on the SAME axis the other way, which is
+    the mirror row's behaviour -- so a row firing on both has found only
+    that he chooses moves.
+    """
     _add(Scene(
         did, key,
-        Dials(base_error=0.02, base_seconds=25.0, prefer=kind,
-              prefer_rate=0.90, sound_only=True, sound_margin_cp=25),
+        Dials(base_error=0.02, base_seconds=25.0, prefer_axis=axis,
+              prefer_axis_value=want, prefer_rate=0.90, sound_only=True,
+              sound_margin_cp=40),
         overrides={ControlRole.INVERTED_ACTOR:
                    Dials(base_error=0.02, base_seconds=25.0,
-                         prefer=mirror, prefer_rate=0.90,
-                         sound_only=True, sound_margin_cp=25)},
+                         prefer_axis=axis, prefer_axis_value=(not want),
+                         prefer_rate=0.90, sound_only=True,
+                         sound_margin_cp=40)},
         why=why))
 
 
-_pref("CG-06-01", "active_preferrer", "active", "passive",
-      "Prefers the move that creates pressure, among equally sound ones.")
-_pref("CG-06-02", "consolidator", "passive", "active",
-      "Prefers consolidation. The mirror of CG-06-01, so a row firing on "
-      "both has found only that he chooses moves.")
-_pref("CG-06-05", "sacrifice_speculator", "sacrifice", "quiet",
+#: Axis and wanted value per row, copied from the registration table in
+#: detector_catalogue so the two cannot drift apart silently.
+_pref("CG-06-01", "active_preferrer", "creates_threat", True,
+      "Among equally sound moves, reaches for the one that creates a "
+      "threat.")
+_pref("CG-06-02", "consolidator", "creates_threat", False,
+      "Reaches for the move that does not. The mirror of CG-06-01.")
+_pref("CG-06-05", "sacrifice_speculator", "gives_material", True,
       "Invests material where compensation is credible but unproved.")
-_pref("CG-06-06", "material_hoarder", "quiet", "sacrifice",
-      "Declines sound investments.")
-_pref("CG-06-07", "pawn_grabber", "capture", "quiet",
-      "Takes the pawn. Separable from CG-02-03 only because this one's "
+_pref("CG-06-06", "material_hoarder", "gives_material", False,
+      "Declines sound investments. The mirror of CG-06-05.")
+_pref("CG-06-07", "pawn_grabber", "is_pawn_grab", True,
+      "Takes the pawn. Separable from CG-02-03 only because these "
       "captures are SOUND.")
-_pref("CG-06-08", "exchanger", "capture", "quiet",
+_pref("CG-06-08", "exchanger", "is_even_trade", True,
       "Trades rather than keeping tension.")
-_pref("CG-06-10", "forcing_preferrer", "forcing", "quiet",
+_pref("CG-06-10", "forcing_preferrer", "is_forcing", True,
       "Prefers sound forcing play. Separable from CG-02-11 only because "
       "these forcing moves are not worse.")
-_pref("CG-06-11", "slow_improver", "quiet", "forcing",
-      "Prefers the long-term improvement.")
-_pref("CG-06-12", "volatility_seeker", "forcing", "quiet",
-      "Prefers the branch with more going on.")
-_pref("CG-06-13", "exchanger", "capture", "quiet",
-      "Reduces complexity.")
-_pref("CG-06-15", "active_preferrer", "active", "quiet",
-      "Prefers activity over material retention.")
+_pref("CG-06-11", "slow_improver", "is_quiet", True,
+      "Prefers the quiet improvement.")
+_pref("CG-06-12", "volatility_seeker", "keeps_tension", True,
+      "Keeps the position complicated.")
+_pref("CG-06-13", "exchanger", "simplifies", True,
+      "Reduces complexity. The mirror of CG-06-12.")
+_pref("CG-06-15", "active_preferrer", "creates_threat", True,
+      "Prefers activity over material retention. Shares CG-06-01's axis, "
+      "so the two cannot be separated by this test and both are reported "
+      "as covering the same behaviour.")
 
 
 SCENES: Mapping[str, Scene] = dict(_S)
