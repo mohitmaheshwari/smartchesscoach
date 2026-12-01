@@ -141,6 +141,12 @@ class Dials:
     # --- the evidence dial ----------------------------------------------
     #: Cap the corpus, for the insufficient-evidence role.
     max_games: Optional[int] = None
+    #: Cap DECISIONS rather than games. A move-scope row's unit is a
+    #: choice, so three games is ~100 choices and not thin at all -- the
+    #: style rows fired on it at p=6.5e-13. A game-level row's unit is a
+    #: game, so three games is three observations. The role has to be
+    #: thin in the detector's OWN unit or it tests nothing.
+    max_decisions: Optional[int] = None
 
     #: A context whose rate REPLACES the max instead of joining it.
     #: Needed because several rows are about being BETTER somewhere --
@@ -580,6 +586,9 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
             "rating_gap": gap,
             "user_rating": 1400,
             "session_hint": session_i,
+            "index_in_session": session_n - 1,
+            "planned_session_size": size,
+            "after_break": (session_n == 1 and gi > 0),
         })
 
     # --- walk the games, choose moves, carry state ---------------------
@@ -592,6 +601,9 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
 
     for g in games_l0:
         hot = (d.volatile_per_game is not None and rng.random() < 0.5)
+        # A real clock that drains, so "low clock" is a state he reaches
+        # rather than a flag somebody sets.
+        clock_left = FORMAT_BUDGET[g["time_control"]]
         seen_blunder_ply = None
         material = 0
         gerrs = 0
@@ -609,9 +621,20 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
                 "after_own_blunder": seen_blunder_ply is not None,
                 "loss_streak": loss_streak >= 3,
                 "win_streak": win_streak >= 3,
-                "first_in_session": False, "late_in_session": False,
-                "in_long_session": False, "after_break": False,
-                "low_clock": False,
+                # FIXED 2026-12-01. These five were hardcoded False, so
+                # every session, break and clock dial was dead and the
+                # four session rows failed looking like detector bugs. The
+                # session fields come from the schedule, which does not
+                # depend on results, so they can be known before the walk.
+                "first_in_session": g["index_in_session"] == 0,
+                "late_in_session": (
+                    g["planned_session_size"] >= 4
+                    and g["index_in_session"]
+                    >= (2 * g["planned_session_size"]) // 3),
+                "in_long_session": g["planned_session_size"] >= 12,
+                "after_break": bool(g["after_break"]),
+                "low_clock": clock_left <= 0.15 * FORMAT_BUDGET[
+                    g["time_control"]],
                 "after_material_gain": material > 0,
                 "after_material_loss": material < 0,
                 "late_hour": g["played_at"].hour >= 22,
@@ -625,6 +648,8 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
             }
             if context_filter and not ctx.get(context_filter):
                 continue
+            if d.max_decisions is not None and decisions >= d.max_decisions:
+                break
 
             is_elig = bool((node.get("eligible") or {}).get(
                 str(d.severity_cp), node.get("available_loss", 0)
@@ -655,6 +680,7 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
             k2 = _move_kinds(node["fen"], [uci])
             secs = _seconds(d, ctx, cp_loss >= d.severity_cp)
             budget = FORMAT_BUDGET[g["time_control"]]
+            clock_left = max(0.0, clock_left - secs)
             rows.append((g["game_id"], {
                 "move_number": 1 + node["ply"] // 2,
                 "cp_loss": float(cp_loss),
@@ -716,8 +742,10 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
             played_at=g["played_at"].isoformat(),
             user_rating=g["user_rating"],
             won=(res == "win"), lost=(res == "loss"),
-            index_in_session=(p.index_in_session if p else None),
-            session_size=(p.session_size if p else None),
+            index_in_session=(p.index_in_session if p
+                              else g["index_in_session"]),
+            session_size=(p.session_size if p
+                          else g["planned_session_size"]),
             gap_before_minutes=(p.gap_before_minutes if p else None),
             wins_before=(p.wins_before if p else None),
             losses_before=(p.losses_before if p else None))
@@ -1016,3 +1044,54 @@ def two_proportion_p(k1: int, n1: int, k2: int, n2: int) -> Optional[float]:
     z = (diff - cc) / se if diff > 0 else (diff + cc) / se
     # upper-tail of the standard normal
     return 0.5 * math.erfc(z / math.sqrt(2.0))
+
+
+# --------------------------------------------------------------------------
+# The evidence floor, MEASURED.
+#
+# "Too little evidence to support a claim" needs a number, and I am not
+# allowed to choose one. So it is measured the only honest way: run the
+# HEALTHY control -- a clean 2% player with no behaviour at all -- at
+# falling sample sizes across many seeds, and count how often the
+# detector fires on him anyway. The smallest sample where that false
+# alarm rate stays at or below `alpha` is the floor.
+#
+# Below the floor the detector is reading noise. That is a property of
+# the detector, not a preference of mine, and it is the number the
+# insufficient-evidence role should be set from.
+# --------------------------------------------------------------------------
+def measure_evidence_floor(bank, detector_id: str, scope: str,
+                           ladder: Sequence[int], seeds: int = 12,
+                           alpha: float = 0.05,
+                           judge=None) -> Dict[str, Any]:
+    """False alarms on a clean player, by sample size. No behaviour injected."""
+    out: Dict[str, Any] = {"detector_id": detector_id, "scope": scope,
+                           "alpha": alpha, "seeds": seeds, "ladder": {}}
+    floor = None
+    for n in ladder:
+        fires = evaluated = 0
+        for k in range(seeds):
+            dials = (Dials(base_error=0.02, base_seconds=25.0,
+                           max_decisions=n) if scope == "move"
+                     else Dials(base_error=0.02, base_seconds=25.0,
+                                max_games=n))
+            actor = Actor(key="floor_%s_%d_%d" % (detector_id, n, k),
+                          role=ControlRole.HEALTHY_CONTROL, dials=dials)
+            c = synthesize(bank, actor, 0.02,
+                           n_games=(400 if scope == "move" else n),
+                           seed=1000 + k)
+            fired = judge(c) if judge else None
+            if fired is None:
+                continue
+            evaluated += 1
+            fires += 1 if fired else 0
+        rate = (fires / evaluated) if evaluated else None
+        out["ladder"][str(n)] = {"false_alarms": fires,
+                                 "evaluated": evaluated, "rate": rate}
+        if rate is not None and rate <= alpha and floor is None:
+            floor = n
+    out["floor"] = floor
+    out["note"] = ("the smallest sample where a clean player triggers it "
+                   "no more than %.0f%% of the time; below this the "
+                   "detector is reading noise" % (100 * alpha))
+    return out

@@ -314,3 +314,66 @@ def test_the_published_board_matches_the_live_registry():
         "%d place(s); run python scripts/build_detector_board.py and "
         "republish the board. First few: %s"
         % (len(drifted), drifted[:5]))
+
+
+def test_the_test_coverage_ledger_covers_every_canonical_id():
+    """Condition 10, enforced rather than asserted in a report.
+
+    Mohit asked whether the behaviour table's 146 rows were the
+    behavioural subset or the whole inventory. They were the subset. This
+    test makes that question unanswerable-by-accident from now on: the
+    ledger must carry every canonical id, and coverage is counted over
+    (id, outcome) pairs because one tactical motif owes recognition,
+    execution, prevention and retention separately.
+    """
+    import json
+    import os
+    import sys
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(root, "data", "detector_test_coverage.json")
+    assert os.path.exists(path), (
+        "data/detector_test_coverage.json is missing. Run "
+        "python scripts/build_detector_test_coverage.py")
+
+    with io.open(path, encoding="utf-8") as fh:
+        cov = json.load(fh)
+
+    with io.open(CATALOGUE_CSV, encoding="utf-8-sig") as fh:
+        import csv
+        ids = {r["detector_id"].strip() for r in csv.DictReader(fh)}
+
+    got = {r["id"] for r in cov["rows"]}
+    assert got == ids, (
+        "the ledger and the catalogue disagree: %d missing, %d unknown"
+        % (len(ids - got), len(got - ids)))
+    assert cov["ids"] == len(ids) == 523
+
+    # Every row lands in exactly one named state, and a state that means
+    # "not tested" must carry its reason. A silent gap is the failure
+    # this whole ledger exists to prevent.
+    STATES = {"TESTED_SYNTHETIC", "SCENE_READY", "NEEDS_SCENE",
+              "NEEDS_DETECTOR", "CANNOT_SIMULATE", "OUT_OF_SCOPE"}
+    for r in cov["rows"]:
+        assert r["state"] in STATES, (r["id"], r["state"])
+        if r["state"] in ("CANNOT_SIMULATE", "OUT_OF_SCOPE"):
+            assert r["why"], "%s claims %s with no reason" % (r["id"],
+                                                              r["state"])
+        assert r["outcomes"], "%s owes no outcome" % r["id"]
+
+    # And nothing may claim real-world validation from a synthetic run.
+    for r in cov["rows"]:
+        assert r["grade"] in ("not_tested", "synthetic_tested"), (
+            "%s claims grade %r; a synthetic run cannot award more"
+            % (r["id"], r["grade"]))
+
+
+def test_every_authored_scene_names_a_registered_detector():
+    """A scene for a detector that does not exist would run as a silent
+    no-op and be counted as coverage."""
+    from services.detector_scenes import SCENES
+
+    reg = detector_bus.registry()
+    orphans = sorted(set(SCENES) - set(reg))
+    assert not orphans, (
+        "scenes authored against unregistered detectors: %s" % orphans)

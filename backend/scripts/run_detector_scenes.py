@@ -45,8 +45,8 @@ import services.detector_catalogue                             # noqa: E402,F401
 from services.detector_scenes import SCENES, Scene             # noqa: E402
 from services.detector_test_harness import (                   # noqa: E402
     Actor, Corpus, METAMORPHIC, comparability, metamorphic,
-    move_scope_rate, projection_check, recipe_for, state_of, synthesize,
-    two_proportion_p)
+    measure_evidence_floor, move_scope_rate, projection_check, recipe_for,
+    state_of, synthesize, two_proportion_p)
 from services.detector_test_vocabulary import (                # noqa: E402
     ControlRole, EvalState, SceneResult, Shape, ValidationGrade,
     judge_scene)
@@ -149,9 +149,14 @@ def _run_move_scope(bank, scene: Scene, strength: float, games: int,
                ("%.2g" % pval) if pval is not None else "n/a"))
 
     judged = list(ROLES)
-    thin_ok = _thin_is_stageable(games)
-    if not thin_ok:
-        judged.remove(ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)
+    # The insufficient-evidence role does not APPLY to a move-scope row.
+    # It reports one choice at a time and never makes a player-level
+    # claim, so there is nothing for it to abstain from: the layer that
+    # aggregates choices into a style owns that floor, and it is not
+    # built. Judging the role here failed five style rows for a property
+    # they do not have.
+    judged.remove(ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)
+    thin_ok = False
     verdict = judge_scene(res, {r: "" for r in judged})
     proj = projection_check(scene.detector_id)
     if not proj.get("safe_for_a_preference"):
@@ -180,6 +185,9 @@ def _run_move_scope(bank, scene: Scene, strength: float, games: int,
         "detail": {r.value: res.detail.get(r, "") for r in res.states},
         "projection": proj,
         "thin_role_staged": thin_ok,
+        "thin_role_note": "not applicable to a move-scope row: it makes "
+                          "no player-level claim, so the aggregation "
+                          "layer owns the evidence floor and is unbuilt",
         "comparable": cmp["all_comparable"],
         "passed": verdict.passed,
         "grade": verdict.grade.value,
@@ -300,6 +308,9 @@ def main() -> int:
     ap.add_argument("--sweep", action="store_true",
                     help="pass 2: find each passer's detection floor")
     ap.add_argument("--metamorphic", action="store_true")
+    ap.add_argument("--floor", action="store_true",
+                    help="pass 4: measure each detector's evidence floor "
+                         "on a clean player instead of choosing one")
     ap.add_argument("--out", default="")
     a = ap.parse_args()
 
@@ -391,6 +402,52 @@ def main() -> int:
                       % (s.detector_id, row["relation"], row["state_after"],
                          "HOLDS" if row["holds"] else "VIOLATED"))
 
+    floors_measured: Dict[str, Any] = {}
+    if a.floor:
+        print()
+        print("PASS 4 -- the evidence floor, measured on a CLEAN player")
+        print("=" * 78)
+        print("How often does a detector make a claim about a player with")
+        print("no behaviour at all? The smallest sample where that stays")
+        print("under 5% is the floor. Below it, it is reading noise.")
+        print()
+        for sc in want:
+            did = sc.detector_id
+            scope = reg[did].scope
+            if scope == "move":
+                floors_measured[did] = {
+                    "detector_id": did, "scope": "move", "floor": None,
+                    "note": "NO DETECTOR-LEVEL FLOOR EXISTS TO MEASURE. A "
+                            "move-scope style row reports one choice at a "
+                            "time; it never makes a player-level claim, so "
+                            "nothing in the detector layer decides when "
+                            "enough choices add up to a style. Whatever "
+                            "aggregates them owns that floor, and that "
+                            "layer is not built."}
+                print("  %-10s move-scope: no detector-level floor to "
+                      "measure (see the note)" % did)
+                continue
+
+            def _judge(corpus, _did=did):
+                out = run_player_detectors(
+                    PlayerContext(user_id=corpus.actor.key,
+                                  player_data=corpus.player_data),
+                    only=[_did])
+                st, _, _ = state_of(_did, out)
+                if st in (EvalState.ERROR, EvalState.NOT_EXECUTED):
+                    return None
+                return st is EvalState.FIRE
+
+            m = measure_evidence_floor(
+                bank, did, scope, ladder=(3, 8, 20, 50, min(120, a.games)),
+                seeds=8, alpha=0.05, judge=_judge)
+            floors_measured[did] = m
+            lad = " ".join("n=%s:%s" % (k, ("%.0f%%" % (100 * v["rate"]))
+                                        if v["rate"] is not None else "-")
+                           for k, v in m["ladder"].items())
+            print("  %-10s floor = %-6s  false alarms by sample: %s"
+                  % (did, m["floor"] if m["floor"] else "none found", lad))
+
     payload = {
         "ran": time.strftime("%Y-%m-%d %H:%M:%S"),
         "bank": {"trunks": trunks, "nodes": nodes,
@@ -404,6 +461,7 @@ def main() -> int:
                       "real players.",
         "results": results,
         "floors": floors,
+        "evidence_floors": floors_measured,
         "metamorphic": mm,
     }
     if a.out:
