@@ -31,6 +31,9 @@ read-only login, 2026-12-01.
 | The coaching room look (`docs/coaching_room_all_pages_scope.md`, approved 2026-09-22) and the one chessboard (all boards migrated 2026-11-26) | The app's look and its single board component. | The session uses both. The prototype's look is only a reference. |
 | Checkers by smartchesscoach-66 (`narrator_claim_verifier.py`, `detector_claim_verifier.py`, `stored_line_verifier.py`, simulated players in `simulate_and_review.py`) | Check text against the board, check stored lines, and play games with a known fault. | Checks and tests. None is new code for this scope. |
 
+| Maia-2, "what a human at this level plays" (`human_behavior_engine.Maia2Provider`, `enrich_move_evaluations_with_human_chess`, model verified 2026-10-24) | Built and governed, but barely stored: **35 moves across 150 random analysed games** carry its evidence (measured 2026-12-01). It ran locally at about 13 ms a position (memory, 2026-11-30, not re-run). | **The human ideas** (added 2026-12-01, see section 1). It has to be run; it is not sitting in the data. |
+| Proven pattern names (the detector bus; recall measured 2026-11-30 on Lichess labels: mate 100%, free piece 96%, fork 64%, skewer 49%) | Names what a position holds, only where a cleared detector proves it. | Naming where a human line ends up, so it is remembered. |
+
 Not reused: the old plan mode (`POST /analyze-plan`). It had 0 calls in the
 nginx logs (`docs/play_any_line_scope.md`), and the line board replaces it.
 
@@ -40,6 +43,17 @@ itself out on the board, stopping, asking and waiting. **Decision: EXTEND** the
 game story panel and the review page. No new page and no new chess judgement.
 
 ## 1. What it is
+
+**Mohit's correction, 2026-12-01.** The review already shows what was played and
+the best move for both sides. That is not the human part. The human part is
+the moves players at this level *naturally* play in a position, played out to
+where they lead, so the viewer learns a pattern they will meet again. Chess
+is memory: see a pattern once and you may use it next time. So each stop
+shows up to two such natural moves, picked by Maia at the player's level,
+each played out with the engine's replies. A natural move is shown only when
+its line ends in something a proven detector can name (a fork, a mate, a
+trapped or free piece) or in a clear material swing, or when it is a natural
+move that works. Otherwise it is left out.
 
 On the game review page, a "Watch with coach" button plays the game back like
 a coach sitting next to you. It plays quickly through the quiet stretches,
@@ -139,8 +153,9 @@ lines, the clock stop if it applies, and the finish. It is never padded.
 - Any new detector, or any change to what the story plan picks or says.
 - New words written by a language model at the stop. The words come from the
   plan's rules and the why engine's already-checked words layer.
-- "What players at your level play here" (Maia). Its use for a number is not
-  settled (memory, 2026-11-13).
+- Any count or share of players ("7 of 10 players play this"). Maia at the
+  player's own rating is too loose for a number (memory, 2026-11-13). The
+  words say "a natural move here is", never how many play it.
 - The prototype's "how did it feel?" chips. Nothing would read the answer yet.
 - Ghost pieces and crossed-out moves from the prototype. Arrows and rings
   only.
@@ -194,7 +209,17 @@ lines, the clock stop if it applies, and the finish. It is never padded.
      format.
    - *Unblocking step:* run one.
 
+6. **How often does a natural move's line end in something worth
+   remembering?**
+   - *Why open:* not measured, and this is the hard part.
+   - *Unblocking step:* the probe in section 7.
+
 ## 7. Before any code
+
+- **The probe comes first.** Run Maia at the player's level on every stop of
+  10 real games (the prototype's game first). For each natural move, take the
+  engine line and what the detectors name at its end. Read the results with
+  Mohit. Read-only, in a throwaway container.
 
 - Mohit signs this document.
 - No open PR or branch touches `GameStoryPanel.jsx`, `GameDecryptionV5.jsx`,
