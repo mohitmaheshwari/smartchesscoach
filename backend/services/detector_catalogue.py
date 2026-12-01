@@ -688,6 +688,15 @@ for _did, _name, _qid, _fn, _needs in _SIGNATURE_ROWS:
 
 
 # --------------------------------------------------------------------------
+# Five session and outcome rows that were waived for a reason that was
+# not true. Checking prod to answer Mohit honestly showed the data had
+# been there all along: played_at_utc on 100% of 26,476 games and
+# termination on 99.0%, carrying timeout 3,512 and abandonment 1,982.
+# --------------------------------------------------------------------------
+from services import detector_session_outcomes  # noqa: E402,F401
+
+
+# --------------------------------------------------------------------------
 # Composite profiles: the 25 CG-25 rows, built on Mohit's ruling of
 # 2026-11-30 ("build them fully, assume inputs are correct").
 #

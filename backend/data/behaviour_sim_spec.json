@@ -1218,15 +1218,15 @@
    "category": "Tilt, consistency and session behavior",
    "fire": "Repeated unusually short intervals from a loss to the next game relative to the player's own normal requeue timing.",
    "never": "A single rapid requeue, scheduled tournament rounds or automatic pairing; does not prove revenge.",
-   "registered": false,
-   "status": "WAIVED",
+   "registered": true,
+   "status": "SHADOW",
    "actor": "revenge_queuer",
    "control": "flat_control",
    "note": "",
    "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
-   "runs_now": false
+   "runs_now": true
   },
   {
    "id": "CG-04-04",
@@ -1234,15 +1234,15 @@
    "category": "Tilt, consistency and session behavior",
    "fire": "Multiple independent signals such as rushed avoidable errors, worsening decisions and rapid requeue cluster after setbacks.",
    "never": "Loss streak alone, fatigue alone, a single blunder or any clinical/emotional diagnosis.",
-   "registered": false,
-   "status": "WAIVED",
+   "registered": true,
+   "status": "SHADOW",
    "actor": "tilt_episode",
    "control": "revenge_queuer",
    "note": "",
    "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
-   "runs_now": false
+   "runs_now": true
   },
   {
    "id": "CG-04-05",
@@ -1378,15 +1378,15 @@
    "category": "Tilt, consistency and session behavior",
    "fire": "A reproducible difference in comparable performance by known local-time band.",
    "never": "Unknown timezone, work/travel shifts, selective game mix or claiming a biological cause.",
-   "registered": false,
-   "status": "WAIVED",
+   "registered": true,
+   "status": "SHADOW",
    "actor": "night_owl",
    "control": "flat_control",
    "note": "",
    "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
-   "runs_now": false
+   "runs_now": true
   },
   {
    "id": "CG-04-14",
@@ -1410,15 +1410,15 @@
    "category": "Tilt, consistency and session behavior",
    "fire": "Repeated confirmed abandonment or disconnect terminations in a particular observable context.",
    "never": "Resignation, flagging, server aborts, adjournment, or attributing intent from ambiguous disconnects.",
-   "registered": false,
-   "status": "WAIVED",
+   "registered": true,
+   "status": "SHADOW",
    "actor": "abandoner",
    "control": "flat_control",
    "note": "",
    "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
-   "runs_now": false
+   "runs_now": true
   },
   {
    "id": "CG-06-01",
@@ -1842,15 +1842,15 @@
    "category": "Time management",
    "fire": "Repeated confirmed time losses in positions with feasible remaining chances and available earlier time-management opportunities.",
    "never": "Board already lost, disconnect or unknown result reason, forced time pressure or non-timed game.",
-   "registered": false,
-   "status": "WAIVED",
+   "registered": true,
+   "status": "SHADOW",
    "actor": "flagger",
    "control": "flat_control",
    "note": "",
    "shape": "fault",
    "blocked": "",
    "out_of_scope": "",
-   "runs_now": false
+   "runs_now": true
   },
   {
    "id": "CG-18-12",

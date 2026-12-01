@@ -172,6 +172,25 @@ class Dials:
     #: convert, so a higher error rate there may be difficulty.
     harsh_in_context: Optional[str] = None
 
+    #: Requeue in a fraction of his normal gap after a loss. The
+    #: revenge-queue and tilt rows read the gap BETWEEN games, so it has
+    #: to depend on what just happened -- which means it cannot be fixed
+    #: before the walk knows the results.
+    requeue_fast_after_loss: Optional[float] = None
+    #: Share of games played late at night. NOT "all of them": an actor
+    #: who only ever plays late leaves the detector no daytime band to
+    #: compare against, and it correctly skipped for want of one.
+    late_hour_share: float = 0.0
+    #: Error rate in the game FOLLOWING a loss. Distinct from
+    #: after_own_blunder, which is within a single game: the tilt row is
+    #: about the next game, and nothing expressed that.
+    after_a_loss: Optional[float] = None
+
+    #: How his LOST games end: "timeout" for a flagger, "abandonment"
+    #: for someone who leaves. Only lost games, because resigning a won
+    #: game is not a thing.
+    terminate_as: Optional[str] = None
+
     #: Force every game's result. Win-streak deterioration says errors
     #: rise "despite continued favorable results", which the default
     #: errors-cause-losses rule makes impossible to stage.
@@ -353,6 +372,8 @@ def _ctx_rate(d: Dials, ctx: Mapping[str, Any]) -> float:
         add(d.vs_weaker)
     if ctx["after_own_blunder"]:
         add(d.after_own_blunder)
+    if ctx.get("after_a_loss"):
+        add(d.after_a_loss)
     if ctx["loss_streak"]:
         add(d.during_loss_streak)
     if ctx["win_streak"]:
@@ -626,10 +647,38 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
     chosen_log: List[Dict[str, Any]] = []
     rows: List[Tuple[str, Dict[str, Any]]] = []
     results: Dict[str, str] = {}
+    terminations: Dict[str, str] = {}
     win_streak = loss_streak = 0
     diag_ctx: Dict[str, int] = {}
 
+    # The schedule's session structure is fixed above because it does not
+    # depend on results. The TIMESTAMPS do: a player who requeues fast
+    # after a loss cannot be scheduled before the losses are known. So
+    # they are recomputed here, in order, as each result lands.
+    when = EPOCH
+    prev_lost = False
     for g in games_l0:
+        if g["index_in_session"] == 0 and g is not games_l0[0]:
+            when = when + timedelta(minutes=600)
+        else:
+            gap = 12.0
+            if d.requeue_fast_after_loss is not None and prev_lost:
+                gap = max(0.2, 12.0 * d.requeue_fast_after_loss)
+            when = when + timedelta(minutes=gap)
+        if d.late_hour_share:
+            # Move to the NEXT occurrence of the wanted hour, never
+            # backwards. Rewriting the hour in place broke the ordering:
+            # consecutive games came out with a 0.0-minute gap, which the
+            # revenge-queue threshold read as an unusually fast requeue
+            # and fired the tilt row on a player who never requeued at
+            # all. A schedule that is not monotonic is not a schedule.
+            want = 23 if rng.random() < d.late_hour_share else 14
+            bumped = when.replace(hour=want, minute=when.minute)
+            if bumped <= when:
+                bumped = bumped + timedelta(days=1)
+            when = bumped
+        g["played_at"] = when
+
         hot = (d.volatile_per_game is not None and rng.random() < 0.5)
         # A real clock that drains, so "low clock" is a state he reaches
         # rather than a flag somebody sets.
@@ -649,6 +698,7 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
                 "vs_stronger": g["rating_gap"] >= 150,
                 "vs_weaker": g["rating_gap"] <= -150,
                 "after_own_blunder": seen_blunder_ply is not None,
+                "after_a_loss": prev_lost,
                 "loss_streak": loss_streak >= 3,
                 "win_streak": win_streak >= 3,
                 # FIXED 2026-12-01. These five were hardcoded False, so
@@ -748,6 +798,15 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
             lost = gerrs >= max(
                 2, int(0.08 * max(1, len(g["trunk"]["nodes"]))))
         results[g["game_id"]] = "loss" if lost else "win"
+        # L0: how the game ended. Without it CG-04-15 and CG-18-11 have
+        # nothing to read, which is the same shape of gap as GameFacts'
+        # result being a constant for every game.
+        if d.terminate_as and lost:
+            terminations[g["game_id"]] = d.terminate_as
+        else:
+            terminations[g["game_id"]] = ("resignation" if lost
+                                          else "checkmate")
+        prev_lost = lost
         if lost:
             loss_streak += 1
             win_streak = 0
@@ -775,6 +834,7 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
             played_at=g["played_at"].isoformat(),
             user_rating=g["user_rating"],
             won=(res == "win"), lost=(res == "loss"),
+            termination=terminations.get(gid),
             index_in_session=(p.index_in_session if p
                               else g["index_in_session"]),
             session_size=(p.session_size if p

@@ -170,20 +170,6 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-04-03",
-   "name": "Revenge-queue pattern",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "prerequisite",
-   "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-04-04",
-   "name": "Possible tilt episode",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "prerequisite",
-   "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
    "id": "CG-04-09",
    "name": "Opening repetition after loss",
    "category": "Tilt, consistency and session behavior",
@@ -212,22 +198,8 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-04-13",
-   "name": "Time-of-day performance",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "prerequisite",
-   "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
    "id": "CG-04-14",
    "name": "Session sweet spot",
-   "category": "Tilt, consistency and session behavior",
-   "bucket": "prerequisite",
-   "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
-   "id": "CG-04-15",
-   "name": "Abandonment pattern",
    "category": "Tilt, consistency and session behavior",
    "bucket": "prerequisite",
    "reason": "blocked on a named prerequisite recorded in the catalogue"
@@ -285,8 +257,8 @@
    "id": "CG-06-14",
    "name": "Draw acceptance tendency",
    "category": "Risk-taking and playing personality",
-   "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written"
+   "bucket": "data",
+   "reason": "needs draw offers, which we do not capture: 0 of 300 sampled PGNs mention one (prod, 2026-12-01). The import would have to record them before this row can exist."
   },
   {
    "id": "CG-06-16",
@@ -1829,13 +1801,6 @@
    "reason": "blocked on a named prerequisite recorded in the catalogue"
   },
   {
-   "id": "CG-18-11",
-   "name": "Flagging vulnerability",
-   "category": "Time management",
-   "bucket": "prerequisite",
-   "reason": "blocked on a named prerequisite recorded in the catalogue"
-  },
-  {
    "id": "CG-18-15",
    "name": "Time-advantage exploitation",
    "category": "Time management",
@@ -2119,15 +2084,15 @@
    "id": "CG-21-20",
    "name": "Tournament performance",
    "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "prerequisite",
-   "reason": "blocked on a named prerequisite recorded in the catalogue"
+   "bucket": "data",
+   "reason": "needs a tournament flag, which 0% of 26,476 games carry (prod, 2026-12-01). An import change, not an algorithm."
   },
   {
    "id": "CG-21-21",
    "name": "Casual versus rated",
    "category": "Context-specific performance (observations, not diagnoses)",
-   "bucket": "prerequisite",
-   "reason": "blocked on a named prerequisite recorded in the catalogue"
+   "bucket": "data",
+   "reason": "needs a rated/casual flag, which 0% of 26,476 games carry (prod, 2026-12-01). An import change, not an algorithm."
   },
   {
    "id": "CG-21-22",

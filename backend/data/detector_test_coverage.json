@@ -834,12 +834,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "an actor is designed; the detector is not built",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'fault'",
    "grade": "not_tested"
   },
   {
@@ -853,12 +853,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "an actor is designed; the detector is not built",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'fault'",
    "grade": "not_tested"
   },
   {
@@ -1024,12 +1024,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "an actor is designed; the detector is not built",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'fault'",
    "grade": "not_tested"
   },
   {
@@ -1062,12 +1062,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "an actor is designed; the detector is not built",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'fault'",
    "grade": "not_tested"
   },
   {
@@ -7631,12 +7631,12 @@
    "cross_cutting": [
     "must_not_fire"
    ],
-   "registered": false,
+   "registered": true,
    "has_scene": false,
    "ran": false,
    "passed": false,
-   "state": "NEEDS_DETECTOR",
-   "why": "an actor is designed; the detector is not built",
+   "state": "NEEDS_SCENE",
+   "why": "registered and running, with no scene authored for shape 'fault'",
    "grade": "not_tested"
   },
   {
@@ -9992,7 +9992,7 @@
    "ran": false,
    "passed": false,
    "state": "RULE_TESTED",
-   "why": "the combination rule is tested in tests/test_detector_composites.py; 1 of 4 inputs are built, so an end-to-end scene waits on the rest",
+   "why": "the combination rule is tested in tests/test_detector_composites.py; 2 of 4 inputs are built, so an end-to-end scene waits on the rest",
    "grade": "not_tested"
   },
   {
@@ -10163,7 +10163,7 @@
    "ran": false,
    "passed": false,
    "state": "RULE_TESTED",
-   "why": "the combination rule is tested in tests/test_detector_composites.py; 1 of 4 inputs are built, so an end-to-end scene waits on the rest",
+   "why": "the combination rule is tested in tests/test_detector_composites.py; 3 of 4 inputs are built, so an end-to-end scene waits on the rest",
    "grade": "not_tested"
   },
   {
