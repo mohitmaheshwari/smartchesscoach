@@ -61,7 +61,17 @@ def _dials_for(scene: Scene, role: ControlRole, strength: float):
     ov = scene.overrides.get(role)
     if ov is not None:
         return ov
-    return recipe_for(role, scene.fault, strength)
+    d = recipe_for(role, scene.fault, strength)
+    if role is ControlRole.CONFOUNDER_CONTROL and scene.confound:
+        # The difficulty confound, not a corpus filter. Filtering removed
+        # the baseline a conditioned rate needs, so the detector abstained
+        # and the role tested nothing on a dozen rows. This keeps every
+        # context and makes the consequences harsher inside the named one:
+        # identical 2% policy, 2.5% measured error rate when winning
+        # against 0.0% elsewhere.
+        from dataclasses import replace as _replace
+        d = _replace(d, harsh_in_context=scene.confound)
+    return d
 
 
 #: A move-scope row fires on single positions, so its "FIRE" is a rate
@@ -98,19 +108,17 @@ def _run_move_scope(bank, scene: Scene, strength: float, games: int,
     corpora: Dict[ControlRole, Corpus] = {}
     for role in ROLES:
         dials = _dials_for(scene, role, strength)
-        cf = (scene.confound
-              if role is ControlRole.CONFOUNDER_CONTROL else None)
         actor = Actor(key="%s_%s" % (scene.actor_key, role.value),
                       role=role, dials=dials)
-        n = min(games * 3 if cf else games, len(bank["trunks"]))
-        c = synthesize(bank, actor, strength, n_games=n, seed=seed,
-                       context_filter=cf)
+        c = synthesize(bank, actor, strength, n_games=games, seed=seed)
         corpora[role] = c
         rates[role.value] = move_scope_rate(c, scene.detector_id)
 
+    # The confounder now shares the full corpus, so it belongs in the
+    # comparability check: its positions ARE the others' positions, and
+    # only the consequence of an error differs.
     matched = [c for r, c in corpora.items()
-               if r not in (ControlRole.CONFOUNDER_CONTROL,
-                            ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)]
+               if r is not ControlRole.INSUFFICIENT_EVIDENCE_ACTOR]
     cmp = comparability(matched)
 
     base = rates[ControlRole.HEALTHY_CONTROL.value]["rate"]
@@ -202,26 +210,19 @@ def _run_one(bank, scene: Scene, strength: float, games: int,
     corpora: Dict[ControlRole, Corpus] = {}
     for role in ROLES:
         dials = _dials_for(scene, role, strength)
-        cf = (scene.confound
-              if role is ControlRole.CONFOUNDER_CONTROL else None)
         actor = Actor(key="%s_%s" % (scene.actor_key, role.value),
                       role=role, dials=dials)
-        # The confounder sees only ONE context, so the same game count
-        # leaves it a fraction of the decisions and it abstains for lack
-        # of power -- which the judge then correctly reports as a test
-        # that did not run. It gets more games so its FILTERED sample is
-        # comparable, which is the whole point of the role.
-        n = games * 3 if cf else games
-        n = min(n, len(bank["trunks"]))
-        corpora[role] = synthesize(bank, actor, strength, n_games=n,
-                                   seed=seed, context_filter=cf)
+        corpora[role] = synthesize(bank, actor, strength, n_games=games,
+                                   seed=seed)
 
     # Condition 2, measured. The confounder is deliberately restricted to
     # one context and the insufficient-evidence actor to three games, so
     # neither belongs in the comparability check.
+    # The confounder now shares the full corpus, so it belongs in the
+    # comparability check: its positions ARE the others' positions, and
+    # only the consequence of an error differs.
     matched = [c for r, c in corpora.items()
-               if r not in (ControlRole.CONFOUNDER_CONTROL,
-                            ControlRole.INSUFFICIENT_EVIDENCE_ACTOR)]
+               if r is not ControlRole.INSUFFICIENT_EVIDENCE_ACTOR]
     cmp = comparability(matched)
 
     res = SceneResult(detector_id=scene.detector_id,

@@ -154,6 +154,24 @@ class Dials:
     #: and a max over candidates can only ever push a rate up.
     rate_overrides: Mapping[str, float] = field(default_factory=dict)
 
+    #: THE DIFFICULTY CONFOUND, built properly.
+    #:
+    #: The first confounder control filtered the corpus down to the one
+    #: context the clause names. That removed the comparison the detector
+    #: needs -- a conditioned rate is the context against the player's own
+    #: baseline, and with only the context left there is no baseline, so
+    #: the detector abstained and the role tested nothing.
+    #:
+    #: The honest construction keeps every context and changes the
+    #: POSITIONS instead. The policy is identical everywhere -- a clean 2%
+    #: player -- but inside the named context his occasional error is
+    #: drawn from the worst move available, and outside it from the
+    #: mildest. The measured error rate therefore rises in that context
+    #: with no change in behaviour whatsoever, which is exactly what
+    #: CG-01-09's own clause warns about: winning positions are harder to
+    #: convert, so a higher error rate there may be difficulty.
+    harsh_in_context: Optional[str] = None
+
     #: Force every game's result. Win-streak deterioration says errors
     #: rise "despite continued favorable results", which the default
     #: errors-cause-losses rule makes impossible to stage.
@@ -404,7 +422,7 @@ def _seconds(d: Dials, ctx: Mapping[str, Any], erred: bool) -> float:
 
 def _choose(node: Mapping[str, Any], d: Dials, erred: bool,
             board_kind: Mapping[str, bool],
-            rng: random.Random) -> Tuple[str, float]:
+            rng: random.Random, ctx_hit: bool = False) -> Tuple[str, float]:
     """Choose a move from the bank's ranked list: (uci, cp_loss).
 
     The cp_loss is real Stockfish arithmetic over real ranked
@@ -417,6 +435,18 @@ def _choose(node: Mapping[str, Any], d: Dials, erred: bool,
 
     if erred:
         bad = [r for r in ranked if (best - r["cp"]) >= d.severity_cp]
+        if d.harsh_in_context and bad:
+            # The difficulty confound: same 2% policy, worse consequences
+            # inside the named context and milder ones outside it.
+            if ctx_hit:
+                worst = min(bad, key=lambda r: r["cp"])
+                return worst["uci"], float(best - worst["cp"])
+            mild = [r for r in ranked if 0 < (best - r["cp"])
+                    < d.severity_cp]
+            if mild:
+                least = max(mild, key=lambda r: r["cp"])
+                return least["uci"], float(best - least["cp"])
+            return ranked[0]["uci"], 0.0
         if bad:
             # Capture temptation, check temptation and premature sacrifice
             # are all "chose a BAD move OF THIS KIND". Without this the
@@ -662,7 +692,10 @@ def synthesize(bank: Mapping[str, Any], actor: Actor, strength: float,
             kinds = _move_kinds(node["fen"],
                                 [r["uci"] for r in ranked]) \
                 if (d.prefer and d.prefer_rate) else {}
-            uci, cp_loss = _choose(node, d, erred, kinds, rng)
+            uci, cp_loss = _choose(
+                node, d, erred, kinds, rng,
+                ctx_hit=bool(d.harsh_in_context
+                             and ctx.get(d.harsh_in_context)))
             if cp_loss >= d.severity_cp:
                 injected += 1
                 gerrs += 1
