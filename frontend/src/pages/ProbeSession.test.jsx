@@ -101,6 +101,25 @@ afterEach(async () => {
   jest.clearAllMocks();
 });
 
+test("the fetched URL is exactly right, prefix and all", async () => {
+  // THE BUG THIS EXISTS FOR. `API` from @/App is already "/api", and the
+  // first version of this page passed "/api/diagnostic/probe/next" on top
+  // of it, so the browser fetched "/api/api/diagnostic/probe/next" and got
+  // a 404. Every other test here passed, because they all asserted that
+  // the url CONTAINED "/probe/next" -- which a doubled prefix also does.
+  // Deployed, it rendered an empty "Not Found" page.
+  await mount();
+  expect(calls[0].url).toBe("https://api.test/diagnostic/probe/next");
+});
+
+test("the answer URL is exactly right too", async () => {
+  await mount();
+  await clickText("Yes");
+  await clickText("Certain");
+  const post = calls.find((c) => c.body !== null);
+  expect(post.url).toBe("https://api.test/diagnostic/probe/answer");
+});
+
 test("nothing on screen reveals the answer before it is given", async () => {
   await mount();
   const text = container.textContent;

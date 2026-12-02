@@ -71,7 +71,7 @@ export default function ProbeSession() {
     setPending(null);
     setResult(null);
     try {
-      const data = await api("/api/diagnostic/probe/next");
+      const data = await api("/diagnostic/probe/next");
       if (!data.item) {
         setExhausted(true);
         setItem(null);
@@ -98,7 +98,7 @@ export default function ProbeSession() {
       if (!item) return;
       setLoading(true);
       try {
-        const data = await api("/api/diagnostic/probe/answer", {
+        const data = await api("/diagnostic/probe/answer", {
           method: "POST",
           body: JSON.stringify({
             item_id: item.item_id,
