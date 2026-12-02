@@ -1002,14 +1002,6 @@
       "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
     },
     {
-      "id": "CG-13-17",
-      "name": "Defensive move recognition",
-      "category": "Attack and defense",
-      "bucket": "board",
-      "reason": "board-provable; algorithm not yet written",
-      "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
-    },
-    {
       "id": "CG-13-18",
       "name": "Defensive resource recognition",
       "category": "Attack and defense",

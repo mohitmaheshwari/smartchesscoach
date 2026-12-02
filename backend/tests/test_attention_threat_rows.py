@@ -52,7 +52,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from services import detector_catalogue                        # noqa: E402,F401
 from services.defensive_move_puzzle_proof import (              # noqa: E402
-    _has_mate_in_one, describe_threat, threat_is_answered)
+    _count_holding_moves, _has_mate_in_one, describe_threat,
+    threat_is_answered)
 from services.detector_bus import (MoveContext,                # noqa: E402
                                    registry, run_move_detectors)
 
@@ -359,3 +360,123 @@ def test_the_threat_witness_is_the_measured_one_and_not_a_second_copy():
     import services.detector_attention_rows as rows
     assert rows.describe_threat is proof.describe_threat
     assert rows.threat_is_answered is proof.threat_is_answered
+
+
+# ===========================================================================
+# CG-13-17 Defensive move recognition -- the CREDIT side of the same witness
+#
+# Built 2026-12-02 from the handoff's Group A spec. It shares
+# describe_threat / _count_holding_moves / threat_is_answered with CG-05-02
+# by design, and the two are mutually exclusive by construction.
+# ===========================================================================
+
+# Every legal move answers the threat here: 3 legal, 3 holding. Found by
+# searching 60,000 generated positions rather than by reasoning about the
+# board, and every hit was an IN-CHECK position -- which is the point of
+# the gate below.
+ALL_MOVES_HOLD = "8/4k3/8/8/7p/1q6/7Q/1K6 w - - 0 1"
+
+# A defence that is genuinely hard to find: 21 legal moves, only 2 answer,
+# so holding/legal = 0.095 and the row's measured gate admits it. Found by
+# searching 400,000 generated positions.
+#
+# EVERY position found at this fraction was a pawn_about_to_promote threat,
+# and that is not a coincidence: a material threat is answered by any of
+# many moves (move the piece away), while a promotion can be stopped only
+# one or two ways. So the measured 0.10 gate does not merely reduce this
+# row's volume, it CHANGES WHAT THE ROW IS ABOUT -- as gated it is largely
+# a promotion-defence detector. Recorded because a reader of its fire rate
+# would otherwise assume general defence.
+HARD_DEFENCE = "8/1R4K1/2k5/5pP1/8/8/7p/8 w - - 0 1"
+HARD_ANSWERS = "b7b2"        # the rook gets behind the h-pawn
+HARD_IGNORES = "g7h8"        # the king shuffles; the pawn runs
+
+
+def test_the_hard_fixture_is_what_it_claims():
+    board = chess.Board(HARD_DEFENCE)
+    assert board.is_valid() and not board.is_check()
+    threat = describe_threat(board)
+    assert threat["threat_kind"] == "pawn_about_to_promote"
+    holding = _count_holding_moves(board, threat)
+    assert (holding, board.legal_moves.count()) == (2, 21)
+    assert holding < 0.10 * board.legal_moves.count()
+
+
+def test_a_hard_defence_is_credited():
+    out = _fired(HARD_DEFENCE, HARD_ANSWERS, "CG-13-17")
+    assert out is not None
+    assert out["mechanism"] == "defensive_move_recognised"
+    assert out["threat"]["threat_kind"] == "pawn_about_to_promote"
+
+
+def test_ignoring_the_hard_threat_is_not_credited():
+    assert _fired(HARD_DEFENCE, HARD_IGNORES, "CG-13-17") is None
+
+
+def test_the_easy_fixture_is_refused_because_most_moves_hold():
+    """HANGING_QUEEN is 27 of 33 legal moves answering: holding/legal =
+    0.82. My own hand-picked 'good' fixture turned out to be one of the
+    52% of positions where this row is measuring the position and not the
+    player, which is why the measured gate rejects it."""
+    board = chess.Board(HANGING_QUEEN)
+    threat = describe_threat(board)
+    assert _count_holding_moves(board, threat) == 27
+    assert board.legal_moves.count() == 33
+    for move in board.legal_moves:
+        assert _fired(HANGING_QUEEN, move.uci(), "CG-13-17") is None,             move.uci()
+
+
+def test_the_two_rows_never_both_fire_on_one_move():
+    """One episode, two labels. If both could fire, the player would be
+    credited and accused for the same decision with nobody able to say
+    which is right."""
+    for fen in (HANGING_QUEEN, HARD_DEFENCE):
+        board = chess.Board(fen)
+        for move in board.legal_moves:
+            uci = move.uci()
+            credited = _fired(fen, uci, "CG-13-17") is not None
+            accused = _fired(fen, uci, "CG-05-02") is not None
+            assert not (credited and accused), (fen, uci)
+
+
+def test_it_withholds_when_every_legal_move_holds():
+    """Every hit of this shape is an in-check position, where by the rules
+    every legal move answers the check. Crediting 'defence recognition'
+    there credits him for following the rules."""
+    board = chess.Board(ALL_MOVES_HOLD)
+    threat = describe_threat(board)
+    assert threat is not None
+    assert _count_holding_moves(board, threat) == board.legal_moves.count()
+    for move in board.legal_moves:
+        assert _fired(ALL_MOVES_HOLD, move.uci(), "CG-13-17") is None,             move.uci()
+
+
+def test_a_position_with_no_threat_credits_nothing():
+    quiet = "8/8/4k3/8/8/4K3/8/8 w - - 0 1"
+    board = chess.Board(quiet)
+    assert describe_threat(board) is None
+    for move in list(board.legal_moves)[:4]:
+        assert _fired(quiet, move.uci(), "CG-13-17") is None
+
+
+def test_the_payload_carries_its_own_narrower_denominator():
+    out = _fired(HARD_DEFENCE, HARD_ANSWERS, "CG-13-17")
+    assert out["eligible_denominator"] ==         "named_threat_answerable_but_not_by_every_legal_move"
+    accused = _fired(HANGING_QUEEN, IDLE, "CG-05-02")
+    assert accused["eligible_denominator"] != out["eligible_denominator"]
+
+
+def test_quietness_is_not_required_of_the_defence():
+    """verify_defensive_move requires _is_quiet, so reusing it would have
+    silently excluded every defence that captures the attacker. This row
+    reads the witness directly and so has no such restriction; asserted
+    on the source because no sub-0.10 fixture found offers a defensive
+    capture (all four were promotion races, where the stopper is quiet)."""
+    import inspect
+    from services import detector_attention_rows as mod
+    src = inspect.getsource(mod._defence_recognised)
+    # Strip the docstring: it DISCUSSES both names, which is the point of
+    # it. Only the executable body may not use them.
+    body = src.split('"""', 2)[-1]
+    assert "_is_quiet" not in body
+    assert "verify_defensive_move" not in body

@@ -412,6 +412,34 @@ MEASUREMENTS: List[Measurement] = [
     # move. Recorded with n=0 because no real person has answered a
     # probe yet. Shadow, and not promotable until somebody has.
     # ---------------------------------------------------------------
+    # ---------------------------------------------------------------
+    # CG-13-17, 2026-12-02. REGISTERED AND EFFECTIVELY SILENT. Recorded
+    # in full because the failure is the useful part.
+    # ---------------------------------------------------------------
+    Measurement(
+        quality_id="defence:move_recognised", detector_id="CG-13-17",
+        label_set="lichess:defensiveMove, solution move (inverted use)",
+        n=400,
+        control_n=400,
+        false_positive_rate=0.0,
+        measured_on="2026-12-02",
+        note="DID NOT CLEAR ITS CONTROL AS SPECIFIED, and stays shadow. "
+             "Ungated it credited the verified defence 21.2% and a RANDOM "
+             "other legal move 13.2% -- 1.6x, where CG-05-02 reaches 7.6x "
+             "on the same witness. Gated at holding/legal < 0.10 (the only "
+             "band with usable separation, 3.7x on n=52 of 900) it now "
+             "fires on 3 of 400 defensiveMove positions, 0.8% recall, with "
+             "0 of 400 false credits. Clean but near-silent, and far below "
+             "the brief's 95% recall bar. THE ASYMMETRY IS THE FINDING: of "
+             "900 eligible positions 466 (52%) have >=75% of legal moves "
+             "answering the named threat, and there crediting the solution "
+             "fires 99.4% versus 96.8% for a random move (1.0x). Missing "
+             "what 82% of moves would have handled is strong evidence; "
+             "doing what 82% of moves would have done is none. One witness "
+             "supports the accusation and not the mirror credit. Also "
+             "narrowed by the gate: every sub-0.10 position found was a "
+             "pawn_about_to_promote threat, so as gated this is largely a "
+             "promotion-defence row, not a general defence row."),
     Measurement(
         quality_id="probe:opponent_reply_awareness", detector_id="CG-15-06",
         label_set="none: no outside label set marks 'named the opponent's "

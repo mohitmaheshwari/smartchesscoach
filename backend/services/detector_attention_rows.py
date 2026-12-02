@@ -68,6 +68,14 @@ _COUNTER_PARITY = 0.75
 #: mate threat is counterplay whatever he neglected to defend.
 _FORCING_KINDS = ("in_check", "mate_in_one")
 
+# CG-13-17 only. The share of legal moves that may answer the threat and
+# still leave the defence worth crediting. Locked from the 2026-12-02
+# measurement in _defence_recognised's docstring: at 0.10 the row reads
+# the solution move 3.7x more often than a random legal move, and every
+# looser value collapses toward 1.0x. Raising it needs a new measurement,
+# not an argument.
+_CREDIT_MAX_HOLDING_FRACTION = 0.10
+
 
 def _opponent_already_faced(before: chess.Board) -> Optional[Dict]:
     """What the opponent was already up against before our move.
@@ -211,6 +219,103 @@ def _threat_neglect(ctx: MoveContext) -> Optional[Dict[str, Any]]:
     }
 
 
+def _defence_recognised(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    """CG-13-17 Defensive move recognition.
+
+    FIRE: a concrete loss or pressure existed, at least one meaningful
+    legal defence was available, and the move he chose answers it.
+
+    THE CREDIT SIDE OF THE SAME WITNESS CG-05-02 ACCUSES ON, deliberately.
+    Both rows read `describe_threat` + `_count_holding_moves` +
+    `threat_is_answered`, and they are mutually exclusive by construction:
+    this one requires the threat answered, that one requires it unanswered.
+    One episode, two labels, no double-counted evidence -- which is what
+    the handoff asks for in those words for the 05-02/08-41 pair.
+
+    Writing a second threat reader for the credit side would have been the
+    easy mistake: two readers drift, and then the player is both credited
+    and accused on the same move with nobody able to say which is right.
+
+    `verify_defensive_move` is NOT reused here even though it exists and
+    is measured, because it requires the defence to be QUIET (`_is_quiet`)
+    and this row must credit any adequate defence -- capturing the
+    attacker is a defence. That function answers a narrower question, so
+    reusing it would have silently excluded every defensive capture.
+
+    THIS ROW DID NOT CLEAR ITS NEGATIVE CONTROL AND STAYS SHADOW.
+    Measured 2026-12-02 on 400 lichess defensiveMove puzzles, crediting
+    the solution move against crediting a random other legal move in the
+    same position:
+
+        no fraction gate         21.2% vs 13.2%   1.6x   REJECTED
+        holding/legal < 0.50     52.9% vs 19.7%   2.7x
+        holding/legal < 0.35     47.9% vs 15.8%   3.0x
+        holding/legal < 0.20     38.7% vs 12.0%   3.2x
+        holding/legal < 0.10     21.2% vs  5.8%   3.7x   <- used
+                                 (n=52 of 900 eligible)
+
+    CG-05-02, the accusation side, reaches 7.6x on the same witness.
+
+    THE ASYMMETRY IS THE FINDING, and it is about base rates, not a bug.
+    Of 900 eligible positions, 466 -- 52% -- have at least three quarters
+    of their legal moves answering the named threat. There, crediting the
+    solution move fires 99.4% of the time and crediting a RANDOM move
+    fires 96.8%: 1.0x, pure position. MISSING something that 82% of moves
+    would have handled is strong evidence. DOING what 82% of moves would
+    have done is none. So one witness supports the accusation and not the
+    mirror-image credit, and every "recognition" or "found it" outcome
+    built on a threat or motif witness needs this checked before it is
+    believed.
+
+    My first version gated only on `holding >= len(legal)` -- every move
+    holds. Directionally right, quantitatively useless: it caught 52% of
+    the useless cases and none of the rest. The fraction is from the
+    measurement above, not from judgement.
+    """
+    before = ctx.board
+    legal = list(before.legal_moves)
+
+    # "forced only legal move ... ineligible as mastery" -- with one move
+    # there was no recognition to demonstrate.
+    if len(legal) <= 1:
+        return None
+
+    threat = describe_threat(before)
+    if threat is None:
+        return None            # "defence against nonexistent threat"
+
+    holding = _count_holding_moves(before, threat)
+    if holding is None:
+        return None            # answerability UNKNOWN, so not creditable
+    if holding <= 0:
+        return None            # unavoidable: nothing was there to find
+    # Locked by the measurement in the docstring, not chosen. Above this
+    # fraction the row credits the position rather than the player.
+    if holding >= _CREDIT_MAX_HOLDING_FRACTION * len(legal):
+        return None
+
+    if not threat_is_answered(before, ctx.move, threat):
+        return None            # that outcome belongs to CG-05-02
+
+    piece = before.piece_at(ctx.move.from_square)
+    return {
+        "mechanism": "defensive_move_recognised",
+        "served_by": "services/detector_attention_rows.py",
+        "threat": dict(threat),
+        "answerable_by_legal_moves": holding,
+        "legal_moves": len(legal),
+        "defending_piece": (
+            chess.piece_name(piece.piece_type) if piece else None),
+        "is_capture": before.is_capture(ctx.move),
+        "played": ctx.move.uci(),
+        "on_played_move": True,
+        # Narrower than CG-05-02's: a threat that was answerable AND not
+        # answerable by everything. Carried so no aggregation widens it.
+        "eligible_denominator": (
+            "named_threat_answerable_but_not_by_every_legal_move"),
+    }
+
+
 def _last_move_awareness(ctx: MoveContext) -> Optional[Dict[str, Any]]:
     """CG-05-10 Last-move awareness.
 
@@ -290,6 +395,11 @@ for _did, _name, _qid, _fn, _needs in (
      _threat_neglect, frozenset()),
     ("CG-05-10", "Last-move awareness", "attention:last_move_awareness",
      _last_move_awareness, frozenset({"prev_board"})),
+    # Category 13, registered here rather than in a defence module so the
+    # shared threat witness stays in one file. Two rows reading one
+    # witness is the point; two witnesses would be the bug.
+    ("CG-13-17", "Defensive move recognition", "defence:move_recognised",
+     _defence_recognised, frozenset()),
 ):
     try:
         register(DetectorSpec(detector_id=_did, name=_name, quality_id=_qid,

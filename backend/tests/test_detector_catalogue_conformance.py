@@ -79,7 +79,7 @@ WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 # stopped being true the moment the extractor ran. The stale blocker is
 # why the waiver reasons now come from the file that holds them rather
 # than a bucket sentence.
-COVERAGE_FLOOR = 220
+COVERAGE_FLOOR = 221
 
 VALID_NAMESPACES = {
     # Added 2026-12-02 with CG-15-06, CG-15-08 and CG-24-02, the first
@@ -91,6 +91,13 @@ VALID_NAMESPACES = {
     # unprompted. Sharing a namespace would let one authorisation cover
     # both claims.
     "probe",
+    # Added 2026-12-02 with CG-13-17. Separate from "attention" because
+    # that namespace's rows ACCUSE -- they claim what he missed -- and
+    # this one CREDITS. Measurement showed the two claims need different
+    # evidence bars on the very same witness (7.6x separation for the
+    # accusation, 1.6x ungated for the credit), so one authorisation must
+    # not be able to cover both directions.
+    "defence",
     "gap", "shape", "principle", "concept", "brain", "curriculum",
     "knowledge", "legacy_endgame", "review", "tactic",
     "observation_concept", "endgame", "behaviour",
