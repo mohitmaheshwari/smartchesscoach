@@ -1098,11 +1098,13 @@
    "bucket": "wired",
    "scope": "move",
    "quality_id": "attention:threat_neglect",
-   "needs": [],
+   "needs": [
+    "multipv"
+   ],
    "algorithm": "services.detector_attention_rows._threat_neglect",
    "grade_source": "bought with the measurement below",
    "evidence": "lichess:defensiveMove, solution move (inverted use), n=400; false positives 2.8% on lichess:defensiveMove, verified correct defence (n=400)",
-   "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate.",
+   "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate. Needs an engine or the tablebase, so it skips in the nightly pipeline, which carries no engine handle.",
    "note": "",
    "confound": ""
   },

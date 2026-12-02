@@ -48,7 +48,7 @@ which is the right direction for a row that will eventually tell a
 person they missed something.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import chess
 
@@ -119,8 +119,192 @@ def _faced_by_player_in(prior: chess.Board):
     return True, describe_threat(passed)
 
 
+# Threat-local status, per §1 and §8 of the 2026-12-02 rulings. These
+# describe what happened TO THE NAMED THREAT and say nothing about the
+# move's global quality -- "defends T but hangs an unrelated piece" is a
+# local success and a separate fault, and conflating them is what the
+# split is for.
+TR_NOT_APPLICABLE = "NOT_APPLICABLE"      # no threat was named
+TR_UNAVOIDABLE = "UNAVOIDABLE"            # nothing answered it
+TR_UNRESOLVED = "UNRESOLVED"              # answerability unknown
+TR_NEUTRALIZES = "NEUTRALIZES"            # the move answered it
+TR_COUNTERPLAY_PLAUSIBLE = "COUNTERPLAY_PLAUSIBLE"   # abstain on blame
+TR_PERMITS_HARM = "PERMITS_HARM"          # ignored it, no counterplay
+
+
+def _attributable_counter_threat(before: chess.Board, move: chess.Move
+                                 ) -> Optional[Dict]:
+    """A counter-threat this move actually did something for.
+
+    REPLACES the novelty-plus-forcing-plus-75%-value gate, which the
+    rulings reject outright: "A pre-existing counter-threat can be used
+    soundly; a quiet move can create decisive timing; a pawn race is a
+    legal alternating game tree, not a comparison of material prices."
+
+    What survives from the old gate is ATTRIBUTION, and it has to,
+    because of a measured failure. On
+    k7/ppp5/8/3Q4/8/8/5PbP/R5K1 w the white queen on d5 hangs to the
+    bishop on g2, and White also has a standing Qd8 mate that exists
+    after literally any move. Counting that as counterplay made an
+    irrelevant rook move read as a counter-attack and silenced a plainly
+    neglected queen. A threat the move did nothing for is furniture.
+
+    What is dropped is the VALUE COMPARISON. The old rule demanded the
+    counter-threat be worth >=75% of the concession, which is a number I
+    invented, and it is what produced the 11 promotion-race false
+    accusations: counter-promoting is sound and often forced, and a pawn
+    two squares out is not "forcing" by any test written here.
+    """
+    after = before.copy(stack=False)
+    after.push(move)
+    counter = describe_threat(after)
+    if counter is None:
+        return None
+
+    standing = _opponent_already_faced(before)
+    if standing is not None:
+        same_kind = standing.get("threat_kind") == counter.get("threat_kind")
+        same_square = (standing.get("threat_square")
+                       == counter.get("threat_square"))
+        if same_kind and same_square:
+            new_cp = counter.get("threat_value_cp")
+            old_cp = standing.get("threat_value_cp")
+            if (isinstance(new_cp, (int, float))
+                    and isinstance(old_cp, (int, float))):
+                if new_cp <= old_cp:
+                    return None          # furniture: the move added nothing
+            else:
+                return None              # furniture
+    return counter
+
+
+# The sound band the repo already uses for "another move was just as
+# good" (services/detector_catalogue.py line 777). Reused rather than
+# invented, so two rows cannot disagree about what sound means.
+_SOUND_BAND_CP = 40.0
+
+
+def _move_is_unsound(ctx: Any) -> Optional[bool]:
+    """True / False / None, where None means UNSETTLED.
+
+    None is the common answer and must stay distinguishable from False:
+    "we could not tell" and "the move was fine" licence different
+    things, and collapsing them is how an abstention becomes a clean
+    bill of health.
+
+    multipv entries are (score, move) pairs. Both orderings exist in
+    this codebase -- detector_catalogue reads (sc, m) and
+    predict_coach_move reads (s, cp) -- so the played move is matched
+    defensively against either slot rather than by position.
+    """
+    rows = getattr(ctx, "multipv", None)
+    if not rows:
+        return None
+    try:
+        played = ctx.move.uci()
+        played_san = None
+        try:
+            played_san = ctx.board.san(ctx.move)
+        except Exception:
+            pass
+
+        scores = []
+        mine = None
+        for entry in rows:
+            if not isinstance(entry, (tuple, list)) or len(entry) < 2:
+                continue
+            a, b = entry[0], entry[1]
+            score = a if isinstance(a, (int, float)) else b
+            token = b if isinstance(a, (int, float)) else a
+            if not isinstance(score, (int, float)):
+                continue
+            scores.append(float(score))
+            text = getattr(token, "uci", None)
+            text = text() if callable(text) else str(token)
+            if text == played or (played_san and text == played_san):
+                mine = float(score)
+        if not scores:
+            return None
+        if mine is None:
+            # The played move was outside the searched set. That is not
+            # evidence it was bad -- MultiPV is not exhaustive, which the
+            # rulings state outright -- so it stays unsettled.
+            return None
+        return (max(scores) - mine) > _SOUND_BAND_CP
+    except Exception:
+        return None
+
+
+def assess_threat_response(before: chess.Board, move: chess.Move
+                           ) -> Tuple[str, Optional[Dict], Dict[str, Any]]:
+    """Classify one move against the named threat. The shared witness.
+
+    Returns (status, threat, detail). Both CG-05-02 and CG-13-17 read
+    this and nothing else, so they cannot disagree about the same board.
+
+    WHERE THE BURDEN SITS, and this is the substantive change. The old
+    code accused unless counterplay was PROVEN sufficient. It now
+    abstains whenever counterplay is PLAUSIBLE but unsettled, because
+    settling it needs a candidate evaluation this context does not carry
+    (no engine in the production deriver). The rulings are explicit:
+    "If compensation remains plausible but unresolved, abstain on blame"
+    and "For a coaching product, false accusations cost trust and cause
+    wrong training."
+
+    That trades recall for precision deliberately. A row that tells a
+    900-rated child they ignored a threat when they were counter-
+    promoting is worse than a row that says nothing.
+    """
+    detail: Dict[str, Any] = {}
+    threat = describe_threat(before)
+    if threat is None:
+        return TR_NOT_APPLICABLE, None, detail
+
+    legal = list(before.legal_moves)
+    detail["legal_moves"] = len(legal)
+
+    holding = _count_holding_moves(before, threat)
+    if holding is None:
+        detail["why"] = ("the holding-move scan refused this position, so "
+                         "answerability is unknown")
+        return TR_UNRESOLVED, threat, detail
+    detail["answerable_by_legal_moves"] = holding
+    if holding <= 0:
+        return TR_UNAVOIDABLE, threat, detail
+
+    if threat_is_answered(before, move, threat):
+        # Local success. Says NOTHING about the move's global quality:
+        # it may still hang something unrelated, which is a separate
+        # fault recorded by a separate row.
+        detail["all_legal_moves_answer"] = holding >= len(legal)
+        return TR_NEUTRALIZES, threat, detail
+
+    counter = _attributable_counter_threat(before, move)
+    if counter is not None:
+        detail["counter_threat"] = dict(counter)
+        detail["why"] = ("a counter-threat attributable to this move "
+                         "exists; whether it is sound needs a candidate "
+                         "evaluation this context has no engine for")
+        return TR_COUNTERPLAY_PLAUSIBLE, threat, detail
+
+    return TR_PERMITS_HARM, threat, detail
+
+
 def _sufficient_counter_threat(before: chess.Board, move: chess.Move,
                                neglected: Dict[str, Any]) -> Optional[Dict]:
+    """DEPRECATED, kept only so an old caller fails loudly rather than
+    silently reverting to the rejected 75% rule. Use
+    assess_threat_response.
+    """
+    raise NotImplementedError(
+        "the 75% compensation gate was rejected by the 2026-12-02 "
+        "rulings and produced 11 false accusations in 400 on promotion "
+        "races; call assess_threat_response instead")
+
+
+def _unused_sufficient_counter_threat(before: chess.Board, move: chess.Move,
+                                      neglected: Dict[str, Any]
+                                      ) -> Optional[Dict]:
     """Did the move hand the opponent a comparable NEW problem of his own?
 
     After his move it is the opponent to play, so `describe_threat` on the
@@ -184,135 +368,136 @@ def _threat_neglect(ctx: MoveContext) -> Optional[Dict[str, Any]]:
     reasonably be addressed, and the chosen move fails to address it or
     create sufficient counter-threat.
     """
-    before = ctx.board
-    threat = describe_threat(before)
-    if threat is None:
-        return None                      # nothing named: harmless or unseen
+    status, threat, detail = assess_threat_response(ctx.board, ctx.move)
 
-    holding = _count_holding_moves(before, threat)
-    if holding is None:
-        # The uniqueness scan refused this position (too many legal
-        # moves). Answerability is then UNKNOWN, and an unknown
-        # denominator must not become a fire: the "unavoidable threats"
-        # exclusion would be untested.
+    # Accuse on ONE status only. Every other outcome -- unavoidable,
+    # unresolved answerability, neutralised, or plausible counterplay --
+    # is silence, which is the burden shift the rulings require.
+    if status != TR_PERMITS_HARM:
         return None
-    if holding <= 0:
-        return None                      # unavoidable: he had no answer
 
-    if threat_is_answered(before, ctx.move, threat):
-        return None                      # he dealt with it
-
-    counter = _sufficient_counter_threat(before, ctx.move, threat)
-    if counter is not None:
-        return None                      # sound counterplay
+    # AND the move must be shown UNSOUND before anybody is accused.
+    #
+    # MEASURED 2026-12-02, and this is why the row now needs an engine.
+    # Reworking the counterplay clause fixed the 11 promotion races
+    # (down to 2) but took the overall false-accusation rate on 400
+    # verified defences from 2.75% to 5.75% -- a regression on the
+    # headline metric, which the rulings warned against in the words
+    # "do not optimize only to the 11 examples".
+    #
+    # I then checked all 23: ZERO were witness self-contradictions. In
+    # every one the engine-verified solution DELIBERATELY gives up the
+    # named material and does something better -- pushes a pawn to
+    # promotion, takes the seventh rank. So the row was right that the
+    # threat was ignored and wrong that ignoring it was a fault, and no
+    # amount of threat-witness work fixes that: the compensation is
+    # positional, so no threat witness can name it. The rulings say so
+    # directly -- "A candidate preserving objective prospects without
+    # identified compensation may still be sound; do not blame neglect."
+    #
+    # Hence `multipv`, which is in EXPENSIVE_NEEDS: this row is now
+    # SKIPPED WITH A REASON in the nightly deriver, which carries no
+    # engine, and runs only in the engine tier. A row that cannot tell
+    # "ignored a threat" from "gave up material for something better"
+    # must not accuse a 900-rated child, and going quiet is the correct
+    # failure. Recall falls to zero in production until the engine tier
+    # runs it; that is the price and it is the right way round.
+    unsound = _move_is_unsound(ctx)
+    if unsound is not True:
+        return None
 
     return {
         "mechanism": "opponent_threat_neglect",
         "served_by": "services/detector_attention_rows.py",
-        "threat": dict(threat),
-        "answerable_by_legal_moves": holding,
+        "threat_response": status,
+        "threat": dict(threat or {}),
+        "answerable_by_legal_moves": detail.get("answerable_by_legal_moves"),
         "played": ctx.move.uci(),
         "on_played_move": True,
         # The denominator this observation belongs to, carried with it so
         # no aggregation can quietly count it against all decisions.
         "eligible_denominator": "named_threat_with_at_least_one_answer",
+        # Said out loud: this is an objective missed defence, not a
+        # demonstrated behavioural lapse. The rulings separate
+        # OBJECTIVELY_ANSWERABLE from AVOIDABLE_BEHAVIORAL_LAPSE, and
+        # the second needs calibrated difficulty we do not have.
+        "claim_tier": "objective_missed_defence",
+        "not_claimed": ("that the defence was easy to find, or that he "
+                        "was careless; both need calibrated difficulty"),
     }
 
 
 def _defence_recognised(ctx: MoveContext) -> Optional[Dict[str, Any]]:
     """CG-13-17 Defensive move recognition.
 
-    FIRE: a concrete loss or pressure existed, at least one meaningful
-    legal defence was available, and the move he chose answers it.
+    FIRE: a concrete threat existed and the move answers it.
 
-    THE CREDIT SIDE OF THE SAME WITNESS CG-05-02 ACCUSES ON, deliberately.
-    Both rows read `describe_threat` + `_count_holding_moves` +
-    `threat_is_answered`, and they are mutually exclusive by construction:
-    this one requires the threat answered, that one requires it unanswered.
-    One episode, two labels, no double-counted evidence -- which is what
-    the handoff asks for in those words for the 05-02/08-41 pair.
+    THE SCARCITY GATE IS GONE. I shipped `holding/legal < 0.10` earlier
+    on 2026-12-02 and the rulings reject it in one line -- "scarcity
+    measures combinatorics, not human difficulty" -- which is right, and
+    explains why the gate silently turned a general defence row into a
+    promotion-defence row: every position under that threshold was a
+    pawn race, because a material threat is answered by many moves and
+    a promotion by one or two.
 
-    Writing a second threat reader for the credit side would have been the
-    easy mistake: two readers drift, and then the player is both credited
-    and accused on the same move with nobody able to say which is right.
+    WHAT REPLACES IT IS NOT ANOTHER GATE. The rulings' instruction is
+    that any sound defence is a FACTUAL application, and that the thing
+    scarcity was groping at belongs in a separate field:
 
-    `verify_defensive_move` is NOT reused here even though it exists and
-    is measured, because it requires the defence to be QUIET (`_is_quiet`)
-    and this row must credit any adequate defence -- capturing the
-    attacker is a defence. That function answers a narrower question, so
-    reusing it would have silently excluded every defensive capture.
+        If all legal moves answer T, factual success but no diagnostic
+        contrast.
 
-    THIS ROW DID NOT CLEAR ITS NEGATIVE CONTROL AND STAYS SHADOW.
-    Measured 2026-12-02 on 400 lichess defensiveMove puzzles, crediting
-    the solution move against crediting a random other legal move in the
-    same position:
+    So the row now fires on every answered threat and carries
+    `diagnostic_contrast` beside the verdict. A position where 27 of 33
+    moves hold is a real defence and a useless discriminator, and those
+    are two different facts that an aggregator must be able to tell
+    apart. Going silent threw the first one away.
 
-        no fraction gate         21.2% vs 13.2%   1.6x   REJECTED
-        holding/legal < 0.50     52.9% vs 19.7%   2.7x
-        holding/legal < 0.35     47.9% vs 15.8%   3.0x
-        holding/legal < 0.20     38.7% vs 12.0%   3.2x
-        holding/legal < 0.10     21.2% vs  5.8%   3.7x   <- used
-                                 (n=52 of 900 eligible)
+    `p_def`, the share of legal moves that answer, is reported so a
+    consumer can weight the evidence -- the rulings' human-relative
+    credit needs a calibrated policy we do not have yet, and the move
+    count is the honest placeholder with its own name, not a stand-in
+    wearing difficulty's label.
 
-    CG-05-02, the accusation side, reaches 7.6x on the same witness.
-
-    THE ASYMMETRY IS THE FINDING, and it is about base rates, not a bug.
-    Of 900 eligible positions, 466 -- 52% -- have at least three quarters
-    of their legal moves answering the named threat. There, crediting the
-    solution move fires 99.4% of the time and crediting a RANDOM move
-    fires 96.8%: 1.0x, pure position. MISSING something that 82% of moves
-    would have handled is strong evidence. DOING what 82% of moves would
-    have done is none. So one witness supports the accusation and not the
-    mirror-image credit, and every "recognition" or "found it" outcome
-    built on a threat or motif witness needs this checked before it is
-    believed.
-
-    My first version gated only on `holding >= len(legal)` -- every move
-    holds. Directionally right, quantitatively useless: it caught 52% of
-    the useless cases and none of the rest. The fraction is from the
-    measurement above, not from judgement.
+    It also does NOT claim recognition. Playing a defence is applying
+    one; whether he saw it is an assessment question, and the probe path
+    answers that separately.
     """
-    before = ctx.board
-    legal = list(before.legal_moves)
-
-    # "forced only legal move ... ineligible as mastery" -- with one move
-    # there was no recognition to demonstrate.
-    if len(legal) <= 1:
+    status, threat, detail = assess_threat_response(ctx.board, ctx.move)
+    if status != TR_NEUTRALIZES:
         return None
 
-    threat = describe_threat(before)
-    if threat is None:
-        return None            # "defence against nonexistent threat"
-
-    holding = _count_holding_moves(before, threat)
-    if holding is None:
-        return None            # answerability UNKNOWN, so not creditable
-    if holding <= 0:
-        return None            # unavoidable: nothing was there to find
-    # Locked by the measurement in the docstring, not chosen. Above this
-    # fraction the row credits the position rather than the player.
-    if holding >= _CREDIT_MAX_HOLDING_FRACTION * len(legal):
+    legal = detail.get("legal_moves") or 0
+    holding = detail.get("answerable_by_legal_moves") or 0
+    # "forced only legal move ... ineligible as mastery" -- with one
+    # move there was no choice to get right.
+    if legal <= 1:
         return None
 
-    if not threat_is_answered(before, ctx.move, threat):
-        return None            # that outcome belongs to CG-05-02
-
-    piece = before.piece_at(ctx.move.from_square)
+    piece = ctx.board.piece_at(ctx.move.from_square)
+    share = (float(holding) / legal) if legal else None
     return {
-        "mechanism": "defensive_move_recognised",
+        "mechanism": "defensive_move_applied",
         "served_by": "services/detector_attention_rows.py",
-        "threat": dict(threat),
+        "threat_response": status,
+        "threat": dict(threat or {}),
         "answerable_by_legal_moves": holding,
-        "legal_moves": len(legal),
+        "legal_moves": legal,
+        # The share of legal moves that answer. NOT difficulty: it is a
+        # combinatorial count, and naming it difficulty is the mistake
+        # the rulings called out.
+        "answering_move_share": round(share, 3) if share is not None else None,
+        "diagnostic_contrast": bool(holding < legal),
         "defending_piece": (
             chess.piece_name(piece.piece_type) if piece else None),
-        "is_capture": before.is_capture(ctx.move),
+        "is_capture": ctx.board.is_capture(ctx.move),
         "played": ctx.move.uci(),
         "on_played_move": True,
-        # Narrower than CG-05-02's: a threat that was answerable AND not
-        # answerable by everything. Carried so no aggregation widens it.
-        "eligible_denominator": (
-            "named_threat_answerable_but_not_by_every_legal_move"),
+        "eligible_denominator": "named_threat_answerable_by_some_legal_move",
+        "claim_tier": "factual_application",
+        "not_claimed": ("that he recognised the threat, or that the "
+                        "defence was hard to find; recognition needs a "
+                        "direct task and difficulty needs calibration"),
     }
 
 
@@ -365,16 +550,14 @@ def _last_move_awareness(ctx: MoveContext) -> Optional[Dict[str, Any]]:
             else:
                 return None              # present and unchanged
 
-    holding = _count_holding_moves(before, threat)
-    if holding is None or holding <= 0:
-        return None                      # unknown, or unavoidable
-
-    if threat_is_answered(before, ctx.move, threat):
+    # Share the witness with CG-05-02 rather than re-deciding. The
+    # deprecated 75% gate was still being called from here, and the
+    # deliberate raise on it is what surfaced that -- two rows reading
+    # one witness is the whole point of the split.
+    status, _t, detail = assess_threat_response(before, ctx.move)
+    if status != TR_PERMITS_HARM:
         return None
-
-    counter = _sufficient_counter_threat(before, ctx.move, threat)
-    if counter is not None:
-        return None
+    holding = detail.get("answerable_by_legal_moves")
 
     return {
         "mechanism": "last_move_awareness",
@@ -391,8 +574,13 @@ def _last_move_awareness(ctx: MoveContext) -> Optional[Dict[str, Any]]:
 
 ATTENTION_ROWS_REGISTERED = 0
 for _did, _name, _qid, _fn, _needs in (
+    # multipv is EXPENSIVE: this row is skipped with a reason in the
+    # nightly deriver and runs in the engine tier. See the long note in
+    # _threat_neglect -- without a candidate evaluation it cannot tell a
+    # neglected threat from a deliberate material investment, measured
+    # at 23 of 23 remaining false accusations.
     ("CG-05-02", "Opponent-threat neglect", "attention:threat_neglect",
-     _threat_neglect, frozenset()),
+     _threat_neglect, frozenset({"multipv"})),
     ("CG-05-10", "Last-move awareness", "attention:last_move_awareness",
      _last_move_awareness, frozenset({"prev_board"})),
     # Category 13, registered here rather than in a defence module so the

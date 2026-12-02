@@ -69,7 +69,27 @@ HANGING_QUEEN = "1k6/1pp5/8/3Q4/8/8/5PbP/1N4K1 w - - 0 1"
 IDLE = "b1a3"
 
 
-def _run(fen, uci, only, prev_uci=None, prev_fen=None):
+# CG-05-02 now declares the `multipv` need: it may not accuse without
+# evidence the played move was unsound, because 23 of 23 remaining false
+# accusations were moves that gave up the named material for something
+# better. So a test asserting a fire has to supply a candidate
+# evaluation, and the default below makes the played move cost 300cp --
+# an unambiguous blunder, not a borderline one.
+#
+# A test wanting to show the row STAYS QUIET on a sound move passes
+# `sound=True`, and one wanting the no-engine case passes
+# `multipv=False`.
+def _multipv_for(board, move, unsound=True):
+    best = 0.0
+    played = -300.0 if unsound else -5.0
+    rows = [(best, next(m.uci() for m in board.legal_moves
+                        if m != move))] if board.legal_moves.count() > 1 else []
+    rows.append((played, move.uci()))
+    return rows
+
+
+def _run(fen, uci, only, prev_uci=None, prev_fen=None,
+         multipv=True, sound=False):
     board = chess.Board(fen)
     assert board.is_valid(), fen
     assert not board.move_stack, "production builds from a FEN"
@@ -87,9 +107,11 @@ def _run(fen, uci, only, prev_uci=None, prev_fen=None):
             replayed.push(prev_move)
             assert replayed.board_fen() == board.board_fen(), \
                 "the fixture's two positions are not one move apart"
-    out = run_move_detectors(
-        MoveContext(board=board, move=move, row={}, prev_move=prev_move,
-                    prev_board=prev_board), only=[only])
+    ctx = MoveContext(board=board, move=move, row={}, prev_move=prev_move,
+                      prev_board=prev_board)
+    if multipv:
+        ctx._cache["multipv"] = _multipv_for(board, move, unsound=not sound)
+    out = run_move_detectors(ctx, only=[only])
     assert not out["errors"], out["errors"]
     return out
 
@@ -241,10 +263,29 @@ def test_a_check_is_answered_unless_the_reply_walks_into_mate():
     assert checked.is_check()
     verdicts = {}
     for reply in checked.legal_moves:
-        out = run_move_detectors(
-            MoveContext(board=checked, move=reply, row={}), only=[NEGLECT])
+        ctx = MoveContext(board=checked, move=reply, row={})
+        # The row now needs a candidate evaluation before it accuses.
+        # Walking into mate IS unsound, so saying so here is not rigging
+        # the test -- it is supplying the evidence the row demands.
+        ctx._cache["multipv"] = _multipv_for(checked, reply, unsound=True)
+        out = run_move_detectors(ctx, only=[NEGLECT])
         verdicts[reply.uci()] = bool((out["fired"] or {}).get(NEGLECT))
     assert verdicts == {"a8a7": False, "a8b8": True}, verdicts
+
+
+def test_the_row_cannot_accuse_without_a_candidate_evaluation():
+    """The burden shift, pinned. 23 of 23 remaining false accusations
+    were moves that gave up the named material for something better, and
+    only an evaluation of the move can tell those from neglect. With no
+    engine the bus skips the row WITH A REASON rather than guessing."""
+    out = _run(HANGING_QUEEN, IDLE, NEGLECT, multipv=False)
+    assert NEGLECT not in (out["fired"] or {})
+    assert "multipv" in out["skipped"].get(NEGLECT, "")
+
+
+def test_a_sound_move_that_ignores_the_threat_is_not_accused():
+    """Giving up material for something better is not neglect."""
+    assert _fired(HANGING_QUEEN, IDLE, NEGLECT, sound=True) is None
 
 
 def test_a_standing_threat_is_not_counterplay_the_move_created():
@@ -402,28 +443,35 @@ def test_the_hard_fixture_is_what_it_claims():
     assert holding < 0.10 * board.legal_moves.count()
 
 
-def test_a_hard_defence_is_credited():
+def test_a_hard_defence_is_credited_with_diagnostic_contrast():
     out = _fired(HARD_DEFENCE, HARD_ANSWERS, "CG-13-17")
     assert out is not None
-    assert out["mechanism"] == "defensive_move_recognised"
+    assert out["mechanism"] == "defensive_move_applied"
     assert out["threat"]["threat_kind"] == "pawn_about_to_promote"
+    # 2 of 21 moves answer, so finding one discriminates.
+    assert out["diagnostic_contrast"] is True
+    assert out["answering_move_share"] == round(2 / 21, 3)
 
 
 def test_ignoring_the_hard_threat_is_not_credited():
     assert _fired(HARD_DEFENCE, HARD_IGNORES, "CG-13-17") is None
 
 
-def test_the_easy_fixture_is_refused_because_most_moves_hold():
-    """HANGING_QUEEN is 27 of 33 legal moves answering: holding/legal =
-    0.82. My own hand-picked 'good' fixture turned out to be one of the
-    52% of positions where this row is measuring the position and not the
-    player, which is why the measured gate rejects it."""
+def test_an_easy_defence_is_still_a_defence_but_discriminates_nothing():
+    """The scarcity gate I shipped went SILENT here, and that threw away
+    a true fact. The rulings' instruction instead: "If all legal moves
+    answer T, factual success but no diagnostic contrast." 27 of 33
+    moves answer, so the defence is real and the signal is weak, and
+    those are two facts rather than one."""
     board = chess.Board(HANGING_QUEEN)
     threat = describe_threat(board)
     assert _count_holding_moves(board, threat) == 27
     assert board.legal_moves.count() == 33
-    for move in board.legal_moves:
-        assert _fired(HANGING_QUEEN, move.uci(), "CG-13-17") is None,             move.uci()
+    out = _fired(HANGING_QUEEN, "d5f7", "CG-13-17")   # a queen move away
+    assert out is not None, "a sound defence is a factual application"
+    assert out["diagnostic_contrast"] is True      # 27 < 33
+    assert out["answering_move_share"] == round(27 / 33, 3)
+    assert out["claim_tier"] == "factual_application"
 
 
 def test_the_two_rows_never_both_fire_on_one_move():
@@ -439,16 +487,19 @@ def test_the_two_rows_never_both_fire_on_one_move():
             assert not (credited and accused), (fen, uci)
 
 
-def test_it_withholds_when_every_legal_move_holds():
-    """Every hit of this shape is an in-check position, where by the rules
-    every legal move answers the check. Crediting 'defence recognition'
-    there credits him for following the rules."""
+def test_when_every_move_holds_the_contrast_flag_goes_false():
+    """Every position of this shape is in-check, where by the rules every
+    legal move answers the check. The fact is recorded; the flag says it
+    discriminates nothing, so no aggregate can read it as skill."""
     board = chess.Board(ALL_MOVES_HOLD)
     threat = describe_threat(board)
     assert threat is not None
     assert _count_holding_moves(board, threat) == board.legal_moves.count()
     for move in board.legal_moves:
-        assert _fired(ALL_MOVES_HOLD, move.uci(), "CG-13-17") is None,             move.uci()
+        out = _fired(ALL_MOVES_HOLD, move.uci(), "CG-13-17")
+        assert out is not None, move.uci()
+        assert out["diagnostic_contrast"] is False, move.uci()
+        assert out["answering_move_share"] == 1.0
 
 
 def test_a_position_with_no_threat_credits_nothing():
@@ -459,11 +510,23 @@ def test_a_position_with_no_threat_credits_nothing():
         assert _fired(quiet, move.uci(), "CG-13-17") is None
 
 
-def test_the_payload_carries_its_own_narrower_denominator():
+def test_the_two_rows_carry_different_denominators():
     out = _fired(HARD_DEFENCE, HARD_ANSWERS, "CG-13-17")
-    assert out["eligible_denominator"] ==         "named_threat_answerable_but_not_by_every_legal_move"
+    assert out["eligible_denominator"] ==         "named_threat_answerable_by_some_legal_move"
     accused = _fired(HANGING_QUEEN, IDLE, "CG-05-02")
     assert accused["eligible_denominator"] != out["eligible_denominator"]
+
+
+def test_neither_row_claims_more_than_it_measured():
+    """The rulings separate OBJECTIVELY_ANSWERABLE from an
+    AVOIDABLE_BEHAVIORAL_LAPSE, and the second needs calibrated
+    difficulty nobody has. Both payloads say which one they are."""
+    credit = _fired(HARD_DEFENCE, HARD_ANSWERS, "CG-13-17")
+    blame = _fired(HANGING_QUEEN, IDLE, "CG-05-02")
+    assert credit["claim_tier"] == "factual_application"
+    assert blame["claim_tier"] == "objective_missed_defence"
+    for row in (credit, blame):
+        assert "difficult" in row["not_claimed"] or             "difficulty" in row["not_claimed"]
 
 
 def test_quietness_is_not_required_of_the_defence():

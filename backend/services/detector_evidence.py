@@ -376,6 +376,19 @@ MEASUREMENTS: List[Measurement] = [
     # position, which is the failure that took CG-08-09 off its census.
     Measurement(
         quality_id="attention:threat_neglect", detector_id="CG-05-02",
+        # REMEASURED 2026-12-02 after the rulings' threat rework. The
+        # numbers below are SUPERSEDED; read this first.
+        #
+        #   promotion-race false accusations   11 -> 2   FIXED
+        #   overall false accusation rate   2.75% -> 5.75%   REGRESSION
+        #
+        # Then checked all 23 remaining: ZERO were witness bugs. In every
+        # one the engine-verified solution deliberately gives up the named
+        # material for something better. So the row needs a candidate
+        # evaluation, not a cleverer threat witness, and it now declares
+        # the `multipv` need -- EXPENSIVE, so it is skipped with a reason
+        # in the nightly deriver and runs only in the engine tier.
+        # Production recall is zero until that tier runs it. Not promoted.
         label_set="lichess:defensiveMove, solution move (inverted use)",
         n=400, recall=None,
         control_label_set="lichess:defensiveMove, verified correct defence",
