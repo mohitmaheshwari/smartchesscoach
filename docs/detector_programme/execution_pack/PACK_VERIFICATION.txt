@@ -1,0 +1,8 @@
+Canonical concepts: 523
+Outcome slots: 748
+Unique IDs: 523
+Status totals: {'ready': 22, 'primitive': 32, 'observation': 17, 'data': 12, 'episode': 11, 'session': 25, 'composite': 6, 'not built': 351, 'partial': 43, 'validated': 4}
+Proposed concept waves: {'W1': 118, 'W2': 73, 'W3': 33, 'W4': 205, 'W5': 54, 'W6': 40}
+Proposed outcome waves: {'W1': 260, 'W2': 73, 'W3': 33, 'W4': 213, 'W5': 54, 'W6': 115}
+Canonical SHA256: 3026f3e067f689273fb7c99a05f3d5f028f6308ee491f2458ebaaf812ad3ac6f
+All board IDs match canonical IDs. Source definitions preserved exactly. Runtime and validation not independently verified.
