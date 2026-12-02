@@ -118,55 +118,75 @@ MEASUREMENTS: List[Measurement] = [
     Measurement(
         quality_id="shape:back_rank_mate", detector_id="CG-09-05",
         label_set="lichess:backRankMate", n=300, recall=1.0,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py",
-        note="negative control not yet run"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="CLEARS THE GATE: recall 100.0% on n=250, 0.0% false positives on 250 real checkmates of OTHER named shapes. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:smothered_mate", detector_id="CG-09-06",
         label_set="lichess:smotheredMate", n=300, recall=1.0,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py",
-        note="negative control not yet run"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="CLEARS THE GATE: recall 100.0% on n=250, 0.0% false positives on 250 real checkmates of OTHER named shapes. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:arabian_mate", detector_id="CG-09-08",
         label_set="lichess:arabianMate", n=300, recall=1.0,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py",
-        note="also matches hook_mate on 60 of 300; honest overlap"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="CLEARS THE GATE: recall 100.0% on n=250, 0.0% false positives on 250 real checkmates of OTHER named shapes. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:hook_mate", detector_id="CG-09-12",
         label_set="lichess:hookMate", n=300, recall=0.997,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py",
-        note="negative control not yet run"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="CLEARS THE GATE: recall 99.6% on n=250, 0.0% false positives on 250 real checkmates of OTHER named shapes. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:boden_mate", detector_id="CG-09-10",
         label_set="lichess:bodenMate", n=300, recall=0.91,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py",
-        note="below the 95% bar"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="Recall 90.4% on n=250 is below the 95% bar, so it stays shadow. The negative control is clean (0.0% on 250 real checkmates of other named shapes), so the gap is recall, not precision. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:dovetail_mate", detector_id="CG-09-13",
         label_set="lichess:dovetailMate", n=300, recall=0.903,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py",
-        note="below the bar; dovetail and swallow's tail were swapped "
-             "in the first version"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="Recall 90.4% on n=250 is below the 95% bar, so it stays shadow. The negative control is clean (0.0% on 250 real checkmates of other named shapes), so the gap is recall, not precision. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:double_bishop_mate", detector_id="CG-09-18",
         label_set="lichess:doubleBishopMate", n=300, recall=0.887,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="Recall 88.8% on n=250 is below the 95% bar, so it stays shadow. The negative control is clean (0.0% on 250 real checkmates of other named shapes), so the gap is recall, not precision. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:anastasia_mate", detector_id="CG-09-09",
         label_set="lichess:anastasiaMate", n=300, recall=0.81,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="Recall 80.8% on n=250 is below the 95% bar, so it stays shadow. The negative control is clean (0.0% on 250 real checkmates of other named shapes), so the gap is recall, not precision. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     Measurement(
         quality_id="shape:kill_box_mate", detector_id="CG-09-21",
         label_set="lichess:killBoxMate", n=300, recall=0.80,
-        measured_on="2026-11-30",
-        script="backend/scripts/prove_mate_patterns.py"),
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="Recall 79.6% on n=250 is below the 95% bar, so it stays shadow. The negative control is clean (0.0% on 250 real checkmates of other named shapes), so the gap is recall, not precision. The 2026-11-30 run measured recall only; this one reproduced it to within 0.7pp and adds the control, which was the missing half."),
     # ------------------------------------------------------------------
     # 2026-12-01. Tactical motifs, measured against Lichess themes.
     #
@@ -493,6 +513,33 @@ MEASUREMENTS: List[Measurement] = [
              "apart at all, since correctness is identical. Speed is never "
              "read as confidence. No real user has given a pre-feedback "
              "confidence, so there is no rate."),
+    # ---------------------------------------------------------------
+    # The two named mates that had NO prior measurement at all.
+    # scripts/detector_bench/named_mate_bench.py, 2026-12-02.
+    # ---------------------------------------------------------------
+    Measurement(
+        quality_id="shape:swallows_tail_mate", detector_id="CG-09-14",
+        label_set="lichess:swallowstailMate", n=250, recall=1.0000,
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="CLEARS THE GATE: recall 100.0%% on n=250, 0.0%% false "
+             "positives on 250 real checkmates of OTHER named shapes. Never "
+             "measured before today."),
+    Measurement(
+        quality_id="shape:epaulette_mate", detector_id="CG-09-11",
+        label_set="lichess:epauletteMate", n=250, recall=0.0960,
+        control_label_set="real checkmates of a different named shape",
+        control_n=250, false_positive_rate=0.0000,
+        measured_on="2026-12-02",
+        script="backend/scripts/detector_bench/named_mate_bench.py",
+        note="CLASSIFIER DEFECT, not a threshold problem. 9.6%% recall on "
+             "n=250 means mate_patterns.classify_mate fails to recognise what "
+             "Lichess calls an epaulette mate on nine tenths of its own "
+             "examples. The negative control is clean (0.0%% on 250), so it "
+             "is not over-firing -- it is barely firing. The definition "
+             "needs fixing; the bar does not."),
 ]
 
 
