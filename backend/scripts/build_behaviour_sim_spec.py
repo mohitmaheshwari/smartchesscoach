@@ -700,11 +700,21 @@ BLOCKED = {
     "CG-06-14": "needs draw offers, which simulated games do not make.",
 }
 BLOCKED_FAMILIES = {
+    # CORRECTED 2026-12-02. The old wording said these "cannot be tested
+    # by any actor", and Mohit challenged it twice. He was right: the
+    # blocker was never the actor, it was that there was nowhere for an
+    # actor to report INTO. A simulated GAME genuinely cannot supply a
+    # stated confidence or a candidate list -- but a probe can, and the
+    # probe path went in on 2026-12-02 (routes/diagnostic.py /probe/*).
+    # scripts/probe_actor.py now drives it with eight scripted actors and
+    # CG-24-02 is built and falsified. These twelve are waiting on items,
+    # not on an actor.
     "Self-awareness and metacognition":
         "needs the player to report something -- his own assessment, his "
-        "candidate moves, his line. No simulated game can supply it. This "
-        "is the tap-first thinking surface you ruled should be built, and "
-        "until it exists these 13 cannot be tested by any actor.",
+        "candidate moves, his line. No simulated GAME can supply it, but "
+        "the probe path can and does: see scripts/probe_actor.py, which "
+        "tests CG-24-02 with eight scripted actors. What these twelve "
+        "still need is authored probe items, not a new kind of actor.",
     "Rating and development":
         "needs a rating history over months rather than moves. Actable "
         "only once the simulator writes a synthetic rating series, which "

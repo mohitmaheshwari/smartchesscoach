@@ -9,7 +9,7 @@ detectors** - the full list of things a coach can notice about how
 someone plays. **215 are built and registered. 308 are waived**, meaning
 the row is recorded, it is not deleted, and nothing currently answers it.
 
-This document asks for help with **182 of those 308**. The
+This document asks for help with **177 of those 308**. The
 other 126 are blocked on data, infrastructure or product surfaces
 that no amount of algorithm design can supply; they are listed in Part 4
 so it is clear they were not forgotten.
@@ -20,13 +20,13 @@ so it is clear they were not forgotten.
 
 Two different kinds of help, and they must not be mixed.
 
-**Group A, 114 rows: write the algorithm.** These are provable from
+**Group A, 112 rows: write the algorithm.** These are provable from
 a chess position plus the move played. No judgement call is open - the
 catalogue already says what fires and what must not. What is missing is
 the code. For each row: the decision procedure in plain steps, the exact
 condition that makes it fire, and the condition that keeps it silent.
 
-**Group B, 68 rows: write the operational definition.** These
+**Group B, 65 rows: write the operational definition.** These
 describe something real about a player - judgement, calculation,
 planning, self-awareness - but no observable has been named yet. "He
 changes plan too often" is a true description and not a measurement. For
@@ -132,7 +132,7 @@ stated beside it.
 ---
 
 
-## Part 2 - Group A: 114 rows that need an algorithm
+## Part 2 - Group A: 112 rows that need an algorithm
 
 Each of these is decidable from the board and the move. The catalogue's
 own wording is reproduced verbatim below; it is the specification, not a
@@ -146,18 +146,6 @@ summary of one.
 **Fires when:** While pursuing a locally identifiable threat or plan, repeatedly misses unrelated salient threats elsewhere despite a viable response.
 
 **Must not fire on:** Any blunder during an attack, forced concessions or unknown attention direction; do not claim gaze or thoughts.
-
-### CG-05-02 - Opponent-threat neglect
-
-**Fires when:** A concrete opponent threat existed before the move, could reasonably be addressed, and the chosen move fails to address it or create sufficient counter-threat.
-
-**Must not fire on:** Harmless attacks, unavoidable threats, sound counterplay, or threats first created after the move.
-
-### CG-05-10 - Last-move awareness
-
-**Fires when:** Fails to address a meaningful new threat or opportunity specifically created by the opponent's immediately preceding move.
-
-**Must not fire on:** Threat already present and unchanged, harmless last move or an unavoidable consequence.
 
 ### CG-05-14 - Repeated oversight
 
@@ -847,7 +835,7 @@ summary of one.
 **Must not fire on:** Different mechanism with same tag, no prior exposure evidence or substantially harder variant.
 
 
-## Part 3 - Group B: 68 rows that need an operational definition
+## Part 3 - Group B: 65 rows that need an operational definition
 
 These are not missing code. They are missing a decision about what in
 the record counts as the thing. The useful answer names an observable, a
@@ -917,23 +905,11 @@ argument for why it has to be built.
 
 **Must not fire on:** Counting forced moves as evidence or treating opponent deviation as player's calculation error.
 
-### CG-15-06 - Opponent best-response awareness
-
-**Fires when:** Identifies relevant strong reply in assessment, or chooses a move robust to that reply in game.
-
-**Must not fire on:** A correct move alone proves internal awareness; refutation outside declared difficulty or alternative sound reply.
-
 ### CG-15-07 - Defensive resource oversight
 
 **Fires when:** Chosen line fails to a specific available meaningful defensive resource that a viable alternative avoids.
 
 **Must not fire on:** Imaginary defense, already unavoidable failure, or opponent chooses an inferior response without changing original soundness.
-
-### CG-15-08 - Candidate move omission
-
-**Fires when:** In explicit candidate-generation exercise, omits a materially relevant viable candidate despite task asking for it.
-
-**Must not fire on:** Inferring candidates not considered from PGN, or omitting an equivalent redundant option.
 
 ### CG-15-09 - Forcing-line calculation
 
@@ -1208,15 +1184,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Inferring self-assessment from game result or penalizing reasonable qualitative uncertainty.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
-
-### CG-24-02 - Confidence calibration
-
-**Fires when:** Explicit confidence judgments track actual correctness over sufficiently many independent tested decisions.
-
-**Must not fire on:** Clock speed as confidence, one response or unrecorded confidence.
-
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-03 - Strength awareness
 
@@ -1224,7 +1192,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Guessing player belief, unsupported strength benchmark or vague self-description.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-04 - Weakness awareness
 
@@ -1232,7 +1200,7 @@ argument for why it has to be built.
 
 **Must not fire on:** A single loss, self-criticism alone or unvalidated detector treated as ground truth.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-05 - Mistake explanation
 
@@ -1240,7 +1208,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Repeating engine evaluation or generic advice, alternative valid explanation rejected, or no explanation elicited.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-06 - Opponent-intention understanding
 
@@ -1248,7 +1216,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Assuming actual opponent thoughts, guessing from PGN or unsupported speculative plan.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-07 - Candidate-move awareness
 
@@ -1256,7 +1224,7 @@ argument for why it has to be built.
 
 **Must not fire on:** PGN alone, requiring exhaustive legal list or omitting redundant equivalent move.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-08 - Calculation self-awareness
 
@@ -1264,7 +1232,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Long thinking, incorrect move or self-reported uncertainty alone without comparison.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-09 - Lesson comprehension
 
@@ -1272,7 +1240,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Watching lesson, clicking completion, verbatim copying or assisted response treated as mastery.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-10 - Concept application
 
@@ -1280,7 +1248,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Exact memorized task, rigid principle despite tactical exception or incidental move.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-11 - Independent correction
 
@@ -1288,7 +1256,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Solution already revealed, hint-assisted correction scored independent, or equivalent valid correction rejected.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-12 - Post-game reflection quality
 
@@ -1296,7 +1264,7 @@ argument for why it has to be built.
 
 **Must not fire on:** Length of reflection, self-blame, repeating result or irrelevant engine numbers.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 ### CG-24-13 - Perceived-versus-actual weakness
 
@@ -1304,7 +1272,7 @@ argument for why it has to be built.
 
 **Must not fire on:** No self-report, insufficient skill evidence, subjective goals dismissed or arbitrary score differences.
 
-**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.
+**Blocked on:** needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.
 
 
 ## Part 4 - The 126 rows this document does NOT ask about

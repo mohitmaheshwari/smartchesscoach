@@ -1099,15 +1099,30 @@ async def next_probe_item(
     # first three taps of a session land on three different rows, which
     # is the only way a one-answer session is worth anything.
     counts: Dict[str, int] = {}
+    kind_counts: Dict[tuple, int] = {}
     for doc in await _probe_attempts_for(user.user_id):
+        item = bank.get(doc.get("item_id"))
+        kind = "control" if (item is not None and item.is_control()) else "real"
         for r in (doc.get("row_ids") or []):
             counts[r] = counts.get(r, 0) + 1
+            kind_counts[(r, kind)] = kind_counts.get((r, kind), 0) + 1
 
     def _priority(item) -> tuple:
         rows = item.row_ids or ("",)
-        # The row this item would most help, and a stable tiebreak so the
-        # order never depends on dict iteration.
-        return (min(counts.get(r, 0) for r in rows), item.item_id)
+        # The row this item would most help.
+        row = min(rows, key=lambda r: counts.get(r, 0))
+        kind = "control" if item.is_control() else "real"
+        # ...and then the KIND of item that row has least of.
+        #
+        # Without this second term the item_id tiebreak served every real
+        # item before any control -- "p1506-" sorts before "p1506c-" --
+        # so a session shorter than the whole bank never answered a
+        # control, and a row whose observation REQUIRES one abstained
+        # forever while looking well supplied. Found by
+        # scripts/probe_actor.py on 2026-12-02: the actor who answered
+        # all 60 items correctly still got no CG-15-06 verdict.
+        return (counts.get(row, 0), kind_counts.get((row, kind), 0),
+                item.item_id)
 
     remaining.sort(key=_priority)
     chosen = remaining[0]

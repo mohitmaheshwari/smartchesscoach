@@ -213,6 +213,22 @@ def _confidence_calibration(ctx: Any) -> Optional[Dict[str, Any]]:
                 % (cal["n"], CALIBRATION_MIN_DECISIONS)}
 
     overconfident = [b for b, d in cal["bins"].items() if d["gap"] > 0.15]
+
+    # How much of this was answered under a clock WE imposed.
+    #
+    # Rule 3 bars a claim about voluntary HASTE under our own timer, and
+    # calibration is not that claim -- stated confidence against observed
+    # correctness is still a real quantity under time pressure. But it is
+    # a DIFFERENT quantity from free-pace calibration, and a reader who
+    # cannot see which one this is will assume the second. Surfaced by
+    # scripts/probe_actor.py's rushed_by_us actor on 2026-12-02.
+    imposed = 0
+    for a in attempts:
+        it = items.get(a.item_id)
+        if it is not None and "CG-24-02" in it.row_ids \
+                and it.imposed_time_s is not None:
+            imposed += 1
+
     return {
         "evidence_mode": "EXERCISE",
         "may_claim_real_behaviour": False,
@@ -221,6 +237,8 @@ def _confidence_calibration(ctx: Any) -> Optional[Dict[str, Any]]:
         "brier": cal["brier"],
         "bins": cal["bins"],
         "overconfident_bins": sorted(overconfident),
+        "items_under_imposed_time": imposed,
+        "is_free_pace": imposed == 0,
         "note": ("positive gap means he claimed more than he got; speed is "
                  "never read as confidence"),
     }

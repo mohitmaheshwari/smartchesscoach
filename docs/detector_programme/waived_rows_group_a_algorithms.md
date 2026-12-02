@@ -9,7 +9,7 @@ detectors** - the full list of things a coach can notice about how
 someone plays. **215 are built and registered. 308 are waived**, meaning
 the row is recorded, it is not deleted, and nothing currently answers it.
 
-This document asks for help with **182 of those 308**. The
+This document asks for help with **177 of those 308**. The
 other 126 are blocked on data, infrastructure or product surfaces
 that no amount of algorithm design can supply; they are listed in Part 4
 so it is clear they were not forgotten.
@@ -20,13 +20,13 @@ so it is clear they were not forgotten.
 
 Two different kinds of help, and they must not be mixed.
 
-**Group A, 114 rows: write the algorithm.** These are provable from
+**Group A, 112 rows: write the algorithm.** These are provable from
 a chess position plus the move played. No judgement call is open - the
 catalogue already says what fires and what must not. What is missing is
 the code. For each row: the decision procedure in plain steps, the exact
 condition that makes it fire, and the condition that keeps it silent.
 
-**Group B, 68 rows: write the operational definition.** These
+**Group B, 65 rows: write the operational definition.** These
 describe something real about a player - judgement, calculation,
 planning, self-awareness - but no observable has been named yet. "He
 changes plan too often" is a true description and not a measurement. For
@@ -132,13 +132,13 @@ stated beside it.
 ---
 
 
-## Part 2 - Group A: 114 rows that need an algorithm
+## Part 2 - Group A: 112 rows that need an algorithm
 
 Each of these is decidable from the board and the move. The catalogue's
 own wording is reproduced verbatim below; it is the specification, not a
 summary of one.
 
-> **This file is Group A only.** Group B (the 68 rows needing an operational definition) is in a separate file. Answer these in category batches rather than all 114 at once.
+> **This file is Group A only.** Group B (the 65 rows needing an operational definition) is in a separate file. Answer these in category batches rather than all 112 at once.
 
 
 ## A - Attention and board awareness
@@ -148,18 +148,6 @@ summary of one.
 **Fires when:** While pursuing a locally identifiable threat or plan, repeatedly misses unrelated salient threats elsewhere despite a viable response.
 
 **Must not fire on:** Any blunder during an attack, forced concessions or unknown attention direction; do not claim gaze or thoughts.
-
-### CG-05-02 - Opponent-threat neglect
-
-**Fires when:** A concrete opponent threat existed before the move, could reasonably be addressed, and the chosen move fails to address it or create sufficient counter-threat.
-
-**Must not fire on:** Harmless attacks, unavoidable threats, sound counterplay, or threats first created after the move.
-
-### CG-05-10 - Last-move awareness
-
-**Fires when:** Fails to address a meaningful new threat or opportunity specifically created by the opponent's immediately preceding move.
-
-**Must not fire on:** Threat already present and unchanged, harmless last move or an unavoidable consequence.
 
 ### CG-05-14 - Repeated oversight
 

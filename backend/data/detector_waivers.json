@@ -2334,7 +2334,7 @@
       "name": "Self-evaluation accuracy",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2342,7 +2342,7 @@
       "name": "Strength awareness",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2350,7 +2350,7 @@
       "name": "Weakness awareness",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2358,7 +2358,7 @@
       "name": "Mistake explanation",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2366,7 +2366,7 @@
       "name": "Opponent-intention understanding",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2374,7 +2374,7 @@
       "name": "Candidate-move awareness",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2382,7 +2382,7 @@
       "name": "Calculation self-awareness",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2390,7 +2390,7 @@
       "name": "Lesson comprehension",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2398,7 +2398,7 @@
       "name": "Concept application",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2406,7 +2406,7 @@
       "name": "Independent correction",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2414,7 +2414,7 @@
       "name": "Post-game reflection quality",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     },
     {
@@ -2422,7 +2422,7 @@
       "name": "Perceived-versus-actual weakness",
       "category": "Self-awareness and metacognition",
       "bucket": "definition",
-      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated game can supply it. This is the tap-first thinking surface you ruled should be built, and until it exists these 13 cannot be tested by any actor.",
+      "reason": "needs the player to report something -- his own assessment, his candidate moves, his line. No simulated GAME can supply it, but the probe path can and does: see scripts/probe_actor.py, which tests CG-24-02 with eight scripted actors. What these twelve still need is authored probe items, not a new kind of actor.",
       "reason_source": "data/behaviour_sim_spec.json: blocked"
     }
   ]

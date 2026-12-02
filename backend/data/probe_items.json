@@ -1844,818 +1844,404 @@
    "rating": 1497
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01V6d",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-00Xdc",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "8/3k4/1R1n2p1/4pp1p/4P3/4KPPP/8/8 b - - 2 46",
-   "truth_source": "lichess_puzzles/01V6d themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 820
+   "task": "opponent_reply",
+   "fen": "r1br3k/ppp2Bbn/2n3Np/q7/3P4/2N5/PPP2PPP/R1B2RK1 b - - 1 16",
+   "truth_source": "lichess_puzzles/00Xdc: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Ng6#. What is the opponent's strongest reply?",
+   "rating": 945
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00WiX",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02e9J",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "8/5kpp/1p2p3/p1p1Q3/2Pn4/6P1/P4P1P/6K1 b - - 0 32",
-   "truth_source": "lichess_puzzles/00WiX themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 991
+   "task": "opponent_reply",
+   "fen": "2rr2k1/1q1nbpQp/2npp3/1p6/1P2PP2/4N1P1/PB2N1KP/2RR4 b - - 0 24",
+   "truth_source": "lichess_puzzles/02e9J: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Qxg7#. What is the opponent's strongest reply?",
+   "rating": 602
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01vPy",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-00d8a",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "8/4k3/4n3/6P1/2P4P/P2Q4/6K1/r7 b - - 0 55",
-   "truth_source": "lichess_puzzles/01vPy themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 877
+   "task": "opponent_reply",
+   "fen": "r1b1k2r/1p3p2/p1p1p3/2b2Ppp/4P1n1/2NB1Q1P/PPP3Pq/R3BR1K w kq - 3 16",
+   "truth_source": "lichess_puzzles/00d8a: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Qh2#. What is the opponent's strongest reply?",
+   "rating": 1018
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00K0G",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02mo1",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "8/8/8/2Pk4/pK4p1/3N4/4bP2/8 w - - 8 60",
-   "truth_source": "lichess_puzzles/00K0G themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 777
+   "task": "opponent_reply",
+   "fen": "1r1q1rk1/ppp1ppbp/2n3p1/8/8/P1NbPNP1/1P1PKPBP/2RQR3 w - - 5 14",
+   "truth_source": "lichess_puzzles/02mo1: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Bd3#. What is the opponent's strongest reply?",
+   "rating": 938
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-020eQ",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-01QLj",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "3qr1k1/3N1p2/2p1pPp1/2Np2Pp/1P1P3n/8/3Q1P2/R5K1 b - - 0 25",
-   "truth_source": "lichess_puzzles/020eQ themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 748
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02N7B",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "rn1k1bn1/ppN1p1p1/4bp2/7r/7p/3P4/PPP2PqP/R1BQK2R w KQ - 1 12",
-   "truth_source": "lichess_puzzles/02N7B themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1639
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02h9I",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "r3q2r/pp4kp/6p1/3Pp3/3nP3/6Q1/PB3PPP/R4RK1 b - - 3 19",
-   "truth_source": "lichess_puzzles/02h9I themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 917
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00dt1",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "Q7/8/3B4/2p5/1rkn4/K7/8/8 b - - 2 54",
-   "truth_source": "lichess_puzzles/00dt1 themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 2194
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-004nd",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "3q2k1/3r4/pp3p1Q/2b1n3/P3N3/2P5/1P4PP/R6K w - - 1 25",
-   "truth_source": "lichess_puzzles/004nd themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 898
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00IEW",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "2r3k1/6p1/R6p/3P1N2/8/3K4/5b2/8 w - - 6 58",
-   "truth_source": "lichess_puzzles/00IEW themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 905
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02XhI",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "2kr4/1pp2p2/2qp2p1/1N6/PP6/8/2P2Qnr/R5K1 w - - 0 24",
-   "truth_source": "lichess_puzzles/02XhI themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1535
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02ODb",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "2b5/2r3k1/1p1Np1Np/p4p2/P7/2P5/1P3PPP/6K1 w - - 3 36",
-   "truth_source": "lichess_puzzles/02ODb themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 874
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01iOm",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "r2q1rk1/ppp2ppp/3p4/2b1n3/3PPQ2/1BP4P/PP3PP1/R3KN1R b KQ - 0 13",
-   "truth_source": "lichess_puzzles/01iOm themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 809
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01Z5o",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "8/8/2R2bk1/2Np4/4p3/P7/1Pn1K3/8 b - - 0 49",
-   "truth_source": "lichess_puzzles/01Z5o themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 780
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01FCo",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "1k2r2r/1Pp2p2/1n1p1b1p/3Pq1p1/1Q1NP3/2P2P2/P4R1P/R3K3 w Q - 1 23",
-   "truth_source": "lichess_puzzles/01FCo themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 997
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02clH",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "8/p7/2p5/1k1p4/6R1/b2n2P1/2R3K1/8 b - - 0 40",
-   "truth_source": "lichess_puzzles/02clH themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
+   "task": "opponent_reply",
+   "fen": "5rk1/p4ppp/8/4p3/1PP2b2/P4Q2/3B2Pq/4RR1K w - - 0 24",
+   "truth_source": "lichess_puzzles/01QLj: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Qxh2#. What is the opponent's strongest reply?",
    "rating": 831
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02igk",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-00TTm",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "8/2R5/3rkn2/2p5/7P/4K3/3p1P2/3N4 b - - 3 58",
-   "truth_source": "lichess_puzzles/02igk themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 911
+   "task": "opponent_reply",
+   "fen": "r4bkr/pppqpBpp/8/7Q/2PP4/2N1P2P/PP4P1/R5K1 b - - 2 16",
+   "truth_source": "lichess_puzzles/00TTm: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Bf7#. What is the opponent's strongest reply?",
+   "rating": 930
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02lUz",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-01fP3",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "r1r3k1/1p3ppp/2q1pn2/1N5P/P7/1P4Q1/2PR1PP1/2K4R b - - 2 21",
-   "truth_source": "lichess_puzzles/02lUz themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1144
+   "task": "opponent_reply",
+   "fen": "r2qkb1r/p1pnp3/1p4Q1/5p2/3P4/2N5/PPP2PbP/R1B1K2R b KQkq - 0 12",
+   "truth_source": "lichess_puzzles/01fP3: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Qxg6#. What is the opponent's strongest reply?",
+   "rating": 836
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02KZc",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02gEE",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "r7/5pk1/5q2/1QPp1n2/pP1PpNp1/P3P1P1/5KP1/8 w - - 1 36",
-   "truth_source": "lichess_puzzles/02KZc themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 765
+   "task": "opponent_reply",
+   "fen": "3rr2k/5p1p/p4B2/1p1P3b/4P3/1B3P2/P3K3/6R1 b - - 0 26",
+   "truth_source": "lichess_puzzles/02gEE: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Bxf6#. What is the opponent's strongest reply?",
+   "rating": 835
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02qXX",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-021U1",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "r1q2r2/pbpk1Np1/1p2p1Bp/4P3/3P4/2n3Q1/P1P3PP/R4RK1 b - - 3 21",
-   "truth_source": "lichess_puzzles/02qXX themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 732
+   "task": "opponent_reply",
+   "fen": "r7/1p6/4kNQ1/1b2Pp1p/p2b1P1N/P1q5/5KPP/7R w - - 0 32",
+   "truth_source": "lichess_puzzles/021U1: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Bxd4#. What is the opponent's strongest reply?",
+   "rating": 1491
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-017xQ",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02k1g",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "2b5/8/1P4k1/5N2/6p1/6Kp/8/8 w - - 1 54",
-   "truth_source": "lichess_puzzles/017xQ themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 838
+   "task": "opponent_reply",
+   "fen": "6k1/2R4p/6p1/5p2/4nPP1/4NK2/5r1P/8 w - - 1 41",
+   "truth_source": "lichess_puzzles/02k1g: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Rf2#. What is the opponent's strongest reply?",
+   "rating": 1131
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00f9k",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-00xDa",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "1br3k1/4pp1p/p1N3p1/1p6/8/PP2BN1P/6P1/6K1 w - - 1 28",
-   "truth_source": "lichess_puzzles/00f9k themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 853
+   "task": "opponent_reply",
+   "fen": "R7/3kbpp1/4p3/1p1pP3/2pPb1P1/1PP1B3/1Q3P2/6Kr w - - 1 29",
+   "truth_source": "lichess_puzzles/00xDa: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Rh1#. What is the opponent's strongest reply?",
+   "rating": 1279
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01bzW",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-004yJ",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "5r1k/6p1/2BR3p/1Nn5/p7/P4PPn/1P2r2P/3R3K b - - 2 33",
-   "truth_source": "lichess_puzzles/01bzW themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 904
+   "task": "opponent_reply",
+   "fen": "r4rk1/1bp2ppp/p3pn2/2P1N3/8/3B4/P1P1QPqP/R4RK1 w - - 0 17",
+   "truth_source": "lichess_puzzles/004yJ: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Qxg2#. What is the opponent's strongest reply?",
+   "rating": 1474
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01P93",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02gii",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "5r2/ppr3kp/2n1p1p1/3p1qNn/3P3P/5P2/PPPQ4/2K1R2R w - - 0 19",
-   "truth_source": "lichess_puzzles/01P93 themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1153
+   "task": "opponent_reply",
+   "fen": "4r2r/1ppk4/p1b1p1p1/5p2/P1BP1P1p/4P2P/2P3q1/R1Q2RK1 w - - 0 27",
+   "truth_source": "lichess_puzzles/02gii: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Qxg2#. What is the opponent's strongest reply?",
+   "rating": 687
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01BTS",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-00OPk",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "2r1rk2/pb3ppB/1pn1pq1p/4N3/2PP1P2/8/P1Q3PP/2KR3R w - - 0 19",
-   "truth_source": "lichess_puzzles/01BTS themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 966
+   "task": "opponent_reply",
+   "fen": "6rk/5N1p/R6P/3r4/1P5K/P7/8/8 b - - 6 51",
+   "truth_source": "lichess_puzzles/00OPk: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Nf7#. What is the opponent's strongest reply?",
+   "rating": 809
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-021me",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-00GY4",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "7k/p5p1/1p1Np2p/4qp2/8/6P1/PP3PP1/1Br1nRK1 w - - 0 31",
-   "truth_source": "lichess_puzzles/021me themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1076
+   "task": "opponent_reply",
+   "fen": "1R1k2r1/p6R/3r4/4p3/7q/3Pn1PP/PP5K/8 b - - 1 28",
+   "truth_source": "lichess_puzzles/00GY4: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Rb8#. What is the opponent's strongest reply?",
+   "rating": 1167
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01VY5",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-00Tkj",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "8/8/4nk1p/1p1K1p2/p4P2/P1PB4/1P5P/8 b - - 0 41",
-   "truth_source": "lichess_puzzles/01VY5 themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 899
+   "task": "opponent_reply",
+   "fen": "2r2k1R/p4pp1/1p2p3/4P1B1/q7/2r5/P4PP1/4R1K1 b - - 0 29",
+   "truth_source": "lichess_puzzles/00Tkj: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Rxh8#. What is the opponent's strongest reply?",
+   "rating": 880
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00yLn",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-027Ae",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "2k5/pp3b2/2p1N1p1/2P2p2/3K4/P4r2/8/R7 w - - 2 32",
-   "truth_source": "lichess_puzzles/00yLn themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1303
+   "task": "opponent_reply",
+   "fen": "8/1p2k1p1/2p3R1/p2pP1R1/3P4/2PK1r2/PP3r2/8 w - - 9 40",
+   "truth_source": "lichess_puzzles/027Ae: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played R8f3#. What is the opponent's strongest reply?",
+   "rating": 1080
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01NVd",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02xCC",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "8/1K3Npk/5n2/R6p/8/p6r/8/8 w - - 2 49",
-   "truth_source": "lichess_puzzles/01NVd themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 918
+   "task": "opponent_reply",
+   "fen": "r3r2k/pppb3R/3p2Qp/6q1/3Pp3/P1P1P1P1/7P/R5K1 b - - 5 24",
+   "truth_source": "lichess_puzzles/02xCC: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Rh7#. What is the opponent's strongest reply?",
+   "rating": 983
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01tZS",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02Or9",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "r5k1/p4pp1/2pB4/6P1/2B3np/P1N5/1PP5/5K2 b - - 0 26",
-   "truth_source": "lichess_puzzles/01tZS themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 892
+   "task": "opponent_reply",
+   "fen": "2n2Q1k/p1q4p/2P3p1/4b3/3P4/7P/P4PP1/5RK1 b - - 0 25",
+   "truth_source": "lichess_puzzles/02Or9: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Qxf8#. What is the opponent's strongest reply?",
+   "rating": 687
   },
   {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
+   "control_kind": "no_opportunity",
+   "accept": [],
    "required_classes": [],
    "class_of_move": {},
-   "answer_is_none": false,
+   "answer_is_none": true,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-009tE",
+   "note": "control. There is no reply; the right answer is 'none'.",
+   "item_id": "p1506c-02ifh",
    "row_ids": [
-    "CG-08-01",
+    "CG-15-06",
     "CG-24-02"
    ],
-   "task": "concept_discrimination",
-   "fen": "6k1/6pp/p1N5/1pP2bp1/5P2/8/PPP5/3K4 w - - 0 29",
-   "truth_source": "lichess_puzzles/009tE themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 664
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01hdS",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "5b1r/pp3ppp/8/3Npk2/8/8/PPr2PPP/R3K2R w KQ - 0 16",
-   "truth_source": "lichess_puzzles/01hdS themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1038
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00ynd",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "6k1/4ppbp/1p1p1np1/pN1P4/2B4P/1P2B1P1/P6K/8 b - - 3 35",
-   "truth_source": "lichess_puzzles/00ynd themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 743
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-02p8e",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "2r3k1/1R1n1ppp/8/3Pp3/p3P3/P2K1B2/6PP/8 b - - 0 29",
-   "truth_source": "lichess_puzzles/02p8e themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 954
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01o70",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "8/8/q7/P7/1K6/1N1k4/8/8 w - - 1 59",
-   "truth_source": "lichess_puzzles/01o70 themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 626
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-01pVN",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "8/3b4/2p3k1/2p3r1/4p2p/PPP2r2/4RPNK/4R3 w - - 3 42",
-   "truth_source": "lichess_puzzles/01pVN themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1057
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0801r-00v6q",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "2Qqk3/5pp1/2pr4/2Np4/3P4/7P/P1P3P1/6K1 w - - 5 35",
-   "truth_source": "lichess_puzzles/00v6q themes contain fork and moves[1] moves a knight",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1940
+   "task": "opponent_reply",
+   "fen": "3R3k/1q3prp/pp2p3/4Qp2/2P5/1P5P/P4PP1/6K1 b - - 0 30",
+   "truth_source": "lichess_puzzles/02ifh: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
+   "prompt": "You played Rxd8#. What is the opponent's strongest reply?",
+   "rating": 833
   },
   {
    "control_kind": "real",
@@ -2690,16 +2276,16 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0801r-01UpP",
+   "item_id": "p0801r-02NG1",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "8/pB5p/6pk/5p2/PP3P1P/4r1n1/3R3K/8 b - - 0 41",
-   "truth_source": "lichess_puzzles/01UpP themes contain fork and moves[1] moves a knight",
+   "fen": "4N3/p2k4/5p2/2p1p3/4q3/P7/1P6/K5R1 w - - 4 48",
+   "truth_source": "lichess_puzzles/02NG1 themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1085
+   "rating": 989
   },
   {
    "control_kind": "real",
@@ -2712,742 +2298,830 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0801r-01PhQ",
+   "item_id": "p0801r-02igk",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "1kr5/3n1b2/1p1Pp1p1/p3n3/2P2Q2/1P6/PK6/7R b - - 1 34",
-   "truth_source": "lichess_puzzles/01PhQ themes contain fork and moves[1] moves a knight",
+   "fen": "8/2R5/3rkn2/2p5/7P/4K3/3p1P2/3N4 b - - 3 58",
+   "truth_source": "lichess_puzzles/02igk themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 828
+   "rating": 911
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01qoq",
+   "note": "",
+   "item_id": "p0801r-00baZ",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "8/3k4/3p1p2/2p2P2/p1Kp2P1/P2P4/2P5/8 b - - 1 34",
-   "truth_source": "lichess_puzzles/01qoq carries a mate theme and no fork theme",
+   "fen": "r7/8/p1k5/1p1p1pn1/7R/2P1P2P/5P2/R5K1 b - - 0 31",
+   "truth_source": "lichess_puzzles/00baZ themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1370
+   "rating": 812
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-021pI",
+   "note": "",
+   "item_id": "p0801r-02ODb",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r1b2rk1/4qp1p/2p2n1P/4p2p/p3P3/3P4/1PPQN1P1/1K1RNB2 w - - 2 20",
-   "truth_source": "lichess_puzzles/021pI carries a mate theme and no fork theme",
+   "fen": "2b5/2r3k1/1p1Np1Np/p4p2/P7/2P5/1P3PPP/6K1 w - - 3 36",
+   "truth_source": "lichess_puzzles/02ODb themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 811
+   "rating": 874
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00Ydr",
+   "note": "",
+   "item_id": "p0801r-030Dh",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r2qkb1r/p2p3b/1p1Ppp2/2p1Pp2/2P2P1P/4K3/PP2B1P1/3Q3R w kq - 0 22",
-   "truth_source": "lichess_puzzles/00Ydr carries a mate theme and no fork theme",
+   "fen": "8/8/8/P1b3kp/6p1/1PN2pK1/8/8 w - - 0 44",
+   "truth_source": "lichess_puzzles/030Dh themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1075
+   "rating": 1911
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00ZN7",
+   "note": "",
+   "item_id": "p0801r-02h9I",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "3q2k1/8/Q2p2p1/3P1P1p/1p4nP/1Pp5/2P3P1/5R1K b - - 0 36",
-   "truth_source": "lichess_puzzles/00ZN7 carries a mate theme and no fork theme",
+   "fen": "r3q2r/pp4kp/6p1/3Pp3/3nP3/6Q1/PB3PPP/R4RK1 b - - 3 19",
+   "truth_source": "lichess_puzzles/02h9I themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 884
+   "rating": 917
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01LGs",
+   "note": "",
+   "item_id": "p0801r-02TQx",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "5r2/ppp2q1k/3p2p1/2bP4/4rPP1/1RBQ4/P6P/7K w - - 0 33",
-   "truth_source": "lichess_puzzles/01LGs carries a mate theme and no fork theme",
+   "fen": "6k1/5pp1/7p/2N5/2R1N1K1/5nP1/5P1P/6r1 b - - 10 39",
+   "truth_source": "lichess_puzzles/02TQx themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1253
+   "rating": 1139
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02Ofv",
+   "note": "",
+   "item_id": "p0801r-01XDC",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "8/p3R3/k4p2/3b2p1/7P/7P/PPr2P1B/6KR b - - 0 33",
-   "truth_source": "lichess_puzzles/02Ofv carries a mate theme and no fork theme",
+   "fen": "r2q1rk1/pp2ppbp/6p1/n1p5/2NP1P2/3B4/PP1B2PP/R3QRK1 b - - 0 15",
+   "truth_source": "lichess_puzzles/01XDC themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 652
+   "rating": 1992
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02kCY",
+   "note": "",
+   "item_id": "p0801r-00jhH",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "8/8/8/7p/p1b4k/P6P/2p3P1/2B3K1 w - - 8 47",
-   "truth_source": "lichess_puzzles/02kCY carries a mate theme and no fork theme",
+   "fen": "r7/2p1kp2/3p1np1/1p2p1N1/4P3/2PP2P1/1P3QPK/8 b - - 5 29",
+   "truth_source": "lichess_puzzles/00jhH themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1431
+   "rating": 864
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01hEk",
+   "note": "",
+   "item_id": "p0801r-02oS6",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "4r2r/p1p2kp1/2p2p2/2Qb4/8/2B3Nq/PPP2R1P/5RK1 b - - 11 30",
-   "truth_source": "lichess_puzzles/01hEk carries a mate theme and no fork theme",
+   "fen": "8/p7/2p2kp1/2N1p2p/PPP5/5PPK/3r3P/8 w - - 1 37",
+   "truth_source": "lichess_puzzles/02oS6 themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1592
+   "rating": 968
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-032t1",
+   "note": "",
+   "item_id": "p0801r-01V6d",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "8/1p1r4/p3R1p1/2p1R2p/2Pr4/5kPP/PP5K/8 w - - 0 37",
-   "truth_source": "lichess_puzzles/032t1 carries a mate theme and no fork theme",
+   "fen": "8/3k4/1R1n2p1/4pp1p/4P3/4KPPP/8/8 b - - 2 46",
+   "truth_source": "lichess_puzzles/01V6d themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1430
+   "rating": 820
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00xgR",
+   "note": "",
+   "item_id": "p0801r-01zIg",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "4Q3/2B3k1/4p2p/2P3p1/3P4/4p3/6PP/4qNK1 b - - 1 34",
-   "truth_source": "lichess_puzzles/00xgR carries a mate theme and no fork theme",
+   "fen": "5k2/2p3p1/p1p4p/4N3/5b2/2P1p3/PP2K2P/8 w - - 2 36",
+   "truth_source": "lichess_puzzles/01zIg themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1124
+   "rating": 936
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00aDl",
+   "note": "",
+   "item_id": "p0801r-020eQ",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r5k1/1p3p2/2p1ppp1/3p4/2nP4/1QB4P/rPP1BPP1/qNKR3R b - - 4 22",
-   "truth_source": "lichess_puzzles/00aDl carries a mate theme and no fork theme",
+   "fen": "3qr1k1/3N1p2/2p1pPp1/2Np2Pp/1P1P3n/8/3Q1P2/R5K1 b - - 0 25",
+   "truth_source": "lichess_puzzles/020eQ themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1378
+   "rating": 748
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00ghH",
+   "note": "",
+   "item_id": "p0801r-01gep",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "5r1k/6p1/1Q2pq1p/P2P1r2/8/2P1R3/6PP/4R1K1 b - - 0 39",
-   "truth_source": "lichess_puzzles/00ghH carries a mate theme and no fork theme",
+   "fen": "1r2qrk1/7p/3pp2P/1np2pPN/1pN2P2/pP1P1Q2/n1P2B1K/5R2 w - - 0 30",
+   "truth_source": "lichess_puzzles/01gep themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 697
+   "rating": 2161
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00Zit",
+   "note": "",
+   "item_id": "p0801r-00DPI",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r3kb1r/ppp2pp1/3p4/1P2p3/2P3Qn/2N1P2q/PB1P1P1N/R4RK1 b kq - 0 15",
-   "truth_source": "lichess_puzzles/00Zit carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1170
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02R1e",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "5rk1/Q4ppp/3R4/1N2p1b1/4P3/5q1P/PPP2P2/1K5R b - - 0 20",
-   "truth_source": "lichess_puzzles/02R1e carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 947
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02c1a",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "4r1k1/Q4ppp/8/5q2/1P1bR3/P2p2P1/3P1P1P/2R2BK1 b - - 0 31",
-   "truth_source": "lichess_puzzles/02c1a carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 2018
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-037Me",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "r5k1/pp3pbp/1qpp4/3p1NQ1/2P1r3/8/PP3RPP/1RB4K b - - 2 21",
-   "truth_source": "lichess_puzzles/037Me carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 657
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02Jjx",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "2r2k2/p4p2/1p2p2P/6QP/2r1P3/2q5/P7/1K1R3R w - - 3 30",
-   "truth_source": "lichess_puzzles/02Jjx carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1677
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02jym",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "3k1r2/ppp5/2q2n2/3p2Q1/3P3R/1N3PP1/PP2r1P1/1K5R b - - 4 27",
-   "truth_source": "lichess_puzzles/02jym carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 950
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00q8C",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "1rb3k1/p2q2bp/2p4r/2P1p1p1/3pPp2/1P1P1P2/PB1NN1KP/1R2QR2 b - - 0 22",
-   "truth_source": "lichess_puzzles/00q8C carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 830
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-039vE",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "rn2k3/pp3p2/2pp4/4p1Q1/2P1P1b1/2NP2Pq/PP3P1N/R4R1K b q - 0 20",
-   "truth_source": "lichess_puzzles/039vE carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 991
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-0380K",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "r5r1/ppp2p1k/2np1P1q/6p1/4PNP1/1N6/PPP5/2KR3Q w - - 0 30",
-   "truth_source": "lichess_puzzles/0380K carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 918
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02gZJ",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "6k1/p4p1p/8/2bB2p1/4r1P1/5Q1P/PP3PK1/4q3 w - - 0 38",
-   "truth_source": "lichess_puzzles/02gZJ carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1300
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01Gqt",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "4Q3/6bk/6pp/pp6/8/P2qBP1P/1P6/K1R5 b - - 0 37",
-   "truth_source": "lichess_puzzles/01Gqt carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1411
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02YCM",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "4rrk1/2p2pbp/1p6/4PNNp/3q1P2/pP1P3P/P2Q4/2KR3R b - - 0 23",
-   "truth_source": "lichess_puzzles/02YCM carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1362
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01c20",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "2kr3r/Qpp3pp/6n1/nq1Pp1p1/4B1P1/B1P4P/1P6/2KbR3 w - - 0 25",
-   "truth_source": "lichess_puzzles/01c20 carries a mate theme and no fork theme",
-   "prompt": "Can you win material with a knight fork here?",
-   "rating": 1512
-  },
-  {
-   "control_kind": "no_opportunity",
-   "accept": [
-    "no"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00ocD",
-   "row_ids": [
-    "CG-08-01",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "1R6/8/8/4p3/4Nk1p/5P1P/6PK/r3b3 b - - 15 48",
-   "truth_source": "lichess_puzzles/00ocD carries a mate theme and no fork theme",
+   "fen": "3r2k1/1B3p1p/6p1/3N4/3p2r1/8/5KP1/3R4 w - - 0 36",
+   "truth_source": "lichess_puzzles/00DPI themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
    "rating": 962
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02rHW",
+   "note": "",
+   "item_id": "p0801r-02IwU",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r5r1/2b5/p4n1p/3p2k1/3P4/3BP1Pb/PP3P2/3Q2K1 w - - 0 29",
-   "truth_source": "lichess_puzzles/02rHW carries a mate theme and no fork theme",
+   "fen": "8/3k4/8/3N1P1r/4K3/8/1p6/1Rb5 w - - 1 51",
+   "truth_source": "lichess_puzzles/02IwU themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1161
+   "rating": 1013
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01Y67",
+   "note": "",
+   "item_id": "p0801r-009tE",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "3rr3/3q2pk/5b1p/pppB1b1Q/2P5/KP1n4/P4P2/2B3RR w - - 0 34",
-   "truth_source": "lichess_puzzles/01Y67 carries a mate theme and no fork theme",
+   "fen": "6k1/6pp/p1N5/1pP2bp1/5P2/8/PPP5/3K4 w - - 0 29",
+   "truth_source": "lichess_puzzles/009tE themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1762
+   "rating": 664
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-022ib",
+   "note": "",
+   "item_id": "p0801r-003jH",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "2kr4/2p2pp1/8/1R2PP1p/6n1/8/1Q4PP/3q2BK b - - 2 28",
-   "truth_source": "lichess_puzzles/022ib carries a mate theme and no fork theme",
+   "fen": "rn3rk1/p5pp/3N4/4np1q/5Q2/1P6/PB1P1KP1/2R4R b - - 1 25",
+   "truth_source": "lichess_puzzles/003jH themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1589
+   "rating": 1065
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-036i1",
+   "note": "",
+   "item_id": "p0801r-00ISm",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "4B3/8/1p5p/2p2bp1/PPkp1p2/2P2P1P/3K2P1/8 w - - 1 41",
-   "truth_source": "lichess_puzzles/036i1 carries a mate theme and no fork theme",
+   "fen": "5r2/5p1k/2ppq1p1/4p1b1/4N2P/3P4/1P1R1P2/4K1R1 w - - 0 30",
+   "truth_source": "lichess_puzzles/00ISm themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1660
+   "rating": 907
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02Wym",
+   "note": "",
+   "item_id": "p0801r-01o70",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r1b1r1k1/ppp2ppp/1n6/8/3qNPQ1/6P1/P5BP/R3RK2 w - - 4 19",
-   "truth_source": "lichess_puzzles/02Wym carries a mate theme and no fork theme",
+   "fen": "8/8/q7/P7/1K6/1N1k4/8/8 w - - 1 59",
+   "truth_source": "lichess_puzzles/01o70 themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1307
+   "rating": 626
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01rGp",
+   "note": "",
+   "item_id": "p0801r-01iOm",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "1r6/5pkp/6p1/8/8/8/1R3PPP/rR4K1 b - - 0 39",
-   "truth_source": "lichess_puzzles/01rGp carries a mate theme and no fork theme",
+   "fen": "r2q1rk1/ppp2ppp/3p4/2b1n3/3PPQ2/1BP4P/PP3PP1/R3KN1R b KQ - 0 13",
+   "truth_source": "lichess_puzzles/01iOm themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 809
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01uJ7",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2kr3r/ppp3p1/1b1p2qp/1P1NppN1/3nP3/3P4/P1PQ1PPP/2KR3R w - - 1 15",
+   "truth_source": "lichess_puzzles/01uJ7 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 929
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00Gvp",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/2kn1p2/8/3P4/R7/2PKN3/1r6/8 b - - 14 70",
+   "truth_source": "lichess_puzzles/00Gvp themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 964
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00OPc",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1k1rr3/ppp1q3/8/4nQ1p/8/2P2N1P/PP4P1/2K1R2R b - - 1 25",
+   "truth_source": "lichess_puzzles/00OPc themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 2110
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01bbw",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/2n1R1pp/pp6/1k6/1P1P3P/P3KP2/8 b - - 7 50",
+   "truth_source": "lichess_puzzles/01bbw themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 656
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02lUz",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1r3k1/1p3ppp/2q1pn2/1N5P/P7/1P4Q1/2PR1PP1/2K4R b - - 2 21",
+   "truth_source": "lichess_puzzles/02lUz themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1144
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-0212o",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r4rk1/2p2pp1/1p1p3p/pB1Pn3/P3P3/2P4P/1B1Q1P2/R5K1 b - - 0 22",
+   "truth_source": "lichess_puzzles/0212o themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 826
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02qzX",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3r2k1/p1p3p1/1p2p2p/7r/nP2NQ2/P4PP1/2q4P/R3R1K1 w - - 2 26",
+   "truth_source": "lichess_puzzles/02qzX themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1746
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-026P1",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/2p1kpp1/3r3p/8/1P1N4/2P3P1/4KPP1/8 w - - 5 38",
+   "truth_source": "lichess_puzzles/026P1 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 756
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00Ui0",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/5pp1/2p5/P1N4p/2PR1n2/1P3P2/5P1P/6K1 b - - 0 26",
+   "truth_source": "lichess_puzzles/00Ui0 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 712
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-019se",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/5pp1/7p/2n5/rnNKPP2/3P3P/6B1/2R5 b - - 4 40",
+   "truth_source": "lichess_puzzles/019se themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1471
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02U6g",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/1p1b3k/p3p3/3pP1Bp/1P1n2r1/P6B/3R3K/6R1 b - - 1 33",
+   "truth_source": "lichess_puzzles/02U6g themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1228
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00ooZ",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p4ppp/1ppk4/5P1P/1PR3P1/3K1n2/P7/8 b - - 0 38",
+   "truth_source": "lichess_puzzles/00ooZ themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
    "rating": 861
   },
   {
-   "control_kind": "no_opportunity",
+   "control_kind": "real",
    "accept": [
-    "no"
+    "yes"
    ],
    "required_classes": [],
    "class_of_move": {},
    "answer_is_none": false,
    "max_taps": 1,
    "imposed_time_s": null,
-   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-0265C",
+   "note": "",
+   "item_id": "p0801r-00ft3",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "6k1/2p1r3/1p1p2p1/p2P2N1/P1P3PQ/3bq2P/5R1K/8 w - - 1 41",
-   "truth_source": "lichess_puzzles/0265C carries a mate theme and no fork theme",
+   "fen": "8/p7/2R3p1/4Nn2/2P2k1p/7K/Pr6/8 w - - 4 51",
+   "truth_source": "lichess_puzzles/00ft3 themes contain fork and moves[1] moves a knight",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1481
+   "rating": 1264
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01pVN",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/3b4/2p3k1/2p3r1/4p2p/PPP2r2/4RPNK/4R3 w - - 3 42",
+   "truth_source": "lichess_puzzles/01pVN themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1057
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02ypC",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/6p1/8/5p2/p4P2/B1P1K3/P7/4n3 b - - 3 43",
+   "truth_source": "lichess_puzzles/02ypC themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 923
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00rcR",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/1p2pp1p/p2p2p1/3P4/4P3/P1B2P2/P5PP/2n3K1 b - - 1 23",
+   "truth_source": "lichess_puzzles/00rcR themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 672
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02qUN",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7r/ppp1k1p1/7p/4N3/8/2P4b/P1P2P1P/2KR4 w - - 1 19",
+   "truth_source": "lichess_puzzles/02qUN themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1071
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01FCo",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1k2r2r/1Pp2p2/1n1p1b1p/3Pq1p1/1Q1NP3/2P2P2/P4R1P/R3K3 w Q - 1 23",
+   "truth_source": "lichess_puzzles/01FCo themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 997
   },
   {
    "control_kind": "no_opportunity",
@@ -3460,16 +3134,38 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00VSe",
+   "item_id": "p0801c-01wOb",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "6nr/1pN2ppp/p2Qbk2/4p3/3Bq3/8/PP2BPPP/5K1R b - - 0 19",
-   "truth_source": "lichess_puzzles/00VSe carries a mate theme and no fork theme",
+   "fen": "r1b3k1/ppp2rpp/3p4/3P4/3p4/3P1Q2/PPq2PPP/R3R1K1 w - - 0 15",
+   "truth_source": "lichess_puzzles/01wOb carries a mate theme and no fork theme",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1021
+   "rating": 1088
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01tyT",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/5p2/8/2Q3pk/PP4qp/6P1/5PKP/8 b - - 3 48",
+   "truth_source": "lichess_puzzles/01tyT carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1274
   },
   {
    "control_kind": "no_opportunity",
@@ -3504,16 +3200,16 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00wPZ",
+   "item_id": "p0801c-02AZ6",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r1b2rk1/ppp2ppp/8/1B1p4/3bn3/5N2/PPP2qPP/RNBQR2K b - - 1 12",
-   "truth_source": "lichess_puzzles/00wPZ carries a mate theme and no fork theme",
+   "fen": "2r5/2r4k/p5R1/7p/3p3P/1p6/1P1Q4/K7 b - - 0 38",
+   "truth_source": "lichess_puzzles/02AZ6 carries a mate theme and no fork theme",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1413
+   "rating": 739
   },
   {
    "control_kind": "no_opportunity",
@@ -3526,16 +3222,16 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-02Nya",
+   "item_id": "p0801c-001Wz",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "3k3r/pp3Bb1/2npQ2p/q5p1/5p2/8/PPP2BPP/3N2K1 w - - 0 21",
-   "truth_source": "lichess_puzzles/02Nya carries a mate theme and no fork theme",
+   "fen": "6k1/5ppp/r1p5/p1n1rP2/8/2P2N1P/2P3P1/3R2K1 w - - 0 22",
+   "truth_source": "lichess_puzzles/001Wz carries a mate theme and no fork theme",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1200
+   "rating": 1118
   },
   {
    "control_kind": "no_opportunity",
@@ -3548,16 +3244,16 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-01mLC",
+   "item_id": "p0801c-02TK0",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "7k/p1q4p/5Pp1/1ppb4/3n1PQ1/2KP4/PP6/2R1R3 b - - 1 27",
-   "truth_source": "lichess_puzzles/01mLC carries a mate theme and no fork theme",
+   "fen": "5r2/4pkn1/4qp2/p3p3/6R1/2PQ3P/Pr4P1/5R1K w - - 0 32",
+   "truth_source": "lichess_puzzles/02TK0 carries a mate theme and no fork theme",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 1853
+   "rating": 945
   },
   {
    "control_kind": "no_opportunity",
@@ -3570,16 +3266,170 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
-   "item_id": "p0801c-00JfN",
+   "item_id": "p0801c-00gPT",
    "row_ids": [
     "CG-08-01",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "r6r/1bpnk3/1p1pB3/pP1P4/P3PQP1/2b2N1q/2P2P2/R3R1K1 w - - 0 25",
-   "truth_source": "lichess_puzzles/00JfN carries a mate theme and no fork theme",
+   "fen": "2r1r3/5R2/p5P1/8/5P2/PB3bR1/1PP2k1P/2K5 b - - 0 35",
+   "truth_source": "lichess_puzzles/00gPT carries a mate theme and no fork theme",
    "prompt": "Can you win material with a knight fork here?",
-   "rating": 971
+   "rating": 1784
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01Wqv",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/1pp2rpp/p6r/4pP2/2Q1Pq2/8/PP4PP/3R3K w - - 0 33",
+   "truth_source": "lichess_puzzles/01Wqv carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1295
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01EMd",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r6k/3nq1pp/3pBp2/2p1nP2/1p2R2Q/1P5P/r5P1/2B1R1K1 w - - 7 32",
+   "truth_source": "lichess_puzzles/01EMd carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1329
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02mvf",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3r4/1Q3ppk/1p2q2p/1R6/2P1p3/1P2P1PP/5P2/3R3K b - - 0 34",
+   "truth_source": "lichess_puzzles/02mvf carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1421
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00ZWD",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/4bpp1/4p3/p2pP1N1/1q1P3P/1P1Q2K1/5P2/8 w - - 1 34",
+   "truth_source": "lichess_puzzles/00ZWD carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 762
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01MOR",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1k6/1p2R3/2p1B1r1/p1N4p/5r2/8/PPP5/3R3K b - - 3 32",
+   "truth_source": "lichess_puzzles/01MOR carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1271
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00Zit",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r3kb1r/ppp2pp1/3p4/1P2p3/2P3Qn/2N1P2q/PB1P1P1N/R4RK1 b kq - 0 15",
+   "truth_source": "lichess_puzzles/00Zit carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1170
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00LNB",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "kr6/1pR4p/p4R2/n7/P3p3/3rB3/6PP/6K1 w - - 1 39",
+   "truth_source": "lichess_puzzles/00LNB carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1118
   },
   {
    "control_kind": "no_opportunity",
@@ -3602,6 +3452,556 @@
    "truth_source": "lichess_puzzles/01lcr carries a mate theme and no fork theme",
    "prompt": "Can you win material with a knight fork here?",
    "rating": 1688
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-03517",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/R3R3/7p/8/4b3/PPn1p2P/5r2/6K1 w - - 8 39",
+   "truth_source": "lichess_puzzles/03517 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1225
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00H8a",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5bk1/2R4p/6p1/8/4NP1P/3bP1K1/r7/8 w - - 3 46",
+   "truth_source": "lichess_puzzles/00H8a carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 804
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02Mh7",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1r1q1rk1/2p5/3pbnpP/4p3/p3P3/P2PP3/1P4Q1/2KR3R w - - 0 26",
+   "truth_source": "lichess_puzzles/02Mh7 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1029
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02MnG",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/7R/P5p1/7P/3R1P1K/5kr1/3b4 b - - 0 49",
+   "truth_source": "lichess_puzzles/02MnG carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1899
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00ouE",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2r5/2r3k1/1p2Qp1p/p2p2p1/3P4/4P1P1/PPq2P1R/KR6 b - - 0 30",
+   "truth_source": "lichess_puzzles/00ouE carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1306
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00Yfr",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5k2/1R4p1/p3pr1p/3rb3/3P4/8/P1R2pPP/5K2 w - - 0 35",
+   "truth_source": "lichess_puzzles/00Yfr carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1088
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-021Dc",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2q1rk1/pbp2pb1/1p1pp1p1/n5n1/3BP3/P1NP3Q/BPP2PP1/R3K2R w KQ - 0 15",
+   "truth_source": "lichess_puzzles/021Dc carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1509
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00ROK",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p1p2k2/1r2rp2/3p1Q2/2qP2R1/2P4P/6PK/4q3 w - - 0 34",
+   "truth_source": "lichess_puzzles/00ROK carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1369
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01fF8",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/6kp/Q5p1/8/2q5/2P4P/5PPK/R3r3 b - - 2 33",
+   "truth_source": "lichess_puzzles/01fF8 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1170
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00Ydr",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2qkb1r/p2p3b/1p1Ppp2/2p1Pp2/2P2P1P/4K3/PP2B1P1/3Q3R w kq - 0 22",
+   "truth_source": "lichess_puzzles/00Ydr carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1075
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00yTt",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r4rk1/1ppq1pbp/p5p1/2pPp3/P1B1Pn2/4QN2/1PP1NP2/R3RK2 b - - 5 18",
+   "truth_source": "lichess_puzzles/00yTt carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1005
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01hmS",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r4Bk1/p4ppp/Q7/3pb3/3Np2q/P3P3/4BPK1/1RR5 b - - 0 26",
+   "truth_source": "lichess_puzzles/01hmS carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1202
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00wL8",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/2PR1ppp/8/8/7P/8/P3pqPK/8 w - - 0 34",
+   "truth_source": "lichess_puzzles/00wL8 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 861
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02BjK",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/pp2R3/2p2Qp1/2kq4/2n5/8/PPP3P1/2K5 b - - 10 35",
+   "truth_source": "lichess_puzzles/02BjK carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 832
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02FvD",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3R4/5k1p/4p1p1/4q3/pr4PP/2P5/5P2/K2R4 w - - 0 32",
+   "truth_source": "lichess_puzzles/02FvD carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1180
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-021GH",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/pp4Q1/3R3p/7k/2P4n/4P2P/5qPK/8 b - - 0 37",
+   "truth_source": "lichess_puzzles/021GH carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1272
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00gnK",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2kr3r/1pq2pp1/p1pbb3/B6p/Q2P2n1/5N2/PP3PPP/2R1RBK1 b - - 2 20",
+   "truth_source": "lichess_puzzles/00gnK carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1148
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00HzR",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/p2k4/1pp5/7P/1PKP1RP1/7r/8 b - - 1 46",
+   "truth_source": "lichess_puzzles/00HzR carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 937
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01Gqt",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4Q3/6bk/6pp/pp6/8/P2qBP1P/1P6/K1R5 b - - 0 37",
+   "truth_source": "lichess_puzzles/01Gqt carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1411
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01Qwv",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5rk1/p3Q1pp/2p5/8/4p1B1/6PP/4P1K1/3q4 w - - 4 32",
+   "truth_source": "lichess_puzzles/01Qwv carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 990
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00mFI",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r2k/2q4r/2p4Q/p5P1/1p1Pp1P1/2P1N2P/PP6/4bRK1 w - - 1 29",
+   "truth_source": "lichess_puzzles/00mFI carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1276
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01LGs",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r2/ppp2q1k/3p2p1/2bP4/4rPP1/1RBQ4/P6P/7K w - - 0 33",
+   "truth_source": "lichess_puzzles/01LGs carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1253
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01Yqt",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/2p5/3b2kp/3p2p1/P3p1KP/1P2R3/1B4P1/8 b - - 0 36",
+   "truth_source": "lichess_puzzles/01Yqt carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1170
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02AKn",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/p4Qqp/3b2p1/3B4/8/5RP1/PP3P1K/2r5 b - - 0 42",
+   "truth_source": "lichess_puzzles/02AKn carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1081
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01xaX",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2k2b1r/2p2ppp/p1N1p3/8/q1P2n2/P5P1/5PBP/1R4K1 w - - 0 21",
+   "truth_source": "lichess_puzzles/01xaX carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1745
   }
  ]
 }

@@ -285,6 +285,33 @@ def test_the_first_taps_spread_across_rows_rather_than_draining_one():
     assert len(set(served)) == len(served) == 2, served
 
 
+def test_a_control_is_served_early_and_not_after_every_real_item(monkeypatch):
+    """A row whose observation REQUIRES a control must meet one soon.
+
+    Item-id order served all 40 CG-15-06 real items before the first
+    control ("p1506-" sorts before "p1506c-"), so any session shorter
+    than the bank never answered one and the row abstained forever while
+    looking well supplied. Found by scripts/probe_actor.py: the actor who
+    answered 60 of 60 correctly still got no verdict.
+    """
+    bank = load_item_bank()
+    if not bank:
+        pytest.skip("no generated item bank in this checkout")
+    monkeypatch.setattr(routes, "_probe_bank", lambda: bank)
+    u = _user("ctrl-order")
+    kinds = []
+    for _ in range(8):
+        out = _run(routes.next_probe_item(user=u))
+        item = out["item"]
+        if item is None:
+            break
+        kinds.append(bank[item["item_id"]].is_control())
+        _run(routes.answer_probe_item(
+            routes.ProbeAnswerRequest(item_id=item["item_id"], skipped=True),
+            user=u))
+    assert any(kinds), "no control in the first eight items"
+
+
 def test_on_the_shipped_bank_the_first_three_taps_hit_three_rows(monkeypatch):
     bank = load_item_bank()
     if not bank:

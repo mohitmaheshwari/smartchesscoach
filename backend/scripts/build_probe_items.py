@@ -186,6 +186,51 @@ def build(coll, per_kind: int, seed: int = 7) -> List[Dict[str, Any]]:
         if n502 >= per_kind and n1506 >= per_kind:
             break
 
+    # ---- CG-15-06 CONTROLS: there is no reply to predict --------------
+    #
+    # Found by scripts/probe_actor.py on 2026-12-02: every CG-15-06 item
+    # was control_kind="real", so the row could never satisfy its own
+    # control gate and abstained for EVERY actor, including the one who
+    # answered all 60 items correctly. 41 unit tests missed it because
+    # each supplied its own synthetic control. The row was right and the
+    # bank was incomplete.
+    #
+    # The control is a position where the solver's move is MATE: asked
+    # for the opponent's strongest reply, the true answer is that there
+    # is none. Verifiable on the board with is_checkmate(), so this is
+    # the one control shape here that needs no label at all.
+    mates = list(coll.find({"themes": {"$in": ["mateIn1", "mateIn2"]}},
+                           {"_id": 0, "puzzle_id": 1, "fen": 1, "moves": 1,
+                            "rating": 1}).limit(per_kind * 12))
+    rng.shuffle(mates)
+    got = 0
+    for p in mates:
+        moves = list(p.get("moves") or [])
+        if len(moves) < 2:
+            continue
+        after_solution = _replay(p["fen"], moves, 2)
+        if after_solution is None or not after_solution.is_checkmate():
+            continue
+        played_san = _san(_replay(p["fen"], moves, 1).fen(), moves[1])
+        if not played_san:
+            continue
+        items.append(_item(
+            item_id="p1506c-%s" % p["puzzle_id"],
+            row_ids=["CG-15-06", "CG-24-02"],
+            task="opponent_reply", fen=after_solution.fen(),
+            accept=[], answer_is_none=True,
+            control_kind="no_opportunity",
+            truth_source="lichess_puzzles/%s: after moves[1] the position "
+                         "is checkmate, verified with is_checkmate(), so no "
+                         "reply exists" % p["puzzle_id"],
+            prompt=PROMPTS["cg_15_06"].format(played=played_san),
+            rating=p.get("rating"), max_taps=1,
+            note="control. There is no reply; the right answer is 'none'.",
+        ))
+        got += 1
+        if got >= max(4, per_kind // 2):
+            break
+
     # ---- CG-08-01, real items: a knight fork is available -------------
     real = list(coll.find({"themes": "fork"},
                           {"_id": 0, "puzzle_id": 1, "fen": 1, "moves": 1,
