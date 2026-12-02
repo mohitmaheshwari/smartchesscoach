@@ -1,0 +1,8 @@
+Structural verification (not chess or code validation)
+A: 114 unique rows, exact ID match to source, original clauses retained.
+B: 68 unique rows, exact ID match to source, original clauses retained; all 68 denominators present.
+A+B: 182 unique IDs, all with negative-control/falsification field.
+Outside brief: 126 unique IDs, no intersection with A+B.
+Total remaining: 308. Reported 215 built + 308 = 523.
+26 Group A procedures have no additional H/AS/OPP/OPEN/CLOCK/DIFF/RISK/PLAN/ACT/AG/TB dependency token (Q/TACT/TH/MATE provider verification still required); remaining 88 require verifying or adding at least one such provider. This is a proposed dependency classification, not a repo audit.
+No implementation, engine run, dataset measurement, deployment or independent coach review performed.

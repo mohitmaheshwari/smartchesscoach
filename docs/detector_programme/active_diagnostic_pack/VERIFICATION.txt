@@ -1,0 +1,7 @@
+Unique source-waived IDs covered: 308
+Group A: 114
+Group B: 68
+Other categories: {'prerequisite': 67, 'tablebase': 28, 'product': 18, 'unproven': 10, 'data': 3}
+Specific diagnostic/data route provided for every ID: yes (308/308)
+IDs match prior catalogue: yes
+Actual repository, code, items, and thresholds tested: no
