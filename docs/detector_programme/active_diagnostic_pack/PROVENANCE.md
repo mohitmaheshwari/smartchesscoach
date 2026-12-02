@@ -1,5 +1,62 @@
 # Where this came from, and what it is not
 
+## Integrity re-checked 2026-12-02 (later the same day)
+
+Mohit pointed at the zip again and asked what about it. All 11 files were
+re-extracted and compared: **every one byte-identical by md5** to the
+committed copy, and all 12 paths (the 11 plus this file) tracked in git.
+`...Pack (1).zip` in his Downloads is a plain re-download, identical md5
+to the original.
+
+## READ THE prior_resolution FOLDER. I had not.
+
+Also found on re-checking: of the 11 files I had only ever read two, the
+308-row spec and the master prompt. The whole `prior_resolution/` folder,
+413 KB, had gone unopened, and it already contained two things I spent
+real time on 2026-12-02 deriving by hand:
+
+* a **`feasibility`** column per row, and
+* a **`lichess_theme`** column per row,
+
+in `182_ROW_IMPLEMENTATION_MATRIX.csv`. The morning was spent censusing
+lichess themes against the catalogue and reasoning out which rows were
+cheapest, both of which were sitting in a committed file. Open the whole
+handoff before planning around part of it.
+
+### The 26-row buildable set
+
+Computed from the matrix on 2026-12-02, and it reproduces the figure
+`prior_resolution/VERIFICATION.txt` states independently: **26 of the 182
+rows depend only on providers this repo already has** (Q, TACT, TH,
+MATE). 24 Group A and 2 Group B; 24 move scope and 2 move+player; 23 of
+the 26 name a lichess theme. The other 88 Group A rows each need at least
+one provider that does not exist.
+
+CG-05-02 of those is built, so **25 remain, and they are the cheapest
+work in the programme.** Among them CG-09-03 and CG-09-04 (mate in three,
+mate in four or more) are the two independently identified that morning
+as nothing more than a depth argument to `forced_mate_in`.
+
+Spot-checked rather than trusted, since the matrix calls itself "a
+proposed dependency classification, not a repo audit":
+`services/attraction_puzzle_proof.py` and
+`services/interference_puzzle_proof.py` both exist, and all six rows
+sampled (CG-08-14, CG-08-16, CG-09-03, CG-09-04, CG-13-17, CG-16-01) are
+still WAIVED in the live board. Deflection and decoy have no dedicated
+prover file, so the classification is good but not perfect.
+
+### The sobering column
+
+Only **34 of the 182** rows name any lichess theme at all, and most of
+those are qualified "(proxy)", "(overlap)" or "(sampling only)". All 68
+Group B rows say "none (no exact external theme for construct)". So
+**148 of 182 cannot be validated against an outside label set** and need
+the precision-with-adjudication route instead, with recall stated as
+unknown. That is a far sharper version of what was measured by hand that
+morning (middlegame-positional and opening rows have no themes).
+
+---
+
 Supplied by Mohit on 2026-12-02 as
 `ChessGuru_Active_Diagnostic_Implementation_Pack.zip`, produced outside
 this repository from the three briefs in `docs/detector_programme/`
