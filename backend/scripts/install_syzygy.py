@@ -76,15 +76,33 @@ def published_sha256() -> Dict[str, str]:
 
 
 def listing(directory: str) -> List[Tuple[str, int]]:
-    """(filename, bytes) from the mirror's directory index."""
+    """(filename, bytes) from the mirror's directory index.
+
+    The nginx autoindex line is
+
+        <a href="KBBBvK.rtbw">KBBBvK.rtbw</a>   23-Jun-2024 08:16   113888
+
+    and the first version of this pattern expected `"` to be followed
+    straight by `</a>`, so it matched NOTHING and the names-only
+    fallback took over SILENTLY. With every size 0 the re-fetch check
+    below could not tell a half-written file from a complete one, and 41
+    files left partial by an interrupted run were never re-downloaded.
+    The published digests caught it; a file count would not have.
+
+    So the fallback now raises rather than degrading quietly. A size
+    check that silently turns itself off is worse than no size check.
+    """
     html = _curl("%s/%s/" % (BASE, directory), timeout=120)
     out: List[Tuple[str, int]] = []
     for m in re.finditer(
-            r'href="([^"]+\.rtb[wz])"\s*</a>\s*\S+\s+\S+\s+(\d+)', html):
+            r'href="([^"]+\.rtb[wz])">[^<]*</a>\s+\S+\s+\S+\s+(\d+)', html):
         out.append((m.group(1), int(m.group(2))))
-    if not out:                      # fall back to names only
-        for m in re.finditer(r'href="([^"]+\.rtb[wz])"', html):
-            out.append((m.group(1), 0))
+    if not out:
+        raise RuntimeError(
+            "could not parse sizes from the %s index; the mirror's format "
+            "has changed. Fix the pattern rather than proceeding without "
+            "size checks -- that is how 41 partial files survived once."
+            % directory)
     return out
 
 
@@ -157,6 +175,21 @@ def main() -> int:
 
         got = sha256_of(path)
         exp = published.get(name)
+
+        # A digest mismatch means the bytes on disk are not the file, so
+        # resuming would append to corruption. Delete and fetch whole,
+        # once, then re-verify. Reporting a mismatch and stopping leaves
+        # the operator to delete 26 files by hand, which is how a
+        # half-verified install gets used anyway.
+        if (exp is not None and got != exp and not args.verify_only):
+            print("  %s: digest mismatch, re-fetching whole" % name)
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            fetch("%s/%s/%s" % (BASE, d, name), path)
+            got = sha256_of(path) if os.path.exists(path) else ""
+
         if exp is None:
             # Verify what we can, and say what we could not.
             missing_digest.append(name)

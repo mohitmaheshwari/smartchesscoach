@@ -134,7 +134,15 @@ class TablebaseOracle:
 
     def __init__(self, path: Optional[str] = None,
                  max_men: int = MAX_MEN) -> None:
-        self.path = path or os.environ.get(SYZYGY_PATH_ENV) or ""
+        # `None` means "use the configured default"; `""` means
+        # "explicitly no tablebase". Those were the same thing until
+        # SYZYGY_PATH was actually set, at which point two tests asserting
+        # the unconfigured behaviour started probing real tables -- and a
+        # caller wanting to run WITHOUT an oracle had no way to say so.
+        if path is None:
+            self.path = os.environ.get(SYZYGY_PATH_ENV) or ""
+        else:
+            self.path = path
         self.max_men = max_men
         self._tb: Any = None
         self._open_error: str = ""
