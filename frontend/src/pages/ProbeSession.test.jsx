@@ -20,7 +20,12 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock("react-router-dom", () => ({ Link: ({ children }) => children }), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
-jest.mock("@/components/LichessBoard", () => () => null, { virtual: true });
+// The board is captured rather than discarded, because what the page
+// hands the board IS the behaviour under test for arrows and coordinates.
+jest.mock("@/components/LichessBoard", () => (props) => {
+  global.__boardProps = props;
+  return null;
+}, { virtual: true });
 jest.mock("@/components/ui/button", () => ({
   Button: ({ children, onClick, disabled }) => (
     <button onClick={onClick} disabled={disabled}>{children}</button>
@@ -45,16 +50,36 @@ const ITEM = {
   asks_confidence: true,
 };
 
+// An opponent_reply item: the prompt names a move the board must show.
+// The FEN is the one verified by backfill_probe_context_move.py against
+// Lichess puzzle 03ysU, where moves[1] is g4f4 (Rgxf4).
+const REPLY_ITEM = {
+  item_id: "p1506-03ysU",
+  task: "opponent_reply",
+  fen: "3q1k1r/5p2/4p2p/p2pP2Q/5R2/P1r5/6PP/5RK1 b - - 0 32",
+  side_to_move: "black",
+  max_taps: 2,
+  imposed_time_s: null,
+  prompt: "You played Rgxf4. What is the opponent's strongest reply?",
+  context_move: "g4f4",
+  may_answer_unsure: true,
+  may_answer_none: false,
+  asks_confidence: true,
+};
+
 let container;
 let root;
 let calls;
+let served;
 
 function mockFetch() {
   calls = [];
+  served = ITEM;
+  global.__boardProps = null;
   global.fetch = jest.fn(async (url, options = {}) => {
     calls.push({ url, body: options.body ? JSON.parse(options.body) : null });
     if (String(url).includes("/probe/next")) {
-      return { ok: true, json: async () => ({ item: ITEM, remaining: 7 }) };
+      return { ok: true, json: async () => ({ item: served, remaining: 7 }) };
     }
     return {
       ok: true,
@@ -207,4 +232,60 @@ test("an exhausted bank is a clean end, not an error", async () => {
   }));
   await mount();
   expect(container.textContent).toContain("Nothing left to ask");
+});
+
+// =====================================================================
+// THE BOARD ITSELF
+//
+// Mohit, 2026-12-02: "the board is very bad, and no arrow for the move
+// that is under question... make it our board with a1 and a2 thing and
+// the arrow that's there."
+// =====================================================================
+
+test("the board is labelled a-h and 1-8, like every chess site", async () => {
+  // The page shipped with no coordinates of any kind, which is most of
+  // why the board read as bare. Edge coordinates, not the all-64-square
+  // overlay -- the same choice MotifFindDrill made for the same reason.
+  await mount();
+  expect(global.__boardProps.edgeCoordinates).toBe(true);
+  expect(global.__boardProps.showCoordinates).toBe(false);
+});
+
+test("the move the question names is drawn as an arrow", async () => {
+  served = REPLY_ITEM;
+  await mount();
+  const p = global.__boardProps;
+  expect(p.arrows).toEqual([["g4", "f4", "blue"]]);
+  // "blue" + vividArrows is the navy engine-line brush. Passing the
+  // brush NAME as the colour would silently fall through to plain blue.
+  expect(p.vividArrows).toBe(true);
+  expect(p.disableArrows).toBe(false);
+  // And the two squares highlighted, the way a real board shows a move.
+  expect(p.lastMove).toEqual(["g4", "f4"]);
+});
+
+test("an item with no context move gets no arrow of ours at all", async () => {
+  await mount(); // the default ITEM has no context_move
+  const p = global.__boardProps;
+  expect(p.arrows).toEqual([]);
+  expect(p.disableArrows).toBe(true);
+  expect(p.lastMove).toBe(null);
+});
+
+test("a find-the-move item is never given an arrow", async () => {
+  // Belt and braces: the server already empties context_move for this
+  // task, but if one ever arrived the page must not draw the answer.
+  served = { ...REPLY_ITEM, task: "board_move", context_move: "" };
+  await mount();
+  expect(global.__boardProps.arrows).toEqual([]);
+  expect(global.__boardProps.disableArrows).toBe(true);
+});
+
+test("the arrow does not make the board answerable on a reply item", async () => {
+  // opponent_reply is still a move task: he taps his answer on the same
+  // board that carries the context arrow.
+  served = REPLY_ITEM;
+  await mount();
+  expect(global.__boardProps.interactive).toBe(true);
+  expect(global.__boardProps.orientation).toBe("black");
 });

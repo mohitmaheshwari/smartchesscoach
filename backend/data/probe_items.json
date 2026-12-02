@@ -47,7 +47,8 @@
    "fen": "3q1k1r/5p2/4p2p/p2pP2Q/5R2/P1r5/6PP/5RK1 b - - 0 32",
    "truth_source": "lichess_puzzles/03ysU moves[2], the opponent's verified reply",
    "prompt": "You played Rgxf4. What is the opponent's strongest reply?",
-   "rating": 1684
+   "rating": 1684,
+   "context_move": "g4f4"
   },
   {
    "control_kind": "real",
@@ -93,7 +94,8 @@
    "fen": "8/8/p5P1/P2kn3/3p1K2/8/8/8 w - - 0 62",
    "truth_source": "lichess_puzzles/07ZAn moves[2], the opponent's verified reply",
    "prompt": "You played Nxe5. What is the opponent's strongest reply?",
-   "rating": 1517
+   "rating": 1517,
+   "context_move": "c4e5"
   },
   {
    "control_kind": "real",
@@ -139,7 +141,8 @@
    "fen": "1k6/p1p5/P2p4/3P4/1PK2P1p/8/8/4B3 b - - 0 58",
    "truth_source": "lichess_puzzles/00IF1 moves[2], the opponent's verified reply",
    "prompt": "You played exf4. What is the opponent's strongest reply?",
-   "rating": 1267
+   "rating": 1267,
+   "context_move": "e3f4"
   },
   {
    "control_kind": "real",
@@ -185,7 +188,8 @@
    "fen": "8/8/8/6pp/7k/5K2/6PP/8 b - - 9 49",
    "truth_source": "lichess_puzzles/08mKy moves[2], the opponent's verified reply",
    "prompt": "You played Kf3. What is the opponent's strongest reply?",
-   "rating": 1630
+   "rating": 1630,
+   "context_move": "f2f3"
   },
   {
    "control_kind": "real",
@@ -231,7 +235,8 @@
    "fen": "1q5k/6p1/1pQ2n1p/1Pp5/2Bp4/3NpP2/4P2b/2N3K1 w - - 0 34",
    "truth_source": "lichess_puzzles/0819z moves[2], the opponent's verified reply",
    "prompt": "You played Bxh2+. What is the opponent's strongest reply?",
-   "rating": 1399
+   "rating": 1399,
+   "context_move": "g3h2"
   },
   {
    "control_kind": "real",
@@ -277,7 +282,8 @@
    "fen": "8/8/3p1k2/6p1/1pKP2P1/7P/8/8 b - - 1 40",
    "truth_source": "lichess_puzzles/08wiN moves[2], the opponent's verified reply",
    "prompt": "You played Kc4. What is the opponent's strongest reply?",
-   "rating": 1357
+   "rating": 1357,
+   "context_move": "d5c4"
   },
   {
    "control_kind": "real",
@@ -323,7 +329,8 @@
    "fen": "8/4Qr1k/p6p/4B1pq/8/1Pr2PKN/6PP/7R w - - 4 29",
    "truth_source": "lichess_puzzles/052ra moves[2], the opponent's verified reply",
    "prompt": "You played Rf7. What is the opponent's strongest reply?",
-   "rating": 1301
+   "rating": 1301,
+   "context_move": "f8f7"
   },
   {
    "control_kind": "real",
@@ -369,7 +376,8 @@
    "fen": "5rk1/1N4pp/p1nQ4/8/8/8/qP4PP/3Rb2K w - - 0 27",
    "truth_source": "lichess_puzzles/06cxs moves[2], the opponent's verified reply",
    "prompt": "You played Bxe1. What is the opponent's strongest reply?",
-   "rating": 2024
+   "rating": 2024,
+   "context_move": "f2e1"
   },
   {
    "control_kind": "real",
@@ -415,7 +423,8 @@
    "fen": "6k1/5p1p/R2P2p1/2p3q1/Q2bP3/8/1r4PP/4R2K w - - 1 36",
    "truth_source": "lichess_puzzles/02Tnf moves[2], the opponent's verified reply",
    "prompt": "You played Rb2. What is the opponent's strongest reply?",
-   "rating": 1939
+   "rating": 1939,
+   "context_move": "b8b2"
   },
   {
    "control_kind": "real",
@@ -461,7 +470,8 @@
    "fen": "2r1k3/ppBb3p/7q/8/Q2PP3/P4nP1/P6P/2R2R1K w - - 5 25",
    "truth_source": "lichess_puzzles/02yan moves[2], the opponent's verified reply",
    "prompt": "You played Bd7. What is the opponent's strongest reply?",
-   "rating": 1681
+   "rating": 1681,
+   "context_move": "g4d7"
   },
   {
    "control_kind": "real",
@@ -507,7 +517,8 @@
    "fen": "8/8/8/1n6/1P6/3NK1kp/8/8 w - - 0 62",
    "truth_source": "lichess_puzzles/089jo moves[2], the opponent's verified reply",
    "prompt": "You played h3. What is the opponent's strongest reply?",
-   "rating": 872
+   "rating": 872,
+   "context_move": "h4h3"
   },
   {
    "control_kind": "real",
@@ -553,7 +564,8 @@
    "fen": "8/8/2Nk2pp/8/3K4/7P/6P1/8 b - - 0 43",
    "truth_source": "lichess_puzzles/01pet moves[2], the opponent's verified reply",
    "prompt": "You played Nxc6. What is the opponent's strongest reply?",
-   "rating": 1196
+   "rating": 1196,
+   "context_move": "b4c6"
   },
   {
    "control_kind": "real",
@@ -599,7 +611,8 @@
    "fen": "8/1Q6/4pp2/3p1p1p/2kP3P/pqP1P1P1/5P2/6K1 w - - 8 53",
    "truth_source": "lichess_puzzles/07eNj moves[2], the opponent's verified reply",
    "prompt": "You played Kc4. What is the opponent's strongest reply?",
-   "rating": 1109
+   "rating": 1109,
+   "context_move": "b5c4"
   },
   {
    "control_kind": "real",
@@ -645,7 +658,8 @@
    "fen": "7r/p3kp2/4p2p/4P3/R4Pp1/6P1/P1P4P/1r2K2R w K - 3 26",
    "truth_source": "lichess_puzzles/0039T moves[2], the opponent's verified reply",
    "prompt": "You played Rb1+. What is the opponent's strongest reply?",
-   "rating": 1087
+   "rating": 1087,
+   "context_move": "b8b1"
   },
   {
    "control_kind": "real",
@@ -691,7 +705,8 @@
    "fen": "2R5/7k/6pp/4N2q/3p1PB1/3P1KP1/7r/8 b - - 4 50",
    "truth_source": "lichess_puzzles/03Lsq moves[2], the opponent's verified reply",
    "prompt": "You played Bg4. What is the opponent's strongest reply?",
-   "rating": 1449
+   "rating": 1449,
+   "context_move": "f5g4"
   },
   {
    "control_kind": "real",
@@ -737,7 +752,8 @@
    "fen": "8/6p1/7p/8/6P1/8/1kr1R2P/5K2 b - - 0 64",
    "truth_source": "lichess_puzzles/06lS0 moves[2], the opponent's verified reply",
    "prompt": "You played Rxe2. What is the opponent's strongest reply?",
-   "rating": 1951
+   "rating": 1951,
+   "context_move": "e1e2"
   },
   {
    "control_kind": "real",
@@ -783,7 +799,8 @@
    "fen": "3rk2r/ppp1q3/4n2n/1Q4p1/7p/7P/Pb2BPPB/RN2K2R b KQk - 1 19",
    "truth_source": "lichess_puzzles/06dhQ moves[2], the opponent's verified reply",
    "prompt": "You played Qb5+. What is the opponent's strongest reply?",
-   "rating": 1832
+   "rating": 1832,
+   "context_move": "c4b5"
   },
   {
    "control_kind": "real",
@@ -829,7 +846,8 @@
    "fen": "6k1/1q3p2/p3p1np/1p2r1p1/5n2/1P2QNPP/P4P1K/1B1R4 w - - 0 33",
    "truth_source": "lichess_puzzles/08uvO moves[2], the opponent's verified reply",
    "prompt": "You played Rxe5. What is the opponent's strongest reply?",
-   "rating": 1759
+   "rating": 1759,
+   "context_move": "c5e5"
   },
   {
    "control_kind": "real",
@@ -875,7 +893,8 @@
    "fen": "3r2k1/pp4bp/4Ppp1/4p3/8/4Q2P/4B1P1/2rR3K b - - 0 27",
    "truth_source": "lichess_puzzles/00Cqg moves[2], the opponent's verified reply",
    "prompt": "You played dxe6. What is the opponent's strongest reply?",
-   "rating": 1609
+   "rating": 1609,
+   "context_move": "d5e6"
   },
   {
    "control_kind": "real",
@@ -921,7 +940,8 @@
    "fen": "7k/p6p/5bp1/3b4/8/P2p4/1P3RPP/7K w - - 0 31",
    "truth_source": "lichess_puzzles/07tZM moves[2], the opponent's verified reply",
    "prompt": "You played Bxf6. What is the opponent's strongest reply?",
-   "rating": 1517
+   "rating": 1517,
+   "context_move": "g7f6"
   },
   {
    "control_kind": "real",
@@ -967,7 +987,8 @@
    "fen": "2k2r2/ppp3pp/8/4p2Q/1P2P3/P7/1BnP1qPP/R3R1K1 w - - 0 18",
    "truth_source": "lichess_puzzles/077DX moves[2], the opponent's verified reply",
    "prompt": "You played Qxf2+. What is the opponent's strongest reply?",
-   "rating": 1599
+   "rating": 1599,
+   "context_move": "b6f2"
   },
   {
    "control_kind": "real",
@@ -1013,7 +1034,8 @@
    "fen": "8/8/2n5/ppkP4/4K3/P7/8/8 w - - 0 48",
    "truth_source": "lichess_puzzles/038pq moves[2], the opponent's verified reply",
    "prompt": "You played Kxc5. What is the opponent's strongest reply?",
-   "rating": 1923
+   "rating": 1923,
+   "context_move": "b6c5"
   },
   {
    "control_kind": "real",
@@ -1059,7 +1081,8 @@
    "fen": "6bk/p1R5/1p5p/8/P4Q2/1r6/5PPK/q7 b - - 5 43",
    "truth_source": "lichess_puzzles/05U8y moves[2], the opponent's verified reply",
    "prompt": "You played Kh2. What is the opponent's strongest reply?",
-   "rating": 1596
+   "rating": 1596,
+   "context_move": "g1h2"
   },
   {
    "control_kind": "real",
@@ -1105,7 +1128,8 @@
    "fen": "8/8/2R5/8/3k1PK1/r7/1p6/8 w - - 0 59",
    "truth_source": "lichess_puzzles/03TpT moves[2], the opponent's verified reply",
    "prompt": "You played b2. What is the opponent's strongest reply?",
-   "rating": 1841
+   "rating": 1841,
+   "context_move": "b3b2"
   },
   {
    "control_kind": "real",
@@ -1151,7 +1175,8 @@
    "fen": "8/2P5/5k2/p7/P3K3/8/5rp1/8 w - - 0 39",
    "truth_source": "lichess_puzzles/035Fa moves[2], the opponent's verified reply",
    "prompt": "You played Rxf2. What is the opponent's strongest reply?",
-   "rating": 1735
+   "rating": 1735,
+   "context_move": "c2f2"
   },
   {
    "control_kind": "real",
@@ -1197,7 +1222,8 @@
    "fen": "rn2k2r/pp3pp1/3qbb1p/4p3/4P3/3B4/PPP2PPP/RN1QK2R w KQkq - 0 11",
    "truth_source": "lichess_puzzles/07JLL moves[2], the opponent's verified reply",
    "prompt": "You played Qxd6. What is the opponent's strongest reply?",
-   "rating": 1736
+   "rating": 1736,
+   "context_move": "d8d6"
   },
   {
    "control_kind": "real",
@@ -1243,7 +1269,8 @@
    "fen": "6k1/5pp1/7p/3pP3/3P4/8/1prbN1PP/1R1K4 b - - 7 39",
    "truth_source": "lichess_puzzles/02FEH moves[2], the opponent's verified reply",
    "prompt": "You played Kd1. What is the opponent's strongest reply?",
-   "rating": 1858
+   "rating": 1858,
+   "context_move": "e1d1"
   },
   {
    "control_kind": "real",
@@ -1289,7 +1316,8 @@
    "fen": "2r1n2R/p3bpk1/p3p3/PbNpN1p1/1P1P2P1/2P2PB1/5K2/R7 b - - 0 28",
    "truth_source": "lichess_puzzles/06QQN moves[2], the opponent's verified reply",
    "prompt": "You played Rxh8. What is the opponent's strongest reply?",
-   "rating": 1931
+   "rating": 1931,
+   "context_move": "h1h8"
   },
   {
    "control_kind": "real",
@@ -1335,7 +1363,8 @@
    "fen": "rnb1kbnr/pp1pq2p/2p2pp1/4N2Q/3PP3/8/PPP2PPP/RNB1KB1R w KQkq - 0 6",
    "truth_source": "lichess_puzzles/02NaQ moves[2], the opponent's verified reply",
    "prompt": "You played g6. What is the opponent's strongest reply?",
-   "rating": 1401
+   "rating": 1401,
+   "context_move": "g7g6"
   },
   {
    "control_kind": "real",
@@ -1381,7 +1410,8 @@
    "fen": "8/5p2/4p1p1/2p1PpP1/p2k1P2/1P4P1/3K4/8 w - - 0 37",
    "truth_source": "lichess_puzzles/01ew5 moves[2], the opponent's verified reply",
    "prompt": "You played bxa4. What is the opponent's strongest reply?",
-   "rating": 1725
+   "rating": 1725,
+   "context_move": "b5a4"
   },
   {
    "control_kind": "real",
@@ -1427,7 +1457,8 @@
    "fen": "8/8/R1p1r3/P2p4/5kp1/2P5/1P4PK/8 w - - 1 45",
    "truth_source": "lichess_puzzles/07jnu moves[2], the opponent's verified reply",
    "prompt": "You played Kf4. What is the opponent's strongest reply?",
-   "rating": 2088
+   "rating": 2088,
+   "context_move": "g5f4"
   },
   {
    "control_kind": "real",
@@ -1473,7 +1504,8 @@
    "fen": "2r5/5k2/p4Pp1/2K3Pp/2R5/P7/8/8 w - - 1 52",
    "truth_source": "lichess_puzzles/00G81 moves[2], the opponent's verified reply",
    "prompt": "You played Rc8+. What is the opponent's strongest reply?",
-   "rating": 1391
+   "rating": 1391,
+   "context_move": "d8c8"
   },
   {
    "control_kind": "real",
@@ -1519,7 +1551,8 @@
    "fen": "6QK/8/1kp4R/p1p5/8/p1PP4/2P5/6r1 b - - 0 38",
    "truth_source": "lichess_puzzles/08tsJ moves[2], the opponent's verified reply",
    "prompt": "You played g8=Q. What is the opponent's strongest reply?",
-   "rating": 1328
+   "rating": 1328,
+   "context_move": "g7g8q"
   },
   {
    "control_kind": "real",
@@ -1565,7 +1598,8 @@
    "fen": "8/4k3/5R2/3pPK2/p1pP4/2P5/5r2/8 w - - 1 41",
    "truth_source": "lichess_puzzles/03KJd moves[2], the opponent's verified reply",
    "prompt": "You played Rf2+. What is the opponent's strongest reply?",
-   "rating": 1286
+   "rating": 1286,
+   "context_move": "a2f2"
   },
   {
    "control_kind": "real",
@@ -1611,7 +1645,8 @@
    "fen": "2r1k2r/1p2bppp/3p4/p2Pp1P1/P4n1P/1q3P2/1PPQ4/2KR1B1R w k - 0 18",
    "truth_source": "lichess_puzzles/01Btz moves[2], the opponent's verified reply",
    "prompt": "You played Qxb3. What is the opponent's strongest reply?",
-   "rating": 1497
+   "rating": 1497,
+   "context_move": "b6b3"
   },
   {
    "control_kind": "real",
@@ -1657,7 +1692,8 @@
    "fen": "8/8/p2k2pp/1p1p1P2/PP1K4/1P3P2/7P/8 b - - 0 37",
    "truth_source": "lichess_puzzles/03170 moves[2], the opponent's verified reply",
    "prompt": "You played gxf5. What is the opponent's strongest reply?",
-   "rating": 1982
+   "rating": 1982,
+   "context_move": "g4f5"
   },
   {
    "control_kind": "real",
@@ -1703,7 +1739,8 @@
    "fen": "8/2p3k1/1p1p2pp/p2P4/P1Pqb3/1P3N1P/6P1/7K w - - 0 34",
    "truth_source": "lichess_puzzles/04U6R moves[2], the opponent's verified reply",
    "prompt": "You played Qxd4. What is the opponent's strongest reply?",
-   "rating": 1615
+   "rating": 1615,
+   "context_move": "c3d4"
   },
   {
    "control_kind": "real",
@@ -1749,7 +1786,8 @@
    "fen": "7R/8/8/6p1/2p3k1/2Pbp2p/P4K2/8 w - - 0 72",
    "truth_source": "lichess_puzzles/00CMj moves[2], the opponent's verified reply",
    "prompt": "You played e3+. What is the opponent's strongest reply?",
-   "rating": 1676
+   "rating": 1676,
+   "context_move": "e4e3"
   },
   {
    "control_kind": "real",
@@ -1795,7 +1833,8 @@
    "fen": "8/p7/1p5P/5Q2/2P1q3/3k4/P3p1P1/7K w - - 2 42",
    "truth_source": "lichess_puzzles/06BMo moves[2], the opponent's verified reply",
    "prompt": "You played Qe4. What is the opponent's strongest reply?",
-   "rating": 1307
+   "rating": 1307,
+   "context_move": "b7e4"
   },
   {
    "control_kind": "real",
@@ -1841,7 +1880,8 @@
    "fen": "k7/P7/K7/1N6/2n5/4p1p1/8/8 b - - 3 60",
    "truth_source": "lichess_puzzles/02DwR moves[2], the opponent's verified reply",
    "prompt": "You played Ka6. What is the opponent's strongest reply?",
-   "rating": 1497
+   "rating": 1497,
+   "context_move": "b6a6"
   },
   {
    "control_kind": "no_opportunity",
@@ -1861,7 +1901,8 @@
    "fen": "r1br3k/ppp2Bbn/2n3Np/q7/3P4/2N5/PPP2PPP/R1B2RK1 b - - 1 16",
    "truth_source": "lichess_puzzles/00Xdc: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Ng6#. What is the opponent's strongest reply?",
-   "rating": 945
+   "rating": 945,
+   "context_move": "f8g6"
   },
   {
    "control_kind": "no_opportunity",
@@ -1881,7 +1922,8 @@
    "fen": "2rr2k1/1q1nbpQp/2npp3/1p6/1P2PP2/4N1P1/PB2N1KP/2RR4 b - - 0 24",
    "truth_source": "lichess_puzzles/02e9J: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Qxg7#. What is the opponent's strongest reply?",
-   "rating": 602
+   "rating": 602,
+   "context_move": "d4g7"
   },
   {
    "control_kind": "no_opportunity",
@@ -1901,7 +1943,8 @@
    "fen": "r1b1k2r/1p3p2/p1p1p3/2b2Ppp/4P1n1/2NB1Q1P/PPP3Pq/R3BR1K w kq - 3 16",
    "truth_source": "lichess_puzzles/00d8a: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Qh2#. What is the opponent's strongest reply?",
-   "rating": 1018
+   "rating": 1018,
+   "context_move": "d6h2"
   },
   {
    "control_kind": "no_opportunity",
@@ -1921,7 +1964,8 @@
    "fen": "1r1q1rk1/ppp1ppbp/2n3p1/8/8/P1NbPNP1/1P1PKPBP/2RQR3 w - - 5 14",
    "truth_source": "lichess_puzzles/02mo1: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Bd3#. What is the opponent's strongest reply?",
-   "rating": 938
+   "rating": 938,
+   "context_move": "f5d3"
   },
   {
    "control_kind": "no_opportunity",
@@ -1941,7 +1985,8 @@
    "fen": "5rk1/p4ppp/8/4p3/1PP2b2/P4Q2/3B2Pq/4RR1K w - - 0 24",
    "truth_source": "lichess_puzzles/01QLj: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Qxh2#. What is the opponent's strongest reply?",
-   "rating": 831
+   "rating": 831,
+   "context_move": "h6h2"
   },
   {
    "control_kind": "no_opportunity",
@@ -1961,7 +2006,8 @@
    "fen": "r4bkr/pppqpBpp/8/7Q/2PP4/2N1P2P/PP4P1/R5K1 b - - 2 16",
    "truth_source": "lichess_puzzles/00TTm: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Bf7#. What is the opponent's strongest reply?",
-   "rating": 930
+   "rating": 930,
+   "context_move": "g6f7"
   },
   {
    "control_kind": "no_opportunity",
@@ -1981,7 +2027,8 @@
    "fen": "r2qkb1r/p1pnp3/1p4Q1/5p2/3P4/2N5/PPP2PbP/R1B1K2R b KQkq - 0 12",
    "truth_source": "lichess_puzzles/01fP3: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Qxg6#. What is the opponent's strongest reply?",
-   "rating": 836
+   "rating": 836,
+   "context_move": "h5g6"
   },
   {
    "control_kind": "no_opportunity",
@@ -2001,7 +2048,8 @@
    "fen": "3rr2k/5p1p/p4B2/1p1P3b/4P3/1B3P2/P3K3/6R1 b - - 0 26",
    "truth_source": "lichess_puzzles/02gEE: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Bxf6#. What is the opponent's strongest reply?",
-   "rating": 835
+   "rating": 835,
+   "context_move": "d4f6"
   },
   {
    "control_kind": "no_opportunity",
@@ -2021,7 +2069,8 @@
    "fen": "r7/1p6/4kNQ1/1b2Pp1p/p2b1P1N/P1q5/5KPP/7R w - - 0 32",
    "truth_source": "lichess_puzzles/021U1: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Bxd4#. What is the opponent's strongest reply?",
-   "rating": 1491
+   "rating": 1491,
+   "context_move": "a7d4"
   },
   {
    "control_kind": "no_opportunity",
@@ -2041,7 +2090,8 @@
    "fen": "6k1/2R4p/6p1/5p2/4nPP1/4NK2/5r1P/8 w - - 1 41",
    "truth_source": "lichess_puzzles/02k1g: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Rf2#. What is the opponent's strongest reply?",
-   "rating": 1131
+   "rating": 1131,
+   "context_move": "a2f2"
   },
   {
    "control_kind": "no_opportunity",
@@ -2061,7 +2111,8 @@
    "fen": "R7/3kbpp1/4p3/1p1pP3/2pPb1P1/1PP1B3/1Q3P2/6Kr w - - 1 29",
    "truth_source": "lichess_puzzles/00xDa: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Rh1#. What is the opponent's strongest reply?",
-   "rating": 1279
+   "rating": 1279,
+   "context_move": "h2h1"
   },
   {
    "control_kind": "no_opportunity",
@@ -2081,7 +2132,8 @@
    "fen": "r4rk1/1bp2ppp/p3pn2/2P1N3/8/3B4/P1P1QPqP/R4RK1 w - - 0 17",
    "truth_source": "lichess_puzzles/004yJ: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Qxg2#. What is the opponent's strongest reply?",
-   "rating": 1474
+   "rating": 1474,
+   "context_move": "c6g2"
   },
   {
    "control_kind": "no_opportunity",
@@ -2101,7 +2153,8 @@
    "fen": "4r2r/1ppk4/p1b1p1p1/5p2/P1BP1P1p/4P2P/2P3q1/R1Q2RK1 w - - 0 27",
    "truth_source": "lichess_puzzles/02gii: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Qxg2#. What is the opponent's strongest reply?",
-   "rating": 687
+   "rating": 687,
+   "context_move": "g5g2"
   },
   {
    "control_kind": "no_opportunity",
@@ -2121,7 +2174,8 @@
    "fen": "6rk/5N1p/R6P/3r4/1P5K/P7/8/8 b - - 6 51",
    "truth_source": "lichess_puzzles/00OPk: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Nf7#. What is the opponent's strongest reply?",
-   "rating": 809
+   "rating": 809,
+   "context_move": "d6f7"
   },
   {
    "control_kind": "no_opportunity",
@@ -2141,7 +2195,8 @@
    "fen": "1R1k2r1/p6R/3r4/4p3/7q/3Pn1PP/PP5K/8 b - - 1 28",
    "truth_source": "lichess_puzzles/00GY4: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Rb8#. What is the opponent's strongest reply?",
-   "rating": 1167
+   "rating": 1167,
+   "context_move": "b7b8"
   },
   {
    "control_kind": "no_opportunity",
@@ -2161,7 +2216,8 @@
    "fen": "2r2k1R/p4pp1/1p2p3/4P1B1/q7/2r5/P4PP1/4R1K1 b - - 0 29",
    "truth_source": "lichess_puzzles/00Tkj: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Rxh8#. What is the opponent's strongest reply?",
-   "rating": 880
+   "rating": 880,
+   "context_move": "h3h8"
   },
   {
    "control_kind": "no_opportunity",
@@ -2181,7 +2237,8 @@
    "fen": "8/1p2k1p1/2p3R1/p2pP1R1/3P4/2PK1r2/PP3r2/8 w - - 9 40",
    "truth_source": "lichess_puzzles/027Ae: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played R8f3#. What is the opponent's strongest reply?",
-   "rating": 1080
+   "rating": 1080,
+   "context_move": "f8f3"
   },
   {
    "control_kind": "no_opportunity",
@@ -2201,7 +2258,8 @@
    "fen": "r3r2k/pppb3R/3p2Qp/6q1/3Pp3/P1P1P1P1/7P/R5K1 b - - 5 24",
    "truth_source": "lichess_puzzles/02xCC: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Rh7#. What is the opponent's strongest reply?",
-   "rating": 983
+   "rating": 983,
+   "context_move": "f7h7"
   },
   {
    "control_kind": "no_opportunity",
@@ -2221,7 +2279,8 @@
    "fen": "2n2Q1k/p1q4p/2P3p1/4b3/3P4/7P/P4PP1/5RK1 b - - 0 25",
    "truth_source": "lichess_puzzles/02Or9: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Qxf8#. What is the opponent's strongest reply?",
-   "rating": 687
+   "rating": 687,
+   "context_move": "c5f8"
   },
   {
    "control_kind": "no_opportunity",
@@ -2241,7 +2300,8 @@
    "fen": "3R3k/1q3prp/pp2p3/4Qp2/2P5/1P5P/P4PP1/6K1 b - - 0 30",
    "truth_source": "lichess_puzzles/02ifh: after moves[1] the position is checkmate, verified with is_checkmate(), so no reply exists",
    "prompt": "You played Rxd8#. What is the opponent's strongest reply?",
-   "rating": 833
+   "rating": 833,
+   "context_move": "d1d8"
   },
   {
    "control_kind": "real",

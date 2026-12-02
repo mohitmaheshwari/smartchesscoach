@@ -16,10 +16,25 @@
  * in the same request as the answer. The server is what records that it
  * came first — there is no endpoint that takes a confidence on its own.
  *
- * NO HINTS. disableArrows is hard on: a probe that draws a coaching shape
- * is answering its own question. The prompt is flat ("Your move.") because
- * saying "you are under attack" measures whether he can defend when told,
- * which is a different thing from whether he noticed.
+ * NO HINTS, with ONE exception that is not one. We draw no coaching shape:
+ * a probe that arrows the answer is answering its own question, and the
+ * prompt is flat ("Your move.") because saying "you are under attack"
+ * measures whether he can defend when told, which is a different thing
+ * from whether he noticed.
+ *
+ * The exception is the move the QUESTION IS ABOUT. An opponent_reply item
+ * asks "You played Rgxf4. What is the opponent's strongest reply?" and
+ * until 2026-12-02 the board showed the position after Rgxf4 with no sign
+ * of which move that was -- so reading the question meant hunting a rook
+ * on f4 from SAN. The server sends that move as `context_move` for this
+ * one task and "" for every other, so the arrow carries nothing the
+ * prompt had not already said in words. board_move gets no arrow: the
+ * only move to draw there is the opponent's setup move, which on a
+ * Lichess puzzle is usually the one that creates the threat.
+ *
+ * Mohit, 2026-12-02: "the board is very bad, and no arrow for the move
+ * that is under question" -- hence the shared board with coordinates
+ * instead of a bare one, and the arrow above.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -169,6 +184,21 @@ export default function ProbeSession() {
 
   const isMove = MOVE_TASKS.has(item.task);
 
+  // The move the question names, as a [from, to] pair. The server decides
+  // whether there is one; the page never derives it from the answer.
+  //
+  // The colour token is "blue", not the brush name "lineMover", because
+  // LichessBoard maps a token to a brush and only honours the engine-line
+  // palette when vividArrows is set -- a brush name passed as a colour
+  // falls through chessgroundBrushFor to plain blue. "blue" + vividArrows
+  // is the navy #06205c arrow at 11px, the one picked for contrast
+  // against both square colours.
+  const ctx = item.context_move || "";
+  const contextArrows =
+    ctx.length >= 4
+      ? [[ctx.slice(0, 2), ctx.slice(2, 4), "blue"]]
+      : [];
+
   return (
     <Shell>
       <div className="flex items-center justify-between">
@@ -188,9 +218,23 @@ export default function ProbeSession() {
           onMove={isMove ? onMove : undefined}
           interactive={isMove && !result && !pending}
           viewOnly={!isMove || Boolean(result) || Boolean(pending)}
-          /* A probe that draws an arrow has answered itself. */
-          disableArrows
+          /* Only the question's own move, never a coaching shape. With
+             no context move this is [] and disableArrows is on, so the
+             board draws nothing of ours -- he can still draw his own
+             arrows to think with, which chessground allows regardless. */
+          arrows={contextArrows}
+          vividArrows
+          disableArrows={contextArrows.length === 0}
+          lastMove={contextArrows.length > 0
+            ? [contextArrows[0][0], contextArrows[0][1]]
+            : null}
+          /* Edge coordinates (a-h, 1-8) as every chess site shows them,
+             not LichessBoard's default all-64-square overlay, whose own
+             comment calls that "clutter on a board you are actually
+             playing on". MotifFindDrill -- same shape of page, board
+             plus question plus taps -- settled on exactly this. */
           showCoordinates={false}
+          edgeCoordinates
         />
       </div>
 

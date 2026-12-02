@@ -1083,7 +1083,18 @@ async def next_probe_item(
         raise HTTPException(status_code=503,
                             detail="no probe item bank is installed")
     done = await _answered_item_ids(user.user_id)
+    # Never serve a second item built from a position he has already
+    # been shown. Measured on the bank on 2026-12-02: all 40 real
+    # opponent_reply items come from the same 40 Lichess puzzles as the
+    # 40 board_move items, and all 40 of those prompts state the
+    # board_move item's answer in SAN ("You played Rgxf4..."). Serving
+    # both measures the second one against someone who has been told,
+    # and the arrow added the same day would have drawn it on the board.
+    # 100 of the bank's 140 positions are used by one item only, so the
+    # exclusion costs a one-answer session nothing.
+    seen_positions = {bank[k].position_key() for k in done if k in bank}
     remaining = [i for k, i in sorted(bank.items()) if k not in done
+                 and i.position_key() not in seen_positions
                  and (row_id is None or row_id in i.row_ids)]
     if not remaining:
         return {"item": None,

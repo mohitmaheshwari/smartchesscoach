@@ -91,7 +91,24 @@ def _user(uid="u1"):
 
 
 def _run(coro):
-    return asyncio.get_event_loop().run_until_complete(coro)
+    """Run one coroutine on a loop of our own.
+
+    This used to be asyncio.get_event_loop().run_until_complete(coro),
+    which worked when this file ran alone and failed in every full-suite
+    run: test_diagnostic_v2_opens_at_the_players_level.py closes the
+    thread's loop, and every _run after it raised "There is no current
+    event loop in thread 'MainThread'". 21 of these tests were reported
+    as failures in the full suite and as passes on their own -- which is
+    the worst arrangement, because the file was effectively not guarding
+    anything whenever it was run with its neighbours. Found 2026-12-02
+    while adding the context-arrow tests; the new test was simply the
+    22nd casualty.
+    """
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
 
 
 @pytest.fixture(autouse=True)
@@ -448,3 +465,156 @@ def test_the_generated_bank_contains_controls_and_reals():
     reals = [i for i in bank.values() if not i.is_control()]
     assert controls, "without a control the bank cannot measure anything"
     assert reals
+
+
+# =====================================================================
+# THE QUESTION'S OWN MOVE -- drawn, but never the answer
+#
+# Mohit, 2026-12-02: the opponent_reply prompt says "You played Rgxf4"
+# and the board showed the position after Rgxf4 with nothing marking it,
+# so reading the question meant finding a rook on f4 from SAN. The move
+# is now sent so the board can draw it. These tests are what keeps that
+# arrow from ever becoming the answer.
+# =====================================================================
+
+REPLY_FEN = "3q1k1r/5p2/4p2p/p2pP2Q/5R2/P1r5/6PP/5RK1 b - - 0 32"
+
+
+def _reply_item(**kw):
+    base = dict(item_id="rep1", row_ids=("CG-15-06",),
+                task="opponent_reply", fen=REPLY_FEN,
+                accept=("d8b6", "Qb6+"), truth_source=SRC,
+                prompt="You played Rgxf4. What is the opponent's "
+                       "strongest reply?",
+                context_move="g4f4")
+    base.update(kw)
+    return ProbeItem(**base)
+
+
+def test_the_move_the_question_names_is_sent_so_the_board_can_draw_it():
+    pub = public_item(_reply_item())
+    assert pub["context_move"] == "g4f4"
+
+
+def test_the_context_move_is_never_one_of_the_accepted_answers():
+    item = _reply_item()
+    assert item.context_move not in item.accept
+    # And the whole shipped bank, not just the fixture.
+    bank = load_item_bank()
+    if not bank:
+        pytest.skip("no generated item bank in this checkout")
+    for i in bank.values():
+        if i.context_move:
+            assert i.context_move not in i.accept, i.item_id
+
+
+def test_a_find_the_move_item_is_sent_no_arrow_at_all():
+    # The only move to draw on a board_move item is the opponent's setup
+    # move, which on a Lichess puzzle usually creates the threat -- so
+    # drawing it would turn "did you notice" into "can you answer when
+    # told". Both halves are checked: the field is empty on the item,
+    # and the task gate empties it even if the field is not.
+    assert public_item(BANK["real1"])["context_move"] == ""
+    smuggled = ProbeItem(item_id="x", row_ids=("CG-05-02",),
+                         task="board_move", fen=FEN, accept=("Nxc7+",),
+                         truth_source=SRC, prompt="Your move.",
+                         context_move="d5c7")
+    assert public_item(smuggled)["context_move"] == ""
+
+
+def test_the_bank_loader_strips_an_arrow_that_points_at_the_answer(tmp_path):
+    import json
+    bad = tmp_path / "bank.json"
+    bad.write_text(json.dumps({"items": [{
+        "item_id": "bad1", "row_ids": ["CG-15-06"],
+        "task": "opponent_reply", "fen": REPLY_FEN,
+        "accept": ["d8b6", "Qb6+"], "truth_source": SRC,
+        "prompt": "You played Rgxf4. What is the opponent's "
+                  "strongest reply?",
+        "context_move": "d8b6",
+    }]}), encoding="utf-8")
+    bank = load_item_bank(str(bad))
+    # The item survives -- it is still a valid question -- but with no
+    # arrow, because that arrow WAS the answer.
+    assert "bad1" in bank
+    assert bank["bad1"].context_move == ""
+
+
+def test_every_arrow_in_the_shipped_bank_is_a_legal_move_in_its_position():
+    # A wrong arrow is worse than no arrow: it reads as a fact about the
+    # position. The backfill verified each one by replay; this checks the
+    # file that actually ships.
+    import chess
+    bank = load_item_bank()
+    if not bank:
+        pytest.skip("no generated item bank in this checkout")
+    drawn = 0
+    for i in bank.values():
+        if not i.context_move:
+            continue
+        drawn += 1
+        board = chess.Board(i.fen)
+        mv = chess.Move.from_uci(i.context_move)
+        # The move was played to REACH this position, so it is not legal
+        # from here; what must hold is that its destination square holds
+        # a piece of the side that is NOT to move -- the piece he just
+        # moved. Anything else means the arrow points at nothing.
+        piece = board.piece_at(mv.to_square)
+        assert piece is not None, i.item_id
+        assert piece.color != board.turn, i.item_id
+    assert drawn >= 40, "the bank lost its context arrows"
+
+
+# =====================================================================
+# TWO ITEMS FROM ONE PUZZLE -- found 2026-12-02
+#
+# All 40 real opponent_reply items were built from the same 40 Lichess
+# puzzles as the 40 board_move items, and every one of those prompts
+# states the board_move item's answer in SAN. Whichever is served
+# second was being measured against someone who had been told.
+# =====================================================================
+
+def test_two_items_from_the_same_puzzle_never_reach_the_same_person():
+    shared = {
+        "a": ProbeItem(item_id="a", row_ids=("CG-05-02",),
+                       task="board_move", fen=FEN, accept=("Nxc7+",),
+                       truth_source="lichess_puzzles/03ysU moves[1]",
+                       prompt="Your move."),
+        "b": ProbeItem(item_id="b", row_ids=("CG-15-06",),
+                       task="opponent_reply", fen=REPLY_FEN,
+                       accept=("d8b6",),
+                       truth_source="lichess_puzzles/03ysU moves[2]",
+                       prompt="You played Nxc7+. What is the opponent's "
+                              "strongest reply?"),
+        "c": ProbeItem(item_id="c", row_ids=("CG-08-01",),
+                       task="concept_discrimination", fen=FEN,
+                       accept=("yes",),
+                       truth_source="lichess_puzzles/07ZAn moves[1]",
+                       prompt="Can you win material with a knight fork "
+                              "here?", max_taps=1),
+    }
+    import routes.diagnostic as rd
+    old = rd._probe_bank
+    rd._probe_bank = lambda: dict(shared)
+    try:
+        first = _run(rd.next_probe_item(user=_user("u_share")))["item"]
+        _run(rd.answer_probe_item(
+            rd.ProbeAnswerRequest(item_id=first["item_id"], skipped=True),
+            user=_user("u_share")))
+        second = _run(rd.next_probe_item(user=_user("u_share")))["item"]
+        assert second is not None
+        # Whichever came first, the other item from puzzle 03ysU is gone.
+        assert {first["item_id"], second["item_id"]} != {"a", "b"}
+        assert second["item_id"] == "c"
+    finally:
+        rd._probe_bank = old
+
+
+def test_the_shipped_bank_still_has_a_usable_number_of_positions():
+    bank = load_item_bank()
+    if not bank:
+        pytest.skip("no generated item bank in this checkout")
+    keys = {i.position_key() for i in bank.values()}
+    # The exclusion above caps a session at one item per position, so
+    # the number of POSITIONS is the real bank size.
+    assert len(keys) >= 100, len(keys)

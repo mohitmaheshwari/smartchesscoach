@@ -76,7 +76,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
@@ -219,9 +219,41 @@ class ProbeItem:
     # can be credited to its class rather than matched literally.
     class_of_move: Mapping[str, str] = field(default_factory=dict)
     note: str = ""
+    # The move the QUESTION IS ABOUT, in uci, so the board can draw it.
+    # NEVER the move being asked for.
+    #
+    # Only the opponent_reply task has one. Its prompt already names the
+    # move in words -- "You played Rgxf4. What is the opponent's
+    # strongest reply?" -- and until 2026-12-02 the board showed the
+    # position after that move with no sign of which move it was, so the
+    # reader had to find a rook on f4 by reading SAN. Drawing it adds no
+    # information the prompt did not already give; it just stops the
+    # question costing a puzzle of its own to understand.
+    #
+    # board_move has none on purpose. The only move to draw there would
+    # be the opponent's setup move, and on a Lichess puzzle the setup
+    # move is almost always the one that creates the threat, so drawing
+    # it would turn "did you notice" into "can you answer when told".
+    # That is the one substitution the pack forbids.
+    context_move: str = ""
 
     def is_control(self) -> bool:
         return self.control_kind in _CONTROL_KINDS
+
+    def position_key(self) -> str:
+        """What position this item was built from.
+
+        Two items from the same Lichess puzzle must never reach the same
+        person: all 40 real opponent_reply items were built from the same
+        40 puzzles as the 40 board_move items, and each one's prompt
+        states the other's answer in SAN. Serving both measures the
+        second one's recall against a person who has been told.
+        """
+        src = self.truth_source or ""
+        if "lichess_puzzles/" in src:
+            tail = src.split("lichess_puzzles/", 1)[1]
+            return "lichess_puzzles/" + tail.split()[0].rstrip(":,")
+        return "item/" + self.item_id
 
 
 @dataclass(frozen=True)
@@ -626,6 +658,7 @@ def load_item_bank(path: Optional[str] = None) -> Dict[str, ProbeItem]:
                 required_classes=tuple(row.get("required_classes") or ()),
                 class_of_move=dict(row.get("class_of_move") or {}),
                 note=str(row.get("note") or ""),
+                context_move=str(row.get("context_move") or ""),
             )
         except Exception as exc:
             logger.warning("[probe] skipping malformed item %r: %s",
@@ -643,6 +676,15 @@ def load_item_bank(path: Optional[str] = None) -> Dict[str, ProbeItem]:
             logger.warning("[probe] skipping %s: accepts nothing",
                            item.item_id)
             continue
+        # A context arrow that points at an accepted answer is the answer
+        # drawn on the board. Strip it and serve the item without one
+        # rather than drop a valid item -- but say so loudly, because it
+        # means the generator produced something it should not have.
+        if item.context_move and item.context_move in item.accept:
+            logger.error("[probe] %s: context_move %r is an ACCEPTED "
+                         "ANSWER; serving with no arrow",
+                         item.item_id, item.context_move)
+            item = replace(item, context_move="")
         out[item.item_id] = item
     return out
 
@@ -671,6 +713,13 @@ def public_item(item: ProbeItem) -> Dict[str, Any]:
         "max_taps": item.max_taps,
         "imposed_time_s": item.imposed_time_s,
         "prompt": item.prompt,
+        # The move the question is about, for the board to draw. Emitted
+        # for ONE task, whose prompt already names it in SAN; every other
+        # task sends "" and the board draws nothing. Gated on the task
+        # here, not only on the field being set, so a context_move that
+        # someone later puts on a board_move item still cannot ship.
+        "context_move": (item.context_move
+                         if item.task == "opponent_reply" else ""),
         # Offered on every item, so that offering it is not itself a clue.
         "may_answer_unsure": True,
         "may_answer_none": item.task in ("threat_id",
