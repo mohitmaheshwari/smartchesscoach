@@ -81,6 +81,15 @@ NEEDS = {
     # The production caller already reads prev_mv["fen_before"] for its
     # own opponent summary, so this costs one Board construction.
     "prev_board",
+    # Answers the player gave to probe items: the AS provider's output,
+    # services/detector_probe.py. 49 of the 182 dependency-tagged
+    # catalogue rows ask for it, because a PGN records only the move he
+    # played -- never the candidates he weighed, the reply he expected,
+    # or how sure he was. A row declaring this need is SKIPPED with a
+    # reason wherever no probe evidence exists, which is most of the time
+    # and must stay visible: an unanswered probe and a passed probe are
+    # different facts, and the second one is a claim.
+    "probes",
 }
 
 # Needs that cost real time, and what they cost, MEASURED rather than
@@ -344,7 +353,18 @@ class PlayerContext:
     user_id: str
     player_data: Any = None            # services.behaviour_conditioned_rate
     games: Any = None
+    # Probe evidence, as (items_by_id, attempts). Kept deliberately
+    # separate from `player_data`: exercise evidence says what he CAN do
+    # and game evidence says what he DID, and a row that reads one while
+    # claiming the other is the failure the 2026-12-01 direction forbids.
+    probes: Any = None
     note: str = ""
+
+    def have(self, need: str) -> bool:
+        """Whether this context can serve a declared need."""
+        if need == "probes":
+            return self.probes is not None
+        return getattr(self, need, None) is not None
 
 
 def run_player_detectors(ctx: "PlayerContext",
@@ -366,6 +386,17 @@ def run_player_detectors(ctx: "PlayerContext",
         if spec.scope != "player":
             continue
         if wanted is not None and did not in wanted:
+            continue
+        # Honour declared needs here, exactly as the move runner does.
+        # Before this, a player row asking for probe evidence would be
+        # handed a context without it and have to notice for itself --
+        # and a row that forgets to check answers confidently about
+        # evidence it never had. No registered player spec declared a
+        # need when this was added (verified 0 of 39), so it changes
+        # nothing that already ran.
+        missing = [n for n in sorted(spec.needs) if not ctx.have(n)]
+        if missing:
+            skipped[did] = "context lacks %s" % ", ".join(missing)
             continue
         try:
             out = spec.fn(ctx)

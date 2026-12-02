@@ -862,6 +862,16 @@ from services import detector_episode_rows  # noqa: E402,F401
 # --------------------------------------------------------------------------
 from services import detector_attention_rows  # noqa: E402,F401
 
+# --------------------------------------------------------------------------
+# The cognitive slice: CG-15-06, CG-15-08 and CG-24-02, which run on
+# probe answers rather than on a played game. They are player scope and
+# declare the "probes" need, so they are SKIPPED with a reason wherever
+# no probe evidence exists -- which is everywhere today. That is the
+# intended state: the rows are built and visible as unanswered, instead
+# of absent and mistakeable for rows nobody needs.
+# --------------------------------------------------------------------------
+from services import detector_cognitive_rows  # noqa: E402,F401
+
 
 # --------------------------------------------------------------------------
 # Composite profiles: the 25 CG-25 rows, built on Mohit's ruling of

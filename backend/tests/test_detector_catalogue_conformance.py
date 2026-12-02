@@ -79,9 +79,18 @@ WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 # stopped being true the moment the extractor ran. The stale blocker is
 # why the waiver reasons now come from the file that holds them rather
 # than a bucket sentence.
-COVERAGE_FLOOR = 217
+COVERAGE_FLOOR = 220
 
 VALID_NAMESPACES = {
+    # Added 2026-12-02 with CG-15-06, CG-15-08 and CG-24-02, the first
+    # rows whose evidence is the PLAYER'S ANSWER rather than the board.
+    # It has to be its own namespace because the gate's grades mean
+    # something different here: every other namespace answers "is this
+    # read of the position true", and a probe row answers "can he do
+    # this when asked", which may never be presented as what he does
+    # unprompted. Sharing a namespace would let one authorisation cover
+    # both claims.
+    "probe",
     "gap", "shape", "principle", "concept", "brain", "curriculum",
     "knowledge", "legacy_endgame", "review", "tactic",
     "observation_concept", "endgame", "behaviour",
