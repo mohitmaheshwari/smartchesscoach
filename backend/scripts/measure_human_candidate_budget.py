@@ -162,8 +162,20 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         device="cpu",
         model_path=str(model),
     )
-    if not provider.available():
-        raise RuntimeError("Maia-2 package is unavailable")
+    # available() only means the package imports; it reported True while
+    # predict() returned None on every call. Require real readiness.
+    from services.human_policy_health import check_provider
+    from services.human_policy_runtime import MAIA2_PINNED_MODEL_SHA256
+    health = check_provider(
+        provider,
+        lambda fen: MoveContext(fen=fen, player_elo=1500, opponent_elo=1500,
+                                time_control="rapid", history_uci=[],
+                                clock_seconds=None, clock_fraction=None,
+                                move_number=20),
+        expected_sha256=MAIA2_PINNED_MODEL_SHA256)
+    if not health.ready:
+        raise RuntimeError("Maia-2 is not ready (%s): %s"
+                           % (health.state, health.reason))
 
     # Load and warm the model before latency measurement.
     first = rows[0]

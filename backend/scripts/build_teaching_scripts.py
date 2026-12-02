@@ -79,8 +79,22 @@ def load_maia(elo_default: int = 1200):
         print(f"  maia model not at {model_path}; scripts will have no human column")
         return None
     provider = Maia2Provider(model_type="rapid", device="cpu", model_path=model_path)
-    if not provider.available():
-        print("  maia package not importable; no human column")
+    # available() only means "the package imports". It returned True for
+    # months while predict() returned None on every call, because no
+    # weights path was set. Gate on actual readiness instead: the digest,
+    # the load, and an inference self-test.
+    from services.human_policy_health import check_provider
+    from services.human_policy_runtime import MAIA2_PINNED_MODEL_SHA256
+    health = check_provider(
+        provider,
+        lambda fen: MoveContext(fen=fen, player_elo=1500, opponent_elo=1500,
+                                time_control="rapid", history_uci=[],
+                                clock_seconds=None, clock_fraction=None,
+                                move_number=20),
+        expected_sha256=MAIA2_PINNED_MODEL_SHA256)
+    if not health.ready:
+        print("  maia not ready (%s): %s; no human column"
+              % (health.state, health.reason))
         return None
 
     def predict(fen: str, elo: int):

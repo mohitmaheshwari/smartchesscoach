@@ -518,6 +518,31 @@ def _forcing_facts_of(mv: Dict[str, Any]) -> Optional[Dict[str, bool]]:
 # deriving. DETECTOR_BUS=off turns it off without a deploy.
 # --------------------------------------------------------------------------
 
+# Observation keys computed from what the move turned out to be.
+#
+# P0 of the 2026-12-02 technical rulings: outcome-derived facts are fine
+# as retrospective description and as supervised training LABELS, and are
+# forbidden as inputs to anything predicting the same decision, or as a
+# slice conditioning a claim about it.
+#
+# Listed here so the prohibition is checkable rather than remembered.
+# tests/test_outcome_leakage.py asserts every name here is absent from
+# the pre-move detector bus inputs, and that the guard in
+# services/behaviour_conditioned_rate.py refuses them.
+RETROSPECTIVE_OBSERVATION_KEYS = frozenset({
+    # is_critical is set by four triggers and all four read the outcome:
+    # cp_loss>=100 / evaluation in (blunder, mistake); a mate swing off
+    # mate_info; an eval swing >=120; and a gap analysis of the played
+    # move. Measured in prod 2026-11-30: 100% of >=100cp errors are
+    # marked critical and 90.6% of critical moves are >=100cp errors.
+    "is_critical",
+    "critical_reason",
+    # See the long note at its computation: 16 of 19 fires come from the
+    # turning_point trigger, so it reads "his move produced a large
+    # favourable swing and was the best move".
+    "found_best_in_critical",
+})
+
 _BUS_READY = None
 
 
@@ -1202,6 +1227,31 @@ def derive_observations_for_game(
             and opponent_previous["blundered"]
             and not _is_good_enough(mv)
         )
+        # RETROSPECTIVE ONLY. Legitimate as a description of what
+        # happened; never a skill measure and never a slice.
+        #
+        # Measured 2026-12-02 on 120 prod games, 3,661 own moves: this
+        # fires on 19 (0.52%), and 16 of those 19 carry
+        # critical_reason="turning_point" -- the eval-swing>=120 trigger.
+        # So it is NOT the cp_loss tautology (it cannot be: it requires
+        # evaluation=="best", which excludes that trigger). It reads
+        # closer to "his move produced a large favourable swing and was
+        # the best move" -- which is a different circularity, because a
+        # move that produces a large favourable swing is likely to BE
+        # the best move. That probably explains the r=+0.50 correlation
+        # with rating recorded earlier: part real skill in sharp
+        # positions, part the swing defining its own answer.
+        #
+        # The remaining 3 of 19 are a DATA CONTRADICTION: critical_reason
+        # ="tactical_error" means cp_loss>=100 or evaluation in
+        # (blunder, mistake), which cannot hold while evaluation=="best".
+        # Something upstream disagrees with itself on those rows.
+        #
+        # Per the 2026-12-02 rulings, outcome-derived facts may describe
+        # the past but may not condition a claim about the decision that
+        # produced them, so this key is listed in
+        # RETROSPECTIVE_OBSERVATION_KEYS below and a test asserts no
+        # pre-move consumer reads it.
         found_best_in_critical = (
             bool(mv.get("is_critical"))
             and mv.get("evaluation") == "best"

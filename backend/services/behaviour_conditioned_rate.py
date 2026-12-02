@@ -132,11 +132,75 @@ SliceFn = Callable[[MoveFacts, GameFacts], bool]
 SLICES: Dict[str, SliceFn] = {}
 
 
-def slice_fn(name: str):
+# ---------------------------------------------------------------------
+# OUTCOME-DERIVED SLICES, and why they are quarantined.
+#
+# P0 of the 2026-12-02 technical rulings: "Reject current
+# is_critical/cp_loss tautology as P0. Quarantine dependent captions and
+# grades immediately. ... do not simply rename old field."
+#
+# `is_critical` is set in analysis_interpreter.py by four triggers and
+# EVERY ONE of them reads what the move turned out to be:
+#
+#   1. cp_loss >= 100, or evaluation in (blunder, mistake)   [line 440]
+#   2. a mate swing read off mate_info after the move        [line 466]
+#   3. an eval swing >= 120, i.e. a turning point            [line 475]
+#   4. a cognitive-gap analysis of the move that was played  [line 486]
+#
+# Measured in stored prod data on 2026-11-30: 100% of >=100cp errors are
+# marked critical, and 90.6% of critical moves are >=100cp errors. So
+# "he errs more in critical positions" reduces to "he errs more in
+# positions where he erred". That artifact measured +57.87pp once.
+#
+# The field is NOT deleted, because a retrospective label is legitimate
+# evidence -- the rulings say outcomes "can and should" be used for
+# retrospective adjudication and as supervised training LABELS. What is
+# illegitimate is slicing a position by it BEFORE the move, or feeding it
+# to a predictor of that same decision.
+#
+# So the slice stays available and is marked. A caller asking for
+# pre-move slices gets a refusal naming the slice, not a quiet answer.
+RETROSPECTIVE_SLICES: Set[str] = set()
+
+
+def slice_fn(name: str, retrospective: bool = False):
+    """Register a slice. `retrospective=True` means it reads the outcome.
+
+    A retrospective slice may be used to describe what happened. It may
+    never condition a claim about the decision that produced it, and it
+    may never reach a pre-move predictor.
+    """
     def deco(fn: SliceFn) -> SliceFn:
         SLICES[name] = fn
+        if retrospective:
+            RETROSPECTIVE_SLICES.add(name)
+            fn.is_retrospective = True          # type: ignore[attr-defined]
         return fn
     return deco
+
+
+class OutcomeLeakage(ValueError):
+    """A pre-move context asked for a slice that reads the outcome."""
+
+
+def assert_no_outcome_leakage(slice_names: Sequence[str],
+                              context: str = "pre-move") -> None:
+    """Raise if any named slice is outcome-derived.
+
+    This is the leakage test the rulings put first in P0, as a callable
+    rather than a convention: every pre-move predictor and every
+    conditioned-rate claim about a DECISION calls it before slicing.
+    A convention gets forgotten at the next call site; a raise does not.
+    """
+    bad = [n for n in slice_names if n in RETROSPECTIVE_SLICES]
+    if bad:
+        raise OutcomeLeakage(
+            "%s context asked for outcome-derived slice(s) %s. These are "
+            "set from what the move turned out to be (cp_loss, the mate "
+            "swing, the eval swing, or a gap analysis of the played "
+            "move), so conditioning on them makes the claim circular. "
+            "Use an independently computed pre-move criticality measure, "
+            "or state the finding as retrospective." % (context, bad))
 
 
 def _gap(g: GameFacts) -> Optional[float]:
@@ -186,13 +250,18 @@ def _sl_balanced(m, g):
     return m.eval_before is not None and abs(m.eval_before) < 100
 
 
-@slice_fn("critical")
+@slice_fn("critical", retrospective=True)
 def _sl_crit(m, g):
+    """RETROSPECTIVE. See RETROSPECTIVE_SLICES above: this reads what the
+    move turned out to be, so it describes the past and cannot condition
+    a claim about the decision."""
     return m.is_critical is True
 
 
-@slice_fn("not_critical")
+@slice_fn("not_critical", retrospective=True)
 def _sl_notcrit(m, g):
+    """RETROSPECTIVE. The complement of a tautology is also a tautology:
+    "not critical" means "he did not err badly here"."""
     return m.is_critical is False
 
 
