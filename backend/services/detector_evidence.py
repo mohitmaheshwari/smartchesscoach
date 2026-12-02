@@ -403,6 +403,55 @@ MEASUREMENTS: List[Measurement] = [
              "unchanged across the opponent's move the row must stay "
              "silent while CG-05-02 still fires. A corpus rate needs the "
              "ordered previous row per decision and has not been run."),
+    # ---------------------------------------------------------------
+    # The cognitive slice, 2026-12-02. All three are EXERCISE-mode rows
+    # and none has an outside label set -- each row's own spec says
+    # "independent validation lead: none (no exact external theme for
+    # construct)". So the falsifier the spec supplied IS the validation,
+    # and it is metamorphic: it varies one thing and demands the verdict
+    # move. Recorded with n=0 because no real person has answered a
+    # probe yet. Shadow, and not promotable until somebody has.
+    # ---------------------------------------------------------------
+    Measurement(
+        quality_id="probe:opponent_reply_awareness", detector_id="CG-15-06",
+        label_set="none: no outside label set marks 'named the opponent's "
+                  "strongest reply'",
+        n=0,
+        measured_on="2026-12-02",
+        note="NOT VALIDATED against outside labels, by the row's own spec. "
+             "Falsifier, enforced in tests/test_detector_cognitive.py: the "
+             "row reads the submitted REPLY only and never the player's own "
+             "move, so a correct move with a missed strongest reply earns "
+             "robust-move credit only and never awareness. No real user has "
+             "answered an opponent-reply probe, so there is no rate."),
+    Measurement(
+        quality_id="probe:candidate_omission", detector_id="CG-15-08",
+        label_set="none: no outside label set marks 'omitted a required "
+                  "candidate class'",
+        n=0,
+        measured_on="2026-12-02",
+        note="NOT VALIDATED against outside labels, by the row's own spec. "
+             "Falsifier, enforced in tests/test_detector_cognitive.py, both "
+             "halves: a different move in the SAME equivalence class is not "
+             "an omission, and a distinct only-saving class left out is. "
+             "The denominator is required classes in authored tasks and "
+             "never all legal moves -- using legal moves is the shape of "
+             "the 87% fork-miss artifact. No real user has completed a "
+             "candidate-generation probe, so there is no rate."),
+    Measurement(
+        quality_id="probe:confidence_calibration", detector_id="CG-24-02",
+        label_set="none: no outside label set carries stated confidence",
+        n=0,
+        measured_on="2026-12-02",
+        note="NOT VALIDATED against outside labels, by the row's own spec. "
+             "Falsifier, enforced in tests/test_detector_cognitive.py and "
+             "taken verbatim from the spec: holding correctness fixed and "
+             "changing only the stated numbers, 80% claimed with 80% "
+             "observed must score better than 90% claimed with 40%. A Brier "
+             "score satisfies it; an accuracy figure cannot tell the two "
+             "apart at all, since correctness is identical. Speed is never "
+             "read as confidence. No real user has given a pre-feedback "
+             "confidence, so there is no rate."),
 ]
 
 

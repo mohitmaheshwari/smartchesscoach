@@ -6444,8 +6444,8 @@
     "probes"
    ],
    "algorithm": "services.detector_cognitive_rows._opponent_reply_awareness",
-   "grade_source": "no grade on record, so it falls to shadow (fail-closed)",
-   "evidence": "",
+   "grade_source": "bought with the measurement below",
+   "evidence": "none: no outside label set marks 'named the opponent's strongest reply', n=0; NO negative control, so it stays shadow",
    "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate.",
    "note": "",
    "confound": ""
@@ -6484,8 +6484,8 @@
     "probes"
    ],
    "algorithm": "services.detector_cognitive_rows._candidate_omission",
-   "grade_source": "no grade on record, so it falls to shadow (fail-closed)",
-   "evidence": "",
+   "grade_source": "bought with the measurement below",
+   "evidence": "none: no outside label set marks 'omitted a required candidate class', n=0; NO negative control, so it stays shadow",
    "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate.",
    "note": "",
    "confound": ""
@@ -9445,8 +9445,8 @@
     "probes"
    ],
    "algorithm": "services.detector_cognitive_rows._confidence_calibration",
-   "grade_source": "no grade on record, so it falls to shadow (fail-closed)",
-   "evidence": "",
+   "grade_source": "bought with the measurement below",
+   "evidence": "none: no outside label set carries stated confidence, n=0; NO negative control, so it stays shadow",
    "blocker": "Runs. Not yet allowed to speak: it needs recall >= 95% on n >= 200 outside labels AND a measured false-positive rate.",
    "note": "",
    "confound": ""
