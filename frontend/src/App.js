@@ -26,6 +26,7 @@ import { TrapSchoolHome, TrapSchoolTrap } from "@/pages/TrapSchool";
 import AdminPlanOutcomes from "@/pages/AdminPlanOutcomes";
 import MyClass from "@/pages/MyClass";
 import DailyFixDrill from "@/pages/DailyFixDrill";  // Daily Fix — timed rush-test drill
+import ProbeSession from "@/pages/ProbeSession";    // Active Diagnostic — one question, 2-3 taps
 import ImportGames from "@/pages/ImportGames";
 import Lab from "@/pages/Lab";
 import Coach2 from "@/pages/Coach2";  // /coach2 — Play-with-Coach redesign preview, static, no backend
@@ -551,6 +552,14 @@ function AppRouter() {
       <Route path="/daily-fix/drill" element={
         <ProtectedRoute>
           {({ user }) => <DailyFixDrill user={user} />}
+        </ProtectedRoute>
+      } />
+      {/* Active Diagnostic: the one surface that collects evidence a game
+          record cannot hold — which candidates he weighed, what reply he
+          expected, how sure he was. Two or three taps per question. */}
+      <Route path="/probe" element={
+        <ProtectedRoute>
+          {() => <ProbeSession />}
         </ProtectedRoute>
       } />
       <Route path="/training/prescribed" element={
