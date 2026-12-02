@@ -4284,11 +4284,11 @@
    "fire": "Identifies relevant strong reply in assessment, or chooses a move robust to that reply in game.",
    "never": "A correct move alone proves internal awareness; refutation outside declared difficulty or alternative sound reply.",
    "reading": "Does he account for the opponent's best answer rather than the one he hopes for.",
-   "status": "NOT BUILT",
-   "note": "",
+   "status": "PARTIAL",
+   "note": "BUILT 2026-12-02 on probe answers, not on games. Reads the reply he submitted and never his own move, so a good move played for no reason earns no awareness credit. No outside label set exists for this, by the row's own spec, so its check is a falsifier held in tests. NOBODY HAS ANSWERED ONE YET, so there is no rate.",
    "confound": "",
-   "blocker": "DEFINITION, then board. I can propose a reading from engine lines and depth, but it needs Mohit's steer on what counts as a calculation failure rather than a knowledge gap.",
-   "bucket": "definition"
+   "blocker": "",
+   "bucket": "wired"
   },
   {
    "id": "CG-15-07",
@@ -4310,11 +4310,11 @@
    "fire": "In explicit candidate-generation exercise, omits a materially relevant viable candidate despite task asking for it.",
    "never": "Inferring candidates not considered from PGN, or omitting an equivalent redundant option.",
    "reading": "Asked to list candidate moves, he leaves out a relevant one. Needs the exercise; a game cannot show it.",
-   "status": "NOT BUILT",
-   "note": "",
+   "status": "PARTIAL",
+   "note": "BUILT 2026-12-02 on probe answers. Counts required candidate CLASSES, never all legal moves, so a different move in the same equivalence class is not an omission. An unfinished task is never read as an omission. NOBODY HAS ANSWERED ONE YET, so there is no rate.",
    "confound": "",
-   "blocker": "DEFINITION, then board. I can propose a reading from engine lines and depth, but it needs Mohit's steer on what counts as a calculation failure rather than a knowledge gap.",
-   "bucket": "definition"
+   "blocker": "",
+   "bucket": "wired"
   },
   {
    "id": "CG-15-09",
@@ -6325,11 +6325,11 @@
    "fire": "Explicit confidence judgments track actual correctness over sufficiently many independent tested decisions.",
    "never": "Clock speed as confidence, one response or unrecorded confidence.",
    "reading": "He says how confident he is and that tracks whether he was right.",
-   "status": "NOT BUILT",
-   "note": "",
+   "status": "PARTIAL",
+   "note": "BUILT 2026-12-02 on probe answers. Brier score on confidence stated BEFORE he sees the verdict; speed is never read as confidence. Scored this way because accuracy cannot tell 80% claimed with 80% observed from 90% claimed with 40% -- correctness is identical in both. NOBODY HAS GIVEN ONE YET, so there is no rate.",
    "confound": "",
-   "blocker": "DEFINITION. Measures what the player knew about his own play, which no position proves.",
-   "bucket": "definition"
+   "blocker": "",
+   "bucket": "wired"
   },
   {
    "id": "CG-24-03",
