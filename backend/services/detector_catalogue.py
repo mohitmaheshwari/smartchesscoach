@@ -853,6 +853,17 @@ from services import detector_episode_rows  # noqa: E402,F401
 
 
 # --------------------------------------------------------------------------
+# The first two Active Diagnostic rows, CG-05-02 and CG-05-10. Both are
+# GAME-mode: they read decisions already played and need nothing from
+# the player, which is why they come before any assessment row. Neither
+# writes a new threat reader -- they invert the already-measured witness
+# in defensive_move_puzzle_proof, so the recall ceiling they inherit is
+# a recorded number rather than a hope.
+# --------------------------------------------------------------------------
+from services import detector_attention_rows  # noqa: E402,F401
+
+
+# --------------------------------------------------------------------------
 # Composite profiles: the 25 CG-25 rows, built on Mohit's ruling of
 # 2026-11-30 ("build them fully, assume inputs are correct").
 #

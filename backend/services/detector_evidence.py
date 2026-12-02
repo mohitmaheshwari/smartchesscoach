@@ -360,6 +360,49 @@ MEASUREMENTS: List[Measurement] = [
         measured_on="2026-12-01",
         note="NOT VALIDATED against outside labels. 0.107% of 13,058 real "
              "decisions, plus 23 abstentions"),
+
+    # --- the first two Active Diagnostic rows, 2026-12-02 --------------
+    #
+    # CG-05-02's label set is used BACKWARDS, and that is the point. A
+    # `defensiveMove` puzzle's moves[1] is an engine-verified move that
+    # HOLDS the position. The row claims "he failed to address a threat
+    # he could have addressed", so on a verified correct defence it must
+    # stay silent: every fire is a false accusation, counted on real
+    # positions rather than ones I picked. 2.75% of 400.
+    #
+    # Sensitivity comes from the same positions with moves[1] swapped for
+    # a random other legal move: 21.0%. Same boards, same threats, 7.6x
+    # the fire rate -- so the row is reading the decision and not the
+    # position, which is the failure that took CG-08-09 off its census.
+    Measurement(
+        quality_id="attention:threat_neglect", detector_id="CG-05-02",
+        label_set="lichess:defensiveMove, solution move (inverted use)",
+        n=400, recall=None,
+        control_label_set="lichess:defensiveMove, verified correct defence",
+        control_n=400, false_positive_rate=0.0275,
+        measured_on="2026-12-02",
+        script="scratchpad/measure_attention_rows.py",
+        note="SHADOW. The label set gives verified correct defences, so it "
+             "measures false accusation (2.75%) and not recall. Firing on a "
+             "random other legal move in the same 400 positions: 21.0%. "
+             "Coverage ceiling is inherited: describe_threat names a threat "
+             "on 61.9% of this theme, so a threat it cannot name is "
+             "invisible to the row. Known miss, from the 11 false "
+             "accusations: a promotion race answered by counter-promoting "
+             "is sound counterplay the clause does not yet recognise."),
+    Measurement(
+        quality_id="attention:last_move_awareness", detector_id="CG-05-10",
+        label_set="none: no outside label set marks 'failed to address what "
+                  "the last move changed'",
+        n=0,
+        measured_on="2026-12-02",
+        note="NOT VALIDATED against outside labels, by the row's own spec "
+             "('independent validation lead: none'). Its falsifier is "
+             "metamorphic instead and is enforced in "
+             "tests/test_attention_threat_rows.py: with the threat graph "
+             "unchanged across the opponent's move the row must stay "
+             "silent while CG-05-02 still fires. A corpus rate needs the "
+             "ordered previous row per decision and has not been run."),
 ]
 
 

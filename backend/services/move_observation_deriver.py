@@ -560,8 +560,28 @@ def _run_detector_bus(mv: Dict[str, Any],
                 prev_move = _chess.Move.from_uci(str(prev_uci))
             except Exception:                                  # noqa: BLE001
                 prev_move = None
+        # The position BEFORE the opponent's move. A row asking what the
+        # opponent's move CHANGED needs both sides of it, and a move
+        # cannot be un-pushed here: this board came from a FEN and its
+        # stack is empty. The previous row already carries the FEN (it is
+        # read a few hundred lines up for the opponent summary), so this
+        # costs one Board construction and is the difference between
+        # CG-05-10 answering and being skipped forever.
+        prev_board = None
+        prev_fen = (prev_mv or {}).get("fen_before")
+        if prev_fen:
+            try:
+                prev_board = _chess.Board(str(prev_fen))
+                if prev_move is not None and prev_move not in prev_board.legal_moves:
+                    # The stored pair disagrees with itself. A novelty
+                    # test run against the wrong position would answer
+                    # confidently and wrongly, so withhold it.
+                    prev_board = None
+            except Exception:                                  # noqa: BLE001
+                prev_board = None
         ctx = _BUS_READY.MoveContext(board=board, move=move, row=mv,
-                                     prev_move=prev_move)
+                                     prev_move=prev_move,
+                                     prev_board=prev_board)
         return _BUS_READY.run_move_detectors(ctx)
     except Exception as exc:                                   # noqa: BLE001
         return {"fired": {}, "skipped": {}, "errors": {"_bus": str(exc)}}

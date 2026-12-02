@@ -79,7 +79,7 @@ WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 # stopped being true the moment the extractor ran. The stale blocker is
 # why the waiver reasons now come from the file that holds them rather
 # than a bucket sentence.
-COVERAGE_FLOOR = 215
+COVERAGE_FLOOR = 217
 
 VALID_NAMESPACES = {
     "gap", "shape", "principle", "concept", "brain", "curriculum",
@@ -118,6 +118,16 @@ VALID_NAMESPACES = {
     # GAMES whose unit is an established state and its transitions. The
     # namespace records which of the two a row is.
     "episode",
+    # Added 2026-12-02 with the first two Active Diagnostic rows,
+    # CG-05-02 and CG-05-10. Separate from "motif" and "alignment"
+    # because neither of those claims anything about what he MISSED: a
+    # motif row says the move did something, and an attention row says a
+    # concrete thing was there to be answered and his move did not answer
+    # it. The denominator differs too -- an attention row is counted only
+    # over decisions where a threat was named AND at least one legal move
+    # answered it, never over all decisions, and the namespace is what
+    # stops that denominator being quietly widened later.
+    "attention",
 }
 
 

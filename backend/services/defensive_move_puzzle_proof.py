@@ -41,8 +41,31 @@ misses was an enemy passed pawn about to queen. That is the defensive mirror
 of `advanced_pawn_puzzle_proof`, which is why Lichess co-tags the two so
 often.
 
+RE-MEASURED 2026-12-02, AND THE HEADLINE BELOW IS NOT WHAT IT SAYS
+------------------------------------------------------------------
+Same sample definition as the 2026-09-22 block: 1000 `defensiveMove`
+puzzles rated 600-1500, n=1000 usable.
+
+  a threat is NAMED at all (describe_threat)              61.9%
+  the solution is a QUIET move                            46.0%
+  verify_defensive_move fires, pre-fix branch             30.5%
+  verify_defensive_move fires, after the 2026-12-02 fix   25.5%
+
+The claimed 61.9% below matches the THREAT-NAMING rate to a tenth of a
+point, and `pawn_about_to_promote` matches its sub-line exactly. Two
+unrelated quantities agreeing to 0.1pp is not a coincidence worth
+betting on: the headline measured the first gate, not the proof. The
+proof fires on a quarter of the theme, not two thirds.
+
+The 2026-12-02 null-move fix accounts for 5.0pp of the gap. The other
+31.4pp predates it. The per-kind sub-lines below do not reconcile under
+either reading (named in_check is 27.5% here against a claimed 49.8%),
+so nothing in the old block should be used as a baseline -- a row built
+on this prover carries its own measurement, and CG-05-02 does.
+
+ORIGINAL BLOCK, KEPT FOR THE RECORD AND NOT TO BE QUOTED
+--------------------------------------------------------
 Measured (2026-09-22, 1000 Lichess `defensiveMove` puzzles rated 600-1500)
---------------------------------------------------------------------------
   detector fires (quiet move answering a named threat)    61.9%
       in_check                                           49.8%
       loses_material                                      6.3%
@@ -379,16 +402,33 @@ def threat_is_answered(
             # opponent cannot just take it for the same profit.
             gain, _ = _best_material_threat(after)
             return gain < max(_MIN_MATERIAL_THREAT_CP, threat["threat_value_cp"] - 50)
-        passed = after.copy(stack=False)
-        try:
-            passed.push(chess.Move.null())
-        except (AssertionError, ValueError):
-            return False
+        # THE NULL MOVE THAT USED TO BE HERE WAS INVERTED, 2026-12-02.
+        #
+        # `after` already has the ATTACKER to move -- that is what "after
+        # our defensive move" means. The old code pushed a null on top of
+        # it, which handed the move back to the DEFENDER, and then scanned
+        # the defender's own captures onto the threatened square. On
+        # k7/ppp5/8/3Q4/8/8/5PbP/R5K1 w, with the white queen on d5
+        # attacked by the bishop on g2 and White playing an irrelevant
+        # Rb1, the scan found nothing and the function reported the threat
+        # ANSWERED while Bxd5 was legal and winning a queen.
+        #
+        # It reported answered whenever the threatened piece stayed put,
+        # so it could only ever over-credit a defence, never invent one.
+        # That is why it survived: the kind is 6.3% of this theme's fires,
+        # and an over-credit raises recall rather than breaking a control.
+        # The recorded 61.9% / 2.7% / 0.0% for this module predate the fix
+        # and are re-measured alongside it.
+        #
+        # Scanning `after` directly is also strictly more correct: if the
+        # defensive move gave check, the attacker must answer the check
+        # and the capture is simply not among its legal moves.
         worst_on_square = 0
-        for candidate in passed.legal_moves:
-            if candidate.to_square != square or not passed.is_capture(candidate):
+        for candidate in after.legal_moves:
+            if candidate.to_square != square or not after.is_capture(candidate):
                 continue
-            worst_on_square = max(worst_on_square, static_exchange_value(passed, candidate))
+            worst_on_square = max(worst_on_square,
+                                  static_exchange_value(after, candidate))
         return worst_on_square < max(
             _MIN_MATERIAL_THREAT_CP, threat["threat_value_cp"] - 50
         )

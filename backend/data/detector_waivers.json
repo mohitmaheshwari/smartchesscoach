@@ -226,22 +226,6 @@
    "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
   },
   {
-   "id": "CG-05-02",
-   "name": "Opponent-threat neglect",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
-  },
-  {
-   "id": "CG-05-10",
-   "name": "Last-move awareness",
-   "category": "Attention and board awareness",
-   "bucket": "board",
-   "reason": "board-provable; algorithm not yet written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
-  },
-  {
    "id": "CG-05-14",
    "name": "Repeated oversight",
    "category": "Attention and board awareness",

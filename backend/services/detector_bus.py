@@ -41,7 +41,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from typing import (Any, Callable, Dict, List, Mapping, Optional, Sequence,
-                    Set)
+                    Set, Tuple)
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,16 @@ NEEDS = {
     # skipped with a reason where the caller cannot supply it, which is
     # the whole point of declaring it.
     "prev_move",
+    # The position as it stood BEFORE that opponent move. prev_move alone
+    # cannot give it: un-pushing a move needs to know what it captured,
+    # and production builds the board from a FEN with an empty stack, so
+    # there is nothing to pop. Any row that asks "what did the opponent's
+    # move CHANGE" needs both sides of it, and comparing a threat graph
+    # against itself is the failure that would otherwise be invisible --
+    # the row would register, run, and answer about the wrong position.
+    # The production caller already reads prev_mv["fen_before"] for its
+    # own opponent summary, so this costs one Board construction.
+    "prev_board",
 }
 
 # Needs that cost real time, and what they cost, MEASURED rather than
@@ -153,6 +163,10 @@ class MoveContext:
     #: are each a claim about what came just before, and none of them can
     #: be read off one position.
     prev_move: Any = None
+    #: The position BEFORE `prev_move` was played, where the caller knows
+    #: it. Supplied rather than derived because a move cannot be undone
+    #: without knowing what it captured.
+    prev_board: Any = None
 
     _cache: Dict[str, Any] = field(default_factory=dict, repr=False)
     unavailable: Set[str] = field(default_factory=set, repr=False)
@@ -189,8 +203,17 @@ class MoveContext:
 
     # ---- expensive, computed once, shared ----------------------------
     @property
-    def multipv(self) -> Optional[List[float]]:
-        """Mover-relative scores of the top engine moves, best first.
+    def multipv(self) -> Optional[List[Tuple[float, Any]]]:
+        """The top engine moves, best first, as (mover-relative cp, move).
+
+        THE ANNOTATION USED TO SAY List[float] AND THE DOCSTRING SAID
+        "scores", and both were wrong: the body has always appended
+        (cp, pv[0]). It mattered. An outside reader working only from
+        the published interface concluded that candidate moves could not
+        be classified on this bus and that an adapter had to be written
+        to attach move identities -- work that was already done. A stale
+        type is not a cosmetic defect; it is a false statement about a
+        capability, and it cost somebody a design decision.
 
         None when no engine was handed to this context: the detectors
         that asked for it are then skipped with a reason, and every other
@@ -263,11 +286,11 @@ class MoveContext:
         """Is this input actually available here?"""
         if need in ("legal_moves", "after_board", "stored_line", "shapes"):
             return True
-        if need == "prev_move":
+        if need in ("prev_move", "prev_board"):
             # Not lazily computable from one position by definition: the
             # caller either knows the previous move or does not, and a
             # row that needs it must be SKIPPED rather than told no.
-            return self.prev_move is not None
+            return getattr(self, need) is not None
         getattr(self, need)                 # force the lazy compute
         return need not in self.unavailable
 

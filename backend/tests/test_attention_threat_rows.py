@@ -1,0 +1,361 @@
+"""CG-05-02 and CG-05-10, including the falsifier each one's spec names.
+
+WHY A NOVELTY TEST NEEDS ITS OWN FIXTURE. CG-05-10's independent
+validation lead is "none" -- no outside label set marks "failed to
+address what the last move changed". Its spec gives a metamorphic
+falsifier instead: change nothing in the threat graph, and a fire would
+refute the novelty test. That is
+`test_an_old_unchanged_threat_is_not_a_last_move_failure` below, and it
+is the only thing standing between this row and being a silent duplicate
+of CG-05-02.
+
+THREE SIGN ERRORS WERE FOUND BUILDING THIS, all the same shape:
+`describe_threat` reports what the SIDE TO MOVE is facing, so the side
+to move has to be arranged before asking. Each is pinned by a test here:
+
+  1. `threat_is_answered` pushed a null move and so scanned the
+     DEFENDER's captures onto the threatened square instead of the
+     attacker's -- a bug in shipped, measured code.
+  2. the counterplay clause counted a STANDING threat as counterplay the
+     move had created.
+  3. this row's novelty test read the prior position directly, where the
+     OPPONENT is to move, and so compared their threats then against
+     his now.
+
+WHY THESE FIXTURES AND NOT NICER ONES. Every position here was chosen by
+running the code, not by reasoning about the board, and three earlier
+drafts were thrown away for being quietly vacuous:
+
+  - a black king on g8 or a8 with a white rook on a1 hands White a
+    standing mate in one. The counterplay clause then masks everything,
+    so the row looked broken when the fixture was. The king sits on b8
+    with a knight on b1 here, and the test asserts no mate exists.
+  - "a defended piece is a harmless attack" was wrong chess. A queen
+    attacked by a bishop and defended by a rook still loses 900 for 330.
+    The harmless fixture is a bishop attacked by a bishop.
+  - "a check can never be neglected" was wrong too: a legal reply that
+    walks into mate does not answer the check, and the row says so.
+
+WHAT THIS FILE DOES NOT ESTABLISH. Recall on real play. Every position is
+hand-built and legality-checked, which proves the clauses fire and refuse
+as written. The corpus number is measured separately and recorded with
+the row. Synthetic success is not validation.
+"""
+
+import os
+import sys
+
+import chess
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from services import detector_catalogue                        # noqa: E402,F401
+from services.defensive_move_puzzle_proof import (              # noqa: E402
+    _has_mate_in_one, describe_threat, threat_is_answered)
+from services.detector_bus import (MoveContext,                # noqa: E402
+                                   registry, run_move_detectors)
+
+NEGLECT = "CG-05-02"
+LASTMOVE = "CG-05-10"
+
+#: White's queen on d5 hangs to the bishop on g2 and is undefended.
+#: Deliberately no white rook: a rook on a1 against a cornered king gives
+#: White a mate in one, and a standing mate silences the row through the
+#: counterplay clause. b1a3 is the idle knight move that ignores it all;
+#: b1c3 "defends" d5 and still loses a queen for a bishop.
+HANGING_QUEEN = "1k6/1pp5/8/3Q4/8/8/5PbP/1N4K1 w - - 0 1"
+IDLE = "b1a3"
+
+
+def _run(fen, uci, only, prev_uci=None, prev_fen=None):
+    board = chess.Board(fen)
+    assert board.is_valid(), fen
+    assert not board.move_stack, "production builds from a FEN"
+    move = chess.Move.from_uci(uci)
+    assert move in board.legal_moves, "%s is not legal in %s" % (uci, fen)
+    prev_move = chess.Move.from_uci(prev_uci) if prev_uci else None
+    prev_board = None
+    if prev_fen:
+        prev_board = chess.Board(prev_fen)
+        assert prev_board.is_valid(), prev_fen
+        if prev_move is not None:
+            assert prev_move in prev_board.legal_moves, \
+                "%s is not legal in the prior position" % prev_uci
+            replayed = prev_board.copy(stack=False)
+            replayed.push(prev_move)
+            assert replayed.board_fen() == board.board_fen(), \
+                "the fixture's two positions are not one move apart"
+    out = run_move_detectors(
+        MoveContext(board=board, move=move, row={}, prev_move=prev_move,
+                    prev_board=prev_board), only=[only])
+    assert not out["errors"], out["errors"]
+    return out
+
+
+def _fired(fen, uci, only, **kw):
+    return (_run(fen, uci, only, **kw)["fired"] or {}).get(only)
+
+
+# ---------------------------------------------------------------------------
+# the fixture is what it claims to be
+# ---------------------------------------------------------------------------
+
+def test_the_fixture_has_a_real_threat_and_no_mate_for_the_player():
+    """Guarding the fixture. If White had a mate in one here, the
+    counterplay clause would mask every assertion below -- which is
+    exactly what three earlier drafts of this file did."""
+    board = chess.Board(HANGING_QUEEN)
+    assert board.is_valid()
+    assert board.attackers(chess.BLACK, chess.D5), "the queen must be attacked"
+    assert not board.attackers(chess.WHITE, chess.D5), "and undefended"
+    assert _has_mate_in_one(board) is None, \
+        "White must have no mate, or the counterplay clause masks everything"
+    threat = describe_threat(board)
+    assert threat["threat_kind"] == "loses_material"
+    assert threat["threat_square"] == "d5"
+
+
+# ---------------------------------------------------------------------------
+# registration
+# ---------------------------------------------------------------------------
+
+def test_both_rows_are_registered_at_move_scope():
+    reg = registry()
+    for did in (NEGLECT, LASTMOVE):
+        assert did in reg, did
+        assert reg[did].scope == "move", did
+        assert reg[did].quality_id.startswith("attention:"), did
+
+
+def test_the_novelty_row_declares_that_it_needs_the_prior_position():
+    """Without this need the row would register, run, and compare a
+    threat graph against itself -- answering confidently about the wrong
+    position. Declaring it means the bus skips the row with a reason
+    where the caller cannot supply it."""
+    assert "prev_board" in registry()[LASTMOVE].needs
+
+
+def test_the_novelty_row_is_skipped_rather_than_silent_without_history():
+    out = _run(HANGING_QUEEN, IDLE, LASTMOVE)
+    assert LASTMOVE in (out["skipped"] or {}), \
+        "a missing input must be a skip with a reason, never a no"
+    assert not (out["fired"] or {}).get(LASTMOVE)
+
+
+# ---------------------------------------------------------------------------
+# the inverted null move in the shipped prover
+# ---------------------------------------------------------------------------
+
+def test_a_threat_is_not_answered_by_ignoring_it():
+    """THE REGRESSION, in the shipped module rather than in this one.
+
+    `threat_is_answered` pushed a null move onto the post-move position,
+    which handed the turn back to the DEFENDER, and then looked for
+    captures onto the threatened square among the defender's own moves.
+    Finding none, it reported the threat answered. Here Bxd5 is legal and
+    wins a queen, so "answered" is plainly false.
+
+    It could only over-credit a defence, never invent one, which is why
+    it survived in a module whose numbers were measured: an over-credit
+    raises recall and leaves the cross-fire controls untouched.
+    """
+    board = chess.Board(HANGING_QUEEN)
+    threat = describe_threat(board)
+    idle = chess.Move.from_uci(IDLE)
+    after = board.copy(stack=False)
+    after.push(idle)
+    takes = [m.uci() for m in after.legal_moves
+             if m.to_square == chess.D5 and after.is_capture(m)]
+    assert takes == ["g2d5"], "fixture: the queen must still be takeable"
+    assert threat_is_answered(board, idle, threat) is False
+
+    for saving in ("d5d1", "d5g2"):
+        assert threat_is_answered(board, chess.Move.from_uci(saving),
+                                  threat) is True, saving
+
+
+# ---------------------------------------------------------------------------
+# CG-05-02: it fires, and each exclusion refuses
+# ---------------------------------------------------------------------------
+
+def test_a_hanging_queen_left_hanging_is_threat_neglect():
+    got = _fired(HANGING_QUEEN, IDLE, NEGLECT)
+    assert got and got["mechanism"] == "opponent_threat_neglect"
+    assert got["threat"]["threat_kind"] == "loses_material"
+    assert got["threat"]["threat_square"] == "d5"
+    assert got["answerable_by_legal_moves"] >= 1
+    assert got["eligible_denominator"] == "named_threat_with_at_least_one_answer"
+
+
+@pytest.mark.parametrize("saving", ["d5d1", "d5g2"])
+def test_dealing_with_the_threat_is_not_neglect(saving):
+    """THE POSITIVE CONTROL. Same position, same threat, a move that
+    answers it: the row must go quiet. A row that fires on both is
+    measuring the position and not the decision."""
+    assert _fired(HANGING_QUEEN, saving, NEGLECT) is None
+
+
+def test_defending_a_queen_with_a_knight_does_not_answer_the_attack():
+    """Nc3 guards d5, so the naive reading is that the threat is met. It
+    is not: Bxd5 Nxd5 trades a queen for a bishop. The row correctly
+    still fires, and this is pinned because "it is defended" is the
+    tempting wrong gate to add later."""
+    board = chess.Board(HANGING_QUEEN)
+    after = board.copy(stack=False)
+    after.push(chess.Move.from_uci("b1c3"))
+    assert after.attackers(chess.WHITE, chess.D5), "fixture: Nc3 guards d5"
+    assert _fired(HANGING_QUEEN, "b1c3", NEGLECT) is not None
+
+
+def test_an_equal_capture_is_a_harmless_attack():
+    """The "harmless attacks" exclusion. A bishop on d5 attacked by the
+    bishop on g2 and undefended is an even trade, so the witness names
+    no threat at all and the row cannot fire."""
+    fen = "1k6/1pp5/8/3B4/8/8/5PbP/R5K1 w - - 0 1"
+    board = chess.Board(fen)
+    assert board.is_valid()
+    assert board.attackers(chess.BLACK, chess.D5), "fixture: it is attacked"
+    assert describe_threat(board) is None, "an even trade is not a threat"
+    assert _fired(fen, "a1a2", NEGLECT) is None
+
+
+def test_a_threat_the_move_itself_creates_cannot_enter():
+    """The "threats first created after the move" exclusion, which holds
+    structurally: only the before-board is ever read for a threat."""
+    fen = "1k6/1pp5/8/8/8/8/5PbP/1N4K1 w - - 0 1"
+    assert describe_threat(chess.Board(fen)) is None, \
+        "fixture: nothing is threatened before the move"
+    assert _fired(fen, IDLE, NEGLECT) is None
+
+
+def test_a_check_is_answered_unless_the_reply_walks_into_mate():
+    """Legality alone means a reply to a check removes the check, so the
+    row cannot report a check as neglected -- EXCEPT where the reply
+    allows mate on the spot, which does not defend anything. Both halves
+    are asserted because the first draft claimed a check can never be
+    neglected, and that was wrong."""
+    checked = chess.Board("k7/ppp5/8/3Q4/8/8/5P1P/R5K1 w - - 0 1")
+    checked.push(chess.Move.from_uci("a1a7"))        # Rxa7+
+    assert checked.is_check()
+    verdicts = {}
+    for reply in checked.legal_moves:
+        out = run_move_detectors(
+            MoveContext(board=checked, move=reply, row={}), only=[NEGLECT])
+        verdicts[reply.uci()] = bool((out["fired"] or {}).get(NEGLECT))
+    assert verdicts == {"a8a7": False, "a8b8": True}, verdicts
+
+
+def test_a_standing_threat_is_not_counterplay_the_move_created():
+    """THE SECOND SIGN ERROR, pinned. With the black king on g8 and a
+    white rook on a1, White has a standing Qd8 mate that exists before
+    and after every move. The first version of the counterplay clause
+    read it as counterplay, so an idle rook move looked like a
+    counter-attack and a plainly neglected queen went unreported."""
+    fen = "6k1/5ppp/8/3Q4/8/8/5PbP/R5K1 w - - 0 1"
+    board = chess.Board(fen)
+    assert _has_mate_in_one(board) is not None, \
+        "fixture: White must have a standing mate or this tests nothing"
+    got = _fired(fen, "a1b1", NEGLECT)
+    assert got is not None, \
+        "furniture is not counterplay; the queen is still neglected"
+    assert got["threat"]["threat_square"] == "d5"
+
+
+def test_real_new_counterplay_is_not_neglect():
+    """The "sound counterplay" exclusion doing its job. White's queen on
+    d5 hangs; instead of saving it White plays Rxb8, taking the black
+    queen with check. That is a genuine counter created by the move, so
+    the row stays quiet -- while an idle Rc1 in the same position fires."""
+    fen = "1q5k/5ppp/8/3Q4/8/8/5PbP/1R4K1 w - - 0 1"
+    board = chess.Board(fen)
+    assert board.is_valid()
+    assert describe_threat(board)["threat_square"] == "d5"
+    after = board.copy(stack=False)
+    after.push(chess.Move.from_uci("b1b8"))
+    assert after.is_check(), "fixture: Rxb8 must be the forcing counter"
+    assert _fired(fen, "b1b8", NEGLECT) is None, "forcing counterplay"
+    assert _fired(fen, "b1c1", NEGLECT) is not None, "idling is still neglect"
+
+
+# ---------------------------------------------------------------------------
+# CG-05-10: the novelty test, and its falsifier
+# ---------------------------------------------------------------------------
+
+def test_a_threat_the_last_move_created_and_he_ignored():
+    """The bishop has just arrived on g2 from h3, which is what put the
+    white queen on d5 under attack. An idle knight move neglects
+    something that did not exist one ply ago."""
+    prior = "1k6/1pp5/8/3Q4/8/7b/5P1P/1N4K1 b - - 0 1"
+    got = _fired(HANGING_QUEEN, IDLE, LASTMOVE,
+                 prev_uci="h3g2", prev_fen=prior)
+    assert got and got["mechanism"] == "last_move_awareness"
+    assert got["threat"]["threat_square"] == "d5"
+    assert got["threat_before_opponent_move"] is None, \
+        "there was no named threat before the bishop arrived"
+    assert got["opponent_move"] == "h3g2"
+
+
+def test_an_old_unchanged_threat_is_not_a_last_move_failure():
+    """THE FALSIFIER THE SPEC NAMES. The bishop was already on g2 and the
+    queen was already hanging; the opponent's last move was a pawn step
+    that changed nothing in the threat graph. CG-05-02 must still fire --
+    the threat is genuinely neglected -- and CG-05-10 must not, because
+    nothing about it is new. A fire here would make this row a duplicate
+    of the other."""
+    prior = "1k6/1pp4p/8/3Q4/8/8/5PbP/1N4K1 b - - 0 1"
+    now = "1k6/1pp5/7p/3Q4/8/8/5PbP/1N4K1 w - - 0 1"
+    assert describe_threat(chess.Board(now))["threat_square"] == "d5"
+    assert _fired(now, IDLE, LASTMOVE,
+                  prev_uci="h7h6", prev_fen=prior) is None, \
+        "an unchanged threat is not a last-move failure"
+    assert _fired(now, IDLE, NEGLECT) is not None, \
+        "the same decision IS a plain threat neglect"
+
+
+def test_the_novelty_test_reads_the_players_side_of_the_prior_position():
+    """THE THIRD SIGN ERROR, pinned. `prior` has the OPPONENT to move, so
+    describe_threat applied to it directly answers about their problems.
+    The row must ask what HE faced. Here the two readings name different
+    squares, so a mixed-up sign shows as a wrong verdict rather than as
+    nothing at all."""
+    from services.detector_attention_rows import _faced_by_player_in
+    prior = chess.Board("1k6/1pp4p/8/3Q4/8/8/5PbP/1N4K1 b - - 0 1")
+    determinable, faced = _faced_by_player_in(prior)
+    assert determinable
+    assert faced is not None and faced["threat_square"] == "d5", \
+        "what HE faced: his own queen hanging on d5"
+    naive = describe_threat(prior)
+    assert (naive or {}).get("threat_square") != "d5", \
+        "their side of the same position is a different question"
+
+
+def test_a_harmless_last_move_produces_nothing():
+    prior = "1k6/1pp4p/8/8/8/8/5PbP/1N4K1 b - - 0 1"
+    now = "1k6/1pp5/7p/8/8/8/5PbP/1N4K1 w - - 0 1"
+    assert _fired(now, IDLE, LASTMOVE,
+                  prev_uci="h7h6", prev_fen=prior) is None
+
+
+def test_a_fixture_whose_two_positions_disagree_is_rejected_by_the_harness():
+    """Guarding the guard. If a fixture's prior and current positions are
+    not one move apart, the novelty test compares unrelated boards and
+    every assertion above it means nothing."""
+    with pytest.raises(AssertionError):
+        _run(HANGING_QUEEN, IDLE, LASTMOVE, prev_uci="h7h6",
+             prev_fen="1k6/1pp4p/8/3Q4/8/8/5PbP/1N4K1 b - - 0 1")
+
+
+# ---------------------------------------------------------------------------
+# the inherited ceiling is recorded, not hidden
+# ---------------------------------------------------------------------------
+
+def test_the_threat_witness_is_the_measured_one_and_not_a_second_copy():
+    """These rows must read the prover that has a recorded number against
+    an independent label set, not a fresh unmeasured reader. If this
+    import ever moves, the inherited ceiling stops being true and both
+    rows need re-measuring."""
+    import services.defensive_move_puzzle_proof as proof
+    import services.detector_attention_rows as rows
+    assert rows.describe_threat is proof.describe_threat
+    assert rows.threat_is_answered is proof.threat_is_answered
