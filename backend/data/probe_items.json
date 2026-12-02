@@ -1,0 +1,3607 @@
+{
+ "generated": "2026-12-02",
+ "generated_by": "backend/scripts/build_probe_items.py",
+ "label_set": "lichess_puzzles (prod), independently verified solutions; no item was authored by hand",
+ "items": [
+  {
+   "control_kind": "real",
+   "accept": [
+    "g4f4",
+    "Rgxf4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-03ysU",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "3q1k1r/5p2/4p2p/p2pP2Q/5pR1/P1r5/6PP/5RK1 w - - 0 32",
+   "truth_source": "lichess_puzzles/03ysU moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1684
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d8b6",
+    "Qb6+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-03ysU",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "3q1k1r/5p2/4p2p/p2pP2Q/5R2/P1r5/6PP/5RK1 b - - 0 32",
+   "truth_source": "lichess_puzzles/03ysU moves[2], the opponent's verified reply",
+   "prompt": "You played Rgxf4. What is the opponent's strongest reply?",
+   "rating": 1684
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c4e5",
+    "Nxe5"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-07ZAn",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/p5P1/P2kN3/2np1K2/8/8/8 b - - 1 61",
+   "truth_source": "lichess_puzzles/07ZAn moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1517
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g6g7",
+    "g7"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-07ZAn",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/p5P1/P2kn3/3p1K2/8/8/8 w - - 0 62",
+   "truth_source": "lichess_puzzles/07ZAn moves[2], the opponent's verified reply",
+   "prompt": "You played Nxe5. What is the opponent's strongest reply?",
+   "rating": 1517
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e3f4",
+    "exf4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-00IF1",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "1k6/p1p5/P2p4/3P4/1PK2r1p/4P3/8/4B3 w - - 0 58",
+   "truth_source": "lichess_puzzles/00IF1 moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1267
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "h4h3",
+    "h3"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-00IF1",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "1k6/p1p5/P2p4/3P4/1PK2P1p/8/8/4B3 b - - 0 58",
+   "truth_source": "lichess_puzzles/00IF1 moves[2], the opponent's verified reply",
+   "prompt": "You played exf4. What is the opponent's strongest reply?",
+   "rating": 1267
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f2f3",
+    "Kf3"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-08mKy",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/8/6pp/7k/8/5KPP/8 w - - 8 49",
+   "truth_source": "lichess_puzzles/08mKy moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1630
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g5g4",
+    "g4+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-08mKy",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/8/6pp/7k/5K2/6PP/8 b - - 9 49",
+   "truth_source": "lichess_puzzles/08mKy moves[2], the opponent's verified reply",
+   "prompt": "You played Kf3. What is the opponent's strongest reply?",
+   "rating": 1630
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g3h2",
+    "Bxh2+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-0819z",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "1q5k/6p1/1pQ2n1p/1Pp5/2Bp4/3NpPb1/4P2P/2N3K1 b - - 0 33",
+   "truth_source": "lichess_puzzles/0819z moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1399
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g1h1",
+    "Kh1"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-0819z",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "1q5k/6p1/1pQ2n1p/1Pp5/2Bp4/3NpP2/4P2b/2N3K1 w - - 0 34",
+   "truth_source": "lichess_puzzles/0819z moves[2], the opponent's verified reply",
+   "prompt": "You played Bxh2+. What is the opponent's strongest reply?",
+   "rating": 1399
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d5c4",
+    "Kc4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-08wiN",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/3p1k2/3K2p1/1p1P2P1/7P/8/8 w - - 0 40",
+   "truth_source": "lichess_puzzles/08wiN moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1357
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f6e6",
+    "Ke6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-08wiN",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/3p1k2/6p1/1pKP2P1/7P/8/8 b - - 1 40",
+   "truth_source": "lichess_puzzles/08wiN moves[2], the opponent's verified reply",
+   "prompt": "You played Kc4. What is the opponent's strongest reply?",
+   "rating": 1357
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f8f7",
+    "Rf7"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-052ra",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "5r2/4Q2k/p6p/4B1pq/8/1Pr2PKN/6PP/7R b - - 3 28",
+   "truth_source": "lichess_puzzles/052ra moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1301
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e7f7",
+    "Qxf7+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-052ra",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/4Qr1k/p6p/4B1pq/8/1Pr2PKN/6PP/7R w - - 4 29",
+   "truth_source": "lichess_puzzles/052ra moves[2], the opponent's verified reply",
+   "prompt": "You played Rf7. What is the opponent's strongest reply?",
+   "rating": 1301
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f2e1",
+    "Bxe1"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-06cxs",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "5rk1/1N4pp/p1nQ4/8/8/8/qP3bPP/3RR2K b - - 1 26",
+   "truth_source": "lichess_puzzles/06cxs moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 2024
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d1e1",
+    "Rxe1"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-06cxs",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "5rk1/1N4pp/p1nQ4/8/8/8/qP4PP/3Rb2K w - - 0 27",
+   "truth_source": "lichess_puzzles/06cxs moves[2], the opponent's verified reply",
+   "prompt": "You played Bxe1. What is the opponent's strongest reply?",
+   "rating": 2024
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b8b2",
+    "Rb2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-02Tnf",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "1r4k1/5p1p/R2P2p1/2p3q1/Q2bP3/8/6PP/4R2K b - - 0 35",
+   "truth_source": "lichess_puzzles/02Tnf moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1939
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "a6a8",
+    "Ra8+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-02Tnf",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "6k1/5p1p/R2P2p1/2p3q1/Q2bP3/8/1r4PP/4R2K w - - 1 36",
+   "truth_source": "lichess_puzzles/02Tnf moves[2], the opponent's verified reply",
+   "prompt": "You played Rb2. What is the opponent's strongest reply?",
+   "rating": 1939
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g4d7",
+    "Bd7"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-02yan",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "2r1k3/ppB4p/7q/8/Q2PP1b1/P4nP1/P6P/2R2R1K b - - 4 24",
+   "truth_source": "lichess_puzzles/02yan moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1681
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "a4c2",
+    "Qc2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-02yan",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "2r1k3/ppBb3p/7q/8/Q2PP3/P4nP1/P6P/2R2R1K w - - 5 25",
+   "truth_source": "lichess_puzzles/02yan moves[2], the opponent's verified reply",
+   "prompt": "You played Bd7. What is the opponent's strongest reply?",
+   "rating": 1681
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "h4h3",
+    "h3"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-089jo",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/8/1n6/1P5p/3NK1k1/8/8 b - - 0 61",
+   "truth_source": "lichess_puzzles/089jo moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 872
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d3f2",
+    "Nf2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-089jo",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/8/1n6/1P6/3NK1kp/8/8 w - - 0 62",
+   "truth_source": "lichess_puzzles/089jo moves[2], the opponent's verified reply",
+   "prompt": "You played h3. What is the opponent's strongest reply?",
+   "rating": 872
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b4c6",
+    "Nxc6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-01pet",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/2bk2pp/8/1N1K4/7P/6P1/8 w - - 0 43",
+   "truth_source": "lichess_puzzles/01pet moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1196
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d6c6",
+    "Kxc6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-01pet",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/2Nk2pp/8/3K4/7P/6P1/8 b - - 0 43",
+   "truth_source": "lichess_puzzles/01pet moves[2], the opponent's verified reply",
+   "prompt": "You played Nxc6. What is the opponent's strongest reply?",
+   "rating": 1196
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b5c4",
+    "Kc4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-07eNj",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/1Q6/4pp2/1k1p1p1p/3P3P/pqP1P1P1/5P2/6K1 b - - 7 52",
+   "truth_source": "lichess_puzzles/07eNj moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1109
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b7c8",
+    "Qc8+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-07eNj",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/1Q6/4pp2/3p1p1p/2kP3P/pqP1P1P1/5P2/6K1 w - - 8 53",
+   "truth_source": "lichess_puzzles/07eNj moves[2], the opponent's verified reply",
+   "prompt": "You played Kc4. What is the opponent's strongest reply?",
+   "rating": 1109
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b8b1",
+    "Rb1+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-0039T",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "1r5r/p3kp2/4p2p/4P3/R4Pp1/6P1/P1P4P/4K2R b K - 2 25",
+   "truth_source": "lichess_puzzles/0039T moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1087
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e1f2",
+    "Kf2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-0039T",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "7r/p3kp2/4p2p/4P3/R4Pp1/6P1/P1P4P/1r2K2R w K - 3 26",
+   "truth_source": "lichess_puzzles/0039T moves[2], the opponent's verified reply",
+   "prompt": "You played Rb1+. What is the opponent's strongest reply?",
+   "rating": 1087
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f5g4",
+    "Bg4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-03Lsq",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "2R5/7k/6pp/4NB1q/3p1P2/3P1KP1/7r/8 w - - 3 50",
+   "truth_source": "lichess_puzzles/03Lsq moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1449
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "h2f2",
+    "Rf2+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-03Lsq",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "2R5/7k/6pp/4N2q/3p1PB1/3P1KP1/7r/8 b - - 4 50",
+   "truth_source": "lichess_puzzles/03Lsq moves[2], the opponent's verified reply",
+   "prompt": "You played Bg4. What is the opponent's strongest reply?",
+   "rating": 1449
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e1e2",
+    "Rxe2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-06lS0",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/6p1/7p/8/6P1/8/1kr1r2P/4RK2 w - - 2 64",
+   "truth_source": "lichess_puzzles/06lS0 moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1951
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b2c3",
+    "Kc3"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-06lS0",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/6p1/7p/8/6P1/8/1kr1R2P/5K2 b - - 0 64",
+   "truth_source": "lichess_puzzles/06lS0 moves[2], the opponent's verified reply",
+   "prompt": "You played Rxe2. What is the opponent's strongest reply?",
+   "rating": 1951
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c4b5",
+    "Qb5+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-06dhQ",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "3rk2r/ppp1q3/4n2n/6p1/2Q4p/7P/Pb2BPPB/RN2K2R w KQk - 0 19",
+   "truth_source": "lichess_puzzles/06dhQ moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1832
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e8f7",
+    "Kf7"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-06dhQ",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "3rk2r/ppp1q3/4n2n/1Q4p1/7p/7P/Pb2BPPB/RN2K2R b KQk - 1 19",
+   "truth_source": "lichess_puzzles/06dhQ moves[2], the opponent's verified reply",
+   "prompt": "You played Qb5+. What is the opponent's strongest reply?",
+   "rating": 1832
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c5e5",
+    "Rxe5"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-08uvO",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "6k1/1q3p2/p3p1np/1pr1P1p1/5n2/1P2QNPP/P4P1K/1B1R4 b - - 2 32",
+   "truth_source": "lichess_puzzles/08uvO moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1759
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d1d8",
+    "Rd8+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-08uvO",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "6k1/1q3p2/p3p1np/1p2r1p1/5n2/1P2QNPP/P4P1K/1B1R4 w - - 0 33",
+   "truth_source": "lichess_puzzles/08uvO moves[2], the opponent's verified reply",
+   "prompt": "You played Rxe5. What is the opponent's strongest reply?",
+   "rating": 1759
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d5e6",
+    "dxe6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-00Cqg",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "3r2k1/pp4bp/4qpp1/3Pp3/8/4Q2P/4B1P1/2rR3K w - - 0 27",
+   "truth_source": "lichess_puzzles/00Cqg moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1609
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d8d1",
+    "Rdxd1+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-00Cqg",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "3r2k1/pp4bp/4Ppp1/4p3/8/4Q2P/4B1P1/2rR3K b - - 0 27",
+   "truth_source": "lichess_puzzles/00Cqg moves[2], the opponent's verified reply",
+   "prompt": "You played dxe6. What is the opponent's strongest reply?",
+   "rating": 1609
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g7f6",
+    "Bxf6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-07tZM",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "7k/p5bp/5Bp1/3b4/8/P2p4/1P3RPP/7K b - - 3 30",
+   "truth_source": "lichess_puzzles/07tZM moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1517
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f2f6",
+    "Rxf6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-07tZM",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "7k/p6p/5bp1/3b4/8/P2p4/1P3RPP/7K w - - 0 31",
+   "truth_source": "lichess_puzzles/07tZM moves[2], the opponent's verified reply",
+   "prompt": "You played Bxf6. What is the opponent's strongest reply?",
+   "rating": 1517
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b6f2",
+    "Qxf2+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-077DX",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "2k2r2/ppp3pp/1q6/4p2Q/1P2P3/P7/1BnP1PPP/R3R1K1 b - - 1 17",
+   "truth_source": "lichess_puzzles/077DX moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1599
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g1h1",
+    "Kh1"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-077DX",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "2k2r2/ppp3pp/8/4p2Q/1P2P3/P7/1BnP1qPP/R3R1K1 w - - 0 18",
+   "truth_source": "lichess_puzzles/077DX moves[2], the opponent's verified reply",
+   "prompt": "You played Qxf2+. What is the opponent's strongest reply?",
+   "rating": 1599
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b6c5",
+    "Kxc5"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-038pq",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/1kn5/ppRP4/4K3/P7/8/8 b - - 0 47",
+   "truth_source": "lichess_puzzles/038pq moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1923
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d5c6",
+    "dxc6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-038pq",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/2n5/ppkP4/4K3/P7/8/8 w - - 0 48",
+   "truth_source": "lichess_puzzles/038pq moves[2], the opponent's verified reply",
+   "prompt": "You played Kxc5. What is the opponent's strongest reply?",
+   "rating": 1923
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g1h2",
+    "Kh2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-05U8y",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "6bk/p1R5/1p5p/8/P4Q2/1r6/5PP1/q5K1 w - - 4 43",
+   "truth_source": "lichess_puzzles/05U8y moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1596
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "a1g7",
+    "Qg7"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-05U8y",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "6bk/p1R5/1p5p/8/P4Q2/1r6/5PPK/q7 b - - 5 43",
+   "truth_source": "lichess_puzzles/05U8y moves[2], the opponent's verified reply",
+   "prompt": "You played Kh2. What is the opponent's strongest reply?",
+   "rating": 1596
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b3b2",
+    "b2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-03TpT",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/2R5/8/3k1PK1/rp6/8/8 b - - 1 58",
+   "truth_source": "lichess_puzzles/03TpT moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1841
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c6b6",
+    "Rb6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-03TpT",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/2R5/8/3k1PK1/r7/1p6/8 w - - 0 59",
+   "truth_source": "lichess_puzzles/03TpT moves[2], the opponent's verified reply",
+   "prompt": "You played b2. What is the opponent's strongest reply?",
+   "rating": 1841
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c2f2",
+    "Rxf2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-035Fa",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/2P5/5k2/p7/P3K3/8/2r2Rp1/8 b - - 0 38",
+   "truth_source": "lichess_puzzles/035Fa moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1735
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c7c8q",
+    "c8=Q"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-035Fa",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/2P5/5k2/p7/P3K3/8/5rp1/8 w - - 0 39",
+   "truth_source": "lichess_puzzles/035Fa moves[2], the opponent's verified reply",
+   "prompt": "You played Rxf2. What is the opponent's strongest reply?",
+   "rating": 1735
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d8d6",
+    "Qxd6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-07JLL",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "rn1qk2r/pp3pp1/3Nbb1p/4p3/4P3/3B4/PPP2PPP/RN1QK2R b KQkq - 0 10",
+   "truth_source": "lichess_puzzles/07JLL moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1736
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d3b5",
+    "Bb5+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-07JLL",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "rn2k2r/pp3pp1/3qbb1p/4p3/4P3/3B4/PPP2PPP/RN1QK2R w KQkq - 0 11",
+   "truth_source": "lichess_puzzles/07JLL moves[2], the opponent's verified reply",
+   "prompt": "You played Qxd6. What is the opponent's strongest reply?",
+   "rating": 1736
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e1d1",
+    "Kd1"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-02FEH",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "6k1/5pp1/7p/3pP3/3P4/8/1prbN1PP/1R2K3 w - - 6 39",
+   "truth_source": "lichess_puzzles/02FEH moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1858
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c2c1",
+    "Rc1+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-02FEH",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "6k1/5pp1/7p/3pP3/3P4/8/1prbN1PP/1R1K4 b - - 7 39",
+   "truth_source": "lichess_puzzles/02FEH moves[2], the opponent's verified reply",
+   "prompt": "You played Kd1. What is the opponent's strongest reply?",
+   "rating": 1858
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "h1h8",
+    "Rxh8"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-06QQN",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "2r1n2r/p3bpk1/p3p3/PbNpN1p1/1P1P2P1/2P2PB1/5K2/R6R w - - 7 28",
+   "truth_source": "lichess_puzzles/06QQN moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1931
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g7h8",
+    "Kxh8"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-06QQN",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "2r1n2R/p3bpk1/p3p3/PbNpN1p1/1P1P2P1/2P2PB1/5K2/R7 b - - 0 28",
+   "truth_source": "lichess_puzzles/06QQN moves[2], the opponent's verified reply",
+   "prompt": "You played Rxh8. What is the opponent's strongest reply?",
+   "rating": 1931
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g7g6",
+    "g6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-02NaQ",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "rnb1kbnr/pp1pq1pp/2p2p2/4N2Q/3PP3/8/PPP2PPP/RNB1KB1R b KQkq - 2 5",
+   "truth_source": "lichess_puzzles/02NaQ moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1401
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "h5h4",
+    "Qh4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-02NaQ",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "rnb1kbnr/pp1pq2p/2p2pp1/4N2Q/3PP3/8/PPP2PPP/RNB1KB1R w KQkq - 0 6",
+   "truth_source": "lichess_puzzles/02NaQ moves[2], the opponent's verified reply",
+   "prompt": "You played g6. What is the opponent's strongest reply?",
+   "rating": 1401
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b5a4",
+    "bxa4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-01ew5",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/5p2/4p1p1/1pp1PpP1/P2k1P2/1P4P1/3K4/8 b - - 0 36",
+   "truth_source": "lichess_puzzles/01ew5 moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1725
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b3a4",
+    "bxa4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-01ew5",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/5p2/4p1p1/2p1PpP1/p2k1P2/1P4P1/3K4/8 w - - 0 37",
+   "truth_source": "lichess_puzzles/01ew5 moves[2], the opponent's verified reply",
+   "prompt": "You played bxa4. What is the opponent's strongest reply?",
+   "rating": 1725
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g5f4",
+    "Kf4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-07jnu",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/R1p1r3/P2p2k1/6p1/2P5/1P4PK/8 b - - 0 44",
+   "truth_source": "lichess_puzzles/07jnu moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 2088
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g2g3",
+    "g3+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-07jnu",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/R1p1r3/P2p4/5kp1/2P5/1P4PK/8 w - - 1 45",
+   "truth_source": "lichess_puzzles/07jnu moves[2], the opponent's verified reply",
+   "prompt": "You played Kf4. What is the opponent's strongest reply?",
+   "rating": 2088
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "d8c8",
+    "Rc8+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-00G81",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "3r4/5k2/p4Pp1/2K3Pp/2R5/P7/8/8 b - - 0 51",
+   "truth_source": "lichess_puzzles/00G81 moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1391
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c5d4",
+    "Kd4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-00G81",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "2r5/5k2/p4Pp1/2K3Pp/2R5/P7/8/8 w - - 1 52",
+   "truth_source": "lichess_puzzles/00G81 moves[2], the opponent's verified reply",
+   "prompt": "You played Rc8+. What is the opponent's strongest reply?",
+   "rating": 1391
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g7g8q",
+    "g8=Q"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-08tsJ",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "7K/6P1/1kp4R/p1p5/8/p1PP4/2P5/6r1 w - - 4 38",
+   "truth_source": "lichess_puzzles/08tsJ moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1328
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g1g8",
+    "Rxg8+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-08tsJ",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "6QK/8/1kp4R/p1p5/8/p1PP4/2P5/6r1 b - - 0 38",
+   "truth_source": "lichess_puzzles/08tsJ moves[2], the opponent's verified reply",
+   "prompt": "You played g8=Q. What is the opponent's strongest reply?",
+   "rating": 1328
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "a2f2",
+    "Rf2+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-03KJd",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/4k3/5R2/3pPK2/p1pP4/2P5/r7/8 b - - 0 40",
+   "truth_source": "lichess_puzzles/03KJd moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1286
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f5g6",
+    "Kg6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-03KJd",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/4k3/5R2/3pPK2/p1pP4/2P5/5r2/8 w - - 1 41",
+   "truth_source": "lichess_puzzles/03KJd moves[2], the opponent's verified reply",
+   "prompt": "You played Rf2+. What is the opponent's strongest reply?",
+   "rating": 1286
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b6b3",
+    "Qxb3"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-01Btz",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "2r1k2r/1p2bppp/1q1p4/p2Pp1P1/P4n1P/1N3P2/1PPQ4/2KR1B1R b k - 0 17",
+   "truth_source": "lichess_puzzles/01Btz moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1497
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f1b5",
+    "Bb5+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-01Btz",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "2r1k2r/1p2bppp/3p4/p2Pp1P1/P4n1P/1q3P2/1PPQ4/2KR1B1R w k - 0 18",
+   "truth_source": "lichess_puzzles/01Btz moves[2], the opponent's verified reply",
+   "prompt": "You played Qxb3. What is the opponent's strongest reply?",
+   "rating": 1497
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g4f5",
+    "gxf5"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-03170",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/8/p2k2pp/1p1p1p2/PP1K2P1/1P3P2/7P/8 w - - 0 37",
+   "truth_source": "lichess_puzzles/03170 moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1982
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "g6f5",
+    "gxf5"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-03170",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/8/p2k2pp/1p1p1P2/PP1K4/1P3P2/7P/8 b - - 0 37",
+   "truth_source": "lichess_puzzles/03170 moves[2], the opponent's verified reply",
+   "prompt": "You played gxf5. What is the opponent's strongest reply?",
+   "rating": 1982
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "c3d4",
+    "Qxd4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-04U6R",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/2p3k1/1p1p2pp/p2P4/P1PQb3/1Pq2N1P/6P1/7K b - - 8 33",
+   "truth_source": "lichess_puzzles/04U6R moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1615
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f3d4",
+    "Nxd4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-04U6R",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/2p3k1/1p1p2pp/p2P4/P1Pqb3/1P3N1P/6P1/7K w - - 0 34",
+   "truth_source": "lichess_puzzles/04U6R moves[2], the opponent's verified reply",
+   "prompt": "You played Qxd4. What is the opponent's strongest reply?",
+   "rating": 1615
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e4e3",
+    "e3+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-00CMj",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "7R/8/8/6p1/2p1p1k1/2Pb3p/P4K2/8 b - - 5 71",
+   "truth_source": "lichess_puzzles/00CMj moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1676
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f2e3",
+    "Kxe3"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-00CMj",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "7R/8/8/6p1/2p3k1/2Pbp2p/P4K2/8 w - - 0 72",
+   "truth_source": "lichess_puzzles/00CMj moves[2], the opponent's verified reply",
+   "prompt": "You played e3+. What is the opponent's strongest reply?",
+   "rating": 1676
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b7e4",
+    "Qe4"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-06BMo",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "8/pq6/1p5P/5Q2/2P5/3k4/P3p1P1/7K b - - 1 41",
+   "truth_source": "lichess_puzzles/06BMo moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1307
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "f5e4",
+    "Qxe4+"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-06BMo",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "8/p7/1p5P/5Q2/2P1q3/3k4/P3p1P1/7K w - - 2 42",
+   "truth_source": "lichess_puzzles/06BMo moves[2], the opponent's verified reply",
+   "prompt": "You played Qe4. What is the opponent's strongest reply?",
+   "rating": 1307
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "b6a6",
+    "Ka6"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "uncued: the prompt does not say a threat exists",
+   "item_id": "p502-02DwR",
+   "row_ids": [
+    "CG-05-02",
+    "CG-24-02"
+   ],
+   "task": "board_move",
+   "fen": "k7/P7/1K6/1N6/2n5/4p1p1/8/8 w - - 2 60",
+   "truth_source": "lichess_puzzles/02DwR moves[1], solver's verified move",
+   "prompt": "Your move.",
+   "rating": 1497
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "e3e2",
+    "e2"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 2,
+   "imposed_time_s": null,
+   "note": "position is after his own verified move, so the side to move is the opponent",
+   "item_id": "p1506-02DwR",
+   "row_ids": [
+    "CG-15-06",
+    "CG-24-02"
+   ],
+   "task": "opponent_reply",
+   "fen": "k7/P7/K7/1N6/2n5/4p1p1/8/8 b - - 3 60",
+   "truth_source": "lichess_puzzles/02DwR moves[2], the opponent's verified reply",
+   "prompt": "You played Ka6. What is the opponent's strongest reply?",
+   "rating": 1497
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01V6d",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/3k4/1R1n2p1/4pp1p/4P3/4KPPP/8/8 b - - 2 46",
+   "truth_source": "lichess_puzzles/01V6d themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 820
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00WiX",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/5kpp/1p2p3/p1p1Q3/2Pn4/6P1/P4P1P/6K1 b - - 0 32",
+   "truth_source": "lichess_puzzles/00WiX themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 991
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01vPy",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/4k3/4n3/6P1/2P4P/P2Q4/6K1/r7 b - - 0 55",
+   "truth_source": "lichess_puzzles/01vPy themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 877
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00K0G",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/8/2Pk4/pK4p1/3N4/4bP2/8 w - - 8 60",
+   "truth_source": "lichess_puzzles/00K0G themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 777
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-020eQ",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3qr1k1/3N1p2/2p1pPp1/2Np2Pp/1P1P3n/8/3Q1P2/R5K1 b - - 0 25",
+   "truth_source": "lichess_puzzles/020eQ themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 748
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02N7B",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rn1k1bn1/ppN1p1p1/4bp2/7r/7p/3P4/PPP2PqP/R1BQK2R w KQ - 1 12",
+   "truth_source": "lichess_puzzles/02N7B themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1639
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02h9I",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r3q2r/pp4kp/6p1/3Pp3/3nP3/6Q1/PB3PPP/R4RK1 b - - 3 19",
+   "truth_source": "lichess_puzzles/02h9I themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 917
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00dt1",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "Q7/8/3B4/2p5/1rkn4/K7/8/8 b - - 2 54",
+   "truth_source": "lichess_puzzles/00dt1 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 2194
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-004nd",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3q2k1/3r4/pp3p1Q/2b1n3/P3N3/2P5/1P4PP/R6K w - - 1 25",
+   "truth_source": "lichess_puzzles/004nd themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 898
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00IEW",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2r3k1/6p1/R6p/3P1N2/8/3K4/5b2/8 w - - 6 58",
+   "truth_source": "lichess_puzzles/00IEW themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 905
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02XhI",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2kr4/1pp2p2/2qp2p1/1N6/PP6/8/2P2Qnr/R5K1 w - - 0 24",
+   "truth_source": "lichess_puzzles/02XhI themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1535
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02ODb",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2b5/2r3k1/1p1Np1Np/p4p2/P7/2P5/1P3PPP/6K1 w - - 3 36",
+   "truth_source": "lichess_puzzles/02ODb themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 874
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01iOm",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2q1rk1/ppp2ppp/3p4/2b1n3/3PPQ2/1BP4P/PP3PP1/R3KN1R b KQ - 0 13",
+   "truth_source": "lichess_puzzles/01iOm themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 809
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01Z5o",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/2R2bk1/2Np4/4p3/P7/1Pn1K3/8 b - - 0 49",
+   "truth_source": "lichess_puzzles/01Z5o themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 780
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01FCo",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1k2r2r/1Pp2p2/1n1p1b1p/3Pq1p1/1Q1NP3/2P2P2/P4R1P/R3K3 w Q - 1 23",
+   "truth_source": "lichess_puzzles/01FCo themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 997
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02clH",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p7/2p5/1k1p4/6R1/b2n2P1/2R3K1/8 b - - 0 40",
+   "truth_source": "lichess_puzzles/02clH themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 831
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02igk",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/2R5/3rkn2/2p5/7P/4K3/3p1P2/3N4 b - - 3 58",
+   "truth_source": "lichess_puzzles/02igk themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 911
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02lUz",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1r3k1/1p3ppp/2q1pn2/1N5P/P7/1P4Q1/2PR1PP1/2K4R b - - 2 21",
+   "truth_source": "lichess_puzzles/02lUz themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1144
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02KZc",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r7/5pk1/5q2/1QPp1n2/pP1PpNp1/P3P1P1/5KP1/8 w - - 1 36",
+   "truth_source": "lichess_puzzles/02KZc themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 765
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02qXX",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1q2r2/pbpk1Np1/1p2p1Bp/4P3/3P4/2n3Q1/P1P3PP/R4RK1 b - - 3 21",
+   "truth_source": "lichess_puzzles/02qXX themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 732
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-017xQ",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2b5/8/1P4k1/5N2/6p1/6Kp/8/8 w - - 1 54",
+   "truth_source": "lichess_puzzles/017xQ themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 838
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00f9k",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1br3k1/4pp1p/p1N3p1/1p6/8/PP2BN1P/6P1/6K1 w - - 1 28",
+   "truth_source": "lichess_puzzles/00f9k themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 853
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01bzW",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r1k/6p1/2BR3p/1Nn5/p7/P4PPn/1P2r2P/3R3K b - - 2 33",
+   "truth_source": "lichess_puzzles/01bzW themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 904
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01P93",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r2/ppr3kp/2n1p1p1/3p1qNn/3P3P/5P2/PPPQ4/2K1R2R w - - 0 19",
+   "truth_source": "lichess_puzzles/01P93 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1153
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01BTS",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2r1rk2/pb3ppB/1pn1pq1p/4N3/2PP1P2/8/P1Q3PP/2KR3R w - - 0 19",
+   "truth_source": "lichess_puzzles/01BTS themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 966
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-021me",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/p5p1/1p1Np2p/4qp2/8/6P1/PP3PP1/1Br1nRK1 w - - 0 31",
+   "truth_source": "lichess_puzzles/021me themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1076
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01VY5",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/4nk1p/1p1K1p2/p4P2/P1PB4/1P5P/8 b - - 0 41",
+   "truth_source": "lichess_puzzles/01VY5 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 899
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00yLn",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2k5/pp3b2/2p1N1p1/2P2p2/3K4/P4r2/8/R7 w - - 2 32",
+   "truth_source": "lichess_puzzles/00yLn themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1303
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01NVd",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/1K3Npk/5n2/R6p/8/p6r/8/8 w - - 2 49",
+   "truth_source": "lichess_puzzles/01NVd themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 918
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01tZS",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/p4pp1/2pB4/6P1/2B3np/P1N5/1PP5/5K2 b - - 0 26",
+   "truth_source": "lichess_puzzles/01tZS themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 892
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-009tE",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/6pp/p1N5/1pP2bp1/5P2/8/PPP5/3K4 w - - 0 29",
+   "truth_source": "lichess_puzzles/009tE themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 664
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01hdS",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5b1r/pp3ppp/8/3Npk2/8/8/PPr2PPP/R3K2R w KQ - 0 16",
+   "truth_source": "lichess_puzzles/01hdS themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1038
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00ynd",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/4ppbp/1p1p1np1/pN1P4/2B4P/1P2B1P1/P6K/8 b - - 3 35",
+   "truth_source": "lichess_puzzles/00ynd themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 743
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-02p8e",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2r3k1/1R1n1ppp/8/3Pp3/p3P3/P2K1B2/6PP/8 b - - 0 29",
+   "truth_source": "lichess_puzzles/02p8e themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 954
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01o70",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/q7/P7/1K6/1N1k4/8/8 w - - 1 59",
+   "truth_source": "lichess_puzzles/01o70 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 626
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01pVN",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/3b4/2p3k1/2p3r1/4p2p/PPP2r2/4RPNK/4R3 w - - 3 42",
+   "truth_source": "lichess_puzzles/01pVN themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1057
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00v6q",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2Qqk3/5pp1/2pr4/2Np4/3P4/7P/P1P3P1/6K1 w - - 5 35",
+   "truth_source": "lichess_puzzles/00v6q themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1940
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-00Vt0",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1k4r1/pp3p2/4p3/2N1q3/1P1bp3/P3P3/5P2/2RR1K2 w - - 2 28",
+   "truth_source": "lichess_puzzles/00Vt0 themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 790
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01UpP",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/pB5p/6pk/5p2/PP3P1P/4r1n1/3R3K/8 b - - 0 41",
+   "truth_source": "lichess_puzzles/01UpP themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1085
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0801r-01PhQ",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1kr5/3n1b2/1p1Pp1p1/p3n3/2P2Q2/1P6/PK6/7R b - - 1 34",
+   "truth_source": "lichess_puzzles/01PhQ themes contain fork and moves[1] moves a knight",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 828
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01qoq",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/3k4/3p1p2/2p2P2/p1Kp2P1/P2P4/2P5/8 b - - 1 34",
+   "truth_source": "lichess_puzzles/01qoq carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1370
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-021pI",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1b2rk1/4qp1p/2p2n1P/4p2p/p3P3/3P4/1PPQN1P1/1K1RNB2 w - - 2 20",
+   "truth_source": "lichess_puzzles/021pI carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 811
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00Ydr",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2qkb1r/p2p3b/1p1Ppp2/2p1Pp2/2P2P1P/4K3/PP2B1P1/3Q3R w kq - 0 22",
+   "truth_source": "lichess_puzzles/00Ydr carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1075
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00ZN7",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3q2k1/8/Q2p2p1/3P1P1p/1p4nP/1Pp5/2P3P1/5R1K b - - 0 36",
+   "truth_source": "lichess_puzzles/00ZN7 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 884
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01LGs",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r2/ppp2q1k/3p2p1/2bP4/4rPP1/1RBQ4/P6P/7K w - - 0 33",
+   "truth_source": "lichess_puzzles/01LGs carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1253
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02Ofv",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p3R3/k4p2/3b2p1/7P/7P/PPr2P1B/6KR b - - 0 33",
+   "truth_source": "lichess_puzzles/02Ofv carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 652
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02kCY",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/8/7p/p1b4k/P6P/2p3P1/2B3K1 w - - 8 47",
+   "truth_source": "lichess_puzzles/02kCY carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1431
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01hEk",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r2r/p1p2kp1/2p2p2/2Qb4/8/2B3Nq/PPP2R1P/5RK1 b - - 11 30",
+   "truth_source": "lichess_puzzles/01hEk carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1592
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-032t1",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/1p1r4/p3R1p1/2p1R2p/2Pr4/5kPP/PP5K/8 w - - 0 37",
+   "truth_source": "lichess_puzzles/032t1 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1430
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00xgR",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4Q3/2B3k1/4p2p/2P3p1/3P4/4p3/6PP/4qNK1 b - - 1 34",
+   "truth_source": "lichess_puzzles/00xgR carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1124
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00aDl",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/1p3p2/2p1ppp1/3p4/2nP4/1QB4P/rPP1BPP1/qNKR3R b - - 4 22",
+   "truth_source": "lichess_puzzles/00aDl carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1378
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00ghH",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r1k/6p1/1Q2pq1p/P2P1r2/8/2P1R3/6PP/4R1K1 b - - 0 39",
+   "truth_source": "lichess_puzzles/00ghH carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 697
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00Zit",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r3kb1r/ppp2pp1/3p4/1P2p3/2P3Qn/2N1P2q/PB1P1P1N/R4RK1 b kq - 0 15",
+   "truth_source": "lichess_puzzles/00Zit carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1170
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02R1e",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5rk1/Q4ppp/3R4/1N2p1b1/4P3/5q1P/PPP2P2/1K5R b - - 0 20",
+   "truth_source": "lichess_puzzles/02R1e carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 947
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02c1a",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r1k1/Q4ppp/8/5q2/1P1bR3/P2p2P1/3P1P1P/2R2BK1 b - - 0 31",
+   "truth_source": "lichess_puzzles/02c1a carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 2018
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-037Me",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/pp3pbp/1qpp4/3p1NQ1/2P1r3/8/PP3RPP/1RB4K b - - 2 21",
+   "truth_source": "lichess_puzzles/037Me carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 657
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02Jjx",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2r2k2/p4p2/1p2p2P/6QP/2r1P3/2q5/P7/1K1R3R w - - 3 30",
+   "truth_source": "lichess_puzzles/02Jjx carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1677
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02jym",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3k1r2/ppp5/2q2n2/3p2Q1/3P3R/1N3PP1/PP2r1P1/1K5R b - - 4 27",
+   "truth_source": "lichess_puzzles/02jym carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 950
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00q8C",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1rb3k1/p2q2bp/2p4r/2P1p1p1/3pPp2/1P1P1P2/PB1NN1KP/1R2QR2 b - - 0 22",
+   "truth_source": "lichess_puzzles/00q8C carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 830
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-039vE",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rn2k3/pp3p2/2pp4/4p1Q1/2P1P1b1/2NP2Pq/PP3P1N/R4R1K b q - 0 20",
+   "truth_source": "lichess_puzzles/039vE carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 991
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-0380K",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5r1/ppp2p1k/2np1P1q/6p1/4PNP1/1N6/PPP5/2KR3Q w - - 0 30",
+   "truth_source": "lichess_puzzles/0380K carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 918
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02gZJ",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/p4p1p/8/2bB2p1/4r1P1/5Q1P/PP3PK1/4q3 w - - 0 38",
+   "truth_source": "lichess_puzzles/02gZJ carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1300
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01Gqt",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4Q3/6bk/6pp/pp6/8/P2qBP1P/1P6/K1R5 b - - 0 37",
+   "truth_source": "lichess_puzzles/01Gqt carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1411
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02YCM",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4rrk1/2p2pbp/1p6/4PNNp/3q1P2/pP1P3P/P2Q4/2KR3R b - - 0 23",
+   "truth_source": "lichess_puzzles/02YCM carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1362
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01c20",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2kr3r/Qpp3pp/6n1/nq1Pp1p1/4B1P1/B1P4P/1P6/2KbR3 w - - 0 25",
+   "truth_source": "lichess_puzzles/01c20 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1512
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00ocD",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1R6/8/8/4p3/4Nk1p/5P1P/6PK/r3b3 b - - 15 48",
+   "truth_source": "lichess_puzzles/00ocD carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 962
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02rHW",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5r1/2b5/p4n1p/3p2k1/3P4/3BP1Pb/PP3P2/3Q2K1 w - - 0 29",
+   "truth_source": "lichess_puzzles/02rHW carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1161
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01Y67",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3rr3/3q2pk/5b1p/pppB1b1Q/2P5/KP1n4/P4P2/2B3RR w - - 0 34",
+   "truth_source": "lichess_puzzles/01Y67 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1762
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-022ib",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2kr4/2p2pp1/8/1R2PP1p/6n1/8/1Q4PP/3q2BK b - - 2 28",
+   "truth_source": "lichess_puzzles/022ib carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1589
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-036i1",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4B3/8/1p5p/2p2bp1/PPkp1p2/2P2P1P/3K2P1/8 w - - 1 41",
+   "truth_source": "lichess_puzzles/036i1 carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1660
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02Wym",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1b1r1k1/ppp2ppp/1n6/8/3qNPQ1/6P1/P5BP/R3RK2 w - - 4 19",
+   "truth_source": "lichess_puzzles/02Wym carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1307
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01rGp",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1r6/5pkp/6p1/8/8/8/1R3PPP/rR4K1 b - - 0 39",
+   "truth_source": "lichess_puzzles/01rGp carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 861
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-0265C",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/2p1r3/1p1p2p1/p2P2N1/P1P3PQ/3bq2P/5R1K/8 w - - 1 41",
+   "truth_source": "lichess_puzzles/0265C carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1481
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00VSe",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6nr/1pN2ppp/p2Qbk2/4p3/3Bq3/8/PP2BPPP/5K1R b - - 0 19",
+   "truth_source": "lichess_puzzles/00VSe carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1021
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02VgX",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1bq2k1/5R2/pp2p2b/2ppN3/3P4/3B4/PPP3PP/6K1 w - - 0 25",
+   "truth_source": "lichess_puzzles/02VgX carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 989
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00wPZ",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1b2rk1/ppp2ppp/8/1B1p4/3bn3/5N2/PPP2qPP/RNBQR2K b - - 1 12",
+   "truth_source": "lichess_puzzles/00wPZ carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1413
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-02Nya",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3k3r/pp3Bb1/2npQ2p/q5p1/5p2/8/PPP2BPP/3N2K1 w - - 0 21",
+   "truth_source": "lichess_puzzles/02Nya carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1200
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01mLC",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/p1q4p/5Pp1/1ppb4/3n1PQ1/2KP4/PP6/2R1R3 b - - 1 27",
+   "truth_source": "lichess_puzzles/01mLC carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1853
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-00JfN",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r6r/1bpnk3/1p1pB3/pP1P4/P3PQP1/2b2N1q/2P2P2/R3R1K1 w - - 0 25",
+   "truth_source": "lichess_puzzles/00JfN carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 971
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "control. Absence of a fork LABEL is not proof that no fork exists; this is the same control shape that measured 0.0% false positives for CG-08-24.",
+   "item_id": "p0801c-01lcr",
+   "row_ids": [
+    "CG-08-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2r3k1/5p1p/4pQpP/Bb1p4/p2P4/q2BPP2/1rPK2P1/3R3R b - - 0 25",
+   "truth_source": "lichess_puzzles/01lcr carries a mate theme and no fork theme",
+   "prompt": "Can you win material with a knight fork here?",
+   "rating": 1688
+  }
+ ]
+}

@@ -980,3 +980,253 @@ def _to_objid(maybe_id: str):
     except Exception:
         # Some older puzzle docs may have string _id values. Fall back.
         return maybe_id
+
+
+# ═════════════════════════════════════════════════════════════════════
+# PROBE PATH -- the AS provider's delivery surface
+#
+# Added here rather than as a second diagnostic, because this router
+# already holds the auth, the no-leakage discipline and the attempt
+# storage, and the pack's §2 says not to duplicate working
+# infrastructure. What the probe path adds over /start and /attempt:
+#
+#   * items keyed to CATALOGUE ROWS, not to a concept label
+#   * task types beyond "find the move"
+#   * confidence captured in the SAME request as the answer, which is
+#     the only way it can be before feedback by construction
+#   * control items, whose correct answer is "nothing here"
+#   * one to three taps, because the measured median on the 20-item run
+#     is one answer per session
+#
+# Endpoints (under /api/diagnostic):
+#   GET  /diagnostic/probe/next          one item, answer stripped
+#   POST /diagnostic/probe/answer        grade, store, then reveal
+#   GET  /diagnostic/probe/observations  what the answers support so far
+# ═════════════════════════════════════════════════════════════════════
+
+PROBE_ATTEMPTS = "diagnostic_probe_attempts"
+
+
+class ProbeAnswerRequest(BaseModel):
+    item_id: str
+    # A move (SAN or UCI) for move tasks, or "yes"/"no" for a
+    # discrimination task. Omitted when answering none / unsure / skip.
+    answer: Optional[str] = None
+    answered_none: bool = False
+    unsure: bool = False
+    skipped: bool = False
+    hint_shown: bool = False
+    elapsed_s: Optional[float] = None
+    # Stated probability of being right, 0..1. It arrives WITH the answer
+    # and the server is what records that it came before feedback -- a
+    # client-supplied "before_feedback" flag would be the client vouching
+    # for itself.
+    confidence: Optional[float] = None
+
+
+def _probe_bank():
+    from services.detector_probe import load_item_bank
+    return load_item_bank()
+
+
+async def _answered_item_ids(user_id: str) -> set:
+    ids = await db[PROBE_ATTEMPTS].distinct("item_id", {"user_id": user_id})
+    return set(ids or [])
+
+
+async def _probe_attempts_for(user_id: str) -> List[Dict[str, Any]]:
+    cur = db[PROBE_ATTEMPTS].find({"user_id": user_id}, {"_id": 0})
+    return await cur.to_list(length=2000)
+
+
+def _as_probe_attempt(doc: Dict[str, Any]):
+    from services.detector_probe import ProbeAttempt
+    return ProbeAttempt(
+        item_id=doc["item_id"],
+        user_id=doc["user_id"],
+        answer=doc.get("answer"),
+        answers=tuple(doc.get("answers") or ()),
+        done=bool(doc.get("done")),
+        answered_none=bool(doc.get("answered_none")),
+        skipped=bool(doc.get("skipped")),
+        unsure=bool(doc.get("unsure")),
+        elapsed_s=doc.get("elapsed_s"),
+        hint_shown=bool(doc.get("hint_shown")),
+        retry_index=int(doc.get("retry_index") or 0),
+        confidence=doc.get("confidence"),
+        confidence_before_feedback=bool(doc.get("confidence_before_feedback")),
+    )
+
+
+@router.get("/probe/next")
+async def next_probe_item(
+    # Plain `None`, not Query(None). FastAPI infers a query parameter
+    # for a scalar either way, but Query(None) leaves a Query OBJECT as
+    # the Python default, so `row_id is None` is False whenever this is
+    # called as an ordinary function -- which silently filtered every
+    # item out and served nothing. The tests caught it; nothing in the
+    # HTTP path would have.
+    row_id: Optional[str] = None,
+    user: User = Depends(get_current_user),
+):
+    """Serve one unanswered item, with the answer removed.
+
+    Real items and controls are interleaved by the bank's own order and
+    nothing in the payload distinguishes them -- see public_item, which
+    builds the response by naming what goes out rather than by deleting
+    what must not.
+    """
+    from services.detector_probe import public_item
+
+    bank = _probe_bank()
+    if not bank:
+        raise HTTPException(status_code=503,
+                            detail="no probe item bank is installed")
+    done = await _answered_item_ids(user.user_id)
+    remaining = [i for k, i in sorted(bank.items()) if k not in done
+                 and (row_id is None or row_id in i.row_ids)]
+    if not remaining:
+        return {"item": None,
+                "remaining": 0,
+                "message": "nothing left to ask"}
+
+    # Serve the item belonging to the row we know LEAST about.
+    #
+    # Plain sorted order put every CG-08-01 control first, so a session
+    # that gets one answer -- the measured median on this product -- only
+    # ever probed one row, and the other rows stayed at zero forever
+    # while the bank looked full. Ordering by evidence held makes the
+    # first three taps of a session land on three different rows, which
+    # is the only way a one-answer session is worth anything.
+    counts: Dict[str, int] = {}
+    for doc in await _probe_attempts_for(user.user_id):
+        for r in (doc.get("row_ids") or []):
+            counts[r] = counts.get(r, 0) + 1
+
+    def _priority(item) -> tuple:
+        rows = item.row_ids or ("",)
+        # The row this item would most help, and a stable tiebreak so the
+        # order never depends on dict iteration.
+        return (min(counts.get(r, 0) for r in rows), item.item_id)
+
+    remaining.sort(key=_priority)
+    chosen = remaining[0]
+    return {"item": public_item(chosen),
+            "remaining": len(remaining),
+            "serving_row": min(chosen.row_ids or ("",),
+                               key=lambda r: counts.get(r, 0))}
+
+
+@router.post("/probe/answer")
+async def answer_probe_item(
+    request: ProbeAnswerRequest,
+    user: User = Depends(get_current_user),
+):
+    """Grade one answer, store it, and only then reveal the truth.
+
+    A second answer to the same item is stored as a retry rather than
+    replacing the first. The first unaided answer is the measurement;
+    letting a later one overwrite it would quietly turn every probe into
+    "can he get there eventually", which is a different question.
+    """
+    from services.detector_probe import grade_attempt
+
+    bank = _probe_bank()
+    item = bank.get(request.item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="unknown item")
+
+    prior = await db[PROBE_ATTEMPTS].count_documents(
+        {"user_id": user.user_id, "item_id": request.item_id})
+
+    doc: Dict[str, Any] = {
+        "user_id": user.user_id,
+        "item_id": item.item_id,
+        "row_ids": list(item.row_ids),
+        "task": item.task,
+        "answer": request.answer,
+        "answered_none": bool(request.answered_none),
+        "unsure": bool(request.unsure),
+        "skipped": bool(request.skipped),
+        "hint_shown": bool(request.hint_shown),
+        "retry_index": prior,
+        "elapsed_s": request.elapsed_s,
+        "confidence": request.confidence,
+        # Set by the SERVER, and only because the number arrived in the
+        # same request as the answer. There is no endpoint that accepts a
+        # confidence on its own, so there is no way to add one after
+        # seeing the verdict.
+        "confidence_before_feedback": request.confidence is not None,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "item_bank_truth_source": item.truth_source,
+    }
+
+    try:
+        outcome = grade_attempt(item, _as_probe_attempt(doc))
+    except ValueError as exc:
+        # A malformed item should never have been served. Record the
+        # answer anyway: losing a real person's answer to our own bug is
+        # worse than storing an ungraded one.
+        doc["verdict"] = "ungradable"
+        doc["grade_error"] = str(exc)
+        await db[PROBE_ATTEMPTS].insert_one(dict(doc))
+        logger.error("[probe] item %s could not be graded: %s",
+                     item.item_id, exc)
+        raise HTTPException(status_code=500,
+                            detail="this item could not be graded; your "
+                                   "answer was saved")
+
+    doc["verdict"] = outcome.verdict
+    doc["counts_toward_numerator"] = outcome.counts_toward_numerator
+    await db[PROBE_ATTEMPTS].insert_one(dict(doc))
+
+    remaining = len([k for k in bank
+                     if k not in await _answered_item_ids(user.user_id)])
+    return {
+        "verdict": outcome.verdict,
+        "counted": outcome.counts_toward_numerator,
+        "why_not_counted": outcome.reason,
+        # Safe now, and not one moment earlier.
+        "accepted_answers": list(item.accept),
+        "truth_source": item.truth_source,
+        "was_a_control": item.is_control(),
+        "remaining": remaining,
+    }
+
+
+@router.get("/probe/observations")
+async def probe_observations(user: User = Depends(get_current_user)):
+    """What his answers support so far, abstentions included.
+
+    Abstentions are returned, not filtered out. A row that is simply
+    missing from this list reads as a row he passed, and the whole point
+    of the AS provider is that an unanswered probe and a passed probe are
+    different facts.
+    """
+    # Importing the catalogue is what REGISTERS the rows. Without it the
+    # registry is empty, run_player_detectors has nothing to run, and
+    # this endpoint returns no findings AND no abstentions -- which reads
+    # exactly like a person with nothing wrong. Found by a test asserting
+    # the abstention list is non-empty.
+    import services.detector_catalogue  # noqa: F401
+    from services.detector_bus import PlayerContext, run_player_detectors
+
+    bank = _probe_bank()
+    docs = await _probe_attempts_for(user.user_id)
+    attempts = [_as_probe_attempt(d) for d in docs if d.get("item_id") in bank]
+
+    ctx = PlayerContext(user_id=user.user_id,
+                        probes={"items": bank, "attempts": attempts})
+    rows = ["CG-15-06", "CG-15-08", "CG-24-02"]
+    out = run_player_detectors(ctx, only=rows)
+    return {
+        "answers_recorded": len(docs),
+        "supported": out["fired"],
+        "abstained": out["skipped"],
+        "errors": out["errors"],
+        "evidence_mode": "EXERCISE",
+        "may_claim_real_behaviour": False,
+        "note": ("what he can do when asked. Never what he does when "
+                 "nobody asks -- that is the game-mode rows, measured "
+                 "separately and never merged with this."),
+    }

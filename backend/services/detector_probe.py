@@ -73,7 +73,9 @@ docs/detector_programme/active_diagnostic_pack/308_ROW_BUILD_AND_DIAGNOSTIC_SPEC
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -84,6 +86,7 @@ __all__ = [
     "ProbeOutcome", "ProbeObservation", "grade_attempt",
     "observation_from_attempts", "merge_with_game_evidence",
     "omitted_classes", "calibration_from_attempts",
+    "load_item_bank", "public_item",
     "EXERCISE_ONLY_CLAIMS", "CLAIMS_BARRED_UNDER_IMPOSED_TIME",
     "MIN_ATTEMPTS_FOR_TRAIT",
 ]
@@ -206,6 +209,11 @@ class ProbeItem:
     # candidate classes", explicitly "not all legal moves". Two moves in
     # one class count once, which is what stops "omitted an equivalent
     # redundant option" from reading as a miss.
+    # What he is asked, verbatim. Deliberately NOT secret and
+    # deliberately flat: "Your move." A prompt that says "you are under
+    # attack" turns an awareness probe into a defence probe, so the
+    # wording is part of the item's truth and travels with it.
+    prompt: str = ""
     required_classes: Tuple[str, ...] = ()
     # Which class each acceptable move belongs to, so a submitted move
     # can be credited to its class rather than matched literally.
@@ -572,6 +580,103 @@ def calibration_from_attempts(
             "gap": round(stated - observed, 3),
         }
     return {"n": len(rows), "brier": round(brier, 4), "bins": bins}
+
+
+_ITEM_BANK_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data", "probe_items.json")
+
+# Fields that must NEVER reach the client before the answer is in. The
+# `note` is on this list and that is not fussiness: a control item's note
+# literally says "control", which tells him the answer is no.
+_SECRET_ITEM_FIELDS = ("accept", "truth_source", "answer_is_none",
+                       "control_kind", "class_of_move", "note")
+
+
+def load_item_bank(path: Optional[str] = None) -> Dict[str, ProbeItem]:
+    """Read the generated item bank, dropping anything malformed.
+
+    An item that cannot be turned into a ProbeItem is skipped and logged
+    rather than served half-built: grade_attempt would raise on it at
+    answer time, which would lose a real person's answer.
+    """
+    target = path or _ITEM_BANK_PATH
+    try:
+        with open(target, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except Exception as exc:
+        logger.warning("[probe] no item bank at %s: %s", target, exc)
+        return {}
+
+    out: Dict[str, ProbeItem] = {}
+    for row in raw.get("items") or []:
+        try:
+            item = ProbeItem(
+                item_id=str(row["item_id"]),
+                row_ids=tuple(row.get("row_ids") or ()),
+                task=str(row["task"]),
+                fen=str(row["fen"]),
+                control_kind=str(row.get("control_kind") or "real"),
+                accept=tuple(row.get("accept") or ()),
+                truth_source=str(row.get("truth_source") or ""),
+                max_taps=int(row.get("max_taps") or 2),
+                imposed_time_s=row.get("imposed_time_s"),
+                answer_is_none=bool(row.get("answer_is_none")),
+                prompt=str(row.get("prompt") or ""),
+                required_classes=tuple(row.get("required_classes") or ()),
+                class_of_move=dict(row.get("class_of_move") or {}),
+                note=str(row.get("note") or ""),
+            )
+        except Exception as exc:
+            logger.warning("[probe] skipping malformed item %r: %s",
+                           row.get("item_id"), exc)
+            continue
+        if item.task not in TASK_TYPES:
+            logger.warning("[probe] skipping %s: unknown task %r",
+                           item.item_id, item.task)
+            continue
+        if not item.truth_source:
+            logger.warning("[probe] skipping %s: no truth_source",
+                           item.item_id)
+            continue
+        if not item.accept and not item.answer_is_none:
+            logger.warning("[probe] skipping %s: accepts nothing",
+                           item.item_id)
+            continue
+        out[item.item_id] = item
+    return out
+
+
+def public_item(item: ProbeItem) -> Dict[str, Any]:
+    """The item as the client may see it, before an answer is given.
+
+    Built by naming what goes OUT rather than deleting what must not, so
+    a field added to ProbeItem later cannot leak by default.
+
+    `side_to_move` is stated explicitly. The same omission on the
+    existing diagnostic path made every card print "Black to move"
+    regardless of the truth, and 53.5% of those positions were White's.
+    """
+    side = None
+    if _chess is not None:
+        try:
+            side = "white" if _chess.Board(item.fen).turn else "black"
+        except Exception:
+            side = None
+    return {
+        "item_id": item.item_id,
+        "task": item.task,
+        "fen": item.fen,
+        "side_to_move": side,
+        "max_taps": item.max_taps,
+        "imposed_time_s": item.imposed_time_s,
+        "prompt": item.prompt,
+        # Offered on every item, so that offering it is not itself a clue.
+        "may_answer_unsure": True,
+        "may_answer_none": item.task in ("threat_id",
+                                         "concept_discrimination"),
+        "asks_confidence": True,
+    }
 
 
 def merge_with_game_evidence(*_args: Any, **_kwargs: Any) -> None:

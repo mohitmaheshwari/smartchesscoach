@@ -1,0 +1,423 @@
+"""The probe delivery surface: /diagnostic/probe/{next,answer,observations}.
+
+This is the test that answers "can one probe reach a real person and come
+back graded", which is the thing the whole AS provider was built for and
+the thing no amount of item authoring substitutes for.
+
+The pack's Batch 1 names the cases it wants covered -- skip, hints,
+retries, equivalent solutions and no feedback leakage -- and each has its
+own test below.
+
+An in-memory stand-in for Mongo; the route functions are called directly
+with a User, so no HTTP client or live backend is needed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+
+import pytest
+
+_BACKEND_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, _BACKEND_ROOT)
+
+from fastapi import HTTPException                              # noqa: E402
+
+from routes import diagnostic as routes                        # noqa: E402
+from routes.auth import User                                   # noqa: E402
+from services.detector_probe import (ProbeItem, load_item_bank,  # noqa: E402
+                                     public_item)
+
+
+# ---------------------------------------------------------------------
+# a very small Mongo
+# ---------------------------------------------------------------------
+def _matches(doc, query):
+    for key, cond in (query or {}).items():
+        value = doc.get(key)
+        if isinstance(cond, dict):
+            for op, arg in cond.items():
+                if op == "$in" and value not in arg:
+                    return False
+                if op == "$ne" and value == arg:
+                    return False
+        elif value != cond:
+            return False
+    return True
+
+
+class _Cursor:
+    def __init__(self, rows):
+        self._rows = rows
+
+    async def to_list(self, length=None):
+        return [dict(r) for r in self._rows[:length]]
+
+
+class _Coll:
+    def __init__(self):
+        self.rows = []
+
+    def find(self, query=None, projection=None):
+        return _Cursor([r for r in self.rows if _matches(r, query)])
+
+    async def insert_one(self, doc):
+        self.rows.append(dict(doc))
+
+    async def count_documents(self, query):
+        return len([r for r in self.rows if _matches(r, query)])
+
+    async def distinct(self, field, query=None):
+        return sorted({r.get(field) for r in self.rows
+                       if _matches(r, query) and r.get(field) is not None})
+
+
+class _DB:
+    def __init__(self):
+        self._colls = {}
+
+    def __getitem__(self, name):
+        return self._colls.setdefault(name, _Coll())
+
+    def __getattr__(self, name):
+        return self[name]
+
+
+def _user(uid="u1"):
+    return User(user_id=uid, email="%s@example.test" % uid, name=uid)
+
+
+def _run(coro):
+    return asyncio.get_event_loop().run_until_complete(coro)
+
+
+@pytest.fixture(autouse=True)
+def _db():
+    db = _DB()
+    routes.set_db(db)
+    yield db
+    routes.set_db(None)
+
+
+# A tiny bank, so the tests do not depend on what the generator last
+# produced. The FEN is the one verified in code in test_detector_probe.
+FEN = "r3k2r/ppp2ppp/8/3N4/8/8/PPP2PPP/R3K2R w - - 0 1"
+SRC = "test fixture, verified in code"
+
+BANK = {
+    "real1": ProbeItem(item_id="real1", row_ids=("CG-05-02", "CG-24-02"),
+                       task="board_move", fen=FEN, accept=("Nxc7+",),
+                       truth_source=SRC, prompt="Your move."),
+    "real2": ProbeItem(item_id="real2", row_ids=("CG-05-02", "CG-24-02"),
+                       task="board_move", fen=FEN, accept=("Nxc7+",),
+                       truth_source=SRC, prompt="Your move."),
+    "ctrl1": ProbeItem(item_id="ctrl1", row_ids=("CG-08-01",),
+                       task="concept_discrimination", fen=FEN,
+                       accept=("no",), control_kind="no_opportunity",
+                       truth_source=SRC, max_taps=1,
+                       prompt="Can you win material with a knight fork here?",
+                       note="control. Absence of a label is not proof."),
+}
+
+
+@pytest.fixture(autouse=True)
+def _bank(monkeypatch):
+    monkeypatch.setattr(routes, "_probe_bank", lambda: dict(BANK))
+    yield
+
+
+# =====================================================================
+# NO FEEDBACK LEAKAGE -- the one that matters most
+# =====================================================================
+
+def test_the_served_item_carries_none_of_the_answer_fields():
+    out = _run(routes.next_probe_item(user=_user()))
+    item = out["item"]
+    for forbidden in ("accept", "truth_source", "answer_is_none",
+                      "control_kind", "class_of_move", "note"):
+        assert forbidden not in item, forbidden
+
+
+def test_a_control_item_is_indistinguishable_from_a_real_one():
+    """If the payload differs in shape, the shape IS the answer."""
+    real = public_item(BANK["real1"])
+    ctrl = public_item(BANK["ctrl1"])
+    assert set(real) == set(ctrl)
+    # And nothing in the control's payload says "control".
+    assert "control" not in str(ctrl).lower()
+
+
+def test_offering_unsure_does_not_depend_on_the_answer():
+    """Offering 'unsure' only on hard items would itself be a hint."""
+    assert public_item(BANK["real1"])["may_answer_unsure"] is True
+    assert public_item(BANK["ctrl1"])["may_answer_unsure"] is True
+
+
+def test_the_truth_is_revealed_only_after_an_answer_is_submitted():
+    served = _run(routes.next_probe_item(user=_user()))["item"]
+    assert "accepted_answers" not in served
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7"),
+        user=_user()))
+    assert res["accepted_answers"] == ["Nxc7+"]
+    assert res["truth_source"] == SRC
+
+
+def test_side_to_move_is_stated_and_correct():
+    """The omission that made every legacy card print 'Black to move'."""
+    assert public_item(BANK["real1"])["side_to_move"] == "white"
+
+
+# =====================================================================
+# EQUIVALENT SOLUTIONS
+# =====================================================================
+
+def test_a_uci_answer_is_accepted_for_a_san_authored_item():
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7"),
+        user=_user()))
+    assert res["verdict"] == "correct"
+    assert res["counted"] is True
+
+
+def test_a_san_answer_is_accepted_too():
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="Nxc7+"),
+        user=_user()))
+    assert res["verdict"] == "correct"
+
+
+# =====================================================================
+# SKIP and UNSURE
+# =====================================================================
+
+def test_a_skip_is_stored_and_is_not_a_wrong_answer(_db):
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", skipped=True),
+        user=_user()))
+    assert res["verdict"] == "skipped"
+    assert res["counted"] is False
+    assert len(_db[routes.PROBE_ATTEMPTS].rows) == 1
+
+
+def test_unsure_is_stored_and_is_not_a_wrong_answer():
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", unsure=True),
+        user=_user()))
+    assert res["verdict"] == "skipped"
+    assert res["counted"] is False
+
+
+# =====================================================================
+# HINTS and RETRIES
+# =====================================================================
+
+def test_a_solve_after_a_hint_is_stored_graded_and_not_counted():
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7",
+                                  hint_shown=True),
+        user=_user()))
+    assert res["verdict"] == "correct"
+    assert res["counted"] is False
+    assert "hint" in res["why_not_counted"]
+
+
+def test_a_second_answer_is_a_retry_and_the_first_is_kept(_db):
+    """The first unaided answer is the measurement. Letting a later one
+    overwrite it turns every probe into 'can he get there eventually'."""
+    _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="Nb4"),
+        user=_user()))
+    second = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7"),
+        user=_user()))
+    rows = _db[routes.PROBE_ATTEMPTS].rows
+    assert len(rows) == 2
+    assert [r["retry_index"] for r in rows] == [0, 1]
+    assert rows[0]["verdict"] == "incorrect"      # the first still stands
+    assert second["verdict"] == "correct"
+    assert second["counted"] is False             # but it does not count
+
+
+# =====================================================================
+# SERVING ORDER
+# =====================================================================
+
+def test_an_answered_item_is_never_served_again():
+    first = _run(routes.next_probe_item(user=_user()))["item"]["item_id"]
+    _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id=first, answer="d5c7"),
+        user=_user()))
+    second = _run(routes.next_probe_item(user=_user()))["item"]
+    assert second["item_id"] != first
+
+
+def test_one_persons_answers_do_not_affect_another():
+    first = _run(routes.next_probe_item(user=_user("a")))["item"]["item_id"]
+    _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id=first, answer="d5c7"),
+        user=_user("a")))
+    other = _run(routes.next_probe_item(user=_user("b")))["item"]
+    assert other["item_id"] == first
+
+
+def test_the_first_taps_spread_across_rows_rather_than_draining_one():
+    """With a measured median of ONE answer per session, serving items in
+    name order means every short session probes the same single row and
+    the rest stay at zero while the bank looks full."""
+    # This fixture bank holds only two distinct rows, so two taps is the
+    # most that CAN differ; the third must repeat and that is correct.
+    # The shipped bank has four rows and is checked separately below.
+    u = _user()
+    served = []
+    for _ in range(2):
+        out = _run(routes.next_probe_item(user=u))
+        item = out["item"]
+        if item is None:
+            break
+        served.append(out["serving_row"])
+        _run(routes.answer_probe_item(
+            routes.ProbeAnswerRequest(item_id=item["item_id"], skipped=True),
+            user=u))
+    assert len(set(served)) == len(served) == 2, served
+
+
+def test_on_the_shipped_bank_the_first_three_taps_hit_three_rows(monkeypatch):
+    bank = load_item_bank()
+    if not bank:
+        pytest.skip("no generated item bank in this checkout")
+    monkeypatch.setattr(routes, "_probe_bank", lambda: bank)
+    u = _user("shipped")
+    served = []
+    for _ in range(3):
+        out = _run(routes.next_probe_item(user=u))
+        item = out["item"]
+        if item is None:
+            break
+        served.append(out["serving_row"])
+        _run(routes.answer_probe_item(
+            routes.ProbeAnswerRequest(item_id=item["item_id"], skipped=True),
+            user=u))
+    assert len(set(served)) == 3, served
+
+
+def test_row_id_filters_what_is_served():
+    out = _run(routes.next_probe_item(row_id="CG-08-01", user=_user()))
+    assert out["item"]["item_id"] == "ctrl1"
+
+
+def test_running_out_of_items_is_a_clean_answer_not_an_error():
+    u = _user()
+    for item_id in ("real1", "real2", "ctrl1"):
+        _run(routes.answer_probe_item(
+            routes.ProbeAnswerRequest(item_id=item_id, skipped=True), user=u))
+    out = _run(routes.next_probe_item(user=u))
+    assert out["item"] is None
+    assert out["remaining"] == 0
+
+
+def test_an_unknown_item_is_rejected():
+    with pytest.raises(HTTPException) as exc:
+        _run(routes.answer_probe_item(
+            routes.ProbeAnswerRequest(item_id="nope", answer="d5c7"),
+            user=_user()))
+    assert exc.value.status_code == 404
+
+
+# =====================================================================
+# CONFIDENCE: the server decides that it came before feedback
+# =====================================================================
+
+def test_confidence_arrives_with_the_answer_and_the_server_marks_it(_db):
+    _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7",
+                                  confidence=0.8),
+        user=_user()))
+    row = _db[routes.PROBE_ATTEMPTS].rows[0]
+    assert row["confidence"] == 0.8
+    assert row["confidence_before_feedback"] is True
+
+
+def test_no_confidence_means_the_flag_is_false(_db):
+    _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7"),
+        user=_user()))
+    assert _db[routes.PROBE_ATTEMPTS].rows[0][
+        "confidence_before_feedback"] is False
+
+
+def test_the_client_cannot_vouch_for_its_own_timing():
+    """There is no field for it, so a client claiming the number came
+    first is simply not asked."""
+    fields = set(routes.ProbeAnswerRequest.model_fields)
+    assert "confidence_before_feedback" not in fields
+
+
+def test_there_is_no_endpoint_that_takes_a_confidence_on_its_own():
+    """Which is what makes 'before feedback' true by construction."""
+    paths = [r.path for r in routes.router.routes]
+    assert "/diagnostic/probe/confidence" not in paths
+
+
+# =====================================================================
+# OBSERVATIONS
+# =====================================================================
+
+def test_observations_report_abstentions_and_not_just_findings():
+    out = _run(routes.probe_observations(user=_user()))
+    assert out["answers_recorded"] == 0
+    assert out["abstained"], "a row missing from the list reads as passed"
+    assert out["evidence_mode"] == "EXERCISE"
+    assert out["may_claim_real_behaviour"] is False
+
+
+def test_observations_stay_exercise_mode_once_answers_exist():
+    u = _user()
+    for item_id in ("real1", "real2"):
+        _run(routes.answer_probe_item(
+            routes.ProbeAnswerRequest(item_id=item_id, answer="d5c7",
+                                      confidence=0.8), user=u))
+    out = _run(routes.probe_observations(user=u))
+    assert out["answers_recorded"] == 2
+    assert out["evidence_mode"] == "EXERCISE"
+    # Two answers cannot carry a trait, so every row still abstains.
+    assert out["supported"] == {}
+    assert out["abstained"]
+
+
+def test_no_item_bank_is_a_503_and_not_an_empty_pass(monkeypatch):
+    monkeypatch.setattr(routes, "_probe_bank", lambda: {})
+    with pytest.raises(HTTPException) as exc:
+        _run(routes.next_probe_item(user=_user()))
+    assert exc.value.status_code == 503
+
+
+# =====================================================================
+# the shipped bank
+# =====================================================================
+
+def test_the_generated_bank_loads_and_every_item_is_servable():
+    bank = load_item_bank()
+    if not bank:
+        pytest.skip("no generated item bank in this checkout")
+    assert len(bank) >= 100
+    for item in bank.values():
+        pub = public_item(item)
+        assert pub["fen"]
+        assert pub["side_to_move"] in ("white", "black")
+        assert pub["prompt"]
+        for forbidden in ("accept", "truth_source", "control_kind", "note"):
+            assert forbidden not in pub
+
+
+def test_the_generated_bank_contains_controls_and_reals():
+    bank = load_item_bank()
+    if not bank:
+        pytest.skip("no generated item bank in this checkout")
+    controls = [i for i in bank.values() if i.is_control()]
+    reals = [i for i in bank.values() if not i.is_control()]
+    assert controls, "without a control the bank cannot measure anything"
+    assert reals
