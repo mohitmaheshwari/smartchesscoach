@@ -141,6 +141,12 @@ services:
       - PERSONALIZED_GAME_REVIEW_COACH_ROLLOUT=${PERSONALIZED_GAME_REVIEW_COACH_ROLLOUT:-validation}
       - PERSONALIZED_GAME_REVIEW_QUALITY_V2_ENABLED=${PERSONALIZED_GAME_REVIEW_QUALITY_V2_ENABLED:-false}
       - HOME_REPLAY_DIAGNOSTIC_ENABLED=${HOME_REPLAY_DIAGNOSTIC_ENABLED:-false}
+      # The micro-assessment. Default OFF: with this false the routes
+      # answer 'feature_disabled' and the frontend card renders
+      # nothing, so deploying the code exposes nobody. Turning it on
+      # ALSO needs users.feature_flags.micro_assessment.enabled per
+      # player, so a pilot cohort is a flag grant and never a deploy.
+      - MICRO_ASSESSMENT_ENABLED=${MICRO_ASSESSMENT_ENABLED:-false}
       - CAUSAL_PERSONAL_CAPTIONS_ENABLED=${CAUSAL_PERSONAL_CAPTIONS_ENABLED:-0}
       - COACHING_CONTEXT_V1_ENABLED=${COACHING_CONTEXT_V1_ENABLED:-false}
       - COACHING_CONTEXT_V1_ROLES=${COACHING_CONTEXT_V1_ROLES:-admin,super_admin}
