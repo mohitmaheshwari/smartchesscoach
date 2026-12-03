@@ -182,11 +182,134 @@ def _trapped_adapter(ctx: MoveContext) -> Optional[Dict[str, Any]]:
     }
 
 
+# --------------------------------------------------------------------------
+# deflection_puzzle_proof: 391 lines, carrying its own 2026-09-22
+# measurement in its docstring, and called by nothing at all until today.
+#
+# THAT DOCSTRING'S 91.5% DOES NOT TRANSFER TO THIS ROW. It measured
+# `build_deflection_proof`, the missed side, which carries a 100cp floor.
+# Re-measured through this adapter on 400 of the same Lichess label on
+# 2026-12-03: 85.5% counting a deflection anywhere in the played line,
+# 59.8% requiring the played move itself to be the lure. A row does not
+# inherit another function's recall, which is the whole reason for
+# re-measuring rather than registering on the number already on file.
+#
+# The waiver registry said CG-08-14 Deflection was "board-provable;
+# algorithm not yet written". The algorithm was written in September. This
+# is precisely the failure this module's own docstring was written about:
+# "the programme reported many of their rows as 'no algorithm at all'
+# because the catalogue mapping never credited them." Mohit, 2026-12-03:
+# "This is on you and you didn't do it."
+#
+# NO ENGINE NEEDED. The prover wants the line after the best move, and
+# `pv_after_best` is already stored on the row. Measured 2026-12-03 over
+# 150 analyses: of 687 moves losing 100cp or more, 595 carry one (86.6%).
+# The prover applies its own 100cp floor, so that is the real denominator
+# and not a sample of it.
+# --------------------------------------------------------------------------
+
+_DEFLECTION_FACTS = (
+    "guard_piece", "guard_square", "guard_forced_to",
+    "target_square", "target_piece", "lure_move",
+    "deflection_ply_in_line", "deflection_is_immediate",
+    "payoff_move", "payoff_ply_in_line",
+)
+
+
+def _deflection_adapter(ctx: MoveContext) -> Optional[Dict[str, Any]]:
+    try:
+        from services.deflection_puzzle_proof import (
+            build_deflection_proof, verify_created_deflection)
+    except ImportError:                                        # noqa: BLE001
+        return None
+    row = ctx.row or {}
+    played = ctx.move.uci()
+
+    def _facts(d: Dict[str, Any]) -> Dict[str, Any]:
+        return {k: d[k] for k in _DEFLECTION_FACTS if k in d}
+
+    # He PLAYED one. The lure has to be the move itself. A deflection that
+    # only appears four plies into the engine's continuation is something
+    # the LINE does, not something he did, and crediting him for it is the
+    # attribution error this programme keeps rediscovering -- so
+    # `deflection_is_immediate` is required rather than reported.
+    # A deflection that lands later in the line is NOT false -- measured
+    # 2026-12-03 on 400 puzzles, requiring immediacy took recall on
+    # Lichess's own `deflection` label from 85.5% to 59.8%, so about a
+    # third of the
+    # motif genuinely resolves two or more plies in. It is a DIFFERENT
+    # claim: "the line you played contains a deflection", not "you
+    # deflected". Two outcomes rather than one threshold, so a caption
+    # can say the true sentence instead of the available one.
+    hit = verify_created_deflection(ctx.board, played,
+                                    row.get("pv_after_played") or ())
+    if isinstance(hit, dict):
+        immediate = bool(hit.get("deflection_is_immediate"))
+        return {
+            "outcome": "delivered" if immediate else "delivered_in_line",
+            "mechanism": "deflection",
+            "served_by": "services/deflection_puzzle_proof.py",
+            "executing_move": played,
+            "on_played_move": immediate,
+            "deflection_ply_in_line": hit.get("deflection_ply_in_line"),
+            "proof": _facts(hit),
+            # Measured through THIS adapter, n=400, 2026-12-03. The
+            # 91.5% in the prover's docstring is NOT this number: that
+            # run measured `build_deflection_proof` on the missed side,
+            # and quoting it here would be one function vouching for
+            # another.
+            "recall_on_independent_labels": (
+                "on 400 Lichess `deflection` puzzles, 2026-12-03: 59.8% "
+                "as an immediate deflection, 85.5% counting later plies; "
+                "cross-fire 3.0%, all 12 on `discoveredAttack`"),
+        }
+
+    # He MISSED one: the best move was a deflection and he played something
+    # else. The prover refuses cp_loss under 100 on its own.
+    bundle = build_deflection_proof(
+        ctx.board, played,
+        row.get("best_move_uci") or row.get("best_move") or "",
+        row.get("pv_after_best") or (),
+        row.get("cp_loss"))
+    if bundle is None:
+        return None
+    facts = bundle.verifier.facts[0] if bundle.verifier.facts else {}
+    return {
+        "outcome": "missed",
+        "mechanism": "deflection",
+        "served_by": "services/deflection_puzzle_proof.py",
+        "executing_move": row.get("best_move_uci") or row.get("best_move"),
+        "played_instead": played,
+        "on_played_move": False,
+        "proof": _facts(facts if isinstance(facts, dict) else {}),
+        # The missed side has NO measurement of its own yet. The 2026-12-03
+        # run measured only the delivered side, because a Lichess solution
+        # is evidence of a deflection played and not of one passed over.
+        # Saying so is the difference between an unmeasured row and a row
+        # borrowing a number.
+        "recall_on_independent_labels": None,
+        "measurement_status": "the missed side is unmeasured; the "
+                              "delivered side read 85.5% on 400 Lichess "
+                              "`deflection` puzzles on 2026-12-03",
+    }
+
+
 register(DetectorSpec(
     detector_id="CG-08-24", name="Trapped piece",
     quality_id="motif:trapped_piece",
     fn=_trapped_adapter,
     needs=frozenset({"after_board"}),
+))
+
+
+register(DetectorSpec(
+    detector_id="CG-08-14", name="Deflection",
+    # The prover's own constant, so the grade follows the thing measured.
+    # It has no entry in detector_quality yet, which fails closed to
+    # SHADOW -- correct until the measurement below is on file.
+    quality_id="tactic:deflection_with_stored_payoff",
+    fn=_deflection_adapter,
+    needs=frozenset(),
 ))
 
 

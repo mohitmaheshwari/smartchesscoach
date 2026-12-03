@@ -79,7 +79,7 @@ WAIVERS = os.path.join(BACKEND, "data", "detector_waivers.json")
 # stopped being true the moment the extractor ran. The stale blocker is
 # why the waiver reasons now come from the file that holds them rather
 # than a bucket sentence.
-COVERAGE_FLOOR = 221
+COVERAGE_FLOOR = 222
 
 VALID_NAMESPACES = {
     # Added 2026-12-02 with CG-15-06, CG-15-08 and CG-24-02, the first
