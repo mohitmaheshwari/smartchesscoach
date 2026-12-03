@@ -170,12 +170,21 @@ true by hand).
      games and rules.
    - *Unblocking step:* run Opus on the same 108 Round 2 stops (about $8), with
      the framing check, and hand-read the same 12.
+   - **Measured 2026-12-03, same 108 stops:** Opus passed 94 (Sonnet 89); the
+     second-model checker then flagged 1 Opus stop and 13 Sonnet stops, every
+     one a real error on reading (mostly whose move it is). Opus cost about
+     8 cents a stop against Sonnet's 2.6. **Answer: Opus writes.**
 2. **How is the framing check built?**
    - *Why open:* "you" and "they" can be checked in code against each line's
      mover; the verdict wording needs either a word list or a second model call
      that reads facts and script.
    - *Unblocking step:* build both on the 108 stops and keep the one that catches
      the two known errors without new false alarms.
+   - **Measured 2026-12-03:** the code check catches 1 of the 2 known errors
+     ("not really free") and nothing wrong in Opus's scripts; the second-model
+     checker (Sonnet, a different model from the writer) catches both, and all
+     14 of its flags on the 183 passed scripts were real errors when read.
+     About 2 cents a stop. **Answer: both run; either one failing holds the stop.**
 3. **When the PC is off, is "preparing" acceptable for the test accounts?**
    - *Why open:* Mohit's call. Pre-generating the latest five games covers most
      presses.
@@ -186,7 +195,7 @@ true by hand).
 ## 7. Before any code
 
 - ~~Mohit signs this document.~~ Signed 2026-12-03.
-- Open questions 1 and 2 are measured on the Round 2 stops.
+- ~~Open questions 1 and 2 are measured on the Round 2 stops.~~ Measured 2026-12-03 (section 6).
 - Re-check that no open PR or branch touches `GameDecryptionV5.jsx`,
   `GameStoryPanel.jsx`, `LineBoardPanel.jsx`, `useLineBoard` or the chessboard
   component. (Checked 2026-12-03: only PR #1, a stale March bulk PR to `main`.)
