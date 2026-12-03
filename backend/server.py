@@ -682,6 +682,7 @@ from routes import reviewer as reviewer_routes
 from routes import diagnostic as diagnostic_routes
 from routes import reply_check as reply_check_routes
 from routes import product_events as product_events_routes
+from routes import micro_assessment as micro_assessment_routes
 from routes import behavior_study as behavior_study_routes
 from routes import live_play as live_play_routes  # Play vs Human (Lichess)
 from routes import line_board as line_board_routes
@@ -753,6 +754,7 @@ billing_routes.set_db(db)
 reviewer_routes.set_db(db)
 diagnostic_routes.set_db(db)
 product_events_routes.set_db(db)
+micro_assessment_routes.set_db(db)
 behavior_study_routes.set_db(db)
 live_play_routes.set_db(db)
 
@@ -874,6 +876,10 @@ app.include_router(academy_games_routes.router, prefix="/api")
 app.include_router(
     product_events_routes.router, prefix="/api/analytics"
 )
+# The micro-assessment. Gated by MICRO_ASSESSMENT_ENABLED and, per
+# user, by feature_flags.micro_assessment.enabled, so a limited pilot
+# cohort is a flag grant rather than a deploy.
+app.include_router(micro_assessment_routes.router, prefix="/api")
 app.include_router(behavior_study_routes.router, prefix="/api")
 app.include_router(coaching_patterns_routes.router, prefix="/api")
 

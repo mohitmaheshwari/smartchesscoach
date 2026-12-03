@@ -145,6 +145,11 @@ class AssessmentItem:
     solution_seen_before: bool = False
     #: True when this position came from a game he has already reviewed.
     previously_reviewed: bool = False
+    #: Stratification keys for the denominator. CG-15-12's ruling
+    #: requires the denominator stratified by assessment mode, sequence
+    #: depth and complexity, so those travel with the item and onto the
+    #: answer event. Pairs rather than a dict to stay immutable.
+    strata: Tuple[Tuple[str, str], ...] = ()
 
     @property
     def is_novel(self) -> bool:
@@ -426,6 +431,12 @@ def _stored_item(it: AssessmentItem) -> Dict[str, Any]:
         "source_game_id": it.source_game_id,
         "retention_of": it.retention_of,
         "captures_confidence": it.captures_confidence,
+        "mode": it.mode,
+        "prior_exposure": int(it.prior_exposure),
+        "concept_disclosed": bool(it.concept_disclosed),
+        "solution_seen_before": bool(it.solution_seen_before),
+        "previously_reviewed": bool(it.previously_reviewed),
+        "strata": {k: v for k, v in it.strata},
         "feedback_correct": it.feedback_correct,
         "feedback_wrong": it.feedback_wrong,
     }
@@ -450,6 +461,13 @@ def item_from_stored(row: Mapping[str, Any]) -> AssessmentItem:
         source_game_id=row.get("source_game_id"),
         retention_of=row.get("retention_of"),
         captures_confidence=bool(row.get("captures_confidence")),
+        mode=str(row.get("mode") or "independent"),
+        prior_exposure=int(row.get("prior_exposure") or 0),
+        concept_disclosed=bool(row.get("concept_disclosed")),
+        solution_seen_before=bool(row.get("solution_seen_before")),
+        previously_reviewed=bool(row.get("previously_reviewed")),
+        strata=tuple(sorted((str(k), str(v)) for k, v in
+                            (row.get("strata") or {}).items())),
     )
 
 
@@ -502,6 +520,7 @@ def answer_event(item: AssessmentItem, response: Mapping[str, Any], *,
         # traceable and cannot be counted as independent observations.
         shared_with=[c for c in item.canonical_ids],
         evidence_key="%s:%s" % (key, item.item_id),
+        strata={k: v for k, v in item.strata},
     )
     return ev, correct, assistance
 
