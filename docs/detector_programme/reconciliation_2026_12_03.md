@@ -157,15 +157,76 @@ later flow, `puzzle_ids` no longer written (07-19 → 12-03) | 24 | 1, and all 3
 
 **Nobody ever finished a 20-item diagnostic.** 15 of those 26 sessions
 produced zero answers; the furthest anyone got was 12. The only
-completions came from the later, shorter flow.
+completions came from the later flow.
 
-So the evidence does not say players dislike assessments. It says
-**long assessments get abandoned at item zero**, which is Mohit's own
-"must pay off in 1-3 taps" rule arriving as data.
+**Correction, and Mohit's, not mine.** I wrote that this showed long
+assessments get abandoned at item zero. It does not show that. The two
+eras differ in more than length — different flow, different code,
+different period, overlapping but not identical handful of accounts,
+and n is tiny. The honest statement is narrower and still useful:
+
+> The historical data **supports testing** a shorter assessment. It
+> does **not establish** that length caused the abandonment.
+
+Treating it as established would have been the same error as the
+fallback sentence — a pattern read as a cause. What the data does rule
+out is "players dislike assessments", because as section 3a-bis shows,
+almost none of them were ever shown one.
 
 Note on a false lead: the 24 sessions with an empty `puzzle_ids` are
 **not** a technical defect. They carry answers — one has 26 — so the
 field simply stopped being written. I nearly reported it as a bug.
+
+### 3a-bis. Flags and visibility, verified on the live server
+
+Asked for before drawing any conclusion about historical engagement.
+Read from the running prod container over ssh, 2026-12-03:
+
+| Flag | Prod value |
+|---|---|
+`BOARD_GEOMETRY_LEARNING` | **true** |
+`PWC_BOARD_GEOMETRY` | **true** |
+`HOME_REPLAY_DIAGNOSTIC_ENABLED` | **true** |
+`DEV_MODE` | false |
+
+`/api/training/geometry/catalog` on chessguru.ai returns **401**, so the
+route is mounted in the deployed build, and `catalog()` returns its four
+modules unconditionally — meaning the green entry card on
+`/training/prescribed` renders for every authenticated user.
+
+**So no conclusion about disinterest survives.** For the home
+diagnostic there is a *second*, per-user gate at
+`personal_curriculum.py:328-333`:
+`users.feature_flags.home_replay_diagnostic.enabled` must be exactly
+`True`.
+
+| | |
+|---|---|
+Users total | 143 |
+With ≥1 analysed game | 82 |
+**Eligible** (a `destination_safety_exact` fire) | **68** |
+Loaded `/home` after the feature shipped **and** eligible | 12 |
+**Enrolled** in `home_replay_diagnostic` | **2** |
+Ever saw it | **1** — `user_8b599930d7ef`, `is_reviewer: true` |
+
+Eleven of the twelve eligible players who demonstrably loaded the home
+page were never shown it, because they were never enrolled. **That is a
+delivery defect, not disengagement**, and it is the correct reading of
+the whole "nobody uses the assessment" story.
+
+Two further things this settles:
+
+- **The cohort mechanism already exists and already works at scale.**
+  `feature_flags.personalized_game_review_coach` is enrolled for **50**
+  users. The pilot rollout is therefore a flag grant, not a build.
+- **Telemetry coverage is partial and must not be read as zero.**
+  `product_events` holds rows for **23 of 143** users, and for only
+  **16 of the 68** eligible ones. There is no impression event at all
+  for the board-geometry entry card. So for most players, "no event" is
+  missing telemetry.
+
+And the home diagnostic's own start call requests `limit: 20` — the
+same twenty-item shape — which is what the micro-assessment replaces.
 
 ### 3b. `learning_sessions` / `board_geometry` — never offered
 
