@@ -1,0 +1,232 @@
+{
+ "state": "ready",
+ "session": {
+  "game_id": "fixture-game",
+  "user_color": "white",
+  "moves": [
+   "e2e4",
+   "e7e5",
+   "g1f3",
+   "g8f6",
+   "f3e5",
+   "d7d6",
+   "e5f7",
+   "e8f7",
+   "f1c4",
+   "f7e8",
+   "e1g1",
+   "b8d7",
+   "e4e5",
+   "d6e5",
+   "b1c3",
+   "f8d6",
+   "c3d5",
+   "f6d5",
+   "c4d5",
+   "d8f6",
+   "d1h5",
+   "f6g6",
+   "h5f3",
+   "h8f8",
+   "f3b3",
+   "d7b6",
+   "d5f3",
+   "c8g4",
+   "f3b7",
+   "a8b8",
+   "b3b5",
+   "e8e7",
+   "b7c6",
+   "b6d7",
+   "b5a4",
+   "f8f4",
+   "a4a7",
+   "b8f8",
+   "d2d3",
+   "f4f2",
+   "f1f2",
+   "f8f2",
+   "a7f2",
+   "d6c5",
+   "c1e3",
+   "c5e3",
+   "f2e3",
+   "e7d8",
+   "c6d7",
+   "g4d7",
+   "e3e5",
+   "g6b6",
+   "g1h1",
+   "b6f6",
+   "e5f6",
+   "g7f6",
+   "a1f1",
+   "f6f5",
+   "h2h3",
+   "h7h5",
+   "f1e1"
+  ],
+  "stops": [
+   {
+    "ply": 12,
+    "move_number": 7,
+    "fen": "r1bqkb1r/pppn2pp/3p1n2/8/2B1P3/8/PPPP1PPP/RNBQ1RK1 w - - 4 7",
+    "mover": "white",
+    "is_user": true,
+    "kinds": [
+     "played_vs_stronger",
+     "trap_available"
+    ],
+    "lines": {
+     "played": {
+      "san": "e5",
+      "moves": [
+       "e5",
+       "dxe5",
+       "Nc3",
+       "Bd6"
+      ],
+      "happened": true
+     },
+     "your_level": {
+      "san": "d4",
+      "moves": [
+       "d4",
+       "Be7",
+       "Bb3",
+       "Nf8",
+       "Nc3",
+       "a5"
+      ],
+      "happened": false
+     },
+     "stronger": {
+      "san": "d4",
+      "moves": [
+       "d4",
+       "Be7",
+       "Bb3",
+       "Nf8",
+       "Nc3",
+       "a5"
+      ],
+      "happened": false
+     },
+     "trap": {
+      "san": "d4",
+      "moves": [
+       "d4",
+       "Nxe4",
+       "Re1",
+       "Be7",
+       "Rxe4",
+       "Nf6"
+      ],
+      "happened": false
+     }
+    },
+    "beats": [
+     {
+      "say": "What would you play here?",
+      "board": "position",
+      "upto": 0
+     },
+     {
+      "say": "In the game you played e5, and they took it with dxe5. After Nc3 and Bd6 you are a pawn down, and your opponent is better.",
+      "board": "played",
+      "upto": 4
+     },
+     {
+      "say": "A natural move here is d4. Stronger players look at it too, and the game stays about level.",
+      "board": "your_level",
+      "upto": 6
+     },
+     {
+      "say": "Now suppose you play d4 and they answer with Nxe4, taking a pawn.",
+      "board": "trap",
+      "upto": 2
+     },
+     {
+      "say": "Then you play Re1, and after Be7 you take with Rxe4, a free piece. You lost a pawn but won a knight, so you are better.",
+      "board": "trap",
+      "upto": 6
+     }
+    ],
+    "remember": "After d4, if their knight grabs a pawn with Nxe4, look for Re1 and then Rxe4 to win a free piece."
+   },
+   {
+    "ply": 42,
+    "move_number": 22,
+    "fen": "8/Q1pnk1pp/2Bb2q1/4p3/6b1/3P4/PPP2rPP/R1B3K1 w - - 0 22",
+    "mover": "white",
+    "is_user": true,
+    "kinds": [
+     "tempting_fails"
+    ],
+    "lines": {
+     "played": {
+      "san": "Qxf2",
+      "moves": [
+       "Qxf2",
+       "Bc5",
+       "Be3",
+       "Bxe3",
+       "Qxe3"
+      ],
+      "happened": true
+     },
+     "stronger": {
+      "san": "Qxf2",
+      "moves": [
+       "Qxf2",
+       "Bc5",
+       "Be3",
+       "Bxe3",
+       "Qxe3"
+      ],
+      "happened": true
+     },
+     "your_level": {
+      "san": "Kxf2",
+      "moves": [
+       "Kxf2",
+       "Bc5+",
+       "Qxc5+",
+       "Nxc5",
+       "Ba8"
+      ],
+      "happened": false
+     }
+    },
+    "beats": [
+     {
+      "say": "What would you play here?",
+      "board": "position",
+      "upto": 0
+     },
+     {
+      "say": "A natural move here is Kxf2, taking the free rook with your king. But suppose they answer Bc5+, which is a fork: check on your king, and it hits your queen too.",
+      "board": "your_level",
+      "upto": 2
+     },
+     {
+      "say": "If you take with Qxc5+, they play Nxc5 and take your queen back. You won a rook and a bishop but lost your queen, so your opponent is better.",
+      "board": "your_level",
+      "upto": 5
+     },
+     {
+      "say": "In the game you played Qxf2, taking the rook with the queen instead. This is the move stronger players look at here.",
+      "board": "played",
+      "upto": 1
+     },
+     {
+      "say": "They played Bc5, and you answered Be3. After Bxe3 Qxe3, you won a rook and a bishop and gave only a bishop back, so you are better.",
+      "board": "played",
+      "upto": 5
+     }
+    ],
+    "remember": "Before you take with your king, like Kxf2, look for a bishop check like Bc5+ that forks your king and queen. Here Qxf2 was the safe way to take."
+   }
+  ]
+ }
+}

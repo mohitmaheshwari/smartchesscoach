@@ -201,6 +201,12 @@ export const ANALYTICS_EVENTS = Object.freeze({
   STUDY_GAME_VIEWED: "study_game_viewed",
   STUDY_GAME_ANSWERED: "study_game_answered",
   THEME_SET_COMPLETED: "theme_set_completed",
+  // Watch with coach (docs/coach_session_engine_scope.md). Stop positions only.
+  WATCH_STARTED: "watch_started",
+  WATCH_STOP_REACHED: "watch_stop_reached",
+  WATCH_STOP_ANSWERED: "watch_stop_answered",
+  WATCH_FINISHED: "watch_finished",
+  WATCH_CLOSED: "watch_closed",
 });
 
 const KNOWN_EVENT_IDS = new Set(Object.values(ANALYTICS_EVENTS));
@@ -302,6 +308,8 @@ const REVIEW_VALIDATION_ALLOWED_PROP_KEYS = new Set([
 // track() caller from leaking a FEN, caption, game/session id, email, or free
 // text to PostHog.
 const ANALYTICS_ALLOWED_PROP_KEYS = new Set([
+  "stop_count",
+  "stop_index",
   "action",
   "action_kind",
   "action_type",

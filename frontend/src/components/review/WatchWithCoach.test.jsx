@@ -1,0 +1,115 @@
+/**
+ * Watch with coach: hidden without the flag; with it, the board plays to each
+ * stop, asks, shows the lines, the remember line, and ends on the summary.
+ * The fixture is a real worker session (public view), game id replaced.
+ */
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+
+import WatchWithCoach from "./WatchWithCoach";
+import FIXTURE from "./watchSession.fixture.json";
+
+jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
+jest.mock("@/components/LichessBoard", () => (props) => (
+  <div data-testid="board" data-fen={props.fen} data-interactive={String(Boolean(props.interactive))} />
+), { virtual: true });
+jest.mock("@/components/ui/button", () => ({
+  Button: ({ children, variant, size, ...rest }) => <button {...rest}>{children}</button>,
+}), { virtual: true });
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  ANALYTICS_EVENTS: {
+    WATCH_STARTED: "watch_started", WATCH_STOP_REACHED: "watch_stop_reached",
+    WATCH_STOP_ANSWERED: "watch_stop_answered", WATCH_FINISHED: "watch_finished", WATCH_CLOSED: "watch_closed",
+  },
+  track: (...args) => mockTrack(...args),
+}), { virtual: true });
+
+function mockApi({ available, watch }) {
+  global.fetch = jest.fn((url) => {
+    const body = url.endsWith("/availability") ? { available } : watch;
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  });
+}
+
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+describe("WatchWithCoach", () => {
+  let container, root;
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const click = async (id) => {
+    const el = q(id);
+    if (!el) throw new Error(`missing ${id}: ${container.textContent.slice(0, 300)}`);
+    await act(async () => { el.click(); });
+  };
+
+  beforeEach(() => {
+    mockTrack.mockClear();
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("renders nothing without the flag", async () => {
+    mockApi({ available: false });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("says the coach is preparing when the session is not built yet", async () => {
+    mockApi({ available: true, watch: { state: "preparing" } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    expect(q("watch-status").textContent).toMatch(/preparing this game/);
+  });
+
+  it("plays to each stop, shows the lines and the remember line, then the summary", async () => {
+    mockApi({ available: true, watch: FIXTURE });
+    const stops = FIXTURE.session.stops;
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    expect(global.fetch).toHaveBeenCalledWith("https://api.test/coach/watch/g", expect.objectContaining({ method: "POST" }));
+
+    for (let i = 0; i < stops.length; i += 1) {
+      await click("watch-skip");
+      expect(q("watch-stop").textContent).toContain(stops[i].beats[0].say);
+      expect(q("board").getAttribute("data-fen")).toBe(stops[i].fen);
+      await click("watch-show-me");
+      for (let b = 1; b < stops[i].beats.length - 1; b += 1) await click("watch-next-beat");
+      for (const beat of stops[i].beats) expect(q("watch-stop").textContent).toContain(beat.say);
+      expect(q("watch-remember").textContent).toContain(stops[i].remember);
+      await click("watch-next-stop");
+    }
+    await click("watch-skip");
+    const end = q("watch-end").textContent;
+    for (const s of stops) expect(end).toContain(s.remember);
+
+    const events = mockTrack.mock.calls.map((c) => c[0]);
+    expect(events.filter((e) => e === "watch_stop_reached")).toHaveLength(stops.length);
+    expect(events.filter((e) => e === "watch_stop_answered")).toHaveLength(stops.length);
+    expect(events).toContain("watch_started");
+    expect(events).toContain("watch_finished");
+  });
+
+  it("lets the player answer by moving a piece", async () => {
+    mockApi({ available: true, watch: FIXTURE });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    await click("watch-answer-move");
+    expect(q("board").getAttribute("data-interactive")).toBe("true");
+  });
+});
