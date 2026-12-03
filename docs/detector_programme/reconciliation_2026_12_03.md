@@ -59,13 +59,28 @@ means" group went from 72 rows to 0.**
 
 ## 2. Q is built
 
-`backend/services/candidate_quality.py`, 17 tests green against a real
+`backend/services/candidate_quality.py`, 20 tests green against a real
 Stockfish.
 
 Why it was needed: `candidates` is stored on **14 of 24,574** analyses —
-0.1 per cent of our-side moves, all written on one day in November. But
-MultiPV is not new: `coach_play/teaching/candidate_generator.py` and
-four other places already use it. Wiring, not a new idea.
+0.1 per cent of our-side moves, all written on one day in November.
+
+**Correction to my first pass.** I said MultiPV was absent from the
+engine wrapper. It is not: `stockfish_service.get_top_replies()` and
+`get_candidate_lines()` already return mover-relative candidates keyed
+by UCI. I had grepped `services/stockfish_service.py`, a path that does
+not exist — the file is at the backend root — and read the silence as
+absence. `from_candidate_lines()` now adapts their output instead of
+duplicating the engine call.
+
+What this module adds that those helpers do not: perspective guaranteed
+via `score.pov()`, legality re-checked per candidate, an explicit
+abstention carrying its reason, a stored schema keyed by UCI, and mate
+kept **separate** from centipawns. That last one is a real defect in the
+helper: `get_top_replies` calls `rel.score(mate_score=100000)`, so a
+mate becomes a huge centipawn number and "how much better was the best
+move" turns into arithmetic on a sentinel. `loss_of()` returns None
+instead, and the adapter refuses a flattened mate by name.
 
 Two hazards, both found in the stored data rather than reasoned about:
 
@@ -84,6 +99,30 @@ Two hazards, both found in the stored data rather than reasoned about:
 
 Not wired into the analysis worker, not deployed. No detector reads it,
 so no player-facing text can change.
+
+### What a Q backfill costs
+
+Measured on 60 real stored positions in the backend container (Debian
+build, **no AVX2**, `nice -n 19`), multipv 8. The AVX2 build on the
+server is about 2.7× faster, so these are an upper bound there.
+
+| Depth | Per position | All 790,378 our-side moves | Criticals only (164,596) |
+|---|---|---|---|
+8 | 29.8 ms | 6.5 core-h | 1.4 core-h |
+12 | 475.7 ms | 104.4 core-h | **21.7 core-h** |
+16 | 3.82 s | 838.8 core-h | **174.7 core-h** |
+
+**Depth matters and 12 is not safe for this.** `stockfish_service` sets
+`PUNISHMENT_DEPTH = 18` for candidate work and records why: two moves
+14cp apart at depth 12 — a coin flip — were 56cp apart at depth 18, with
+a different move clearly best. Ranking alternatives *is* what Q is for,
+so the shallow option is the one that quietly produces wrong answers.
+
+So a full-corpus backfill at a defensible depth is a four-figure
+core-hour job. Scoped to the **20.8 per cent** of our-side moves flagged
+`is_critical`, it is affordable. That scoping is a judgement call, not a
+measurement: a row asking "was something better available" on a
+*non*-critical move would get no answer.
 
 ---
 
@@ -171,8 +210,10 @@ of a real cohort — and the one assessment that was, was too long.
 1. **37 rows — offer a short assessment to real players.** Needs a
    product decision, not engineering: the engine, the event model and
    the grading all exist.
-2. **16 rows — wire Q into the analysis worker and backfill.** Routine;
-   the primitive is now built and tested.
+2. **16 rows — wire Q into the analysis worker and backfill.** The
+   primitive is built and tested. The backfill needs a decision on depth
+   and scope: criticals only at depth 16 is ~175 core-hours, the whole
+   corpus at the same depth is ~839. Nothing has been run.
 3. **14 rows — a calibrated human-difficulty model.** Needs Maia
    weights on the server (`/opt/chessguru/human_chess` was verified
    empty on 2026-11-27) and a calibration programme. Mohit's 2026-11-30

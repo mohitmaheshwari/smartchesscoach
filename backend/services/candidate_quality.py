@@ -7,9 +7,42 @@ answered from a single cp_loss. See data/detector_requirements.py.
 
 Measured on 2026-12-03: `candidates` is stored on 14 of 24,574 analyses,
 0.1 per cent of our-side moves, all written on one day in November. So
-the stored corpus cannot serve Q today. MultiPV itself is not new here --
-coach_play/teaching/candidate_generator.py and four other places under
-coach_play already use it -- so this is a wiring job, not a new idea.
+the stored corpus cannot serve Q today.
+
+MultiPV is NOT new here, and this module does not introduce it. The
+engine wrapper already has `stockfish_service.get_top_replies()` and
+`get_candidate_lines()`, both mover-relative and keyed by UCI, plus five
+call sites under coach_play. `from_candidate_lines()` below adapts their
+output rather than duplicating the engine call. What this module adds is
+the contract the detector rows need and those helpers do not give:
+
+  * perspective guaranteed by `score.pov(board.turn)`, never by hand;
+  * mate kept SEPARATE from centipawns. `get_top_replies` calls
+    `rel.score(mate_score=100000)`, which flattens a mate into a huge
+    centipawn number -- after which "how much better was the best move"
+    is arithmetic on a sentinel and means nothing. `loss_of()` returns
+    None instead, and the adapter refuses a flattened mate by name;
+  * every candidate re-checked for legality in the position;
+  * an explicit abstention carrying its reason, so a row that cannot
+    answer can say why instead of going quiet;
+  * a stored schema keyed by UCI.
+
+On depth: `stockfish_service` sets `PUNISHMENT_DEPTH = 18` for candidate
+work and records the measurement behind it -- two moves 14cp apart at
+depth 12 (a coin flip) were 56cp apart at depth 18, with a different
+move clearly best. So 12 is not safe for ranking alternatives, which is
+exactly what Q is for. Cost measured on 60 real positions in the backend
+container (Debian build, no AVX2, nice 19), multipv 8:
+
+  depth  8   29.8 ms/pos      6.5 core-hours for all 790,378 our-side moves
+  depth 12  475.7 ms/pos    104.4 core-hours
+  depth 16    3.8 s/pos      838.8 core-hours
+
+Restricted to the 20.8 per cent of our-side moves flagged is_critical
+(164,596 corpus-wide) that becomes 21.7 core-hours at depth 12 and
+174.7 at depth 16. A full-corpus backfill at the depth this project's
+own evidence calls for is therefore a four-figure core-hour job, and
+scoping it to critical moves is what makes it affordable.
 
 TWO HAZARDS, both found in the stored data rather than reasoned about:
 
@@ -323,6 +356,65 @@ def compute(board: chess.Board, engine: Any, *, depth: int = 12,
         candidates=tuple(cands), legal_total=legal_total,
         played_uci=played_uci, source="engine", depth=reached or depth,
     )
+
+
+#: Above this, a centipawn value is really a flattened mate sentinel.
+#: stockfish_service uses mate_score=100000.
+_FLATTENED_MATE = 90000
+
+
+def from_candidate_lines(board: chess.Board, rows: Sequence[Dict[str, Any]],
+                         *, played_uci: Optional[str] = None,
+                         depth: Optional[int] = None) -> CandidateQuality:
+    """Adapt `stockfish_service.get_top_replies/get_candidate_lines` output.
+
+    Those helpers already return mover-relative scores keyed by UCI, so
+    there is no reason to spend a second engine call. They do flatten a
+    mate into mate_score=100000, though, and a flattened mate cannot be
+    compared or subtracted safely -- so a row carrying one is refused by
+    name rather than ranked as a very large centipawn score.
+    """
+    fen = board.fen()
+    legal_total = board.legal_moves.count()
+    if legal_total == 0:
+        return abstain(fen, "the position is already over",
+                       board.turn == chess.WHITE)
+
+    cands: List[Candidate] = []
+    for row in rows or ():
+        uci = str(row.get("move_uci") or "")
+        try:
+            mv = chess.Move.from_uci(uci)
+        except ValueError:
+            continue
+        if mv not in board.legal_moves:
+            continue
+        cp = row.get("eval_cp")
+        if cp is None:
+            continue
+        if abs(int(cp)) >= _FLATTENED_MATE:
+            return abstain(
+                fen,
+                "the engine helper flattened a mate into a centipawn "
+                "sentinel (%s), which cannot be ranked or subtracted; "
+                "recompute this position with compute()" % (cp,),
+                board.turn == chess.WHITE)
+        cands.append(Candidate(uci=uci, san=board.san(mv),
+                               rank=len(cands) + 1, cp=int(cp),
+                               pv=tuple(str(x) for x in
+                                        (row.get("line_uci") or ()))))
+    if not cands:
+        return abstain(fen, "the engine helper returned no usable candidate",
+                       board.turn == chess.WHITE)
+
+    cands.sort(key=lambda c: -c.order_key())
+    cands = [Candidate(uci=c.uci, san=c.san, rank=i + 1, cp=c.cp,
+                       mate_in=c.mate_in, pv=c.pv)
+             for i, c in enumerate(cands)]
+    return CandidateQuality(
+        fen=fen, mover_is_white=board.turn == chess.WHITE,
+        candidates=tuple(cands), legal_total=legal_total,
+        played_uci=played_uci, source="engine", depth=depth)
 
 
 def quality_for(move_eval: Dict[str, Any], *, engine: Any = None,

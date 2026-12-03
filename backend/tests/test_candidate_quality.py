@@ -22,9 +22,43 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from services.candidate_quality import (          # noqa: E402
-    SCHEMA, Candidate, CandidateQuality, abstain, compute, from_stored,
-    quality_for,
+    SCHEMA, Candidate, CandidateQuality, abstain, compute,
+    from_candidate_lines, from_stored, quality_for,
 )
+
+
+# ------------------------------- the stockfish_service adapter
+def test_adapter_reuses_the_existing_helper_output():
+    """get_top_replies/get_candidate_lines already give mover-relative UCI."""
+    board = chess.Board()
+    rows = [{"move_san": "e4", "move_uci": "e2e4", "eval_cp": 35},
+            {"move_san": "d4", "move_uci": "d2d4", "eval_cp": 20},
+            {"move_san": "g4", "move_uci": "g2g4", "eval_cp": -40}]
+    q = from_candidate_lines(board, rows, played_uci="g2g4", depth=18)
+    assert q.available and q.depth == 18
+    assert q.best.uci == "e2e4"
+    assert q.rank_of("g2g4") == 3
+    assert q.loss_of("g2g4") == 75
+
+
+def test_adapter_refuses_a_mate_flattened_into_a_centipawn_sentinel():
+    """stockfish_service passes mate_score=100000; that cannot be subtracted."""
+    board = chess.Board()
+    rows = [{"move_san": "e4", "move_uci": "e2e4", "eval_cp": 99994},
+            {"move_san": "d4", "move_uci": "d2d4", "eval_cp": 20}]
+    q = from_candidate_lines(board, rows)
+    assert not q.available
+    assert "flattened a mate" in q.abstain_reason
+    assert "99994" in q.abstain_reason
+
+
+def test_adapter_drops_moves_that_are_not_legal_here():
+    board = chess.Board()
+    rows = [{"move_san": "e5", "move_uci": "e7e5", "eval_cp": 10},
+            {"move_san": "e4", "move_uci": "e2e4", "eval_cp": 35}]
+    q = from_candidate_lines(board, rows)
+    assert q.available
+    assert [c.uci for c in q.candidates] == ["e2e4"]
 
 
 def _engine_path():
