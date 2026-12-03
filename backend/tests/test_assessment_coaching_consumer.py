@@ -177,9 +177,22 @@ def test_a_diagnostic_exercise_is_permitted_even_on_provisional_evidence():
     assert any("diagnostic exercise" in s for s in d.permitted_statements)
 
 
+#: A catalogue row that genuinely has no per-row contract. CG-15-01
+#: used to serve here and now HAS one, which is why this is looked up
+#: rather than written down.
+def _row_without_a_contract():
+    from data.assessment_row_contracts import BY_ID
+    from data.detector_requirements import REQUIREMENTS
+    for r in REQUIREMENTS:
+        if r.detector_id not in BY_ID:
+            return r.detector_id
+    raise AssertionError("every row now has a contract; update this test")
+
+
 def test_a_row_with_no_contract_may_say_nothing_about_ability():
-    d = decide("CG-15-01", "u1", [])     # construct row, no contract yet
-    assert contract_for("CG-15-01") is None
+    row = _row_without_a_contract()
+    d = decide(row, "u1", [])
+    assert contract_for(row) is None
     assert any("no per-row contract" in w for w in d.withheld_claims)
     assert not d.may_publish_proficiency
     assert d.measure is None
