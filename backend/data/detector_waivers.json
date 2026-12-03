@@ -238,24 +238,24 @@
    "name": "Risk appetite",
    "category": "Risk-taking and playing personality",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "RISK: needs a calibrated prospective risk distribution, which needs DIFF and Q first",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-06-04",
    "name": "Risk aversion",
    "category": "Risk-taking and playing personality",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "RISK: needs a calibrated prospective risk distribution, which needs DIFF and Q first",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-06-09",
    "name": "Queen dependency",
    "category": "Risk-taking and playing personality",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-06-14",
@@ -270,8 +270,8 @@
    "name": "Style adaptability",
    "category": "Risk-taking and playing personality",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-07-01",
@@ -1342,392 +1342,392 @@
    "name": "One-move calculation",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-02",
    "name": "Two-move calculation",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-03",
    "name": "Deep calculation",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-04",
    "name": "Calculation accuracy",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-05",
    "name": "Calculation consistency",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-07",
    "name": "Defensive resource oversight",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-09",
    "name": "Forcing-line calculation",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-10",
    "name": "Non-forcing-line calculation",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-11",
    "name": "Variation branching",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-12",
    "name": "Visualization",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-13",
    "name": "Calculation horizon",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-14",
    "name": "Wishful-thinking pattern",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-15",
    "name": "Move-order calculation",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-16",
    "name": "Intermediate-move awareness",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-15-17",
    "name": "Final-position evaluation",
    "category": "Calculation",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-01",
    "name": "Best-move selection",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-02",
    "name": "Good-move selection",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "RISK: needs a calibrated prospective risk distribution, which needs DIFF and Q first",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-03",
    "name": "Only-move recognition",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "TB: no Syzygy files are installed and stored rows record the exact endgame probe as disabled",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-04",
    "name": "Critical-decision recognition",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-05",
    "name": "Practical decision-making",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF/RISK: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-06",
    "name": "Unnecessary complexity",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF/RISK: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-07",
    "name": "Unnecessary passivity",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-08",
    "name": "Position evaluation",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-09",
    "name": "Material evaluation",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-10",
    "name": "Compensation evaluation",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-11",
    "name": "Imbalance evaluation",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-12",
    "name": "Exchange judgment",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "TB: no Syzygy files are installed and stored rows record the exact endgame probe as disabled",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-13",
    "name": "Long-term judgment",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-14",
    "name": "Short-term temptation",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-15",
    "name": "Risk-reward judgment",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF/RISK: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-16",
    "name": "Threat prioritization",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-17",
    "name": "Defensive urgency",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-18",
    "name": "Winning-position judgment",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "RISK: needs a calibrated prospective risk distribution, which needs DIFF and Q first",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-19",
    "name": "Losing-position judgment",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "RISK: needs a calibrated prospective risk distribution, which needs DIFF and Q first",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-16-20",
    "name": "Equal-position judgment",
    "category": "Judgment",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "RISK: needs a calibrated prospective risk distribution, which needs DIFF and Q first",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-01",
    "name": "Strategic plan formation",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-02",
    "name": "Plan consistency",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-03",
    "name": "Plan execution",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-04",
    "name": "Plan adjustment",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-05",
    "name": "Plan rigidity",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-06",
    "name": "Weakness identification",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-07",
    "name": "Weakness targeting",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-08",
    "name": "Two-weakness principle",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-09",
    "name": "Improving-move recognition",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-11",
    "name": "Attack-to-defense switching",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-12",
    "name": "Defense-to-attack switching",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-13",
    "name": "Structural adaptability",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "Q: candidates are stored on 14 of 24,574 analyses, 0.1 per cent of our-side moves, all from one day in November; MultiPV itself is already used in five places under coach_play, including teaching/candidate_generator.py, so this is a wiring and backfill job and not a new primitive",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-14",
    "name": "Material adaptability",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "TB: no Syzygy files are installed and stored rows record the exact endgame probe as disabled",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-17-15",
    "name": "Unfamiliar-position adaptability",
    "category": "Planning and adaptability",
    "bucket": "definition",
-   "reason": "needs an operational definition before an algorithm can be written",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "DIFF: a human move probability is stored on 5.1 per cent of moves and the dominant recorded reason is a Maia fallback; the rating-conditioned model is not calibrated, and deriving difficulty from the resulting error is forbidden",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-18-02",
@@ -2174,144 +2174,144 @@
    "name": "Puzzle-solving speed",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-04",
    "name": "Hint dependency",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-05",
    "name": "Solution dependency",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-06",
    "name": "Guessing pattern",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-07",
    "name": "Puzzle difficulty readiness",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-08",
    "name": "Motif mastery",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-09",
    "name": "Knowledge retention",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-10",
    "name": "Forgetting rate",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-11",
    "name": "Relearning speed",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-12",
    "name": "Spaced repetition effectiveness",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-13",
    "name": "Training consistency",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-14",
    "name": "Training adherence",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-15",
    "name": "Training avoidance",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-16",
    "name": "Challenge avoidance",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-17",
    "name": "Difficulty tolerance",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-18",
    "name": "Real-game skill transfer",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-19",
    "name": "Training-to-rating relationship",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "no dependency is missing; the row cannot report anything until outcomes for the same players accumulate over time, and the contract forbids publishing a number before it is calibrated on players it was not fitted to",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-23-20",
    "name": "Coaching recommendation effectiveness",
    "category": "Training effectiveness",
    "bucket": "product",
-   "reason": "needs a product surface or data capture that does not exist",
-   "reason_source": "generated from the bucket; no specific blocker is recorded anywhere"
+   "reason": "AS: the assessment engine exists with a versioned event model, and only three accounts have ever submitted a single answer while 54 players hold shadow rows that were computed and never shown",
+   "reason_source": "data/detector_requirements.py: reconciled blocker"
   },
   {
    "id": "CG-24-01",

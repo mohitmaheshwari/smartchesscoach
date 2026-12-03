@@ -24,9 +24,20 @@ Precedence, most specific first:
      bucket sentences -- somebody wrote it, so it stands
   2. the row's `blocker` in data/conditioned_rate_definitions.py, which
      names the one missing primitive
-  3. the scene's `blocked` or `out_of_scope` note in
+  3. the row's reconciled `blocker` in data/detector_requirements.py,
+     which names the binding dependency for the 72 rows that used to
+     fall through to the bucket sentence
+  4. the scene's `blocked` or `out_of_scope` note in
      data/behaviour_sim_spec.json
-  4. the bucket sentence
+  5. the bucket sentence
+
+On 2026-12-03 the bucket sentence "needs an operational definition
+before an algorithm can be written" was showing on 53 rows, and 19 more
+were waived as needing a product surface that does not exist. All 72
+have a section in docs/detector_programme/active_diagnostic_pack, and
+53 of those sections carry the whole operational contract -- canonical
+FIRE, MUST NOT FIRE, denominator, exclusions and a validation lead. The
+last-resort sentence had been read as a finding. It is not one.
 
 Each waiver records `reason_source`, because a reason you cannot trace
 is the thing this is fixing.
@@ -71,8 +82,8 @@ REASON = {
 
 
 def _specific_reasons():
-    """{detector_id: (reason, source)} from the two files that hold the
-    real blockers. Nothing here invents text."""
+    """{detector_id: (reason, source)} from the files that hold the real
+    blockers. Nothing here invents text."""
     out = {}
     try:
         from data.conditioned_rate_definitions import ROWS
@@ -82,6 +93,21 @@ def _specific_reasons():
                 out[row.detector_id] = (
                     " ".join(blocker.split()),
                     "data/conditioned_rate_definitions.py: blocker")
+    except Exception:                                          # noqa: BLE001
+        pass
+    # The 2026-12-03 reconciliation. These rows used to fall through to
+    # the bucket sentence below, which asserted that nobody had defined
+    # them -- while the Active Diagnostic Pack held a full operational
+    # contract for 53 of them. Each record names the binding dependency
+    # instead. A row covered here is never definition-blocked.
+    try:
+        from data.detector_requirements import REQUIREMENTS
+        for req in REQUIREMENTS:
+            if req.detector_id in out:
+                continue        # a measured engine blocker is more specific
+            out[req.detector_id] = (
+                " ".join(req.blocker.split()),
+                "data/detector_requirements.py: reconciled blocker")
     except Exception:                                          # noqa: BLE001
         pass
     spec_path = os.path.join(BACKEND, "data", "behaviour_sim_spec.json")

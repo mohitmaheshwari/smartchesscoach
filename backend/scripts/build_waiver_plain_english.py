@@ -46,6 +46,10 @@ BY_DATA = "data"            # the data was never saved
 BY_PLAYER = "player"        # only the player can tell us
 BY_SETUP = "setup"          # built, not installed or not checked
 BY_LOADER = "loader"        # the data IS stored; nothing reads it yet
+BY_ASSESSMENT = "assessment"  # the quiz exists and never reached players
+BY_WIRING = "wiring"        # the engine can answer; nothing asks it
+BY_MODEL = "model"          # needs a trustworthy model of human difficulty
+BY_TIME = "time"            # nothing missing; needs months of outcomes
 
 # (prefix of the technical reason) -> (plain sentence, who)
 # Longest prefix wins, so the specific lines may sit after the general.
@@ -57,6 +61,47 @@ RULES: List[Tuple[str, str, str]] = [
     ("needs an operational definition",
      "We have not agreed what this means precisely enough to count it. "
      "Two coaches would mark the same game differently.", BY_DECISION),
+
+    # --- the 2026-12-03 reconciliation ------------------------------
+    # These replace the sentence above on seventy-one rows. It had said
+    # nobody had defined them, while a written specification for every
+    # one of them was sitting in the repository. What actually blocks
+    # them is named here instead.
+
+    ("AS: the assessment engine exists",
+     "There is a short exercise that would show this, and it was never "
+     "put in front of players. Almost nobody has ever answered one, so "
+     "we cannot say whether they would.", BY_ASSESSMENT),
+
+    ("Q: candidates are stored",
+     "This needs to know how good his other choices were, not just his "
+     "move. The engine can already work that out. The part that "
+     "analyses games never asks it, so the answer was never saved.",
+     BY_WIRING),
+
+    ("DIFF: a human move probability is stored",
+     "This needs to know how hard the move was for a player of his "
+     "strength, before seeing what he played. We do not have a model of "
+     "that we trust yet.", BY_MODEL),
+
+    ("DIFF/RISK: a human move probability is stored",
+     "This needs to know how hard the move was, and how risky each safe "
+     "choice was, before seeing what he played. We have neither in a "
+     "form we trust.", BY_MODEL),
+
+    ("RISK: needs a calibrated prospective risk distribution",
+     "This needs to know how risky each sound choice was before he "
+     "chose. Judging risk by what went wrong afterwards would make "
+     "every bad result look reckless.", BY_MODEL),
+
+    ("TB: no Syzygy files are installed",
+     "Needs the endgame answer book, which gives the exact result of a "
+     "position with few pieces. It is not installed on the server.",
+     BY_SETUP),
+
+    ("no dependency is missing; the row cannot report anything until",
+     "Nothing is missing. It needs the same players followed over "
+     "months before it can honestly say anything.", BY_TIME),
 
     ("needs the tablebase oracle wired in",
      "Needs the endgame answer book, which gives the exact result of a "
@@ -225,10 +270,13 @@ RULES: List[Tuple[str, str, str]] = [
      "Waiting on the chance-count work above.", BY_CODE),
     ("waits on CG-22-03",
      "Waiting on another detector in the same family.", BY_CODE),
+    # Grouped under time, not decision: nobody owes an answer here. The
+    # row is waiting for outcomes to accumulate so the assumptions can be
+    # checked, and staying quiet until then is what it is supposed to do.
     ("abstains by default",
      "Deliberately says nothing until the assumptions behind it are "
      "supported. Staying quiet is the correct behaviour here, not a "
-     "gap.", BY_DECISION),
+     "gap.", BY_TIME),
 ]
 
 def _assert_no_numbers() -> None:
@@ -248,6 +296,10 @@ def _assert_no_numbers() -> None:
 
 
 WHO_LABEL = {
+    BY_ASSESSMENT: "The exercise exists. It never reached players.",
+    BY_WIRING: "The engine can answer it. Nothing asks it.",
+    BY_MODEL: "Needs a model of how hard a move is for a human.",
+    BY_TIME: "Nothing is missing. It needs months of play.",
     BY_LOADER: "The data is already saved. Nothing reads it yet.",
     BY_CODE: "We have the data. The code is not written.",
     BY_DECISION: "Needs a decision from you about what it means.",
