@@ -78,6 +78,7 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
     """Replay a line; name each move the provers call a tactic; count what each side loses."""
     b = board.copy()
     events: List[Dict[str, Any]] = []
+    captures: List[Dict[str, Any]] = []
     lost: Dict[str, List[str]] = {"mover": [], "other": []}
     prev = None
     cut = None
@@ -114,12 +115,13 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
             cap = chess.Piece(chess.PAWN, not b.turn)
         if cap:
             lost["other" if who == "mover" else "mover"].append(NAME[cap.piece_type])
+            captures.append({"i": i, "san": san, "by": who, "took": NAME[cap.piece_type]})
         if tags:
             events.append({"i": i, "san": san, "by": who, "motifs": tags})
         b.push(mv)
         shown = i + 1
     worth = lambda names: sum(VALUE[n] for n in names)  # noqa: E731
-    return {"events": events, "mover_lost": lost["mover"], "other_lost": lost["other"],
+    return {"events": events, "captures": captures, "mover_lost": lost["mover"], "other_lost": lost["other"],
             "material_for_mover": worth(lost["other"]) - worth(lost["mover"]),
             "ends_in_mate": b.is_checkmate(), "end_fen": b.fen(), "shown_plies": shown}
 

@@ -195,12 +195,30 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
             branches.append(branch(eng, board, chess.Move.from_uci(u), label, LINE_DEPTH,
                                    game_line=game[r["ply"]:] if label == "played" else None))
         trap = _trap(eng, board, r, game) if "trap_available" in r["kinds"] else None
+        # The screen judged moves at SCREEN_DEPTH; the lines are played at LINE_DEPTH.
+        # Re-judge at LINE_DEPTH so a label never says the opposite of its line
+        # (2026-12-03 read: a "stronger players" move that lost a piece two moves later).
+        _, deep_best, _ = best(eng, board, LINE_DEPTH)
+        by_label = {}
+        for b in branches:
+            for lab in [b["label"]] + b.get("also", []):
+                by_label[lab] = b
+        deep_loss = {lab: clip(deep_best - b["cp_for_mover"]) for lab, b in by_label.items()}
+        if deep_loss.get("stronger", 0) >= FAIL:
+            dropped.append({"ply": r["ply"], "why": "stronger move fails at line depth"})
+            continue
         kinds = [k for k in r["kinds"] if k != "trap_available" or trap]
+        if "played_vs_stronger" in kinds and deep_loss.get("played", 0) < FAIL:
+            kinds.remove("played_vs_stronger")
+        if "tempting_fails" in kinds and not any(deep_loss.get(lab, 0) >= FAIL for lab in ("your_level", "your_level_2")
+                                                 if lab in by_label and by_label[lab]["uci"] in r["fails"]):
+            kinds.remove("tempting_fails")
         hypo = [b for b in branches if b["label"] != "played" and "played" not in b.get("also", [])]
         if trap:
             hypo.append(trap)
         if not kinds or not hypo or all(quiet(b) for b in branches + ([trap] if trap else [])):
-            dropped.append({"ply": r["ply"], "why": "nothing the board can name" if kinds else "trap not real"})
+            dropped.append({"ply": r["ply"], "why": "nothing the board can name" if kinds
+                            else "no verdict survives at line depth"})
             continue
         stops.append({
             "ply": r["ply"], "move_number": r["ply"] // 2 + 1, "fen": r["fen"], "mover": r["mover"],

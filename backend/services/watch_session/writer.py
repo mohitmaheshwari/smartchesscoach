@@ -61,6 +61,7 @@ Hard rules:
 - "remember" is one short rule about the pattern in this position that the viewer can use in other games. Tie it to what happened here. It may only use the pattern names, pieces, squares and moves in the facts. Never explain why a file, diagonal or square matters unless a fact says so.
 - A line that is cut short is only told as far as it goes. Do not guess what happens after it.
 - When you say what one side lost in a line, also say what they took back in the same line. Never leave out a recapture.
+- Say which move took which piece only as "captures in this line" says. Never give one move a capture another move made.
 - Never say "a lot of", "most" or "many" players.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
@@ -82,7 +83,7 @@ CHECKER_SYSTEM = """You check a chess coach's script against the FACTS it was wr
 - WHO: the sentence says the wrong side plays a move, or the wrong side wins or loses a piece. The side to move plays the first move of every line; the sides then alternate. "you" is the viewer, "they" / "your opponent" is the other side.
 - VERDICT: the sentence says who is better, or calls a move good, a good try, a mistake or bad, against "who is better at the end of this line" in the facts.
 - DENIAL: the sentence denies a pattern the facts name (for example "not really free" when the facts say free piece).
-- INVENTED: the sentence states a capture, check, fork, skewer, mate, threat or piece won that is not in the facts.
+- INVENTED: the sentence states a capture, check, fork, skewer, mate, threat or piece won that is not in the facts, or says a move took a piece that "captures in this line" gives to a different move.
 If every sentence is consistent with the facts, return an empty list. Do not list a sentence for being vague, incomplete or awkward."""
 
 CHECKER_SCHEMA = {
@@ -119,6 +120,9 @@ def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
         "named_patterns": named or ["none proved"],
         f"pieces {mover} lose in this line": line["mover_lost"] or ["nothing"],
         f"pieces {other} lose in this line": line["other_lost"] or ["nothing"],
+        "captures in this line, in order": [
+            f"{c['san']} by {mover if c['by'] == 'mover' else other} takes {'their' if (c['by'] == 'mover') == mover_is_user else 'your'} {c['took']}"
+            for c in line.get("captures", [])] or ["none"],
         "ends_in_checkmate": line["ends_in_mate"],
         "who is better at the end of this line": {"you": "you", "opponent": "your opponent"}.get(v, "about level"),
     }

@@ -83,6 +83,20 @@ def test_packet_says_who_is_better_for_the_viewer():
     assert played["this is what was played in the game, and the line is the real game"] is True
 
 
+def test_packet_says_which_move_took_which_piece():
+    # 2026-12-03 read: "they get your bishop and a pawn with Nxd5" when Qxd3+ took the bishop.
+    stop = _stop()
+    stop["branches"][0]["captures"] = [{"i": 1, "san": "Qxd3+", "by": "other", "took": "bishop"},
+                                       {"i": 2, "san": "cxd3", "by": "mover", "took": "queen"}]
+    played = next(v for k, v in packet(stop).items() if k.startswith("line starting Nc3"))
+    assert played["captures in this line, in order"] == ["Qxd3+ by your opponent takes your bishop",
+                                                         "cxd3 by you takes their queen"]
+    stop["is_user"] = False
+    played = next(v for k, v in packet(stop).items() if k.startswith("line starting Nc3"))
+    assert played["captures in this line, in order"] == ["Qxd3+ by you takes their bishop",
+                                                         "cxd3 by your opponent takes your queen"]
+
+
 def test_public_session_sends_only_passed_stops_and_no_internals():
     passed = {**_stop(), "status": "passed", "packet": {"x": 1}, "problems": [], "cost_usd": 0.1,
               "script": _ans(("What would you play here?", "position", 0), ("Bc4.", "stronger", 99))}
