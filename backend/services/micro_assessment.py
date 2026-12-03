@@ -130,6 +130,43 @@ class AssessmentItem:
     retention_of: Optional[str] = None
     captures_confidence: bool = False
 
+    # -- what this position can honestly establish -------------------
+    #: Why the position is being shown. A position already reviewed with
+    #: the concept named can show correction; it cannot show the player
+    #: would find the idea unaided somewhere new. See
+    #: data/assessment_row_contracts.EvidenceMode.
+    mode: str = "independent"
+    #: Times this player has seen THIS position before, in any surface.
+    prior_exposure: int = 0
+    #: True when the concept was named to him for this position --
+    #: in a review caption, a lesson, or the prompt itself.
+    concept_disclosed: bool = False
+    #: True when he has previously been shown the solution here.
+    solution_seen_before: bool = False
+    #: True when this position came from a game he has already reviewed.
+    previously_reviewed: bool = False
+
+    @property
+    def is_novel(self) -> bool:
+        """Has he met this position and its answer before?"""
+        return not (self.prior_exposure or self.concept_disclosed
+                    or self.solution_seen_before or self.previously_reviewed)
+
+    def effective_mode(self) -> str:
+        """The mode this item may actually claim, given its exposure.
+
+        An item declared `independent` that the player has already
+        reviewed is a diagnostic replay whatever its declaration says.
+        Demoting it here means a mislabelled item cannot inflate an
+        independent-recognition row; it just evidences less.
+        """
+        from data.assessment_row_contracts import EvidenceMode
+        if self.mode == EvidenceMode.TRANSFER and self.is_novel:
+            return EvidenceMode.TRANSFER
+        if self.is_novel:
+            return EvidenceMode.INDEPENDENT
+        return EvidenceMode.DIAGNOSTIC_REPLAY
+
     def public(self) -> Dict[str, Any]:
         """What the player's browser may see. Never the answer."""
         return {
@@ -446,10 +483,25 @@ def answer_event(item: AssessmentItem, response: Mapping[str, Any], *,
         attempt_number=int(attempt_number), hint_level=int(hint_level),
         revealed=bool(revealed), assistance=assistance,
         confidence=response.get("confidence"),
+        reasoning=response.get("reasoning"),
         active_ms=response.get("active_ms"),
         evidence_eligible=eligible, rejection_reason=reason,
         denominator_unit=item.denominator_unit,
         limitations=item.limitations, source=item.source,
+        # What this position may claim, recorded WITH the answer so a
+        # later reader cannot quietly promote a replay to an
+        # independent assessment.
+        mode=item.effective_mode(), declared_mode=item.mode,
+        prior_exposure=int(item.prior_exposure),
+        concept_disclosed=bool(item.concept_disclosed),
+        solution_seen_before=bool(item.solution_seen_before),
+        previously_reviewed=bool(item.previously_reviewed),
+        is_novel=item.is_novel,
+        retention_of=item.retention_of,
+        # One answer, several rows. Kept so shared evidence stays
+        # traceable and cannot be counted as independent observations.
+        shared_with=[c for c in item.canonical_ids],
+        evidence_key="%s:%s" % (key, item.item_id),
     )
     return ev, correct, assistance
 
@@ -600,19 +652,167 @@ def evidence_from_events(detector_id: str, user_id: str,
     return ev
 
 
-def mastery_is_premature(evidence: AssessmentEvidence) -> Optional[str]:
-    """Why mastery must NOT be granted yet, or None when it may be.
+# ---------------------------------------------------------------------
+# Proficiency, per dimension, able to go down again
+# ---------------------------------------------------------------------
+class Proficiency:
+    """State of one dimension for one player and one concept."""
 
-    Separate from `supports_a_claim` so the refusal can be reported.
+    UNEVIDENCED = "unevidenced"      # nothing eligible has been seen
+    EMERGING = "emerging"            # some positive evidence, below floor
+    EVIDENCED = "evidenced"          # floor met on recent evidence
+    DECLINING = "declining"          # was evidenced, recent evidence worse
+    CONTRADICTED = "contradicted"    # floor met for failure, not success
+
+
+#: How many of the most recent eligible observations decide the state.
+#: A fixed window is what lets a dimension fall again: evidence from
+#: six months ago does not keep a skill alive, and one bad answer does
+#: not erase a year of good ones either.
+RECENT_WINDOW = 6
+
+
+@dataclass(frozen=True)
+class DimensionState:
+    detector_id: str
+    dimension: str
+    state: str
+    observations: int = 0
+    correct: int = 0
+    distinct_days: int = 0
+    recent_correct: int = 0
+    recent_total: int = 0
+    required: int = 0
+    reason: str = ""
+
+
+def dimension_state(detector_id: str, dimension: str,
+                    observations: Sequence[Mapping[str, Any]],
+                    *, required: Optional[int] = None) -> DimensionState:
+    """Judge one dimension from the observations that may speak to it.
+
+    Three rules the 2026-12-03 review required, and the previous version
+    of this code broke:
+
+      * two unaided correct answers on two days is INITIAL POSITIVE
+        EVIDENCE, not mastery. Nothing here returns a word like
+        "mastered";
+      * one incorrect answer must NOT permanently revoke anything. It
+        moves the recent window, and the window can move back;
+      * improvement and deterioration are both representable, so the
+        state is read off recent evidence rather than a lifetime tally.
+
+    `observations` are dicts with `correct`, `day` and `mode`, already
+    filtered to eligible ones.
     """
-    if not evidence.available:
-        return evidence.abstain_reason
-    if evidence.answers_held < MIN_ANSWERS_FOR_A_CLAIM:
-        return ("one unaided answer is an anecdote; %d are required"
-                % MIN_ANSWERS_FOR_A_CLAIM)
-    if evidence.distinct_days < MIN_DISTINCT_DAYS_FOR_A_CLAIM:
-        return ("all the evidence is from one day; retention needs a "
-                "later session")
-    if evidence.correct < evidence.answers_held:
-        return "not every unaided answer was correct"
-    return None
+    from data.assessment_row_contracts import contract_for, mode_supports
+
+    contract = contract_for(detector_id)
+    if required is None:
+        required = contract.min_observations if contract else MIN_ANSWERS_FOR_A_CLAIM
+
+    usable = [o for o in observations
+              if mode_supports(str(o.get("mode") or ""), dimension)]
+    if not usable:
+        why = ("no eligible observation speaks to %s" % dimension)
+        if observations:
+            why = ("observations exist but none was collected in a mode "
+                   "that can evidence %s" % dimension)
+        return DimensionState(detector_id=detector_id, dimension=dimension,
+                              state=Proficiency.UNEVIDENCED,
+                              observations=0, required=required, reason=why)
+
+    ordered = sorted(usable, key=lambda o: str(o.get("day") or ""))
+    total = len(ordered)
+    correct = sum(1 for o in ordered if o.get("correct"))
+    days = len({str(o.get("day")) for o in ordered})
+    recent = ordered[-RECENT_WINDOW:]
+    r_total = len(recent)
+    r_correct = sum(1 for o in recent if o.get("correct"))
+
+    floor_met = (r_total >= required
+                 and days >= MIN_DISTINCT_DAYS_FOR_A_CLAIM)
+    ever_met = total >= required and correct >= required
+
+    if floor_met and r_correct == r_total:
+        state = Proficiency.EVIDENCED
+        reason = ("the last %d eligible observations were all correct, "
+                  "across %d days" % (r_total, days))
+    elif floor_met and r_correct == 0:
+        state = Proficiency.CONTRADICTED
+        reason = ("the last %d eligible observations were all incorrect"
+                  % r_total)
+    elif ever_met and r_correct < r_total:
+        state = Proficiency.DECLINING
+        reason = ("was evidenced before; %d of the last %d are correct, so "
+                  "this may be slipping rather than lost"
+                  % (r_correct, r_total))
+    else:
+        state = Proficiency.EMERGING
+        reason = ("%d correct of %d eligible observations over %d days; the "
+                  "floor is %d on at least %d days, and this is positive "
+                  "evidence rather than a settled ability"
+                  % (correct, total, days, required,
+                     MIN_DISTINCT_DAYS_FOR_A_CLAIM))
+    return DimensionState(
+        detector_id=detector_id, dimension=dimension, state=state,
+        observations=total, correct=correct, distinct_days=days,
+        recent_correct=r_correct, recent_total=r_total, required=required,
+        reason=reason)
+
+
+def observations_for(detector_id: str,
+                     sessions: Sequence[Mapping[str, Any]]
+                     ) -> List[Dict[str, Any]]:
+    """Eligible observations for one row, de-duplicated.
+
+    One answer tagged with several canonical ids is ONE observation for
+    each of them, and must never become several observations for any one
+    of them. `evidence_key` is what makes that checkable, so a replayed
+    or re-delivered event cannot inflate a count.
+    """
+    seen: set = set()
+    out: List[Dict[str, Any]] = []
+    for s in sessions or ():
+        if s.get("lesson_type") != LESSON_TYPE:
+            continue
+        for ev in s.get("events") or ():
+            if ev.get("event_type") != "answer_submitted":
+                continue
+            if detector_id not in set(ev.get("canonical_ids") or ()):
+                continue
+            if not ev.get("evidence_eligible"):
+                continue
+            key = ev.get("evidence_key") or ev.get("event_id")
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({
+                "correct": ev.get("result") == "correct",
+                "day": str(ev.get("occurred_at") or "")[:10],
+                "mode": ev.get("mode"),
+                "shared_with": list(ev.get("shared_with") or ()),
+                "evidence_key": key,
+            })
+    return out
+
+
+def profile(detector_id: str, user_id: str,
+            sessions: Sequence[Mapping[str, Any]]) -> Dict[str, DimensionState]:
+    """Every dimension's state for one row. The coach reads this."""
+    from data.assessment_row_contracts import ALL_DIMENSIONS
+    obs = observations_for(detector_id, sessions)
+    return {d: dimension_state(detector_id, d, obs) for d in ALL_DIMENSIONS}
+
+
+def initial_positive_evidence(detector_id: str,
+                              sessions: Sequence[Mapping[str, Any]]) -> bool:
+    """Two unaided correct answers on two days, in a mode that counts.
+
+    Named for what it is. It is the floor for the coach to ACT on a
+    concept, and it is not mastery of anything.
+    """
+    obs = observations_for(detector_id, sessions)
+    good = [o for o in obs if o.get("correct")]
+    return (len(good) >= MIN_ANSWERS_FOR_A_CLAIM
+            and len({o["day"] for o in good}) >= MIN_DISTINCT_DAYS_FOR_A_CLAIM)

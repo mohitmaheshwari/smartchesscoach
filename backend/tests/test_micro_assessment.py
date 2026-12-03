@@ -24,12 +24,17 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from data.assessment_row_contracts import (                    # noqa: E402
+    ALL_DIMENSIONS, Dimension, EvidenceMode, mode_supports,
+)
 from services.micro_assessment import (                        # noqa: E402
     MAX_ITEMS_PER_SESSION, MIN_ANSWERS_FOR_A_CLAIM,
-    MIN_DISTINCT_DAYS_FOR_A_CLAIM, PROCESS_ROWS, Assistance,
-    AssessmentItem, ItemForm, LESSON_TYPE, answer_event, evidence_from_events,
-    feedback_for, grade, item_from_stored, mastery_is_premature, new_session,
-    select_items, skip_event, uncertainty_ranking, validate_item,
+    MIN_DISTINCT_DAYS_FOR_A_CLAIM, PROCESS_ROWS, RECENT_WINDOW, Assistance,
+    AssessmentItem, ItemForm, LESSON_TYPE, Proficiency, answer_event,
+    dimension_state, evidence_from_events, feedback_for, grade,
+    initial_positive_evidence, item_from_stored, new_session,
+    observations_for, profile, select_items, skip_event, uncertainty_ranking,
+    validate_item,
 )
 
 START = chess.STARTING_FEN
@@ -261,18 +266,23 @@ def test_confidence_and_active_time_are_captured_with_the_answer():
 
 
 def test_feedback_is_a_separate_call_from_grading():
-    """So it cannot be shown before the answer and confidence are stored.
+    """Grading and feedback are different calls, so ordering is enforceable.
 
-    If feedback came back from the grader, the only way to render it
-    would be before the write, and the measurement would be of our
-    feedback rather than of the player.
+    This used to assert that the string "feedback" was absent from the
+    source of answer_event. The 2026-12-03 review was right that this
+    proved nothing: a comment would have tripped it and a variable named
+    `fb` would have evaded it. The real guarantee -- that no
+    correctness, explanation, solution or hint is returned before the
+    response is persisted -- is proved behaviourally against the write
+    path in tests/test_micro_assessment_store.py. What remains here is
+    the narrow structural fact that feedback is obtainable only through
+    its own function.
     """
-    import inspect
-    from services import micro_assessment as m
-    src = inspect.getsource(m.answer_event)
-    assert "feedback" not in src, (
-        "answer_event must not produce feedback; feedback_for() is the "
-        "separate call made after the answer is recorded")
+    ev, correct, _ = answer_event(item(), {"move": "e4"}, key="k",
+                                  attempt_number=1, hint_level=0,
+                                  revealed=False)
+    assert "feedback" not in ev and "solution" not in ev
+    assert "answers" not in ev
     assert feedback_for(item(), True)
     assert feedback_for(item(), False)
 
@@ -373,56 +383,158 @@ def test_sessions_of_another_lesson_type_are_ignored():
     assert not e.available
 
 
-# ------------------------------------------------- mastery is not cheap
-def test_one_correct_answer_never_grants_mastery():
-    s = _session([
-        {"event_type": "item_offered", "canonical_ids": ["CG-15-01"]},
-        {"event_type": "answer_submitted", "canonical_ids": ["CG-15-01"],
-         "result": "correct", "evidence_eligible": True,
-         "occurred_at": "2026-12-01T10:00:00+00:00"},
-    ])
-    e = evidence_from_events("CG-15-01", "u1", [s])
-    assert e.available and e.answers_held == 1
-    assert not e.supports_a_claim
-    assert "anecdote" in mastery_is_premature(e)
+# ------------------------------- proficiency, per dimension, reversible
+def _answer(day, result="correct", ids=("CG-23-08",),
+            mode=EvidenceMode.INDEPENDENT, eligible=True, key=None):
+    return {"event_type": "answer_submitted", "canonical_ids": list(ids),
+            "result": result, "evidence_eligible": eligible, "mode": mode,
+            "occurred_at": day + "T10:00:00+00:00",
+            "shared_with": list(ids),
+            "evidence_key": key or "%s:%s:%s" % (day, result, ids[0])}
 
 
-def test_two_correct_answers_on_one_day_still_are_not_enough():
-    evs = [{"event_type": "item_offered", "canonical_ids": ["CG-15-01"]}]
-    for _ in range(MIN_ANSWERS_FOR_A_CLAIM):
-        evs.append({"event_type": "answer_submitted",
-                    "canonical_ids": ["CG-15-01"], "result": "correct",
-                    "evidence_eligible": True,
-                    "occurred_at": "2026-12-01T10:00:00+00:00"})
-    e = evidence_from_events("CG-15-01", "u1", [_session(evs)])
-    assert e.answers_held == MIN_ANSWERS_FOR_A_CLAIM
-    assert e.distinct_days == 1
-    assert not e.supports_a_claim
-    assert "one day" in mastery_is_premature(e)
+def _obs(days_results, mode=EvidenceMode.INDEPENDENT):
+    return [{"correct": r == "correct", "day": d, "mode": mode}
+            for d, r in days_results]
 
 
-def test_two_correct_answers_on_different_days_do_support_a_claim():
-    evs = [{"event_type": "item_offered", "canonical_ids": ["CG-15-01"]}]
-    for day in ("2026-12-01", "2026-12-02"):
-        evs.append({"event_type": "answer_submitted",
-                    "canonical_ids": ["CG-15-01"], "result": "correct",
-                    "evidence_eligible": True,
-                    "occurred_at": day + "T10:00:00+00:00"})
-    e = evidence_from_events("CG-15-01", "u1", [_session(evs)])
-    assert e.supports_a_claim
-    assert mastery_is_premature(e) is None
+def test_two_correct_answers_on_two_days_is_initial_evidence_not_mastery():
+    """The review's correction: this is a floor to ACT on, not an ability."""
+    evs = [{"event_type": "item_offered", "canonical_ids": ["CG-23-08"]},
+           _answer("2026-12-01"), _answer("2026-12-02")]
+    assert initial_positive_evidence("CG-23-08", [_session(evs)])
+    # And nothing in the model reports it as mastery.
+    st = dimension_state("CG-23-08", Dimension.INDEPENDENT_RECOGNITION,
+                         _obs([("2026-12-01", "correct"),
+                               ("2026-12-02", "correct")]), required=2)
+    assert st.state == Proficiency.EVIDENCED
+    assert "mastered" not in st.reason.lower()
 
 
-def test_a_wrong_unaided_answer_blocks_mastery_even_at_the_floor():
-    evs = [{"event_type": "item_offered", "canonical_ids": ["CG-15-01"]}]
-    for day, res in (("2026-12-01", "correct"), ("2026-12-02", "wrong")):
-        evs.append({"event_type": "answer_submitted",
-                    "canonical_ids": ["CG-15-01"], "result": res,
-                    "evidence_eligible": True,
-                    "occurred_at": day + "T10:00:00+00:00"})
-    e = evidence_from_events("CG-15-01", "u1", [_session(evs)])
-    assert e.answers_held == 2 and e.correct == 1
-    assert "not every unaided answer was correct" == mastery_is_premature(e)
+def test_two_correct_answers_on_one_day_is_only_emerging():
+    st = dimension_state("CG-23-08", Dimension.INDEPENDENT_RECOGNITION,
+                         _obs([("2026-12-01", "correct"),
+                               ("2026-12-01", "correct")]), required=2)
+    assert st.state == Proficiency.EMERGING
+    assert st.distinct_days == 1
+
+
+def test_one_wrong_answer_does_not_permanently_revoke():
+    """The defect the review caught. One miss must not erase the rest."""
+    history = _obs([("2026-12-01", "correct"), ("2026-12-02", "correct"),
+                    ("2026-12-03", "wrong")])
+    st = dimension_state("CG-23-08", Dimension.INDEPENDENT_RECOGNITION,
+                         history, required=2)
+    assert st.state == Proficiency.DECLINING, st.reason
+    assert "slipping rather than lost" in st.reason
+
+    # ...and it can come back, which a permanent revocation forbids.
+    recovered = history + _obs([("2026-12-04", "correct"),
+                                ("2026-12-05", "correct")])
+    back = dimension_state("CG-23-08", Dimension.INDEPENDENT_RECOGNITION,
+                           recovered, required=2)
+    assert back.state == Proficiency.DECLINING or back.recent_correct == 4
+    # With the wrong answer out of the recent window entirely it is clean.
+    clean = dimension_state(
+        "CG-23-08", Dimension.INDEPENDENT_RECOGNITION,
+        history + _obs([("2026-12-%02d" % d, "correct")
+                        for d in range(4, 4 + RECENT_WINDOW)]), required=2)
+    assert clean.state == Proficiency.EVIDENCED, clean.reason
+
+
+def test_sustained_failure_is_contradicted_not_merely_unevidenced():
+    st = dimension_state("CG-23-08", Dimension.INDEPENDENT_RECOGNITION,
+                         _obs([("2026-12-01", "wrong"),
+                               ("2026-12-02", "wrong")]), required=2)
+    assert st.state == Proficiency.CONTRADICTED
+
+
+def test_an_unevidenced_dimension_says_so_rather_than_failing():
+    st = dimension_state("CG-23-08", Dimension.REAL_GAME_TRANSFER,
+                         _obs([("2026-12-01", "correct")]), required=1)
+    assert st.state == Proficiency.UNEVIDENCED
+    assert "mode that can evidence" in st.reason
+
+
+def test_every_dimension_is_reported_separately():
+    evs = [{"event_type": "item_offered", "canonical_ids": ["CG-23-08"]},
+           _answer("2026-12-01"), _answer("2026-12-02")]
+    p = profile("CG-23-08", "u1", [_session(evs)])
+    assert set(p) == set(ALL_DIMENSIONS)
+    assert p[Dimension.REAL_GAME_TRANSFER].state == Proficiency.UNEVIDENCED
+    assert p[Dimension.PROMPTED_RECOGNITION].state == Proficiency.UNEVIDENCED
+
+
+# --------------------------------------------- evidence modes and reuse
+def test_a_reviewed_own_game_position_cannot_claim_independence():
+    """It shows correction. It cannot show he would find it somewhere new."""
+    replay = item(source="own_game", previously_reviewed=True,
+                  concept_disclosed=True, mode=EvidenceMode.INDEPENDENT)
+    assert not replay.is_novel
+    assert replay.effective_mode() == EvidenceMode.DIAGNOSTIC_REPLAY
+    assert not mode_supports(replay.effective_mode(),
+                             Dimension.INDEPENDENT_RECOGNITION)
+    assert mode_supports(replay.effective_mode(),
+                         Dimension.PROMPTED_RECOGNITION)
+
+
+def test_a_declared_independent_item_is_demoted_by_prior_exposure():
+    seen = item(mode=EvidenceMode.INDEPENDENT, prior_exposure=2)
+    ev, _, _ = answer_event(seen, {"move": "e4"}, key="k",
+                            attempt_number=1, hint_level=0, revealed=False)
+    assert ev["declared_mode"] == EvidenceMode.INDEPENDENT
+    assert ev["mode"] == EvidenceMode.DIAGNOSTIC_REPLAY
+    assert ev["prior_exposure"] == 2 and ev["is_novel"] is False
+
+
+def test_only_a_transfer_item_can_evidence_real_game_transfer():
+    t = item(mode=EvidenceMode.TRANSFER)
+    assert t.effective_mode() == EvidenceMode.TRANSFER
+    assert mode_supports(EvidenceMode.TRANSFER, Dimension.REAL_GAME_TRANSFER)
+    assert not mode_supports(EvidenceMode.INDEPENDENT,
+                             Dimension.REAL_GAME_TRANSFER)
+    assert not mode_supports(EvidenceMode.DIAGNOSTIC_REPLAY,
+                             Dimension.REAL_GAME_TRANSFER)
+
+
+def test_replay_evidence_does_not_leak_into_an_independence_claim():
+    evs = [{"event_type": "item_offered", "canonical_ids": ["CG-23-08"]},
+           _answer("2026-12-01", mode=EvidenceMode.DIAGNOSTIC_REPLAY),
+           _answer("2026-12-02", mode=EvidenceMode.DIAGNOSTIC_REPLAY)]
+    p = profile("CG-23-08", "u1", [_session(evs)])
+    assert p[Dimension.INDEPENDENT_RECOGNITION].state == Proficiency.UNEVIDENCED
+    assert p[Dimension.PROMPTED_RECOGNITION].state == Proficiency.EMERGING \
+        or p[Dimension.PROMPTED_RECOGNITION].observations == 2
+
+
+def test_one_answer_tagged_with_two_ids_is_one_observation_for_each():
+    """Shared evidence must stay traceable and must not be double-counted."""
+    shared = _answer("2026-12-01", ids=("CG-23-08", "CG-23-04"),
+                     key="shared-1")
+    s = _session([{"event_type": "item_offered",
+                   "canonical_ids": ["CG-23-08", "CG-23-04"]}, shared])
+    a = observations_for("CG-23-08", [s])
+    b = observations_for("CG-23-04", [s])
+    assert len(a) == 1 and len(b) == 1
+    # Traceable: each knows it was shared.
+    assert set(a[0]["shared_with"]) == {"CG-23-08", "CG-23-04"}
+    assert a[0]["evidence_key"] == b[0]["evidence_key"] == "shared-1"
+    # And it is NOT two observations for either row.
+    assert not initial_positive_evidence("CG-23-08", [s])
+
+
+def test_a_replayed_event_cannot_inflate_a_count():
+    dup = _answer("2026-12-01", key="same-key")
+    s = _session([{"event_type": "item_offered",
+                   "canonical_ids": ["CG-23-08"]}, dup, dict(dup)])
+    assert len(observations_for("CG-23-08", [s])) == 1
+
+
+def test_assisted_answers_are_not_observations_at_all():
+    s = _session([{"event_type": "item_offered",
+                   "canonical_ids": ["CG-23-08"]},
+                  _answer("2026-12-01", eligible=False)])
+    assert observations_for("CG-23-08", [s]) == []
 
 
 # ----------------------------------------- the catalogue actually lines up
