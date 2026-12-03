@@ -137,27 +137,67 @@ def _castling_squares(start: chess.Board,
     return out
 
 
-def _complexity(start: chess.Board, moves: Sequence[chess.Move]) -> str:
-    """A stratum, not a difficulty model.
+def difficulty_features(start: chess.Board,
+                        moves: Sequence[chess.Move]) -> Dict[str, int]:
+    """Independent, counted features of the line. NOT a difficulty score.
 
-    Counted from the line itself: captures and checks are what make a
-    position hard to hold. Deliberately NOT derived from whether the
-    player got it right, which would be circular.
+    The ruling is explicit: store difficulty features independently and
+    do not treat a hand-weighted complexity score as calibrated. An
+    earlier version of this file collapsed captures and checks into a
+    quiet/mixed/forcing bucket and used it as a stratum, which is
+    exactly that mistake -- the weights were mine and nothing had
+    validated them.
+
+    So each feature is counted and stored on its own, for a calibration
+    that has not happened yet. None of them is derived from whether the
+    player answered correctly, which would be circular.
     """
     probe = start.copy(stack=False)
+    moved_from: List[int] = []
+    movers: List[int] = []
     captures = checks = 0
+    before_attacked = {
+        sq for sq in chess.SQUARES
+        if probe.attackers(chess.WHITE, sq) or probe.attackers(chess.BLACK, sq)
+    }
     for mv in moves:
         if probe.is_capture(mv):
             captures += 1
+        piece = probe.piece_at(mv.from_square)
+        if piece is not None:
+            movers.append(mv.from_square)
+        moved_from.append(mv.from_square)
         probe.push(mv)
         if probe.is_check():
             checks += 1
-    score = captures + checks
-    if score == 0:
-        return "quiet"
-    if score <= 2:
-        return "mixed"
-    return "forcing"
+    after_attacked = {
+        sq for sq in chess.SQUARES
+        if probe.attackers(chess.WHITE, sq) or probe.attackers(chess.BLACK, sq)
+    }
+
+    # "Repeated piece movement" -- the same square moved from twice
+    # cannot happen, so this tracks a piece that moved more than once by
+    # following destinations back into later origins.
+    repeated = 0
+    seen_dest: Dict[int, int] = {}
+    probe2 = start.copy(stack=False)
+    for mv in moves:
+        if mv.from_square in seen_dest:
+            repeated += 1
+        seen_dest[mv.to_square] = seen_dest.pop(mv.from_square, 0) + 1
+        probe2.push(mv)
+
+    return {
+        "sequence_length": len(moves),
+        "distinct_moved_squares": len(set(moved_from)),
+        "capture_transformations": captures,
+        "checks_in_line": checks,
+        "repeated_piece_moves": repeated,
+        "squares_attack_gained": len(after_attacked - before_attacked),
+        "squares_attack_lost": len(before_attacked - after_attacked),
+        "pieces_on_board_at_start": chess.popcount(start.occupied),
+        "legal_moves_at_end": probe.legal_moves.count(),
+    }
 
 
 def build_visualization_item(
@@ -200,9 +240,14 @@ def build_visualization_item(
     shown = present_moves(start, parsed)
     last_dest = parsed[-1].to_square
     depth = len(parsed)
-    strata = (("mode", mode), ("plies", str(depth)),
-              ("complexity", _complexity(start, parsed)),
-              ("task", task or "auto"))
+    # The denominator strata are FACTUAL only: the representation mode
+    # and the sequence length. Everything else about difficulty is
+    # stored as an independent counted feature, because weighting those
+    # into a single stratum would be an uncalibrated judgement.
+    feats = difficulty_features(start, parsed)
+    strata = tuple(sorted(
+        [("mode", mode), ("plies", str(depth)), ("task", task or "auto")]
+        + [("feature_%s" % k, str(v)) for k, v in feats.items()]))
 
     common = dict(
         canonical_ids=(CG_VISUALIZATION,),
@@ -275,8 +320,8 @@ def _build_task(task, start, end, parsed, shown, changed, last_dest,
             form=ItemForm.CHOICE,
             answers=(answer,),
             denominator_unit="one first-attempt visualization task on a "
-                             "verified legal sequence, stratified by mode, "
-                             "plies and complexity",
+                             "verified legal sequence, stratified by "
+                             "representation mode and sequence length",
             prompt="From the position shown, play these moves in your head "
                    "without moving the pieces: %s. What is then standing on "
                    "%s?" % (line, chess.square_name(sq)),
@@ -318,8 +363,8 @@ def _build_task(task, start, end, parsed, shown, changed, last_dest,
             form=ItemForm.CHOICE,
             answers=(str(now),),
             denominator_unit="one first-attempt visualization task on a "
-                             "verified legal sequence, stratified by mode, "
-                             "plies and complexity",
+                             "verified legal sequence, stratified by "
+                             "representation mode and sequence length",
             prompt="From the position shown, play these moves in your head: "
                    "%s. How many %s does %s then have?"
                    % (line, noun, who),
@@ -343,8 +388,8 @@ def _build_task(task, start, end, parsed, shown, changed, last_dest,
             form=ItemForm.CHOICE,
             answers=("yes",),
             denominator_unit="one first-attempt visualization task on a "
-                             "verified legal sequence, stratified by mode, "
-                             "plies and complexity",
+                             "verified legal sequence, stratified by "
+                             "representation mode and sequence length",
             prompt="From the position shown, play these moves in your head: "
                    "%s. Is the side to move then in check?" % line,
             hints=("Look at where the king stands at the end of the line.",),
@@ -366,8 +411,8 @@ def _build_task(task, start, end, parsed, shown, changed, last_dest,
             form=ItemForm.CHOICE,
             answers=("yes" if defended else "no",),
             denominator_unit="one first-attempt visualization task on a "
-                             "verified legal sequence, stratified by mode, "
-                             "plies and complexity",
+                             "verified legal sequence, stratified by "
+                             "representation mode and sequence length",
             prompt="From the position shown, play these moves in your head: "
                    "%s. Is %s then guarded by %s?"
                    % (line, chess.square_name(sq),
@@ -495,9 +540,119 @@ async def candidates_for(db: Any, user_id: str, *,
             if item is not None:
                 built.append(item)
 
-    # "empty" is the answer a guesser gives, so informative items first
-    # and the cap handles the rest.
-    informative = [it for it in built
+    # Reject on DEMONSTRATED shortcut first: an item a notation-only,
+    # final-move-only, unchanged-start-board, castling-rule, wording or
+    # prior-exposure actor can answer did not need visualizing. Measured
+    # on 379 items from 25 real games, those six actors beat none of
+    # them, which is what the three hand-fixes were for.
+    from services.visualization_shortcut_actors import (
+        bank_health, reject_shortcuttable,
+    )
+    sound, beaten = reject_shortcuttable(built)
+    if beaten:
+        logger.info("[assessment items] rejected by shortcut actor: %s",
+                    beaten)
+
+    # Only THEN flatten, and only if a constant guesser would do well.
+    # Trimming the surplus of one answer is not the same as deleting
+    # every item whose answer happens to be popular.
+    informative = [it for it in sound
                    if it.answers and str(it.answers[0]) != "empty"]
-    rest = [it for it in built if str(it.answers[0]) == "empty"]
-    return balance_bank(informative + rest)[:max_items]
+    rest = [it for it in sound if str(it.answers[0]) == "empty"]
+    ordered = informative + rest
+    if bank_health(ordered).guessable:
+        ordered = balance_bank(ordered)
+    return ordered[:max_items]
+
+
+# ---------------------------------------------------------------------
+# Outcomes: the taxonomy from the 2026-12-03 ruling
+# ---------------------------------------------------------------------
+class VisOutcome:
+    """Why this attempt counts, or why it does not.
+
+    Richer than correct/incorrect on purpose. A player who typed a
+    square when asked for a piece has not failed to visualize, and a
+    player shown the answer first has not succeeded at it. Collapsing
+    those into a pass rate is how an assessment ends up measuring its
+    own delivery.
+    """
+
+    INVALID_ITEM = "INVALID_ITEM"
+    MISSING_DATA = "MISSING_DATA"
+    CONTAMINATED = "CONTAMINATED"
+    ASSISTED = "ASSISTED"
+    FAMILIAR_ITEM = "FAMILIAR_ITEM"
+    ABSTAIN = "ABSTAIN"
+    SUCCESS = "SUCCESS"
+    FAILURE = "FAILURE"
+
+
+#: Outcomes that are evidence ABOUT VISUALIZATION. The rest are kept as
+#: separate learning evidence, per the ruling, and never pooled in.
+SCORING_OUTCOMES = frozenset({VisOutcome.SUCCESS, VisOutcome.FAILURE})
+
+
+def _answer_space(item: AssessmentItem) -> List[str]:
+    """What a comprehending answer looks like for this item.
+
+    Used to tell a misunderstanding from a wrong reconstruction. The
+    ruling asks for `task_comprehension_established`; asking the player
+    whether he understood would be self-report and would cost a tap, so
+    it is derived from whether the answer is even in the right space.
+    """
+    prompt = (item.prompt or "").lower()
+    if "how many" in prompt:
+        return [str(n) for n in range(0, 33)]
+    if "is the side to move then in check" in prompt or "guarded by" in prompt:
+        return ["yes", "no"]
+    out = ["empty"]
+    for colour in ("white", "black"):
+        for word in PIECE_WORDS.values():
+            out.append("%s %s" % (colour, word))
+    return out
+
+
+def evaluate_visualization(item: AssessmentItem,
+                           attempt: Dict[str, Any]) -> str:
+    """Classify one attempt. Mirrors the ruling's own ordering.
+
+    `attempt` carries: answer, submitted, revealed, assisted,
+    prior_exposure. The order matters -- contamination is checked before
+    correctness, so a revealed answer can never be read as a success.
+    """
+    from services.micro_assessment import grade, validate_item
+    from services.visualization_shortcut_actors import (
+        validate_item as shortcut_beats,
+    )
+
+    if validate_item(item):
+        return VisOutcome.INVALID_ITEM
+    if shortcut_beats(item):
+        # An item a shortcut actor beats is not a visualization item,
+        # whatever the player did with it.
+        return VisOutcome.INVALID_ITEM
+    if not attempt.get("submitted"):
+        return VisOutcome.MISSING_DATA
+    if attempt.get("revealed") or attempt.get("final_position_revealed"):
+        return VisOutcome.CONTAMINATED
+    if attempt.get("assisted") or int(attempt.get("hint_level") or 0) > 0:
+        return VisOutcome.ASSISTED
+    if (attempt.get("prior_exposure") or item.prior_exposure
+            or item.solution_seen_before or item.previously_reviewed):
+        return VisOutcome.FAMILIAR_ITEM
+
+    answer = attempt.get("answer")
+    space = [s.lower() for s in _answer_space(item)]
+    given = " ".join(str(answer or "").strip().lower().split())
+    if not given:
+        return VisOutcome.MISSING_DATA
+    if given not in space:
+        # Not a wrong reconstruction: the response is not even the kind
+        # of thing the question asked for.
+        return VisOutcome.ABSTAIN
+
+    key = ("choice" if item.form == ItemForm.CHOICE else
+           "line" if item.form == ItemForm.LINE else "move")
+    return (VisOutcome.SUCCESS if grade(item, {key: answer})
+            else VisOutcome.FAILURE)

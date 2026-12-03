@@ -25,8 +25,8 @@ from services.micro_assessment import (                             # noqa: E402
     ItemForm, grade, validate_item,
 )
 from services.micro_assessment_items import (                       # noqa: E402
-    CG_VISUALIZATION, MAX_PLIES, MIN_PLIES, Task, _complexity,
-    build_visualization_item, present_moves,
+    CG_VISUALIZATION, MAX_PLIES, MIN_PLIES, Task, build_visualization_item,
+    difficulty_features, present_moves,
 )
 
 # 1.e4 e5 2.Nf3 Nc6 reached; a quiet, legal, well-known start.
@@ -205,25 +205,38 @@ def test_every_generated_item_passes_the_item_contract():
         assert it.limitations
 
 
-def test_strata_carry_mode_plies_and_complexity():
-    """The ruling requires the denominator stratified by these."""
+def test_strata_carry_the_factual_keys_and_the_counted_features():
+    """Mode and sequence length stratify; difficulty is stored, not scored.
+
+    The denominator strata are factual only. Weighting the difficulty
+    features into one stratum would be the uncalibrated judgement the
+    ruling forbids, so they travel as independent counts beside them.
+    """
     it = _item(moves=("e2e4", "e7e5", "g1f3"))
     assert it is not None
     keys = dict(it.strata)
     assert keys["mode"] == EvidenceMode.INDEPENDENT
     assert keys["plies"] == "3"
-    assert keys["complexity"] in ("quiet", "mixed", "forcing")
-    assert "stratified by mode, plies and complexity" in it.denominator_unit
+    assert keys["feature_sequence_length"] == "3"
+    assert "feature_capture_transformations" in keys
+    assert "complexity" not in keys
+    assert ("stratified by representation mode and sequence length"
+            in it.denominator_unit)
 
 
-def test_complexity_counts_the_line_not_the_players_result():
-    """Difficulty derived from the resulting error would be circular."""
+def test_difficulty_features_describe_the_line_not_the_players_result():
+    """Difficulty derived from the resulting error would be circular.
+
+    This replaces a test of a quiet/mixed/forcing bucket. The ruling
+    forbids treating a hand-weighted score as calibrated, so the bucket
+    is gone and the features are counted separately.
+    """
     board = chess.Board(OPEN)
-    quiet = _complexity(board, [board.parse_san("Bb5")])
-    assert quiet == "quiet"
-    forcing = _complexity(chess.Board(OPEN),
-                          [chess.Board(OPEN).parse_san("Nxe5")])
-    assert forcing in ("mixed", "forcing")
+    feats = difficulty_features(board, [board.parse_san("Bb5")])
+    assert feats["capture_transformations"] == 0
+    cap = difficulty_features(chess.Board(OPEN),
+                              [chess.Board(OPEN).parse_san("Nxe5")])
+    assert cap["capture_transformations"] == 1
 
 
 def test_a_sequence_outside_the_ply_window_is_refused():
@@ -309,3 +322,146 @@ def test_balance_keeps_order_so_uncertainty_still_decides():
     items = [Fake(0, "white rook"), Fake(1, "empty"), Fake(2, "black pawn")]
     kept = balance_bank(items)
     assert [k.item_id for k in kept] == ["i0", "i1", "i2"]
+
+
+# ------------------------------------- the outcome taxonomy from the ruling
+def _vis_item(**kw):
+    from services.micro_assessment_items import build_visualization_item
+    return build_visualization_item(
+        OPEN, ["Bb5", "a6", "Bxc6", "dxc6"], item_id="e1", **kw)
+
+
+def test_the_outcome_taxonomy_orders_contamination_before_correctness():
+    """A revealed answer can never be read as a success."""
+    from services.micro_assessment_items import (
+        VisOutcome, evaluate_visualization,
+    )
+    it = _vis_item()
+    assert it is not None
+    truth = it.answers[0]
+
+    # Correct, but the resulting position had been shown.
+    assert evaluate_visualization(it, {
+        "submitted": True, "answer": truth, "revealed": True,
+    }) == VisOutcome.CONTAMINATED
+
+    # Correct, but hinted.
+    assert evaluate_visualization(it, {
+        "submitted": True, "answer": truth, "hint_level": 1,
+    }) == VisOutcome.ASSISTED
+
+
+def test_a_clean_correct_attempt_is_a_success_and_a_wrong_one_a_failure():
+    from services.micro_assessment_items import (
+        SCORING_OUTCOMES, VisOutcome, evaluate_visualization,
+    )
+    it = _vis_item()
+    assert it is not None
+    assert evaluate_visualization(it, {
+        "submitted": True, "answer": it.answers[0]}) == VisOutcome.SUCCESS
+    wrong = "white queen" if it.answers[0] != "white queen" else "black king"
+    assert evaluate_visualization(it, {
+        "submitted": True, "answer": wrong}) == VisOutcome.FAILURE
+    assert VisOutcome.SUCCESS in SCORING_OUTCOMES
+    assert VisOutcome.ASSISTED not in SCORING_OUTCOMES
+
+
+def test_an_answer_outside_the_question_space_abstains_not_fails():
+    """Typing a square when asked for a piece is a comprehension problem.
+
+    Scoring it as a visualization failure would blame the player for a
+    question he did not understand.
+    """
+    from services.micro_assessment_items import (
+        VisOutcome, evaluate_visualization,
+    )
+    it = _vis_item()
+    assert it is not None
+    assert evaluate_visualization(it, {
+        "submitted": True, "answer": "e4"}) == VisOutcome.ABSTAIN
+    assert evaluate_visualization(it, {
+        "submitted": True, "answer": "no idea"}) == VisOutcome.ABSTAIN
+
+
+def test_missing_and_familiar_attempts_are_their_own_outcomes():
+    from services.micro_assessment_items import (
+        VisOutcome, evaluate_visualization,
+    )
+    it = _vis_item()
+    assert evaluate_visualization(it, {"submitted": False}) == \
+        VisOutcome.MISSING_DATA
+    assert evaluate_visualization(it, {"submitted": True, "answer": ""}) == \
+        VisOutcome.MISSING_DATA
+
+    seen = _vis_item(previously_reviewed=True)
+    assert evaluate_visualization(seen, {
+        "submitted": True, "answer": seen.answers[0],
+    }) == VisOutcome.INVALID_ITEM
+
+
+def test_a_shortcuttable_item_is_invalid_whatever_the_player_did():
+    from services.micro_assessment import AssessmentItem, ItemForm
+    from services.micro_assessment_items import (
+        VisOutcome, evaluate_visualization,
+    )
+    leaky = AssessmentItem(
+        item_id="leak", purpose="probe", canonical_ids=("CG-15-12",),
+        form=ItemForm.CHOICE, fen=OPEN, answers=("white knight",),
+        verified_by="fixture", denominator_unit="one task",
+        limitations="fixture",
+        prompt="From the position shown, play these moves in your head "
+               "without moving the pieces: Bb5 a6. What is then standing "
+               "on f3? ")
+    assert evaluate_visualization(leaky, {
+        "submitted": True, "answer": "white knight",
+    }) == VisOutcome.INVALID_ITEM
+
+
+# -------------------------------- difficulty features, counted not weighted
+def test_difficulty_features_are_counted_independently():
+    from services.micro_assessment_items import difficulty_features
+    board = chess.Board(OPEN)
+    moves = [board.parse_san(s) for s in ("Bb5",)]
+    feats = difficulty_features(chess.Board(OPEN), moves)
+    for key in ("sequence_length", "distinct_moved_squares",
+                "capture_transformations", "checks_in_line",
+                "repeated_piece_moves", "squares_attack_gained",
+                "squares_attack_lost", "pieces_on_board_at_start",
+                "legal_moves_at_end"):
+        assert key in feats, key
+        assert isinstance(feats[key], int)
+    assert feats["sequence_length"] == 1
+    assert feats["capture_transformations"] == 0
+
+
+def test_capture_transformations_are_counted():
+    from services.micro_assessment_items import difficulty_features
+    start = chess.Board(OPEN)
+    moves = []
+    probe = chess.Board(OPEN)
+    for san in ("Bb5", "a6", "Bxc6", "dxc6"):
+        mv = probe.parse_san(san)
+        moves.append(mv)
+        probe.push(mv)
+    feats = difficulty_features(start, moves)
+    assert feats["sequence_length"] == 4
+    assert feats["capture_transformations"] == 2
+
+
+def test_no_hand_weighted_complexity_bucket_survives_in_the_strata():
+    """The ruling forbids treating a weighted score as calibrated.
+
+    An earlier version put quiet/mixed/forcing in the strata and used it
+    as a difficulty stratum. The weights were mine and nothing had
+    validated them.
+    """
+    it = _vis_item()
+    assert it is not None
+    keys = dict(it.strata)
+    assert "complexity" not in keys
+    for value in keys.values():
+        assert value not in ("quiet", "mixed", "forcing")
+    # The factual strata remain, and the features are stored beside them.
+    assert keys["mode"] and keys["plies"]
+    assert any(k.startswith("feature_") for k in keys)
+    assert keys["feature_capture_transformations"] == "2"

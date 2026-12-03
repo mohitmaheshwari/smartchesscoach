@@ -58,17 +58,35 @@ def test_no_contract_claims_a_number_while_its_unit_is_unconfirmed(contract):
         "showing a number" % contract.detector_id)
 
 
-def test_every_unit_is_still_flagged_as_my_proposal():
-    """The review said to use supplied units. None were supplied.
+#: The only units that were actually ruled on, rather than proposed by
+#: me. CG-15-12's eligible unit is stated in full in the 2026-12-03
+#: ruling. Everything else is still my derivation from the canonical
+#: FIRE wording and must stay flagged as such.
+CONFIRMED_UNITS = {"CG-15-12"}
 
-    If this ever fails because somebody set unit_status="confirmed",
-    that is correct and intended -- but it must be a deliberate act,
-    not a drift.
+
+def test_only_the_units_that_were_actually_ruled_on_are_confirmed():
+    """A unit marked confirmed must be one somebody really decided.
+
+    The first review said to use the eligible-unit decisions "supplied
+    in this review" and supplied none, so this guards against a
+    proposal quietly becoming a decision. Adding to CONFIRMED_UNITS has
+    to be a deliberate edit with a ruling behind it.
     """
-    assert set(unconfirmed_units()) == set(BY_ID), (
-        "some unit was marked confirmed; check that Mohit actually "
-        "confirmed it")
-    assert all(c.threshold_status == "provisional" for c in CONTRACTS)
+    confirmed = set(BY_ID) - set(unconfirmed_units())
+    assert confirmed == CONFIRMED_UNITS, (
+        "confirmed units changed; check each one was actually ruled on")
+    assert all(c.threshold_status == "provisional" for c in CONTRACTS), (
+        "no threshold here is calibrated -- no player has answered yet")
+
+
+def test_a_confirmed_unit_still_may_not_publish_a_number():
+    """Its unit is settled; its thresholds are not."""
+    for did in CONFIRMED_UNITS:
+        c = BY_ID[did]
+        assert c.unit_status == "confirmed"
+        assert c.threshold_status == "provisional"
+        assert "no number may be shown" in c.permitted_claim
 
 
 @pytest.mark.parametrize("contract", CONTRACTS, ids=lambda c: c.detector_id)

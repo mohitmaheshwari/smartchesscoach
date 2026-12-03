@@ -518,6 +518,55 @@ CONTRACTS: Tuple[RowContract, ...] = (
                        + _NO_NUMBER_YET,
        dimension=Dimension.REAL_GAME_TRANSFER, min_observations=20),
 
+    # --- CG-15-12, the one row whose unit WAS ruled on --------------
+    # Unit status "confirmed" here and nowhere else: the 2026-12-03
+    # ruling states this eligible unit in full, so it is not my
+    # proposal. Thresholds stay provisional -- no player has answered a
+    # visualization item yet.
+    _c(detector_id="CG-15-12", name="Visualization",
+       eligible_unit="one valid, novel, unassisted, independently graded "
+                     "first-attempt visualization task",
+       eligibility="the item defeats every per-item shortcut actor, the "
+                   "player has not seen it or its solution before, the "
+                   "resulting position was never shown, no hint or reveal "
+                   "was taken, and the response is in the answer space the "
+                   "question asked for",
+       observable="the submitted board fact against the exact fact obtained "
+                  "by replaying the legal sequence with python-chess",
+       positive="correct reconstruction of the requested resulting board "
+                "fact",
+       negative="incorrect reconstruction on an otherwise valid and "
+                "independently attempted task",
+       denominator="eligible first-attempt ANSWERED tasks within the same "
+                   "representation mode and sequence-length stratum; an "
+                   "offered task never answered is not in it",
+       exclusions=("items a shortcut actor can answer, which never required "
+                   "reconstruction",
+                   "a revealed resulting position",
+                   "previous solution exposure, including a position from a "
+                   "game he has already reviewed",
+                   "assisted attempts, which are kept as separate learning "
+                   "evidence rather than discarded",
+                   "missing answers",
+                   "a response outside the question's answer space, which is "
+                   "unresolved task comprehension and not a failure to "
+                   "visualize",
+                   "ordinary PGN accuracy, from which visualization ability "
+                   "must never be inferred"),
+       abstain_when=("fewer than the minimum eligible answered tasks in a "
+                     "stratum",
+                     "every eligible task came from one representation mode",
+                     "task comprehension is unresolved"),
+       aggregation="rate per representation mode and sequence-length "
+                   "stratum; mode A is the primary measurement and the "
+                   "hidden-board and blindfold modes are kept separate "
+                   "because they add memory and notation load",
+       permitted_claim="whether he reconstructed these positions correctly, "
+                       "and factual feedback on completed attempts; "
+                       + _NO_NUMBER_YET,
+       dimension=Dimension.INDEPENDENT_RECOGNITION, min_observations=6,
+       unit_status="confirmed"),
+
     # --- not an assessment row at all -------------------------------
     _c(detector_id="CG-23-19", name="Training-to-rating relationship",
        eligible_unit="one player-month with both a known training volume "
