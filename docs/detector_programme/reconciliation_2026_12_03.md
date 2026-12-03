@@ -228,6 +228,61 @@ Two further things this settles:
 And the home diagnostic's own start call requests `limit: 20` — the
 same twenty-item shape — which is what the micro-assessment replaces.
 
+### 3a-ter. By cohort — and ordinary players did engage
+
+`backend/scripts/assessment_pilot_report.py`, run against prod
+2026-12-03. Cohorts: academy (role `student` or an academy child id),
+reviewer (`is_reviewer` or admin role), internal (`@chessguru.ai`),
+ordinary.
+
+**Eligible players (a `destination_safety_exact` fire):**
+
+| Cohort | Eligible |
+|---|---|
+ordinary | **61** |
+reviewer | 4 |
+internal | 2 |
+academy | 1 |
+| **total** | **68** |
+
+**Per-user enrolment, which is what actually gates delivery:**
+
+| Flag | Enrolled | Of which ordinary |
+|---|---|---|
+`personalized_game_review_coach` | **50** | **46** |
+`home_replay_diagnostic` | 2 | **0** |
+`pwc_v5_teaching` | 3 | 0 |
+
+So the rollout path already exists: **46 ordinary players are enrolled
+in a personalised coach flag today.** Granting a flag is the pilot.
+
+**And a correction to my own account of engagement.** Split by cohort,
+the twenty-item diagnostic was not ignored by real players:
+
+| Cohort | Sessions | Answers | Complete |
+|---|---|---|---|
+ordinary | **41** | **155** | **3** |
+reviewer | 6 | 37 | 0 |
+unknown | 3 | 3 | 0 |
+
+Ordinary players attempted it 41 times and gave 155 answers. So
+"nobody was ever offered an assessment" is **wrong for this surface** —
+it was offered, attempted, and 3 of 41 sessions finished. What is true
+is that the *graded* surfaces (board geometry, the home diagnostic)
+reached almost nobody, and that no assessment evidence has ever reached
+a profile.
+
+**Telemetry gaps, named rather than counted as zero:**
+
+- `product_events` covers **23 of 143** players, and **16 of the 68**
+  eligible.
+- `home_diagnostic_started` and `home_diagnostic_completed`: the events
+  exist in the registry and **were never once recorded**, although
+  `home_diagnostic_shown` has 14 rows. The emitters never fired.
+- The board-geometry entry card has **no impression event at all**.
+- `user_concept_understanding` holds 5,436 rows and **0** traceable to
+  any assessment.
+
 ### 3b. `learning_sessions` / `board_geometry` — never offered
 
 3 sessions, **1 account**, `user_8b599930d7ef`, which has
