@@ -6,6 +6,7 @@ import chess
 import pytest
 
 from services.watch_session.lines import walk
+from services.watch_session.picker import UnsupportedGame, game_moves
 from services.watch_session.view import public_session
 from services.watch_session.writer import code_checks, framing_problems, packet
 
@@ -104,6 +105,22 @@ def test_walk_never_stops_mid_trade_and_a_recapture_is_not_free():
     w = walk(chess.Board("4k3/8/2n5/3p4/4P3/8/8/4K3 w - - 0 1"),
              [chess.Move.from_uci("e4d5"), chess.Move.from_uci("c6b4")], chess.WHITE, max_plain=1)
     assert w["other_lost"] == ["pawn"]
+
+
+RACING_KINGS = """[Event "Hourly Racing Kings Arena"]
+[Variant "Racing Kings"]
+
+1. Nxc2 Nc3 2. Nd3 Kb3 *"""
+
+
+def test_variant_games_are_refused_before_the_engine_sees_them():
+    # 2026-12-03: a Racing Kings game read as chess left no white king; Stockfish died.
+    with pytest.raises(UnsupportedGame):
+        game_moves(RACING_KINGS)
+
+
+def test_a_standard_game_reads():
+    assert len(game_moves('[Event "x"]\n\n1. e4 e5 2. Nf3 Nc6 *')) == 4
 
 
 if __name__ == "__main__":

@@ -161,11 +161,13 @@ function WatchOverlay({ gameId, userColor, onClose }) {
         <div className="max-w-xl mx-auto px-4 py-10 space-y-6">
           <Header onClose={onClose} />
           <p className="text-body leading-relaxed" data-testid="watch-status">
-            {error || data?.state === "failed"
-              ? "Your coach could not prepare this game. Please try again later."
-              : "Your coach is preparing this game. It is usually ready in a few minutes."}
+            {data?.state === "unsupported"
+              ? "Watch with coach works on standard chess games only."
+              : error || data?.state === "failed"
+                ? "Your coach could not prepare this game. Please try again later."
+                : "Your coach is preparing this game. It is usually ready in a few minutes."}
           </p>
-          {!error && data?.state !== "failed" && (
+          {!error && data?.state === "preparing" && (
             <div className="h-1 w-full overflow-hidden rounded bg-muted">
               <div className="h-full w-1/3 animate-pulse rounded bg-primary" />
             </div>

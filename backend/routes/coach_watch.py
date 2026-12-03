@@ -59,6 +59,8 @@ async def _state(game_id: str) -> Dict[str, Any]:
         return {"state": "preparing"}
     if status == "failed":
         return {"state": "failed"}
+    if status == "unsupported":
+        return {"state": "unsupported"}
     return {"state": "not_started"}
 
 
@@ -81,7 +83,7 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Not available")
     game = await _owned_game(game_id, user)
     current = await _state(game_id)
-    if current["state"] in ("ready", "no_moment", "preparing"):
+    if current["state"] in ("ready", "no_moment", "preparing", "unsupported"):
         return current
     now = datetime.now(timezone.utc).isoformat()
     await db.watch_queue.update_one(

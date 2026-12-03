@@ -72,6 +72,15 @@ describe("WatchWithCoach", () => {
     expect(q("watch-status").textContent).toMatch(/preparing this game/);
   });
 
+  it("says Watch is for standard games when the game is a variant", async () => {
+    mockApi({ available: true, watch: { state: "unsupported" } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    expect(q("watch-status").textContent).toMatch(/standard chess games only/);
+  });
+
   it("plays to each stop, shows the lines and the remember line, then the summary", async () => {
     mockApi({ available: true, watch: FIXTURE });
     const stops = FIXTURE.session.stops;

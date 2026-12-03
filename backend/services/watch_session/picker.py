@@ -211,13 +211,28 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
     return stops, dropped
 
 
+class UnsupportedGame(ValueError):
+    """A game Watch cannot read: a variant, a set-up start, or moves that leave the rules of chess."""
+
+
 def game_moves(pgn: str) -> List[chess.Move]:
     game = chess.pgn.read_game(io.StringIO(pgn or ""))
     if game is None:
         return []
-    if game.headers.get("FEN") or game.headers.get("SetUp") == "1":
-        raise ValueError("games from a set-up position are not supported")
-    return list(game.mainline_moves())
+    variant = (game.headers.get("Variant") or "standard").strip().lower()
+    if variant not in ("standard", "chess", "from position") or game.headers.get("FEN")             or game.headers.get("SetUp") == "1":
+        # 2026-12-03: a Racing Kings game, read as chess, left a position with no
+        # white king and Stockfish exited on it.
+        raise UnsupportedGame(f"not a standard game from the start (variant {variant!r})")
+    moves = list(game.mainline_moves())
+    board = chess.Board()
+    for mv in moves:
+        if mv not in board.legal_moves:
+            raise UnsupportedGame("an illegal move in the game")
+        board.push(mv)
+        if not board.is_valid():
+            raise UnsupportedGame("a position outside the rules of chess")
+    return moves
 
 
 def count_silent(rows: List[Dict[str, Any]]) -> int:

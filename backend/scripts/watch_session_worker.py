@@ -45,6 +45,8 @@ HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parent
 sys.path.insert(0, str(BACKEND))
 
+from services.watch_session.picker import UnsupportedGame  # noqa: E402
+
 SSH = os.environ.get("WATCH_SSH", "root@72.60.204.176")
 CONTAINER = os.environ.get("WATCH_CONTAINER", "chess-coach-backend")
 CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
@@ -214,15 +216,26 @@ class Tools:
         import chess.engine
         from services.human_behavior_engine import Maia2Provider
         from services.watch_session.picker import maia_natural_moves
-        self.eng = chess.engine.SimpleEngine.popen_uci(engine_path)
-        self.eng.configure({"Threads": 1, "Hash": 128})
+        self.engine_path = engine_path
+        self.eng = None
         self.natural = maia_natural_moves(Maia2Provider(model_type="rapid", device="cpu", model_path=MAIA_PATH))
 
+    def fresh_engine(self):
+        """A new Stockfish per game: one that dies on a bad position never takes the next game with it."""
+        import chess.engine
+        self.close()
+        self.eng = chess.engine.SimpleEngine.popen_uci(self.engine_path)
+        self.eng.configure({"Threads": 1, "Hash": 128})
+        return self.eng
+
     def close(self) -> None:
+        if self.eng is None:
+            return
         try:
             self.eng.quit()
         except Exception:  # noqa: BLE001
             pass
+        self.eng = None
 
 
 def build(game: Dict[str, Any], tools: Tools) -> Dict[str, Any]:
@@ -233,7 +246,7 @@ def build(game: Dict[str, Any], tools: Tools) -> Dict[str, Any]:
     elo = viewer_elo(game.get("pgn") or "", color)
     if elo is None:
         raise ValueError("no rating for the player in the PGN")
-    return build_session(game, elo, tools.natural, tools.eng, ask)
+    return build_session(game, elo, tools.natural, tools.fresh_engine(), ask)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -282,6 +295,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if not game:
                     raise ValueError("game not found")
                 session = build(game, tools)
+            except UnsupportedGame as exc:
+                log.info("%s unsupported: %s", gid, exc)
+                if not args.dry_run:
+                    remote(_REMOTE_RELEASE, {"game_id": gid, "status": "unsupported", "error": str(exc)})
+                continue
             except Exception as exc:  # noqa: BLE001
                 log.exception("build failed for %s", gid)
                 if not args.dry_run:
