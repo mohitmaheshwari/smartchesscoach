@@ -17,6 +17,7 @@ import LichessBoard from "@/components/LichessBoard";
 import ChessLoader from "@/components/ChessLoader";
 import DifficultySelector from "@/components/training/DifficultySelector";
 import CanonicalTrainingAssignment from "@/components/training/CanonicalTrainingAssignment";
+import MicroAssessment from "@/components/assessment/MicroAssessment";
 import PICPieceSafetyLesson from "@/components/training/PICPieceSafetyLesson";
 import PersonalizedLessonWorkspace from "@/components/training/PersonalizedLessonWorkspace";
 import TimeProfilePanel from "@/components/training/TimeProfilePanel";
@@ -956,6 +957,13 @@ export default function PrescribedTraining({ user = null }) {
         </button>
 
         <CanonicalTrainingAssignment context={canonicalContext} />
+
+        {/* The quick check. Renders nothing unless this player is
+            enrolled AND a valid item exists, so an unenrolled player
+            sees no empty shell -- and /assessment/rendered is only
+            acknowledged when an item is actually painted, which is the
+            one funnel stage a server cannot witness. */}
+        <MicroAssessment entryPoint="training" />
 
         {geometryCatalog?.modules?.length > 0 && (
           <button
