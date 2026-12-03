@@ -1,0 +1,43 @@
+"""What the review page receives from a watch_sessions row.
+
+Only stops whose every check passed are sent. Held stops, the facts packets,
+the check results and the cost stay on the server.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+LINE_KEYS = ("played", "your_level", "your_level_2", "stronger", "trap")
+
+
+def _lines(stop: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {}
+    for b in stop.get("branches") or []:
+        line = {"san": b["san"], "moves": list(b["line_san"]), "happened": bool(b.get("happened"))}
+        for key in [b["label"]] + list(b.get("also") or []):
+            out[key] = line
+    t = stop.get("trap")
+    if t:
+        out["trap"] = {"san": t["line_san"][0], "moves": list(t["line_san"]), "happened": False}
+    return {k: v for k, v in out.items() if k in LINE_KEYS}
+
+
+def public_stop(stop: Dict[str, Any]) -> Dict[str, Any]:
+    lines = _lines(stop)
+    script = stop.get("script") or {}
+    beats: List[Dict[str, Any]] = []
+    for b in script.get("beats") or []:
+        board = b.get("board")
+        line = lines.get(board)
+        upto = int(b.get("upto") or 0)
+        beats.append({"say": b.get("say", ""), "board": board if line else "position",
+                      "upto": max(0, min(upto, len(line["moves"]))) if line else 0})
+    return {"ply": stop["ply"], "move_number": stop["move_number"], "fen": stop["fen"],
+            "mover": stop["mover"], "is_user": stop["is_user"], "kinds": stop.get("kinds") or [],
+            "lines": lines, "beats": beats, "remember": script.get("remember", "")}
+
+
+def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
+    stops = [public_stop(s) for s in doc.get("stops") or [] if s.get("status") == "passed"]
+    return {"game_id": doc["game_id"], "user_color": doc.get("user_color"),
+            "moves": list(doc.get("moves_uci") or []), "stops": stops}

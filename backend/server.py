@@ -686,6 +686,7 @@ from routes import micro_assessment as micro_assessment_routes
 from routes import behavior_study as behavior_study_routes
 from routes import live_play as live_play_routes  # Play vs Human (Lichess)
 from routes import line_board as line_board_routes
+from routes import coach_watch as coach_watch_routes
 from routes import academy_games as academy_games_routes
 
 
@@ -869,6 +870,9 @@ app.include_router(reply_check_routes.router, prefix="/api")
 # docs/play_any_line_scope.md: play any line on the review board.
 line_board_routes.set_db(db)
 app.include_router(line_board_routes.router, prefix="/api")
+# docs/coach_session_engine_scope.md: watch the game with the coach.
+coach_watch_routes.set_db(db)
+app.include_router(coach_watch_routes.router, prefix="/api")
 academy_games_routes.set_db(db)
 app.include_router(academy_games_routes.router, prefix="/api")
 # Product events land in our own collection. Every track() call in the
