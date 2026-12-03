@@ -58,7 +58,7 @@ Hard rules:
 - "you" is the viewer (the player whose game this is). Their opponent is "they" / "your opponent". Check who plays each move before you write about it: the side to move plays the first move of every line.
 - Say a line is good or bad only as the facts say: "who is better at the end of this line". Never call a move that leaves the other side better a good try.
 - Never deny a pattern the facts name. If the facts say a move is a free piece or a fork, never say it is not.
-- "remember" is one short rule about the pattern in this position that the viewer can use in other games. Tie it to what happened here. It may only use the pattern names, pieces, squares and moves in the facts. Never explain why a file, diagonal or square matters unless a fact says so.
+- "remember" is one short rule about the pattern in this position that the viewer can use in other games. In it too, a move that did not happen in the game is told with "would", "if" or "can", never as if it was played. Tie it to what happened here. It may only use the pattern names, pieces, squares and moves in the facts. Never explain why a file, diagonal or square matters unless a fact says so.
 - A line that is cut short is only told as far as it goes. Do not guess what happens after it.
 - When you say what one side lost in a line, also say what they took back in the same line. Never leave out a recapture.
 - Say which move took which piece only as "captures in this line" says. Never give one move a capture another move made.
@@ -83,6 +83,7 @@ CHECKER_SYSTEM = """You check a chess coach's script against the FACTS it was wr
 - WHO: the sentence says the wrong side plays a move, or the wrong side wins or loses a piece. The side to move plays the first move of every line; the sides then alternate. "you" is the viewer, "they" / "your opponent" is the other side.
 - VERDICT: the sentence says who is better, or calls a move good, a good try, a mistake or bad, against "who is better at the end of this line" in the facts.
 - DENIAL: the sentence denies a pattern the facts name (for example "not really free" when the facts say free piece).
+- HAPPENED: the sentence tells a move or line that did not happen in the game as if it did (for example "Rxe7 took the queen" when only the line marked as played in the game happened), or tells the game's own moves as if they had not happened. The "remember" line is checked too.
 - INVENTED: the sentence states a capture, check, fork, skewer, mate, threat or piece won that is not in the facts, or says a move took a piece that "captures in this line" gives to a different move.
 If every sentence is consistent with the facts, return an empty list. Do not list a sentence for being vague, incomplete or awkward."""
 
@@ -90,7 +91,7 @@ CHECKER_SCHEMA = {
     "type": "object",
     "properties": {"problems": {"type": "array", "items": {"type": "object", "properties": {
         "where": {"type": "string"}, "sentence": {"type": "string"},
-        "kind": {"type": "string", "enum": ["WHO", "VERDICT", "DENIAL", "INVENTED"]},
+        "kind": {"type": "string", "enum": ["WHO", "VERDICT", "DENIAL", "INVENTED", "HAPPENED"]},
         "why": {"type": "string"}}, "required": ["where", "sentence", "kind", "why"]}}},
     "required": ["problems"],
 }
