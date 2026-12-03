@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 
 from services.human_behavior_engine import MoveContext, MoveDistribution
 from services.human_policy_runtime import (
     MAIA2_PINNED_PACKAGE_VERSION,
     OTTER_PINNED_PACKAGE_VERSION,
+    VALIDATED_ELO_MAX,
+    VALIDATED_ELO_MIN,
     HumanPolicyError,
     HumanPolicyEvidence,
+    _configured_elo_bounds,
     derive_human_policy_evidence,
     human_policy_evidence_matches_context,
     history_reaches_fen,
@@ -226,3 +232,141 @@ def test_provider_version_drift_is_rejected_even_when_moves_are_legal():
     )
     assert evidence is None
     assert reason == "maia_output_rejected"
+
+
+# ------------------------------------------------ the configurable band
+#
+# The 600-1500 gate arrived with the original integration (87372232) and
+# no document explains it. It is now settable, the default is unchanged,
+# and these tests exercise the widened path -- which nothing did before,
+# because every existing test above passes on the default band alone.
+
+
+def _band(minimum=None, maximum=None):
+    env = dict(ENABLED)
+    if minimum is not None:
+        env["HUMAN_POLICY_ELO_MIN"] = str(minimum)
+    if maximum is not None:
+        env["HUMAN_POLICY_ELO_MAX"] = str(maximum)
+    return env
+
+
+def test_the_default_band_is_still_the_validated_one_with_nothing_set():
+    assert _configured_elo_bounds({}) == (VALIDATED_ELO_MIN, VALIDATED_ELO_MAX)
+    assert _configured_elo_bounds(ENABLED) == (600, 1500)
+
+
+def test_a_widened_band_admits_a_player_the_default_refuses():
+    """Parth's games sit at 1816-2047, which the default band refuses."""
+    refused = derive_human_policy_evidence(
+        context(player_elo=1816),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=ENABLED,
+    )
+    assert refused == (None, "outside_validated_rating_range")
+
+    evidence, reason = derive_human_policy_evidence(
+        context(player_elo=1816),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=_band(maximum=2100),
+    )
+    assert reason == "otter_history"
+    assert evidence is not None
+    assert evidence.player_elo == 1816
+
+
+def test_a_row_outside_the_default_band_says_so_in_its_own_warnings():
+    """The band moved, so the row must carry where it came from.
+
+    Without this a reader cannot tell a 1816 row from a 1200 one, and
+    the frozen corpus only ever measured the second.
+    """
+    evidence, _ = derive_human_policy_evidence(
+        context(player_elo=1816),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=_band(maximum=2100),
+    )
+    assert "outside_default_validated_range" in evidence.warnings
+    # And it survives the round trip through storage, or the mark is lost
+    # the moment the row is written.
+    assert "outside_default_validated_range" in (
+        HumanPolicyEvidence.from_contract(evidence.contract_dict()).warnings)
+
+
+def test_a_row_inside_the_default_band_carries_no_such_warning():
+    evidence, _ = derive_human_policy_evidence(
+        context(player_elo=1200),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=_band(maximum=2100),
+    )
+    assert "outside_default_validated_range" not in evidence.warnings
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "nineteen", "1800.5", "None"])
+def test_a_typo_falls_back_to_the_default_band_rather_than_raising(bad):
+    """A bad environment variable must not take the pipeline down, and
+    must not widen the band by accident either."""
+    env = dict(ENABLED)
+    env["HUMAN_POLICY_ELO_MAX"] = bad
+    assert _configured_elo_bounds(env) == (VALIDATED_ELO_MIN, VALIDATED_ELO_MAX)
+    assert derive_human_policy_evidence(
+        context(player_elo=1816),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=env,
+    ) == (None, "outside_validated_rating_range")
+
+
+def test_inverted_bounds_fall_back_to_the_default_band():
+    """A minimum above the maximum would admit nobody at all."""
+    assert _configured_elo_bounds(
+        _band(minimum=2000, maximum=1000)) == (600, 1500)
+    # Setting only a minimum above the default maximum inverts it too.
+    assert _configured_elo_bounds(_band(minimum=2000)) == (600, 1500)
+
+
+def test_zero_is_treated_as_unset_not_as_a_floor_of_zero():
+    """Documented quirk: the code reads a non-positive value as absent."""
+    assert _configured_elo_bounds(_band(minimum=0)) == (600, 1500)
+    assert _configured_elo_bounds(_band(minimum=-50)) == (600, 1500)
+
+
+def test_the_band_may_also_be_narrowed_and_narrowing_is_silent():
+    """Narrowing refuses rows the corpus did measure, which is safe, so
+    it earns no warning -- unlike widening."""
+    assert _configured_elo_bounds(_band(maximum=1000)) == (600, 1000)
+    assert derive_human_policy_evidence(
+        context(player_elo=1200),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=_band(maximum=1000),
+    ) == (None, "outside_validated_rating_range")
+
+
+def test_the_band_reaches_every_process_that_writes_evidence():
+    """The regression this guards: the flags existed in code with no way
+    to set them in production, because neither compose file passed them
+    through. The worker is what writes stored evidence, so a band set on
+    the backend alone would make a row's eligibility depend on which
+    process happened to produce it.
+    """
+    root = Path(__file__).resolve().parents[2]
+    expected = {
+        "docker-compose.yml": ("backend", "analysis-worker"),
+        "docker-compose.prod.yml": ("app",),
+    }
+    for filename, services in expected.items():
+        config = yaml.safe_load((root / filename).read_text(encoding="utf-8"))
+        for service in services:
+            env = config["services"][service]["environment"]
+            for name in ("HUMAN_POLICY_ELO_MIN", "HUMAN_POLICY_ELO_MAX"):
+                assert "%s=${%s:-}" % (name, name) in env, (
+                    filename, service, name)
+            # The default lives in Python only, so compose must not
+            # restate 600 or 1500 and give us two sources of truth.
+            assert "HUMAN_POLICY_ELO_MIN=${HUMAN_POLICY_ELO_MIN:-600}" not in env
+            assert "HUMAN_POLICY_ELO_MAX=${HUMAN_POLICY_ELO_MAX:-1500}" not in env

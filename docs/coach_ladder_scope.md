@@ -209,3 +209,71 @@ Batched weekly so it never looks empty at low density. Pride-framed, contributor
 - Card mockups (§2) approved as the product contract.
 - Confirmed: all points extend `gamification_service` XP — no new scoring system (SSoT).
 - `/audit-pre-code` run before the first file.
+
+---
+
+## 8. Open design challenges (raised 2026-09-26, not yet decided)
+
+Raised in a design conversation after the 2026-06-29 park. These do **not** change any locked
+decision above — they are proposals against them, for Mohit to accept or reject.
+
+### 8a. The Coach credential should be per-pattern, not one global title
+
+**Current design:** one global ladder (Solver → Helper → Coach), improvement half of the gate
+locked as `mastered_concepts >= 27`.
+
+**The problem:** a global title fails twice. (1) Credibility — a 1200-rated player wearing "Coach"
+is not believable to anyone, including themselves, and it puts the product's judgment in question.
+(2) Usefulness — mastering twenty-seven concepts does not mean you can teach the one thing the
+reader is stuck on. The reader's need is specific; the credential is not.
+
+**Proposal:** the credential is narrow and names the pattern — "verified on back-rank", "verified
+on hanging pieces". Earned per pattern, shown per pattern, several held at once. A player who
+genuinely fixed one thing is honestly qualified on that one thing, which is both true and sellable.
+The global ladder stays as the *progress* surface; the *credential* goes narrow.
+
+**What it changes:** the locked `mastered_concepts >= 27` gate stays valid as a global milestone,
+but per-pattern certification needs its own gate (that pattern's decay state fading + clean streak)
+— a new lock, not a re-lock.
+
+### 8b. Nothing in the design resists farming, and Phase 3 attaches money to it
+
+**The problem:** the improvement half of the gate is computed from games the user imports
+themselves. The user picks the opponents, the time controls, and which sessions reach us. Today
+that is harmless because the reward is a label. In Phase 3 the same gate stands between a user and
+getting paid. Rating systems need anti-cheat; an *improvement* system needs anti-farming, and it is
+harder, because there is no losing opponent to file a complaint.
+
+**The asymmetry to exploit:** you control your own games. You do not control whether a stranger
+solved the pattern after reading your explanation. **Effect-on-others is inherently tamper-
+resistant; self-measured improvement is not.** So the contribution half of the gate should carry
+the deciding weight — not mainly because it measures teaching better (it does), but because it is
+the half that cannot be manufactured.
+
+**Proposal:** state an anti-farming principle in this scope before Phase 2 — certification weight
+goes to measured effect on other players, and self-measured improvement is a floor, never the
+deciding factor. Also decide whether imported-game provenance (platform, opponent rating spread)
+is checked at all.
+
+### 8c. Every reward in the design needs an audience the product does not have
+
+**The evidence:** the 2026-06-29 lock found 8 of 97 users have ever solved a puzzle correctly, and
+the XP system dormant. The park was right. But note *why* the loop stalls: contribution XP, ranked
+reasons, username credit, "your games are teaching people", and the ladder itself are all **social**
+rewards. Every one needs other people present, so at eight solvers they are all weak simultaneously
+— and the §5 success criteria are unmeasurable, since 25% of eligible solvers is two people.
+
+**The one incentive that works at this density is selfish:** writing the explanation should make
+*the author* measurably better, whether or not anybody reads it. The design currently treats
+mastery as a read-only input to certification. It never writes back — a verified reason earns
+contribution XP (a separate currency) and leaves the author's own mastery record untouched.
+
+**Proposal:** a verified reason counts as evidence toward the **author's own** concept mastery on
+that pattern, alongside solving. Articulating why a move works is a stronger signal of
+understanding than clicking it, and unlike most products we can verify the articulation. The prompt
+then stops being a donation and becomes a faster way to prove your own progress — a reason to write
+one on a day when nobody else is online.
+
+**What it changes:** this is the smallest unpark that could work, and it is testable with the
+current eight. Needs a decision on whether explanation-evidence weighs equal to, or below, a clean
+solve.

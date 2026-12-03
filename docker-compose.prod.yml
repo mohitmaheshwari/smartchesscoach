@@ -76,6 +76,11 @@ services:
       - EXACT_ENDGAME_ENGINE_ENABLED=${EXACT_ENDGAME_ENGINE_ENABLED:-false}
       - EXACT_ENDGAME_REVIEW_ENABLED=${EXACT_ENDGAME_REVIEW_ENABLED:-false}
       - HUMAN_POLICY_EVIDENCE_ENABLED=${HUMAN_POLICY_EVIDENCE_ENABLED:-false}
+      # Left empty, the code holds the validated 600-1500. See the same
+      # pair in docker-compose.yml; both files carry it so neither can
+      # become the one where the knob silently does not reach the process.
+      - HUMAN_POLICY_ELO_MIN=${HUMAN_POLICY_ELO_MIN:-}
+      - HUMAN_POLICY_ELO_MAX=${HUMAN_POLICY_ELO_MAX:-}
       - PWC_HUMAN_POLICY_OPPONENT_ENABLED=${PWC_HUMAN_POLICY_OPPONENT_ENABLED:-false}
       - PUZZLE_HUMAN_DIFFICULTY_SHADOW_ENABLED=${PUZZLE_HUMAN_DIFFICULTY_SHADOW_ENABLED:-false}
       - HUMAN_CHESS_ANALYSIS_ENRICHMENT_ENABLED=${HUMAN_CHESS_ANALYSIS_ENRICHMENT_ENABLED:-false}

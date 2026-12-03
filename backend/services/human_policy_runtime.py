@@ -38,6 +38,36 @@ VALIDATED_ELO_MAX = 1500
 _TRUE = frozenset({"1", "true", "yes", "on"})
 
 
+HUMAN_POLICY_ELO_MIN_FLAG = "HUMAN_POLICY_ELO_MIN"
+HUMAN_POLICY_ELO_MAX_FLAG = "HUMAN_POLICY_ELO_MAX"
+
+
+def _configured_elo_bounds(
+    env: Optional[Mapping[str, str]] = None,
+) -> Tuple[int, int]:
+    """The rating band evidence may be produced for.
+
+    Defaults to the validated 600-1500 so nothing changes by accident.
+    Widening is an explicit act: set HUMAN_POLICY_ELO_MIN / _MAX.
+
+    A bad value falls back to the default rather than raising -- a typo in
+    an environment variable must not take the analysis pipeline down, and
+    a silent narrowing is safer than a silent widening.
+    """
+    source = env if env is not None else os.environ
+    bounds = []
+    for flag, default in ((HUMAN_POLICY_ELO_MIN_FLAG, VALIDATED_ELO_MIN),
+                          (HUMAN_POLICY_ELO_MAX_FLAG, VALIDATED_ELO_MAX)):
+        try:
+            value = int(str(source.get(flag, "")).strip())
+        except (TypeError, ValueError):
+            value = default
+        bounds.append(value if value > 0 else default)
+    low, high = bounds
+    return (low, high) if low <= high else (VALIDATED_ELO_MIN,
+                                            VALIDATED_ELO_MAX)
+
+
 class HumanPolicyError(ValueError):
     """Raised when model evidence is illegal, stale or malformed."""
 
@@ -357,7 +387,21 @@ def derive_human_policy_evidence(
         return None, "disabled"
     # The frozen corpus selected the player being modelled at 600-1500.
     # Opponent ratings were observed inputs and legitimately extend outside it.
-    if not VALIDATED_ELO_MIN <= int(ctx.player_elo) <= VALIDATED_ELO_MAX:
+    #
+    # The band is configurable, and the default is unchanged. Mohit, told
+    # that Parth's games (1816-2047) were all refused by it: "there is no
+    # chessguru boundary, i would like parth game done too." He is right
+    # that it is not a product decision -- it arrived with the original
+    # integration (87372232) and no document explains it -- and it is not
+    # Maia-2's limit either, whose buckets reach 2000+.
+    #
+    # So it widens by environment rather than by edit, nothing changes
+    # unless asked, and a row produced outside the DEFAULT band says so in
+    # its own warnings. A reader should never have to guess whether a
+    # number came from inside the validated range.
+    elo_min, elo_max = _configured_elo_bounds(env)
+    player_elo = int(ctx.player_elo)
+    if not elo_min <= player_elo <= elo_max:
         return None, "outside_validated_rating_range"
     try:
         chess.Board(ctx.fen)
@@ -365,6 +409,8 @@ def derive_human_policy_evidence(
         return None, "invalid_fen"
     history_verified = history_reaches_fen(ctx.history_uci, ctx.fen)
     warnings = []
+    if not VALIDATED_ELO_MIN <= player_elo <= VALIDATED_ELO_MAX:
+        warnings.append("outside_default_validated_range")
     if ctx.clock_fraction is not None or ctx.clock_seconds is not None:
         warnings.append("clock_ignored_by_locked_policy")
 
