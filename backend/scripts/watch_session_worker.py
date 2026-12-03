@@ -241,11 +241,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--limit", type=int, default=2)
     ap.add_argument("--game", default=None, help="build one game by game_id, whatever its queue state")
     ap.add_argument("--engine", default=os.environ.get("STOCKFISH_PATH"))
+    ap.add_argument("--maia", default=None, help="the rapid_model.pt to load (default: MAIA2_MODEL_PATH)")
     ap.add_argument("--dry-run", action="store_true",
                     help="with --game: read the game, build, save locally; nothing on prod changes")
     args = ap.parse_args(argv)
     if args.dry_run and not args.game:
         print("--dry-run needs --game (a pass would claim queue rows)", file=sys.stderr)
+        return 2
+    if args.maia:
+        global MAIA_PATH
+        MAIA_PATH = args.maia
+    if not Path(MAIA_PATH).exists():
+        print(f"Maia model not found: {MAIA_PATH}", file=sys.stderr)
         return 2
     if not args.engine:
         print("set STOCKFISH_PATH or pass --engine", file=sys.stderr)
