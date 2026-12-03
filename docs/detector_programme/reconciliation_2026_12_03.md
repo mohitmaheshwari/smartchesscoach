@@ -1,0 +1,195 @@
+# Reconciling the 72, and auditing the one assessment surface
+
+2026-12-03. Everything below was measured against prod or the repo on
+that date. Where something is inference it says so.
+
+---
+
+## 1. The 72 were never definition-blocked
+
+Seventy-two catalogue rows were waived with the sentence
+
+> needs an operational definition before an algorithm can be written
+
+That sentence is the **last-resort bucket text** in
+`backend/scripts/sync_detector_waivers.py`, emitted when no specific
+blocker is recorded anywhere. It was being read as a finding. It was not
+one.
+
+`docs/detector_programme/active_diagnostic_pack/` holds a 355 KB
+specification with a section for **every one of the 308 waived rows**.
+All 72 are in it.
+
+| | |
+|---|---|
+Rows with the full operational contract — canonical FIRE, canonical MUST NOT FIRE, build definition, **denominator**, exclusions, independent validation lead | **53** |
+Rows with a canonical definition and an evidence route, but no declared eligible unit | **19** |
+Rows actually blocked on a definition | **0** |
+
+The 19 are the 18 `CG-23-*` training-effectiveness rows plus CG-22-11.
+Their open question is narrow — what counts as an eligible attempt —
+not what the concept means.
+
+This is the **same failure as the clock, three days earlier**: a
+generated fallback sentence hardened into a factual claim, because
+nothing checks whether a waiver reason is *true*, only that one exists.
+
+### What they actually need
+
+`backend/data/detector_requirements.py` now records this per row, with
+the binding dependency named and the evidence for its state.
+Regenerate with `backend/scripts/reconcile_detector_requirements.py`.
+
+| Binding constraint | Rows | State |
+|---|---|---|
+`AS` — the assessment surface | **37** | exists; never reached players |
+`Q` — candidate quality | **16** | wiring and backfill |
+`RISK` / `DIFF` — human difficulty | **14** | needs a calibrated model |
+`TB` — tablebase | 3 | not installed on the server |
+time | 2 | nothing missing; needs months |
+
+Requirement classes, a row may carry several: detector 72, validation
+72, contract accepted 53, data capture 42, assessment 40, shared
+primitive 36, unit decision 19, longitudinal 19.
+
+The plain-English page's **"needs a decision from you about what it
+means" group went from 72 rows to 0.**
+
+---
+
+## 2. Q is built
+
+`backend/services/candidate_quality.py`, 17 tests green against a real
+Stockfish.
+
+Why it was needed: `candidates` is stored on **14 of 24,574** analyses —
+0.1 per cent of our-side moves, all written on one day in November. But
+MultiPV is not new: `coach_play/teaching/candidate_generator.py` and
+four other places already use it. Wiring, not a new idea.
+
+Two hazards, both found in the stored data rather than reasoned about:
+
+- **Perspective.** `eval_before` is **white-relative**; the legacy
+  `candidates` entries are **mover-relative**. Checked on 24 legacy
+  rows: 24 of 24 agree with mover-relative, 7 with white-relative.
+  The new module is mover-relative throughout via python-chess
+  `score.pov(board.turn)`, never by negating by hand. Three tests drive
+  a fake engine reporting white-relative scores and assert the flip in
+  both directions, so the sign is proved with no engine installed.
+- **The legacy field contradicts its own row.** One stored row names
+  `best_move` "d5" while ranking "Nf6" at −25 above "d5" at −29;
+  another names "e4" best while listing "exd4" higher. The entries also
+  carry only `move_san`. So that field is **refused by name**, and new
+  data goes to a separate `candidate_quality` field.
+
+Not wired into the analysis worker, not deployed. No detector reads it,
+so no player-facing text can change.
+
+---
+
+## 3. The assessment audit — and a correction to my own earlier claim
+
+I previously told Mohit the proposed labs "rest on a delivery channel
+measured not to work". That was too blunt. There are **three** surfaces
+and they say different things.
+
+### 3a. `diagnostic_sessions` — the one real cohort
+
+50 sessions, **34 distinct players**.
+
+| Status | Sessions |
+|---|---|
+in_progress (started, never finished) | 39 |
+skipped (explicitly) | 4 |
+abandoned | 4 |
+complete | **3** |
+
+- Sessions giving **zero answers: 22 of 50**
+- **Median answers per session: 1**
+- One of the 3 "complete" sessions has a single answer, so even
+  "complete" is not a reliable label here.
+
+**The finding that matters.** The diagnostic came in two eras:
+
+| Era | Sessions | Median answers |
+|---|---|---|
+20 fixed puzzles (2026-05-24 → 09-10) | 26 | **0 of 20** |
+later flow, `puzzle_ids` no longer written (07-19 → 12-03) | 24 | 1, and all 3 completions |
+
+**Nobody ever finished a 20-item diagnostic.** 15 of those 26 sessions
+produced zero answers; the furthest anyone got was 12. The only
+completions came from the later, shorter flow.
+
+So the evidence does not say players dislike assessments. It says
+**long assessments get abandoned at item zero**, which is Mohit's own
+"must pay off in 1-3 taps" rule arriving as data.
+
+Note on a false lead: the 24 sessions with an empty `puzzle_ids` are
+**not** a technical defect. They carry answers — one has 26 — so the
+field simply stopped being written. I nearly reported it as a bug.
+
+### 3b. `learning_sessions` / `board_geometry` — never offered
+
+3 sessions, **1 account**, `user_8b599930d7ef`, which has
+`is_reviewer: True`. `feature_enabled()` returns true for reviewers, so
+the only person who saw it is the reviewer.
+
+The surface itself is good: a versioned event model with
+`answer_submitted` carrying stage, response, result, attempt number,
+hint level, revealed, **`evidence_eligible`** and
+**`rejection_reason`**, plus `hint_requested`, 24-hour
+`delayed_recall`, and an `independent_passed` gate. That is most of the
+"shared versioned event model" the brief asks to build — **it already
+exists.**
+
+`docker-compose.yml:253` sets `BOARD_GEOMETRY_LEARNING=true`, so the
+flag is probably on in prod. **Not verified** — I cannot read the live
+container's env from here. Whoever can should check it, because if it
+is on, then the entry card on `/training/prescribed` has been visible
+and unused, which is a discoverability finding rather than a gate.
+
+### 3c. `learning_sessions` / `personalized_curriculum` — internal only
+
+532 sessions but **2 accounts**: one `@chessguru.ai` internal address
+and the reviewer. 508 of 532 sessions hold exactly one answer.
+
+### Did the evidence reach the player's profile?
+
+No. `user_concept_understanding` holds 5,436 rows and **0** reference
+this lesson or its modules. Across *all* learning sessions, **3
+accounts** have ever submitted a single answer, while **54** hold
+shadow rows that were computed and never shown.
+
+So for the 37 `AS`-bound rows the blocker is not telemetry and not
+disinterest. It is that graded assessment has never been put in front
+of a real cohort — and the one assessment that was, was too long.
+
+---
+
+## 4. What is left, in order of rows unblocked
+
+1. **37 rows — offer a short assessment to real players.** Needs a
+   product decision, not engineering: the engine, the event model and
+   the grading all exist.
+2. **16 rows — wire Q into the analysis worker and backfill.** Routine;
+   the primitive is now built and tested.
+3. **14 rows — a calibrated human-difficulty model.** Needs Maia
+   weights on the server (`/opt/chessguru/human_chess` was verified
+   empty on 2026-11-27) and a calibration programme. Mohit's 2026-11-30
+   ruling forbids the cheap route of deriving difficulty from the
+   resulting error, which is correct and makes this expensive.
+4. **3 rows — install Syzygy on the server.** Ops.
+5. **2 rows — wait.** Nothing to build.
+
+### Still open from the brief
+
+- The 19 `unit_decision` rows need their eligible unit stated. The
+  ambiguous predicate, a counterexample and a recommendation per row is
+  not yet written.
+- Nothing logs that an assessment was **offered**, which is why
+  "never offered" had to be inferred from who holds shadow rows.
+  CG-23-15 (training avoidance) and CG-23-16 (challenge avoidance)
+  *are* that measurement, so they cannot be built until it exists.
+- `concept_mastery` granting has been stalled since 2026-09-17
+  (recorded 2026-09-19, not re-verified today), which affects
+  CG-23-08 motif mastery.
