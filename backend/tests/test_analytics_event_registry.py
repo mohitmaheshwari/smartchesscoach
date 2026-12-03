@@ -28,14 +28,33 @@ def test_registry_event_ids_are_unique():
     assert len(registry.values()) == len(set(registry.values()))
 
 
+def _is_test_file(path: Path) -> bool:
+    """A spec file is not an emitter: it never ships to a browser.
+
+    This guard forbids a raw event string at a call site, so that a
+    rename cannot split one funnel into two names. A test that asserts
+    the forbidden pattern is ABSENT has to contain the pattern in order
+    to say so -- frontend/src/lib/analyticsWiring.test.js carries
+    `expect(file).not.toContain('track("funnel_import_done"')` and was
+    therefore failing this test against itself. Skipping spec files
+    keeps the rule where it bites and stops it tripping over the test
+    that enforces the same rule.
+    """
+    name = path.name
+    return (".test." in name or ".spec." in name
+            or "__tests__" in path.parts)
+
+
 def test_all_emitters_reference_a_registered_event_constant():
     registry = _registry()
     referenced = set()
+    scanned = 0
 
     for path in FRONTEND_SRC.rglob("*.js*"):
-        if path == ANALYTICS_FILE:
+        if path == ANALYTICS_FILE or _is_test_file(path):
             continue
         source = path.read_text(encoding="utf-8")
+        scanned += 1
         assert not re.search(r"\btrack(?:Curriculum)?\(\s*['\"`]", source), (
             f"raw analytics event string in {path.relative_to(REPO_ROOT)}"
         )
@@ -46,6 +65,9 @@ def test_all_emitters_reference_a_registered_event_constant():
             )
         )
 
+    # Guard the guard: if the skip above ever widened to everything,
+    # this test would pass by scanning nothing.
+    assert scanned > 50, f"only {scanned} frontend files scanned"
     assert referenced
     assert referenced <= set(registry), f"unregistered event constants: {referenced - set(registry)}"
 
