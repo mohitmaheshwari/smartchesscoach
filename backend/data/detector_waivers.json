@@ -118,7 +118,7 @@
    "name": "Time-pressure collapse",
    "category": "Pressure handling and resilience",
    "bucket": "prerequisite",
-   "reason": "clock remaining. human_model.clocks_s exists on 282 of 600 sampled games (47%); the loader does not read it yet.",
+   "reason": "the clock IS stored; the loader does not read it. 26,223 of 26,764 games carry a per-move clock comment in the PGN (98.0 per cent) and human_model.clocks_s is present on 13,107. Verified against prod 2026-12-03; the earlier wording said no game had it, which was false.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -190,7 +190,7 @@
    "name": "Rating-loss recovery pattern",
    "category": "Tilt, consistency and session behavior",
    "bucket": "prerequisite",
-   "reason": "needs the rating series over dated games.",
+   "reason": "the dated rating series is derivable and nothing assembles it. All 55 users with 40 or more dated games carry user_rating on them, and every one of the 55 spans at least 50 rating points. Verified against prod 2026-12-03; the earlier wording said the series did not exist.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -214,7 +214,7 @@
    "name": "Session sweet spot",
    "category": "Tilt, consistency and session behavior",
    "bucket": "prerequisite",
-   "reason": "same session boundaries.",
+   "reason": "sittings are derivable and nothing groups them. Every one of the 26,766 games carries played_at_utc, so the gaps between games give the sittings. Verified against prod 2026-12-03.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -262,8 +262,8 @@
    "name": "Draw acceptance tendency",
    "category": "Risk-taking and playing personality",
    "bucket": "data",
-   "reason": "needs draw offers, which we do not capture: 0 of 300 sampled PGNs mention one (prod, 2026-12-01). The import would have to record them before this row can exist.",
-   "reason_source": "written in this file"
+   "reason": "needs draw offers, which neither a simulated game nor a stored one supplies: 0 of 26,764 PGNs mention an offer (prod, verified 2026-12-03). The import would have to record them before this row can exist.",
+   "reason_source": "data/behaviour_sim_spec.json: blocked"
   },
   {
    "id": "CG-06-16",
@@ -1758,7 +1758,7 @@
    "name": "Endgame time reserve",
    "category": "Time management",
    "bucket": "prerequisite",
-   "reason": "clock remaining (same as CG-03-01).",
+   "reason": "the clock IS stored; the loader does not read it. 26,223 of 26,764 games carry a per-move clock comment in the PGN (98.0 per cent) and human_model.clocks_s is present on 13,107. Verified against prod 2026-12-03; the earlier wording said no game had it, which was false.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -1766,7 +1766,7 @@
    "name": "Self-created time trouble",
    "category": "Time management",
    "bucket": "prerequisite",
-   "reason": "clock remaining (same as CG-03-01).",
+   "reason": "the clock IS stored; the loader does not read it. 26,223 of 26,764 games carry a per-move clock comment in the PGN (98.0 per cent) and human_model.clocks_s is present on 13,107. Verified against prod 2026-12-03; the earlier wording said no game had it, which was false.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -1774,7 +1774,7 @@
    "name": "Time-trouble effectiveness",
    "category": "Time management",
    "bucket": "prerequisite",
-   "reason": "clock remaining (same as CG-03-01).",
+   "reason": "the clock IS stored; the loader does not read it. 26,223 of 26,764 games carry a per-move clock comment in the PGN (98.0 per cent) and human_model.clocks_s is present on 13,107. Verified against prod 2026-12-03; the earlier wording said no game had it, which was false.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -1782,7 +1782,7 @@
    "name": "Increment utilization",
    "category": "Time management",
    "bucket": "prerequisite",
-   "reason": "increment is not parsed; time_control stores a category string such as 'blitz', not the base+increment.",
+   "reason": "the increment is recoverable and is not parsed. time_control holds a category such as 'blitz' on all but 286 of 26,764 games, but 6,011 PGNs carry base and increment in the TimeControl tag. Verified against prod 2026-12-03.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -1790,7 +1790,7 @@
    "name": "Time-advantage exploitation",
    "category": "Time management",
    "bucket": "prerequisite",
-   "reason": "the opponent's clock is not stored.",
+   "reason": "the opponent's clock IS stored; the loader does not read it. The PGN carries one clock comment per ply, so both sides are present. Verified against prod 2026-12-03.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -1798,7 +1798,7 @@
    "name": "Time-disadvantage resilience",
    "category": "Time management",
    "bucket": "prerequisite",
-   "reason": "the opponent's clock is not stored.",
+   "reason": "the opponent's clock IS stored; the loader does not read it. The PGN carries one clock comment per ply, so both sides are present. Verified against prod 2026-12-03.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -1806,7 +1806,7 @@
    "name": "Clock-awareness pattern",
    "category": "Time management",
    "bucket": "prerequisite",
-   "reason": "clock remaining (same as CG-03-01).",
+   "reason": "the clock IS stored; the loader does not read it. 26,223 of 26,764 games carry a per-move clock comment in the PGN (98.0 per cent) and human_model.clocks_s is present on 13,107. Verified against prod 2026-12-03; the earlier wording said no game had it, which was false.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -2030,16 +2030,16 @@
    "name": "Tournament performance",
    "category": "Context-specific performance (observations, not diagnoses)",
    "bucket": "data",
-   "reason": "needs a tournament flag, which 0% of 26,476 games carry (prod, 2026-12-01). An import change, not an algorithm.",
-   "reason_source": "written in this file"
+   "reason": "a tournament flag is recoverable and is not stored as a field. 427 of 26,764 PGNs name a tournament, arena or swiss in the Event tag, so the import can derive one. Verified against prod 2026-12-03; the earlier wording said event format is not captured, which is false for the format. The STANDINGS are genuinely absent and this row needs only the format.",
+   "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
    "id": "CG-21-21",
    "name": "Casual versus rated",
    "category": "Context-specific performance (observations, not diagnoses)",
    "bucket": "data",
-   "reason": "needs a rated/casual flag, which 0% of 26,476 games carry (prod, 2026-12-01). An import change, not an algorithm.",
-   "reason_source": "written in this file"
+   "reason": "rated/casual metadata is not stored on games, and is not recoverable: 0 of 26,764 PGNs carry a Rated tag. Verified against prod 2026-12-03. An import change on both platforms, not an algorithm.",
+   "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
    "id": "CG-21-22",
@@ -2054,7 +2054,7 @@
    "name": "Rating trend",
    "category": "Rating and development",
    "bucket": "prerequisite",
-   "reason": "needs the rating series over dated games.",
+   "reason": "the dated rating series is derivable and nothing assembles it. All 55 users with 40 or more dated games carry user_rating on them, and every one of the 55 spans at least 50 rating points. Verified against prod 2026-12-03; the earlier wording said the series did not exist.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -2062,7 +2062,7 @@
    "name": "Rating volatility",
    "category": "Rating and development",
    "bucket": "prerequisite",
-   "reason": "needs the rating series.",
+   "reason": "the dated rating series is derivable and nothing assembles it. All 55 users with 40 or more dated games carry user_rating on them, and every one of the 55 spans at least 50 rating points. Verified against prod 2026-12-03; the earlier wording said the series did not exist.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -2070,7 +2070,7 @@
    "name": "Rating plateau",
    "category": "Rating and development",
    "bucket": "prerequisite",
-   "reason": "needs the rating series.",
+   "reason": "the dated rating series is derivable and nothing assembles it. All 55 users with 40 or more dated games carry user_rating on them, and every one of the 55 spans at least 50 rating points. Verified against prod 2026-12-03; the earlier wording said the series did not exist.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {
@@ -2078,7 +2078,7 @@
    "name": "Rating regression",
    "category": "Rating and development",
    "bucket": "prerequisite",
-   "reason": "needs the rating series.",
+   "reason": "the dated rating series is derivable and nothing assembles it. All 55 users with 40 or more dated games carry user_rating on them, and every one of the 55 spans at least 50 rating points. Verified against prod 2026-12-03; the earlier wording said the series did not exist.",
    "reason_source": "data/conditioned_rate_definitions.py: blocker"
   },
   {

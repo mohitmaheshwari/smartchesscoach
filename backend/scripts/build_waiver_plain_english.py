@@ -13,6 +13,17 @@ Nothing here invents a reason. A blocker with no mapping is passed
 through verbatim and counted, so a new waiver cannot quietly acquire a
 friendly sentence that is not true of it.
 
+NO NUMBERS IN THE PLAIN SENTENCE, ENFORCED. On 2026-12-03 this script
+was showing Mohit "We never saved how much time was left on the clock.
+Not one of 26,735 imported games has it" on eight rows. An audit against
+prod the same day found a per-move clock in 98.0 per cent of games and a
+field literally called `rushed_critical` on 13,199 of them. The false
+part was not in the waiver file -- it was a figure I typed into the
+table below, where no audit could reach it. So a plain sentence may now
+only REPHRASE; every number stays in the row's own `technical` reason,
+which comes from the audited source, and `_assert_no_numbers` refuses to
+build the page if a sentence carries a digit.
+
     python scripts/build_waiver_plain_english.py --out ../waivers_plain.json
 """
 
@@ -34,6 +45,7 @@ BY_DECISION = "decision"    # nobody has agreed what it means
 BY_DATA = "data"            # the data was never saved
 BY_PLAYER = "player"        # only the player can tell us
 BY_SETUP = "setup"          # built, not installed or not checked
+BY_LOADER = "loader"        # the data IS stored; nothing reads it yet
 
 # (prefix of the technical reason) -> (plain sentence, who)
 # Longest prefix wins, so the specific lines may sit after the general.
@@ -67,22 +79,25 @@ RULES: List[Tuple[str, str, str]] = [
      "The only label we have cheats. It is set by what happened after "
      "the move, so it cannot be used to spot the move coming.", BY_DATA),
 
-    ("clock remaining",
-     "We never saved how much time was left on the clock. Not one of "
-     "26,735 imported games has it.", BY_DATA),
-    ("the opponent's clock is not stored",
-     "We never saved the opponent's clock, so we cannot tell when he "
-     "was the one under time pressure.", BY_DATA),
-    ("increment is not parsed",
-     "We store the kind of time control but not the increment, so we "
-     "cannot tell a game with added time from one without.", BY_DATA),
-
-    ("needs the rating series over dated games",
-     "Needs his rating over time. We keep what he is rated now, not the "
-     "history of it.", BY_DATA),
-    ("needs the rating series",
-     "Needs his rating over time. We keep what he is rated now, not the "
-     "history of it.", BY_DATA),
+    # --- audited against prod 2026-12-03: these say what IS there ----
+    ("the clock IS stored",
+     "His clock is saved for almost every game. The part of the code "
+     "that loads games for this check skips it.", BY_LOADER),
+    ("the opponent's clock IS stored",
+     "Both clocks are saved in the game record. The part of the code "
+     "that loads games for this check skips them.", BY_LOADER),
+    ("the increment is recoverable",
+     "The added time per move is written in the game record but never "
+     "read out of it.", BY_LOADER),
+    ("the dated rating series is derivable",
+     "Every game already carries his rating and its date, so his rating "
+     "over time can be built. Nothing builds it.", BY_LOADER),
+    ("sittings are derivable",
+     "Every game carries the time it was played, so his sittings can be "
+     "worked out from the gaps. Nothing works them out.", BY_LOADER),
+    ("a tournament flag is recoverable",
+     "Some games name a tournament in the game record. The import does "
+     "not pull it out into a field we can filter on.", BY_LOADER),
 
     ("move_activity_class",
      "Nothing we store says whether a move was an attacking move or a "
@@ -124,12 +139,11 @@ RULES: List[Tuple[str, str, str]] = [
      "Needs the answer as a curve across several groups, not a "
      "two-group comparison.", BY_CODE),
 
-    ("needs a tournament flag",
-     "The games we import never say whether they were played in a "
-     "tournament. Zero of 26,476 carry it.", BY_DATA),
+    ("rated/casual metadata is not stored",
+     "The games we import never say whether they were rated or casual, "
+     "and the game record does not either.", BY_DATA),
     ("needs a rated/casual flag",
-     "The games we import never say whether they were rated or casual. "
-     "Zero of 26,476 carry it.", BY_DATA),
+     "The games we import never say whether they were rated or casual.", BY_DATA),
     ("needs each opening's prior exposure count",
      "Needs a count of how many times he had met each opening before, "
      "in order. We do not build that.", BY_CODE),
@@ -189,16 +203,15 @@ RULES: List[Tuple[str, str, str]] = [
      "Needs what was at stake: the standings and what he was playing "
      "for. We never capture that.", BY_DATA),
     ("needs draw offers",
-     "Needs draw offers, which we do not capture. Zero of 300 sampled "
-     "games mention one.", BY_DATA),
+     "Needs draw offers. The game records do not contain them.", BY_DATA),
     ("needs results against reliable opponent ratings",
      "Needs trustworthy opponent ratings, and the ones we hold are not "
      "reliable enough to compare against.", BY_DATA),
 
     # --- not enough other players yet ------------------------------
     ("needs a peer benchmark across players",
-     "Needs other players to compare him against. Only 55 users have "
-     "40 or more analysed games, which is too few.", BY_DATA),
+     "Needs other players to compare him against, and too few of them "
+     "have enough analysed games yet.", BY_DATA),
     ("needs the same peer benchmark",
      "Needs other players to compare him against, and we do not have "
      "enough of them yet.", BY_DATA),
@@ -218,7 +231,24 @@ RULES: List[Tuple[str, str, str]] = [
      "gap.", BY_DECISION),
 ]
 
+def _assert_no_numbers() -> None:
+    """No plain sentence may carry a digit. See the module docstring.
+
+    A number in a rephrasing is a fact nobody audited, because it lives
+    here and not in the waiver file the audit script reads. Numbers
+    belong in `technical`, which is quoted from the source.
+    """
+    bad = [(prefix, sentence) for prefix, sentence, _who in RULES
+           if any(ch.isdigit() for ch in sentence)]
+    if bad:
+        lines = "\n".join("  %-40s %s" % (p[:40], s) for p, s in bad)
+        raise SystemExit(
+            "a plain sentence carries a number, which no audit can reach:\n"
+            + lines)
+
+
 WHO_LABEL = {
+    BY_LOADER: "The data is already saved. Nothing reads it yet.",
     BY_CODE: "We have the data. The code is not written.",
     BY_DECISION: "Needs a decision from you about what it means.",
     BY_DATA: "The data was never saved. No code can recover it.",
@@ -241,6 +271,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    _assert_no_numbers()
 
     with open(SRC, "r", encoding="utf-8") as fh:
         src = json.load(fh)

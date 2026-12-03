@@ -147,18 +147,25 @@ def main() -> int:
         name = (prev or {}).get("name") or names.get(did, "")
         category = (prev or {}).get("category") or cats.get(did, "")
 
-        # 1. a hand-written reason stands.
-        if prev and prev.get("reason") not in _GENERATED:
+        hit = specific.get(did)
+
+        # 1. a hand-written reason stands -- but ONLY where no source file
+        # holds a blocker for the row. Until 2026-12-03 a reason in this
+        # file beat the source it had been copied from, so correcting a
+        # blocker in data/conditioned_rate_definitions.py changed nothing
+        # here: fourteen rows kept saying "the clock is not stored" after
+        # the source was corrected to say it is. A file that cannot be
+        # refreshed from its source is not a cache, it is a second truth.
+        if prev and prev.get("reason") not in _GENERATED and not hit:
             row = dict(prev)
             row.setdefault("reason_source", "written in this file")
             out.append(row)
             continue
 
         # 2 and 3. the files that hold the real blocker.
-        hit = specific.get(did)
         if hit:
             reason, source = hit
-            if prev and prev.get("reason") in _GENERATED:
+            if prev and prev.get("reason") != reason:
                 upgraded.append(did)
             out.append({"id": did, "name": name, "category": category,
                         "bucket": bucket, "reason": reason,

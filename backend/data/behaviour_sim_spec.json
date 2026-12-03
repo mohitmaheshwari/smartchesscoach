@@ -1640,7 +1640,7 @@
    "control": "-",
    "note": "",
    "shape": "preference",
-   "blocked": "needs draw offers, which simulated games do not make.",
+   "blocked": "needs draw offers, which neither a simulated game nor a stored one supplies: 0 of 26,764 PGNs mention an offer (prod, verified 2026-12-03). The import would have to record them before this row can exist.",
    "out_of_scope": "",
    "runs_now": false
   },

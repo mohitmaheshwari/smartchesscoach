@@ -35,6 +35,13 @@ PRIMITIVE    needs one chess classification we do not store; blocker names it
 SESSION      same shape, but the unit is a game or a session, not a move;
              needs the sequence engine, which is not built yet
 DATA         needs data we do not capture; blocker names it
+LOADER       the data IS stored; the loader does not read it yet. Added
+             2026-12-03 after an audit against prod found eight rows
+             waived as DATA whose data is present: the clock is in 98.0%
+             of PGNs and the dated rating series is derivable for every
+             user with 40+ games. "We never saved it" and "we never read
+             it" are different sentences with different owners, and the
+             first was telling Mohit not to build something buildable
 COMPOSITE    combines other detectors, so it waits on its inputs
 EPISODE      runs today on services/game_evaluation_episodes, whose
              unit is an established board state inside a game
@@ -50,6 +57,7 @@ OBSERVATION = "OBSERVATION"
 PRIMITIVE = "PRIMITIVE"
 SESSION = "SESSION"
 DATA = "DATA"
+LOADER = "LOADER"
 COMPOSITE = "COMPOSITE"
 EPISODE = "EPISODE"
 
@@ -87,6 +95,30 @@ class Row:
 
 def R(*a, **k) -> Row:
     return Row(*a, **k)
+
+
+# Blockers that several rows share, audited against prod on 2026-12-03 by
+# scripts/audit_waiver_claims.py. Each says what IS there, because the
+# previous wording said the data was never captured and that was false.
+# No per-cent sign in these strings: they are carried into printf-style
+# reports as arguments and one stray token there is a crash nobody needs.
+_CLOCK_STORED = (
+    "the clock IS stored; the loader does not read it. 26,223 of 26,764 "
+    "games carry a per-move clock comment in the PGN (98.0 per cent) and "
+    "human_model.clocks_s is present on 13,107. Verified against prod "
+    "2026-12-03; the earlier wording said no game had it, which was false."
+)
+_OPPONENT_CLOCK_STORED = (
+    "the opponent's clock IS stored; the loader does not read it. The PGN "
+    "carries one clock comment per ply, so both sides are present. "
+    "Verified against prod 2026-12-03."
+)
+_RATING_SERIES_DERIVABLE = (
+    "the dated rating series is derivable and nothing assembles it. All 55 "
+    "users with 40 or more dated games carry user_rating on them, and every "
+    "one of the 55 spans at least 50 rating points. Verified against prod "
+    "2026-12-03; the earlier wording said the series did not exist."
+)
 
 
 ROWS: List[Row] = [
@@ -230,9 +262,7 @@ ROWS: List[Row] = [
     # ---- 03  Pressure handling and resilience  (15) ---------------------
     R("CG-03-01", "Time-pressure collapse",
       "His decision quality falls when his own clock is genuinely low.",
-      DATA,
-      blocker="clock remaining. human_model.clocks_s exists on 282 of 600 "
-              "sampled games (47%); the loader does not read it yet."),
+      LOADER, blocker=_CLOCK_STORED),
     R("CG-03-02", "Positional-pressure collapse",
       "When he is somewhat worse but not lost, his avoidable-error rate "
       "is higher than in balanced positions.",
@@ -380,7 +410,7 @@ ROWS: List[Row] = [
       SESSION, blocker="needs per-opening history ordered in time."),
     R("CG-04-10", "Rating-loss recovery pattern",
       "After a measurable rating drop his pace, risk or frequency changes.",
-      SESSION, blocker="needs the rating series over dated games."),
+      LOADER, blocker=_RATING_SERIES_DERIVABLE),
     R("CG-04-11", "Time-control switching",
       "He switches time control after setbacks more than he otherwise "
       "would.",
@@ -395,7 +425,11 @@ ROWS: List[Row] = [
               "contract forbids firing on an unknown timezone."),
     R("CG-04-14", "Session sweet spot",
       "A particular session length goes with his best play.",
-      SESSION, blocker="same session boundaries."),
+      LOADER,
+      blocker="sittings are derivable and nothing groups them. Every one "
+              "of the 26,766 games carries played_at_utc, so the gaps "
+              "between games give the sittings. Verified against prod "
+              "2026-12-03."),
     R("CG-04-15", "Abandonment pattern",
       "He abandons or disconnects repeatedly in one particular context.",
       SESSION,
@@ -425,18 +459,20 @@ ROWS: List[Row] = [
       OBSERVATION, "middlegame", "endgame", "median_seconds"),
     R("CG-18-07", "Endgame time reserve",
       "How much clock he has left when the endgame starts.",
-      DATA, blocker="clock remaining (same as CG-03-01)."),
+      LOADER, blocker=_CLOCK_STORED),
     R("CG-18-08", "Self-created time trouble",
       "He reaches a low clock because of his own earlier spending.",
-      DATA, blocker="clock remaining (same as CG-03-01)."),
+      LOADER, blocker=_CLOCK_STORED),
     R("CG-18-09", "Time-trouble effectiveness",
       "How well he plays when the clock is genuinely short.",
-      DATA, blocker="clock remaining (same as CG-03-01)."),
+      LOADER, blocker=_CLOCK_STORED),
     R("CG-18-10", "Increment utilization",
       "In increment games he uses the added time to keep a usable clock.",
-      DATA,
-      blocker="increment is not parsed; time_control stores a category "
-              "string such as 'blitz', not the base+increment."),
+      LOADER,
+      blocker="the increment is recoverable and is not parsed. time_control "
+              "holds a category such as 'blitz' on all but 286 of 26,764 "
+              "games, but 6,011 PGNs carry base and increment in the "
+              "TimeControl tag. Verified against prod 2026-12-03."),
     R("CG-18-11", "Flagging vulnerability",
       "He loses on time repeatedly in positions that were still playable.",
       SESSION,
@@ -455,13 +491,13 @@ ROWS: List[Row] = [
       READY, "slow", "normal_pace", "best_move_rate"),
     R("CG-18-15", "Time-advantage exploitation",
       "With a real clock lead he converts it without taking board risk.",
-      DATA, blocker="the opponent's clock is not stored."),
+      LOADER, blocker=_OPPONENT_CLOCK_STORED),
     R("CG-18-16", "Time-disadvantage resilience",
       "With a real clock deficit he keeps his decision quality.",
-      DATA, blocker="the opponent's clock is not stored."),
+      LOADER, blocker=_OPPONENT_CLOCK_STORED),
     R("CG-18-17", "Clock-awareness pattern",
       "He changes pace appropriately as his clock runs down.",
-      DATA, blocker="clock remaining (same as CG-03-01)."),
+      LOADER, blocker=_CLOCK_STORED),
     R("CG-18-18", "Optimal personal thinking time",
       "The band of move times that goes with his best decisions.",
       SESSION,
@@ -596,10 +632,21 @@ ROWS: List[Row] = [
       PRIMITIVE, blocker="castling_sides: derivable from the move history."),
     R("CG-21-20", "Tournament performance",
       "How he plays in verified tournament games.",
-      DATA, blocker="event format and standings are not captured."),
+      LOADER,
+      blocker="a tournament flag is recoverable and is not stored as a "
+              "field. 427 of 26,764 PGNs name a tournament, arena or swiss "
+              "in the Event tag, so the import can derive one. Verified "
+              "against prod 2026-12-03; the earlier wording said event "
+              "format is not captured, which is false for the format. The "
+              "STANDINGS are genuinely absent and this row needs only the "
+              "format."),
     R("CG-21-21", "Casual versus rated",
       "How his rated games compare with his casual ones.",
-      DATA, blocker="rated/casual metadata is not stored on games."),
+      DATA,
+      blocker="rated/casual metadata is not stored on games, and is not "
+              "recoverable: 0 of 26,764 PGNs carry a Rated tag. Verified "
+              "against prod 2026-12-03. An import change on both "
+              "platforms, not an algorithm."),
     R("CG-21-22", "Familiar versus unfamiliar openings",
       "How he plays openings he has met before versus new ones.",
       SESSION,
@@ -608,16 +655,16 @@ ROWS: List[Row] = [
     # ---- 22  Rating and development  (13) -------------------------------
     R("CG-22-01", "Rating trend",
       "His rating is moving in one direction over enough dated games.",
-      SESSION, blocker="needs the rating series over dated games."),
+      LOADER, blocker=_RATING_SERIES_DERIVABLE),
     R("CG-22-02", "Rating volatility",
       "His rating or measured performance swings more than noise.",
-      SESSION, blocker="needs the rating series."),
+      LOADER, blocker=_RATING_SERIES_DERIVABLE),
     R("CG-22-03", "Rating plateau",
       "Over an active stretch neither rating nor measured skill moves.",
-      SESSION, blocker="needs the rating series."),
+      LOADER, blocker=_RATING_SERIES_DERIVABLE),
     R("CG-22-04", "Rating regression",
       "A sustained decline beyond ordinary variation.",
-      SESSION, blocker="needs the rating series."),
+      LOADER, blocker=_RATING_SERIES_DERIVABLE),
     R("CG-22-05", "Performance rating",
       "What his results imply about his strength, with uncertainty.",
       SESSION, blocker="needs results against reliable opponent ratings."),
