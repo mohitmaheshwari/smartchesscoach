@@ -104,15 +104,39 @@ async def record(db: Any, event: str, *, user_id: Optional[str] = None,
 # The micro-assessment funnel, named once so the strings cannot drift
 # ---------------------------------------------------------------------
 class AssessmentEvent:
-    """Server-observed facts about one assessment.
+    """The funnel, with the server/client boundary made explicit.
 
-    OFFERED is the one that did not exist before. Without it a player who
-    was never shown anything and a player who declined look identical,
-    which is how "nobody uses the assessment" survived for months while
-    the real cause was that two accounts had the flag.
+    The 2026-12-03 review corrected a claim of mine: server-side
+    recording establishes eligibility, offers and responses SERVED. It
+    does NOT establish that a player ever saw anything. A response can
+    be served into a closed tab, a crashed render or a browser that
+    threw on the payload.
+
+    So the stages are separated, and each is labelled by who can
+    actually witness it:
+
+      ELIGIBLE        server  -- the gates passed
+      OFFERED         server  -- items were selected for this player
+      RESPONSE_SERVED server  -- the payload left the API
+      RENDERED        CLIENT  -- the item was painted. Only the browser
+                                 can witness this, so it needs an
+                                 acknowledged, deduplicated client
+                                 event. Absent one, rendering is
+                                 UNKNOWN and must never be inferred
+                                 from RESPONSE_SERVED.
+      STARTED         server  -- a session was created
+      ANSWERED        server  -- a graded response arrived
+      COMPLETED       server  -- every item was answered
+
+    Missing telemetry stays unknown. The previous funnel could not tell
+    "never shown" from "shown and declined", and that ambiguity hid a
+    delivery defect for months.
     """
 
+    #: Server-witnessed.
+    ELIGIBLE = "assessment_eligible"
     OFFERED = "assessment_offered"
+    RESPONSE_SERVED = "assessment_response_served"
     STARTED = "assessment_started"
     FIRST_ANSWER = "assessment_first_answer"
     ANSWER = "assessment_answer"
@@ -120,6 +144,18 @@ class AssessmentEvent:
     REVEAL = "assessment_reveal"
     SKIPPED = "assessment_item_skipped"
     COMPLETED = "assessment_completed"
-    ABANDONED = "assessment_abandoned"
     NOT_ELIGIBLE = "assessment_not_eligible"
     NO_ITEMS = "assessment_no_items_available"
+
+    #: CLIENT-witnessed only. A server may record it on the client's
+    #: behalf when the client acknowledges, but may never infer it.
+    RENDERED = "assessment_rendered"
+    ABANDONED = "assessment_abandoned"
+
+
+#: Stages no server event can establish. A funnel report must show
+#: these as unknown when no acknowledged client event exists, rather
+#: than falling back to the nearest server stage.
+CLIENT_WITNESSED_ONLY = frozenset({
+    AssessmentEvent.RENDERED, AssessmentEvent.ABANDONED,
+})

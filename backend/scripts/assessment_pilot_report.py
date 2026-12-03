@@ -34,6 +34,9 @@ import sys
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8",
                               errors="replace")
 
+# So the script works when run from anywhere, which is how it is run.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 MICRO = "micro_assessment"
 COHORTS = ("ordinary", "academy", "reviewer", "internal", "unknown")
 
@@ -164,13 +167,30 @@ def main() -> int:
           % (len(pe_users), len(users_by_id)))
     print("  eligible players with any event: %d of %d"
           % (len(pe_users & eligible), len(eligible)))
-    for ev in ("home_diagnostic_shown", "home_diagnostic_started",
+    print()
+    print("  The funnel stages, and who can witness each:")
+    print("    eligible / offered / response served / started / answered /")
+    print("    completed  -- the server sees these.")
+    print("    RENDERED                                -- only the CLIENT")
+    print("    can witness this. A response served into a closed tab or a")
+    print("    failed render is still 'served'. Where no acknowledged")
+    print("    client event exists, rendering is UNKNOWN and is NOT")
+    print("    inferred from 'served'.")
+    print()
+    for ev in ("assessment_offered", "assessment_response_served",
+               "assessment_rendered", "assessment_started",
+               "assessment_first_answer", "assessment_completed",
+               "home_diagnostic_shown", "home_diagnostic_started",
                "home_diagnostic_completed", "game_review_prescription_served",
                "diagnostic_started", "diagnostic_completed"):
         rows = list(db.product_events.find({"event": ev},
                                            {"_id": 0, "user_id": 1}))
         if not rows:
-            print("  %-36s NO TELEMETRY (event never recorded)" % ev)
+            from services.product_event_log import CLIENT_WITNESSED_ONLY
+            note = ("RENDERING UNKNOWN (only the client can witness it)"
+                    if ev in CLIENT_WITNESSED_ONLY
+                    else "NO TELEMETRY (event never recorded)")
+            print("  %-36s %s" % (ev, note))
             continue
         us = {r.get("user_id") for r in rows}
         detail = collections.Counter(cohort_of.get(u, "unknown") for u in us)

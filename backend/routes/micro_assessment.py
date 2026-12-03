@@ -236,7 +236,62 @@ async def start_assessment(payload: StartRequest = Body(...),
                  cohort=cohort,
                  props={"entry_point": entry, "item_count": len(chosen),
                         "session_id": public.get("session_id")})
+    # The payload left the API. This is NOT evidence that anything was
+    # seen -- /rendered is the only thing that can say that.
+    await record(db, AssessmentEvent.RESPONSE_SERVED, user_id=user.user_id,
+                 cohort=cohort,
+                 props={"entry_point": entry,
+                        "session_id": public.get("session_id"),
+                        "witness": "server"})
     return public
+
+
+class RenderAck(BaseModel):
+    session_id: str
+    item_id: str
+    #: Must be stable for one painted item, so a re-render or a retry
+    #: cannot inflate the rendered count.
+    interaction_id: str
+
+
+@router.post("/rendered")
+async def acknowledge_render(payload: RenderAck = Body(...),
+                            user: User = Depends(get_current_user)):
+    """The client reports that the item was actually painted.
+
+    This exists because no server event can establish it. The API knows
+    it served a response; it cannot know the tab was open, the render
+    succeeded, or the player's eyes were on it. Inferring "seen" from
+    "served" is the mistake that let a delivery defect hide for months,
+    so rendering is recorded only on an acknowledgement and is
+    otherwise UNKNOWN.
+
+    Deduplicated on the session document, so a component that mounts
+    twice counts once.
+    """
+    if db is None:
+        raise HTTPException(status_code=503, detail="database unavailable")
+    session = await db[store.COLLECTION].find_one(
+        {"session_id": payload.session_id, "user_id": user.user_id,
+         "lesson_type": LESSON_TYPE},
+        {"_id": 1, "rendered": 1})
+    if not session:
+        raise HTTPException(status_code=404, detail="no such session")
+    key = "%s:%s" % (payload.item_id, payload.interaction_id)
+    already = (session.get("rendered") or {}).get(key)
+    if already:
+        return {"recorded": False, "duplicate": True}
+    write = await db[store.COLLECTION].update_one(
+        {"_id": session["_id"], "rendered.%s" % key: {"$exists": False}},
+        {"$set": {"rendered.%s" % key: True}})
+    if not getattr(write, "modified_count", 0):
+        return {"recorded": False, "duplicate": True}
+    await record(db, AssessmentEvent.RENDERED, user_id=user.user_id,
+                 cohort=await _cohort_of(user.user_id),
+                 props={"item_id": payload.item_id,
+                        "session_id": payload.session_id,
+                        "witness": "client"})
+    return {"recorded": True, "duplicate": False}
 
 
 @router.get("/session/{session_id}")
