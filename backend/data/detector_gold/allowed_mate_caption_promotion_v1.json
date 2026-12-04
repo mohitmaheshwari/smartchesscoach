@@ -1,0 +1,782 @@
+{
+  "quality_id": "gap:king_safety:allowed_mate_exact",
+  "detector_queue_id": "allowed_mate",
+  "built_at": "2026-12-04",
+  "threshold_lock": "docs/detector_quality_threshold_lock_2026_08_27.md",
+  "surface_sought": "caption",
+  "what_this_packet_is_not": "Board adjudication, not human semantic gold. It supplements the 52-fire reviewed precision figure and does not substitute for it, exactly as the simple_hang and discovered_attack packets do.",
+  "reviewed_precision_source": "scripts/replay_detector_rulings.py allowed_mate, run against prod 2026-12-04 after the harness fix: 52 reviewed fires on claims the code still makes, 52 true, 0 false, 0 unsure, Wilson 95% lower bound 93.1%.",
+  "adversarial": {
+    "cases": [
+      {
+        "case": "control_white_mated_in_one",
+        "user_color": "white",
+        "must_fire": true,
+        "fired": true,
+        "pass": true,
+        "why_critical": "A real mate in one must still be named, or the packet proves only that a silent detector is safe.",
+        "claim_if_fired": "g4 allows mate in one. The finish is Qh4#."
+      },
+      {
+        "case": "control_black_mated_in_one",
+        "user_color": "black",
+        "must_fire": true,
+        "fired": true,
+        "pass": true,
+        "why_critical": "Same control for the other side; _user_pov flips on colour and a white-only fix would pass the white control alone.",
+        "claim_if_fired": "f5 allows mate in one. The finish is Qh5#."
+      },
+      {
+        "case": "sign_white_game_read_with_the_wrong_colour",
+        "user_color": "black",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "The WHITE-mated position judged as if the player were black. Firing here means the detector would tell the WINNER that they walked into mate -- the worst false claim it can make, and the shape of the 2026-12-04 harness bug.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "sign_opponent_is_the_one_mated",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "The player delivered mate; the stored eval favours them. Firing would congratulate a player by accusing them.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "already_lost_before_the_move",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "Two thirds of evaluation-sentinel candidates are already in the net. 'You allowed mate' is false when mate was forced before they touched a piece.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "already_lost_exactly_at_the_sentinel",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "Boundary: eval_before == -3000 must count as already lost. An exclusive comparison here would claim the whole boundary class.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "line_ends_in_stalemate_not_mate",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "Stalemate is a draw. Calling it mate inverts the result the player is being taught about.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "line_is_truncated_before_mate",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "PVs run 4-6 moves, so 24.3% of genuine cases cannot be proven from storage. Those must stay UNKNOWN, not become claims.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "line_has_an_illegal_move",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "A stored line that will not parse proves nothing. Firing on it would mean the proof step can be skipped.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "line_is_empty",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "No line, no proof.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "mate_is_too_long_to_coach",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "'You allowed mate in fourteen' is true and not a lesson; the detector caps at 7 plies.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "evaluation_after_is_missing",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "An absent evaluation must abstain, not be read as zero or as a mate score.",
+        "claim_if_fired": null
+      },
+      {
+        "case": "evaluation_after_just_short_of_the_sentinel",
+        "user_color": "white",
+        "must_fire": false,
+        "fired": false,
+        "pass": true,
+        "why_critical": "Boundary: -2999 is a material assessment, not a mate score.",
+        "claim_if_fired": null
+      }
+    ],
+    "total": 13,
+    "passed": 13,
+    "critical_false_claims": 0
+  },
+  "negatives": {
+    "analyses_scanned": 14001,
+    "strata": {
+      "already_lost_best_move_also_mated": {
+        "n": 0,
+        "cases": []
+      },
+      "mate_score_but_line_does_not_reach_mate": {
+        "n": 15,
+        "cases": [
+          {
+            "game_id": "game_f2c022e03856",
+            "move_number": 28,
+            "user_color": "white",
+            "played_san": "Qd2",
+            "fen_before": "3r1r2/2p3pk/7p/3PPq2/7P/P5b1/1PQ2PP1/2B2K2 w - - 1 28",
+            "fen_after": "3r1r2/2p3pk/7p/3PPq2/7P/P5b1/1P1Q1PP1/2B2K2 b - - 2 28",
+            "eval_before": -722,
+            "eval_after": -9870,
+            "cp_loss": 9148,
+            "pv_after_played": [
+              "Qxf2+",
+              "Qxf2",
+              "Rxf2+",
+              "Ke1"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_4177951c757f",
+            "move_number": 29,
+            "user_color": "white",
+            "played_san": "Qxa7",
+            "fen_before": "Q7/p3R1pk/1p3n1p/1P6/8/3P4/5PKP/1qr5 w - - 6 29",
+            "fen_after": "8/Q3R1pk/1p3n1p/1P6/8/3P4/5PKP/1qr5 b - - 0 29",
+            "eval_before": -714,
+            "eval_after": -9960,
+            "cp_loss": 9246,
+            "pv_after_played": [
+              "Rg1+",
+              "Kf3",
+              "Qxd3+",
+              "Re3"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_692ab776c5b1",
+            "move_number": 31,
+            "user_color": "black",
+            "played_san": "Rxc2",
+            "fen_before": "2r3k1/5pp1/Qp5p/3R4/6nP/P5P1/1PR2PK1/8 b - - 0 31",
+            "fen_after": "6k1/5pp1/Qp5p/3R4/6nP/P5P1/1Pr2PK1/8 w - - 0 32",
+            "eval_before": 1003,
+            "eval_after": 9880,
+            "cp_loss": 8877,
+            "pv_after_played": [
+              "Rd8+",
+              "Kh7",
+              "Qd3+",
+              "g6"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "4346513e-cc8c-4d42-a1e1-b739b7b4a2d4",
+            "move_number": 50,
+            "user_color": "black",
+            "played_san": "Kf3",
+            "fen_before": "8/6Q1/2K5/1B2p3/6p1/3Pk3/8/8 b - - 0 50",
+            "fen_after": "8/6Q1/2K5/1B2p3/6p1/3P1k2/8/8 w - - 1 51",
+            "eval_before": 1210,
+            "eval_after": 9850,
+            "cp_loss": 8640,
+            "pv_after_played": [
+              "Qxe5",
+              "g3",
+              "Bc4",
+              "g2"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "4346513e-cc8c-4d42-a1e1-b739b7b4a2d4",
+            "move_number": 56,
+            "user_color": "black",
+            "played_san": "Kh2",
+            "fen_before": "8/8/2K5/1B6/3P4/8/6p1/3Q2k1 b - - 3 56",
+            "fen_after": "8/8/2K5/1B6/3P4/8/6pk/3Q4 w - - 4 57",
+            "eval_before": 1413,
+            "eval_after": 9820,
+            "cp_loss": 8407,
+            "pv_after_played": [
+              "Qh5+",
+              "Kg3",
+              "Qg5+",
+              "Kf3"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_7772ed4e9008",
+            "move_number": 19,
+            "user_color": "white",
+            "played_san": "Qe3",
+            "fen_before": "1Bb2rk1/pp3ppp/4p3/5q2/2n1n3/3Q4/P1P2PPP/R4K1R w - - 7 19",
+            "fen_after": "1Bb2rk1/pp3ppp/4p3/5q2/2n1n3/4Q3/P1P2PPP/R4K1R b - - 8 19",
+            "eval_before": -530,
+            "eval_after": -9940,
+            "cp_loss": 9410,
+            "pv_after_played": [
+              "Nxe3+",
+              "Ke2",
+              "Qxf2+",
+              "Kd3"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_3bd1c8a3e022",
+            "move_number": 21,
+            "user_color": "black",
+            "played_san": "f4",
+            "fen_before": "r2br1k1/1p1q2pp/p2p4/n3ppN1/8/2P1B2P/PPQ2PP1/3R1RK1 b - - 3 21",
+            "fen_after": "r2br1k1/1p1q2pp/p2p4/n3p1N1/5p2/2P1B2P/PPQ2PP1/3R1RK1 w - - 0 22",
+            "eval_before": -258,
+            "eval_after": 9970,
+            "cp_loss": 10228,
+            "pv_after_played": [
+              "Qxh7+",
+              "Kf8",
+              "Qh8+",
+              "Ke7"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_7ed31de4e663",
+            "move_number": 31,
+            "user_color": "white",
+            "played_san": "Rf1",
+            "fen_before": "8/pb3pk1/3p4/4p3/4P3/1N4Pr/P1r4P/1R4K1 w - - 0 31",
+            "fen_after": "8/pb3pk1/3p4/4p3/4P3/1N4Pr/P1r4P/5RK1 b - - 1 31",
+            "eval_before": -761,
+            "eval_after": -9910,
+            "cp_loss": 9149,
+            "pv_after_played": [
+              "Rhxh2",
+              "Nd2",
+              "Rhxd2",
+              "Re1"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_6b3dd922bdb4",
+            "move_number": 40,
+            "user_color": "white",
+            "played_san": "Rd7",
+            "fen_before": "8/k1p3p1/pp5p/8/5P2/P1Q5/1PP1q2r/2KR4 w - - 1 40",
+            "fen_after": "8/k1pR2p1/pp5p/8/5P2/P1Q5/1PP1q2r/2K5 b - - 2 40",
+            "eval_before": 9980,
+            "eval_after": -9970,
+            "cp_loss": 19950,
+            "pv_after_played": [
+              "Rh1+",
+              "Qe1",
+              "Rxe1+",
+              "Rd1"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_4cea51fcad39",
+            "move_number": 22,
+            "user_color": "white",
+            "played_san": "Qxe7+",
+            "fen_before": "3k3r/2p1b1p1/1p1p1p2/7p/2PB1n2/5P1q/PP2QP1P/R4R1K w - - 1 22",
+            "fen_after": "3k3r/2p1Q1p1/1p1p1p2/7p/2PB1n2/5P1q/PP3P1P/R4R1K b - - 0 22",
+            "eval_before": -832,
+            "eval_after": -9940,
+            "cp_loss": 9108,
+            "pv_after_played": [
+              "Kxe7",
+              "Rfe1+",
+              "Kf8",
+              "Re8+"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_1ae587423ad4",
+            "move_number": 38,
+            "user_color": "white",
+            "played_san": "Rf6",
+            "fen_before": "8/1r5k/p1nR4/6p1/8/8/PPq2BPP/6K1 w - - 4 38",
+            "fen_after": "8/1r5k/p1n2R2/6p1/8/8/PPq2BPP/6K1 b - - 5 38",
+            "eval_before": -757,
+            "eval_after": -9890,
+            "cp_loss": 9133,
+            "pv_after_played": [
+              "Qc1+",
+              "Be1",
+              "Qxe1+",
+              "Rf1"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "3da52c5e-a938-4b74-a8d2-2cd9ab1f7b86",
+            "move_number": 35,
+            "user_color": "white",
+            "played_san": "Kf1",
+            "fen_before": "6k1/4Qppp/2b5/8/1P6/2b2PP1/3r2KP/8 w - - 1 35",
+            "fen_after": "6k1/4Qppp/2b5/8/1P6/2b2PP1/3r3P/5K2 b - - 2 35",
+            "eval_before": -385,
+            "eval_after": -9940,
+            "cp_loss": 9555,
+            "pv_after_played": [
+              "Bb5+",
+              "Qe2",
+              "Rxe2",
+              "Kg1"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "4f966401-6b9b-4ec2-912c-52a3388c9ae9",
+            "move_number": 17,
+            "user_color": "black",
+            "played_san": "e6",
+            "fen_before": "4kb1r/pp2pppp/5n2/3pN3/8/4P3/PP2QPPP/2B3K1 b k - 0 17",
+            "fen_after": "4kb1r/pp3ppp/4pn2/3pN3/8/4P3/PP2QPPP/2B3K1 w k - 0 18",
+            "eval_before": 702,
+            "eval_after": 9880,
+            "cp_loss": 9178,
+            "pv_after_played": [
+              "Qb5+",
+              "Ke7",
+              "Qxb7+",
+              "Ke8"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "4f966401-6b9b-4ec2-912c-52a3388c9ae9",
+            "move_number": 26,
+            "user_color": "black",
+            "played_san": "Bb8",
+            "fen_before": "Q1k4r/2b2ppp/1p2p3/N2p4/4n2P/4P3/PP1B1PP1/6K1 b - - 8 26",
+            "fen_after": "Qbk4r/5ppp/1p2p3/N2p4/4n2P/4P3/PP1B1PP1/6K1 w - - 9 27",
+            "eval_before": 706,
+            "eval_after": 9970,
+            "cp_loss": 9264,
+            "pv_after_played": [
+              "Qb7+",
+              "Kd8",
+              "Nc6+",
+              "Ke8"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "4f966401-6b9b-4ec2-912c-52a3388c9ae9",
+            "move_number": 28,
+            "user_color": "black",
+            "played_san": "Kd7",
+            "fen_before": "1Q1k3r/5ppp/1p2p3/N2p4/4n2P/4P3/PP1B1PP1/6K1 b - - 0 28",
+            "fen_after": "1Q5r/3k1ppp/1p2p3/N2p4/4n2P/4P3/PP1B1PP1/6K1 w - - 1 29",
+            "eval_before": 1207,
+            "eval_after": 9850,
+            "cp_loss": 0,
+            "pv_after_played": [
+              "Qb7+",
+              "Kd6",
+              "Bb4+",
+              "Ke5"
+            ],
+            "detector": "abstained",
+            "adjudication": "The evaluation says mate but replaying the stored continuation on a board never reaches checkmate, so the claim is UNPROVEN here. Abstaining leaves it unknown rather than denying it.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          }
+        ]
+      },
+      "costly_blunder_with_no_mate_anywhere_in_the_line": {
+        "n": 15,
+        "cases": [
+          {
+            "game_id": "game_f2c022e03856",
+            "move_number": 7,
+            "user_color": "white",
+            "played_san": "Bxf7+",
+            "fen_before": "r2qkbnr/ppp2pp1/3p3p/4p3/2BnP1b1/P1NP1N2/1PP2PPP/R1BQK2R w KQkq - 1 7",
+            "fen_after": "r2qkbnr/ppp2Bp1/3p3p/4p3/3nP1b1/P1NP1N2/1PP2PPP/R1BQK2R b KQkq - 0 7",
+            "eval_before": 1,
+            "eval_after": -378,
+            "cp_loss": 379,
+            "pv_after_played": [
+              "Kxf7",
+              "Be3",
+              "c5",
+              "Nd5"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 379cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_ef9f422a062d",
+            "move_number": 15,
+            "user_color": "black",
+            "played_san": "Qxf3",
+            "fen_before": "r3kb1r/pp3ppp/2p1pq2/8/1P6/P4Q1P/2PP1PP1/R1B1R1K1 b kq - 0 15",
+            "fen_after": "r3kb1r/pp3ppp/2p1p3/8/1P6/P4q1P/2PP1PP1/R1B1R1K1 w kq - 0 16",
+            "eval_before": -476,
+            "eval_after": -45,
+            "cp_loss": 431,
+            "pv_after_played": [
+              "gxf3",
+              "a5",
+              "bxa5",
+              "Rxa5"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 431cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_74fdbd74c468",
+            "move_number": 19,
+            "user_color": "black",
+            "played_san": "d5",
+            "fen_before": "r4rk1/1ppq2p1/3pp2p/p3p3/P3Pn2/N1PP1N1P/1PQ2BP1/R5K1 b - - 7 19",
+            "fen_after": "r4rk1/1ppq2p1/4p2p/p2pp3/P3Pn2/N1PP1N1P/1PQ2BP1/R5K1 w - - 0 20",
+            "eval_before": -190,
+            "eval_after": 254,
+            "cp_loss": 446,
+            "pv_after_played": [
+              "Kh2",
+              "Qe7",
+              "Bg3",
+              "Rf6",
+              "Qd1",
+              "dxe4",
+              "dxe4",
+              "Rd8"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 446cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_74fdbd74c468",
+            "move_number": 26,
+            "user_color": "black",
+            "played_san": "g5",
+            "fen_before": "5rk1/1pp3p1/3qp2p/p3p3/P3P3/N1P2NP1/1P3QK1/8 b - - 0 26",
+            "fen_after": "5rk1/1pp5/3qp2p/p3p1p1/P3P3/N1P2NP1/1P3QK1/8 w - - 0 27",
+            "eval_before": -403,
+            "eval_after": 22,
+            "cp_loss": 424,
+            "pv_after_played": [
+              "Qe2",
+              "Rd8",
+              "Nc4",
+              "Qd1",
+              "Qxd1",
+              "Rxd1",
+              "Nxa5",
+              "g4"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 424cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_4177951c757f",
+            "move_number": 19,
+            "user_color": "white",
+            "played_san": "O-O-O",
+            "fen_before": "2r1k2N/p2qb1p1/1p3n1p/1P6/3B4/P1NP1Q2/2P2P1P/R3K3 w Q - 3 19",
+            "fen_after": "2r1k2N/p2qb1p1/1p3n1p/1P6/3B4/P1NP1Q2/2P2P1P/2KR4 b - - 4 19",
+            "eval_before": 491,
+            "eval_after": -185,
+            "cp_loss": 676,
+            "pv_after_played": [
+              "Bxa3+",
+              "Kd2",
+              "Qxd4",
+              "Ne2"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 676cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_bc41022831e0",
+            "move_number": 11,
+            "user_color": "white",
+            "played_san": "Be3",
+            "fen_before": "r2q1rk1/ppp3pp/1bn2n2/1B1p1bN1/P2Pp3/2N5/1PP2PPP/R1BQ1RK1 w - - 1 11",
+            "fen_after": "r2q1rk1/ppp3pp/1bn2n2/1B1p1bN1/P2Pp3/2N1B3/1PP2PPP/R2Q1RK1 b - - 2 11",
+            "eval_before": 194,
+            "eval_after": -176,
+            "cp_loss": 381,
+            "pv_after_played": [
+              "Ng4",
+              "Bxc6",
+              "bxc6",
+              "Nh3",
+              "a5",
+              "Qd2",
+              "Qd6",
+              "Bf4"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 381cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_bc41022831e0",
+            "move_number": 30,
+            "user_color": "white",
+            "played_san": "Rf1",
+            "fen_before": "2r3bk/PqpQ2p1/1p5p/1P6/3Pp3/4P1P1/7P/2R3K1 w - - 5 30",
+            "fen_after": "2r3bk/PqpQ2p1/1p5p/1P6/3Pp3/4P1P1/7P/5RK1 b - - 6 30",
+            "eval_before": 0,
+            "eval_after": -449,
+            "cp_loss": 449,
+            "pv_after_played": [
+              "Ra8",
+              "Qe7",
+              "Qxa7",
+              "g4",
+              "Qa3",
+              "Qxa3",
+              "Rxa3",
+              "Rc1"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 449cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_8efcc1db5aa4",
+            "move_number": 24,
+            "user_color": "black",
+            "played_san": "Qxh3",
+            "fen_before": "5rk1/ppp3pp/8/4pq2/P2nN3/1P1P3P/2PQ2P1/4R1K1 b - - 3 24",
+            "fen_after": "5rk1/ppp3pp/8/4p3/P2nN3/1P1P3q/2PQ2P1/4R1K1 w - - 0 25",
+            "eval_before": 2,
+            "eval_after": 477,
+            "cp_loss": 475,
+            "pv_after_played": [
+              "gxh3",
+              "Nf3+",
+              "Kg2",
+              "Nxd2"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 475cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_692ab776c5b1",
+            "move_number": 24,
+            "user_color": "black",
+            "played_san": "Neg4",
+            "fen_before": "2r2rk1/1pp2pp1/p4n1p/2q1nQ2/5N1P/P5P1/1P3PK1/3RR3 b - - 1 24",
+            "fen_after": "2r2rk1/1pp2pp1/p4n1p/2q2Q2/5NnP/P5P1/1P3PK1/3RR3 w - - 2 25",
+            "eval_before": -570,
+            "eval_after": 567,
+            "cp_loss": 1137,
+            "pv_after_played": [
+              "Qxc5",
+              "Rce8",
+              "Qc1",
+              "c5"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 1137cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_94ea9cf7bc33",
+            "move_number": 9,
+            "user_color": "black",
+            "played_san": "Nbd7",
+            "fen_before": "rn3rk1/pp3ppp/2pb1n2/3qpb2/P1N5/3P1N2/1PP1BPPP/R1BQ1RK1 b - - 4 9",
+            "fen_after": "r4rk1/pp1n1ppp/2pb1n2/3qpb2/P1N5/3P1N2/1PP1BPPP/R1BQ1RK1 w - - 5 10",
+            "eval_before": 40,
+            "eval_after": 550,
+            "cp_loss": 510,
+            "pv_after_played": [
+              "Ne3",
+              "Qe6",
+              "Ng5",
+              "Bxd3"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 510cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_665fd66c997a",
+            "move_number": 15,
+            "user_color": "white",
+            "played_san": "Nf5",
+            "fen_before": "2kr1bnr/pqpn1pp1/1p1p3p/1N2p3/P3P2N/1PQ1B3/2P2PPP/R3K2R w KQ - 2 15",
+            "fen_after": "2kr1bnr/pqpn1pp1/1p1p3p/1N2pN2/P3P3/1PQ1B3/2P2PPP/R3K2R b KQ - 3 15",
+            "eval_before": 294,
+            "eval_after": -28,
+            "cp_loss": 322,
+            "pv_after_played": [
+              "Nc5",
+              "a5",
+              "a6",
+              "axb6"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 322cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_665fd66c997a",
+            "move_number": 27,
+            "user_color": "white",
+            "played_san": "c4",
+            "fen_before": "3r1b1r/6p1/Qpk2p1p/1Np2q2/8/1P6/2P2PPP/R4RK1 w - - 5 27",
+            "fen_after": "3r1b1r/6p1/Qpk2p1p/1Np2q2/2P5/1P6/5PPP/R4RK1 b - - 0 27",
+            "eval_before": 938,
+            "eval_after": 574,
+            "cp_loss": 364,
+            "pv_after_played": [
+              "Qd7",
+              "Qa4",
+              "g6",
+              "Nc3+"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 364cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_5e161a7440aa",
+            "move_number": 12,
+            "user_color": "black",
+            "played_san": "Bf5",
+            "fen_before": "r2qkb1r/ppp2ppp/4b3/4p3/6n1/2N1P1PP/PP1PQnB1/R1B2KNR b kq - 0 12",
+            "fen_after": "r2qkb1r/ppp2ppp/8/4pb2/6n1/2N1P1PP/PP1PQnB1/R1B2KNR w kq - 1 13",
+            "eval_before": -352,
+            "eval_after": 7,
+            "cp_loss": 361,
+            "pv_after_played": [
+              "hxg4",
+              "Bd3",
+              "Kxf2",
+              "Bxe2",
+              "Ngxe2",
+              "Qf6+",
+              "Bf3",
+              "O-O-O"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 361cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_efa6a7a5d0bf",
+            "move_number": 12,
+            "user_color": "white",
+            "played_san": "Bg5",
+            "fen_before": "r1bq1rk1/pp3pbp/2n1p1p1/3pP3/5B2/2NQ1N2/PPP2PPP/R4RK1 w - - 1 12",
+            "fen_after": "r1bq1rk1/pp3pbp/2n1p1p1/3pP1B1/8/2NQ1N2/PPP2PPP/R4RK1 b - - 2 12",
+            "eval_before": 61,
+            "eval_after": -242,
+            "cp_loss": 313,
+            "pv_after_played": [
+              "Nxe5",
+              "Nxe5",
+              "Qxg5",
+              "f4",
+              "Qe7",
+              "Rae1",
+              "f6",
+              "Nf3"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 313cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          },
+          {
+            "game_id": "game_5da7dc72d514",
+            "move_number": 23,
+            "user_color": "black",
+            "played_san": "Rc7",
+            "fen_before": "1k6/pp2rppp/1qp5/8/3P1Q2/P7/1PP2PPP/R5K1 b - - 1 23",
+            "fen_after": "1k6/ppr2ppp/1qp5/8/3P1Q2/P7/1PP2PPP/R5K1 w - - 2 24",
+            "eval_before": 147,
+            "eval_after": 464,
+            "cp_loss": 317,
+            "pv_after_played": [
+              "Re1",
+              "a5",
+              "Re7",
+              "c5"
+            ],
+            "detector": "abstained",
+            "adjudication": "A 317cp blunder whose entire stored line contains no checkmate for either side. The detector must stay silent on bad moves that are not mates.",
+            "adjudicated_by": "board_replay_of_pv_after_played"
+          }
+        ]
+      }
+    },
+    "total": 30,
+    "bar": 20,
+    "pass": true,
+    "strata_notes": {
+      "already_lost_best_move_also_mated": "EMPTY, and not for want of scanning -- 0 found across every analysis scanned. This stratum wanted to BOARD-PROVE that abstaining on an already-lost position is right, by replaying the engine's own best line and showing it is mated too. The proof needs `pv_after_best`, which is stored on 59 of 3,477 already-mate-score user moves (1.7%, measured 2026-12-04), and the surviving few are then cut short by the same 4-6 move PV truncation the detector's own docstring names. So the largest false-claim class the detector refuses -- 66.5% of evaluation-sentinel candidates -- is covered here only by the SYNTHETIC adversarial cases `already_lost_before_the_move` and `already_lost_exactly_at_the_sentinel`, never by a corpus negative. That refusal therefore rests on the stored evaluation sentinel, which the 2026-08-27 lock rejects as detector truth. It is tolerable ONLY because the sentinel is used to stay SILENT: a wrong sentinel here costs recall, and cannot produce a false claim. It would not be tolerable in the firing direction, and it must not be cited as evidence that the already-lost split is accurate."
+    }
+  }
+}
