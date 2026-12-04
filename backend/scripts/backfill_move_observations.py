@@ -227,6 +227,7 @@ async def main_async(
     *,
     all_users: bool = False,
     confirm: Optional[str] = None,
+    shard: Optional[tuple] = None,
 ):
     if apply and not (user_id or all_users):
         raise ValueError("--apply requires an explicit --user-id or --all selector")
@@ -247,11 +248,44 @@ async def main_async(
     if user_id:
         q["user_id"] = user_id
 
-    cursor = db.game_analyses.find(
-        q, {"game_id": 1, "user_id": 1, "stockfish_analysis": 1, "decryption_v5_data": 1}
-    ).sort("analyzed_at", -1)
+    projection = {"game_id": 1, "user_id": 1, "stockfish_analysis": 1,
+                  "decryption_v5_data": 1}
+
+    # Shard a full-corpus run across processes. Measured 2026-12-04: the
+    # derive itself costs 4.7s per game and is pure Python, so it is
+    # compute-bound and shards near-linearly -- 32 hours single-threaded
+    # for 24,768 analyses, or about 7 with five shards.
+    #
+    # Sharding by pre-fetching ids, not by streaming the whole collection
+    # and skipping: each analysis document averages 411 KB, so N shards
+    # each reading everything would move N x 7.4 GB over the tunnel. The
+    # id-only projection is tiny by comparison.
+    shard_ids = None
+    if shard:
+        index, count = shard
+        id_cursor = db.game_analyses.find(q, {"game_id": 1})
+        all_ids = [d.get("game_id") async for d in id_cursor]
+        all_ids = sorted(gid for gid in all_ids if gid)
+        shard_ids = all_ids[index::count]
+        print("shard %d/%d: %d of %d analyses"
+              % (index + 1, count, len(shard_ids), len(all_ids)))
+
+    if shard_ids is not None:
+        q = dict(q)
+        q["game_id"] = {"$in": shard_ids}
+
+    cursor = db.game_analyses.find(q, projection)
     if limit:
-        cursor = cursor.limit(limit)
+        # `--limit` means "the most recently analysed N", so it keeps the
+        # sort. A full-corpus run does NOT: there is no index on
+        # analyzed_at, which makes it a blocking sort over every matched
+        # document -- 24,768 x 411 KB, about 7.4 GB. Measured 2026-12-04:
+        # with the sort in place an --all --apply run never returned its
+        # first document at all. It printed its header and sat there, and
+        # the rows that appeared meanwhile were the server's own analysis
+        # workers, not this script. Order is irrelevant when everything is
+        # processed, so the sort is simply dropped.
+        cursor = cursor.sort("analyzed_at", -1).limit(limit)
 
     print(f"=== {'APPLY' if apply else 'DRY-RUN'} backfill ===")
     print(f"User filter: {user_id or '(all)'}")
@@ -297,7 +331,7 @@ async def main_async(
         decision_counts.update(outcome["decisions"])
         game_status_counts[outcome["game_status"]] += 1
 
-        if total_games % 100 == 0:
+        if total_games % 25 == 0:
             print(
                 f"  ... {total_games} games inspected, "
                 f"{storage_counts['already_current']:,} current observations, "
@@ -363,6 +397,9 @@ def main():
     target.add_argument("--user-id", default=None, help="Limit to one user_id (for testing).")
     target.add_argument("--all", action="store_true", dest="all_users", help="Explicitly select the full corpus (required with --apply).")
     p.add_argument("--limit", type=int, default=0, help="Process at most N analyses (0 = no limit).")
+    p.add_argument("--shard", default=None,
+                   help="Process one slice of the corpus, as i/N "
+                        "(1-based), so shards can run in parallel.")
     p.add_argument("--report-json", default=None, help="Optional path for the aggregate JSON report.")
     p.add_argument(
         "--confirm",
@@ -370,6 +407,18 @@ def main():
         help="Required with --apply: phase8-observations",
     )
     args = p.parse_args()
+    shard = None
+    if args.shard:
+        try:
+            index, count = (int(part) for part in str(args.shard).split("/"))
+        except ValueError:
+            p.error("--shard must look like i/N, e.g. 2/5")
+        if not (1 <= index <= count):
+            p.error("--shard i must be between 1 and N")
+        # Stated 1-based on the command line, 0-based internally, so
+        # `--shard 1/5` through `--shard 5/5` covers the corpus exactly
+        # once with no overlap and no gap.
+        shard = (index - 1, count)
     report = asyncio.run(
         main_async(
             args.apply,
@@ -377,6 +426,7 @@ def main():
             args.limit,
             all_users=args.all_users,
             confirm=args.confirm,
+            shard=shard,
         )
     )
     if args.report_json:
