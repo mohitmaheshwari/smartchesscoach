@@ -37,6 +37,26 @@ VALIDATED_ELO_MIN = 600
 VALIDATED_ELO_MAX = 1500
 _TRUE = frozenset({"1", "true", "yes", "on"})
 
+#: Maia-2 maps every rating below this into one bucket, so two players
+#: either side of 600 and 1099 receive a byte-identical model input and
+#: therefore an identical distribution. Measured 2026-12-04 against the
+#: local rapid checkpoint on three positions: 800 and 1000 agreed to
+#: within 1e-12 on every move, while 1000 and 1200 differed by up to
+#: 0.213. The number is hardcoded so an absent maia2 cannot break the
+#: analysis pipeline at import; a test asserts it still matches
+#: maia2.utils.create_elo_dict, and goes red if the package rebuckets.
+MAIA2_LOWEST_RESOLVED_ELO = 1100
+
+#: Warnings that mean "this row may not be used to say something about a
+#: population of players". Each marks a row the model's own resolution or
+#: our corpus does not support, and population_claim_permitted() is the
+#: single place that decides. Selecting or ranking candidate moves from
+#: such a row stays fine: that asserts nothing.
+NO_POPULATION_CLAIM_WARNINGS = frozenset({
+    "outside_default_validated_range",
+    "rating_below_model_resolution",
+})
+
 
 HUMAN_POLICY_ELO_MIN_FLAG = "HUMAN_POLICY_ELO_MIN"
 HUMAN_POLICY_ELO_MAX_FLAG = "HUMAN_POLICY_ELO_MAX"
@@ -70,6 +90,24 @@ def _configured_elo_bounds(
 
 class HumanPolicyError(ValueError):
     """Raised when model evidence is illegal, stale or malformed."""
+
+
+def population_claim_permitted(evidence: "HumanPolicyEvidence") -> bool:
+    """May this row support a sentence about players in general?
+
+    The distribution is a population prior, so "players at your level
+    usually play X" is the one shape of claim it could ever license --
+    and only where the rating is inside the measured corpus AND inside
+    the model's own resolution. Outside either, the row still ranks a
+    verified safe set perfectly well; it just may not be spoken about.
+
+    Nothing asserts from the distribution today (verified 2026-12-04:
+    the four readers of .probabilities / probability_of / rank_of all
+    select, rank or record). This function exists so that the first
+    caller that wants to assert has one gate to pass, rather than
+    discovering the question after the sentence has shipped.
+    """
+    return not (set(evidence.warnings) & NO_POPULATION_CLAIM_WARNINGS)
 
 
 def human_policy_evidence_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
@@ -472,6 +510,16 @@ def derive_human_policy_evidence(
         return None, "maia_provenance_rejected"
     if not provider.available():
         return None, "no_provider_available"
+    # Scoped to this branch on purpose: the sub-1100 collapse is Maia-2's
+    # bucketing, and the history-aware provider has its own. Marking an
+    # otter row with it would be a claim about a model we did not measure.
+    #
+    # Note which side of the band this sits on. The widening warning marks
+    # ratings ABOVE the corpus; this one marks ratings the corpus always
+    # included and the model cannot tell apart. 600-1500 was never
+    # tracking model fidelity.
+    if player_elo < MAIA2_LOWEST_RESOLVED_ELO:
+        warnings.append("rating_below_model_resolution")
     fallback_ctx = MoveContext(
         fen=ctx.fen,
         player_elo=ctx.player_elo,

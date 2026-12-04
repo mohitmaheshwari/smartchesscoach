@@ -20,7 +20,23 @@ from services.human_policy_runtime import derive_human_policy_evidence
 
 
 PUZZLE_HUMAN_DIFFICULTY_SHADOW_FLAG = "PUZZLE_HUMAN_DIFFICULTY_SHADOW_ENABLED"
-PUZZLE_HUMAN_DIFFICULTY_SCHEMA_VERSION = "puzzle_human_difficulty_shadow.v1"
+#: v2 adds per-point warnings and resolves_rating. Nothing reads the
+#: version yet and the input fingerprint does not cover these fields, so
+#: v1 rows stay readable; the bump is so a reader can tell whether a row
+#: predates the resolution marking.
+PUZZLE_HUMAN_DIFFICULTY_SCHEMA_VERSION = "puzzle_human_difficulty_shadow.v2"
+
+#: MEASURED, 2026-12-04, local rapid checkpoint, three positions: 800 and
+#: 1000 return byte-identical distributions (agreement within 1e-12 on
+#: every move), because Maia-2 buckets everything under 1100 together.
+#: 1000 vs 1200 differed by up to 0.213, so the upper half of the grid
+#: does discriminate. Half of this grid is therefore a repeated
+#: measurement, not a second data point.
+#:
+#: The grid is LEFT AS MEASURED rather than quietly re-cut: it is the
+#: Stage 3 grid that stored rows were produced against, and choosing new
+#: points is a measurement decision, not a refactor. What changed is that
+#: every affected point now says so in its own warnings.
 MEASURED_RATING_GRID = (800, 1000, 1200, 1400)
 _TRUE = frozenset({"1", "true", "yes", "on"})
 
@@ -39,6 +55,19 @@ class RatingFindability:
     answer_rank: Optional[int]
     provider: Optional[str]
     reason: str
+    #: The warnings the row carried. This record used to drop them, which
+    #: mattered more here than anywhere: this is the one consumer that
+    #: sweeps a RATING GRID, so it is where a row's rating caveats decide
+    #: whether the sweep means anything. A grid point marked
+    #: rating_below_model_resolution is not a weaker reading of
+    #: findability at that rating -- it is the same reading as every
+    #: other sub-1100 point, repeated.
+    warnings: Tuple[str, ...] = ()
+
+    @property
+    def resolves_rating(self) -> bool:
+        """Does this point measure ITS rating, or a bucket it shares?"""
+        return "rating_below_model_resolution" not in self.warnings
 
     def contract_dict(self) -> Dict[str, Any]:
         return {
@@ -47,6 +76,8 @@ class RatingFindability:
             "answer_rank": self.answer_rank,
             "provider": self.provider,
             "reason": self.reason,
+            "warnings": list(self.warnings),
+            "resolves_rating": self.resolves_rating,
         }
 
 
@@ -77,6 +108,12 @@ class PuzzleHumanDifficultyShadow:
             "fen": " ".join(chess.Board(self.fen).fen().split()[:4]),
             "answer_uci": self.answer_uci,
             "rating_grid": [item.rating for item in self.ratings],
+            # The grid points that measure their own rating rather than a
+            # bucket they share with another point. A reader comparing
+            # findability across ratings must use this, not rating_grid.
+            "resolved_rating_grid": [
+                item.rating for item in self.ratings if item.resolves_rating
+            ],
             "ratings": [item.contract_dict() for item in self.ratings],
             "status": "complete" if complete else "partial",
             "input_fingerprint": self.input_fingerprint,
@@ -127,6 +164,7 @@ def build_puzzle_human_difficulty_shadow(
                 answer_rank=(evidence.rank_of(answer.uci()) if evidence else None),
                 provider=(evidence.provider if evidence else None),
                 reason=reason,
+                warnings=tuple(evidence.warnings) if evidence else (),
             )
         )
     if not any(item.answer_probability is not None for item in findings):

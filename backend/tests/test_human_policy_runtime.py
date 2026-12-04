@@ -7,7 +7,9 @@ import yaml
 
 from services.human_behavior_engine import MoveContext, MoveDistribution
 from services.human_policy_runtime import (
+    MAIA2_LOWEST_RESOLVED_ELO,
     MAIA2_PINNED_PACKAGE_VERSION,
+    NO_POPULATION_CLAIM_WARNINGS,
     OTTER_PINNED_PACKAGE_VERSION,
     VALIDATED_ELO_MAX,
     VALIDATED_ELO_MIN,
@@ -17,6 +19,7 @@ from services.human_policy_runtime import (
     derive_human_policy_evidence,
     human_policy_evidence_matches_context,
     history_reaches_fen,
+    population_claim_permitted,
 )
 
 
@@ -370,3 +373,132 @@ def test_the_band_reaches_every_process_that_writes_evidence():
             # restate 600 or 1500 and give us two sources of truth.
             assert "HUMAN_POLICY_ELO_MIN=${HUMAN_POLICY_ELO_MIN:-600}" not in env
             assert "HUMAN_POLICY_ELO_MAX=${HUMAN_POLICY_ELO_MAX:-1500}" not in env
+
+
+# ----------------------------------- the model's own resolution floor
+#
+# The band marks ratings ABOVE the corpus. This marks ratings the corpus
+# always included and the model cannot tell apart, which is the half
+# nobody had flagged.
+
+
+def _maia_row(player_elo):
+    """A row from the maia fallback path, which is where the floor lives."""
+    evidence, reason = derive_human_policy_evidence(
+        MoveContext(
+            fen=FEN_AFTER_E4_E5,
+            player_elo=player_elo,
+            opponent_elo=1250,
+            time_control="600+0",
+            history_uci=(),          # no history -> maia fallback
+            move_number=2,
+        ),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=_band(minimum=400, maximum=2100),
+    )
+    assert reason == "maia_fallback", reason
+    return evidence
+
+
+def test_the_hardcoded_floor_still_matches_maia2s_own_bucketing():
+    """The constant is hardcoded so an absent maia2 cannot break the
+    pipeline at import. This is what keeps it honest: if the package
+    rebuckets, this goes red instead of the constant going stale.
+    """
+    maia_utils = pytest.importorskip("maia2.utils")
+    buckets = maia_utils.create_elo_dict()
+    lowest = MAIA2_LOWEST_RESOLVED_ELO
+    # Everything below the floor shares one category...
+    collapsed = {maia_utils.map_to_category(elo, buckets)
+                 for elo in (0, 600, 800, 1000, lowest - 1)}
+    assert len(collapsed) == 1, collapsed
+    # ...and the floor itself is the first rating that leaves it.
+    assert (maia_utils.map_to_category(lowest, buckets)
+            not in collapsed)
+
+
+def test_a_sub_floor_rating_is_marked_and_a_resolved_one_is_not():
+    assert "rating_below_model_resolution" in _maia_row(800).warnings
+    assert "rating_below_model_resolution" in _maia_row(1099).warnings
+    assert "rating_below_model_resolution" not in _maia_row(1100).warnings
+    assert "rating_below_model_resolution" not in _maia_row(1200).warnings
+
+
+def test_the_floor_marking_is_scoped_to_the_maia_provider():
+    """The sub-1100 collapse is Maia-2's bucketing. Marking a history
+    -aware otter row with it would claim something about a model we did
+    not measure.
+    """
+    evidence, reason = derive_human_policy_evidence(
+        context(player_elo=800),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=_band(minimum=400),
+    )
+    assert reason == "otter_history"
+    assert "rating_below_model_resolution" not in evidence.warnings
+
+
+def test_the_floor_sits_inside_the_band_we_call_validated():
+    """600-1500 was never tracking model fidelity, and this pins it:
+    a rating the default band admits can still be unresolvable.
+    """
+    assert VALIDATED_ELO_MIN < MAIA2_LOWEST_RESOLVED_ELO <= VALIDATED_ELO_MAX
+    row = _maia_row(800)
+    assert "outside_default_validated_range" not in row.warnings
+    assert "rating_below_model_resolution" in row.warnings
+
+
+# ------------------------------------------- what may be said about people
+def test_a_clean_row_may_support_a_population_claim():
+    evidence, _ = derive_human_policy_evidence(
+        context(player_elo=1200),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=ENABLED,
+    )
+    assert evidence.warnings == () or population_claim_permitted(evidence)
+    assert population_claim_permitted(evidence) is True
+
+
+@pytest.mark.parametrize("warning", sorted(NO_POPULATION_CLAIM_WARNINGS))
+def test_either_rating_caveat_withholds_a_population_claim(warning):
+    evidence, _ = derive_human_policy_evidence(
+        context(player_elo=1200),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=ENABLED,
+    )
+    marked = HumanPolicyEvidence.from_contract({
+        **evidence.contract_dict(),
+        "warnings": list(evidence.warnings) + [warning],
+    })
+    assert population_claim_permitted(marked) is False
+
+
+def test_an_unrelated_warning_does_not_withhold_a_population_claim():
+    """Over-withholding is its own failure: a clock note says nothing
+    about whether the rating was measured."""
+    evidence, _ = derive_human_policy_evidence(
+        context(player_elo=1200),
+        otter=FakeProvider("otter", {"g1f3": 0.5}),
+        maia=FakeProvider("maia2", {"g1f3": 0.4}),
+        env=ENABLED,
+    )
+    marked = HumanPolicyEvidence.from_contract({
+        **evidence.contract_dict(),
+        "warnings": ["clock_ignored_by_locked_policy"],
+    })
+    assert population_claim_permitted(marked) is True
+
+
+def test_selecting_candidates_is_never_gated_on_the_population_check():
+    """A marked row still ranks a separately verified safe set. The gate
+    is on asserting, not on using -- otherwise widening the band would
+    quietly withhold candidates from the players it was meant to serve.
+    """
+    row = _maia_row(800)
+    assert population_claim_permitted(row) is False
+    assert row.probabilities, "the distribution is still there to rank with"
+    assert row.rank_of("g1f3") == 1
