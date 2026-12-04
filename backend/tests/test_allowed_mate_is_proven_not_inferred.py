@@ -120,9 +120,61 @@ def test_the_claim_says_only_what_was_proven():
         assert forbidden not in text.lower()
 
 
-def test_the_authorization_is_shadow_until_reviewed():
+def test_the_authorization_is_caption_now_that_the_review_exists():
+    """Was "shadow until reviewed". The review arrived; this is the audit.
+
+    55 rulings were made on 2026-09-18/19/20 and the grade did not move,
+    because scripts/replay_detector_rulings.py -- the tool that counts them --
+    passed `colour=None` and so negated every white player's mate score into
+    safety. It reported 27 reviewed fires where there were 52. Fixed and
+    measured 2026-12-04; see tests/test_replay_harness_matches_serving_path.py
+    for the mechanism and backend/data/detector_gold/ for the packet.
+
+    This test pins the grade to the evidence rather than to a date: if the
+    packet is deleted or emptied, the promotion is no longer justified and
+    this fails.
+    """
+    import json
+    from pathlib import Path
+
     from services.detector_quality import get_authorization
 
     auth = get_authorization(QUALITY_ID)
-    assert auth.grade.value == "shadow"
+    assert auth.grade.value == "caption"
     assert auth.limitations
+
+    packet_path = (
+        Path(__file__).resolve().parents[1]
+        / "data" / "detector_gold" / "allowed_mate_caption_promotion_v1.json"
+    )
+    assert packet_path.exists(), (
+        "the Caption grade cites this packet; without it the grade is an "
+        "assertion rather than evidence"
+    )
+    packet = json.loads(packet_path.read_text(encoding="utf-8"))
+
+    # The two conditions this packet exists to carry, from the 2026-08-27 lock.
+    assert packet["adversarial"]["critical_false_claims"] == 0
+    assert packet["negatives"]["total"] >= 20
+    assert packet["negatives"]["pass"] is True
+    # And the controls, so a detector that never speaks cannot pass it.
+    fired = {c["case"]: c["fired"] for c in packet["adversarial"]["cases"]}
+    assert fired["control_white_mated_in_one"] is True
+    assert fired["control_black_mated_in_one"] is True
+
+
+def test_the_limitations_still_say_the_already_lost_split_is_unproven():
+    """The one thing a reader must not take from the promotion.
+
+    Refusing already-mated positions is the detector's most important
+    abstention (66.5% of candidates) and it rests on the stored evaluation
+    sentinel, which the threshold lock rejects as detector truth. The intended
+    board proof found 0 cases, because pv_after_best is stored on 1.7% of
+    them. That caveat is load-bearing and must not be tidied away.
+    """
+    from services.detector_quality import get_authorization
+
+    text = " ".join(get_authorization(QUALITY_ID).limitations).lower()
+    assert "already-lost" in text or "already lost" in text
+    assert "sentinel" in text
+    assert "66.5%" in text

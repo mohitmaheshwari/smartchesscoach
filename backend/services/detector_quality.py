@@ -592,24 +592,75 @@ _AUTHORIZATIONS: Mapping[str, Authorization] = {
         ),
     ),
     "gap:king_safety:allowed_mate_exact": Authorization(
-        grade=QualityGrade.SHADOW,
-        evidence_ref="docs/allowed_mate_evidence_2026_09_18.md",
+        # PROMOTED 2026-12-04. "Shadow until the reviewed packet exists" was
+        # the old entry's own condition, and the packet existed: 55 rulings
+        # were made on 2026-09-18/19/20 and nobody came back to count them.
+        #
+        # The reason nobody could is that the counting tool was broken.
+        # scripts/replay_detector_rulings.py is the gate -- it reports how many
+        # rulings are on claims the code STILL makes -- and it reconstructed
+        # the producer's inputs by hand, passing `colour=None`.
+        # allowed_mate_detector._user_pov flips the evaluation sign on colour
+        # and `str(None)` does not start with "w", so every WHITE player's
+        # mate score was negated into safety, the producer abstained, and the
+        # gate reported the ruling as a claim since withdrawn.
+        #
+        # Measured 2026-12-04, before and after the fix:
+        #
+        #     reviewed fires   27 -> 52        (bar 50)
+        #     true 52 | false 0 | unsure 0
+        #     precision                 52/52 = 100.0%   (bar 95)
+        #     Wilson 95% lower bound           93.1%     (bar 85)
+        #
+        # The 25 recovered rulings were 25 of 25 white-player games, and the
+        # 27 that already counted were 27 of 27 black. That is the whole
+        # mechanism, not an estimate.
+        #
+        # Reviewer is verified rather than inherited: every ruling carries
+        # `ruled_by` set to Mohit's own account, read from
+        # detector_claim_rulings on 2026-12-04. There is no second rater.
+        grade=QualityGrade.CAPTION,
+        evidence_ref=(
+            "backend/data/detector_gold/allowed_mate_caption_promotion_v1.json"
+            " + docs/allowed_mate_evidence_2026_09_18.md"
+        ),
         rationale=(
-            "The claim is replayed to an actual board.is_checkmate() from the "
-            "position after the played move, using the stored continuation. "
-            "Moves already lost before the move are excluded, which is two "
-            "thirds of the evaluation-sentinel candidates. Shadow until the "
-            "reviewed packet exists."
+            "Meets all five Caption-grade values in the 2026-08-27 lock. "
+            "Precision is HUMAN semantic review, not agreement between two "
+            "implementations: 52 reviewed fires on claims the code still "
+            "makes, 52 true, 0 false, Wilson 95% lower bound 93.1%. "
+            "30 board-adjudicated negatives (bar 20) and 13 of 13 adversarial "
+            "cases with zero critical false claims. "
+            "The claim itself is the most checkable kind this product makes: "
+            "the stored continuation is replayed from the position after the "
+            "played move and an actual board.is_checkmate() is required, so "
+            "every fire carries its own proof."
         ),
         limitations=(
-            "An evaluation sentinel alone proves nothing: 66.5% of candidates "
-            "were already in a mating net before the move.",
+            "Caption surface only. Plan-grade needs 200 reviewed fires and "
+            ">=60% semantic recall on independently selected opportunities; "
+            "recall is not measured at all here.",
+            "THE ALREADY-LOST REFUSAL IS NOT BOARD-PROVEN. Refusing positions "
+            "already mated before the move is the detector's most important "
+            "abstention -- 66.5% of evaluation-sentinel candidates -- and it "
+            "rests on the stored evaluation sentinel, which the lock rejects "
+            "as detector truth. The intended corpus negative for it found 0 "
+            "cases: the board proof needs pv_after_best, stored on 59 of "
+            "3,477 already-mate-score user moves (1.7%). It is tolerable only "
+            "because the sentinel is used to stay SILENT, so a wrong one "
+            "costs recall and cannot produce a false claim. Do not cite it as "
+            "evidence that the already-lost split is accurate.",
             "Stored PVs run 4-6 moves, so 24.3% of genuine cases cannot be "
             "proven from storage and are left unknown rather than denied.",
-            "Precise and partial by construction -- caption-grade trade, not "
-            "plan-grade; recall needs the engine extension pass.",
+            "Precise and partial by construction -- the caption-grade trade, "
+            "not the plan-grade one; recall needs the engine extension pass.",
             "Says nothing about why the player missed it, only that the "
             "position after their move is a forced mate.",
+            "Precision rests on 52 decided fires by ONE reviewer (Mohit, "
+            "verified from `ruled_by`). Inter-rater agreement is unmeasured.",
+            "Negatives and adversarial cases are board-adjudicated, not human "
+            "semantic gold. They supplement the 52-fire figure and do not "
+            "substitute for it.",
         ),
     ),
     "gap:opening_knowledge:left_book_for_a_worse_move": Authorization(

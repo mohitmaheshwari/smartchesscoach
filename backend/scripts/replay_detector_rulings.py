@@ -52,11 +52,45 @@ MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
 DB_NAME = os.environ.get("DB_NAME", "test_database")
 
 RULINGS = "detector_claim_rulings"
-MOVE_FIELDS = (
-    "fen_before", "fen_after", "move", "best_move", "eval_before",
-    "eval_after", "cp_loss", "pv_after_played", "pv_after_best",
-    "move_number", "is_opponent_move",
-)
+
+# The analysis projection the live queue uses, copied from
+# routes/admin_detector_review.py. It must stay identical: this script exists
+# to say what the PAGE still claims, so anything the page hands a producer has
+# to be handed over here too.
+#
+# It did not used to be. Until 2026-12-04 this script passed a hand-written
+# 11-field whitelist of each move plus an analysis document containing nothing
+# but `stockfish_analysis.move_evaluations`, and `colour=None`. Any producer
+# needing more got None and returned None, which this script printed as
+# "claims since withdrawn" -- indistinguishable from a detector that had been
+# correctly tightened. Measured the same day, the damage was total for four
+# detectors and partial for others:
+#
+#     missed_king_activity  20 rulings -> 0 live   (_missed_concept reads
+#                                                   move["move_uci"], absent
+#                                                   from the whitelist)
+#     left_book             16 -> 0               (_produce_left_book reads
+#                                                   analysis["opening_deviation"])
+#     missed_castling       10 -> 0                        (same cause)
+#     missed_development    10 -> 0                        (same cause)
+#
+# Every one of those was a harness artifact, not a withdrawn claim. The script
+# is the gate in front of every promotion, and it was silently voting no.
+# test_replay_harness_matches_serving_path pins this against the route.
+ANALYSIS_PROJECTION = {
+    "_id": 0,
+    "game_id": 1,
+    "user_id": 1,
+    "opening_deviation": 1,
+    "stockfish_analysis.move_evaluations": 1,
+}
+
+#: The live queue resolves the mover's colour from the GAME, not the analysis,
+#: and falls back to white. Passing None instead made `str(None)` the colour
+#: string, so every colour-dependent producer silently judged the player as
+#: Black.
+GAME_PROJECTION = {"_id": 0, "game_id": 1, "user_color": 1}
+DEFAULT_COLOUR = "white"
 
 # Caption-grade bars, from docs/detector_quality_threshold_lock_2026_08_27.md.
 BAR_REVIEWED = 50
@@ -97,15 +131,19 @@ def replay(detector: str, verbose: bool = False) -> int:
                        for r in rulings
                        if len(str(r.get("claim_key", "")).split(":")) > 2})
 
+    # Whole analysis documents, keyed by game, exactly as the route serves
+    # them -- and the move dicts entire, never a whitelist of their fields.
     analyses = {}
     for doc in db["game_analyses"].find(
-        {"game_id": {"$in": game_ids}},
-        {"_id": 0, "game_id": 1, "stockfish_analysis.move_evaluations": 1},
+        {"game_id": {"$in": game_ids}}, ANALYSIS_PROJECTION,
     ):
-        moves = (doc.get("stockfish_analysis") or {}).get("move_evaluations") or []
-        analyses[doc["game_id"]] = [
-            {k: m.get(k) for k in MOVE_FIELDS} for m in moves
-        ]
+        analyses[doc["game_id"]] = doc
+
+    # Colour comes from the game, as in the route. A missing game is not fatal
+    # there and is not fatal here; both fall back to white.
+    colours = {}
+    for game in db["games"].find({"game_id": {"$in": game_ids}}, GAME_PROJECTION):
+        colours[game.get("game_id")] = game.get("user_color") or DEFAULT_COLOUR
 
     live, dead = Counter(), Counter()
     missing = errors = 0
@@ -118,7 +156,9 @@ def replay(detector: str, verbose: bool = False) -> int:
         if len(parts) < 3:
             missing += 1
             continue
-        moves = analyses.get(parts[1])
+        analysis = analyses.get(parts[1])
+        moves = ((analysis or {}).get("stockfish_analysis") or {}).get(
+            "move_evaluations") or []
         if not moves:
             missing += 1
             continue
@@ -131,8 +171,7 @@ def replay(detector: str, verbose: bool = False) -> int:
             continue
         try:
             out = produce(
-                move, None,
-                {"stockfish_analysis": {"move_evaluations": moves}},
+                move, colours.get(parts[1], DEFAULT_COLOUR), analysis,
             )
         except Exception as exc:  # noqa: BLE001
             errors += 1
