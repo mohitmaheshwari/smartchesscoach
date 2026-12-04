@@ -932,6 +932,49 @@ describe("arriving to replay one position from his own games", () => {
     expect(start.body.source_game_id).toBe("game-77");
   });
 
+  test("survives the double mount a click through the app causes", async () => {
+    // ProtectedRoute still has isResolved=true from the previous route, so it
+    // renders this page once, then its own effect flips isResolved to false,
+    // swaps in the loading state, and mounts the page again once /auth/me
+    // returns. Reading-and-deleting the stash meant the first, discarded
+    // mount ate it. Verified in a real browser against the live site on
+    // 2026-12-04: after a client-side navigation the key was already gone and
+    // the ordinary "let's play a game" setup was on screen.
+    const calls = withAbandonedGame();
+
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+    // The throw-away first mount.
+    await act(async () => root.render(<div />));
+    await flush();
+    // The real one.
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+
+    act(() => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+
+    const start = calls.filter((c) => c.url.endsWith("/coach/play/start")).pop();
+    expect(start).toBeDefined();
+    expect(start.body.starting_fen).toBe(PRACTICE_FEN);
+    expect(start.body.practice_mode).toBe(true);
+  });
+
+  test("keeps the stashed position until the replay actually starts", async () => {
+    withAbandonedGame();
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+
+    // Still there while the setup screen is up -- a remount must not lose it.
+    expect(sessionStorage.getItem("practice_position")).not.toBeNull();
+
+    act(() => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+
+    // Spent, so a later ordinary visit cannot replay it by accident.
+    expect(sessionStorage.getItem("practice_position")).toBeNull();
+  });
+
   test("an ordinary visit still resumes the game he left", async () => {
     // The exemption must be narrow: without ?mode=practice, coming back to
     // the page has to put him back in the game he was playing.
