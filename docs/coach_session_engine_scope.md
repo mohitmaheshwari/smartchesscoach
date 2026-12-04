@@ -366,3 +366,103 @@ Closing card, when the opening has a known trap the game never reached:
   and trap facts, a new code check (an opening or trap name must be in the facts)
   and a new checker kind (NAME); session schema 2 carries `opening`,
   `opening_note` and `trap_to_know`.
+
+## 9. What the coach stops on (CHANGE to section 3, AWAITING SIGN-OFF)
+
+Raised by Mohit, 2026-12-04, on game 70d16650 at move 16: the coach showed Re1,
+a move nobody played, only to say it loses a bishop. His rule: "if something bad
+happens, you teach the good, if the good happened, why telling bad??" Then a
+second ask, from Sindarov–Carlsen: explain the capture that **looks free but
+loses**, the way commentators say "h7 is undefended, but if he takes it, the
+queen comes to g7 and the bishop is trapped."
+
+### 9.0 What exists today, measured on the 50 Round 2 games
+
+- Of 104 current stops, only 16 are the viewer's own costly move. The rest are
+  natural-but-bad moves nobody played, the opponent's moves, and traps that
+  could have been set.
+- The viewer's own costly moves: 159 in 44 of the 50 games.
+- **Looks free but loses** (count run 2026-12-04, `probe_watch/poisoned_count.py`):
+  a capture that wins material on the exchange, which Maia gives at least a 1 in 10
+  chance at that level, and which Stockfish says leaves the taker worse by at
+  least 1.5 pawns. 100 such captures in the 50 games, 45 of them tempting.
+  **31 were correctly avoided** (the move played was within 0.6 of the best),
+  in 19 of the 50 games: 13 by the viewer, 18 by the opponent.
+- **Naming the reason on the board.** For 7 of those 31 positions the board
+  checks name a sharp reason today: mate (3, e.g. "hxg5? Qh7 is mate"), a fork on
+  the reply (3), and a trapped piece (1: "Qxb2? Bc3 shuts the queen in"). The
+  trapped-piece detector found the one real trap among them. The other 24 lose
+  material through longer lines, where my quick check only looked at the first
+  reply. Example: the poisoned b7 pawn in a Caro-Kann Panov (Qxb7 Nxd4, then Nc2+
+  forks king and rook) is a fork two moves later, which the check missed.
+
+### 9.1 What it is
+
+The coach stops for two reasons only. First, when **your** move cost you: it
+shows what you played, then the good move. Second, when a capture **looked free
+but would have lost**, and it was not taken: it asks why not, and shows the
+reason on the board. It no longer shows bad moves that nobody played.
+
+### 9.2 What the player sees
+
+```
+Move 19. Black's queen could take the pawn on b2. It looks free.
+[board: dashed arrow Qxb2]
+Coach:  Why didn't Black take on b2?
+        [Show me]
+[board: Qxb2, then Bc3, the queen's squares marked]
+Coach:  After Qxb2, Bc3 shuts the queen in. She has no safe square,
+        and Black has to give her up.
+Remember: before grabbing a pawn with your queen, check she can get back out.
+```
+
+When it was the viewer who did not take: "You didn't take on b7. Good: after
+Qxb7, Nxd4 and then Nc2+ forks your king and rook."
+
+### 9.3 In scope (replaces the stop kinds in section 3)
+
+- **Your costly move:** the move played, then the good move. Same cost and
+  "no longer clearly better" rules as section 3.
+- **Looks free but loses, avoided:** either side. At most one per game: the most
+  tempting one by Maia. Shown only when a board check names the reason: mate,
+  a fork, a trapped piece, or a piece lost within the line. No named reason,
+  no stop.
+- **Silent** on every other good move.
+- **Removed:** natural-but-bad moves nobody played (the Re1 kind), the
+  opponent's costly moves, and "a trap you could have set".
+- **Kept from section 8:** the opening note; a known trap you fell into (what to
+  play instead); a known trap you could have set (the trap move). A trap you
+  avoided gets no stop.
+- **Budget:** three game stops, at least four plies apart. The looks-free stop
+  takes one slot when it exists; the costliest own moves fill the rest.
+
+### 9.4 Out of scope
+
+- Captures that look free and really are free, but were missed. Those are
+  already your costly moves.
+- Looks-free moves that are not captures (an attack on a piece that fails).
+  Measure later.
+- A reason told from the engine's line alone, with no board check behind it.
+
+### 9.5 Success criteria
+
+- In a blind read of 20 looks-free stops, at least 18 state a reason that is
+  true on the board.
+- No stop shows a move nobody played unless it is a looks-free capture.
+- The finish rate of Watch does not drop compared with the current version.
+
+### 9.6 Open questions
+
+- **Opponent's avoided captures:** shown (18 of 31) or the viewer's only (13)?
+  My recommendation is both, because the lesson is about the board, not the
+  player.
+- **The "trap to know" card at the end:** keep or drop? Still open from my last
+  message.
+- **Deeper reason naming:** today 7 of 31 positions are named. Before code I
+  re-run the count with the fork, trap and lost-piece checks applied at every
+  move of the first four in the line, and report how many it names.
+
+### 9.7 Before any code
+
+- Mohit signs this section.
+- The deeper reason count (9.6) has been run and reported.
