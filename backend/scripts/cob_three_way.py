@@ -61,7 +61,14 @@ PROJ = {"_id": 0, "puzzle_id": 1, "fen": 1, "moves": 1, "themes": 1,
 result = {"measured": "2026-12-04", "sample_per_motif": SAMPLE, "motifs": {}}
 
 for theme in ("fork", "pin", "skewer"):
-    rows = list(pz.find({"themes": theme}, PROJ).limit(SAMPLE))
+    # `.find(...).limit(N)` was the first N documents in natural order, not
+    # a sample of the corpus -- a quiet selection bias in every figure the
+    # earlier run produced. $sample draws at random.
+    rows = list(pz.aggregate([
+        {"$match": {"themes": theme}},
+        {"$sample": {"size": SAMPLE}},
+        {"$project": PROJ},
+    ], allowDiskUse=True))
     cell = collections.Counter()
     disagreements = []
     consequence = collections.Counter()
@@ -96,23 +103,38 @@ for theme in ("fork", "pin", "skewer"):
                   % (type(exc).__name__, p["puzzle_id"]))
             ref = None
 
-        key = "prod=%s ref=%s" % (prod, ref is not None)
+        # The reference's two judgments, read as two fields for EVERY
+        # motif. Before 2026-12-04 the fork branch below inferred
+        # `wins_material` from `ref is not None`, because reference_fork
+        # answered None whenever the fork won nothing. It no longer does --
+        # None means only "no double attack" -- so a fork that exists and
+        # wins nothing now lands in the mechanism_only row with the pins
+        # and skewers, where it belongs. Any fork figure measured with the
+        # old shape has to be re-run, not re-quoted.
+        ref_mechanism = bool(ref and ref.get("mechanism_truth"))
+        ref_wins = bool(ref and ref.get("wins_material"))
+
+        # Production fires on the motif being present; the 2x2 therefore
+        # compares like with like, mechanism against mechanism.
+        key = "prod=%s ref_mechanism=%s" % (prod, ref_mechanism)
         cell[key] += 1
-        if ref is not None:
-            # The two reference judgments, kept apart.
-            if theme == "fork":
-                consequence["wins_material"] += 1
-            else:
-                consequence["mechanism_true"] += 1
-                consequence["wins_material" if ref.get("wins_material")
-                            else "mechanism_only_no_material"] += 1
-        if bool(prod) != (ref is not None) and len(disagreements) < 12:
+        if ref_mechanism:
+            consequence["mechanism_true"] += 1
+            consequence["wins_material" if ref_wins
+                        else "mechanism_only_no_material"] += 1
+        if prod:
+            # The question that produced the 26.6% claim: of the moves
+            # production calls a motif, how many win nothing provable?
+            consequence["prod_fires_and_wins" if ref_wins
+                        else "prod_fires_and_wins_nothing_provable"] += 1
+        if bool(prod) != ref_mechanism and len(disagreements) < 12:
             disagreements.append({
                 "puzzle_id": p["puzzle_id"],
                 "base_fen": board.fen(),
                 "solver_move_san": board.san(solver),
                 "production_fires": bool(prod),
-                "reference_fires": ref is not None,
+                "reference_mechanism": ref_mechanism,
+                "reference_wins_material": ref_wins,
                 "rating": p.get("rating"),
             })
 

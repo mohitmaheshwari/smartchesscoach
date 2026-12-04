@@ -189,14 +189,27 @@ def _can_capture_on(board: chess.Board, side: chess.Color,
 # --------------------------------------------------------------------------
 def reference_fork(board_before: chess.Board,
                    move: chess.Move) -> Optional[dict]:
-    """Does `move` create a fork that WINS something, provably?
+    """Does `move` create a fork, and does the fork win anything?
 
-    Two demands, both by consequence:
-      1. the moved piece can legally take two or more units worth a minor
-         or more, or one such unit while the king is in check;
-      2. for EVERY legal opponent reply, the mover still ends ahead by at
-         least a pawn at the declared bound -- so the double attack cannot
-         simply be answered.
+    The two judgments ruling A demands, kept apart here as they already
+    were for pin, skewer and free material:
+
+      mechanism_truth   the moved piece can legally take two or more units
+                        worth a minor or more, or one such unit while the
+                        king is in check. A fact about the board.
+      wins_material     for EVERY legal opponent reply, the mover still
+                        ends at least a pawn ahead at the declared bound.
+
+    This function used to return None whenever the second failed, which
+    collapsed the two into one boolean -- the exact collapse ruling A
+    forbids, and it had two consequences. It hid real-but-worthless forks
+    (the double attack IS there; it just gets answered), and it made every
+    caller that asks "is a fork available" unable to see them. It also
+    silently emptied the fork family of the counterfactual benchmark:
+    cob_variants requires both judgments as separate fields, so with
+    `wins_material` never set, 40 of 40 fork puzzles were rejected.
+
+    None now means only one thing: there is no double attack here.
     """
     side = board_before.turn
     if move not in board_before.legal_moves:
@@ -213,14 +226,18 @@ def reference_fork(board_before: chess.Board,
     if len(targets) < 2 and not (in_check and len(targets) >= 1):
         return None
 
-    # Demand 2: no reply escapes. Opponent is to move on `after`.
+    # Second judgment: does any reply escape? Opponent is to move on
+    # `after`. A failure here is now reported, not swallowed.
     baseline = material(board_before, side)
+    exhaustive = True
     if after.is_checkmate():
         worst = 100000
+    elif not list(after.legal_moves):
+        # Stalemate. The double attack was real; material is moot, and
+        # calling it a win would be wrong.
+        worst = baseline
     else:
         replies = list(after.legal_moves)
-        if not replies:
-            return None
         worst = 10 ** 9
         for reply in replies:
             after.push(reply)
@@ -236,16 +253,25 @@ def reference_fork(board_before: chess.Board,
             # Fixture "the forking knight is simply taken" caught it: the
             # prover never looked at axb6 and reported +180.
             if worst - baseline < PAWN:
+                # The scan stops here, so `worst` is now only an UPPER
+                # bound on the true guarantee, not the guarantee itself.
+                exhaustive = False
                 break
-    if worst - baseline < PAWN:
-        return None
+    guaranteed = worst - baseline
     return {
         "motif": "fork",
-        "mechanism": "legal_double_capture_plus_unanswerable_material",
+        "mechanism": "legal_double_capture",
+        "mechanism_truth": True,
         "fork_square": chess.square_name(move.to_square),
         "targets": sorted(chess.square_name(s) for s in targets),
         "gives_check": in_check,
-        "guaranteed_material_cp": worst - baseline,
+        "guaranteed_material_cp": guaranteed,
+        "material_at_bound_cp": guaranteed,
+        "wins_material": guaranteed >= PAWN,
+        # Honesty about the early exit: when the fork is refuted the loop
+        # stops at the first refutation, so the figure above is an upper
+        # bound. Quoting it as "the fork wins N" would be wrong.
+        "material_figure_is_exhaustive": exhaustive,
         "proof_scope": PROOF_SCOPE,
         "bound": BOUND_NOTE,
     }
@@ -373,8 +399,180 @@ def reference_standing_alignment(board: chess.Board, side: chess.Color,
             if a["kind"] == wanted]
 
 
+# --------------------------------------------------------------------------
+# mate -- ruling A's first named starter family
+# --------------------------------------------------------------------------
+# Forced mate inside a declared ply bound is game-theoretic truth, not an
+# evaluation: there is no score to calibrate and no threshold to pick. So it
+# carries ruling C's EXACT_GAME_THEORETIC grade rather than the bounded
+# objective one -- but ONLY inside the bound. Outside it the reference says
+# nothing, which is why the bound is published with every verdict.
+#
+# The bound is 3 plies (mover, any reply, mover) = "mate in 2". Full-width
+# search does not prune, so 5 plies is ~30^5 nodes in python-chess and was
+# measured too slow to run over hundreds of positions. Mate in 3 and longer
+# therefore resolve to None here. That is an abstention, not a denial, and
+# the base-position selector restricts the mate family to the themes this
+# bound can actually settle.
+MATE_PLIES = 3
+MATE_SCOPE = "EXACT_GAME_THEORETIC"
+MATE_BOUND_NOTE = ("exhaustive full-width forced-mate search, %d plies, no "
+                   "engine; longer mates are UNRESOLVED, not refuted"
+                   % MATE_PLIES)
+
+
+def _mate_distance(board: chess.Board, side: chess.Color,
+                   plies: int) -> Optional[int]:
+    """Plies in which `side` can FORCE mate, or None inside this bound.
+
+    None means "not provable within `plies`", never "impossible".
+    """
+    if board.is_checkmate():
+        # The mated side is the one with no move. If that is `side`, `side`
+        # is the victim and has forced nothing.
+        return 0 if board.turn != side else None
+    if plies <= 0:
+        return None
+    if board.turn == side:
+        best = None
+        for move in board.legal_moves:
+            board.push(move)
+            got = _mate_distance(board, side, plies - 1)
+            board.pop()
+            if got is not None and (best is None or got + 1 < best):
+                best = got + 1
+        return best
+    replies = list(board.legal_moves)
+    if not replies:
+        return None                  # stalemate is not mate
+    worst = 0
+    for reply in replies:
+        board.push(reply)
+        got = _mate_distance(board, side, plies - 1)
+        board.pop()
+        if got is None:
+            return None              # one escape is enough
+        worst = max(worst, got + 1)
+    return worst
+
+
+def reference_mate(board_before: chess.Board,
+                   move: chess.Move) -> Optional[dict]:
+    """Does `move` force mate inside the declared ply bound?"""
+    side = board_before.turn
+    if move not in board_before.legal_moves:
+        return None
+    after = board_before.copy(stack=False)
+    after.push(move)
+    distance = _mate_distance(after, side, MATE_PLIES - 1)
+    if distance is None:
+        return None
+    return {
+        "motif": "mate",
+        "mechanism": "exhaustive_forced_mate_search",
+        "mechanism_truth": True,
+        "mate_in_plies": distance + 1,
+        # Mate IS the consequence; there is no separate material question to
+        # settle, so the two judgments coincide here and both are recorded
+        # rather than one being inferred from the other.
+        "wins_material": True,
+        "proof_scope": MATE_SCOPE,
+        "bound": MATE_BOUND_NOTE,
+    }
+
+
+def reference_standing_mate(board: chess.Board,
+                            side: chess.Color) -> Optional[dict]:
+    """Is a forced mate already available to `side` before it moves?"""
+    probe = _as_mover(board, side)
+    distance = _mate_distance(probe, side, MATE_PLIES)
+    if distance is None:
+        return None
+    return {"motif": "mate", "mate_in_plies": distance,
+            "proof_scope": MATE_SCOPE, "bound": MATE_BOUND_NOTE}
+
+
+# --------------------------------------------------------------------------
+# free material -- ruling A's second named starter family
+# --------------------------------------------------------------------------
+def reference_free_material(board_before: chess.Board,
+                            move: chess.Move) -> Optional[dict]:
+    """Does `move` take a unit that nothing was defending?
+
+    The two judgments stay apart, as ruling A demands:
+
+      mechanism_truth   the captured unit was takeable and NOTHING could
+                        legally recapture on that square. This is the
+                        "free" claim, and it is a fact about the board.
+      wins_material     the mover is still at least a pawn up at the
+                        declared bound. A defended capture can still win
+                        material (a good exchange) and an undefended
+                        capture can still lose it (the piece was poisoned),
+                        so neither judgment implies the other.
+
+    Recapture is settled by generating the opponent's legal moves, not by
+    reading a defender map -- a defender that is itself pinned cannot
+    actually recapture, and that difference is the mechanism boundary
+    between this module and production.
+    """
+    side = board_before.turn
+    if move not in board_before.legal_moves:
+        return None
+    if not board_before.is_capture(move):
+        return None
+    victim = board_before.piece_at(move.to_square)
+    victim_value = PAWN if victim is None else VALUE[victim.piece_type]
+    victim_name = "pawn" if victim is None else chess.piece_name(
+        victim.piece_type)
+
+    after = board_before.copy(stack=False)
+    after.push(move)
+    recapture = any(mv.to_square == move.to_square
+                    for mv in after.legal_moves if after.is_capture(mv))
+
+    baseline = material(board_before, side)
+    gain = move_value(board_before, move) - baseline
+    return {
+        "motif": "free_material",
+        "mechanism": "capture_of_an_undefended_unit",
+        "mechanism_truth": not recapture,
+        "capture_square": chess.square_name(move.to_square),
+        "victim": victim_name,
+        "victim_value_cp": victim_value,
+        "defended": recapture,
+        "material_at_bound_cp": gain,
+        "wins_material": gain >= PAWN,
+        "proof_scope": PROOF_SCOPE,
+        "bound": BOUND_NOTE,
+    }
+
+
+def reference_standing_free_material(board: chess.Board,
+                                     side: chess.Color) -> List[dict]:
+    """Undefended enemy units `side` could already take before it moves."""
+    probe = _as_mover(board, side)
+    out: List[dict] = []
+    for move in list(probe.legal_moves):
+        if not probe.is_capture(move):
+            continue
+        got = reference_free_material(probe, move)
+        if got and got["mechanism_truth"] and got["wins_material"]:
+            out.append(got)
+    return out
+
+
 REFERENCE = {
+    "mate": reference_mate,
+    "free_material": reference_free_material,
     "fork": reference_fork,
     "pin": lambda b, m: reference_alignment(b, m, "pin"),
     "skewer": lambda b, m: reference_alignment(b, m, "skewer"),
 }
+
+# Ruling A named mate, free material, fork and skewer as the starter
+# families. Pin is carried along because step 1 already sampled it and it is
+# the family where mechanism truth and decision consequence came apart most
+# often (71 of 123 reference pins win nothing) -- the clearest evidence for
+# why A demanded the two judgments be separated.
+STARTER_FAMILIES = ("mate", "free_material", "fork", "skewer")
+EXTRA_FAMILIES = ("pin",)
