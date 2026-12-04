@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Chess } from "chess.js";
+import { MotionConfig, motion } from "framer-motion";
 import {
   ArrowRight, Lightbulb, Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX, X,
 } from "lucide-react";
@@ -35,6 +36,7 @@ import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { EXPERIENCE_V1_ENABLED } from "@/lib/experience";
 
 import spokenChess from "./spokenChess";
+import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 
 const GAME_STEP_MS = 420;
 const LINE_STEP_MS = 750;
@@ -236,6 +238,7 @@ function WatchOverlay({ gameId, userColor, onClose }) {
     // Portalled outside the app root, so it carries the app's theme scope itself.
     <div className={`fixed inset-0 z-[100] flex flex-col bg-background text-foreground ${EXPERIENCE_V1_ENABLED ? "experience-v1" : ""}`}
          role="dialog" aria-modal="true" aria-label="Watch with coach" data-testid="watch-overlay">
+      <MotionConfig reducedMotion="user">
       {ready ? (
         <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} />
       ) : (
@@ -264,6 +267,7 @@ function WatchOverlay({ gameId, userColor, onClose }) {
           </div>
         </>
       )}
+      </MotionConfig>
     </div>
   );
 }
@@ -304,15 +308,21 @@ function ProgressTrack({ ply, lastPly, stops, stopIdx, phase }) {
   const pct = (p) => (lastPly > 0 ? Math.min(100, (p / lastPly) * 100) : 0);
   return (
     <div className="absolute inset-x-0 -bottom-px h-1 bg-border/60" aria-hidden="true">
-      <div className="h-full bg-primary transition-[width] duration-300 ease-out" style={{ width: `${pct(ply)}%` }} />
+      <div className="h-full bg-gradient-to-r from-primary/20 via-primary/70 to-primary transition-[width] duration-300 ease-out"
+           style={{ width: `${pct(ply)}%` }} />
+      <span className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow-[0_0_14px_4px_hsl(var(--primary)/0.65)] transition-[left] duration-300 ease-out"
+            style={{ left: `${pct(ply)}%` }} />
       {stops.map((s, i) => {
         const done = i < stopIdx || (i === stopIdx && phase !== "running") || phase === "end";
         const here = i === stopIdx && phase === "stop";
         return (
-          <span key={i}
-                className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background transition-colors ${
-                  done ? "bg-primary" : "bg-muted-foreground/50"} ${here ? "ring-4 ring-primary/25" : ""}`}
-                style={{ left: `${pct(s.ply)}%` }} />
+          <span key={i} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${pct(s.ply)}%` }}>
+            <motion.span
+              className={`block h-3 w-3 rounded-full border-2 border-background ${
+                done ? "bg-primary" : "bg-muted-foreground/50"} ${here ? "ring-4 ring-primary/30" : ""}`}
+              animate={done ? { scale: [1, 1.7, 1] } : { scale: 1 }}
+              transition={{ duration: 0.5 }} />
+          </span>
         );
       })}
     </div>
@@ -454,6 +464,7 @@ function WatchPlayer({ session, userColor, onClose }) {
   let lastMove = ply > 0 ? game.squares[Math.min(ply, lastPly) - 1] : null;
   let arrows = [];
   let boardLabel = null; // which line the board is playing, shown under it
+  let trayBase = game.fens[0]; // captures are counted from here to the board shown
   if (phase === "running" && noteActive && note) {
     const sq = squaresOf(game.fens[Math.min(note.ply, lastPly)], note.main_san);
     if (sq) arrows = [[...sq, LINE_STYLE.book.brush]];
@@ -465,9 +476,11 @@ function WatchPlayer({ session, userColor, onClose }) {
     lastMove = step > 0 ? trapFrames.squares[step - 1] : null;
     if (trapFrames.squares[step]) arrows = [[...trapFrames.squares[step], LINE_STYLE.known_trap.brush]];
     boardLabel = LINE_STYLE.known_trap;
+    trayBase = START_FEN;
   }
   if (phase === "stop" && stop) {
     fen = stop.fen;
+    trayBase = stop.fen;
     lastMove = null;
     if (answering && answerFen) fen = answerFen;
     if (shownLine && lineFrames) {
@@ -608,13 +621,21 @@ function WatchPlayer({ session, userColor, onClose }) {
         progress={<ProgressTrack ply={phase === "end" ? lastPly : ply} lastPly={lastPly} stops={stops}
                                  stopIdx={stopIdx} phase={phase} />}
       />
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <div className="mx-auto grid max-w-6xl items-start gap-4 px-4 pb-32 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-10 lg:px-8 lg:pb-10 lg:pt-8">
           {/* Board: pinned under the top bar on a phone, so the coach's lines
               scroll beneath it and the move being played stays in sight. */}
           <div className="sticky top-0 z-[5] -mx-4 bg-background px-4 pb-1 pt-4 lg:top-8 lg:mx-0 lg:bg-transparent lg:p-0">
-          <div className="mx-auto w-full max-w-[min(640px,calc(100dvh_-_22rem))] lg:mr-0 lg:max-w-[min(640px,calc(100dvh_-_11rem))]">
-            <div className="aspect-square w-full overflow-hidden rounded-card shadow-[0_18px_50px_-24px_rgba(0,0,0,0.45)] ring-1 ring-border">
+          <div className="relative isolate mx-auto w-full max-w-[min(640px,calc(100dvh_-_26rem))] lg:mr-0 lg:max-w-[min(640px,calc(100dvh_-_11rem))]">
+            <LineGlow tone={boardLabel?.brush || (phase === "stop" ? "yellow" : "primary")} />
+            <motion.div
+              key={phase === "stop" ? `stop-${stopIdx}` : "board"}
+              className="relative aspect-square w-full rounded-card shadow-[0_24px_60px_-24px_rgba(0,0,0,0.6)] ring-1 ring-border"
+              initial={false}
+              animate={phase === "stop" ? { scale: [1, 1.035, 1] } : { scale: 1 }}
+              transition={{ duration: 0.7, ease: "easeOut" }}
+            >
+            <div className="h-full w-full overflow-hidden rounded-card">
               <LichessBoard
                 fen={fen}
                 orientation={orientation}
@@ -626,15 +647,24 @@ function WatchPlayer({ session, userColor, onClose }) {
                 onMove={answering ? onAnswer : undefined}
               />
             </div>
+            {phase === "stop" && stop && (
+              <StopFlash id={stopIdx} title={`Stop ${stopIdx + 1}`} subtitle={`Move ${stop.move_number}`} />
+            )}
+            </motion.div>
             <div className="mt-2 flex min-h-7 items-center justify-between gap-3 lg:mt-3">
               <span className="text-note tabular-nums text-muted-foreground">
                 {phase === "stop" && stop ? `Move ${stop.move_number}` : `Move ${moveNumberAt(Math.min(ply, lastPly))}`}
               </span>
               {boardLabel && (
-                <Chip className={boardLabel.chip}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${boardLabel.dot}`} /> {boardLabel.label}
-                </Chip>
+                <motion.span key={boardLabel.label} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }}>
+                  <Chip className={boardLabel.chip}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${boardLabel.dot}`} /> {boardLabel.label}
+                  </Chip>
+                </motion.span>
               )}
+            </div>
+            <div className="mt-2">
+              <CaptureTray baseFen={trayBase} fen={fen} userColor={userColor} />
             </div>
           </div>
           </div>
@@ -643,32 +673,36 @@ function WatchPlayer({ session, userColor, onClose }) {
           <section className="min-w-0 rounded-panel border border-border bg-card p-5 text-card-foreground shadow-xl shadow-black/5 md:p-7"
                    aria-live="polite">
             {phase === "running" && (
-              <div className="space-y-5">
+              <motion.div className="space-y-5" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 <div className="flex items-center gap-2">
                   <span className={`h-2 w-2 rounded-full ${paused ? "bg-muted-foreground" : "animate-pulse bg-primary"}`} />
                   <Eyebrow>{paused ? "Paused" : "Playing the game"}</Eyebrow>
                 </div>
                 {!(noteActive && note) && (
-                  <p className="font-serif text-title" style={{ textWrap: "balance" }} data-testid="watch-running">
-                    {stops.length === 0
-                      ? "This game had no moment worth stopping for. You played what stronger players play."
-                      : stop
-                        ? `Stop ${stopIdx + 1} of ${stops.length} is coming up at move ${stop.move_number}.`
-                        : "Playing on to the end of the game."}
-                  </p>
+                  <div data-testid="watch-running">
+                    <Reveal className="font-serif text-title"
+                            text={stops.length === 0
+                              ? "This game had no moment worth stopping for. You played what stronger players play."
+                              : stop
+                                ? `Stop ${stopIdx + 1} of ${stops.length} is coming up at move ${stop.move_number}.`
+                                : "Playing on to the end of the game."} />
+                  </div>
                 )}
                 {noteActive && note && (
-                  <div className="space-y-2" data-testid="watch-note">
+                  <motion.div className="space-y-2" data-testid="watch-note"
+                              initial={{ opacity: 0, y: 12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}>
                     <Eyebrow className="text-primary">Move {note.move_number} · the opening</Eyebrow>
                     <p className="font-serif text-title" style={{ textWrap: "balance" }}>{note.name}</p>
                     <p className="text-body text-muted-foreground">{noteText(note)}</p>
-                  </div>
+                  </motion.div>
                 )}
-              </div>
+              </motion.div>
             )}
 
             {phase === "stop" && stop && (
-              <div className="space-y-5" data-testid="watch-stop">
+              <motion.div key={`stop-${stopIdx}`} className="space-y-5" data-testid="watch-stop"
+                          initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.9, duration: 0.4 }}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Chip className="bg-primary text-primary-foreground">Stop {stopIdx + 1} of {stops.length}</Chip>
                   <Chip className="bg-muted text-muted-foreground">Move {stop.move_number}</Chip>
@@ -676,7 +710,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                     <Chip key={label} className="bg-muted text-muted-foreground">{label}</Chip>
                   ))}
                 </div>
-                <p className="font-serif text-title" style={{ textWrap: "balance" }}>{beats[0]?.say}</p>
+                <Reveal className="font-serif text-title" text={beats[0]?.say} delay={1.0} />
 
                 {answering && !answer && (
                   <p className="rounded-card bg-muted px-4 py-3 text-note text-muted-foreground">
@@ -698,11 +732,11 @@ function WatchPlayer({ session, userColor, onClose }) {
                       const newLabel = style && (i === 0 || beats[i].board !== b.board);
                       return (
                         <li key={i} ref={current ? currentBeatRef : null}
-                            className={`relative transition-opacity duration-300 scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_22rem)_+_5rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8 ${current ? "" : "opacity-55"}`}>
+                            className={`relative transition-opacity duration-300 scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_26rem)_+_9rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8 ${current ? "" : "opacity-55"}`}>
                           <span className={`absolute -left-[26px] top-2 h-2.5 w-2.5 rounded-full ring-4 ring-card ${
                             style ? style.dot : "bg-muted-foreground"}`} />
                           {newLabel && <Chip className={`mb-2 ${style.chip}`}>{style.label}</Chip>}
-                          <p className="text-body">{b.say}</p>
+                          <Reveal className="text-body" text={b.say} />
                         </li>
                       );
                     })}
@@ -710,15 +744,18 @@ function WatchPlayer({ session, userColor, onClose }) {
                 )}
 
                 {lastBeat && stop.remember && (
-                  <div ref={rememberRef} className="rounded-card border border-primary/25 bg-primary/10 p-4 scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_22rem)_+_5rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8" data-testid="watch-remember">
+                  <motion.div ref={rememberRef} initial={{ opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+                              transition={{ type: "spring", stiffness: 220, damping: 20, delay: 0.3 }} className="scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_26rem)_+_9rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8" data-testid="watch-remember">
+                    <GlowCard innerClassName="bg-[linear-gradient(135deg,hsl(var(--primary)/0.16),hsl(var(--card)))] p-4">
                     <div className="mb-2 flex items-center gap-2">
                       <Lightbulb className="h-4 w-4 text-primary" />
                       <span className={`${EYEBROW} text-primary`}>Remember</span>
                     </div>
                     <p className="text-body font-medium">{stop.remember}</p>
-                  </div>
+                    </GlowCard>
+                  </motion.div>
                 )}
-              </div>
+              </motion.div>
             )}
 
             {phase === "end" && (
@@ -732,21 +769,25 @@ function WatchPlayer({ session, userColor, onClose }) {
                 {stops.some((s) => s.remember) && (
                   <ul className="space-y-3">
                     {stops.filter((s) => s.remember).map((s, i) => (
-                      <li key={i} className="flex gap-3 rounded-card border border-border bg-background/60 p-4">
-                        <Lightbulb className="mt-1 h-4 w-4 shrink-0 text-primary" />
-                        <div className="min-w-0">
-                          <div className="mb-1 text-meta font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                            Move {s.move_number}
+                      <TiltCard key={i} index={i}>
+                        <div className="flex gap-3">
+                          <Lightbulb className="mt-1 h-4 w-4 shrink-0 text-primary" />
+                          <div className="min-w-0">
+                            <div className="mb-1 text-meta font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                              Move {s.move_number}
+                            </div>
+                            <p className="text-body">{s.remember}</p>
                           </div>
-                          <p className="text-body">{s.remember}</p>
                         </div>
-                      </li>
+                      </TiltCard>
                     ))}
                   </ul>
                 )}
                 {trapToKnow && (
-                  <div className="space-y-3 rounded-card border border-amber-500/30 bg-amber-500/10 p-4"
-                       data-testid="watch-trap-to-know">
+                  <motion.div className="space-y-3 rounded-card border border-amber-500/30 bg-amber-500/10 p-4"
+                              initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: 0.5, type: "spring", stiffness: 200, damping: 20 }}
+                              data-testid="watch-trap-to-know">
                     <div className={`${EYEBROW} text-amber-700 dark:text-amber-300`}>
                       {trapToKnow.family ? `A trap to know in the ${trapToKnow.family}` : "A trap to know"}
                     </div>
@@ -755,7 +796,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                             data-testid="watch-trap-line">
                       <Play className="w-4 h-4" /> {trapStep === null ? "Show me the line" : "Play it again"}
                     </Button>
-                  </div>
+                  </motion.div>
                 )}
               </div>
             )}

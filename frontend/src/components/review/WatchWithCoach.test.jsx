@@ -202,3 +202,25 @@ describe("spokenChess", () => {
     expect(spokenChess("Before you take, look at a8 from the side.")).toBe("Before you take, look at a8 from the side.");
   });
 });
+
+describe("CaptureTray", () => {
+  // eslint-disable-next-line global-require
+  const { CaptureTray } = require("./watchEffects");
+  const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  // Black has lost the g8 knight; White has lost the a1 rook and a pawn.
+  const AFTER = "rnbqkb1r/pppppppp/8/8/8/8/1PPPPPPP/1NBQKBNR w Kkq - 0 1";
+
+  it("shows what each side took, from the viewer's side", () => {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    act(() => { root.render(<CaptureTray baseFen={START} fen={AFTER} userColor="white" />); });
+    const rows = el.querySelectorAll('[data-testid="watch-captures"] > div');
+    expect(rows[0].textContent).toContain("You took");
+    expect(rows[0].querySelectorAll("piece.knight.black")).toHaveLength(1);
+    expect(rows[1].textContent).toContain("They took");
+    expect([...rows[1].querySelectorAll("piece")].map((p) => p.className)).toEqual(["rook white", "pawn white"]);
+    act(() => root.unmount());
+    el.remove();
+  });
+});
