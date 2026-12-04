@@ -126,6 +126,34 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
             "ends_in_mate": b.is_checkmate(), "end_fen": b.fen(), "shown_plies": shown}
 
 
+EARLY_PLIES = 6        # the first move and the opponent's first three replies (plies 0-5)
+EARLY_LOSS = 2         # pawns
+
+
+def loss_shows_early(w: Dict[str, Any], mover: chess.Color, plies: int = EARLY_PLIES) -> bool:
+    """The line shows the first move failing within the opponent's first three replies.
+
+    Either the mover is mated within those plies, or the mover is down at least
+    EARLY_LOSS pawns (counting the first move's own capture) and still down after
+    the next move, so a trade in progress (Qxb7 ... Qxb7 Bxb7) never counts as a loss.
+    Measured on the 50 Round 2 games (scope section 9.0): 16 of 31 avoided
+    looks-free captures pass.
+    """
+    shown = w["shown_plies"]
+    end = chess.Board(w["end_fen"])
+    if w["ends_in_mate"] and end.turn == mover and shown <= plies:
+        return True
+    net = [0] * shown
+    for c in w.get("captures") or []:
+        v = VALUE[c["took"]] * (1 if c["by"] == "mover" else -1)
+        for i in range(c["i"], shown):
+            net[i] += v
+    for i in range(min(plies, shown)):
+        if net[i] <= -EARLY_LOSS and (i + 1 >= shown or net[i + 1] <= -EARLY_LOSS):
+            return True
+    return False
+
+
 def named(w: Dict[str, Any], by: Optional[str] = None, after: int = 0) -> List[Dict[str, Any]]:
     return [e for e in w["events"] if e["i"] >= after and (by is None or e["by"] == by)]
 

@@ -42,9 +42,10 @@ const LINE_STYLE = {
   trap: { label: "Trap", brush: "yellow", chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
   book: { label: "Main move", brush: "green", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
   known_trap: { label: "The trap", brush: "yellow", chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+  looks_free: { label: "Looks free", brush: "red", chip: "bg-red-500/15 text-red-600 dark:text-red-300" },
 };
 
-const STOP_KIND = { opening: "the opening", known_trap: "a known trap" };
+const STOP_KIND = { opening: "the opening", known_trap: "a known trap", looks_free: "looks free" };
 
 /** [from, to] of a SAN move in a position, or null. */
 function squaresOf(fen, san) {
@@ -62,6 +63,7 @@ const ANSWER_NOTE = {
   your_level_2: "That is another natural move at your level.",
   stronger: "That is the move stronger players look at.",
   book: "That is a main move here.",
+  looks_free: "That capture looks free.",
 };
 
 const bare = (san) => (san || "").replace(/[+#]/g, "");

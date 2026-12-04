@@ -18,7 +18,8 @@ from services.watch_session.picker import (MIN_GAP, NaturalMoves, count_silent, 
                                           screen_game)
 from services.watch_session.writer import Ask, write_stop
 
-SCHEMA_VERSION = 2      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
+SCHEMA_VERSION = 3      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
+                        # 3: stops are the viewer's costly moves and looks-free captures (section 9)
 
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,

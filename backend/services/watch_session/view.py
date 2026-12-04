@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-LINE_KEYS = ("played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap")
+LINE_KEYS = ("played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap", "looks_free")
 
 
 def _lines(stop: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:

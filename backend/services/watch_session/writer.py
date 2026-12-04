@@ -39,11 +39,11 @@ Ask = Callable[[str, str, Dict[str, Any], str], Tuple[Dict[str, Any], Optional[f
 
 SAN_RE = re.compile(r"\b(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?"
                     r"|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][1-8](?:=[QRBN])?[+#]?)")
-BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap"]
+BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap", "looks_free"]
 
 SYSTEM = """You are a friendly chess coach sitting next to a club player (rated about 600-1500, maybe reading in a second language) while you watch one of their games together, like a streamer. You are given FACTS about one position from the game. Write what you say at this stop.
 
-The point of the stop: show the moves people naturally play here and where those lines lead, so the player remembers the pattern next time.
+The point of the stop: either a move cost the viewer, and you show what was played and the stronger move; or a capture looked free but would have lost, and you show why it was not taken. The player should remember the pattern next time.
 
 Hard rules:
 - Use ONLY the facts given. Every capture, check, fork, skewer, mate or piece won that you mention must appear in the facts. Never add a threat, plan or reason that is not in the facts.
@@ -66,6 +66,7 @@ Hard rules:
 - OPENING stops (the facts have "opening at this position" and a line marked as a main move): name the opening exactly as the facts write it, then show the main move and what was played, and where each line leads, as the facts say. Call it "a main move", never "the usual move" or "the most common move". Never explain an opening's plans, ideas or history: say only what the facts say.
 - KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
 - Never name an opening or a trap that is not written in the facts.
+- LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Never call the capture good or a good try.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -151,6 +152,9 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
             d["a main move here: a move of the named opening lines (call it a main move, never the usual or most common move)"] = True
         if "known_trap" in tags:
             d["this is the known trap's line; it did not happen in the game"] = True
+        if "looks_free" in tags:
+            d["this capture looks free: it wins material at once, but it was not played in the game. "
+              "This line shows why it fails"] = True
         p[f"line starting {b['san']} (board: {b['label']})"] = d
     if (stop.get("opening") or {}).get("name"):
         p["opening at this position"] = stop["opening"]["name"]

@@ -5,9 +5,9 @@ No engine, no Maia, no model: these cover the code that decides what is shown.
 import chess
 import pytest
 
-from services.watch_session.lines import walk
+from services.watch_session.lines import loss_shows_early, walk
 from services.watch_session.opening import departures, opening_name, trap_encounters, trap_to_know
-from services.watch_session.picker import UnsupportedGame, game_moves
+from services.watch_session.picker import UnsupportedGame, _candidates, game_moves, looks_free
 from services.watch_session.view import public_session
 from services.watch_session.writer import code_checks, framing_problems, name_problems, packet
 
@@ -196,3 +196,66 @@ def test_public_session_carries_the_opening_note_and_the_trap_to_know():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+# --- Section 9: the viewer's costly moves and captures that look free but lose ---
+
+PANOV = "r2qkb1r/pp2pppp/2n2n2/3p1b2/2PP4/1QN5/PP3PPP/R1B1KBNR w KQkq - 5 7"       # Qxb7, the poisoned pawn
+QUEEN_TRAP = "r1b1r1k1/1p3ppp/p4n2/2Q5/1BBR4/4PN2/1PPK1PPP/q6R b - - 3 19"       # Qxb2? Bc3 shuts the queen in
+MATE_TRAP = "r2q1rk1/pb1n1pb1/1p2p2p/6N1/3p4/2PQ1NP1/PPB2PP1/R3R1K1 b - - 0 17"   # hxg5? Qh7#
+
+
+def _walk_san(fen, sans):
+    b = chess.Board(fen)
+    moves = []
+    for san in sans:
+        mv = b.parse_san(san)
+        moves.append(mv)
+        b.push(mv)
+    board = chess.Board(fen)
+    return walk(board, moves, board.turn, max_plain=len(moves)), board.turn
+
+
+def test_a_natural_capture_that_wins_on_the_exchange_looks_free():
+    free = looks_free(chess.Board(PANOV), [("b3b7", 0.49), ("c4d5", 0.25), ("g1f3", 0.12), ("c1e3", 0.09)])
+    # cxd5 also wins the d5 pawn on the exchange (it was the game move, and good); Nf3 is
+    # not a capture; Be3 is under the bar. Whether a looks-free capture FAILS is the engine's call.
+    assert [u for u, _ in free] == ["b3b7", "c4d5"]
+    assert looks_free(chess.Board(PANOV), [("b3b7", 0.05)]) == []     # not natural enough
+
+
+def test_the_loss_must_show_within_three_replies():
+    w, mover = _walk_san(QUEEN_TRAP, ["Qxb2", "Bc3", "Qxc3+", "Kxc3", "b5", "Bxf7+"])
+    assert loss_shows_early(w, mover)                 # the queen goes for a bishop and a pawn
+    w, mover = _walk_san(MATE_TRAP, ["hxg5", "Qh7#"])
+    assert loss_shows_early(w, mover)
+    w, mover = _walk_san(PANOV, ["Qxb7", "Nxd4", "c5", "Nc2+", "Kd1", "Qc8"])
+    assert not loss_shows_early(w, mover)             # nothing lost yet in the first three replies
+
+
+def test_a_trade_in_progress_is_not_a_loss():
+    w = {"shown_plies": 6, "ends_in_mate": False, "end_fen": chess.STARTING_FEN,
+         "captures": [{"i": 0, "by": "mover", "took": "pawn"}, {"i": 3, "by": "other", "took": "queen"},
+                      {"i": 4, "by": "mover", "took": "queen"}]}
+    assert not loss_shows_early(w, chess.WHITE)
+    w["captures"] = w["captures"][:2]
+    assert loss_shows_early(w, chess.WHITE)
+
+
+def _row(ply, is_user, played, loss, looks=(), best_cp=50):
+    return {"ply": ply, "fen": FEN, "mover": "white", "is_user": is_user, "played": played, "T": "f1c4",
+            "H": "f1c4", "nat": [["f1c4", 0.5]], "looks_free": [list(x) for x in looks], "B": "f1c4",
+            "best_cp": best_cp, "loss": loss, "levels": [1300, 1700]}
+
+
+def test_stops_are_own_costly_moves_and_avoided_looks_free_captures_only():
+    rows = [
+        _row(20, False, "d2d4", {"f1c4": 0, "d2d4": 300}),                     # opponent's mistake: no stop
+        _row(24, True, "d2d4", {"f1c4": 0, "d2d4": 300}),                      # your costly move: stop
+        _row(30, True, "f1c4", {"f1c4": 0, "f3e5": 400}, looks=[("f3e5", 0.3)]),   # avoided, played well
+        _row(36, False, "d2d4", {"f1c4": 0, "d2d4": 200, "f3e5": 400}, looks=[("f3e5", 0.3)]),  # not avoided well
+        _row(40, True, "f1c4", {"f1c4": 0, "f3e5": 120}, looks=[("f3e5", 0.3)]),   # costs too little
+    ]
+    c = _candidates(rows)
+    assert [(r["ply"], r["kinds"]) for r in c] == [(30, ["looks_free"]), (24, ["played_vs_stronger"])]
+    assert c[0]["free_move"] == "f3e5"

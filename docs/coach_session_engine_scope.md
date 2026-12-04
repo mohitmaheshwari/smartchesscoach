@@ -3,7 +3,7 @@
 **Status:** Sections 0–7 SIGNED by Mohit, 2026-12-03. **Section 8 (the opening and
 traps) SIGNED 2026-12-04**: Mohit, "you do what is recommended for a good coaching for a
 1000 to 1500", which delegates the two open calls; answers in 8.6, build notes in 8.8.
-Version 3, 2026-12-03. Replaces the
+**Section 9 (what the coach stops on) SIGNED 2026-12-04.** Version 3, 2026-12-03. Replaces the
 2026-12-01 draft, which ruled out model-written words and voice. Two probes since
 then showed that the natural moves, the traps in them, and a model writing the
 words behind the board checks are the whole value.
@@ -367,7 +367,7 @@ Closing card, when the opening has a known trap the game never reached:
   and a new checker kind (NAME); session schema 2 carries `opening`,
   `opening_note` and `trap_to_know`.
 
-## 9. What the coach stops on (CHANGE to section 3, AWAITING SIGN-OFF)
+## 9. What the coach stops on (CHANGE to section 3, SIGNED 2026-12-04)
 
 Raised by Mohit, 2026-12-04, on game 70d16650 at move 16: the coach showed Re1,
 a move nobody played, only to say it loses a bishop. His rule: "if something bad
@@ -489,5 +489,7 @@ didn't take on b2. Good:", then the same reason.
 
 ### 9.7 Before any code
 
-- Mohit signs this section.
+- ~~Mohit signs this section.~~ Signed 2026-12-04: "go ahead", after the three
+  recommendations: both sides' avoided captures, the trap to know card stays,
+  three opponent moves.
 - ~~The deeper reason count has been run and reported.~~ Done 2026-12-04 (9.0).
