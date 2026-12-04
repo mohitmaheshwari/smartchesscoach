@@ -263,7 +263,7 @@ avoided it; words built from the trap school entry, checked like every stop.
   What would you expect them to play?
 
   THE TRAP (red arrow)
-  This is the Petrov trap. If Black takes back with Nxe4, Qe2 sets it up.
+  This is the Petrov trap. If Black takes the pawn with Nxe4, Qe2 sets it up.
   After Nf6, Nc6+ is a discovered check, and Nxd8 takes the queen.
 
   IN THE GAME (blue arrow)
@@ -285,7 +285,8 @@ Closing card, when the opening has a known trap the game never reached:
 - **Opening stop** for either side, when (a) the move left the named lines while
   a named move existed, (b) it cost at least half a pawn at depth 16, and (c) a
   named move is within about a third of a pawn of the engine's best. Re-checked at
-  line depth like every stop. Allowed before move 7. It counts towards the
+  line depth like every stop. Opening and known-trap stops are allowed before
+  move 7. Both count towards the
   three-stop limit and wins a tie only against a smaller stop.
 - **Known-trap stop** when the game reaches a trap-school position: the victim
   fell in, avoided it, or the setter was one move away and did not set it. The
