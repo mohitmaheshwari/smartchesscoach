@@ -493,3 +493,36 @@ didn't take on b2. Good:", then the same reason.
   recommendations: both sides' avoided captures, the trap to know card stays,
   three opponent moves.
 - ~~The deeper reason count has been run and reported.~~ Done 2026-12-04 (9.0).
+
+### 9.8 Build notes (2026-12-04)
+
+- **Built as signed:** the picker offers only the viewer's own costly move and one
+  avoided looks-free capture per game. The old "natural move fails" and "trap
+  you could have set" kinds and the trap screening are gone. New line boards:
+  `looks_free` and `best`. Session schema 3.
+- **The good move.** When the stronger players' move is itself the mistake, the
+  stop shows the best move instead. On 70d16650 at move 45, Ne4 threw away a
+  winning position, but stronger players would play it too, so the first build
+  hid it.
+- **The lines must show the lesson.** On 8d8b53b1 at move 18, Rf1 cost the
+  position, but the opponent gave a rook back two moves later, so the game's
+  line ended far better than the good line. A costly-move stop now needs the
+  game's line to end clearly worse than the good line; a looks-free stop needs
+  the capture's line to end clearly worse than the game's.
+- **Mate claims are now checkable.** Watch never gave the strict verifier any mate
+  evidence, so every mention of mate was held. Watch now builds the evidence from
+  exact checkmates on the board, by the rules the verifier re-checks, and the
+  writer uses its wording: "allows mate", "forces mate", "checkmate" only for
+  the mating move.
+- **On a looks-free stop** the facts call the capture "looks free", saying it is
+  "not free" is allowed, a square a move lands on may be named ("the pawn on h2"),
+  and the remember line is checked on the capture's line.
+- **Result on Mohit's 9 games (dry run, final code):** 15 stops, all passing every
+  check. 3 are looks-free: "Why didn't your opponent play Qxh2?" (it allows mate),
+  "Why didn't you play Rxa5?" (Re1+ and Rxf2 win your knight), "Why didn't you
+  play exd6?" (Qxe1 is mate). Two games have no stops: 70d16650 (c6 costs too
+  little at depth; Ne4 is a repetition) and e173738a.
+- **Known gap:** a move that matters only because it repeats the position. The
+  quick screen reads the game history and sees the draw; the deeper check reads
+  the position alone and does not. The writer has no "repetition" fact yet, so
+  such a stop is dropped, not told wrongly.
