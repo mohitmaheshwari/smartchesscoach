@@ -388,13 +388,22 @@ queen comes to g7 and the bishop is trapped."
   least 1.5 pawns. 100 such captures in the 50 games, 45 of them tempting.
   **31 were correctly avoided** (the move played was within 0.6 of the best),
   in 19 of the 50 games: 13 by the viewer, 18 by the opponent.
-- **Naming the reason on the board.** For 7 of those 31 positions the board
-  checks name a sharp reason today: mate (3, e.g. "hxg5? Qh7 is mate"), a fork on
-  the reply (3), and a trapped piece (1: "Qxb2? Bc3 shuts the queen in"). The
-  trapped-piece detector found the one real trap among them. The other 24 lose
-  material through longer lines, where my quick check only looked at the first
-  reply. Example: the poisoned b7 pawn in a Caro-Kann Panov (Qxb7 Nxd4, then Nc2+
-  forks king and rook) is a fork two moves later, which the check missed.
+- **The reason is in Stockfish's line** (Mohit, 2026-12-04: "the stockfish line
+  can tell you why the move is bad"). Replaying the line on the board move by move
+  (`probe_watch/line_reason.py`) and marking the first point where the taker is
+  down at least two pawns, and still down after the next move (so a trade in
+  progress never counts as a loss):
+  - **16 of 31 show it within the opponent's first three moves.** 10 of those
+    come with a named idea: mate (e.g. "hxg5? Qh7 is mate"), a fork, or a trapped
+    piece ("Qxb2? Bc3 shuts the queen in"). The other 6 read plainly from the
+    line: a pawn runs through to make a queen, or the reply takes a piece the
+    capture left loose.
+  - **4 more show it only four or five opponent moves deep** in a longer line.
+    One is the poisoned b7 pawn in a Caro-Kann Panov (Qxb7 Nxd4, then Nc2+).
+  - **11 never lose material in 16 moves of the line.** Stockfish's verdict there
+    is about the king or the position, with no short story to tell.
+  - A first check that looked only at the reply named 7. Reading the whole line
+    is the method.
 
 ### 9.1 What it is
 
@@ -416,17 +425,20 @@ Coach:  After Qxb2, Bc3 shuts the queen in. She has no safe square,
 Remember: before grabbing a pawn with your queen, check she can get back out.
 ```
 
-When it was the viewer who did not take: "You didn't take on b7. Good: after
-Qxb7, Nxd4 and then Nc2+ forks your king and rook."
+When it was the viewer who did not take, the question becomes praise: "You
+didn't take on b2. Good:", then the same reason.
 
 ### 9.3 In scope (replaces the stop kinds in section 3)
 
 - **Your costly move:** the move played, then the good move. Same cost and
   "no longer clearly better" rules as section 3.
 - **Looks free but loses, avoided:** either side. At most one per game: the most
-  tempting one by Maia. Shown only when a board check names the reason: mate,
-  a fork, a trapped piece, or a piece lost within the line. No named reason,
-  no stop.
+  tempting one by Maia. The reason comes from Stockfish's line, replayed on the
+  board: the loss (two pawns or more that stay lost, or mate) must show within
+  the opponent's first three moves. The board says what happens at each move
+  (what is taken, check, a fork, a trapped piece, a pawn making a queen, mate);
+  the writer only words it, and the existing checks hold any claim the board
+  does not show. No loss within three moves, no stop.
 - **Silent** on every other good move.
 - **Removed:** natural-but-bad moves nobody played (the Re1 kind), the
   opponent's costly moves, and "a trap you could have set".
@@ -442,7 +454,8 @@ Qxb7, Nxd4 and then Nc2+ forks your king and rook."
   already your costly moves.
 - Looks-free moves that are not captures (an attack on a piece that fails).
   Measure later.
-- A reason told from the engine's line alone, with no board check behind it.
+- Reasons deeper than the opponent's third move (4 of 31), and losses that are
+  only Stockfish's opinion about the king or the position (11 of 31).
 
 ### 9.5 Success criteria
 
@@ -458,11 +471,11 @@ Qxb7, Nxd4 and then Nc2+ forks your king and rook."
   player.
 - **The "trap to know" card at the end:** keep or drop? Still open from my last
   message.
-- **Deeper reason naming:** today 7 of 31 positions are named. Before code I
-  re-run the count with the fork, trap and lost-piece checks applied at every
-  move of the first four in the line, and report how many it names.
+- **Three opponent moves or five?** Three gives 16 of 31 stops a 1000-1500
+  player can follow on the board; five adds 4, including the poisoned b7 pawn.
+  My recommendation is three for V1.
 
 ### 9.7 Before any code
 
 - Mohit signs this section.
-- The deeper reason count (9.6) has been run and reported.
+- ~~The deeper reason count has been run and reported.~~ Done 2026-12-04 (9.0).
