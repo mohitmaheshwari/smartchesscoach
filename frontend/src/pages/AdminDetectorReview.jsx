@@ -382,6 +382,10 @@ export default function AdminDetectorReview() {
   // the same shape of problem as the detectors themselves. The server now
   // says what it can serve and this list follows it.
   const [principles, setPrinciples] = useState([]);
+  // id -> {reaches_player: "yes"|"no"|"unknown", fires, why}
+  const [delivery, setDelivery] = useState({});
+  const [deliveryCounts, setDeliveryCounts] = useState(null);
+  const [product, setProduct] = useState(null);
   const [claims, setClaims] = useState([]);
   // Caption feedback is deliberately NOT part of the verdict. A detector can
   // be dead right and still say it badly, and collapsing the two means the
@@ -479,6 +483,19 @@ export default function AdminDetectorReview() {
         setPrinciples(
           (body.detectors || []).filter((d) => d.group === "principle")
         );
+        // Delivery status, 2026-12-04. A grade says a detector is ALLOWED to
+        // speak; it never says anything asks it to. `allowed_mate` was judged
+        // 55 times here and promoted to caption while having exactly one
+        // caller in the product -- this queue. A whole review session went
+        // into a detector that could not reach a player, and this page showed
+        // no sign of it.
+        const byId = {};
+        (body.detectors || []).forEach((d) => {
+          if (d.delivery) byId[d.id] = d.delivery;
+        });
+        setDelivery(byId);
+        setDeliveryCounts(body.counts || null);
+        setProduct(body.product || null);
       } catch {
         /* the curated buttons still work without this */
       }
@@ -687,9 +704,52 @@ export default function AdminDetectorReview() {
           </div>
         )}
 
+        {deliveryCounts && (
+          <div className="mb-3 px-3 py-2 rounded-sm border border-border bg-muted/20 text-xs">
+            {/* The product number leads. This page's own count is scoped to
+                its queues, 53 of which are ungraded principles, so it reads
+                far worse than the product is and means much less. */}
+            {product && (
+              <div className="flex items-center gap-4 flex-wrap mb-1">
+                <span>
+                  <strong className="font-mono text-base">
+                    {product.talking_to_players}
+                  </strong>{" "}
+                  of {product.graded_gap_ids} graded detectors talk to a player
+                </span>
+                {product.graded_but_unwired > 0 && (
+                  <span className="text-amber-600 dark:text-amber-500">
+                    <strong className="font-mono">
+                      {product.graded_but_unwired}
+                    </strong>{" "}
+                    graded but not wired
+                  </span>
+                )}
+                <span className="text-muted-foreground">
+                  <strong className="font-mono">{product.gagged_by_grade}</strong>{" "}
+                  held at shadow
+                </span>
+              </div>
+            )}
+            <div className="text-muted-foreground">
+              On this page: {deliveryCounts.reaching_a_player} of{" "}
+              {deliveryCounts.total} queues ({deliveryCounts.principles}{" "}
+              principle queues here have never been graded).
+              {!deliveryCounts.census_available &&
+                " Delivery census unavailable — status shown as unknown."}
+            </div>
+            <div className="mt-1 text-muted-foreground">
+              A grade only permits a detector to speak. &ldquo;Graded but not
+              wired&rdquo; means the right was earned and nothing asks for it,
+              so further rulings there change nothing a player sees.
+            </div>
+          </div>
+        )}
+
         <div className="grid gap-1.5">
           {DETECTORS.map((d) => {
             const isSelected = detector === d.id;
+            const dlv = delivery[d.id];
             const st = results?.summary?.[d.id];
             const judged = st?.judged ?? 0;
             const need = st?.caption_bar?.fires ?? 50;
@@ -739,7 +799,31 @@ export default function AdminDetectorReview() {
                       ? "ready"
                       : `${need - judged} left`}
                   </span>
+                  {/* Delivery, not grade. Deliberately the last column and
+                      the only coloured one: it is the question a reviewer
+                      should ask before spending an hour on a queue. */}
+                  <span
+                    title={dlv?.why || ""}
+                    className={`w-24 text-right font-mono ${
+                      dlv?.reaches_player === "yes"
+                        ? "text-green-600 dark:text-green-500"
+                        : dlv?.reaches_player === "no"
+                        ? "text-amber-600 dark:text-amber-500"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {dlv?.reaches_player === "yes"
+                      ? "on cards"
+                      : dlv?.reaches_player === "no"
+                      ? "reaches nobody"
+                      : "delivery ?"}
+                  </span>
                 </div>
+                {dlv?.why && dlv.reaches_player === "no" && (
+                  <div className="mt-1 text-[11px] leading-snug text-amber-700 dark:text-amber-500/90">
+                    {dlv.why}
+                  </div>
+                )}
                 <div className="h-1 bg-muted rounded-full overflow-hidden mt-1.5">
                   <div
                     className={`h-full transition-all ${
