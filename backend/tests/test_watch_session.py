@@ -5,11 +5,12 @@ No engine, no Maia, no model: these cover the code that decides what is shown.
 import chess
 import pytest
 
-from services.watch_session.lines import walk
+from services.watch_session.lines import loss_shows_early, walk
 from services.watch_session.opening import departures, opening_name, trap_encounters, trap_to_know
-from services.watch_session.picker import UnsupportedGame, game_moves
+from services.watch_session.picker import UnsupportedGame, _candidates, game_moves, looks_free
 from services.watch_session.view import public_session
-from services.watch_session.writer import code_checks, framing_problems, name_problems, packet
+from services.watch_session.writer import (_facts_for, code_checks, framing_problems, mate_transition,
+                                           name_problems, packet)
 
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
 
@@ -196,3 +197,142 @@ def test_public_session_carries_the_opening_note_and_the_trap_to_know():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+# --- Section 9: the viewer's costly moves and captures that look free but lose ---
+
+PANOV = "r2qkb1r/pp2pppp/2n2n2/3p1b2/2PP4/1QN5/PP3PPP/R1B1KBNR w KQkq - 5 7"       # Qxb7, the poisoned pawn
+QUEEN_TRAP = "r1b1r1k1/1p3ppp/p4n2/2Q5/1BBR4/4PN2/1PPK1PPP/q6R b - - 3 19"       # Qxb2? Bc3 shuts the queen in
+MATE_TRAP = "r2q1rk1/pb1n1pb1/1p2p2p/6N1/3p4/2PQ1NP1/PPB2PP1/R3R1K1 b - - 0 17"   # hxg5? Qh7#
+
+
+def _walk_san(fen, sans):
+    b = chess.Board(fen)
+    moves = []
+    for san in sans:
+        mv = b.parse_san(san)
+        moves.append(mv)
+        b.push(mv)
+    board = chess.Board(fen)
+    return walk(board, moves, board.turn, max_plain=len(moves)), board.turn
+
+
+def test_a_natural_capture_that_wins_on_the_exchange_looks_free():
+    free = looks_free(chess.Board(PANOV), [("b3b7", 0.49), ("c4d5", 0.25), ("g1f3", 0.12), ("c1e3", 0.09)])
+    # cxd5 also wins the d5 pawn on the exchange (it was the game move, and good); Nf3 is
+    # not a capture; Be3 is under the bar. Whether a looks-free capture FAILS is the engine's call.
+    assert [u for u, _ in free] == ["b3b7", "c4d5"]
+    assert looks_free(chess.Board(PANOV), [("b3b7", 0.05)]) == []     # not natural enough
+
+
+def test_the_loss_must_show_within_three_replies():
+    w, mover = _walk_san(QUEEN_TRAP, ["Qxb2", "Bc3", "Qxc3+", "Kxc3", "b5", "Bxf7+"])
+    assert loss_shows_early(w, mover)                 # the queen goes for a bishop and a pawn
+    w, mover = _walk_san(MATE_TRAP, ["hxg5", "Qh7#"])
+    assert loss_shows_early(w, mover)
+    w, mover = _walk_san(PANOV, ["Qxb7", "Nxd4", "c5", "Nc2+", "Kd1", "Qc8"])
+    assert not loss_shows_early(w, mover)             # nothing lost yet in the first three replies
+
+
+def test_a_trade_in_progress_is_not_a_loss():
+    w = {"shown_plies": 6, "ends_in_mate": False, "end_fen": chess.STARTING_FEN,
+         "captures": [{"i": 0, "by": "mover", "took": "pawn"}, {"i": 3, "by": "other", "took": "queen"},
+                      {"i": 4, "by": "mover", "took": "queen"}]}
+    assert not loss_shows_early(w, chess.WHITE)
+    w["captures"] = w["captures"][:2]
+    assert loss_shows_early(w, chess.WHITE)
+
+
+def _row(ply, is_user, played, loss, looks=(), best_cp=50):
+    return {"ply": ply, "fen": FEN, "mover": "white", "is_user": is_user, "played": played, "T": "f1c4",
+            "H": "f1c4", "nat": [["f1c4", 0.5]], "looks_free": [list(x) for x in looks], "B": "f1c4",
+            "best_cp": best_cp, "loss": loss, "levels": [1300, 1700]}
+
+
+def test_stops_are_own_costly_moves_and_avoided_looks_free_captures_only():
+    rows = [
+        _row(20, False, "d2d4", {"f1c4": 0, "d2d4": 300}),                     # opponent's mistake: no stop
+        _row(24, True, "d2d4", {"f1c4": 0, "d2d4": 300}),                      # your costly move: stop
+        _row(30, True, "f1c4", {"f1c4": 0, "f3e5": 400}, looks=[("f3e5", 0.3)]),   # avoided, played well
+        _row(36, False, "d2d4", {"f1c4": 0, "d2d4": 200, "f3e5": 400}, looks=[("f3e5", 0.3)]),  # not avoided well
+        _row(40, True, "f1c4", {"f1c4": 0, "f3e5": 120}, looks=[("f3e5", 0.3)]),   # costs too little
+    ]
+    c = _candidates(rows)
+    assert [(r["ply"], r["kinds"]) for r in c] == [(30, ["looks_free"]), (24, ["played_vs_stronger"])]
+    assert c[0]["free_move"] == "f3e5"
+
+
+def test_a_costly_move_stronger_players_would_make_too_shows_the_best_move():
+    # 70d16650 move 45: Ne4 threw away a winning position, and Maia's stronger players play it too.
+    r = _row(88, True, "f3e5", {"f3e5": 300}, best_cp=310)
+    r["H"] = "f3e5"
+    r["B"] = "f1c4"
+    c = _candidates([r])
+    assert [(x["ply"], x["good_move"], x["good_label"]) for x in c] == [(88, "f1c4", "best")]
+
+
+
+def _looks_free_stop():
+    # 4098c3d1 move 17: Black did not play hxg5, because Qh7 is mate.
+    return {"ply": 33, "move_number": 17, "fen": MATE_TRAP, "mover": "black", "is_user": False,
+            "kinds": ["looks_free"], "weight": 0.61, "levels": [1300, 1700], "best_san": "Nf6",
+            "branches": [_line("played", "Nf6", ["Nf6", "Nf3"], 0),
+                         _line("looks_free", "hxg5", ["hxg5", "Qh7#"], -1000, ends_in_mate=True,
+                               events=[{"i": 0, "san": "hxg5", "by": "mover", "motifs": ["free piece"]},
+                                       {"i": 1, "san": "Qh7#", "by": "other", "motifs": ["mate"]}],
+                               captures=[{"i": 0, "san": "hxg5", "by": "mover", "took": "knight"}],
+                               other_lost=["knight"])],
+            "trap": None}
+
+
+def test_a_looks_free_line_that_ends_in_mate_is_mate_allowed():
+    assert mate_transition(MATE_TRAP, ["hxg5", "Qh7#"], ["Nf6"]) == "allowed"
+    facts = _facts_for(_looks_free_stop(), "looks_free", "white")
+    assert facts["best_move_san"] == "Nf6"                       # compared with the game move
+    assert facts["mate_threat_evidence"] == {"transition": "allowed"}
+
+
+def test_a_looks_free_stop_may_say_not_free_and_name_the_square():
+    stop = _looks_free_stop()
+    p = packet(stop)
+    line = next(v for k, v in p.items() if k.startswith("line starting hxg5"))
+    assert any("looks free" in n for n in line["named_patterns"])
+    assert not any("is a free piece" in n for n in line["named_patterns"])
+    ans = {"beats": [{"say": "Why didn't your opponent play hxg5?", "board": "position", "upto": 0},
+                     {"say": "The knight on g5 was not free.", "board": "looks_free", "upto": 0}],
+           "remember": "Check for a queen check before you take."}
+    checks = [c["check"] for c in code_checks(ans, stop, "white")]
+    assert "denied_pattern" not in checks and "move_not_in_facts" not in checks
+
+
+def test_a_costly_move_the_opponent_gave_back_is_not_a_stop(monkeypatch):
+    # 8d8b53b1 move 18: Rf1 cost at depth, but f5 gave a rook back (Bxg8), so the
+    # game's line ended far better than the "good" line.
+    from services.watch_session import picker
+
+    def fake_branch(eng, board, move, label, depth, game_line=None):
+        cp, end = {"played": (300, 587), "stronger": (500, -62)}[label]
+        return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[],
+                     events=[{"i": 0, "san": "x", "by": "mover", "motifs": ["free piece"]}])
+
+    monkeypatch.setattr(picker, "branch", fake_branch)
+    monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
+    row = _row(34, True, "d2d4", {"f1c4": 0, "d2d4": 200})
+    stops, dropped = picker.pick_stops([row], [], None)
+    assert stops == [] and dropped[0]["why"] == "the game's line does not show the cost"
+
+
+def test_a_looks_free_remember_line_is_checked_on_the_capture_line():
+    stop = _looks_free_stop()
+    ans = {"beats": [{"say": "Why didn't your opponent play hxg5?", "board": "position", "upto": 0},
+                     {"say": "Suppose your opponent plays hxg5. That allows mate: Qh7#.", "board": "looks_free",
+                      "upto": 2}],
+           "remember": "Before you take near your king, look for a queen check: hxg5 allows mate with Qh7#."}
+    checks = [c["check"] for c in code_checks(ans, stop, "white")]
+    assert "mate_direction" not in checks, checks
+
+
+def test_a_beat_with_no_moves_shown_is_the_stop_position():
+    from services.watch_session.writer import _settle
+    ans = _settle({"beats": [{"say": "Why didn't you play Rxa5?", "board": "looks_free", "upto": 0}]})
+    assert ans["beats"][0]["board"] == "position"

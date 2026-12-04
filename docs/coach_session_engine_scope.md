@@ -3,7 +3,7 @@
 **Status:** Sections 0–7 SIGNED by Mohit, 2026-12-03. **Section 8 (the opening and
 traps) SIGNED 2026-12-04**: Mohit, "you do what is recommended for a good coaching for a
 1000 to 1500", which delegates the two open calls; answers in 8.6, build notes in 8.8.
-Version 3, 2026-12-03. Replaces the
+**Section 9 (what the coach stops on) SIGNED 2026-12-04.** Version 3, 2026-12-03. Replaces the
 2026-12-01 draft, which ruled out model-written words and voice. Two probes since
 then showed that the natural moves, the traps in them, and a model writing the
 words behind the board checks are the whole value.
@@ -366,3 +366,130 @@ Closing card, when the opening has a known trap the game never reached:
   and trap facts, a new code check (an opening or trap name must be in the facts)
   and a new checker kind (NAME); session schema 2 carries `opening`,
   `opening_note` and `trap_to_know`.
+
+## 9. What the coach stops on (CHANGE to section 3, SIGNED 2026-12-04)
+
+Raised by Mohit, 2026-12-04, on game 70d16650 at move 16: the coach showed Re1,
+a move nobody played, only to say it loses a bishop. His rule: "if something bad
+happens, you teach the good, if the good happened, why telling bad??" Then a
+second ask, from Sindarov–Carlsen: explain the capture that **looks free but
+loses**, the way commentators say "h7 is undefended, but if he takes it, the
+queen comes to g7 and the bishop is trapped."
+
+### 9.0 What exists today, measured on the 50 Round 2 games
+
+- Of 104 current stops, only 16 are the viewer's own costly move. The rest are
+  natural-but-bad moves nobody played, the opponent's moves, and traps that
+  could have been set.
+- The viewer's own costly moves: 159 in 44 of the 50 games.
+- **Looks free but loses** (count run 2026-12-04, `probe_watch/poisoned_count.py`):
+  a capture that wins material on the exchange, which Maia gives at least a 1 in 10
+  chance at that level, and which Stockfish says leaves the taker worse by at
+  least 1.5 pawns. 100 such captures in the 50 games, 45 of them tempting.
+  **31 were correctly avoided** (the move played was within 0.6 of the best),
+  in 19 of the 50 games: 13 by the viewer, 18 by the opponent.
+- **The reason is in Stockfish's line** (Mohit, 2026-12-04: "the stockfish line
+  can tell you why the move is bad"). Replaying the line on the board move by move
+  (`probe_watch/line_reason.py`) and marking the first point where the taker is
+  down at least two pawns, and still down after the next move (so a trade in
+  progress never counts as a loss):
+  - **16 of 31 show it within the opponent's first three moves.** 10 of those
+    come with a named idea: mate (e.g. "hxg5? Qh7 is mate"), a fork, or a trapped
+    piece ("Qxb2? Bc3 shuts the queen in"). The other 6 read plainly from the
+    line: a pawn runs through to make a queen, or the reply takes a piece the
+    capture left loose.
+  - **4 more show it only four or five opponent moves deep** in a longer line.
+    One is the poisoned b7 pawn in a Caro-Kann Panov (Qxb7 Nxd4, then Nc2+).
+  - **11 never lose material in 16 moves of the line.** Stockfish's verdict there
+    is about the king or the position, with no short story to tell.
+  - A first check that looked only at the reply named 7. Reading the whole line
+    is the method.
+
+### 9.1 What it is
+
+The coach stops for two reasons only. First, when **your** move cost you: it
+shows what you played, then the good move. Second, when a capture **looked free
+but would have lost**, and it was not taken: it asks why not, and shows the
+reason on the board. It no longer shows bad moves that nobody played.
+
+### 9.2 What the player sees
+
+```
+Move 19. Black's queen could take the pawn on b2. It looks free.
+[board: dashed arrow Qxb2]
+Coach:  Why didn't Black take on b2?
+        [Show me]
+[board: Qxb2, then Bc3, the queen's squares marked]
+Coach:  After Qxb2, Bc3 shuts the queen in. She has no safe square,
+        and Black has to give her up.
+Remember: before grabbing a pawn with your queen, check she can get back out.
+```
+
+When it was the viewer who did not take, the question becomes praise: "You
+didn't take on b2. Good:", then the same reason.
+
+### 9.3 In scope (replaces the stop kinds in section 3)
+
+- **No new machinery** (Mohit, 2026-12-04: "we already have mechanism to understand
+  the board from the stockfish line and run LLM"). The line walker
+  (`watch_session/lines.py` `walk`) already replays Stockfish's line, names each
+  move the board provers call mate, fork, skewer or free piece, counts what each
+  side loses and never cuts mid-trade; the writer and checks already word it. The
+  "natural move fails" stop (`picker.py` `tempting_fails`, where the Re1 stop came
+  from) is this stop already. The change is three filters on the picker:
+  the failing move must be a capture that wins material on the spot; the loss
+  must show within the opponent's first three moves; and the Maia bar for this
+  kind is 1 in 10, not the current 15% (at 15% the trapped-queen example, Qxb2 at
+  10%, is lost: 13 of the 16 would remain).
+
+- **Your costly move:** the move played, then the good move. Same cost and
+  "no longer clearly better" rules as section 3.
+- **Looks free but loses, avoided:** either side. At most one per game: the most
+  tempting one by Maia. The reason comes from Stockfish's line, replayed on the
+  board: the loss (two pawns or more that stay lost, or mate) must show within
+  the opponent's first three moves. The board says what happens at each move
+  (what is taken, check, a fork, a trapped piece, a pawn making a queen, mate);
+  the writer only words it, and the existing checks hold any claim the board
+  does not show. No loss within three moves, no stop.
+- **Silent** on every other good move.
+- **Removed:** natural-but-bad moves nobody played (the Re1 kind), the
+  opponent's costly moves, and "a trap you could have set".
+- **Kept from section 8:** the opening note; a known trap you fell into (what to
+  play instead); a known trap you could have set (the trap move). A trap you
+  avoided gets no stop.
+- **Budget:** three game stops, at least four plies apart. The looks-free stop
+  takes one slot when it exists; the costliest own moves fill the rest.
+
+### 9.4 Out of scope
+
+- Captures that look free and really are free, but were missed. Those are
+  already your costly moves.
+- Looks-free moves that are not captures (an attack on a piece that fails).
+  Measure later.
+- Reasons deeper than the opponent's third move (4 of 31), and losses that are
+  only Stockfish's opinion about the king or the position (11 of 31).
+
+### 9.5 Success criteria
+
+- In a blind read of 20 looks-free stops, at least 18 state a reason that is
+  true on the board.
+- No stop shows a move nobody played unless it is a looks-free capture.
+- The finish rate of Watch does not drop compared with the current version.
+
+### 9.6 Open questions
+
+- **Opponent's avoided captures:** shown (18 of 31) or the viewer's only (13)?
+  My recommendation is both, because the lesson is about the board, not the
+  player.
+- **The "trap to know" card at the end:** keep or drop? Still open from my last
+  message.
+- **Three opponent moves or five?** Three gives 16 of 31 stops a 1000-1500
+  player can follow on the board; five adds 4, including the poisoned b7 pawn.
+  My recommendation is three for V1.
+
+### 9.7 Before any code
+
+- ~~Mohit signs this section.~~ Signed 2026-12-04: "go ahead", after the three
+  recommendations: both sides' avoided captures, the trap to know card stays,
+  three opponent moves.
+- ~~The deeper reason count has been run and reported.~~ Done 2026-12-04 (9.0).

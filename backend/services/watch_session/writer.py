@@ -28,6 +28,8 @@ import json
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import chess
+
 from services.narrator_claim_verifier import verify_caption
 
 WRITER_MODEL = "claude-opus-5-5"
@@ -39,11 +41,11 @@ Ask = Callable[[str, str, Dict[str, Any], str], Tuple[Dict[str, Any], Optional[f
 
 SAN_RE = re.compile(r"\b(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?"
                     r"|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][1-8](?:=[QRBN])?[+#]?)")
-BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap"]
+BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap", "looks_free", "best"]
 
 SYSTEM = """You are a friendly chess coach sitting next to a club player (rated about 600-1500, maybe reading in a second language) while you watch one of their games together, like a streamer. You are given FACTS about one position from the game. Write what you say at this stop.
 
-The point of the stop: show the moves people naturally play here and where those lines lead, so the player remembers the pattern next time.
+The point of the stop: either a move cost the viewer, and you show what was played and the stronger move; or a capture looked free but would have lost, and you show why it was not taken. The player should remember the pattern next time.
 
 Hard rules:
 - Use ONLY the facts given. Every capture, check, fork, skewer, mate or piece won that you mention must appear in the facts. Never add a threat, plan or reason that is not in the facts.
@@ -66,6 +68,8 @@ Hard rules:
 - OPENING stops (the facts have "opening at this position" and a line marked as a main move): name the opening exactly as the facts write it, then show the main move and what was played, and where each line leads, as the facts say. Call it "a main move", never "the usual move" or "the most common move". Never explain an opening's plans, ideas or history: say only what the facts say.
 - KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
 - Never name an opening or a trap that is not written in the facts.
+- MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
+- LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -147,10 +151,18 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
             d["a natural move here for a player at the viewer's level"] = True
         if "stronger" in tags:
             d["the move stronger players usually look at here"] = True
+        if "best" in tags:
+            d["the best move here (call it the best move or a better move; never say who plays it)"] = True
         if "book" in tags:
             d["a main move here: a move of the named opening lines (call it a main move, never the usual or most common move)"] = True
         if "known_trap" in tags:
             d["this is the known trap's line; it did not happen in the game"] = True
+        if "looks_free" in tags:
+            d["this capture looks free: it wins material at once, but it was not played in the game. "
+              "This line shows why it fails"] = True
+            d["named_patterns"] = [n.replace(f"{b['san']} by", f"{b['san']} (looks free) by", 1)
+                                   .replace("is a free piece", "wins material at once", 1)
+                                   if n.startswith(b["san"] + " by") else n for n in d["named_patterns"]]
         p[f"line starting {b['san']} (board: {b['label']})"] = d
     if (stop.get("opening") or {}).get("name"):
         p["opening at this position"] = stop["opening"]["name"]
@@ -198,11 +210,56 @@ def _moves_in_packet(stop: Dict[str, Any]) -> set:
 
 def _facts_for(stop: Dict[str, Any], board_key: str, user_color: str) -> Dict[str, Any]:
     lines = lines_by_board(stop)
+    if board_key == "stronger" and "stronger" not in lines:
+        board_key = "best"
     br = lines.get(board_key) or lines.get("played")
-    strong = lines.get("stronger") or lines.get("book") or br
-    return {"fen_before": stop["fen"], "move_san": br["line_san"][0], "pv_after_played": br["line_san"][1:],
-            "best_move_san": strong["line_san"][0], "pv_after_best": strong["line_san"][1:],
-            "is_user_move": stop["is_user"], "user_color": user_color}
+    strong = (lines.get("stronger") or lines.get("best") or lines.get("book")
+              or (lines.get("played") if br is lines.get("looks_free") else None) or br)
+    facts = {"fen_before": stop["fen"], "move_san": br["line_san"][0], "pv_after_played": br["line_san"][1:],
+             "best_move_san": strong["line_san"][0], "pv_after_best": strong["line_san"][1:],
+             "is_user_move": stop["is_user"], "user_color": user_color}
+    t = mate_transition(stop["fen"], br["line_san"], strong["line_san"])
+    if t:
+        facts["mate_threat_evidence"] = {"transition": t}
+    return facts
+
+
+def _mated(fen: str, sans: List[str]) -> Optional[bool]:
+    """Replay a line: True if the side to move at the start ends up mated, False if it mates, None if no mate."""
+    b = chess.Board(fen)
+    mover = b.turn
+    for san in sans:
+        try:
+            b.push_san(san)
+        except ValueError:
+            return None
+    if not b.is_checkmate():
+        return None
+    return b.turn == mover
+
+
+def mate_transition(fen: str, line: List[str], best_line: List[str]) -> Optional[str]:
+    """The mate transition of a line's first move, by the rules narrator_claim_verifier re-checks
+    (exact checkmates on the board only, no evaluations)."""
+    if not line:
+        return None
+    first = chess.Board(fen)
+    try:
+        first.push_san(line[0])
+    except ValueError:
+        return None
+    if first.is_checkmate():
+        return "delivered"
+    played, best_ = _mated(fen, line), _mated(fen, best_line)
+    if played is True:
+        return "already_lost" if best_ is True else "allowed"
+    if played is False:
+        return "preserved"
+    if best_ is False:
+        return "missed"
+    if best_ is True:
+        return "already_lost"
+    return None
 
 
 _YOU_BETTER = re.compile(r"\byou(?:'re| are| were| come out| came out| end up| ended up| stay| stayed| keep| kept"
@@ -234,9 +291,13 @@ def framing_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str
                                  "detail": f"says {', '.join(wrong)} better/level; the facts say "
                                            f"{ {'you': 'you are better', 'opponent': 'your opponent is better', 'level': 'about level'}[truth]}"})
         for m in _DENIAL.finditer(text):
+            if "looks_free" in stop.get("kinds", []) and m.group(1).lower() == "free":
+                continue          # a looks-free stop exists to say the capture is not free
             problems.append({"beat": i, "check": "denied_pattern", "detail": m.group(0)})
     return problems
 
+
+_SQUARE_WORD = re.compile(r"\b(?:on|to|at|from|onto)\s+$", re.I)
 
 _NAME_RE = re.compile(r"\b((?:[A-Z][\w'\-]*\s+){0,4}(?:Defen[cs]e|Opening|Gambit|Game|Attack|Trap|System|Variation"
                       r"|Countergambit|Mate))\b")
@@ -264,15 +325,29 @@ def name_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, A
     return out
 
 
+def _settle(ans: Dict[str, Any]) -> Dict[str, Any]:
+    """A beat on a line with no moves shown is the stop position: name it so.
+    (2026-12-04, 211df4c9: the opening question came on board looks_free, upto 0.)"""
+    for b in ans.get("beats") or []:
+        if b.get("board") != "position" and int(b.get("upto") or 0) == 0:
+            b["board"] = "position"
+    return ans
+
+
 def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> List[Dict[str, Any]]:
     """Checks 1-5."""
     problems: List[Dict[str, Any]] = []
     allowed = _moves_in_packet(stop)
+    landed = {re.findall(r"[a-h][1-8]", m)[-1] for m in allowed if re.findall(r"[a-h][1-8]", m)}
     beats = ans.get("beats", [])
     for i, beat in enumerate(beats):
-        for tok in SAN_RE.findall(beat["say"]):
-            if tok.rstrip("+#") not in allowed:
-                problems.append({"beat": i, "check": "move_not_in_facts", "detail": tok})
+        for m in SAN_RE.finditer(beat["say"]):
+            tok = m.group(0)
+            if tok.rstrip("+#") in allowed:
+                continue
+            if tok in landed and _SQUARE_WORD.search(beat["say"][:m.start()]):
+                continue          # "the pawn on h2": a square a move in the facts lands on
+            problems.append({"beat": i, "check": "move_not_in_facts", "detail": tok})
         if beat["board"] != "position":
             try:
                 v = verify_caption(beat["say"], _facts_for(stop, beat["board"], user_color), strict_v2=True)
@@ -297,7 +372,9 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     if re.search(r"\d", SAN_RE.sub("", rem)):
         problems.append({"beat": "remember", "check": "number", "detail": rem})
     try:
-        v = verify_caption(rem, _facts_for(stop, "stronger", user_color), strict_v2=True)
+        # On a looks-free stop the remember line is about the capture, so it is checked on that line.
+        rem_board = "looks_free" if "looks_free" in stop.get("kinds", []) else "stronger"
+        v = verify_caption(rem, _facts_for(stop, rem_board, user_color), strict_v2=True)
     except Exception as e:  # noqa: BLE001
         v = [{"check": "verifier_error", "detail": repr(e)[:200]}]
     problems += [{"beat": "remember", **x} for x in v]
@@ -328,6 +405,7 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
     def run(prompt: str) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         nonlocal cost
         ans, c = ask(SYSTEM, prompt, SCHEMA, model)
+        ans = _settle(ans)
         cost += c or 0
         probs = code_checks(ans, stop, user_color)
         if not probs and checker_model:

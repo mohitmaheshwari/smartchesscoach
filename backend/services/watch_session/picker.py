@@ -7,14 +7,21 @@ signed in docs/coach_session_engine_scope.md section 3.
                   and the next two when Maia gives them at least NAT_P;
   stronger move   Maia-2's top move at the player's rating + STRONG;
   silence         the move played is the stronger move and costs under SILENT_LOSS;
-  stop kinds      a natural move fails; the move played was not the stronger move
-                  and it cost; a good move sets a trap the natural reply falls into.
+  stop kinds      (section 9, signed 2026-12-04) the viewer's own move cost them: the
+                  move played, then the stronger move; and a capture that looks free
+                  but loses, which was not played: why not, from Stockfish's line
+                  read on the board. Nothing else: no bad moves nobody played, no
+                  opponent mistakes, no "trap you could have set".
 
 Numbers are the probe's. Where they came from:
   MIN_PLY 12      Maia has no move history, so its opening picks are weak (Round 1).
-  60 / 150 / 200  "good" <= 60 cp lost; "fails" >= 150 lost AND the mover is no
-                  longer clearly better (> 150) after it; a trap reply loses >= 200.
-                  Round 2 tightened the last two after a hand-read of 8 stops.
+  60 / 150       "good" <= 60 cp lost; "fails" >= 150 lost AND the mover is no
+                  longer clearly better (> 150) after it.
+  looks free      a capture Maia gives at least LOOKS_FREE_P at the player's
+                  rating that wins at least LOOKS_FREE_SEE on the exchange. Measured
+                  2026-12-04 on the 50 Round 2 games: 31 such captures were avoided
+                  with a good move; 16 show the loss within the opponent's first
+                  three moves of Stockfish's line (lines.loss_shows_early).
 """
 from __future__ import annotations
 
@@ -25,8 +32,8 @@ import chess
 import chess.engine
 import chess.pgn
 
-from services.watch_session.lines import (LINE_PLIES, best, branch, clip, end_cp, named, quiet,
-                                          san_line, score_move, walk)
+from coach_play.coach_blunder_guard import see_gain
+from services.watch_session.lines import best, branch, clip, loss_shows_early, quiet, score_move
 
 SCREEN_DEPTH = 14
 LINE_DEPTH = 18
@@ -34,13 +41,11 @@ STRONG = 400
 STRONG_CAP = 2100
 MIN_PLY = 12
 NAT_P = 0.10
-FAIL_P = 0.15
+LOOKS_FREE_P = 0.10    # 0.15 would lose the trapped-queen example (Qxb2 at 10%)
+LOOKS_FREE_SEE = 100
 GOOD = 60
 FAIL = 150
 CLEARLY_BETTER = 150
-TRAP_REPLY_P = 0.25
-SCREEN_REPLY_P = 0.20
-TRAP_LOSS = 200
 SILENT_LOSS = 100
 LOST_ALREADY = -500
 MAX_STOPS = 3
@@ -64,6 +69,18 @@ def maia_natural_moves(provider) -> NaturalMoves:
     return natural
 
 
+def looks_free(board: chess.Board, natural_top: Sequence[Tuple[str, float]]) -> List[Tuple[str, float]]:
+    """Natural captures that win material on the spot: the "looks free" part, board only."""
+    out = []
+    for u, p in natural_top:
+        if p < LOOKS_FREE_P:
+            continue
+        mv = chess.Move.from_uci(u)
+        if mv in board.legal_moves and board.is_capture(mv) and see_gain(board, mv) >= LOOKS_FREE_SEE:
+            out.append((u, p))
+    return out
+
+
 def screen_game(moves: Sequence[chess.Move], viewer_elo: int, user_is_white: bool,
                 natural: NaturalMoves, eng: chess.engine.SimpleEngine) -> List[Dict[str, Any]]:
     """Pass 1: every position from MIN_PLY on, both sides."""
@@ -79,33 +96,19 @@ def screen_game(moves: Sequence[chess.Move], viewer_elo: int, user_is_white: boo
         hi = natural(fen, high, high, 3)
         nat = [lo[0]] + [x for x in lo[1:3] if x[1] >= NAT_P]
         H = chess.Move.from_uci(hi[0][0])
+        free = looks_free(board, lo)
         B, best_cp, _ = best(eng, board, SCREEN_DEPTH)
-        cand = {chess.Move.from_uci(u) for u, _ in nat} | {H, mv}
+        cand = {H, mv} | {chess.Move.from_uci(u) for u, _ in free}
         loss = {}
         for x in cand:
             sc = best_cp if x == B else score_move(eng, board, x, SCREEN_DEPTH)[0]
             loss[x.uci()] = best_cp - sc
-        traps = []
-        for G in {chess.Move.from_uci(u) for u, _ in nat} | {H}:
-            if loss[G.uci()] > GOOD:
-                continue
-            b2 = board.copy()
-            b2.push(G)
-            if b2.is_game_over():
-                continue
-            rep = natural(b2.fen(), low, low, 3)
-            RB, rb_cp, _ = best(eng, b2, SCREEN_DEPTH)
-            for k, (ru, rp) in enumerate(rep[:2]):
-                if k > 0 and rp < SCREEN_REPLY_P:
-                    break
-                R = chess.Move.from_uci(ru)
-                r_cp = rb_cp if R == RB else score_move(eng, b2, R, SCREEN_DEPTH)[0]
-                traps.append({"after": G.uci(), "reply": ru, "reply_p": round(rp, 3), "reply_loss": rb_cp - r_cp})
         rows.append({
             "ply": ply, "fen": fen, "mover": "white" if board.turn else "black",
             "is_user": board.turn == (chess.WHITE if user_is_white else chess.BLACK),
             "played": mv.uci(), "T": nat[0][0], "H": H.uci(), "nat": [[u, round(p, 3)] for u, p in nat],
-            "B": B.uci() if B else None, "best_cp": best_cp, "loss": loss, "traps": traps,
+            "looks_free": [[u, round(p, 3)] for u, p in free],
+            "B": B.uci() if B else None, "best_cp": best_cp, "loss": loss,
             "levels": [low, high],
         })
         board.push(mv)
@@ -113,120 +116,86 @@ def screen_game(moves: Sequence[chess.Move], viewer_elo: int, user_is_white: boo
 
 
 def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    out = []
+    """Positions worth trying, in priority order: looks-free captures first (most
+    tempting first), then the viewer's costly moves (costliest first)."""
+    free_rows, costly = [], []
     for r in rows:
         L = {k: clip(v) for k, v in r["loss"].items()}
         H, M = r["H"], r["played"]
         lh, lm = L.get(H, 0), L.get(M, 0)
+        if r["best_cp"] <= LOST_ALREADY:
+            continue
 
         def still_fine(u: str) -> bool:
             return r["best_cp"] - L.get(u, 0) > CLEARLY_BETTER
 
-        kinds = []
-        fails = [u for u, p in r["nat"] if u != H and p >= FAIL_P and L.get(u, 0) >= FAIL and not still_fine(u)]
-        if fails and lh <= GOOD:
-            kinds.append(("tempting_fails", max(L[u] for u in fails) - lh))
-        if M != H and lm >= FAIL and lh <= GOOD and not still_fine(M):
-            kinds.append(("played_vs_stronger", lm - lh))
-        traps = sorted([t for t in r["traps"] if L.get(t["after"], 999) <= GOOD
-                        and t["reply_p"] >= TRAP_REPLY_P and clip(t["reply_loss"]) >= TRAP_LOSS],
-                       key=lambda t: -clip(t["reply_loss"]))
-        if traps:
-            kinds.append(("trap_available", clip(traps[0]["reply_loss"])))
-        if not kinds or r["best_cp"] <= LOST_ALREADY:
-            continue
-        if r["best_cp"] >= 700 and r["best_cp"] - lm >= 500:
-            continue                  # nothing at stake: winning big, and the move played still wins
-        out.append({**r, "fails": fails, "trap_cands": traps, "kinds": [k for k, _ in kinds],
-                    "weight": max(w for _, w in kinds)})
-    out.sort(key=lambda r: -r["weight"])
-    picked: List[Dict[str, Any]] = []
-    for r in out:
-        if all(abs(r["ply"] - p["ply"]) >= MIN_GAP for p in picked):
-            picked.append(r)
-        if len(picked) == CANDIDATES:
-            break
-    return sorted(picked, key=lambda r: r["ply"])
-
-
-def _trap(eng, board: chess.Board, r: Dict[str, Any], game: Sequence[chess.Move]) -> Optional[Dict[str, Any]]:
-    for tr in r["trap_cands"]:
-        G = chess.Move.from_uci(tr["after"])
-        R = chess.Move.from_uci(tr["reply"])
-        b2 = board.copy()
-        b2.push(G)
-        b3 = b2.copy()
-        b3.push(R)
-        _, _, pv = best(eng, b3, LINE_DEPTH)
-        line = [G, R] + pv[:LINE_PLIES - 2]
-        w = walk(board, line, board.turn)
-        w["cp_at_end_for_mover"] = end_cp(eng, w, board.turn)
-        repeats_game = r["played"] == tr["after"] and r["ply"] + 1 < len(game) and game[r["ply"] + 1] == R
-        gain = walk(b3, line[2:], board.turn)["material_for_mover"]   # what the natural reply itself costs
-        real = gain >= 3 or w["ends_in_mate"] or (bool(named(w, by="mover", after=2)) and gain >= 2)
-        if real and not repeats_game:
-            return {"label": "trap", "line_san": san_line(board, line)[:w["shown_plies"]], "reply_san": b2.san(R),
-                    "after_san": board.san(G), "after_is_stronger": tr["after"] == r["H"],
-                    "reply_p": tr["reply_p"], **w}
-    return None
+        fails = [(u, p) for u, p in r.get("looks_free") or []
+                 if L.get(u, 0) >= FAIL and not still_fine(u)]
+        if fails and lm <= GOOD:
+            u, p = max(fails, key=lambda x: x[1])
+            free_rows.append({**r, "kinds": ["looks_free"], "free_move": u, "weight": p})
+        # The good move to show: the stronger players' move when it is good, else the
+        # best move. 2026-12-04, game 70d16650: Ne4 threw away +3, but stronger
+        # players would have played it too, so requiring H != played hid it.
+        good, label = (H, "stronger") if lh <= GOOD else (r["B"], "best")
+        if r["is_user"] and good and M != good and lm >= FAIL and not still_fine(M):
+            if r["best_cp"] >= 700 and r["best_cp"] - lm >= 500:
+                continue              # nothing at stake: winning big, and the move played still wins
+            costly.append({**r, "kinds": ["played_vs_stronger"], "good_move": good, "good_label": label,
+                           "weight": lm - L.get(good, 0)})
+    free_rows.sort(key=lambda r: -r["weight"])
+    costly.sort(key=lambda r: -r["weight"])
+    return free_rows[:CANDIDATES] + costly[:CANDIDATES]
 
 
 def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: chess.engine.SimpleEngine
                ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Pass 2: up to MAX_STOPS stops, each with its lines played deeper and named."""
+    """Pass 2: up to MAX_STOPS stops, at least MIN_GAP plies apart, at most one looks-free stop."""
     stops, dropped = [], []
     for r in _candidates(rows):
         if len(stops) == MAX_STOPS:
             break
-        board = chess.Board(r["fen"])
-        branches: List[Dict[str, Any]] = []
-        seen = set()
-        shown_natural = (r["fails"] or [r["T"]])[:2]
-        plan = ([(r["played"], "played")]
-                + [(u, "your_level" if i == 0 else "your_level_2") for i, u in enumerate(shown_natural)]
-                + [(r["H"], "stronger")])
-        for u, label in plan:
-            if u in seen:
-                for b in branches:
-                    if b["uci"] == u:
-                        b["also"] = b.get("also", []) + [label]
-                continue
-            seen.add(u)
-            branches.append(branch(eng, board, chess.Move.from_uci(u), label, LINE_DEPTH,
-                                   game_line=game[r["ply"]:] if label == "played" else None))
-        trap = _trap(eng, board, r, game) if "trap_available" in r["kinds"] else None
-        # The screen judged moves at SCREEN_DEPTH; the lines are played at LINE_DEPTH.
-        # Re-judge at LINE_DEPTH so a label never says the opposite of its line
-        # (2026-12-03 read: a "stronger players" move that lost a piece two moves later).
-        _, deep_best, _ = best(eng, board, LINE_DEPTH)
-        by_label = {}
-        for b in branches:
-            for lab in [b["label"]] + b.get("also", []):
-                by_label[lab] = b
-        deep_loss = {lab: clip(deep_best - b["cp_for_mover"]) for lab, b in by_label.items()}
-        if deep_loss.get("stronger", 0) >= FAIL:
-            dropped.append({"ply": r["ply"], "why": "stronger move fails at line depth"})
+        kind = r["kinds"][0]
+        if kind == "looks_free" and any("looks_free" in s["kinds"] for s in stops):
             continue
-        kinds = [k for k in r["kinds"] if k != "trap_available" or trap]
-        if "played_vs_stronger" in kinds and deep_loss.get("played", 0) < FAIL:
-            kinds.remove("played_vs_stronger")
-        if "tempting_fails" in kinds and not any(deep_loss.get(lab, 0) >= FAIL for lab in ("your_level", "your_level_2")
-                                                 if lab in by_label and by_label[lab]["uci"] in r["fails"]):
-            kinds.remove("tempting_fails")
-        hypo = [b for b in branches if b["label"] != "played" and "played" not in b.get("also", [])]
-        if trap:
-            hypo.append(trap)
-        if not kinds or not hypo or all(quiet(b) for b in branches + ([trap] if trap else [])):
-            dropped.append({"ply": r["ply"], "why": "nothing the board can name" if kinds
-                            else "no verdict survives at line depth"})
+        if any(abs(r["ply"] - s["ply"]) < MIN_GAP for s in stops):
+            continue
+        board = chess.Board(r["fen"])
+        other = (r["free_move"], "looks_free") if kind == "looks_free" else (r["good_move"], r["good_label"])
+        played = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
+                        game_line=game[r["ply"]:])
+        alt = branch(eng, board, chess.Move.from_uci(other[0]), other[1], LINE_DEPTH)
+        # The screen judged moves at SCREEN_DEPTH; the lines are played at LINE_DEPTH.
+        # Re-judge at LINE_DEPTH so a label never says the opposite of its line.
+        _, deep_best, _ = best(eng, board, LINE_DEPTH)
+        loss_played = clip(deep_best - played["cp_for_mover"])
+        loss_alt = clip(deep_best - alt["cp_for_mover"])
+        if kind == "looks_free":
+            why = (None if loss_alt >= FAIL and loss_played < FAIL else "no verdict survives at line depth")
+            if why is None and not loss_shows_early(alt, board.turn):
+                why = "the loss does not show within the opponent's first three moves"
+        else:
+            why = (None if loss_played >= FAIL and loss_alt < FAIL else "no verdict survives at line depth")
+        if why is None and quiet(played) and quiet(alt):
+            why = "nothing the board can name"
+        # The lines must show what the stop teaches. 2026-12-04, 8d8b53b1 move 18: Rf1
+        # cost at depth, but the opponent's f5 gave a rook back, so the game's line
+        # ended far better than the "good" line. Nothing bad happened: no stop.
+        worse, better = (alt, played) if kind == "looks_free" else (played, alt)
+        if why is None and worse["cp_at_end_for_mover"] > better["cp_at_end_for_mover"] - FAIL:
+            why = ("the game's line does not show the cost" if kind != "looks_free"
+                   else "the capture's line does not end clearly worse than the game's")
+        if why:
+            dropped.append({"ply": r["ply"], "kind": kind, "why": why, "alt": alt["san"], "alt_label": other[1],
+                            "loss_played": loss_played, "loss_alt": loss_alt, "deep_best": deep_best})
             continue
         stops.append({
             "ply": r["ply"], "move_number": r["ply"] // 2 + 1, "fen": r["fen"], "mover": r["mover"],
-            "is_user": r["is_user"], "kinds": kinds, "weight": r["weight"], "levels": r["levels"],
+            "is_user": r["is_user"], "kinds": [kind], "weight": r["weight"], "levels": r["levels"],
             "best_san": board.san(chess.Move.from_uci(r["B"])) if r["B"] else None,
-            "branches": branches, "trap": trap,
+            "branches": [played, alt], "trap": None,
         })
-    return stops, dropped
+    return sorted(stops, key=lambda s: s["ply"]), dropped
 
 
 class UnsupportedGame(ValueError):
