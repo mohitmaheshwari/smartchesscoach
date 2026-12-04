@@ -36,12 +36,20 @@ def board():
     return json.loads(BOARD.read_text(encoding="utf-8"))
 
 
-def test_install_is_not_called_by_the_application():
-    """The premise of the whole correction, asserted rather than remembered.
+def test_install_is_called_by_the_application():
+    """The correction to the correction, and the reason the board is now right.
 
-    If someone wires install() into the app, these grades become real and
-    the board's `status` should then be read after install -- so this test
-    failing is a signal to revisit the builder, not to delete the test.
+    This test used to assert the OPPOSITE -- that install() had no
+    application caller -- because on 2026-12-04 it had none, and that was
+    exactly the defect: the board read grades that existed only inside the
+    build script. Its docstring then said "this test failing is a signal to
+    revisit the builder, not to delete the test". It failed the same day, so
+    the builder was revisited and this is the successor.
+
+    Now `services/detector_catalogue.py` installs the evidence at import, so
+    the grades are live in every process that can use the bus. If that call
+    is removed, the board silently goes back to over-reporting delivery, and
+    this is where that shows up.
     """
     backend = Path(__file__).resolve().parents[1]
     callers = []
@@ -51,10 +59,25 @@ def test_install_is_not_called_by_the_application():
         text = path.read_text(encoding="utf-8", errors="ignore")
         if "detector_evidence" in text and "install()" in text:
             callers.append(path.name)
-    assert callers == ["detector_evidence.py"], (
-        "detector_evidence.install() now has an application caller (%s). The "
-        "measurement-derived grades may be live; re-check whether the board's "
-        "`status` should be read before or after install()." % callers
+    assert "detector_catalogue.py" in callers, (
+        "nothing in the application installs the measurements any more, so "
+        "every measured grade is shadow in production while the board "
+        "reports it as caption. Callers found: %s" % callers
+    )
+
+
+def test_the_board_agrees_with_itself_now_that_production_installs(board):
+    """No row may claim a gap that the catalogue's install call has closed.
+
+    The install gap was real and is now shut. A row still carrying one means
+    production and the builder have drifted apart again.
+    """
+    gapped = [r["id"] for r in board["detectors"] if r.get("install_gap")]
+    assert not gapped, (
+        "%d row(s) still report an install gap (%s). Either the catalogue "
+        "stopped installing the evidence, or the board is stale: run "
+        "python scripts/build_detector_board.py"
+        % (len(gapped), gapped[:5])
     )
 
 
@@ -88,13 +111,22 @@ def test_caption_grade_is_never_read_as_speaking(board):
         pytest.skip("no caption row is currently non-delivering")
 
 
-def test_the_install_gap_is_named_on_the_rows_it_affects(board):
-    gapped = [r for r in board["detectors"] if r.get("install_gap")]
-    assert gapped, "the seven shape mate rows should carry the gap"
-    for row in gapped:
+def test_an_install_gap_is_well_formed_wherever_one_appears(board):
+    """Kept as a guard, no longer as an expectation.
+
+    This test used to assert a gap EXISTS ("the seven shape mate rows should
+    carry the gap"). It did, for one day. `services/detector_catalogue.py`
+    now installs the evidence at import, so the gap is shut and the
+    assertion inverted -- see
+    test_the_board_agrees_with_itself_now_that_production_installs.
+
+    What survives is the shape: if the gap ever re-opens, it must be named
+    in a way a reader can act on, and must not read as a detector defect
+    when the measurement is on file.
+    """
+    for row in [r for r in board["detectors"] if r.get("install_gap")]:
         assert row["status"] != row["status_if_measurements_installed"]
         assert "install()" in row["install_gap"]
-        # It must not read as a detector defect: the measurement is on file.
         assert "nothing in the running app installs it" in row["install_gap"]
 
 

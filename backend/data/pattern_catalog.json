@@ -568,6 +568,42 @@
       "short_description": "Two of their pieces stood in a line, so the back one could be won.",
       "family": "Game story",
       "example_fen": null
+    },
+    "mate_in_two": {
+      "human_name": "Checkmate was there in two moves",
+      "family": "Forcing sequences",
+      "example_fen": null,
+      "short_description": "Two moves would have ended the game, whatever the reply."
+    },
+    "back_rank_mate": {
+      "human_name": "Back-rank checkmate",
+      "family": "Forcing sequences",
+      "example_fen": null,
+      "short_description": "The king is trapped on its own back rank by its own pawns, and a rook or queen gives mate along that rank."
+    },
+    "smothered_mate": {
+      "human_name": "Smothered checkmate",
+      "family": "Forcing sequences",
+      "example_fen": null,
+      "short_description": "A knight gives mate while the king is hemmed in on every side by its own pieces."
+    },
+    "arabian_mate": {
+      "human_name": "Arabian checkmate",
+      "family": "Forcing sequences",
+      "example_fen": null,
+      "short_description": "A rook and a knight mate a king in the corner, the knight guarding the rook and covering the escape."
+    },
+    "hook_mate": {
+      "human_name": "Hook checkmate",
+      "family": "Forcing sequences",
+      "example_fen": null,
+      "short_description": "A rook mates beside the king, guarded by a knight, which is itself guarded by a pawn."
+    },
+    "swallows_tail_mate": {
+      "human_name": "Swallow's-tail checkmate",
+      "family": "Forcing sequences",
+      "example_fen": null,
+      "short_description": "The queen mates from beside the king while its two straight flight squares are blocked by its own men."
     }
   }
 }

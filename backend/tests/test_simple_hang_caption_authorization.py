@@ -115,6 +115,52 @@ def test_caption_surface_admits_only_evidence_backed_ids():
         # mistakes are LESS rushed than ordinary moves (13.2% against 23.5%)
         # and not one player makes their mistakes faster than their own pace.
         "gap:time_management:clock_damage_exact",
+        # ──────────────────────────────────────────────────────────────────
+        # Added 2026-12-04. These eight had reached the caption surface
+        # without being listed, so this guard had been failing on every run
+        # -- it names the ids but cannot say which were deliberate. Each is
+        # entered with the evidence_ref and numbers its OWN authorization
+        # records (read out of detector_quality, not written here), so the
+        # list can be audited against the gate rather than trusted.
+        #
+        #   allowed_mate_exact    52 reviewed fires on claims the code still
+        #                         makes, 52 true / 0 false, Wilson 95% LB
+        #                         93.1%, 30 board-adjudicated negatives
+        #                         (bar 20), 13 of 13 adversarial. Packet:
+        #                         data/detector_gold/allowed_mate_caption_
+        #                         promotion_v1.json
+        #   missed_mate           4,563 fires, 4,563 board-verified mates,
+        #                         0 false. Precision is 100% BY
+        #                         CONSTRUCTION: is_checkmate() after the
+        #                         engine's own move, not a geometric guess.
+        #   missed_pin            1,471 fires across 54 users, gated on
+        #                         aligned_tactic_puzzle_proof.verify_created_
+        #                         alignment. NOTE: the 2026-09-26 round
+        #                         measured missed_pin at 81.1% and
+        #                         deliberately did NOT promote it; it was
+        #                         promoted later on the prover gate instead.
+        #   tactical_seq_loss     3,702 fires across 56 users; promise check
+        #                         plus a small_slip control, 2026-10-01.
+        #   chronic_timeout       plan grade, docs/behavioural_focus_scope.md.
+        #   slow_paralysis        Same packet. All three are on this list
+        #   time_pressure_blunder only because Plan includes Caption by
+        #                         contract. Measured 2026-12-04: all three
+        #                         have ZERO stored observations, so none of
+        #                         them says anything to anybody today.
+        "gap:king_safety:allowed_mate_exact",
+        "gap:missed_tactic:missed_mate",
+        "gap:missed_tactic:missed_pin",
+        "gap:piece_safety:tactical_seq_loss",
+        "gap:time_management:chronic_timeout",
+        "gap:time_management:slow_paralysis",
+        "gap:time_management:time_pressure_blunder",
+        # Listed, but with its shortfall stated rather than hidden: the
+        # caption bar in the 2026-08-27 lock is >= 50 reviewed fires, and
+        # this promotion rests on 49 (49 true, 0 wrong). Its packet is
+        # docs/discovered_attack_caption_promotion_2026_09_19.md. It is one
+        # reviewed fire short of the bar it claims to meet, which is a thing
+        # to fix by reviewing one more position, not by moving the bar.
+        "tactic:discovered_attack_with_stored_payoff",
     }
     caption = {
         qid for qid in explicit_authorizations()

@@ -262,6 +262,21 @@ def _decisive(observation: Mapping[str, Any]) -> bool:
     return bool(practical.decisiveness_changed)
 
 
+def _bus_claim(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The detector-bus fire on this move that may be shown, or None.
+
+    Imported lazily and failing to None, because this function is on the
+    read path of every game review: a broken or missing detector bus must
+    cost the story nothing it had before.
+    """
+    try:
+        from services.detector_bus_moments import bus_claim
+
+        return bus_claim(observation)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _moment_from(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """One story moment, or None when the observation says nothing sharp."""
     subtype = observation.get("subtype")
@@ -270,6 +285,13 @@ def _moment_from(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     flags = [name for name in _POSITIVE_FLAGS if observation.get(name) is True]
 
     family = str(pattern) if pattern else None
+    # The English a bus claim brings with it. None for every observation the
+    # older system classified, which is what keeps this function's existing
+    # behaviour byte-identical on those rows.
+    bus_name = None
+    # Resolved once. `bus_claim` returns immediately when the observation
+    # already carries a subtype, so the common row pays one dict lookup.
+    claim = _bus_claim(observation)
     if subtype and pattern:
         label_id, polarity = str(subtype), "negative"
         quality_id = f"gap:{pattern}:{subtype}"
@@ -283,6 +305,22 @@ def _moment_from(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         best_flag = max(flags, key=lambda f: _POSITIVE_STRENGTH.get(f, 0))
         label_id, polarity, quality_id = best_flag, "positive", None
         strength = _POSITIVE_STRENGTH.get(best_flag, 0)
+    elif claim is not None:
+        # THE READ THAT WAS MISSING. Every detector in the 523-row catalogue
+        # runs on every stored move and writes its verdict to
+        # `move_observations.detectors`; measured 2026-12-04, nothing in the
+        # application had ever read that field, so no catalogue detector
+        # could reach a player at any grade. See detector_bus_moments for
+        # the three fail-closed conditions a claim must meet.
+        #
+        # Placed LAST on purpose. A move the older system classified, or one
+        # carrying a positive, keeps exactly the sentence it has today; this
+        # branch only speaks where the story would otherwise have said
+        # nothing at all.
+        label_id, polarity = str(claim["label_id"]), "negative"
+        quality_id = str(claim["quality_id"])
+        strength = int(claim["strength"])
+        bus_name = claim["display_name"]
     else:
         return None
 
@@ -293,7 +331,7 @@ def _moment_from(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         # The id stays -- it is stable, and an audit has to be able to tie a
         # shown line back to the detector that claimed it. The English rides
         # alongside rather than replacing it.
-        "display_name": _display_name(label_id, polarity),
+        "display_name": bus_name or _display_name(label_id, polarity),
         "display_detail": _display_detail(label_id),
         "move_number": observation.get("move_number"),
         "ply": observation.get("ply"),
