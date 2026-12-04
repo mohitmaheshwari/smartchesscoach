@@ -60,9 +60,9 @@ export function StopFlash({ id, title, subtitle }) {
         animate={{ opacity: [0, 1, 1, 0], x: ["-40%", "0%", "0%", "30%"], filter: ["blur(8px)", "blur(0px)", "blur(0px)", "blur(6px)"] }}
         transition={{ duration: 1.7, times: [0, 0.2, 0.7, 1], ease: "easeOut" }}
       >
-        <div className="font-serif text-display drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]">{title}</div>
+        <div className="font-serif text-[clamp(2.75rem,12vw,5rem)] leading-none drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]">{title}</div>
         {subtitle && (
-          <div className="mt-1 text-meta font-semibold uppercase tracking-[0.3em] text-white/80">{subtitle}</div>
+          <div className="mt-3 text-note font-semibold uppercase tracking-[0.35em] text-white/85">{subtitle}</div>
         )}
       </motion.div>
     </div>

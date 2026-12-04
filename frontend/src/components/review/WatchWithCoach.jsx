@@ -663,9 +663,11 @@ function WatchPlayer({ session, userColor, onClose }) {
                 </motion.span>
               )}
             </div>
-            <div className="mt-2">
-              <CaptureTray baseFen={trayBase} fen={fen} userColor={userColor} />
-            </div>
+            {(phase !== "end" || trapStep !== null) && (
+              <div className="mt-2">
+                <CaptureTray baseFen={trayBase} fen={fen} userColor={userColor} />
+              </div>
+            )}
           </div>
           </div>
 
@@ -802,11 +804,14 @@ function WatchPlayer({ session, userColor, onClose }) {
             )}
 
             {actions && (
-              <div className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t border-border bg-background/95 px-4 pt-3 backdrop-blur
+              <motion.div key={`${phase}-${stopIdx}-${beatIdx === 0 ? "ask" : "beats"}`}
+                          initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: phase === "stop" && beatIdx === 0 ? 1.4 : 0, duration: 0.3 }}
+                          className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t border-border bg-background/95 px-4 pt-3 backdrop-blur
                               pb-[max(12px,env(safe-area-inset-bottom,0px))] lg:static lg:z-auto lg:mt-7 lg:flex-wrap lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
                    data-testid="watch-actions">
                 {actions}
-              </div>
+              </motion.div>
             )}
           </section>
         </div>
