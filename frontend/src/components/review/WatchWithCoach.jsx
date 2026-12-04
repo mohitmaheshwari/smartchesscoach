@@ -32,6 +32,7 @@ import { API } from "@/App";
 import LichessBoard from "@/components/LichessBoard";
 import { Button } from "@/components/ui/button";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
+import { EXPERIENCE_V1_ENABLED } from "@/lib/experience";
 
 import spokenChess from "./spokenChess";
 
@@ -232,7 +233,8 @@ function WatchOverlay({ gameId, userColor, onClose }) {
   const preparing = !error && (!data || data.state === "preparing");
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-background text-foreground"
+    // Portalled outside the app root, so it carries the app's theme scope itself.
+    <div className={`fixed inset-0 z-[100] flex flex-col bg-background text-foreground ${EXPERIENCE_V1_ENABLED ? "experience-v1" : ""}`}
          role="dialog" aria-modal="true" aria-label="Watch with coach" data-testid="watch-overlay">
       {ready ? (
         <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} />
@@ -345,6 +347,7 @@ function WatchPlayer({ session, userColor, onClose }) {
   );
   const scrollRef = useRef(null);
   const currentBeatRef = useRef(null);
+  const rememberRef = useRef(null);
 
   const stop = stops[stopIdx] || null;
   const beats = stop?.beats || [];
@@ -423,12 +426,13 @@ function WatchPlayer({ session, userColor, onClose }) {
     }
   }, [phase, stops.length]);
 
-  // Keep the newest coach line in view (on a phone it sits below the board).
+  // Keep the newest coach line, then the Remember card, in view (on a phone
+  // they scroll beneath the pinned board).
   useEffect(() => {
-    if (phase === "stop" && beatIdx > 0) {
-      currentBeatRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    }
-  }, [phase, beatIdx]);
+    if (phase !== "stop" || beatIdx === 0) return;
+    const el = (beatIdx >= beats.length - 1 && rememberRef.current) || currentBeatRef.current;
+    el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [phase, beatIdx, beats.length]);
 
   // A new stop or the end card starts at the top of the panel.
   useEffect(() => {
@@ -605,10 +609,11 @@ function WatchPlayer({ session, userColor, onClose }) {
                                  stopIdx={stopIdx} phase={phase} />}
       />
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto grid max-w-6xl items-start gap-5 px-4 pb-32 pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-10 lg:px-8 lg:pb-10 lg:pt-8">
-          {/* Board */}
-          <div className="w-full lg:sticky lg:top-8 lg:justify-self-end"
-               style={{ maxWidth: "min(640px, calc(100dvh - 11rem))" }}>
+        <div className="mx-auto grid max-w-6xl items-start gap-4 px-4 pb-32 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-10 lg:px-8 lg:pb-10 lg:pt-8">
+          {/* Board: pinned under the top bar on a phone, so the coach's lines
+              scroll beneath it and the move being played stays in sight. */}
+          <div className="sticky top-0 z-[5] -mx-4 bg-background px-4 pb-1 pt-4 lg:top-8 lg:mx-0 lg:bg-transparent lg:p-0">
+          <div className="mx-auto w-full max-w-[min(640px,calc(100dvh_-_22rem))] lg:mr-0 lg:max-w-[min(640px,calc(100dvh_-_11rem))]">
             <div className="aspect-square w-full overflow-hidden rounded-card shadow-[0_18px_50px_-24px_rgba(0,0,0,0.45)] ring-1 ring-border">
               <LichessBoard
                 fen={fen}
@@ -621,7 +626,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                 onMove={answering ? onAnswer : undefined}
               />
             </div>
-            <div className="mt-3 flex min-h-7 items-center justify-between gap-3">
+            <div className="mt-2 flex min-h-7 items-center justify-between gap-3 lg:mt-3">
               <span className="text-note tabular-nums text-muted-foreground">
                 {phase === "stop" && stop ? `Move ${stop.move_number}` : `Move ${moveNumberAt(Math.min(ply, lastPly))}`}
               </span>
@@ -631,6 +636,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                 </Chip>
               )}
             </div>
+          </div>
           </div>
 
           {/* Coach panel */}
@@ -692,7 +698,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                       const newLabel = style && (i === 0 || beats[i].board !== b.board);
                       return (
                         <li key={i} ref={current ? currentBeatRef : null}
-                            className={`relative transition-opacity duration-300 ${current ? "" : "opacity-55"}`}>
+                            className={`relative transition-opacity duration-300 scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_22rem)_+_5rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8 ${current ? "" : "opacity-55"}`}>
                           <span className={`absolute -left-[26px] top-2 h-2.5 w-2.5 rounded-full ring-4 ring-card ${
                             style ? style.dot : "bg-muted-foreground"}`} />
                           {newLabel && <Chip className={`mb-2 ${style.chip}`}>{style.label}</Chip>}
@@ -704,7 +710,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                 )}
 
                 {lastBeat && stop.remember && (
-                  <div className="rounded-card border border-primary/25 bg-primary/10 p-4" data-testid="watch-remember">
+                  <div ref={rememberRef} className="rounded-card border border-primary/25 bg-primary/10 p-4 scroll-mt-[calc(min(100vw_-_2rem,100dvh_-_22rem)_+_5rem)] scroll-mb-28 lg:scroll-mt-8 lg:scroll-mb-8" data-testid="watch-remember">
                     <div className="mb-2 flex items-center gap-2">
                       <Lightbulb className="h-4 w-4 text-primary" />
                       <span className={`${EYEBROW} text-primary`}>Remember</span>
