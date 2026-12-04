@@ -25,6 +25,8 @@ import LichessBoard from "@/components/LichessBoard";
 import { Button } from "@/components/ui/button";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 
+import spokenChess from "./spokenChess";
+
 const GAME_STEP_MS = 420;
 const LINE_STEP_MS = 750;
 const POLL_MS = 20000;
@@ -104,7 +106,7 @@ function useVoice(on) {
     const synth = window.speechSynthesis;
     if (!on || !synth || !text) return;
     synth.cancel();
-    synth.speak(new SpeechSynthesisUtterance(text));
+    synth.speak(new SpeechSynthesisUtterance(spokenChess(text)));
   }, [on]);
 }
 

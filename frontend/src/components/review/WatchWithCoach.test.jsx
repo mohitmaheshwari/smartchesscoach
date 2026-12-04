@@ -7,6 +7,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import WatchWithCoach from "./WatchWithCoach";
+import spokenChess from "./spokenChess";
 import FIXTURE from "./watchSession.fixture.json";
 
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
@@ -175,5 +176,29 @@ describe("WatchWithCoach", () => {
     await click("watch-skip");
     await click("watch-answer-move");
     expect(q("board").getAttribute("data-interactive")).toBe("true");
+  });
+});
+
+// Mohit, 2026-12-04: the voice says "bishop to g4", never "B g 4".
+describe("spokenChess", () => {
+  const cases = [
+    ["A natural move here is Bg4.", "A natural move here is bishop to g4."],
+    ["Then Nc6+ is check, and Nxd8 takes their queen.", "Then knight to c6 is check, and knight to d8 takes their queen."],
+    ["In the game you played Qa4+, and it is a fork.", "In the game you played queen to a4, and it is a fork."],
+    ["Suppose you play Nxd4.", "Suppose you play knight takes on d4."],
+    ["You answered e5, you took a pawn with cxd4.", "You answered pawn to e5, you took a pawn with pawn takes on d4."],
+    ["Your knight on f3 and the e5 pawn.", "Your knight on f3 and the e5 pawn."],
+    ["Castling first with O-O kept it level; O-O-O was slower.", "Castling first with castles short kept it level; castles long was slower."],
+    ["Then e8=Q wins.", "Then pawn to e8, promoting to a queen wins."],
+    ["QGA Greedy ...b5 Trap (Qf3)", "QGA Greedy pawn to b5 Trap (queen to f3)"],
+    ["Your king must go to Kf1.", "Your king must go to f1."],
+    ["In the game you pushed e5.", "In the game you pushed the pawn to e5."],
+    ["Rxe7 would take the queen, and Qxe1+ is a fork.", "rook to e7 would take the queen, and queen takes on e1 is a fork."],
+  ];
+  it.each(cases)("%s", (text, spoken) => {
+    expect(spokenChess(text)).toBe(spoken);
+  });
+  it("leaves words that look like squares alone", () => {
+    expect(spokenChess("Before you take, look at a8 from the side.")).toBe("Before you take, look at a8 from the side.");
   });
 });
