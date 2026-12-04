@@ -179,7 +179,8 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
         if why is None and quiet(played) and quiet(alt):
             why = "nothing the board can name"
         if why:
-            dropped.append({"ply": r["ply"], "kind": kind, "why": why})
+            dropped.append({"ply": r["ply"], "kind": kind, "why": why, "alt": alt["san"], "alt_label": other[1],
+                            "loss_played": loss_played, "loss_alt": loss_alt, "deep_best": deep_best})
             continue
         stops.append({
             "ply": r["ply"], "move_number": r["ply"] // 2 + 1, "fen": r["fen"], "mover": r["mover"],
