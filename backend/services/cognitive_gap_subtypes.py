@@ -16,6 +16,10 @@ from typing import Any, Dict, Optional, Tuple
 
 import chess
 
+# Safe at module scope: allowed_mate_detector imports only chess and typing,
+# so there is no cycle back into services.
+from services.allowed_mate_detector import detect_allowed_mate
+
 
 _PIECE_VALUES = {"p": 100, "n": 300, "b": 300, "r": 500, "q": 900, "k": 0}
 _SEVERITY_LEVELS = ["minor", "moderate", "critical"]
@@ -131,6 +135,43 @@ def classify_king_safety(mv, opponent_previous, opp_next) -> Tuple[Optional[str]
     except Exception:
         return (None, None)
 
+    # ── allowed_mate_exact — the move walked into a mate PROVED by replaying
+    # the stored continuation to a real board.is_checkmate().
+    #
+    # Wired 2026-12-04. Until then `services/allowed_mate_detector.py` had
+    # exactly one caller in the product -- the admin review queue -- so it was
+    # judged 55 times by a human, promoted to CAPTION grade on that evidence,
+    # and never said a word to a player. A graded detector no surface calls is
+    # not shipped, and the grade hides that rather than showing it.
+    #
+    # FIRST in this function, and above the already-hopeless gate below, for
+    # two separate reasons.
+    #
+    # Precedence: every other subtype here is a PROXY for danger -- squares
+    # attacked near the king, a flank pawn moved, a king still at home -- and
+    # this one is the danger itself, already arrived. Telling a player they
+    # "moved a pawn near their king" about the move that allowed mate in two
+    # is true and useless.
+    #
+    # Above the gate: that gate drops anything at -300 or worse because a
+    # king-safety PROXY means nothing when you are already losing. A proved
+    # forced mate is not a proxy, and it is worth saying at -500. The
+    # already-lost case the gate protects against is covered better by the
+    # detector's own refusal, which is stricter about what it proves: it
+    # abstains when the position was ALREADY mate-scored before the move
+    # (66.5% of candidates), and that is the claim's real precondition.
+    try:
+        _mate = detect_allowed_mate(mv, "white" if board.turn == chess.WHITE
+                                    else "black")
+    except Exception:  # noqa: BLE001
+        _mate = None
+    if _mate:
+        # Severity is not promoted from a base: being mated is terminal, so it
+        # is critical by definition rather than by cp_loss -- which saturates
+        # in these positions and is often absent entirely (25 of 25 sampled
+        # allowed_mate fires stored cp_loss as None).
+        return ("allowed_mate_exact", "critical")
+
     # ── Gate: skip already-hopeless positions (eval_before < -300).
     # A "king safety mistake" when you were already down a queen is not
     # a coaching moment. This is noise, not signal.
@@ -143,6 +184,7 @@ def classify_king_safety(mv, opponent_previous, opp_next) -> Tuple[Optional[str]
     move_number = mv.get("move_number") or 0
     is_white = board.turn == chess.WHITE
     in_endgame = _is_endgame_board(board)
+
 
     # ── king_walked_into_attack — user king moved to a square with attackers > defenders.
     # ONLY in middlegame — in endgame this is endgame technique (should have been

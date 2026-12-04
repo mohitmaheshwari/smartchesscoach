@@ -1146,6 +1146,164 @@ def _grade_for(detector: str) -> str:
     return str(getattr(auth.grade, "value", auth.grade))
 
 
+# ─── does this detector actually reach a player? ───────────────────────────
+#
+# Added 2026-12-04, because the grade does not answer this and the page was
+# letting a reviewer spend a session on a detector that could not speak.
+#
+# `allowed_mate` is the case that forced it: 55 claims judged by hand across
+# three days in September, 52 of them true, promoted to CAPTION on that
+# evidence -- and `detect_allowed_mate` had exactly ONE caller in the whole
+# product, this queue. The review was real, the grade was earned, and the
+# delivery was zero. Nothing on this page said so.
+#
+# The mechanism, measured rather than assumed: `game_story._moment_from`
+# builds the quality_id as f"gap:{pattern}:{subtype}" from the OBSERVATION. So
+# a graded detector reaches a player only if something writes an observation
+# carrying its subtype. Grade and delivery are independent, and both are
+# required.
+#
+# Two mechanisms were tried and rejected before this one:
+#   * scanning cognitive_gap_subtypes.py for returned subtype literals -- it
+#     missed destination_safety_exact, tactical_seq_loss and simple_hang,
+#     which are emitted from their own detector modules. A check that cannot
+#     find three cases we already know about is not a check.
+#   * one indexed probe per detector -- correct, but 75 round trips, ~96ms
+#     each against prod.
+# So: ONE aggregation over move_observations, cached. It is a full group-by
+# and takes about 11 seconds cold, which is why it is cached and why it is
+# never on a player's path -- this is an admin page.
+_DELIVERY_TTL_SECONDS = 600
+_delivery_cache: Dict[str, Any] = {"at": None, "counts": {}}
+
+
+async def _emitted_subtype_counts() -> Dict[str, int]:
+    """subtype -> how many observations carry it. Cached; {} if unavailable."""
+    import time
+
+    now = time.monotonic()
+    cached_at = _delivery_cache.get("at")
+    if cached_at is not None and now - cached_at < _DELIVERY_TTL_SECONDS:
+        return _delivery_cache["counts"]
+    counts: Dict[str, int] = {}
+    try:
+        cursor = db.move_observations.aggregate(
+            [{"$group": {"_id": "$subtype", "n": {"$sum": 1}}}])
+        async for row in cursor:
+            if row.get("_id"):
+                counts[str(row["_id"])] = int(row.get("n") or 0)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[detector-review] delivery census failed: %s", exc)
+        # Never report "does not reach a player" because a query failed. An
+        # absent census is unknown, and unknown says so.
+        return {}
+    _delivery_cache.update({"at": now, "counts": counts})
+    return counts
+
+
+def _delivery_for_quality_id(
+    quality_id: Optional[str], grade: str, counts: Dict[str, int],
+) -> Dict[str, Any]:
+    """Whether this graded claim can change what a player is told.
+
+    `reaches_player` is deliberately three-valued. "unknown" is not a hedge:
+    only the game-story path is determined here, and a `tactic:`, `concept:`
+    or `curriculum:` id travels a different one. Printing "no" for those would
+    be a confident wrong answer, which is the failure this whole field exists
+    to correct.
+    """
+    if not quality_id:
+        return {"reaches_player": "no", "fires": None, "quality_id": None,
+                "why": "Not in the authorization table, so it fails closed "
+                       "to shadow. A ruling here cannot promote anything."}
+    if grade in ("shadow", "disabled"):
+        return {"reaches_player": "no", "fires": counts.get(
+                    quality_id.split(":")[-1]), "quality_id": quality_id,
+                "why": "Grade is %s: it may be stored and counted, never "
+                       "shown. Rulings here build the promotion packet."
+                       % grade}
+    if not quality_id.startswith("gap:"):
+        return {"reaches_player": "unknown", "fires": None,
+                "quality_id": quality_id,
+                "why": "Graded %s, but its delivery path is not the game "
+                       "story, so this page does not determine it." % grade}
+    if not counts:
+        return {"reaches_player": "unknown", "fires": None,
+                "quality_id": quality_id,
+                "why": "Graded %s; the observation census is unavailable, so "
+                       "delivery is undetermined." % grade}
+
+    subtype = quality_id.split(":")[-1]
+    fires = counts.get(subtype, 0)
+    if fires:
+        return {"reaches_player": "yes", "fires": fires,
+                "quality_id": quality_id,
+                "why": "Graded %s and %d stored observations carry the "
+                       "subtype, so this is on cards now." % (grade, fires)}
+    return {"reaches_player": "no", "fires": 0, "quality_id": quality_id,
+            "why": "GRADED %s BUT NOT WIRED: no stored observation carries "
+                   "the subtype `%s`, so nothing can render it. The grade is "
+                   "earned and the delivery is zero -- a classifier has to "
+                   "emit it, and existing games need a re-derive." % (
+                       grade, subtype)}
+
+
+def _delivery_for(detector: str, counts: Dict[str, int]) -> Dict[str, Any]:
+    """The same answer, addressed by this page's queue id."""
+    return _delivery_for_quality_id(
+        DETECTOR_QUALITY_IDS.get(detector), _grade_for(detector), counts)
+
+
+def _product_delivery(counts: Dict[str, int]) -> Dict[str, Any]:
+    """Delivery across the WHOLE authorization table, not just this page.
+
+    This exists because the page's own denominator is misleading on its own.
+    53 of the 62 queues here are `principle_*`, none of which has ever been
+    graded, so "1 of 62 reach a player" is true of this page and says almost
+    nothing about the product. The question worth answering -- how many
+    detectors talk to a player at all -- has to be asked of
+    `_AUTHORIZATIONS`, which is where the right to speak is held.
+
+    Scoped to `gap:` ids on purpose: those are the ones whose delivery is
+    decided by the game-story path this census can see. Everything else is
+    reported as undetermined rather than guessed.
+    """
+    from services.detector_quality import explicit_authorizations
+
+    auth = explicit_authorizations()
+    speaking, unwired, gagged = [], [], []
+    for quality_id in sorted(auth):
+        if not quality_id.startswith("gap:"):
+            continue
+        grade = str(getattr(auth[quality_id].grade, "value",
+                            auth[quality_id].grade))
+        row = _delivery_for_quality_id(quality_id, grade, counts)
+        entry = {"quality_id": quality_id, "grade": grade,
+                 "fires": row.get("fires")}
+        if row["reaches_player"] == "yes":
+            speaking.append(entry)
+        elif grade in ("plan", "caption"):
+            unwired.append(entry)
+        else:
+            gagged.append(entry)
+    speaking.sort(key=lambda e: -(e["fires"] or 0))
+    return {
+        "talking_to_players": len(speaking),
+        "graded_gap_ids": len(speaking) + len(unwired) + len(gagged),
+        "graded_but_unwired": len(unwired),
+        "gagged_by_grade": len(gagged),
+        "speaking": speaking,
+        "unwired": unwired,
+        "note": (
+            "`talking_to_players` is the only number here that means a player "
+            "is being told something: the claim is graded plan or caption AND "
+            "stored observations carry its subtype. Counted over gap: ids "
+            "only, because their delivery runs through the game story, which "
+            "this census can see."
+        ),
+    }
+
+
 # ─── tempo loss in the opening (CANDIDATE, docs/tempo_loss_scope.md) ────
 #
 # Not a registered detector. It exists in this queue only, so Mohit can rule
@@ -2460,18 +2618,53 @@ async def list_review_detectors(user: User = Depends(require_admin)):
 
     names = {str(item.get("id")): str(item.get("name") or item.get("id"))
              for item in PRINCIPLES}
+    # The census is cached for ten minutes; see _emitted_subtype_counts.
+    counts = await _emitted_subtype_counts()
     out = []
     for key in sorted(_producers()):
         if key.startswith("principle_"):
             pid = key[len("principle_"):].upper()
-            out.append({"id": key, "label": names.get(pid, pid),
-                        "group": "principle", "principle_id": pid})
+            row = {"id": key, "label": names.get(pid, pid),
+                   "group": "principle", "principle_id": pid}
         else:
-            out.append({"id": key, "label": key.replace("_", " "),
-                        "group": "detector"})
-    return {"detectors": out,
-            "counts": {"total": len(out),
-                       "principles": sum(1 for d in out if d["group"] == "principle")}}
+            row = {"id": key, "label": key.replace("_", " "),
+                   "group": "detector"}
+        row["grade"] = _grade_for(key)
+        # The field this page was missing: a grade says a detector is ALLOWED
+        # to speak, never that anything asks it to.
+        row["delivery"] = _delivery_for(key, counts)
+        out.append(row)
+
+    reaching = [d for d in out if d["delivery"]["reaches_player"] == "yes"]
+    graded_unwired = [
+        d for d in out
+        if d["delivery"]["reaches_player"] == "no"
+        and d["grade"] in ("plan", "caption")
+    ]
+    return {
+        "detectors": out,
+        "counts": {
+            "total": len(out),
+            "principles": sum(1 for d in out if d["group"] == "principle"),
+            # Scoped to THIS PAGE's queues. Small on purpose and easy to
+            # misread: most queues here are ungraded principles. Read
+            # `product` for the number that describes the product.
+            "reaching_a_player": len(reaching),
+            "graded_but_unwired": len(graded_unwired),
+            "census_available": bool(counts),
+        },
+        "counts_note": (
+            "`reaching_a_player` counts queues ON THIS PAGE whose graded "
+            "subtype appears on stored observations. 53 of these queues are "
+            "ungraded principles, so this number understates the product -- "
+            "use `product.talking_to_players` for that. "
+            "`graded_but_unwired` are plan- or caption-grade detectors that "
+            "have earned the right to speak and have no way to: reviewing "
+            "them further changes nothing until a classifier emits the "
+            "subtype."
+        ),
+        "product": _product_delivery(counts) if counts else None,
+    }
 
 
 @router.get("/admin/detector-review/next")

@@ -38,8 +38,15 @@ WAIVERS = "data/detector_waivers.json"
 # What each derived status means, shown on the board itself so nobody has
 # to read this file to know what a chip is claiming.
 STATUS_MEANING = {
-    "CAPTION": "Registered, measured against outside labels, and allowed "
-               "to speak to a player.",
+    # Corrected 2026-12-04. This used to read "allowed to speak to a player",
+    # which conflated two different gates: the GRADE, and whether the
+    # detector's output has ever been checked (`runtime_validated`).
+    # is_authorized requires BOTH. All five CAPTION rows today are
+    # runtime-unvalidated, so caption grade and zero delivery coexist, and
+    # the old wording made that impossible to see. Read `reaches_player`.
+    "CAPTION": "Registered and caption-grade. NOT necessarily speaking: "
+               "is_authorized also requires that the detector's output has "
+               "been checked (runtime_validated). Read reaches_player.",
     "PLAN": "Registered and allowed to shape a training plan.",
     "SHADOW": "Registered and running: it records what it finds, and is "
               "not allowed to say it yet.",
@@ -79,6 +86,35 @@ def build(root: str, prev_path: str) -> Dict[str, Any]:
     from services import detector_quality as dq
     from services import detector_evidence as de
 
+    # ─── PRODUCTION FIRST, then the potential. Order matters here. ─────────
+    #
+    # This script used to call de.install() before reading any grade, and
+    # that is why the board was wrong. Measured 2026-12-04:
+    #
+    #   `detector_evidence.install()` is called by THIS SCRIPT and by tests,
+    #   and NOWHERE in the live application. `server.py` does not import
+    #   services.detector_evidence at all -- checked by importing server and
+    #   looking in sys.modules. Importing the module is not enough either:
+    #   with the import alone `shape:mate_in_one` is shadow and
+    #   is_authorized(CAPTION) is False; only after install() does it become
+    #   caption and True.
+    #
+    # So the 43 measurements on file grant grades inside this script and
+    # inside no running process. The board printed "12 CAPTION -- allowed to
+    # speak to a player" for detectors that are shadow in production. A board
+    # that reports a status existing only in the script that draws the board
+    # is worse than a hand-written one, because it looks derived.
+    #
+    # Both numbers are now carried. `status` is what production does.
+    # `status_if_measurements_installed` is what one wire would buy.
+    prod_grade: Dict[str, str] = {}
+    prod_speaks: Dict[str, bool] = {}
+    for did_, spec_ in bus.registry().items():
+        qid = spec_.quality_id
+        prod_grade[qid] = getattr(dq.get_authorization(qid).grade, "value",
+                                  "shadow").upper()
+        prod_speaks[qid] = dq.is_authorized(qid, dq.QualitySurface.CAPTION)
+
     de.install()
 
     catalogue = _load_catalogue(root)
@@ -102,8 +138,24 @@ def build(root: str, prev_path: str) -> Dict[str, Any]:
         spec = registry.get(did)
         if spec is not None:
             auth = dq.get_authorization(spec.quality_id)
-            grade = getattr(auth.grade, "value", str(auth.grade)).upper()
-            row["status"] = grade if grade in STATUS_MEANING else "SHADOW"
+            installed = getattr(auth.grade, "value", str(auth.grade)).upper()
+            installed = installed if installed in STATUS_MEANING else "SHADOW"
+            # Production: no install() runs there, so this is what the gate
+            # actually answers for a player today.
+            live = prod_grade.get(spec.quality_id, "SHADOW")
+            row["status"] = live if live in STATUS_MEANING else "SHADOW"
+            row["status_if_measurements_installed"] = installed
+            row["reaches_player"] = bool(prod_speaks.get(spec.quality_id))
+            if installed != row["status"]:
+                row["install_gap"] = (
+                    "A measurement on file would make this %s, but nothing in "
+                    "the running app installs it: detector_evidence.install() "
+                    "is called only by this build script and by tests, so the "
+                    "gate answers %s for a player."
+                    % (installed.lower(), row["status"].lower())
+                )
+            else:
+                row["install_gap"] = ""
             row["bucket"] = "wired"
             row["scope"] = spec.scope
             row["quality_id"] = spec.quality_id
@@ -160,6 +212,9 @@ def build(root: str, prev_path: str) -> Dict[str, Any]:
             row["algorithm"] = ""
             row["evidence"] = ""
             row["grade_source"] = ""
+            row["status_if_measurements_installed"] = "WAIVED"
+            row["reaches_player"] = False
+            row["install_gap"] = ""
             row["note"] = old.get("note", "")
             row["confound"] = old.get("confound", "")
 
@@ -177,6 +232,13 @@ def build(root: str, prev_path: str) -> Dict[str, Any]:
         "generated_by": "backend/scripts/build_detector_board.py",
         "registered": registered,
         "waived": len(detectors) - registered,
+        # The only number on this board that means a player is told
+        # something. Everything else counts work, not delivery.
+        "reaches_a_player": sum(1 for d in detectors if d.get("reaches_player")),
+        "blocked_by_install_gap": sum(1 for d in detectors if d.get("install_gap")),
+        "caption_grade_but_output_never_checked": sum(
+            1 for d in detectors
+            if d["status"] == "CAPTION" and not d.get("reaches_player")),
         "detectors": detectors,
         "categories": cats,
         "status_meaning": STATUS_MEANING,
