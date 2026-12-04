@@ -430,6 +430,18 @@ didn't take on b2. Good:", then the same reason.
 
 ### 9.3 In scope (replaces the stop kinds in section 3)
 
+- **No new machinery** (Mohit, 2026-12-04: "we already have mechanism to understand
+  the board from the stockfish line and run LLM"). The line walker
+  (`watch_session/lines.py` `walk`) already replays Stockfish's line, names each
+  move the board provers call mate, fork, skewer or free piece, counts what each
+  side loses and never cuts mid-trade; the writer and checks already word it. The
+  "natural move fails" stop (`picker.py` `tempting_fails`, where the Re1 stop came
+  from) is this stop already. The change is three filters on the picker:
+  the failing move must be a capture that wins material on the spot; the loss
+  must show within the opponent's first three moves; and the Maia bar for this
+  kind is 1 in 10, not the current 15% (at 15% the trapped-queen example, Qxb2 at
+  10%, is lost: 13 of the 16 would remain).
+
 - **Your costly move:** the move played, then the good move. Same cost and
   "no longer clearly better" rules as section 3.
 - **Looks free but loses, avoided:** either side. At most one per game: the most
