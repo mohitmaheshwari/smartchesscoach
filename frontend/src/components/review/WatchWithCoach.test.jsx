@@ -21,6 +21,7 @@ jest.mock("@/lib/analytics", () => ({
   ANALYTICS_EVENTS: {
     WATCH_STARTED: "watch_started", WATCH_STOP_REACHED: "watch_stop_reached",
     WATCH_STOP_ANSWERED: "watch_stop_answered", WATCH_FINISHED: "watch_finished", WATCH_CLOSED: "watch_closed",
+    WATCH_TRAP_LINE_SHOWN: "watch_trap_line_shown",
   },
   track: (...args) => mockTrack(...args),
 }), { virtual: true });
@@ -109,6 +110,60 @@ describe("WatchWithCoach", () => {
     expect(events.filter((e) => e === "watch_stop_answered")).toHaveLength(stops.length);
     expect(events).toContain("watch_started");
     expect(events).toContain("watch_finished");
+  });
+
+  // Section 8: the opening name, the opening note and the closing card's trap to know.
+  const OPENING_SESSION = {
+    state: "ready",
+    session: {
+      game_id: "g", user_color: "white", stops: [],
+      moves: ["e2e4", "c7c5", "g1f3", "b8c6", "d2d4", "c5d4", "c2c3", "e7e5"],
+      opening: "Sicilian Defense: Open",
+      opening_note: { ply: 6, move_number: 4, name: "Sicilian Defense: Open", main_san: "Nxd4", played_san: "c3", is_user: true },
+      trap_to_know: { name: "Caro-Kann Smothered Mate", family: "Caro-Kann Defense", setup_plies: 9,
+                      moves: ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Nd7", "Qe2", "Ngf6", "Nd6#"] },
+    },
+  };
+
+  it("names the opening and pauses on the opening note while the game plays", async () => {
+    jest.useFakeTimers();
+    try {
+      mockApi({ available: true, watch: OPENING_SESSION });
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+      expect(q("watch-opening").textContent).toContain("Sicilian Defense: Open");
+      for (let i = 0; i < 6; i += 1) await act(async () => { jest.advanceTimersByTime(420); });
+      await act(async () => { jest.advanceTimersByTime(0); });
+      expect(q("watch-note").textContent).toContain("A main move here is Nxd4. You played c3.");
+      await act(async () => { jest.advanceTimersByTime(4000); });
+      expect(q("watch-note")).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("offers a trap to know from this opening on the closing card and plays its line", async () => {
+    jest.useFakeTimers();
+    try {
+      mockApi({ available: true, watch: OPENING_SESSION });
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+      await click("watch-skip");
+      expect(q("watch-end").textContent).toContain("A trap to know in the Caro-Kann Defense");
+      expect(q("watch-end").textContent).toContain("Caro-Kann Smothered Mate");
+      const before = q("board").getAttribute("data-fen");
+      await click("watch-trap-line");
+      for (let i = 0; i < 11; i += 1) await act(async () => { jest.advanceTimersByTime(750); });
+      expect(q("board").getAttribute("data-fen")).not.toBe(before);
+      expect(q("board").getAttribute("data-fen").startsWith("r1bqkb1r/pp1npppp/2pN1n2/")).toBe(true);
+      expect(mockTrack.mock.calls.map((c) => c[0])).toContain("watch_trap_line_shown");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("lets the player answer by moving a piece", async () => {

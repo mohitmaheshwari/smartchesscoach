@@ -6,9 +6,10 @@ import chess
 import pytest
 
 from services.watch_session.lines import walk
+from services.watch_session.opening import departures, opening_name, trap_encounters, trap_to_know
 from services.watch_session.picker import UnsupportedGame, game_moves
 from services.watch_session.view import public_session
-from services.watch_session.writer import code_checks, framing_problems, packet
+from services.watch_session.writer import code_checks, framing_problems, name_problems, packet
 
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
 
@@ -135,6 +136,62 @@ def test_variant_games_are_refused_before_the_engine_sees_them():
 
 def test_a_standard_game_reads():
     assert len(game_moves('[Event "x"]\n\n1. e4 e5 2. Nf3 Nc6 *')) == 4
+
+
+def _moves(sans):
+    b = chess.Board()
+    out = []
+    for s in sans.split():
+        mv = b.parse_san(s)
+        out.append(mv)
+        b.push(mv)
+    return out
+
+
+def test_the_opening_is_named_from_the_moves():
+    assert opening_name(_moves("e4 c5 Nf3 Nc6 d4 cxd4"))["name"].startswith("Sicilian Defense")
+
+
+def test_leaving_the_named_lines_is_found_without_an_engine():
+    # 96f6017e (Round 2): 4.c3 where Nxd4 is the named move.
+    deps = departures(_moves("e4 c5 Nf3 Nc6 d4 cxd4 c3 e5"))
+    white = [d for d in deps if d["fen"].split()[1] == "w"][0]
+    assert white["ply"] == 6
+    b = chess.Board(white["fen"])
+    assert b.san(white["played"]) == "c3" and "Nxd4" in {b.san(m) for m in white["named"]}
+
+
+def test_a_known_trap_is_seen_avoided_or_fallen_into():
+    avoided = [e for e in trap_encounters(_moves("e4 e5 Nf3 Nf6 Nxe5 d6")) if e["trap"]["name"] == "Petroff Marshall Trap"]
+    assert avoided and avoided[0]["kind"] == "avoided" and avoided[0]["ply"] == 5
+    fell = [e for e in trap_encounters(_moves("e4 e5 Nf3 Nf6 Nxe5 Nxe4")) if e["trap"]["name"] == "Petroff Marshall Trap"]
+    assert fell and fell[0]["kind"] == "fell"
+
+
+def test_a_trap_to_know_comes_from_the_games_own_opening():
+    t = trap_to_know(_moves("e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3"), "black")
+    assert t and t["name"] == "Caro-Kann Smothered Mate" and t["victim"] == "black"
+    # 2026-12-04 smoke run: 1.e4 e5 2.Nf3 Nc6 alone offered an Italian trap to a Ponziani.
+    assert trap_to_know(_moves("e4 e5 Nf3 Nc6 c3 Bc5 d4"), "black") is None
+
+
+def test_an_opening_or_trap_name_must_be_in_the_facts():
+    stop = {**_stop(), "opening": {"name": "Sicilian Defense: Open"}}
+    ok = _ans(("What would you play here?", "position", 0), ("This is the Sicilian Defense.", "played", 1))
+    assert name_problems(ok, stop) == []
+    bad = _ans(("What would you play here?", "position", 0), ("This is like Scholar's Mate.", "played", 1))
+    assert [p["check"] for p in name_problems(bad, stop)] == ["name_not_in_facts"]
+
+
+def test_public_session_carries_the_opening_note_and_the_trap_to_know():
+    note = {"ply": 6, "move_number": 4, "name": "Sicilian Defense: Open", "main_san": "Nxd4", "played_san": "c3",
+            "is_user": True}
+    ttk = {"key": "k", "name": "Caro-Kann Smothered Mate", "setter": "white", "victim": "black",
+           "moves": ["e4", "c6"], "setup_plies": 1, "family": "Caro-Kann Defense"}
+    out = public_session({"game_id": "g", "moves_uci": [], "stops": [], "opening": {"name": "Sicilian Defense: Open"},
+                          "opening_note": note, "trap_to_know": ttk})
+    assert out["opening"] == "Sicilian Defense: Open" and out["opening_note"] == note
+    assert set(out["trap_to_know"]) == {"name", "family", "moves", "setup_plies"}
 
 
 if __name__ == "__main__":

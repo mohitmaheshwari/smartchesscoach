@@ -39,7 +39,7 @@ Ask = Callable[[str, str, Dict[str, Any], str], Tuple[Dict[str, Any], Optional[f
 
 SAN_RE = re.compile(r"\b(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?"
                     r"|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][1-8](?:=[QRBN])?[+#]?)")
-BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap"]
+BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap"]
 
 SYSTEM = """You are a friendly chess coach sitting next to a club player (rated about 600-1500, maybe reading in a second language) while you watch one of their games together, like a streamer. You are given FACTS about one position from the game. Write what you say at this stop.
 
@@ -63,6 +63,9 @@ Hard rules:
 - When you say what one side lost in a line, also say what they took back in the same line. Never leave out a recapture.
 - Say which move took which piece only as "captures in this line" says. Never give one move a capture another move made.
 - Never say "a lot of", "most" or "many" players.
+- OPENING stops (the facts have "opening at this position" and a line marked as a main move): name the opening exactly as the facts write it, then show the main move and what was played, and where each line leads, as the facts say. Call it "a main move", never "the usual move" or "the most common move". Never explain an opening's plans, ideas or history: say only what the facts say.
+- KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
+- Never name an opening or a trap that is not written in the facts.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -84,6 +87,7 @@ CHECKER_SYSTEM = """You check a chess coach's script against the FACTS it was wr
 - VERDICT: the sentence says who is better, or calls a move good, a good try, a mistake or bad, against "who is better at the end of this line" in the facts.
 - DENIAL: the sentence denies a pattern the facts name (for example "not really free" when the facts say free piece).
 - HAPPENED: the sentence tells a move or line that did not happen in the game as if it did (for example "Rxe7 took the queen" when only the line marked as played in the game happened), or tells the game's own moves as if they had not happened. The "remember" line is checked too.
+- NAME: the sentence names an opening or a trap that is not written in the facts, or explains an opening's plans, ideas or history beyond the facts.
 - INVENTED: the sentence states a capture, check, fork, skewer, mate, threat or piece won that is not in the facts, or says a move took a piece that "captures in this line" gives to a different move.
 If every sentence is consistent with the facts, return an empty list. Do not list a sentence for being vague, incomplete or awkward."""
 
@@ -91,7 +95,7 @@ CHECKER_SCHEMA = {
     "type": "object",
     "properties": {"problems": {"type": "array", "items": {"type": "object", "properties": {
         "where": {"type": "string"}, "sentence": {"type": "string"},
-        "kind": {"type": "string", "enum": ["WHO", "VERDICT", "DENIAL", "INVENTED", "HAPPENED"]},
+        "kind": {"type": "string", "enum": ["WHO", "VERDICT", "DENIAL", "INVENTED", "HAPPENED", "NAME"]},
         "why": {"type": "string"}}, "required": ["where", "sentence", "kind", "why"]}}},
     "required": ["problems"],
 }
@@ -143,7 +147,27 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
             d["a natural move here for a player at the viewer's level"] = True
         if "stronger" in tags:
             d["the move stronger players usually look at here"] = True
+        if "book" in tags:
+            d["a main move here: a move of the named opening lines (call it a main move, never the usual or most common move)"] = True
+        if "known_trap" in tags:
+            d["this is the known trap's line; it did not happen in the game"] = True
         p[f"line starting {b['san']} (board: {b['label']})"] = d
+    if (stop.get("opening") or {}).get("name"):
+        p["opening at this position"] = stop["opening"]["name"]
+    kt = stop.get("known_trap")
+    if kt:
+        user_side = stop["mover"] if mover_is_user else ("black" if stop["mover"] == "white" else "white")
+        setter, victim = _who(kt["setter"] == user_side), _who(kt["victim"] == user_side)
+        first = next((b["san"] for b in stop["branches"] if b["label"] == "known_trap"), kt["tempting_san"])
+        p["known trap"] = {
+            "name": kt["name"], "who sets it": setter, "who can fall into it": victim,
+            "the tempting move that falls into it": kt["tempting_san"],
+            "what happened in the game": {
+                "fell": f"{victim} played {kt['tempting_san']} and fell into it; the game's line is the trap",
+                "avoided": f"{victim} did not play {kt['tempting_san']}, so the trap did not happen",
+                "not_set": f"{setter} could have set it with {first} but played another move",
+            }[kt["kind"]],
+        }
     if stop.get("trap"):
         t = stop["trap"]
         d = _describe(t, mover_is_user)
@@ -175,7 +199,7 @@ def _moves_in_packet(stop: Dict[str, Any]) -> set:
 def _facts_for(stop: Dict[str, Any], board_key: str, user_color: str) -> Dict[str, Any]:
     lines = lines_by_board(stop)
     br = lines.get(board_key) or lines.get("played")
-    strong = lines.get("stronger") or br
+    strong = lines.get("stronger") or lines.get("book") or br
     return {"fen_before": stop["fen"], "move_san": br["line_san"][0], "pv_after_played": br["line_san"][1:],
             "best_move_san": strong["line_san"][0], "pv_after_best": strong["line_san"][1:],
             "is_user_move": stop["is_user"], "user_color": user_color}
@@ -212,6 +236,32 @@ def framing_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str
         for m in _DENIAL.finditer(text):
             problems.append({"beat": i, "check": "denied_pattern", "detail": m.group(0)})
     return problems
+
+
+_NAME_RE = re.compile(r"\b((?:[A-Z][\w'\-]*\s+){0,4}(?:Defen[cs]e|Opening|Gambit|Game|Attack|Trap|System|Variation"
+                      r"|Countergambit|Mate))\b")
+
+
+def _names_in_facts(stop: Dict[str, Any]) -> List[str]:
+    op = stop.get("opening") or {}
+    names = [op.get("name"), (stop.get("known_trap") or {}).get("name")]
+    return [n.lower().replace("defence", "defense") for n in names if n]
+
+
+def name_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """An opening or trap name in the words must be (part of) a name in the facts."""
+    facts = _names_in_facts(stop)
+    texts = [(i, b["say"]) for i, b in enumerate(ans.get("beats", []))] + [("remember", ans.get("remember", ""))]
+    out = []
+    for where, text in texts:
+        for m in _NAME_RE.finditer(text):
+            phrase = re.sub(r"^(?:The|This|A|An|In|Your|Their)\s+", "", m.group(1).strip()).lower()
+            phrase = phrase.replace("defence", "defense")
+            if phrase in ("trap", "mate", "game", "opening", "attack", "system", "variation", "gambit", "defense"):
+                continue          # the bare word, no name
+            if not any(phrase in f or f in phrase for f in facts):
+                out.append({"beat": where, "check": "name_not_in_facts", "detail": m.group(1)})
+    return out
 
 
 def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> List[Dict[str, Any]]:
@@ -252,6 +302,7 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
         v = [{"check": "verifier_error", "detail": repr(e)[:200]}]
     problems += [{"beat": "remember", **x} for x in v]
     problems += framing_problems(ans, stop)
+    problems += name_problems(ans, stop)
     return problems
 
 

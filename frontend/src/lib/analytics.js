@@ -207,6 +207,7 @@ export const ANALYTICS_EVENTS = Object.freeze({
   WATCH_STOP_ANSWERED: "watch_stop_answered",
   WATCH_FINISHED: "watch_finished",
   WATCH_CLOSED: "watch_closed",
+  WATCH_TRAP_LINE_SHOWN: "watch_trap_line_shown",
 });
 
 const KNOWN_EVENT_IDS = new Set(Object.values(ANALYTICS_EVENTS));

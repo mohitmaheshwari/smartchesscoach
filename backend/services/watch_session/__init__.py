@@ -13,10 +13,12 @@ from typing import Any, Dict
 
 import chess.engine
 
-from services.watch_session.picker import NaturalMoves, count_silent, game_moves, pick_stops, screen_game
+from services.watch_session.opening import note_of, opening_name, opening_slot, trap_to_know
+from services.watch_session.picker import (MIN_GAP, NaturalMoves, count_silent, game_moves, pick_stops,
+                                          screen_game)
 from services.watch_session.writer import Ask, write_stop
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
 
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
@@ -27,6 +29,18 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     moves = game_moves(game.get("pgn") or "")
     rows = screen_game(moves, viewer_elo, user_color == "white", natural, eng)
     stops, dropped = pick_stops(rows, moves, eng)
+    # Section 8: one opening-slot stop on top of the game stops. A bigger game stop
+    # close to it wins, so it never pushes out a middlegame moment.
+    slot = opening_slot(moves, user_color, eng)
+    extra, note = slot["stop"], slot["note"]
+    if extra and all(abs(extra["ply"] - s["ply"]) >= MIN_GAP for s in stops):
+        stops = sorted(stops + [extra], key=lambda s: s["ply"])
+    elif extra:
+        dropped.append({"ply": extra["ply"], "why": "opening stop too close to a game stop"})
+        if "opening" in extra["kinds"]:
+            note = note_of(extra)
+    opening = opening_name(moves)
+    passed_traps = [s["known_trap"]["key"] for s in stops if s.get("known_trap")]
     t1 = time.time()
     written = []
     for s in stops:
@@ -40,6 +54,9 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
         "user_color": user_color,
         "viewer_elo": int(viewer_elo),
         "moves_uci": [m.uci() for m in moves],
+        "opening": opening,
+        "opening_note": note,
+        "trap_to_know": trap_to_know(moves, user_color, skip_keys=passed_traps),
         "status": "ready",
         "stops": written,
         "dropped": dropped,

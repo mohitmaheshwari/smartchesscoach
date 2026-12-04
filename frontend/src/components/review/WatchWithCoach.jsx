@@ -9,7 +9,10 @@
  *
  * Every sentence comes from the server, written by the worker from board facts
  * and shown only when every check passed. This component adds no chess words of
- * its own: its fixed strings are labels and controls.
+ * its own: its fixed strings are labels and controls, and the opening note is
+ * the server's facts (opening name, a main move, the move played) put in a frame.
+ * Section 8: the opening name, the opening note, opening and known-trap stops,
+ * and a trap to know from this opening on the closing card.
  *
  * It renders nothing unless the user has the watch_with_coach flag.
  */
@@ -25,6 +28,8 @@ import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 const GAME_STEP_MS = 420;
 const LINE_STEP_MS = 750;
 const POLL_MS = 20000;
+const NOTE_MS = 4000;
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 // Label and arrow brush per line. Brush NAMES only: a hex colour turns blue.
 const LINE_STYLE = {
@@ -33,13 +38,28 @@ const LINE_STYLE = {
   your_level_2: { label: "Another natural move", brush: "red", chip: "bg-red-500/15 text-red-600 dark:text-red-300" },
   stronger: { label: "Stronger players", brush: "green", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
   trap: { label: "Trap", brush: "yellow", chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+  book: { label: "Main move", brush: "green", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+  known_trap: { label: "The trap", brush: "yellow", chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
 };
+
+const STOP_KIND = { opening: "the opening", known_trap: "a known trap" };
+
+/** [from, to] of a SAN move in a position, or null. */
+function squaresOf(fen, san) {
+  try {
+    const mv = new Chess(fen).move(san);
+    return [mv.from, mv.to];
+  } catch {
+    return null;
+  }
+}
 
 const ANSWER_NOTE = {
   played: "That is what was played in the game.",
   your_level: "That is a natural move at your level.",
   your_level_2: "That is another natural move at your level.",
   stronger: "That is the move stronger players look at.",
+  book: "That is a main move here.",
 };
 
 const bare = (san) => (san || "").replace(/[+#]/g, "");
@@ -86,6 +106,13 @@ function useVoice(on) {
     synth.cancel();
     synth.speak(new SpeechSynthesisUtterance(text));
   }, [on]);
+}
+
+/** The opening note, from the server's facts only. */
+function noteText(note) {
+  if (!note) return "";
+  const who = note.is_user ? "You" : "Your opponent";
+  return `${note.name}. A main move here is ${note.main_san}. ${who} played ${note.played_san}.`;
 }
 
 export default function WatchWithCoach({ gameId, userColor }) {
@@ -217,6 +244,14 @@ function WatchPlayer({ session, userColor, onClose }) {
   const speak = useVoice(voice);
   const reached = useRef(new Set());
   const finished = useRef(false);
+  const note = session.opening_note || null;
+  const [noteActive, setNoteActive] = useState(false);
+  const noteDone = useRef(false);
+  const trapToKnow = session.trap_to_know || null;
+  const [trapStep, setTrapStep] = useState(null); // null = not showing the trap line
+  const trapFrames = useMemo(
+    () => (trapToKnow ? replaySan(START_FEN, trapToKnow.moves || []) : null), [trapToKnow],
+  );
 
   const stop = stops[stopIdx] || null;
   const beats = stop?.beats || [];
@@ -228,9 +263,21 @@ function WatchPlayer({ session, userColor, onClose }) {
     track(ANALYTICS_EVENTS.WATCH_STARTED, { stop_count: stops.length });
   }, [stops.length]);
 
+  // The opening note: the board waits on it for a moment while the game plays.
+  useEffect(() => {
+    if (!noteActive) return undefined;
+    speak(noteText(note));
+    const t = setTimeout(() => { setNoteActive(false); noteDone.current = true; }, NOTE_MS);
+    return () => clearTimeout(t);
+  }, [noteActive]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The game plays on until the next stop or the end.
   useEffect(() => {
-    if (phase !== "running" || paused) return undefined;
+    if (phase !== "running" || paused || noteActive) return undefined;
+    if (note && !noteDone.current && ply === note.ply && (!stop || stop.ply > note.ply)) {
+      setNoteActive(true);
+      return undefined;
+    }
     const target = stop ? stop.ply : lastPly;
     if (ply >= target) {
       if (stop) {
@@ -249,7 +296,15 @@ function WatchPlayer({ session, userColor, onClose }) {
     }
     const t = setTimeout(() => setPly((p) => p + 1), GAME_STEP_MS);
     return () => clearTimeout(t);
-  }, [phase, paused, ply, stop, stopIdx, lastPly, stops.length]);
+  }, [phase, paused, noteActive, ply, stop, stopIdx, lastPly, stops.length, note]);
+
+  // The closing card's trap line plays from the start position.
+  useEffect(() => {
+    if (trapStep === null || !trapFrames) return undefined;
+    if (trapStep >= trapFrames.fens.length - 1) return undefined;
+    const t = setTimeout(() => setTrapStep((s) => s + 1), LINE_STEP_MS);
+    return () => clearTimeout(t);
+  }, [trapStep, trapFrames]);
 
   // A beat plays its line from where the previous beat left the same line.
   const prevBeat = phase === "stop" && beatIdx > 0 ? beats[beatIdx - 1] : null;
@@ -289,6 +344,16 @@ function WatchPlayer({ session, userColor, onClose }) {
   let fen = game.fens[Math.min(ply, lastPly)];
   let lastMove = ply > 0 ? game.squares[Math.min(ply, lastPly) - 1] : null;
   let arrows = [];
+  if (phase === "running" && noteActive && note) {
+    const sq = squaresOf(game.fens[Math.min(note.ply, lastPly)], note.main_san);
+    if (sq) arrows = [[...sq, LINE_STYLE.book.brush]];
+  }
+  if (phase === "end" && trapStep !== null && trapFrames) {
+    const step = Math.min(trapStep, trapFrames.fens.length - 1);
+    fen = trapFrames.fens[step];
+    lastMove = step > 0 ? trapFrames.squares[step - 1] : null;
+    if (trapFrames.squares[step]) arrows = [[...trapFrames.squares[step], LINE_STYLE.known_trap.brush]];
+  }
   if (phase === "stop" && stop) {
     fen = stop.fen;
     lastMove = null;
@@ -305,7 +370,9 @@ function WatchPlayer({ session, userColor, onClose }) {
   }
 
   const onAnswer = (m) => {
-    const key = Object.keys(stop.lines).find((k) => k !== "trap" && bare(stop.lines[k].san) === bare(m.san));
+    const key = Object.keys(stop.lines).find(
+      (k) => k !== "trap" && k !== "known_trap" && bare(stop.lines[k].san) === bare(m.san),
+    );
     setAnswer({ san: m.san, key: key || null });
     setAnswerFen(m.fen);
     track(ANALYTICS_EVENTS.WATCH_STOP_ANSWERED, { stop_index: stopIdx + 1, action: "moved" });
@@ -336,7 +403,17 @@ function WatchPlayer({ session, userColor, onClose }) {
 
   const skip = () => {
     if (phase !== "running") return;
+    if (noteActive) {
+      setNoteActive(false);
+      noteDone.current = true;
+      return;
+    }
     setPly(stop ? stop.ply : lastPly);
+  };
+
+  const showTrapLine = () => {
+    track(ANALYTICS_EVENTS.WATCH_TRAP_LINE_SHOWN, { stop_count: stops.length });
+    setTrapStep(0);
   };
 
   const lastBeat = phase === "stop" && beatIdx >= beats.length - 1 && beatIdx > 0;
@@ -377,7 +454,22 @@ function WatchPlayer({ session, userColor, onClose }) {
         </div>
 
         <div className="lg:w-1/2 w-full min-w-0 space-y-4" aria-live="polite">
-          {phase === "running" && (
+          {session.opening && phase !== "end" && (
+            <div className="text-meta text-muted-foreground" data-testid="watch-opening">
+              <span className="font-semibold uppercase">Opening</span> · {session.opening}
+            </div>
+          )}
+
+          {phase === "running" && noteActive && note && (
+            <div className="rounded-card border-l-4 border-primary bg-muted/60 px-4 py-3" data-testid="watch-note">
+              <div className="text-meta font-semibold uppercase text-muted-foreground mb-1">
+                Move {note.move_number} · the opening
+              </div>
+              <p className="text-body leading-relaxed">{noteText(note)}</p>
+            </div>
+          )}
+
+          {phase === "running" && !noteActive && (
             <p className="text-note text-muted-foreground" data-testid="watch-running">
               {stops.length === 0
                 ? "This game had no moment worth stopping for. You played what stronger players play."
@@ -392,6 +484,7 @@ function WatchPlayer({ session, userColor, onClose }) {
               <div className="flex items-center gap-2 text-meta font-semibold uppercase">
                 <span className="inline-block w-2 h-2 rounded-full bg-primary" />
                 Stop {stopIdx + 1} of {stops.length} · move {stop.move_number}
+                {(stop.kinds || []).map((k) => STOP_KIND[k]).filter(Boolean).map((label) => ` · ${label}`)}
               </div>
               <p className="text-lead font-medium leading-snug" style={{ textWrap: "balance" }}>{beats[0]?.say}</p>
 
@@ -479,6 +572,17 @@ function WatchPlayer({ session, userColor, onClose }) {
                   </li>
                 ))}
               </ul>
+              {trapToKnow && (
+                <div className="rounded-card border border-border px-4 py-3 space-y-2" data-testid="watch-trap-to-know">
+                  <div className="text-meta font-semibold uppercase text-muted-foreground">
+                    {trapToKnow.family ? `A trap to know in the ${trapToKnow.family}` : "A trap to know"}
+                  </div>
+                  <p className="text-body font-medium">{trapToKnow.name}</p>
+                  <Button variant="outline" onClick={showTrapLine} className="gap-1" data-testid="watch-trap-line">
+                    <Play className="w-4 h-4" /> {trapStep === null ? "Show me the line" : "Play it again"}
+                  </Button>
+                </div>
+              )}
               <Button onClick={close} data-testid="watch-back">Back to the review</Button>
             </div>
           )}

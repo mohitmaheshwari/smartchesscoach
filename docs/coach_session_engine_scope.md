@@ -1,7 +1,9 @@
 # Watch the game with the coach — scope
 
 **Status:** Sections 0–7 SIGNED by Mohit, 2026-12-03. **Section 8 (the opening and
-traps) is a DRAFT, 2026-12-04, awaiting sign-off.** Version 3, 2026-12-03. Replaces the
+traps) SIGNED 2026-12-04**: Mohit, "you do what is recommended for a good coaching for a
+1000 to 1500", which delegates the two open calls; answers in 8.6, build notes in 8.8.
+Version 3, 2026-12-03. Replaces the
 2026-12-01 draft, which ruled out model-written words and voice. Two probes since
 then showed that the natural moves, the traps in them, and a model writing the
 words behind the board checks are the whole value.
@@ -203,7 +205,7 @@ true by hand).
 - Confirm the per-user feature flag mechanism to reuse (`feature_flags` on the
   user, as for the assessment rollout).
 
-## 8. The opening and traps (DRAFT, 2026-12-04, awaiting sign-off)
+## 8. The opening and traps (SIGNED 2026-12-04)
 
 Mohit, 2026-12-04, after watching the first sessions: a coach also tells you the
 opening, and points out the traps in it. This section adds that to Watch.
@@ -234,25 +236,30 @@ in this opening", with its line on the board.
 
 ### 8.2 What the player sees
 
-Opening card and opening stop. Real game 96f6017e. The player is White; engine
-numbers at depth 20: before move 4 White is slightly better, after Nxd4 still
-slightly better, after c3 about level.
+Opening name and opening NOTE (as built, see 8.8). Real game 96f6017e, the player is
+White. c3 cost half a pawn but both lines end about level, so it is a note, not a stop:
+the board waits on it for a moment and goes on.
 
 ```
-● OPENING · Sicilian Defence, Open line
+OPENING · Sicilian Defense: Open
   [moves 1–3 play]
+┌ MOVE 4 · THE OPENING ─────────────────────────────────────┐   green arrow: Nxd4
+│ Sicilian Defense: Open. A main move here is Nxd4.          │
+│ You played c3.                                             │
+└────────────────────────────────────────────────────────────┘
+  [the game plays on]
+```
 
-● STOP · move 4 · the opening
-  What would you play here?
-  [ I'll move a piece ]  [ Show me ]
+An opening STOP needs a consequence on the board. Real game e4a2f0c1, the opponent's
+5...Bf5 in the Panov; words as the writer wrote them and the checks passed them:
 
-  THE USUAL MOVE (green arrow)
-  The usual move here is Nxd4. You take the pawn back, and you keep a small edge.
-
-  IN THE GAME (blue arrow)
-  You played c3. You leave the pawn on d4 for now, and the game is about level.
-
-  REMEMBER: In the Open Sicilian, take back on d4 with the knight.
+```
+● STOP · move 5 · the opening
+  What would you expect them to play?
+  MAIN MOVE    This is the Caro-Kann Defense: Panov Attack. ... g6 ...
+               it is about level.
+  IN THE GAME  ... They played Nc6, and cxd5 took their pawn. They lost a pawn
+               and got nothing back, so you are better here.
 ```
 
 Known trap the game passed. Real game 10b77225 (Petrov's Defence). The opponent
@@ -282,12 +289,14 @@ Closing card, when the opening has a known trap the game never reached:
 ### 8.3 In scope
 
 - **Opening name** from the Lichess list, shown at the start of every session.
-- **Opening stop** for either side, when (a) the move left the named lines while
-  a named move existed, (b) it cost at least half a pawn at depth 16, and (c) a
-  named move is within about a third of a pawn of the engine's best. Re-checked at
-  line depth like every stop. Opening and known-trap stops are allowed before
-  move 7. Both count towards the
-  three-stop limit and wins a tie only against a smaller stop.
+- **Opening departure** for either side, when (a) the move left the named lines
+  while a named move existed, (b) it cost at least half a pawn at depth 18, and (c)
+  a named move is within about a third of a pawn of the engine's best. It is a full
+  **stop** only when its consequence shows on the board (the played line ends in a
+  worse verdict than the main move's, or the other side names a pattern in it);
+  otherwise it is an **opening note** (8.8). Opening and known-trap stops are
+  allowed before move 7. One opening-slot stop per game, **on top of** the three
+  game stops; a game stop within four plies of it wins.
 - **Known-trap stop** when the game reaches a trap-school position: the victim
   fell in, avoided it, or the setter was one move away and did not set it. The
   trap's line is the verified line; the words come from its entry.
@@ -318,26 +327,42 @@ Closing card, when the opening has a known trap the game never reached:
 - **Truth:** the 30-session read in section 5 now covers the opening and trap
   stops too. Zero false sentences, and every opening and trap name checked by
   hand on the board.
-- **Coverage, reported:** on Round 2 the expectation is an opening stop in about
-  9 of 50 games, a known-trap stop in about 1 of 50, and a closing-card trap in
-  about 20 of 50.
+- **Coverage, reported:** on Round 2, as built: opening name 50 of 50, opening note
+  10 of 50, opening stop 1 of 50, known-trap stop 1 of 50, closing-card trap 11 of 50.
 - **Behaviour:** taps on "Show me the line" for the closing-card trap, per
   session that shows one.
 
 ### 8.6 Open questions
 
 1. **Should an opening stop replace a bigger middlegame stop when a game already
-   has three?**
-   - *Why open:* Mohit's call. The draft says no: the opening stop only beats a
-     smaller stop.
-2. **Is a half pawn the right bar for an opening stop?**
-   - *Why open:* set from 50 games. At that bar some stops are mild ("about
-     level" against "a small edge").
-   - *Unblocking step:* Mohit reads the 9 Round 2 opening stops and says which
-     ones a coach would stop for.
+   has three?** **Answered 2026-12-04 (delegated):** neither. At 1000–1500 games are
+   mostly lost to tactics, so a middlegame moment must never be pushed out; but the
+   opening lesson is short, so it is an extra stop on top of the three.
+2. **Is a half pawn the right bar for an opening stop?** **Answered 2026-12-04
+   (delegated):** yes for finding the moment; all 9 Round 2 moments are standard
+   opening lessons at this level. But a full stop also needs a visible consequence
+   (8.8); the rest become notes.
 
 ### 8.7 Before any code
 
-- Mohit signs this section.
-- Re-check open PRs and branches for `services/watch_session/`, `WatchWithCoach.jsx`
-  and the two data files.
+- ~~Mohit signs this section.~~ Signed 2026-12-04 (delegated).
+- ~~Re-check open PRs and branches.~~ Checked 2026-12-04: only PR #1 (stale, March),
+  and none of the 15 newest remote branches touch these files.
+
+### 8.8 Build notes (2026-12-04)
+
+- **Stop or note.** I wrote the 11 Round 2 opening departures with the real writer
+  and checks. All read true, but 9 ended "both moves are about level": a stop like
+  that teaches a 1000–1500 player nothing, and can teach that the main move does
+  not matter. So a departure is a stop only when its consequence shows, and
+  otherwise a note: the opening's name, a main move (green arrow) and the move
+  played, from the facts alone. No model words and no verdict.
+- **"A main move", never "the usual move".** The named lines say which moves are
+  theory, not which are most played, so neither the writer nor the note may claim
+  popularity.
+- **The trap to know needs the same opening family**, not just shared first moves:
+  sharing 1.e4 e5 2.Nf3 Nc6 alone offered an Italian trap to a Ponziani and a Scotch.
+- **Code:** `backend/services/watch_session/opening.py`; the writer gets the opening
+  and trap facts, a new code check (an opening or trap name must be in the facts)
+  and a new checker kind (NAME); session schema 2 carries `opening`,
+  `opening_note` and `trap_to_know`.
