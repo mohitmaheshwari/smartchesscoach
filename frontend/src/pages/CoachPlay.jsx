@@ -96,6 +96,10 @@ const CoachPlay = ({ user }) => {
   const geometryFocusFromUrl = searchParams.get("geometry_focus");
   // Deep-link from the Lab "Practice the <trap>" CTA — auto-launch that trap lesson.
   const trapFromUrl = searchParams.get("trap");
+  // Deep-link from "Play from here" on Learn/Home — replay one position out of
+  // his own games. Read from the URL rather than from practiceMode state,
+  // because the active-session check below runs before that state is set.
+  const practiceFromUrl = searchParams.get("mode") === "practice";
 
   // Session state
   const [session, setSession] = useState(null);
@@ -1279,8 +1283,25 @@ const CoachPlay = ({ user }) => {
       if (response.ok) {
         const data = await response.json();
         if (signal?.aborted || discoveryRequest !== sessionLifecycleRequestRef.current) return;
-        if (data.active_sessions && data.active_sessions.length > 0 && !openingFromUrl && !trapFromUrl) {
-          // Resume existing session (but NOT if user came with a specific opening to practice)
+        if (
+          data.active_sessions
+          && data.active_sessions.length > 0
+          && !openingFromUrl
+          && !trapFromUrl
+          && !practiceFromUrl
+        ) {
+          // Resume existing session -- but NOT when the player arrived here to
+          // do one specific thing: an opening, a trap, or one position out of
+          // their own games.
+          //
+          // `practiceFromUrl` was missing until 2026-12-04, and it is why
+          // "Play from here" did nothing. 68 of the 86 people who have ever
+          // played have an abandoned active session, most of them empty, so
+          // the click navigated here and this silently resumed that old game
+          // instead. `setGameStarted(true)` below then skips the setup screen,
+          // so startGame never runs and the chosen position is never sent.
+          // Measured the same day: 0 of 516 coach sessions have ever carried
+          // practice_mode.
           const activeSession = data.active_sessions[0];
           await resumeSessionRef.current?.(activeSession.session_id);
         }

@@ -825,3 +825,124 @@ describe("CoachPlay lifecycle ownership", () => {
     expect(container.textContent).toContain("one clear takeaway");
   });
 });
+
+describe("arriving to replay one position from his own games", () => {
+  // "Play from here" on Learn/Home stashes the position and navigates to
+  // /play-with-coach?mode=practice. Reported 2026-12-04: it did nothing.
+  //
+  // The cause was here: the mount check resumed whatever active session the
+  // player had lying around, exempting only ?opening and ?trap. 68 of the 86
+  // people who have ever played have one, most with no moves in them, so the
+  // old game loaded, the setup screen never appeared, and the chosen position
+  // was never sent. Measured the same day: 0 of 516 coach sessions have ever
+  // carried practice_mode.
+  let container;
+  let root;
+
+  const PRACTICE_FEN = "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 0 1";
+
+  beforeEach(() => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    mockSearchParams = new URLSearchParams("mode=practice");
+    window.history.replaceState({}, "", "/play-with-coach?mode=practice");
+    sessionStorage.setItem(
+      "practice_position",
+      JSON.stringify({ fen: PRACTICE_FEN, userColor: "white", source: "coach_file", gameId: "game-77" }),
+    );
+    mockHandleStartLesson.mockReset();
+    mockEvaluateMove.mockReset();
+    mockHandleFlowUserMove.mockReset();
+    useTeachingMode.mockReturnValue(teachingState());
+    usePlayerData.mockReturnValue(playerState());
+    useGuardian.mockReturnValue(guardianState());
+    useStockfishEval.mockReturnValue({ ready: false, evalMove: jest.fn() });
+    useCoachFlow.mockReturnValue(flowState());
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    sessionStorage.clear();
+    window.history.replaceState({}, "", "/");
+    delete global.fetch;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const flush = async () => {
+    await act(async () => {
+      for (let i = 0; i < 24; i += 1) await Promise.resolve();
+    });
+  };
+
+  /** An account that already has an abandoned game, like most real ones. */
+  const withAbandonedGame = (extra = () => null) => {
+    const calls = [];
+    global.fetch = jest.fn((url, options) => {
+      calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+      if (String(url).endsWith("/coach/play/active")) {
+        return Promise.resolve(response({ active_sessions: [{ session_id: "old-game" }] }));
+      }
+      if (String(url).endsWith("/coach/play/state/old-game")) {
+        return Promise.resolve(response(state("old-game", "8/8/8/8/8/8/4K3/6k1 w - - 0 1")));
+      }
+      if (String(url).endsWith("/coach/play/start")) {
+        return Promise.resolve(response({ success: true, session: session("practice-1"), current_fen: PRACTICE_FEN, is_player_turn: true }));
+      }
+      const made = extra(String(url));
+      if (made) return made;
+      if (String(url).includes("/geometry?")) return Promise.resolve(response({ plans: [] }));
+      return Promise.resolve(response({}));
+    });
+    return calls;
+  };
+
+  test("does not resume the abandoned game over the position he asked for", async () => {
+    withAbandonedGame();
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+
+    // The old game must not have loaded; the setup screen is what he sees.
+    expect(container.querySelector("[data-testid='board-session']")).toBeNull();
+    expect(container.querySelector("[data-testid='start-game']")).not.toBeNull();
+  });
+
+  test("never asks the server for the abandoned game's state", async () => {
+    const calls = withAbandonedGame();
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+
+    expect(calls.some((c) => c.url.endsWith("/coach/play/state/old-game"))).toBe(false);
+  });
+
+  test("starts the game from that position, not from move one", async () => {
+    const calls = withAbandonedGame();
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+    act(() => container.querySelector("[data-testid='start-game']").click());
+    await flush();
+
+    const start = calls.find((c) => c.url.endsWith("/coach/play/start"));
+    expect(start).toBeDefined();
+    expect(start.body.starting_fen).toBe(PRACTICE_FEN);
+    expect(start.body.practice_mode).toBe(true);
+    expect(start.body.source_game_id).toBe("game-77");
+  });
+
+  test("an ordinary visit still resumes the game he left", async () => {
+    // The exemption must be narrow: without ?mode=practice, coming back to
+    // the page has to put him back in the game he was playing.
+    mockSearchParams = new URLSearchParams();
+    window.history.replaceState({}, "", "/play-with-coach");
+    sessionStorage.clear();
+    withAbandonedGame();
+
+    await act(async () => root.render(<CoachPlay user={{ user_id: "student-1" }} />));
+    await flush();
+
+    expect(container.querySelector("[data-testid='board-session']").textContent).toBe("old-game");
+  });
+});
