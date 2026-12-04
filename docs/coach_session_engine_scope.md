@@ -1,6 +1,7 @@
 # Watch the game with the coach — scope
 
-**Status:** SIGNED by Mohit, 2026-12-03 ("go ahead" on version 3). Version 3, 2026-12-03. Replaces the
+**Status:** Sections 0–7 SIGNED by Mohit, 2026-12-03. **Section 8 (the opening and
+traps) is a DRAFT, 2026-12-04, awaiting sign-off.** Version 3, 2026-12-03. Replaces the
 2026-12-01 draft, which ruled out model-written words and voice. Two probes since
 then showed that the natural moves, the traps in them, and a model writing the
 words behind the board checks are the whole value.
@@ -201,3 +202,141 @@ true by hand).
   component. (Checked 2026-12-03: only PR #1, a stale March bulk PR to `main`.)
 - Confirm the per-user feature flag mechanism to reuse (`feature_flags` on the
   user, as for the assessment rollout).
+
+## 8. The opening and traps (DRAFT, 2026-12-04, awaiting sign-off)
+
+Mohit, 2026-12-04, after watching the first sessions: a coach also tells you the
+opening, and points out the traps in it. This section adds that to Watch.
+
+### 8.0 What already exists, measured on the 50 Round 2 games
+
+| Source | What it gives | Measured |
+|---|---|---|
+| Lichess opening list (`data/lichess/lichess_openings.json`, 3,865 named positions, looked up by position so move-order tricks still match) | The opening's name from the moves alone, on every platform | **50 of 50** games named |
+| Stored `opening_deviation` (the Lab review uses it) | "You were in the X; at move N the book move was Y" | **Not usable.** It matches only the player's own moves, so it named two Sicilian games "Scotch Game", and on 3 of its 6 departures the "book move" loses at depth 16 (one by about seven pawns). Filed as a separate defect; Watch does not read it |
+| Departure from the named lines, worked out fresh: the first move whose position is not in the Lichess list while a named move existed | Where each side left the known moves, and the known moves it skipped | Left the named lines: player 20, opponent 18. **Teachable in 9 of 50 games** (the move cost a real share of a pawn at depth 16 and a named move was close to the engine's best) |
+| Opening curriculum (`data/opening_curriculum.json`, 79 openings: summary, rules, plans) | The idea of the opening in words | Family found for **31 of 50** games. **Not safe to show yet:** one rule I read is wrong (the Petrov's "retreat to d6" is a pawn move, not a retreat), several texts have broken characters, and each is written to one side's player |
+| Trap school (`data/trap_school.json`, 24 traps; Stockfish decided each winner, and players rated 1000–1800 really played each line) | The trap line, how to avoid it, the payoff | The game **reached** a trap position in **1 of 50** (opponent avoided it). One move away from setting one in 2 more. The game's opening **has** a trap in this set in **20 of 50** |
+| Curriculum traps (13 openings) | Trigger positions | **Not verified,** and they trigger on generic positions (an "Englund trap" position after 1.d4 matched 17 games). Not used |
+| Watch's own Trap stop | A good move sets a trap the natural reply falls into, found by Maia and the engine in the game itself | Already live |
+
+**Decision: EXTEND Watch.** No new page.
+
+### 8.1 What it is
+
+Before the first stop, the coach names the opening. If either side left the
+known moves in a way that mattered, that becomes a stop of its own: what the
+usual moves were, what was played, and where each leads, played on the board.
+If the game walked past a known trap, the coach stops there and shows it: who
+could have set it, who fell in or who saw it. If the game's opening has a known
+trap that the game never reached, the closing card shows it as "a trap to know
+in this opening", with its line on the board.
+
+### 8.2 What the player sees
+
+Opening card and opening stop. Real game 96f6017e. The player is White; engine
+numbers at depth 20: before move 4 White is slightly better, after Nxd4 still
+slightly better, after c3 about level.
+
+```
+● OPENING · Sicilian Defence, Open line
+  [moves 1–3 play]
+
+● STOP · move 4 · the opening
+  What would you play here?
+  [ I'll move a piece ]  [ Show me ]
+
+  THE USUAL MOVE (green arrow)
+  The usual move here is Nxd4. You take the pawn back, and you keep a small edge.
+
+  IN THE GAME (blue arrow)
+  You played c3. You leave the pawn on d4 for now, and the game is about level.
+
+  REMEMBER: In the Open Sicilian, take back on d4 with the knight.
+```
+
+Known trap the game passed. Real game 10b77225 (Petrov's Defence). The opponent
+avoided it; words built from the trap school entry, checked like every stop.
+
+```
+● STOP · move 3 · a known trap
+  What would you expect them to play?
+
+  THE TRAP (red arrow)
+  This is the Petrov trap. If Black takes back with Nxe4, Qe2 sets it up.
+  After Nf6, Nc6+ is a discovered check, and Nxd8 takes the queen.
+
+  IN THE GAME (blue arrow)
+  Your opponent played d6 first, and the trap was gone.
+
+  REMEMBER: In the Petrov, chase the knight with d6 before taking on e4.
+```
+
+Closing card, when the opening has a known trap the game never reached:
+
+```
+  A TRAP TO KNOW IN THE CARO-KANN
+  Caro-Kann Smothered Mate  [ ▶ Show me the line ]
+```
+
+### 8.3 In scope
+
+- **Opening name** from the Lichess list, shown at the start of every session.
+- **Opening stop** for either side, when (a) the move left the named lines while
+  a named move existed, (b) it cost at least half a pawn at depth 16, and (c) a
+  named move is within about a third of a pawn of the engine's best. Re-checked at
+  line depth like every stop. Allowed before move 7. It counts towards the
+  three-stop limit and wins a tie only against a smaller stop.
+- **Known-trap stop** when the game reaches a trap-school position: the victim
+  fell in, avoided it, or the setter was one move away and did not set it. The
+  trap's line is the verified line; the words come from its entry.
+- **"A trap to know in this opening"** on the closing card, from the trap school,
+  for the game's opening family, with a button that plays its line.
+- **The writer gets facts only:** the opening name, the named moves and where
+  each leads, the played move, the trap line. It adds no opening knowledge of its
+  own. Every check in section 3 still runs, plus one more: an opening or trap name
+  must be the one in the facts.
+- **Coverage report** on the next 50 games: games with an opening stop, a trap
+  stop, a closing-card trap.
+
+### 8.4 Out of scope
+
+- **The idea of the opening in words** (the curriculum texts). It waits until
+  those texts have a full read by Mohit or a strong player, broken characters are
+  fixed, and each text says which side it speaks to. Until then the card shows
+  the name only.
+- Curriculum traps (unverified) and new traps (the Modern and Pirc have none).
+- "You fell into a trap" found in the player's own games outside the trap school.
+  That finder failed its gate (`docs/trap_lesson_from_games_scope.md`).
+- Opening popularity ("most players here play...") and move counts: the Lichess
+  explorer needs a token, and the no-numbers rule stands.
+- Fixing the stored `opening_deviation` for the Lab review. Filed separately.
+
+### 8.5 Success criteria
+
+- **Truth:** the 30-session read in section 5 now covers the opening and trap
+  stops too. Zero false sentences, and every opening and trap name checked by
+  hand on the board.
+- **Coverage, reported:** on Round 2 the expectation is an opening stop in about
+  9 of 50 games, a known-trap stop in about 1 of 50, and a closing-card trap in
+  about 20 of 50.
+- **Behaviour:** taps on "Show me the line" for the closing-card trap, per
+  session that shows one.
+
+### 8.6 Open questions
+
+1. **Should an opening stop replace a bigger middlegame stop when a game already
+   has three?**
+   - *Why open:* Mohit's call. The draft says no: the opening stop only beats a
+     smaller stop.
+2. **Is a half pawn the right bar for an opening stop?**
+   - *Why open:* set from 50 games. At that bar some stops are mild ("about
+     level" against "a small edge").
+   - *Unblocking step:* Mohit reads the 9 Round 2 opening stops and says which
+     ones a coach would stop for.
+
+### 8.7 Before any code
+
+- Mohit signs this section.
+- Re-check open PRs and branches for `services/watch_session/`, `WatchWithCoach.jsx`
+  and the two data files.
