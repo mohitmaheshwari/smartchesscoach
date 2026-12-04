@@ -38,10 +38,10 @@ const flush = () => act(async () => { await Promise.resolve(); await Promise.res
 
 describe("WatchWithCoach", () => {
   let container, root;
-  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const q = (id) => document.querySelector(`[data-testid="${id}"]`); // the view portals to <body>
   const click = async (id) => {
     const el = q(id);
-    if (!el) throw new Error(`missing ${id}: ${container.textContent.slice(0, 300)}`);
+    if (!el) throw new Error(`missing ${id}: ${document.body.textContent.slice(0, 300)}`);
     await act(async () => { el.click(); });
   };
 

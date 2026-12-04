@@ -14,11 +14,19 @@
  * Section 8: the opening name, the opening note, opening and known-trap stops,
  * and a trap to know from this opening on the closing card.
  *
+ * Layout (2026-12-04): a full-screen view portalled to <body>, so the app's
+ * sidebar, phone header and phone nav never cover it. Top bar with a progress
+ * track marking each stop; board and coach panel side by side on desktop,
+ * stacked on a phone with the actions pinned to the bottom of the screen.
+ *
  * It renders nothing unless the user has the watch_with_coach flag.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Chess } from "chess.js";
-import { Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX, X } from "lucide-react";
+import {
+  ArrowRight, Lightbulb, Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX, X,
+} from "lucide-react";
 
 import { API } from "@/App";
 import LichessBoard from "@/components/LichessBoard";
@@ -33,20 +41,27 @@ const POLL_MS = 20000;
 const NOTE_MS = 4000;
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-// Label and arrow brush per line. Brush NAMES only: a hex colour turns blue.
+// Label, arrow brush and colours per line. Brush NAMES only: a hex colour turns blue.
+const TONE = {
+  blue: { chip: "bg-blue-500/15 text-blue-700 dark:text-blue-300", dot: "bg-blue-500" },
+  red: { chip: "bg-red-500/15 text-red-700 dark:text-red-300", dot: "bg-red-500" },
+  green: { chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300", dot: "bg-emerald-500" },
+  yellow: { chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300", dot: "bg-amber-500" },
+};
+const line = (label, brush) => ({ label, brush, ...TONE[brush] });
 const LINE_STYLE = {
-  played: { label: "In the game", brush: "blue", chip: "bg-blue-500/15 text-blue-600 dark:text-blue-300" },
-  your_level: { label: "Natural at your level", brush: "red", chip: "bg-red-500/15 text-red-600 dark:text-red-300" },
-  your_level_2: { label: "Another natural move", brush: "red", chip: "bg-red-500/15 text-red-600 dark:text-red-300" },
-  stronger: { label: "Stronger players", brush: "green", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
-  trap: { label: "Trap", brush: "yellow", chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
-  book: { label: "Main move", brush: "green", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
-  known_trap: { label: "The trap", brush: "yellow", chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
-  looks_free: { label: "Looks free", brush: "red", chip: "bg-red-500/15 text-red-600 dark:text-red-300" },
-  best: { label: "Best move", brush: "green", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+  played: line("In the game", "blue"),
+  your_level: line("Natural at your level", "red"),
+  your_level_2: line("Another natural move", "red"),
+  stronger: line("Stronger players", "green"),
+  trap: line("Trap", "yellow"),
+  book: line("Main move", "green"),
+  known_trap: line("The trap", "yellow"),
+  looks_free: line("Looks free", "red"),
+  best: line("Best move", "green"),
 };
 
-const STOP_KIND = { opening: "the opening", known_trap: "a known trap", looks_free: "looks free" };
+const STOP_KIND = { opening: "The opening", known_trap: "A known trap", looks_free: "Looks free" };
 
 /** [from, to] of a SAN move in a position, or null. */
 function squaresOf(fen, san) {
@@ -121,6 +136,36 @@ function noteText(note) {
   return `${note.name}. A main move here is ${note.main_san}. ${who} played ${note.played_san}.`;
 }
 
+/** Move number of the position after `ply` half-moves (ply 0 = before move 1). */
+const moveNumberAt = (ply) => Math.max(1, Math.ceil(ply / 2));
+
+// ── Shared pieces of the look ──────────────────────────────────────────────
+
+const PILL = "h-11 rounded-full px-5 text-note font-semibold gap-2";
+const EYEBROW = "text-meta font-semibold uppercase tracking-[0.14em]";
+
+function Eyebrow({ children, className = "" }) {
+  return <div className={`${EYEBROW} text-muted-foreground ${className}`}>{children}</div>;
+}
+
+function Chip({ children, className = "", ...rest }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-meta font-semibold uppercase tracking-[0.08em] ${className}`}
+          {...rest}>
+      {children}
+    </span>
+  );
+}
+
+/** Locks page scroll while the view is open. */
+function useScrollLock() {
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+}
+
 export default function WatchWithCoach({ gameId, userColor }) {
   const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
@@ -142,14 +187,13 @@ export default function WatchWithCoach({ gameId, userColor }) {
   if (!available || !gameId) return null;
   return (
     <div className="flex justify-center">
-      <Button
-        onClick={() => setOpen(true)}
-        className="gap-2"
-        data-testid="watch-open"
-      >
-        <Play className="w-4 h-4" /> Watch with coach
+      <Button onClick={() => setOpen(true)} className={PILL} data-testid="watch-open">
+        <Play className="w-4 h-4 fill-current" /> Watch with coach
       </Button>
-      {open && <WatchOverlay gameId={gameId} userColor={userColor} onClose={() => setOpen(false)} />}
+      {open && createPortal(
+        <WatchOverlay gameId={gameId} userColor={userColor} onClose={() => setOpen(false)} />,
+        document.body,
+      )}
     </div>
   );
 }
@@ -157,6 +201,7 @@ export default function WatchWithCoach({ gameId, userColor }) {
 function WatchOverlay({ gameId, userColor, onClose }) {
   const [data, setData] = useState(null); // {state, session?}
   const [error, setError] = useState(false);
+  useScrollLock();
 
   useEffect(() => {
     let alive = true;
@@ -184,50 +229,90 @@ function WatchOverlay({ gameId, userColor, onClose }) {
   }, [onClose]);
 
   const ready = data && (data.state === "ready" || data.state === "no_moment") && data.session;
+  const preparing = !error && (!data || data.state === "preparing");
 
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-y-auto" role="dialog" aria-label="Watch with coach"
-         data-testid="watch-overlay">
+    <div className="fixed inset-0 z-[100] flex flex-col bg-background text-foreground"
+         role="dialog" aria-modal="true" aria-label="Watch with coach" data-testid="watch-overlay">
       {ready ? (
         <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} />
       ) : (
-        <div className="max-w-xl mx-auto px-4 py-10 space-y-6">
-          <Header onClose={onClose} />
-          <p className="text-body leading-relaxed" data-testid="watch-status">
-            {data?.state === "unsupported"
-              ? "Watch with coach works on standard chess games only."
-              : error || data?.state === "failed"
-                ? "Your coach could not prepare this game. Please try again later."
-                : "Your coach is preparing this game. It is usually ready in a few minutes."}
-          </p>
-          {!error && data?.state === "preparing" && (
-            <div className="h-1 w-full overflow-hidden rounded bg-muted">
-              <div className="h-full w-1/3 animate-pulse rounded bg-primary" />
+        <>
+          <TopBar onClose={onClose} />
+          <div className="flex flex-1 items-center justify-center px-4 py-10">
+            <div className="w-full max-w-md rounded-panel border border-border bg-card p-6 shadow-xl shadow-black/5 md:p-8">
+              <Eyebrow className="text-primary">Watch with coach</Eyebrow>
+              <p className="mt-3 font-serif text-title text-foreground" style={{ textWrap: "balance" }}
+                 data-testid="watch-status">
+                {data?.state === "unsupported"
+                  ? "Watch with coach works on standard chess games only."
+                  : error || data?.state === "failed"
+                    ? "Your coach could not prepare this game. Please try again later."
+                    : "Your coach is preparing this game. It is usually ready in a few minutes."}
+              </p>
+              {preparing && (
+                <div className="mt-6 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+                </div>
+              )}
+              <Button variant="outline" onClick={onClose} className={`${PILL} mt-6`}>
+                Back to the review
+              </Button>
             </div>
-          )}
-        </div>
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-function Header({ onClose, voice, onVoice }) {
+/** Top bar: title and opening on the left, voice and close on the right. */
+function TopBar({ onClose, voice, onVoice, opening, progress }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="text-meta font-semibold uppercase text-primary">
-        Watch with coach
-      </div>
-      <div className="flex items-center gap-1">
+    <header className="relative shrink-0 border-b border-border bg-background/95 backdrop-blur"
+            style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 lg:px-8">
+        <div className="min-w-0 flex-1">
+          <div className={`${EYEBROW} text-primary`}>Watch with coach</div>
+          {opening && (
+            <div className="truncate text-note text-muted-foreground" data-testid="watch-opening">
+              {opening}
+            </div>
+          )}
+        </div>
         {onVoice && (
-          <Button variant="ghost" size="sm" onClick={onVoice} className="gap-1" data-testid="watch-voice">
+          <Button variant="ghost" size="sm" onClick={onVoice} aria-pressed={voice}
+                  className="h-10 gap-2 rounded-full px-3 text-note" data-testid="watch-voice">
             {voice ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            <span className="text-meta">{voice ? "Voice on" : "Voice off"}</span>
+            <span className="hidden sm:inline">{voice ? "Voice on" : "Voice off"}</span>
           </Button>
         )}
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" data-testid="watch-close">
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"
+                className="h-10 w-10 rounded-full" data-testid="watch-close">
           <X className="w-5 h-5" />
         </Button>
       </div>
+      {progress}
+    </header>
+  );
+}
+
+/** How far through the game the board is, with a marker at each stop. */
+function ProgressTrack({ ply, lastPly, stops, stopIdx, phase }) {
+  const pct = (p) => (lastPly > 0 ? Math.min(100, (p / lastPly) * 100) : 0);
+  return (
+    <div className="absolute inset-x-0 -bottom-px h-1 bg-border/60" aria-hidden="true">
+      <div className="h-full bg-primary transition-[width] duration-300 ease-out" style={{ width: `${pct(ply)}%` }} />
+      {stops.map((s, i) => {
+        const done = i < stopIdx || (i === stopIdx && phase !== "running") || phase === "end";
+        const here = i === stopIdx && phase === "stop";
+        return (
+          <span key={i}
+                className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background transition-colors ${
+                  done ? "bg-primary" : "bg-muted-foreground/50"} ${here ? "ring-4 ring-primary/25" : ""}`}
+                style={{ left: `${pct(s.ply)}%` }} />
+        );
+      })}
     </div>
   );
 }
@@ -258,12 +343,14 @@ function WatchPlayer({ session, userColor, onClose }) {
   const trapFrames = useMemo(
     () => (trapToKnow ? replaySan(START_FEN, trapToKnow.moves || []) : null), [trapToKnow],
   );
+  const scrollRef = useRef(null);
+  const currentBeatRef = useRef(null);
 
   const stop = stops[stopIdx] || null;
   const beats = stop?.beats || [];
   const beat = phase === "stop" ? beats[beatIdx] : null;
-  const line = beat && beat.board !== "position" ? stop.lines[beat.board] : null;
-  const lineFrames = useMemo(() => (line ? replaySan(stop.fen, line.moves) : null), [line, stop]);
+  const shownLine = beat && beat.board !== "position" ? stop.lines[beat.board] : null;
+  const lineFrames = useMemo(() => (shownLine ? replaySan(stop.fen, shownLine.moves) : null), [shownLine, stop]);
 
   useEffect(() => {
     track(ANALYTICS_EVENTS.WATCH_STARTED, { stop_count: stops.length });
@@ -336,6 +423,18 @@ function WatchPlayer({ session, userColor, onClose }) {
     }
   }, [phase, stops.length]);
 
+  // Keep the newest coach line in view (on a phone it sits below the board).
+  useEffect(() => {
+    if (phase === "stop" && beatIdx > 0) {
+      currentBeatRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    }
+  }, [phase, beatIdx]);
+
+  // A new stop or the end card starts at the top of the panel.
+  useEffect(() => {
+    if (phase !== "running") scrollRef.current?.scrollTo?.({ top: 0 });
+  }, [phase, stopIdx]);
+
   const close = () => {
     if (phase !== "end") {
       track(ANALYTICS_EVENTS.WATCH_CLOSED, {
@@ -350,22 +449,26 @@ function WatchPlayer({ session, userColor, onClose }) {
   let fen = game.fens[Math.min(ply, lastPly)];
   let lastMove = ply > 0 ? game.squares[Math.min(ply, lastPly) - 1] : null;
   let arrows = [];
+  let boardLabel = null; // which line the board is playing, shown under it
   if (phase === "running" && noteActive && note) {
     const sq = squaresOf(game.fens[Math.min(note.ply, lastPly)], note.main_san);
     if (sq) arrows = [[...sq, LINE_STYLE.book.brush]];
+    boardLabel = LINE_STYLE.book;
   }
   if (phase === "end" && trapStep !== null && trapFrames) {
     const step = Math.min(trapStep, trapFrames.fens.length - 1);
     fen = trapFrames.fens[step];
     lastMove = step > 0 ? trapFrames.squares[step - 1] : null;
     if (trapFrames.squares[step]) arrows = [[...trapFrames.squares[step], LINE_STYLE.known_trap.brush]];
+    boardLabel = LINE_STYLE.known_trap;
   }
   if (phase === "stop" && stop) {
     fen = stop.fen;
     lastMove = null;
     if (answering && answerFen) fen = answerFen;
-    if (line && lineFrames) {
+    if (shownLine && lineFrames) {
       const style = LINE_STYLE[beat.board] || LINE_STYLE.played;
+      boardLabel = style;
       const step = Math.min(lineStep, lineFrames.fens.length - 1);
       fen = lineFrames.fens[step];
       if (step > 0) lastMove = lineFrames.squares[step - 1];
@@ -424,176 +527,243 @@ function WatchPlayer({ session, userColor, onClose }) {
 
   const lastBeat = phase === "stop" && beatIdx >= beats.length - 1 && beatIdx > 0;
   const orientation = userColor === "black" ? "black" : "white";
+  const toggleVoice = () => {
+    if (voice) window.speechSynthesis?.cancel();
+    setVoice((v) => !v);
+  };
+
+  // ── The actions for this moment: one row, pinned to the bottom on a phone ──
+  let actions = null;
+  if (phase === "running") {
+    actions = (
+      <>
+        <Button variant="outline" onClick={() => setPaused((p) => !p)} className={`${PILL} flex-1 lg:flex-none`}
+                data-testid="watch-pause">
+          {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+          {paused ? "Play" : "Pause"}
+        </Button>
+        <Button onClick={skip} className={`${PILL} flex-[2] lg:flex-none`} data-testid="watch-skip">
+          {stop ? "Skip to the stop" : "Skip to the end"} <SkipForward className="w-4 h-4" />
+        </Button>
+      </>
+    );
+  } else if (phase === "stop" && stop) {
+    if (beatIdx === 0 && !answering) {
+      actions = (
+        <>
+          <Button variant="outline" onClick={() => setAnswering(true)} className={`${PILL} flex-1 lg:flex-none`}
+                  data-testid="watch-answer-move">
+            I'll move a piece
+          </Button>
+          <Button onClick={showMe} className={`${PILL} flex-1 lg:flex-none`} data-testid="watch-show-me">
+            Show me <ArrowRight className="w-4 h-4" />
+          </Button>
+        </>
+      );
+    } else if (answering && !answer) {
+      actions = (
+        <Button variant="outline" onClick={showMe} className={`${PILL} flex-1 lg:flex-none`}>
+          Just show me <ArrowRight className="w-4 h-4" />
+        </Button>
+      );
+    } else if (beatIdx > 0 && !lastBeat) {
+      actions = (
+        <Button onClick={() => setBeatIdx((i) => i + 1)} className={`${PILL} flex-1 lg:flex-none`}
+                data-testid="watch-next-beat">
+          Next <ArrowRight className="w-4 h-4" />
+        </Button>
+      );
+    } else if (lastBeat) {
+      actions = (
+        <>
+          <Button variant="outline" onClick={replayStop} className={`${PILL} flex-1 lg:flex-none`}
+                  data-testid="watch-replay">
+            <RotateCcw className="w-4 h-4" /> Replay
+          </Button>
+          <Button onClick={nextStop} className={`${PILL} flex-[2] lg:flex-none`} data-testid="watch-next-stop">
+            {stopIdx + 1 < stops.length ? "Next stop" : "Finish the game"} <ArrowRight className="w-4 h-4" />
+          </Button>
+        </>
+      );
+    }
+  } else if (phase === "end") {
+    actions = (
+      <Button onClick={close} className={`${PILL} flex-1 lg:flex-none`} data-testid="watch-back">
+        Back to the review
+      </Button>
+    );
+  }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-4 space-y-4">
-      <Header onClose={close} voice={voice} onVoice={() => {
-        if (voice) window.speechSynthesis?.cancel();
-        setVoice((v) => !v);
-      }} />
-      <div className="flex flex-col lg:flex-row gap-6">
-        <div className="lg:w-1/2 w-full">
-          <div className="aspect-square w-full max-w-[520px] mx-auto">
-            <LichessBoard
-              fen={fen}
-              orientation={orientation}
-              arrows={arrows}
-              lastMove={lastMove}
-              interactive={answering}
-              viewOnly={!answering}
-              movableColor={answering ? stop?.mover : null}
-              onMove={answering ? onAnswer : undefined}
-            />
+    <>
+      <TopBar
+        onClose={close}
+        voice={voice}
+        onVoice={toggleVoice}
+        opening={session.opening}
+        progress={<ProgressTrack ply={phase === "end" ? lastPly : ply} lastPly={lastPly} stops={stops}
+                                 stopIdx={stopIdx} phase={phase} />}
+      />
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto grid max-w-6xl items-start gap-5 px-4 pb-32 pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-10 lg:px-8 lg:pb-10 lg:pt-8">
+          {/* Board */}
+          <div className="w-full lg:sticky lg:top-8 lg:justify-self-end"
+               style={{ maxWidth: "min(640px, calc(100dvh - 11rem))" }}>
+            <div className="aspect-square w-full overflow-hidden rounded-card shadow-[0_18px_50px_-24px_rgba(0,0,0,0.45)] ring-1 ring-border">
+              <LichessBoard
+                fen={fen}
+                orientation={orientation}
+                arrows={arrows}
+                lastMove={lastMove}
+                interactive={answering}
+                viewOnly={!answering}
+                movableColor={answering ? stop?.mover : null}
+                onMove={answering ? onAnswer : undefined}
+              />
+            </div>
+            <div className="mt-3 flex min-h-7 items-center justify-between gap-3">
+              <span className="text-note tabular-nums text-muted-foreground">
+                {phase === "stop" && stop ? `Move ${stop.move_number}` : `Move ${moveNumberAt(Math.min(ply, lastPly))}`}
+              </span>
+              {boardLabel && (
+                <Chip className={boardLabel.chip}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${boardLabel.dot}`} /> {boardLabel.label}
+                </Chip>
+              )}
+            </div>
           </div>
-          {phase === "running" && (
-            <div className="flex items-center justify-center gap-2 mt-3">
-              <Button variant="outline" size="sm" onClick={() => setPaused((p) => !p)} className="gap-1"
-                      data-testid="watch-pause">
-                {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-                {paused ? "Play" : "Pause"}
-              </Button>
-              <Button variant="outline" size="sm" onClick={skip} className="gap-1" data-testid="watch-skip">
-                <SkipForward className="w-4 h-4" /> {stop ? "Skip to the stop" : "Skip to the end"}
-              </Button>
-            </div>
-          )}
-        </div>
 
-        <div className="lg:w-1/2 w-full min-w-0 space-y-4" aria-live="polite">
-          {session.opening && phase !== "end" && (
-            <div className="text-meta text-muted-foreground" data-testid="watch-opening">
-              <span className="font-semibold uppercase">Opening</span> · {session.opening}
-            </div>
-          )}
-
-          {phase === "running" && noteActive && note && (
-            <div className="rounded-card border-l-4 border-primary bg-muted/60 px-4 py-3" data-testid="watch-note">
-              <div className="text-meta font-semibold uppercase text-muted-foreground mb-1">
-                Move {note.move_number} · the opening
-              </div>
-              <p className="text-body leading-relaxed">{noteText(note)}</p>
-            </div>
-          )}
-
-          {phase === "running" && !noteActive && (
-            <p className="text-note text-muted-foreground" data-testid="watch-running">
-              {stops.length === 0
-                ? "This game had no moment worth stopping for. You played what stronger players play."
-                : stop
-                  ? `Playing on to stop ${stopIdx + 1} of ${stops.length}…`
-                  : "Playing on to the end of the game…"}
-            </p>
-          )}
-
-          {phase === "stop" && stop && (
-            <div className="space-y-4" data-testid="watch-stop">
-              <div className="flex items-center gap-2 text-meta font-semibold uppercase">
-                <span className="inline-block w-2 h-2 rounded-full bg-primary" />
-                Stop {stopIdx + 1} of {stops.length} · move {stop.move_number}
-                {(stop.kinds || []).map((k) => STOP_KIND[k]).filter(Boolean).map((label) => ` · ${label}`)}
-              </div>
-              <p className="text-lead font-medium leading-snug" style={{ textWrap: "balance" }}>{beats[0]?.say}</p>
-
-              {beatIdx === 0 && !answering && (
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => setAnswering(true)} data-testid="watch-answer-move">
-                    I'll move a piece
-                  </Button>
-                  <Button onClick={showMe} data-testid="watch-show-me">Show me</Button>
+          {/* Coach panel */}
+          <section className="min-w-0 rounded-panel border border-border bg-card p-5 text-card-foreground shadow-xl shadow-black/5 md:p-7"
+                   aria-live="polite">
+            {phase === "running" && (
+              <div className="space-y-5">
+                <div className="flex items-center gap-2">
+                  <span className={`h-2 w-2 rounded-full ${paused ? "bg-muted-foreground" : "animate-pulse bg-primary"}`} />
+                  <Eyebrow>{paused ? "Paused" : "Playing the game"}</Eyebrow>
                 </div>
-              )}
-              {answering && !answer && (
-                <p className="text-note text-muted-foreground">Move a piece on the board.</p>
-              )}
-              {answer && (
-                <p className="text-note" data-testid="watch-answer">
-                  You chose <span className="font-semibold">{answer.san}</span>.{" "}
-                  {answer.key ? ANSWER_NOTE[answer.key] : "Let's see what the coach looked at."}
-                </p>
-              )}
+                {!(noteActive && note) && (
+                  <p className="font-serif text-title" style={{ textWrap: "balance" }} data-testid="watch-running">
+                    {stops.length === 0
+                      ? "This game had no moment worth stopping for. You played what stronger players play."
+                      : stop
+                        ? `Stop ${stopIdx + 1} of ${stops.length} is coming up at move ${stop.move_number}.`
+                        : "Playing on to the end of the game."}
+                  </p>
+                )}
+                {noteActive && note && (
+                  <div className="space-y-2" data-testid="watch-note">
+                    <Eyebrow className="text-primary">Move {note.move_number} · the opening</Eyebrow>
+                    <p className="font-serif text-title" style={{ textWrap: "balance" }}>{note.name}</p>
+                    <p className="text-body text-muted-foreground">{noteText(note)}</p>
+                  </div>
+                )}
+              </div>
+            )}
 
-              {beatIdx > 0 && (
-                <ol className="space-y-3">
-                  {beats.slice(1, beatIdx + 1).map((b, i) => {
-                    const style = b.board !== "position" ? LINE_STYLE[b.board] : null;
-                    const current = i + 1 === beatIdx;
-                    const newLabel = style && (i === 0 || beats[i].board !== b.board);
-                    return (
-                      <li key={i} className={current ? "" : "opacity-60"}>
-                        {newLabel && (
-                          <span className={`inline-block mb-1 rounded-control px-2 py-0.5 text-meta font-semibold uppercase ${style.chip}`}>
-                            {style.label}
-                          </span>
-                        )}
-                        <p className="text-body leading-relaxed">{b.say}</p>
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
+            {phase === "stop" && stop && (
+              <div className="space-y-5" data-testid="watch-stop">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Chip className="bg-primary text-primary-foreground">Stop {stopIdx + 1} of {stops.length}</Chip>
+                  <Chip className="bg-muted text-muted-foreground">Move {stop.move_number}</Chip>
+                  {(stop.kinds || []).map((k) => STOP_KIND[k]).filter(Boolean).map((label) => (
+                    <Chip key={label} className="bg-muted text-muted-foreground">{label}</Chip>
+                  ))}
+                </div>
+                <p className="font-serif text-title" style={{ textWrap: "balance" }}>{beats[0]?.say}</p>
 
-              {beatIdx > 0 && !lastBeat && (
-                <Button onClick={() => setBeatIdx((i) => i + 1)} className="gap-1" data-testid="watch-next-beat">
-                  Next <SkipForward className="w-4 h-4" />
-                </Button>
-              )}
+                {answering && !answer && (
+                  <p className="rounded-card bg-muted px-4 py-3 text-note text-muted-foreground">
+                    Move a piece on the board.
+                  </p>
+                )}
+                {answer && (
+                  <p className="rounded-card bg-muted px-4 py-3 text-note" data-testid="watch-answer">
+                    You chose <span className="font-semibold">{answer.san}</span>.{" "}
+                    {answer.key ? ANSWER_NOTE[answer.key] : "Let's see what the coach looked at."}
+                  </p>
+                )}
 
-              {lastBeat && (
-                <>
-                  {stop.remember && (
-                    <div className="rounded-card border-l-4 border-primary bg-muted/60 px-4 py-3"
-                         data-testid="watch-remember">
-                      <div className="text-meta font-semibold uppercase text-muted-foreground mb-1">
-                        Remember
-                      </div>
-                      <p className="text-body leading-relaxed">{stop.remember}</p>
+                {beatIdx > 0 && (
+                  <ol className="relative space-y-5 border-l border-border pl-5">
+                    {beats.slice(1, beatIdx + 1).map((b, i) => {
+                      const style = b.board !== "position" ? LINE_STYLE[b.board] : null;
+                      const current = i + 1 === beatIdx;
+                      const newLabel = style && (i === 0 || beats[i].board !== b.board);
+                      return (
+                        <li key={i} ref={current ? currentBeatRef : null}
+                            className={`relative transition-opacity duration-300 ${current ? "" : "opacity-55"}`}>
+                          <span className={`absolute -left-[26px] top-2 h-2.5 w-2.5 rounded-full ring-4 ring-card ${
+                            style ? style.dot : "bg-muted-foreground"}`} />
+                          {newLabel && <Chip className={`mb-2 ${style.chip}`}>{style.label}</Chip>}
+                          <p className="text-body">{b.say}</p>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+
+                {lastBeat && stop.remember && (
+                  <div className="rounded-card border border-primary/25 bg-primary/10 p-4" data-testid="watch-remember">
+                    <div className="mb-2 flex items-center gap-2">
+                      <Lightbulb className="h-4 w-4 text-primary" />
+                      <span className={`${EYEBROW} text-primary`}>Remember</span>
                     </div>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={replayStop} className="gap-1" data-testid="watch-replay">
-                      <RotateCcw className="w-4 h-4" /> Replay stop
-                    </Button>
-                    <Button onClick={nextStop} className="gap-1" data-testid="watch-next-stop">
-                      {stopIdx + 1 < stops.length ? "Next stop" : "Finish the game"} <SkipForward className="w-4 h-4" />
-                    </Button>
+                    <p className="text-body font-medium">{stop.remember}</p>
                   </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {phase === "end" && (
-            <div className="space-y-4" data-testid="watch-end">
-              <div className="text-meta font-semibold uppercase text-muted-foreground">
-                {stops.length ? "What to remember from this game" : "End of the game"}
+                )}
               </div>
-              {stops.length === 0 && (
-                <p className="text-body">This game had no moment worth stopping for. You played what stronger players play.</p>
-              )}
-              <ul className="space-y-3">
-                {stops.filter((s) => s.remember).map((s, i) => (
-                  <li key={i} className="rounded-card border-l-4 border-primary bg-muted/60 px-4 py-3">
-                    <div className="text-meta text-muted-foreground mb-1">Move {s.move_number}</div>
-                    <p className="text-body leading-relaxed">{s.remember}</p>
-                  </li>
-                ))}
-              </ul>
-              {trapToKnow && (
-                <div className="rounded-card border border-border px-4 py-3 space-y-2" data-testid="watch-trap-to-know">
-                  <div className="text-meta font-semibold uppercase text-muted-foreground">
-                    {trapToKnow.family ? `A trap to know in the ${trapToKnow.family}` : "A trap to know"}
+            )}
+
+            {phase === "end" && (
+              <div className="space-y-5" data-testid="watch-end">
+                <Eyebrow className="text-primary">End of the game</Eyebrow>
+                <p className="font-serif text-title" style={{ textWrap: "balance" }}>
+                  {stops.length
+                    ? "What to remember from this game"
+                    : "This game had no moment worth stopping for. You played what stronger players play."}
+                </p>
+                {stops.some((s) => s.remember) && (
+                  <ul className="space-y-3">
+                    {stops.filter((s) => s.remember).map((s, i) => (
+                      <li key={i} className="flex gap-3 rounded-card border border-border bg-background/60 p-4">
+                        <Lightbulb className="mt-1 h-4 w-4 shrink-0 text-primary" />
+                        <div className="min-w-0">
+                          <div className="mb-1 text-meta font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                            Move {s.move_number}
+                          </div>
+                          <p className="text-body">{s.remember}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {trapToKnow && (
+                  <div className="space-y-3 rounded-card border border-amber-500/30 bg-amber-500/10 p-4"
+                       data-testid="watch-trap-to-know">
+                    <div className={`${EYEBROW} text-amber-700 dark:text-amber-300`}>
+                      {trapToKnow.family ? `A trap to know in the ${trapToKnow.family}` : "A trap to know"}
+                    </div>
+                    <p className="text-body font-semibold">{trapToKnow.name}</p>
+                    <Button variant="outline" onClick={showTrapLine} className={`${PILL} h-10`}
+                            data-testid="watch-trap-line">
+                      <Play className="w-4 h-4" /> {trapStep === null ? "Show me the line" : "Play it again"}
+                    </Button>
                   </div>
-                  <p className="text-body font-medium">{trapToKnow.name}</p>
-                  <Button variant="outline" onClick={showTrapLine} className="gap-1" data-testid="watch-trap-line">
-                    <Play className="w-4 h-4" /> {trapStep === null ? "Show me the line" : "Play it again"}
-                  </Button>
-                </div>
-              )}
-              <Button onClick={close} data-testid="watch-back">Back to the review</Button>
-            </div>
-          )}
+                )}
+              </div>
+            )}
+
+            {actions && (
+              <div className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t border-border bg-background/95 px-4 pt-3 backdrop-blur
+                              pb-[max(12px,env(safe-area-inset-bottom,0px))] lg:static lg:z-auto lg:mt-7 lg:flex-wrap lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
+                   data-testid="watch-actions">
+                {actions}
+              </div>
+            )}
+          </section>
         </div>
       </div>
-    </div>
+    </>
   );
 }
