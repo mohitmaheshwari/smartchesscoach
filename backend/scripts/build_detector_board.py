@@ -86,27 +86,33 @@ def build(root: str, prev_path: str) -> Dict[str, Any]:
     from services import detector_quality as dq
     from services import detector_evidence as de
 
-    # ─── PRODUCTION FIRST, then the potential. Order matters here. ─────────
+    # ─── PRODUCTION, now that production and this script agree. ────────────
     #
-    # This script used to call de.install() before reading any grade, and
-    # that is why the board was wrong. Measured 2026-12-04:
+    # History, because this is the second time the board's status has been
+    # wrong and both ways were instructive:
     #
-    #   `detector_evidence.install()` is called by THIS SCRIPT and by tests,
-    #   and NOWHERE in the live application. `server.py` does not import
-    #   services.detector_evidence at all -- checked by importing server and
-    #   looking in sys.modules. Importing the module is not enough either:
-    #   with the import alone `shape:mate_in_one` is shadow and
-    #   is_authorized(CAPTION) is False; only after install() does it become
-    #   caption and True.
+    # 1. It was hand-written, and went stale.
+    # 2. It was derived -- but this script called de.install() before reading
+    #    any grade, and install() was called by this script and by tests and
+    #    NOWHERE in the live application. So the 43 measurements granted
+    #    grades inside the board builder and inside no running process, and
+    #    the board printed "12 CAPTION -- allowed to speak to a player" for
+    #    detectors that were shadow in production. A board reporting a status
+    #    that exists only in the script drawing the board is worse than a
+    #    hand-written one, because it looks derived.
     #
-    # So the 43 measurements on file grant grades inside this script and
-    # inside no running process. The board printed "12 CAPTION -- allowed to
-    # speak to a player" for detectors that are shadow in production. A board
-    # that reports a status existing only in the script that draws the board
-    # is worse than a hand-written one, because it looks derived.
+    # Fixed properly on 2026-12-04 by wiring the evidence where it belongs:
+    # `services/detector_catalogue.py` installs it at import, so every
+    # process that can use the bus has applied the measurements for it --
+    # the app, the analysis workers, the derivers and this script alike.
+    # The import on the next line is therefore what grants the grades, and
+    # the explicit de.install() below is idempotent and kept only so this
+    # file still says out loud what it depends on.
     #
-    # Both numbers are now carried. `status` is what production does.
-    # `status_if_measurements_installed` is what one wire would buy.
+    # `status_if_measurements_installed` and `install_gap` are kept because
+    # the published board and its tests read them, and because the gap can
+    # re-open: if someone removes the catalogue's install call, these two
+    # fields are where it becomes visible instead of silent.
     prod_grade: Dict[str, str] = {}
     prod_speaks: Dict[str, bool] = {}
     for did_, spec_ in bus.registry().items():

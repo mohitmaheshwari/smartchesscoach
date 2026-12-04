@@ -884,3 +884,33 @@ from services import detector_cognitive_rows  # noqa: E402,F401
 # and no move or player context can supply it.
 # --------------------------------------------------------------------------
 from services import detector_composites  # noqa: E402,F401
+
+
+# --------------------------------------------------------------------------
+# Apply the measurements on file to the gate.
+#
+# Until 2026-12-04 `detector_evidence.install()` was called by
+# scripts/build_detector_board.py and by tests, and NOWHERE in the running
+# application -- server.py does not import services.detector_evidence at
+# all. So the 43 measurements granted grades inside the board builder and
+# inside no live process, and the board printed "12 CAPTION -- allowed to
+# speak to a player" for detectors that were shadow in production.
+#
+# It belongs here rather than in server.py for two reasons: this is the
+# module that registers the detectors, so nothing can use the bus without
+# having applied the evidence for it; and server.py is not the only entry
+# point -- the analysis workers and the derivers import the catalogue
+# without importing the app.
+#
+# Blast radius, measured before wiring it rather than assumed: install()
+# flips exactly SEVEN quality_ids from is_authorized(CAPTION) False to
+# True, all of them mate shapes --
+#   shape:mate_in_one, shape:mate_in_two, shape:back_rank_mate,
+#   shape:hook_mate, shape:arabian_mate, shape:smothered_mate,
+#   shape:swallows_tail_mate
+# -- and changes no other id's answer on any surface. A grade is still not
+# a sentence: see services/detector_bus_moments.py for the read.
+# --------------------------------------------------------------------------
+from services import detector_evidence as _detector_evidence  # noqa: E402
+
+_detector_evidence.install()
