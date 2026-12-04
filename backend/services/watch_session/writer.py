@@ -69,7 +69,7 @@ Hard rules:
 - KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
 - Never name an opening or a trap that is not written in the facts.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
-- LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Never call the capture good or a good try.
+- LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -325,6 +325,15 @@ def name_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, A
     return out
 
 
+def _settle(ans: Dict[str, Any]) -> Dict[str, Any]:
+    """A beat on a line with no moves shown is the stop position: name it so.
+    (2026-12-04, 211df4c9: the opening question came on board looks_free, upto 0.)"""
+    for b in ans.get("beats") or []:
+        if b.get("board") != "position" and int(b.get("upto") or 0) == 0:
+            b["board"] = "position"
+    return ans
+
+
 def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> List[Dict[str, Any]]:
     """Checks 1-5."""
     problems: List[Dict[str, Any]] = []
@@ -363,7 +372,9 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     if re.search(r"\d", SAN_RE.sub("", rem)):
         problems.append({"beat": "remember", "check": "number", "detail": rem})
     try:
-        v = verify_caption(rem, _facts_for(stop, "stronger", user_color), strict_v2=True)
+        # On a looks-free stop the remember line is about the capture, so it is checked on that line.
+        rem_board = "looks_free" if "looks_free" in stop.get("kinds", []) else "stronger"
+        v = verify_caption(rem, _facts_for(stop, rem_board, user_color), strict_v2=True)
     except Exception as e:  # noqa: BLE001
         v = [{"check": "verifier_error", "detail": repr(e)[:200]}]
     problems += [{"beat": "remember", **x} for x in v]
@@ -394,6 +405,7 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
     def run(prompt: str) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         nonlocal cost
         ans, c = ask(SYSTEM, prompt, SCHEMA, model)
+        ans = _settle(ans)
         cost += c or 0
         probs = code_checks(ans, stop, user_color)
         if not probs and checker_model:

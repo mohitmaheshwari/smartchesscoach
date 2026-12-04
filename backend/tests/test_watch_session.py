@@ -320,3 +320,19 @@ def test_a_costly_move_the_opponent_gave_back_is_not_a_stop(monkeypatch):
     row = _row(34, True, "d2d4", {"f1c4": 0, "d2d4": 200})
     stops, dropped = picker.pick_stops([row], [], None)
     assert stops == [] and dropped[0]["why"] == "the game's line does not show the cost"
+
+
+def test_a_looks_free_remember_line_is_checked_on_the_capture_line():
+    stop = _looks_free_stop()
+    ans = {"beats": [{"say": "Why didn't your opponent play hxg5?", "board": "position", "upto": 0},
+                     {"say": "Suppose your opponent plays hxg5. That allows mate: Qh7#.", "board": "looks_free",
+                      "upto": 2}],
+           "remember": "Before you take near your king, look for a queen check: hxg5 allows mate with Qh7#."}
+    checks = [c["check"] for c in code_checks(ans, stop, "white")]
+    assert "mate_direction" not in checks, checks
+
+
+def test_a_beat_with_no_moves_shown_is_the_stop_position():
+    from services.watch_session.writer import _settle
+    ans = _settle({"beats": [{"say": "Why didn't you play Rxa5?", "board": "looks_free", "upto": 0}]})
+    assert ans["beats"][0]["board"] == "position"
