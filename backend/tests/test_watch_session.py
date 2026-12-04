@@ -259,3 +259,12 @@ def test_stops_are_own_costly_moves_and_avoided_looks_free_captures_only():
     c = _candidates(rows)
     assert [(r["ply"], r["kinds"]) for r in c] == [(30, ["looks_free"]), (24, ["played_vs_stronger"])]
     assert c[0]["free_move"] == "f3e5"
+
+
+def test_a_costly_move_stronger_players_would_make_too_shows_the_best_move():
+    # 70d16650 move 45: Ne4 threw away a winning position, and Maia's stronger players play it too.
+    r = _row(88, True, "f3e5", {"f3e5": 300}, best_cp=310)
+    r["H"] = "f3e5"
+    r["B"] = "f1c4"
+    c = _candidates([r])
+    assert [(x["ply"], x["good_move"], x["good_label"]) for x in c] == [(88, "f1c4", "best")]

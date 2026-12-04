@@ -39,7 +39,7 @@ Ask = Callable[[str, str, Dict[str, Any], str], Tuple[Dict[str, Any], Optional[f
 
 SAN_RE = re.compile(r"\b(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?"
                     r"|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?|[a-h][1-8](?:=[QRBN])?[+#]?)")
-BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap", "looks_free"]
+BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap", "looks_free", "best"]
 
 SYSTEM = """You are a friendly chess coach sitting next to a club player (rated about 600-1500, maybe reading in a second language) while you watch one of their games together, like a streamer. You are given FACTS about one position from the game. Write what you say at this stop.
 
@@ -148,6 +148,8 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
             d["a natural move here for a player at the viewer's level"] = True
         if "stronger" in tags:
             d["the move stronger players usually look at here"] = True
+        if "best" in tags:
+            d["the best move here (call it the best move or a better move; never say who plays it)"] = True
         if "book" in tags:
             d["a main move here: a move of the named opening lines (call it a main move, never the usual or most common move)"] = True
         if "known_trap" in tags:
@@ -202,8 +204,10 @@ def _moves_in_packet(stop: Dict[str, Any]) -> set:
 
 def _facts_for(stop: Dict[str, Any], board_key: str, user_color: str) -> Dict[str, Any]:
     lines = lines_by_board(stop)
+    if board_key == "stronger" and "stronger" not in lines:
+        board_key = "best"
     br = lines.get(board_key) or lines.get("played")
-    strong = lines.get("stronger") or lines.get("book") or br
+    strong = lines.get("stronger") or lines.get("best") or lines.get("book") or br
     return {"fen_before": stop["fen"], "move_san": br["line_san"][0], "pv_after_played": br["line_san"][1:],
             "best_move_san": strong["line_san"][0], "pv_after_best": strong["line_san"][1:],
             "is_user_move": stop["is_user"], "user_color": user_color}

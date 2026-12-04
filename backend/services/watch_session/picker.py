@@ -134,10 +134,15 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if fails and lm <= GOOD:
             u, p = max(fails, key=lambda x: x[1])
             free_rows.append({**r, "kinds": ["looks_free"], "free_move": u, "weight": p})
-        if r["is_user"] and M != H and lm >= FAIL and lh <= GOOD and not still_fine(M):
+        # The good move to show: the stronger players' move when it is good, else the
+        # best move. 2026-12-04, game 70d16650: Ne4 threw away +3, but stronger
+        # players would have played it too, so requiring H != played hid it.
+        good, label = (H, "stronger") if lh <= GOOD else (r["B"], "best")
+        if r["is_user"] and good and M != good and lm >= FAIL and not still_fine(M):
             if r["best_cp"] >= 700 and r["best_cp"] - lm >= 500:
                 continue              # nothing at stake: winning big, and the move played still wins
-            costly.append({**r, "kinds": ["played_vs_stronger"], "weight": lm - lh})
+            costly.append({**r, "kinds": ["played_vs_stronger"], "good_move": good, "good_label": label,
+                           "weight": lm - L.get(good, 0)})
     free_rows.sort(key=lambda r: -r["weight"])
     costly.sort(key=lambda r: -r["weight"])
     return free_rows[:CANDIDATES] + costly[:CANDIDATES]
@@ -156,7 +161,7 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
         if any(abs(r["ply"] - s["ply"]) < MIN_GAP for s in stops):
             continue
         board = chess.Board(r["fen"])
-        other = (r["free_move"], "looks_free") if kind == "looks_free" else (r["H"], "stronger")
+        other = (r["free_move"], "looks_free") if kind == "looks_free" else (r["good_move"], r["good_label"])
         played = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
                         game_line=game[r["ply"]:])
         alt = branch(eng, board, chess.Move.from_uci(other[0]), other[1], LINE_DEPTH)
