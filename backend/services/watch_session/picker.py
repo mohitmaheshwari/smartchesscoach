@@ -178,6 +178,13 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
             why = (None if loss_played >= FAIL and loss_alt < FAIL else "no verdict survives at line depth")
         if why is None and quiet(played) and quiet(alt):
             why = "nothing the board can name"
+        # The lines must show what the stop teaches. 2026-12-04, 8d8b53b1 move 18: Rf1
+        # cost at depth, but the opponent's f5 gave a rook back, so the game's line
+        # ended far better than the "good" line. Nothing bad happened: no stop.
+        worse, better = (alt, played) if kind == "looks_free" else (played, alt)
+        if why is None and worse["cp_at_end_for_mover"] > better["cp_at_end_for_mover"] - FAIL:
+            why = ("the game's line does not show the cost" if kind != "looks_free"
+                   else "the capture's line does not end clearly worse than the game's")
         if why:
             dropped.append({"ply": r["ply"], "kind": kind, "why": why, "alt": alt["san"], "alt_label": other[1],
                             "loss_played": loss_played, "loss_alt": loss_alt, "deep_best": deep_best})

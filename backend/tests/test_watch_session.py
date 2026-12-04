@@ -303,3 +303,20 @@ def test_a_looks_free_stop_may_say_not_free_and_name_the_square():
            "remember": "Check for a queen check before you take."}
     checks = [c["check"] for c in code_checks(ans, stop, "white")]
     assert "denied_pattern" not in checks and "move_not_in_facts" not in checks
+
+
+def test_a_costly_move_the_opponent_gave_back_is_not_a_stop(monkeypatch):
+    # 8d8b53b1 move 18: Rf1 cost at depth, but f5 gave a rook back (Bxg8), so the
+    # game's line ended far better than the "good" line.
+    from services.watch_session import picker
+
+    def fake_branch(eng, board, move, label, depth, game_line=None):
+        cp, end = {"played": (300, 587), "stronger": (500, -62)}[label]
+        return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[],
+                     events=[{"i": 0, "san": "x", "by": "mover", "motifs": ["free piece"]}])
+
+    monkeypatch.setattr(picker, "branch", fake_branch)
+    monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
+    row = _row(34, True, "d2d4", {"f1c4": 0, "d2d4": 200})
+    stops, dropped = picker.pick_stops([row], [], None)
+    assert stops == [] and dropped[0]["why"] == "the game's line does not show the cost"
