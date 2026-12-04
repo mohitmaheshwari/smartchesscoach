@@ -1184,8 +1184,20 @@ const CoachPlay = ({ user }) => {
           setPracticeMode(true);
           setPracticePosition(data);
           setSelectedColor(data.userColor || 'white');
-          // Clear sessionStorage after reading
-          sessionStorage.removeItem('practice_position');
+          // Deliberately NOT cleared here. This page mounts TWICE on a
+          // client-side navigation: ProtectedRoute still has isResolved=true
+          // from the previous route, so it renders this page once, then its
+          // own effect sets isResolved=false, swaps in the loading state, and
+          // mounts it again once /auth/me returns. Reading-and-deleting meant
+          // the first, discarded mount ate the position and the surviving one
+          // found nothing -- so arriving by a click showed an ordinary new
+          // game while arriving by a page load worked. Verified in a browser
+          // against the live site on 2026-12-04: after the click the key was
+          // already gone and practice mode was off.
+          //
+          // Cleared instead once a practice game has actually started.
+          // Leaving it is safe: it is only ever read under ?mode=practice,
+          // and playFrom() overwrites it before every navigation.
         } catch (e) {
           console.error('Error parsing practice position:', e);
         }
@@ -1765,6 +1777,17 @@ const CoachPlay = ({ user }) => {
       setIsPlayerTurn(data.is_player_turn);
       setGameStarted(true);
       setMoveStartTime(Date.now());
+
+      // The replay has begun, so the stashed position has done its job. This
+      // is the only place it is cleared -- see the mount effect above for why
+      // clearing it at read time broke arriving here by a click.
+      if (practiceMode) {
+        try {
+          sessionStorage.removeItem('practice_position');
+        } catch (e) {
+          /* private mode: nothing was stored to begin with */
+        }
+      }
 
       // Add gameMode to URL so we can verify it without asking
       console.log("[CoachPlay] URL update: gameMode=", gameMode, "sessionId=", data.session?.session_id);
