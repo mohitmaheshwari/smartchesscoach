@@ -9,7 +9,8 @@ from services.watch_session.lines import loss_shows_early, walk
 from services.watch_session.opening import departures, opening_name, trap_encounters, trap_to_know
 from services.watch_session.picker import UnsupportedGame, _candidates, game_moves, looks_free
 from services.watch_session.view import public_session
-from services.watch_session.writer import code_checks, framing_problems, name_problems, packet
+from services.watch_session.writer import (_facts_for, code_checks, framing_problems, mate_transition,
+                                           name_problems, packet)
 
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
 
@@ -268,3 +269,37 @@ def test_a_costly_move_stronger_players_would_make_too_shows_the_best_move():
     r["B"] = "f1c4"
     c = _candidates([r])
     assert [(x["ply"], x["good_move"], x["good_label"]) for x in c] == [(88, "f1c4", "best")]
+
+
+
+def _looks_free_stop():
+    # 4098c3d1 move 17: Black did not play hxg5, because Qh7 is mate.
+    return {"ply": 33, "move_number": 17, "fen": MATE_TRAP, "mover": "black", "is_user": False,
+            "kinds": ["looks_free"], "weight": 0.61, "levels": [1300, 1700], "best_san": "Nf6",
+            "branches": [_line("played", "Nf6", ["Nf6", "Nf3"], 0),
+                         _line("looks_free", "hxg5", ["hxg5", "Qh7#"], -1000, ends_in_mate=True,
+                               events=[{"i": 0, "san": "hxg5", "by": "mover", "motifs": ["free piece"]},
+                                       {"i": 1, "san": "Qh7#", "by": "other", "motifs": ["mate"]}],
+                               captures=[{"i": 0, "san": "hxg5", "by": "mover", "took": "knight"}],
+                               other_lost=["knight"])],
+            "trap": None}
+
+
+def test_a_looks_free_line_that_ends_in_mate_is_mate_allowed():
+    assert mate_transition(MATE_TRAP, ["hxg5", "Qh7#"], ["Nf6"]) == "allowed"
+    facts = _facts_for(_looks_free_stop(), "looks_free", "white")
+    assert facts["best_move_san"] == "Nf6"                       # compared with the game move
+    assert facts["mate_threat_evidence"] == {"transition": "allowed"}
+
+
+def test_a_looks_free_stop_may_say_not_free_and_name_the_square():
+    stop = _looks_free_stop()
+    p = packet(stop)
+    line = next(v for k, v in p.items() if k.startswith("line starting hxg5"))
+    assert any("looks free" in n for n in line["named_patterns"])
+    assert not any("is a free piece" in n for n in line["named_patterns"])
+    ans = {"beats": [{"say": "Why didn't your opponent play hxg5?", "board": "position", "upto": 0},
+                     {"say": "The knight on g5 was not free.", "board": "looks_free", "upto": 0}],
+           "remember": "Check for a queen check before you take."}
+    checks = [c["check"] for c in code_checks(ans, stop, "white")]
+    assert "denied_pattern" not in checks and "move_not_in_facts" not in checks
