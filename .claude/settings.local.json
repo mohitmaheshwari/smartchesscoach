@@ -1,7 +1,5 @@
 {
-  "skipDangerousModePermissionPrompt": true,
   "permissions": {
-    "defaultMode": "bypassPermissions",
     "allow": [
       "Read",
       "Glob",
@@ -63,7 +61,16 @@
       "Bash(command:*)",
       "Bash(python -c ':*)",
       "Bash(python3 -m py_compile routes/voice.py)",
-      "Bash(MSYS_NO_PATHCONV=1 '/c/Program Files/Docker/Docker/resources/bin/docker.exe' exec chess-coach-backend python3 -c ' *)"
+      "Bash(MSYS_NO_PATHCONV=1 '/c/Program Files/Docker/Docker/resources/bin/docker.exe' exec chess-coach-backend python3 -c ' *)",
+      "Bash(ssh -o ConnectTimeout=20 root@72.60.204.176 'grep -qE \"SUMMARY:\" /tmp/deploy_coach_session.log')",
+      "Bash(ssh -o ConnectTimeout=20 root@72.60.204.176 'grep -E \"^\\\\[\\(PASS|FAIL\\)\\\\]|SUMMARY:|bundle:|Frontend published\" /tmp/deploy_coach_session.log')",
+      "Bash(ssh -o ConnectTimeout=20 root@72.60.204.176 'grep -qE \"SUMMARY:\" /tmp/deploy_dash.log')",
+      "Bash(ssh -o ConnectTimeout=20 root@72.60.204.176 'grep -E \"SUMMARY:|^\\\\[FAIL\\\\]\" /tmp/deploy_dash.log')",
+      "Bash(ssh -o ConnectTimeout=20 root@72.60.204.176 'docker exec chess-coach-backend grep -c \"happened to work --\" /app/backend/services/coach_opening_words.py || echo \"0 occurrences of the old dash: fix is live\"')",
+      "Bash(ssh -o ConnectTimeout=20 root@72.60.204.176 'grep -qiE \"compared with the stored|Traceback\" /tmp/rev.log')",
+      "Bash(ssh -o ConnectTimeout=20 root@72.60.204.176 'cat /tmp/rev.log')",
+      "Bash(ssh -o StrictHostKeyChecking=no root@72.60.204.176 'docker exec cg-corp sh -c \"test -f /tmp/corp_done\"')",
+      "mcp__aws-mcp__aws___run_script"
     ],
     "deny": [
       "Bash(rm -rf /)",
@@ -76,6 +83,8 @@
       "Bash(git clean -fd:*)",
       "Bash(git branch -D:*)",
       "Bash(sudo:*)"
-    ]
-  }
+    ],
+    "defaultMode": "bypassPermissions"
+  },
+  "skipDangerousModePermissionPrompt": true
 }

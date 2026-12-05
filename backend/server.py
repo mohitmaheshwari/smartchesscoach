@@ -658,10 +658,10 @@ from routes import daily_fix as daily_fix_routes
 from routes import settings as settings_routes
 from routes import openings as openings_routes
 from routes import admin_openings as admin_openings_routes
-# The build state of the 56 behavioural catalogue rows, read live from the
-# definitions and the registry. Added 2026-12-05: "29 built" had never been
-# visible anywhere a person could look.
-from routes import admin_behaviour as admin_behaviour_routes
+# All 523 detector catalogue rows: built, allowed to speak, and measured.
+# Added 2026-12-05: "222 built, 12 that may speak" had never been visible
+# anywhere a person could look.
+from routes import admin_detector_catalogue as admin_detector_catalogue_routes
 from routes import streak as streak_routes
 
 # --- NEW route modules (extracted in this refactor) ---
@@ -787,7 +787,7 @@ app.include_router(daily_fix_routes.router, prefix="/api")
 app.include_router(settings_routes.router, prefix="/api")
 app.include_router(openings_routes.router, prefix="/api")
 app.include_router(admin_openings_routes.router, prefix="/api")
-app.include_router(admin_behaviour_routes.router, prefix="/api")
+app.include_router(admin_detector_catalogue_routes.router, prefix="/api")
 app.include_router(coach_play_routes.router, prefix="/api")
 # Play vs Human. Every path under /coach/play/live is in the live-play guard's
 # allowlist, which is why it keeps working while a Lichess game is live.
