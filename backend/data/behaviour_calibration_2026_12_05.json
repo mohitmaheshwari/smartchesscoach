@@ -1,0 +1,1274 @@
+{
+ "measured_on": "2026-12-05",
+ "calibration": {
+  "players": 64,
+  "game_cap": 400,
+  "bands": {
+   "beginner_low": 28,
+   "beginner_high": 20,
+   "intermediate": 11,
+   "advanced": 5
+  }
+ },
+ "decomposition": {
+  "behaviour_effect_sd_pp": 14.859377503074104,
+  "player_effect_sd_pp": 2.1253367607368228,
+  "pct_variance_additive": 89.25388028330627,
+  "median_pairwise_r": 0.8222593152419477,
+  "independent_signals": 8
+ },
+ "method": "phi = (variance of per-player rates) / (binomial variance at their n). phi~1 means the players are indistinguishable on this row, so it cannot personalise anything. No threshold was chosen by hand: the comparison is against the data's own noise floor. Cochran's Q gives the p-value. Admitted = phi>=2 and Q p<0.001.",
+ "caveats": [
+  "Nothing holds time control, platform or game era fixed ACROSS players, so a per-player difference could still be a format difference. The within-player delta was immune to this; the peer comparison is not. UNTESTED.",
+  "The 21 admitted rows are only 8 independent signals (median pairwise r=+0.82). CG-01-11 and CG-03-05 are the same computation under two ids (r=1.000 on 61 players).",
+  "Calibrated at 400 games per player. Whether these rows hold up on a 25-game window is NOT yet measured."
+ ],
+ "rows": {
+  "CG-01-01": {
+   "measured": {
+    "players": 10,
+    "mean_pct": 19.511731921509888,
+    "spread_sd_pp": 7.4238035531867,
+    "noise_sd_pp": 2.161137714415362,
+    "phi": 11.800164391339935,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "intermediate": {
+      "rate_pct": 17.438692098092645,
+      "players": 1,
+      "chances": 367
+     },
+     "beginner_high": {
+      "rate_pct": 16.442605997931746,
+      "players": 3,
+      "chances": 967
+     },
+     "beginner_low": {
+      "rate_pct": 19.21079958463136,
+      "players": 6,
+      "chances": 3852
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 3,
+    "size": 1,
+    "members": [
+     "CG-01-01"
+    ]
+   }
+  },
+  "CG-01-02": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-01-03": {
+   "measured": {
+    "players": 11,
+    "mean_pct": 15.087608518060366,
+    "spread_sd_pp": 5.754113605203385,
+    "noise_sd_pp": 1.9480233379734764,
+    "phi": 8.725062627478435,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 13.012048192771084,
+      "players": 2,
+      "chances": 830
+     },
+     "beginner_low": {
+      "rate_pct": 19.833333333333332,
+      "players": 3,
+      "chances": 1200
+     },
+     "intermediate": {
+      "rate_pct": 13.79800853485064,
+      "players": 4,
+      "chances": 1406
+     },
+     "advanced": {
+      "rate_pct": 12.173913043478262,
+      "players": 2,
+      "chances": 1495
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 4,
+    "size": 1,
+    "members": [
+     "CG-01-03"
+    ]
+   }
+  },
+  "CG-01-04": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-01-05": {
+   "measured": {
+    "players": 11,
+    "mean_pct": 56.69360330404374,
+    "spread_sd_pp": 4.694026175916283,
+    "noise_sd_pp": 2.72730133571809,
+    "phi": 2.962270842148182,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 61.325301204819276,
+      "players": 2,
+      "chances": 830
+     },
+     "beginner_low": {
+      "rate_pct": 51.333333333333336,
+      "players": 3,
+      "chances": 1200
+     },
+     "intermediate": {
+      "rate_pct": 58.46372688477952,
+      "players": 4,
+      "chances": 1406
+     },
+     "advanced": {
+      "rate_pct": 58.06020066889632,
+      "players": 2,
+      "chances": 1495
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 5,
+    "size": 1,
+    "members": [
+     "CG-01-05"
+    ]
+   }
+  },
+  "CG-01-06": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-01-07": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-01-08": {
+   "measured": {
+    "players": 59,
+    "mean_pct": 19.391042053659852,
+    "spread_sd_pp": 5.785204811198963,
+    "noise_sd_pp": 1.0278247733806734,
+    "phi": 31.681031630944844,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 16.391625615763548,
+      "players": 20,
+      "chances": 105560
+     },
+     "advanced": {
+      "rate_pct": 13.8333434631982,
+      "players": 5,
+      "chances": 32906
+     },
+     "intermediate": {
+      "rate_pct": 15.316770504832961,
+      "players": 9,
+      "chances": 39003
+     },
+     "beginner_low": {
+      "rate_pct": 22.524985570643093,
+      "players": 25,
+      "chances": 98757
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-01-09": {
+   "measured": {
+    "players": 0,
+    "mean_pct": null,
+    "spread_sd_pp": null,
+    "noise_sd_pp": null,
+    "phi": null,
+    "admitted": false,
+    "why_not": "only 0 players reach 200 chances",
+    "bands": {}
+   },
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-01-10": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-01-11": {
+   "measured": {
+    "players": 61,
+    "mean_pct": 49.76504006029645,
+    "spread_sd_pp": 6.266175673785314,
+    "noise_sd_pp": 1.5257063891834464,
+    "phi": 16.8679848658257,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 51.758740729529286,
+      "players": 20,
+      "chances": 66070
+     },
+     "advanced": {
+      "rate_pct": 54.2198183488111,
+      "players": 5,
+      "chances": 19598
+     },
+     "intermediate": {
+      "rate_pct": 52.39541570485563,
+      "players": 10,
+      "chances": 24693
+     },
+     "beginner_low": {
+      "rate_pct": 46.298485011281834,
+      "players": 26,
+      "chances": 74456
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 2,
+    "size": 4,
+    "members": [
+     "CG-01-11",
+     "CG-03-05",
+     "CG-03-08",
+     "CG-04-08"
+    ]
+   }
+  },
+  "CG-01-12": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-01": {
+   "measured": {
+    "players": 38,
+    "mean_pct": 11.768896723310036,
+    "spread_sd_pp": 5.6578184660011255,
+    "noise_sd_pp": 1.374711500956238,
+    "phi": 16.938497544648197,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 9.138420188143945,
+      "players": 12,
+      "chances": 13394
+     },
+     "advanced": {
+      "rate_pct": 7.612939208031232,
+      "players": 4,
+      "chances": 3586
+     },
+     "intermediate": {
+      "rate_pct": 8.463859749964076,
+      "players": 7,
+      "chances": 6959
+     },
+     "beginner_low": {
+      "rate_pct": 16.16389437082981,
+      "players": 15,
+      "chances": 10641
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-02-02": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-03": {
+   "measured": {
+    "players": 54,
+    "mean_pct": 15.389165633562499,
+    "spread_sd_pp": 5.0462474380090505,
+    "noise_sd_pp": 1.4194890071267392,
+    "phi": 12.63784477075689,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 13.267429760665973,
+      "players": 19,
+      "chances": 26908
+     },
+     "advanced": {
+      "rate_pct": 10.859435671757701,
+      "players": 5,
+      "chances": 7726
+     },
+     "intermediate": {
+      "rate_pct": 12.552170283806344,
+      "players": 9,
+      "chances": 9584
+     },
+     "beginner_low": {
+      "rate_pct": 18.15364179765331,
+      "players": 21,
+      "chances": 27102
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-02-04": {
+   "measured": {
+    "players": 35,
+    "mean_pct": 16.750958886532487,
+    "spread_sd_pp": 4.359434774485919,
+    "noise_sd_pp": 1.5354161780681723,
+    "phi": 8.061356801596505,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 14.080556490519466,
+      "players": 13,
+      "chances": 8913
+     },
+     "advanced": {
+      "rate_pct": 14.666666666666666,
+      "players": 3,
+      "chances": 2400
+     },
+     "intermediate": {
+      "rate_pct": 16.248675379724478,
+      "players": 4,
+      "chances": 2831
+     },
+     "beginner_low": {
+      "rate_pct": 19.259629814907452,
+      "players": 15,
+      "chances": 11994
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-02-05": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-06": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-07": {
+   "measured": {
+    "players": 29,
+    "mean_pct": 0.0,
+    "spread_sd_pp": 0.0,
+    "noise_sd_pp": 0.0,
+    "phi": NaN,
+    "admitted": false,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 0.0,
+      "players": 10,
+      "chances": 5831
+     },
+     "advanced": {
+      "rate_pct": 0.0,
+      "players": 3,
+      "chances": 1571
+     },
+     "intermediate": {
+      "rate_pct": 0.0,
+      "players": 3,
+      "chances": 1712
+     },
+     "beginner_low": {
+      "rate_pct": 0.0,
+      "players": 13,
+      "chances": 6334
+     }
+    }
+   },
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-08": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-09": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-10": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-11": {
+   "measured": {
+    "players": 35,
+    "mean_pct": 32.79259224931066,
+    "spread_sd_pp": 5.031896383764902,
+    "noise_sd_pp": 2.1366310807121662,
+    "phi": 5.546311992292432,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 31.12017331464254,
+      "players": 13,
+      "chances": 7847
+     },
+     "advanced": {
+      "rate_pct": 27.63477416221467,
+      "players": 3,
+      "chances": 2059
+     },
+     "intermediate": {
+      "rate_pct": 31.969514640994785,
+      "players": 4,
+      "chances": 2493
+     },
+     "beginner_low": {
+      "rate_pct": 35.777414075286416,
+      "players": 15,
+      "chances": 9165
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-02-12": {
+   "measured": {
+    "players": 36,
+    "mean_pct": 35.99615934068729,
+    "spread_sd_pp": 4.564074338842855,
+    "noise_sd_pp": 2.157835988054691,
+    "phi": 4.473717487486449,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 37.388555681633974,
+      "players": 12,
+      "chances": 12338
+     },
+     "advanced": {
+      "rate_pct": 40.260565618048936,
+      "players": 4,
+      "chances": 3147
+     },
+     "intermediate": {
+      "rate_pct": 37.27573593450618,
+      "players": 6,
+      "chances": 5741
+     },
+     "beginner_low": {
+      "rate_pct": 32.06699842213861,
+      "players": 14,
+      "chances": 8239
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 6,
+    "size": 1,
+    "members": [
+     "CG-02-12"
+    ]
+   }
+  },
+  "CG-02-13": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-02-14": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-01": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-02": {
+   "measured": {
+    "players": 0,
+    "mean_pct": null,
+    "spread_sd_pp": null,
+    "noise_sd_pp": null,
+    "phi": null,
+    "admitted": false,
+    "why_not": "only 0 players reach 200 chances",
+    "bands": {}
+   },
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-03": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-04": {
+   "measured": {
+    "players": 61,
+    "mean_pct": 23.70643988053813,
+    "spread_sd_pp": 5.981726030452168,
+    "noise_sd_pp": 1.2845181112561934,
+    "phi": 21.68565638059965,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 21.13213258665052,
+      "players": 20,
+      "chances": 66070
+     },
+     "advanced": {
+      "rate_pct": 18.461067455862842,
+      "players": 5,
+      "chances": 19598
+     },
+     "intermediate": {
+      "rate_pct": 20.01376908435589,
+      "players": 10,
+      "chances": 24693
+     },
+     "beginner_low": {
+      "rate_pct": 26.89104974750188,
+      "players": 26,
+      "chances": 74456
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-03-05": {
+   "measured": {
+    "players": 61,
+    "mean_pct": 49.76504006029645,
+    "spread_sd_pp": 6.266175673785314,
+    "noise_sd_pp": 1.5257063891834464,
+    "phi": 16.8679848658257,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 51.758740729529286,
+      "players": 20,
+      "chances": 66070
+     },
+     "advanced": {
+      "rate_pct": 54.2198183488111,
+      "players": 5,
+      "chances": 19598
+     },
+     "intermediate": {
+      "rate_pct": 52.39541570485563,
+      "players": 10,
+      "chances": 24693
+     },
+     "beginner_low": {
+      "rate_pct": 46.298485011281834,
+      "players": 26,
+      "chances": 74456
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 2,
+    "size": 4,
+    "members": [
+     "CG-01-11",
+     "CG-03-05",
+     "CG-03-08",
+     "CG-04-08"
+    ]
+   }
+  },
+  "CG-03-06": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-07": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-08": {
+   "measured": {
+    "players": 50,
+    "mean_pct": 54.22002596838844,
+    "spread_sd_pp": 6.904369944282135,
+    "noise_sd_pp": 1.949938368083267,
+    "phi": 12.537366947405873,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 56.552125800815375,
+      "players": 17,
+      "chances": 22321
+     },
+     "advanced": {
+      "rate_pct": 59.44277108433735,
+      "players": 5,
+      "chances": 6640
+     },
+     "intermediate": {
+      "rate_pct": 55.752794214332674,
+      "players": 7,
+      "chances": 7605
+     },
+     "beginner_low": {
+      "rate_pct": 50.06338553318419,
+      "players": 21,
+      "chances": 26820
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 2,
+    "size": 4,
+    "members": [
+     "CG-01-11",
+     "CG-03-05",
+     "CG-03-08",
+     "CG-04-08"
+    ]
+   }
+  },
+  "CG-03-09": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-10": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-11": {
+   "measured": {
+    "players": 53,
+    "mean_pct": 17.30148755980236,
+    "spread_sd_pp": 3.6480983874446413,
+    "noise_sd_pp": 1.3673015152728853,
+    "phi": 7.1187623500345385,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 16.45838110525109,
+      "players": 18,
+      "chances": 34888
+     },
+     "advanced": {
+      "rate_pct": 14.883418636769843,
+      "players": 5,
+      "chances": 12309
+     },
+     "intermediate": {
+      "rate_pct": 16.72873528973633,
+      "players": 9,
+      "chances": 13426
+     },
+     "beginner_low": {
+      "rate_pct": 18.98935114756267,
+      "players": 21,
+      "chances": 30238
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 7,
+    "size": 1,
+    "members": [
+     "CG-03-11"
+    ]
+   }
+  },
+  "CG-03-12": {
+   "measured": {
+    "players": 0,
+    "mean_pct": null,
+    "spread_sd_pp": null,
+    "noise_sd_pp": null,
+    "phi": null,
+    "admitted": false,
+    "why_not": "only 0 players reach 200 chances",
+    "bands": {}
+   },
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-13": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-14": {
+   "measured": {
+    "players": 0,
+    "mean_pct": null,
+    "spread_sd_pp": null,
+    "noise_sd_pp": null,
+    "phi": null,
+    "admitted": false,
+    "why_not": "only 0 players reach 200 chances",
+    "bands": {}
+   },
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-03-15": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-01": {
+   "measured": {
+    "players": 49,
+    "mean_pct": 19.710165692365404,
+    "spread_sd_pp": 6.178181021671635,
+    "noise_sd_pp": 1.4474747877388154,
+    "phi": 18.21793894811077,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 16.91659437352832,
+      "players": 19,
+      "chances": 24207
+     },
+     "advanced": {
+      "rate_pct": 14.309670206819453,
+      "players": 5,
+      "chances": 7156
+     },
+     "intermediate": {
+      "rate_pct": 15.391125619634868,
+      "players": 6,
+      "chances": 8271
+     },
+     "beginner_low": {
+      "rate_pct": 23.441868467460967,
+      "players": 19,
+      "chances": 23249
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-04-02": {
+   "measured": {
+    "players": 48,
+    "mean_pct": 17.463512400601957,
+    "spread_sd_pp": 5.2283667164317205,
+    "noise_sd_pp": 1.3299498256850146,
+    "phi": 15.454735218716127,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 15.233238768987682,
+      "players": 17,
+      "chances": 27847
+     },
+     "advanced": {
+      "rate_pct": 13.282803180914513,
+      "players": 5,
+      "chances": 8048
+     },
+     "intermediate": {
+      "rate_pct": 15.866184094688448,
+      "players": 9,
+      "chances": 10223
+     },
+     "beginner_low": {
+      "rate_pct": 21.097431220550234,
+      "players": 17,
+      "chances": 26316
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-04-03": {
+   "measured": {
+    "players": 0,
+    "mean_pct": null,
+    "spread_sd_pp": null,
+    "noise_sd_pp": null,
+    "phi": null,
+    "admitted": false,
+    "why_not": "only 0 players reach 200 chances",
+    "bands": {}
+   },
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-04": {
+   "measured": {
+    "players": 4,
+    "mean_pct": null,
+    "spread_sd_pp": null,
+    "noise_sd_pp": null,
+    "phi": null,
+    "admitted": false,
+    "why_not": "only 4 players reach 200 chances",
+    "bands": {}
+   },
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-05": {
+   "measured": {
+    "players": 45,
+    "mean_pct": 19.10937056425638,
+    "spread_sd_pp": 6.637989216575667,
+    "noise_sd_pp": 1.575341013608453,
+    "phi": 17.75513281435536,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 16.077874670452243,
+      "players": 15,
+      "chances": 24655
+     },
+     "advanced": {
+      "rate_pct": 13.736689254598257,
+      "players": 5,
+      "chances": 10330
+     },
+     "intermediate": {
+      "rate_pct": 15.90241927320579,
+      "players": 7,
+      "chances": 9879
+     },
+     "beginner_low": {
+      "rate_pct": 22.93112048247404,
+      "players": 18,
+      "chances": 22053
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-04-06": {
+   "measured": {
+    "players": 54,
+    "mean_pct": 18.82234335961194,
+    "spread_sd_pp": 5.406754021737003,
+    "noise_sd_pp": 1.1747081399618238,
+    "phi": 21.184258518801887,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 17.045814419930327,
+      "players": 18,
+      "chances": 37892
+     },
+     "advanced": {
+      "rate_pct": 13.308707124010555,
+      "players": 5,
+      "chances": 9475
+     },
+     "intermediate": {
+      "rate_pct": 14.443846567760781,
+      "players": 8,
+      "chances": 13009
+     },
+     "beginner_low": {
+      "rate_pct": 21.341817421796986,
+      "players": 23,
+      "chances": 43061
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-04-07": {
+   "measured": {
+    "players": 34,
+    "mean_pct": 18.056273826248155,
+    "spread_sd_pp": 6.643986098855032,
+    "noise_sd_pp": 1.321006405291154,
+    "phi": 25.29575133554214,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 14.730650154798761,
+      "players": 14,
+      "chances": 32300
+     },
+     "advanced": {
+      "rate_pct": 13.824962203930792,
+      "players": 4,
+      "chances": 11906
+     },
+     "intermediate": {
+      "rate_pct": 15.653755617376417,
+      "players": 4,
+      "chances": 18692
+     },
+     "beginner_low": {
+      "rate_pct": 22.21033038622615,
+      "players": 12,
+      "chances": 21490
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 1,
+    "size": 11,
+    "members": [
+     "CG-01-08",
+     "CG-02-01",
+     "CG-02-03",
+     "CG-02-04",
+     "CG-02-11",
+     "CG-03-04",
+     "CG-04-01",
+     "CG-04-02",
+     "CG-04-05",
+     "CG-04-06",
+     "CG-04-07"
+    ]
+   }
+  },
+  "CG-04-08": {
+   "measured": {
+    "players": 53,
+    "mean_pct": 52.40527928583505,
+    "spread_sd_pp": 5.552884863103794,
+    "noise_sd_pp": 1.7148418445393097,
+    "phi": 10.485501158291223,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 52.515041132894034,
+      "players": 18,
+      "chances": 24433
+     },
+     "advanced": {
+      "rate_pct": 55.93245227606461,
+      "players": 5,
+      "chances": 6810
+     },
+     "intermediate": {
+      "rate_pct": 55.79258633435421,
+      "players": 8,
+      "chances": 9469
+     },
+     "beginner_low": {
+      "rate_pct": 50.36883282771834,
+      "players": 22,
+      "chances": 31315
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 2,
+    "size": 4,
+    "members": [
+     "CG-01-11",
+     "CG-03-05",
+     "CG-03-08",
+     "CG-04-08"
+    ]
+   }
+  },
+  "CG-04-09": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-10": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-11": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-12": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-13": {
+   "measured": {
+    "players": 9,
+    "mean_pct": 20.225022182534744,
+    "spread_sd_pp": 4.576400566901558,
+    "noise_sd_pp": 1.2775910272810602,
+    "phi": 12.831113759488096,
+    "admitted": true,
+    "why_not": null,
+    "bands": {
+     "beginner_high": {
+      "rate_pct": 18.32663391394968,
+      "players": 3,
+      "chances": 6717
+     },
+     "intermediate": {
+      "rate_pct": 17.867932671558048,
+      "players": 2,
+      "chances": 2317
+     },
+     "beginner_low": {
+      "rate_pct": 24.319344933469807,
+      "players": 3,
+      "chances": 4885
+     },
+     "advanced": {
+      "rate_pct": 13.878080415045396,
+      "players": 1,
+      "chances": 771
+     }
+    }
+   },
+   "trait_real": true,
+   "cluster": {
+    "id": 8,
+    "size": 1,
+    "members": [
+     "CG-04-13"
+    ]
+   }
+  },
+  "CG-04-14": {
+   "measured": null,
+   "trait_real": false,
+   "cluster": null
+  },
+  "CG-04-15": {
+   "measured": {
+    "players": 0,
+    "mean_pct": null,
+    "spread_sd_pp": null,
+    "noise_sd_pp": null,
+    "phi": null,
+    "admitted": false,
+    "why_not": "only 0 players reach 200 chances",
+    "bands": {}
+   },
+   "trait_real": false,
+   "cluster": null
+  }
+ }
+}

@@ -83,6 +83,7 @@ import CalculationTest from "@/pages/CalculationTest";
 import MotifFindDrill from "@/pages/MotifFindDrill";
 import StudyGame from "@/pages/StudyGame";  // docs/daily_coach_plan_scope.md, section 9
 import AdminDetectorReview from "@/pages/AdminDetectorReview";
+import AdminBehaviourDetectors from "@/pages/AdminBehaviourDetectors";
 import AdminMaiaReview from "@/pages/AdminMaiaReview";
 import AdminReasoningTrace from "@/pages/AdminReasoningTrace";
 import AdminCaptionDrafts from "@/pages/AdminCaptionDrafts";
@@ -703,6 +704,14 @@ function AppRouter() {
       <Route path="/admin/detector-review" element={
         <ProtectedRoute skipOnboardingCheck={true}>
           {({ user }) => <AdminDetectorReview user={user} />}
+        </ProtectedRoute>
+      } />
+      {/* Which behavioural detectors are built, and which of them can
+          actually tell two players apart. "29 of 56 built" had never been
+          visible anywhere a person could look. */}
+      <Route path="/admin/behaviour-detectors" element={
+        <ProtectedRoute skipOnboardingCheck={true}>
+          {() => <AdminBehaviourDetectors />}
         </ProtectedRoute>
       } />
       {/* Stockfish's move beside the move a human of that rating would
