@@ -278,3 +278,6 @@ maia2_models/
 **/maia2_models/
 maia2_data/
 **/maia2_data/
+
+# Per-developer Claude Code permission allowlist. Local only.
+.claude/settings.local.json
