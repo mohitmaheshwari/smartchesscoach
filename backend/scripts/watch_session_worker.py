@@ -16,8 +16,10 @@ One pass:
   3. for each: build the session (services.watch_session.build_session) with
      the local Stockfish, local Maia-2 and headless Claude;
   4. write watch_sessions (one row per game) and mark the queue row done.
-A failure releases the row as failed with the error; it is not retried
-automatically (a person re-queues it).
+A build failure releases the row as failed with the error; it is not retried
+automatically (a person re-queues it). A built session is kept on disk under
+LOG_DIR/pending until prod has it: if the write over ssh fails (the shared box
+is slow), the next pass sends it again instead of building it again.
 
 Env (all optional):
   WATCH_SSH              root@72.60.204.176
@@ -53,6 +55,7 @@ CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
 MAIA_PATH = os.environ.get("MAIA2_MODEL_PATH") or str(BACKEND / "maia2_models" / "rapid_model.pt")
 LOG_DIR = Path(os.environ.get("WATCH_LOG_DIR") or (Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
                                                     / "ChessGuru" / "watch_session"))
+PENDING_DIR = LOG_DIR / "pending"
 USER_FLAG = "watch_with_coach"
 LATEST_N = 5
 LEASE_MINUTES = 60
@@ -249,6 +252,25 @@ def build(game: Dict[str, Any], tools: Tools) -> Dict[str, Any]:
     return build_session(game, elo, tools.natural, tools.fresh_engine(), ask)
 
 
+def send_one(path: Path) -> bool:
+    """Write one built session to prod; the file stays for the next pass if that fails."""
+    try:
+        session = json.loads(path.read_text(encoding="utf-8"))
+        remote(_REMOTE_WRITE, {"session": session})
+    except Exception:  # noqa: BLE001
+        log.exception("write to prod failed for %s; kept at %s for the next pass", path.stem, path)
+        return False
+    path.unlink()
+    log.info("%s written to prod", path.stem)
+    return True
+
+
+def send_pending() -> None:
+    """Send sessions a previous pass built but could not write."""
+    for path in sorted(PENDING_DIR.glob("*.json")) if PENDING_DIR.exists() else []:
+        send_one(path)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--limit", type=int, default=2)
@@ -282,6 +304,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     lock.write_text(str(os.getpid()))
     tools = None
     try:
+        if not args.dry_run:
+            send_pending()
         claimed = remote(_REMOTE_FETCH, {"game_id": args.game}) if args.dry_run else remote(_REMOTE_CLAIM, {"limit": args.limit, "game_id": args.game, "flag": USER_FLAG,
                                          "latest_n": LATEST_N, "lease_minutes": LEASE_MINUTES})
         rows = claimed.get("rows") or []
@@ -314,8 +338,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                 out.write_text(json.dumps(session, indent=1, default=str), encoding="utf-8")
                 print(f"written to {out}")
                 continue
-            remote(_REMOTE_WRITE, {"session": session})
+            PENDING_DIR.mkdir(parents=True, exist_ok=True)
+            pending = PENDING_DIR / f"{gid}.json"
+            pending.write_text(json.dumps(session, default=str), encoding="utf-8")
+            send_one(pending)
         return 0
+    except Exception:  # noqa: BLE001 - Task Scheduler drops stderr; the log is the only record
+        log.exception("pass failed")
+        return 1
     finally:
         if tools:
             tools.close()
