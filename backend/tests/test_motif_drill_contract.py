@@ -347,6 +347,9 @@ def test_enforced_route_serves_individually_verified_own_game_row(monkeypatch):
     assert result["gated"] is False
     assert result["count"] == 1
     assert result["drills"][0]["source"] == "own_verified"
+    # The page grades with `puzzle_id || game_id`; the served id must be the
+    # one the grader resolves, never the bare game id.
+    assert result["drills"][0]["puzzle_id"] == "g1_m21"
 
 
 # ─── merge must not drop the new fields ───────────────────────────────────────

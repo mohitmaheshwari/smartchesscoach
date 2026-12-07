@@ -995,9 +995,10 @@ async def get_motif_drill(motif: str, user: User = Depends(get_current_user)):
             if candidate.get("provenance") != "exact" or not game_id or move_number is None:
                 unresolved += 1
                 continue
+            puzzle_id = f"{game_id}_m{move_number}"
             resolved = await resolve_verified_puzzle(
                 db,
-                f"{game_id}_m{move_number}",
+                puzzle_id,
                 user_id=user.user_id,
             )
             if not resolved:
@@ -1017,7 +1018,16 @@ async def get_motif_drill(motif: str, user: User = Depends(get_current_user)):
             except (TypeError, ValueError, AssertionError):
                 unresolved += 1
                 continue
-            verified = {**candidate, "solution_san": solution, "source": "own_verified"}
+            # The page grades with `puzzle_id || game_id`. Without the id it
+            # was resolved under, it sent the bare game id, which never
+            # resolves: every served drill 404'd on every move (2026-12-07,
+            # 20 of 20 skewer drills for one account).
+            verified = {
+                **candidate,
+                "puzzle_id": puzzle_id,
+                "solution_san": solution,
+                "source": "own_verified",
+            }
             if not motif_drill_sequence_is_verified(verified, motif):
                 unresolved += 1
                 continue
