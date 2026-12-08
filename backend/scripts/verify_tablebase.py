@@ -8,7 +8,11 @@ read as draws, and a five-piece position to prove the set is not just the
 three- and four-man tables.
 
 Run: python backend/scripts/verify_tablebase.py [path]
-Default path: CHESSGURU_SYZYGY, else C:/Users/MIISCO/chess-tools/syzygy/3-4-5
+With no argument it resolves the path exactly as the running service does,
+through services.mating_technique.tablebase_path() -- so that "the script
+says the tables are fine" and "the detector can read them" cannot disagree.
+This script used to carry its own default (a laptop path), which is how a
+container with no tables at all still printed a pass locally.
 """
 
 import os
@@ -17,7 +21,10 @@ import sys
 import chess
 import chess.syzygy
 
-DEFAULT = r"C:/Users/MIISCO/chess-tools/syzygy/3-4-5"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from services.mating_technique import (                        # noqa: E402
+    probeable_mates, tablebase_path)
 
 # (fen, expected WDL for the side to move, why it is not in doubt)
 CASES = [
@@ -48,8 +55,11 @@ CASES = [
 
 
 def main():
-    path = (sys.argv[1] if len(sys.argv) > 1
-            else os.environ.get("CHESSGURU_SYZYGY", DEFAULT))
+    path = sys.argv[1] if len(sys.argv) > 1 else tablebase_path()
+    if not path:
+        print("no tablebase configured: set SYZYGY_TABLEBASE_PATH to a "
+              "directory that exists (CHESSGURU_SYZYGY is also read)")
+        return 1
     if not os.path.isdir(path):
         print("no tablebase directory at %s" % path)
         return 1
@@ -58,6 +68,13 @@ def main():
     print("tablebase at %s" % path)
     print("  %d WDL files, %d DTZ files" % (n_w, n_z))
     print()
+
+    # Which of the four basic mates the install can answer. A partial set is
+    # the normal case in production, so this is four facts, not one.
+    if len(sys.argv) <= 1:
+        for name, can in sorted(probeable_mates().items()):
+            print("  %-24s %s" % (name, "answers" if can else "NO TABLE"))
+        print()
 
     ok = bad = 0
     with chess.syzygy.open_tablebase(path) as tb:

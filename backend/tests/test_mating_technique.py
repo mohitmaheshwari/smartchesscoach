@@ -17,8 +17,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from services.mating_technique import (                        # noqa: E402
-    BASIC_MATES, basic_mate_kind, open_tablebase, tablebase_path,
-    technique_of_move)
+    _PROBE_POSITIONS, BASIC_MATES, PATH_ENVS, basic_mate_kind,
+    open_tablebase, probeable_mates, tablebase_path, technique_of_move)
 
 KQ = "8/8/8/8/3k4/1Q6/8/K7 w - - 0 1"
 no_tb = tablebase_path() is None
@@ -88,6 +88,49 @@ def test_drifting_keeps_the_win_without_making_progress():
     finally:
         if tb:
             tb.close()
+
+
+def test_the_env_names_are_the_ones_compose_actually_passes():
+    """docker-compose.yml passes SYZYGY_TABLEBASE_PATH to both the backend
+    and the analysis-worker. The module used to read CHESSGURU_SYZYGY only,
+    and fell back to a hard-coded laptop path, so in the container it
+    silently resolved to a directory that does not exist. Order matters:
+    the compose name wins."""
+    assert PATH_ENVS[0] == "SYZYGY_TABLEBASE_PATH"
+    assert "CHESSGURU_SYZYGY" in PATH_ENVS
+
+
+def test_there_is_no_built_in_path_to_fall_back_to(monkeypatch):
+    """A default path is worse than None: it makes a missing install look
+    like a present one until the first probe fails."""
+    for env in PATH_ENVS:
+        monkeypatch.delenv(env, raising=False)
+    assert tablebase_path() is None
+    assert probeable_mates() == {name: False for name in _PROBE_POSITIONS}
+
+
+@pytest.mark.parametrize("name,fen", sorted(_PROBE_POSITIONS.items()))
+def test_every_probe_position_is_legal_and_is_the_ending_it_claims(name, fen):
+    """A probe FEN with the defender in check raises MissingTableError on a
+    COMPLETE install -- python-chess resolves the available king capture
+    first and looks for a table (KQv) that cannot exist. That reads exactly
+    like a missing download. Measured 2026-12-08 on the full 3-4-5 set.
+    backend/scripts/verify_tablebase.py hit the same trap earlier; this
+    pins it so the third time is caught here."""
+    board = chess.Board(fen)
+    assert board.is_valid(), board.status()
+    assert not board.is_check()
+    assert basic_mate_kind(board) == name
+
+
+@pytest.mark.skipif(no_tb, reason="no Syzygy tablebase installed")
+def test_an_installed_table_probes_true():
+    """Positive control for probeable_mates(). Whichever endings this host
+    has, at least one must answer -- otherwise a False everywhere means
+    'the reporter is broken', not 'the files are absent'."""
+    out = probeable_mates()
+    assert set(out) == set(_PROBE_POSITIONS)
+    assert any(out.values()), out
 
 
 def test_it_says_WHY_it_abstained():
