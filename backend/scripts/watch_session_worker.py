@@ -59,6 +59,7 @@ PENDING_DIR = LOG_DIR / "pending"
 USER_FLAG = "watch_with_coach"
 LATEST_N = 5
 LEASE_MINUTES = 60
+EVERY_S = int(os.environ.get("WATCH_EVERY_S") or 300)   # the Task Scheduler interval, for the waiting card's estimate
 MODEL_TRIES = 4
 
 log = logging.getLogger("watch_session_worker")
@@ -82,6 +83,9 @@ gid = PAYLOAD.get("game_id")
 flag = PAYLOAD["flag"]
 db.watch_queue.create_index("game_id", unique=True)
 db.watch_sessions.create_index("game_id", unique=True)
+# The waiting card reads this to say whether anyone is building games right now.
+db.watch_worker.update_one({"_id": "pc"}, {"$set": {"last_pass_at": now(), "every_s": int(PAYLOAD["every_s"])}},
+                           upsert=True)
 queued_latest = 0
 if not gid:
     # 1. the latest analysed games of each flagged user (user_id only is read from users)
@@ -107,7 +111,8 @@ cands.sort(key=lambda r: (r.get("source") != "pressed", r.get("created_at") or "
 rows = []
 for row in cands[:limit] if not gid else cands[:1]:
     res = db.watch_queue.update_one({"game_id": row["game_id"], "status": row.get("status")},
-                                    {"$set": {"status": "running", "lease_until": lease, "started_at": now()},
+                                    {"$set": {"status": "running", "lease_until": lease, "started_at": now(),
+                                              "stage": "reading", "stage_at": now(), "plies": None, "stops": None},
                                      "$inc": {"attempts": 1}})
     if res.modified_count != 1 and not gid:
         continue
@@ -130,6 +135,16 @@ db.watch_sessions.replace_one({"game_id": s["game_id"]}, s, upsert=True)
 db.watch_queue.update_one({"game_id": s["game_id"]},
                           {"$set": {"status": "done", "finished_at": now(), "lease_until": None, "last_error": None}})
 emit({"ok": True, "game_id": s["game_id"]})
+'''
+
+_REMOTE_STAGE = _REMOTE_PRELUDE + r'''
+fields = {"stage": PAYLOAD["stage"], "stage_at": now()}
+for k in ("plies", "stops"):
+    if PAYLOAD.get(k) is not None:
+        fields[k] = int(PAYLOAD[k])
+db.watch_queue.update_one({"game_id": PAYLOAD["game_id"], "status": "running"}, {"$set": fields})
+db.watch_worker.update_one({"_id": "pc"}, {"$set": {"last_pass_at": now()}}, upsert=True)
+emit({"ok": True})
 '''
 
 _REMOTE_RELEASE = _REMOTE_PRELUDE + r'''
@@ -241,7 +256,15 @@ class Tools:
         self.eng = None
 
 
-def build(game: Dict[str, Any], tools: Tools) -> Dict[str, Any]:
+def report_stage(game_id: str, stage: str, **counts: Any) -> None:
+    """Tell prod which step this game is on, for the waiting card. Never fails the build."""
+    try:
+        remote(_REMOTE_STAGE, {"game_id": game_id, "stage": stage, **counts})
+    except Exception as exc:  # noqa: BLE001
+        log.warning("stage %s for %s not reported: %s", stage, game_id, str(exc)[:200])
+
+
+def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
     from services.watch_session import build_session
     color = (game.get("user_color") or "").lower()
     if color not in ("white", "black"):
@@ -249,7 +272,7 @@ def build(game: Dict[str, Any], tools: Tools) -> Dict[str, Any]:
     elo = viewer_elo(game.get("pgn") or "", color)
     if elo is None:
         raise ValueError("no rating for the player in the PGN")
-    return build_session(game, elo, tools.natural, tools.fresh_engine(), ask)
+    return build_session(game, elo, tools.natural, tools.fresh_engine(), ask, on_stage=on_stage)
 
 
 def send_one(path: Path) -> bool:
@@ -307,7 +330,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.dry_run:
             send_pending()
         claimed = remote(_REMOTE_FETCH, {"game_id": args.game}) if args.dry_run else remote(_REMOTE_CLAIM, {"limit": args.limit, "game_id": args.game, "flag": USER_FLAG,
-                                         "latest_n": LATEST_N, "lease_minutes": LEASE_MINUTES})
+                                         "latest_n": LATEST_N, "lease_minutes": LEASE_MINUTES,
+                                         "every_s": EVERY_S})
         rows = claimed.get("rows") or []
         log.info("queued %s latest game(s); claimed %d", claimed.get("queued_latest"), len(rows))
         if rows:
@@ -318,7 +342,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             try:
                 if not game:
                     raise ValueError("game not found")
-                session = build(game, tools)
+                on_stage = None
+                if not args.dry_run:
+                    from services.watch_session.picker import game_moves
+                    report_stage(gid, "reading", plies=len(game_moves(game.get("pgn") or "")))
+                    on_stage = lambda stage, **c: report_stage(gid, stage, **c)  # noqa: E731
+                session = build(game, tools, on_stage=on_stage)
             except UnsupportedGame as exc:
                 log.info("%s unsupported: %s", gid, exc)
                 if not args.dry_run:
@@ -341,6 +370,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             PENDING_DIR.mkdir(parents=True, exist_ok=True)
             pending = PENDING_DIR / f"{gid}.json"
             pending.write_text(json.dumps(session, default=str), encoding="utf-8")
+            report_stage(gid, "saving")
             send_one(pending)
         return 0
     except Exception:  # noqa: BLE001 - Task Scheduler drops stderr; the log is the only record

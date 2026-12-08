@@ -74,6 +74,63 @@ describe("WatchWithCoach", () => {
     expect(q("watch-status").textContent).toMatch(/preparing this game/);
   });
 
+  it("shows the real step and the time left while preparing", async () => {
+    mockApi({ available: true, watch: { state: "preparing", progress: {
+      stage: "reading", worker_online: true, eta_seconds: 250, fraction: 0.3 } } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    expect(q("watch-status").textContent).toMatch(/preparing this game/);
+    expect(q("watch-eta").textContent).toBe("About 4 minutes left");
+    expect(q("watch-step-waiting").getAttribute("data-state")).toBe("done");
+    expect(q("watch-step-reading").getAttribute("data-state")).toBe("current");
+    expect(q("watch-step-writing").getAttribute("data-state")).toBe("todo");
+  });
+
+  it("says plainly when nobody is building games", async () => {
+    mockApi({ available: true, watch: { state: "preparing", progress: {
+      stage: "waiting", worker_online: false, eta_seconds: 600, fraction: 0.02 } } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    expect(q("watch-status").textContent).toMatch(/computer is off/);
+    expect(q("watch-eta").textContent).toMatch(/as soon as the computer is back on/);
+    expect(q("watch-preparing").textContent).not.toMatch(/minutes left/);
+  });
+
+  it("keeps checking after a server timeout instead of freezing", async () => {
+    jest.useFakeTimers();
+    try {
+      let calls = 0;
+      global.fetch = jest.fn((url) => {
+        if (url.endsWith("/availability")) {
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ available: true }) });
+        }
+        calls += 1;
+        if (calls === 2) return Promise.resolve({ ok: false, status: 504, json: () => Promise.resolve({}) });
+        const body = calls < 3 ? { state: "preparing", progress: { stage: "waiting", worker_online: true, eta_seconds: 300, fraction: 0.02 } }
+          : FIXTURE;
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+      });
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+      expect(q("watch-preparing")).not.toBeNull();
+      await act(async () => { jest.advanceTimersByTime(5000); });   // second check: 504
+      await flush();
+      expect(q("watch-preparing")).not.toBeNull();                 // still waiting, not "could not prepare"
+      await act(async () => { jest.advanceTimersByTime(10000); });  // retried: ready
+      await flush();
+      expect(q("watch-preparing")).toBeNull();
+      expect(q("watch-skip")).not.toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("says Watch is for standard games when the game is a variant", async () => {
     mockApi({ available: true, watch: { state: "unsupported" } });
     await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });

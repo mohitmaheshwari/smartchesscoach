@@ -36,11 +36,13 @@ import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { EXPERIENCE_V1_ENABLED } from "@/lib/experience";
 
 import spokenChess from "./spokenChess";
+import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 
 const GAME_STEP_MS = 420;
 const LINE_STEP_MS = 750;
-const POLL_MS = 20000;
+const POLL_MS = 5000;
+const MAX_MISSES = 5;
 const NOTE_MS = 4000;
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -209,16 +211,24 @@ function WatchOverlay({ gameId, userColor, onClose }) {
   useEffect(() => {
     let alive = true;
     let timer = null;
+    let misses = 0;
     const load = async (method) => {
       try {
         const res = await fetch(`${API}/coach/watch/${gameId}`, { method, credentials: "include" });
         if (!res.ok) throw new Error(String(res.status));
         const body = await res.json();
         if (!alive) return;
+        misses = 0;
         setData(body);
         if (body.state === "preparing") timer = setTimeout(() => load("GET"), POLL_MS);
       } catch {
-        if (alive) setError(true);
+        if (!alive) return;
+        // A slow server answers 504 now and then; one bad answer must not freeze the
+        // card for good (2026-12-07: polling stopped at the first 504). A failed
+        // press is retried as a press (the route returns the state if already queued).
+        misses += 1;
+        if (misses >= MAX_MISSES) setError(true);
+        else timer = setTimeout(() => load(method), POLL_MS * 2);
       }
     };
     load("POST");
@@ -247,18 +257,15 @@ function WatchOverlay({ gameId, userColor, onClose }) {
           <div className="flex flex-1 items-center justify-center px-4 py-10">
             <div className="w-full max-w-md rounded-panel border border-border bg-card p-6 shadow-xl shadow-black/5 md:p-8">
               <Eyebrow className="text-primary">Watch with coach</Eyebrow>
-              <p className="mt-3 font-serif text-title text-foreground" style={{ textWrap: "balance" }}
-                 data-testid="watch-status">
-                {data?.state === "unsupported"
-                  ? "Watch with coach works on standard chess games only."
-                  : error || data?.state === "failed"
-                    ? "Your coach could not prepare this game. Please try again later."
-                    : "Your coach is preparing this game. It is usually ready in a few minutes."}
-              </p>
-              {preparing && (
-                <div className="mt-6 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                  <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
-                </div>
+              {preparing ? (
+                <PreparingCard progress={data?.progress} />
+              ) : (
+                <p className="mt-3 font-serif text-title text-foreground" style={{ textWrap: "balance" }}
+                   data-testid="watch-status">
+                  {data?.state === "unsupported"
+                    ? "Watch with coach works on standard chess games only."
+                    : "Your coach could not prepare this game. Please try again later."}
+                </p>
               )}
               <Button variant="outline" onClick={onClose} className={`${PILL} mt-6`}>
                 Back to the review

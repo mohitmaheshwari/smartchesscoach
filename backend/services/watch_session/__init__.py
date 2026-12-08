@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Callable, Dict, Optional
 
 import chess.engine
 
@@ -23,8 +23,12 @@ SCHEMA_VERSION = 3      # 2: the opening name, one opening or known-trap stop, a
 
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
-                  eng: chess.engine.SimpleEngine, ask: Ask) -> Dict[str, Any]:
-    """game: a `games` row with game_id, pgn and user_color. Returns the watch_sessions row."""
+                  eng: chess.engine.SimpleEngine, ask: Ask,
+                  on_stage: Optional[Callable[..., None]] = None) -> Dict[str, Any]:
+    """game: a `games` row with game_id, pgn and user_color. Returns the watch_sessions row.
+
+    on_stage(stage, **counts) is told when the engine part ends and the writing starts,
+    so the waiting card can say which step the game is on."""
     t0 = time.time()
     user_color = (game.get("user_color") or "white").lower()
     moves = game_moves(game.get("pgn") or "")
@@ -43,6 +47,8 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     opening = opening_name(moves)
     passed_traps = [s["known_trap"]["key"] for s in stops if s.get("known_trap")]
     t1 = time.time()
+    if on_stage:
+        on_stage("writing", stops=len(stops))
     written = []
     for s in stops:
         w = write_stop(s, user_color, ask)
