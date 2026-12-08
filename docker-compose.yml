@@ -148,6 +148,16 @@ services:
       # player, so a pilot cohort is a flag grant and never a deploy.
       - MICRO_ASSESSMENT_ENABLED=${MICRO_ASSESSMENT_ENABLED:-false}
       - CAUSAL_PERSONAL_CAPTIONS_ENABLED=${CAUSAL_PERSONAL_CAPTIONS_ENABLED:-0}
+      # The Game Review coaching conversation. Default OFF, and ON here is
+      # still not enough: every endpoint also needs
+      # users.feature_flags.coaching_conversation.enabled per account, so a
+      # pilot cohort is a flag grant and never a deploy. ROLLOUT is the
+      # all-accounts escape hatch and is deliberately left unset.
+      - COACHING_CONVERSATION_ENABLED=${COACHING_CONVERSATION_ENABLED:-false}
+      - COACHING_CONVERSATION_ROLLOUT=${COACHING_CONVERSATION_ROLLOUT:-}
+      - COACHING_CONVERSATION_MODEL=${COACHING_CONVERSATION_MODEL:-gpt-6-luna}
+      - COACHING_CONVERSATION_BUDGET=${COACHING_CONVERSATION_BUDGET:-1}
+      - COACHING_CONVERSATION_WARM=${COACHING_CONVERSATION_WARM:-1}
       - COACHING_CONTEXT_V1_ENABLED=${COACHING_CONTEXT_V1_ENABLED:-false}
       - COACHING_CONTEXT_V1_ROLES=${COACHING_CONTEXT_V1_ROLES:-admin,super_admin}
       - PERSONAL_IMPROVEMENT_CYCLE_ENABLED=${PERSONAL_IMPROVEMENT_CYCLE_ENABLED:-false}
