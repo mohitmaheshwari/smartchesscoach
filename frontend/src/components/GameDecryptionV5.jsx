@@ -64,7 +64,9 @@ import {
 import { InlineFlag } from "@/components/shared/FlagMoveDialog";
 import { API } from "@/App";
 import useLineBoard from "@/hooks/useLineBoard";
+import useCoachingConversation from "@/hooks/useCoachingConversation";
 import LineBoardPanel, { LineBoardHint } from "@/components/review/LineBoardPanel";
+import CoachingConversationPanel from "@/components/review/CoachingConversationPanel";
 import PersonalizedReviewCoach, {
   boardArrowsForReviewVisual,
 } from "@/components/review/PersonalizedReviewCoach";
@@ -265,6 +267,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // the 2026-03 "Show my plan" mode, which nobody had used in two weeks of
   // logs (0 calls to /analyze-plan, 2026-11-18).
   const lb = useLineBoard(gameId);
+  // docs/coaching_conversations_scope.md: the review coach's conversation.
+  const cc = useCoachingConversation(gameId);
   // Stepping to another move of the game, or another game, ends the line.
   const lbExit = lb.exit;
   useEffect(() => { lbExit(); }, [currentMoveIndex, gameId, lbExit]);
@@ -1237,6 +1241,21 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     && teachableEvents.length
   );
 
+  // docs/coaching_conversations_scope.md: landing on a move the coach picked
+  // out is what makes it look. Only the student's own moves are ever picked, so
+  // an opponent move with the same number never opens one. The hook refuses to
+  // reopen a move it has already answered, so walking back is free.
+  // When chapters exist, opening a chapter is what makes the coach look, and
+  // that path calls open() itself. Two callers for one hook would be two engine
+  // runs and two model calls for one moment, so only the owning path asks.
+  useEffect(() => {
+    if (hasPersonalizedReview) return;
+    if (!cc.enabled || !currentMove || !currentMove.is_user_move) return;
+    const moveNumber = Number(currentMove.move_number);
+    if (!Number.isFinite(moveNumber) || !cc.hasMoment(moveNumber)) return;
+    cc.open(moveNumber);
+  }, [cc, currentMove, hasPersonalizedReview]);
+
   // Fetch position commentary for mistake moves (lazy, one at a time)
   useEffect(() => {
     if (!currentMove || posCommentaryRef.current[currentMoveIndex]) return;
@@ -1362,12 +1381,16 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           <LichessBoard
             ref={boardRef}
             vividArrows
-            fen={lb.active ? lb.fen : boardFen}
+            fen={cc.demoActive ? cc.demo.fen : (lb.active ? lb.fen : boardFen)}
             orientation={orientation}
-            viewOnly={Boolean(playingLine) || showingFutureMoves || lb.busy}
+            viewOnly={cc.demoActive
+                ? false
+                : (Boolean(playingLine) || showingFutureMoves || lb.busy)}
             // LichessBoard plays the move itself and calls onMove with one
             // object {from, to, san, ...}, not three arguments.
-            onMove={(m) => lb.play(boardFen, m.from, m.to, m.promotion)}
+            onMove={(m) => (cc.demoActive
+                ? cc.demoPlay(m.from, m.to, m.promotion)
+                : lb.play(boardFen, m.from, m.to, m.promotion))}
             lastMove={lb.active ? lb.lastMove
               : (currentMove && !showingFutureMoves ? getLastMoveSquares(currentMove) : null)}
             arrows={lb.active ? lb.arrows : arrows}
@@ -1441,6 +1464,26 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
 
       {/* RIGHT: Coaching */}
       <div className="lg:w-1/2 space-y-4">
+        {/* docs/coaching_conversations_scope.md. Mounted on the review page's
+            own move navigation, NOT only inside PersonalizedReviewCoach.
+            Measured 2026-12-08 on the newest 300 prod analyses: every one
+            stores a game_teaching_plan with 0 chapters, so
+            hasPersonalizedReview is false for every game and a panel living
+            only in that component would never be seen by anybody. Here it
+            follows the move the student is actually looking at, which is the
+            same Game Review page either way -- not a separate coaching page. */}
+        {/* Exactly one of the two paths may mount it. Both share this one
+            hook, so two mounts would render the same conversation twice and
+            both would ask to open it. When chapters exist the chapter card
+            owns it; otherwise the page does. */}
+        {!hasPersonalizedReview && cc.enabled && currentMove?.is_user_move
+          && cc.hasMoment(currentMove?.move_number) && (
+          <CoachingConversationPanel
+            cc={cc}
+            moveNumber={Number(currentMove?.move_number)}
+          />
+        )}
+
         {hasPersonalizedReview ? (
           <PersonalizedReviewCoach
             gameId={gameId}
@@ -1465,6 +1508,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               coachLinePlaybackIdx >= 0 ? coachLinePlaybackIdx + 1 : null
             }
             onCompareCandidate={playCandidateComparison}
+            conversation={cc}
           />
         ) : currentMoveIndex === -1 ? (
           <GameStartCard

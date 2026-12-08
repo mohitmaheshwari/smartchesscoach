@@ -643,6 +643,7 @@ from routes import feedback as feedback_routes
 from routes import games as games_routes
 from routes import lab as lab_routes
 from routes import reflect as reflect_routes
+from routes import coaching_conversation as coaching_conversation_routes
 from routes import concept_test as concept_test_routes
 from routes import calculation_test as calculation_test_routes
 from routes import motif_drill as motif_drill_routes
@@ -704,6 +705,7 @@ games_routes.set_db(db)
 lab_routes.set_db(db)
 lab_routes.set_llm(call_llm)
 reflect_routes.set_db(db)
+coaching_conversation_routes.set_db(db)
 concept_test_routes.set_db(db)
 calculation_test_routes.set_db(db)
 motif_drill_routes.set_db(db)
@@ -773,6 +775,7 @@ app.include_router(feedback_routes.router, prefix="/api")
 app.include_router(games_routes.router, prefix="/api")
 app.include_router(lab_routes.router, prefix="/api")
 app.include_router(reflect_routes.router, prefix="/api")
+app.include_router(coaching_conversation_routes.router, prefix="/api")
 app.include_router(concept_test_routes.router, prefix="/api")
 app.include_router(calculation_test_routes.router, prefix="/api")
 app.include_router(motif_drill_routes.router, prefix="/api")

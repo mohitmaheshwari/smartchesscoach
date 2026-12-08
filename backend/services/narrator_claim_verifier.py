@@ -345,6 +345,126 @@ def _check_forcing_move(caption: str, facts: Dict[str, Any]) -> List[Dict[str, s
     return []
 
 
+# _FORCING_RX above asks whether the move WE recommend is forcing. This asks the
+# other half: whether the OPPONENT's answer to it is the only one the rules allow.
+# Nothing checked that, and the gap was not hypothetical -- on 2026-12-08 I wrote
+# "after Rh8+, Kxh8 is forced -- it's his only legal move" into a coaching
+# question, and on r1b2rk1/ppp1n3/4p1p1/5nQR/2B1q3/2P5/PBPP1PP1/2KR4 w - - 1 17
+# the king has three: Kf7, Kg7, Kxh8. A question's premise is a chess claim like
+# any other, so it is verified like any other; there is no exemption for
+# interrogatives. The claim is checked against every move named in the text that
+# is legal in the position, so a spurious anchor ("the d4 pawn") can only let a
+# claim through, never block an honest one.
+_SAN_TOKEN_RX = re.compile(
+    r"\b(?:O-O-O|O-O|[KQRBN][a-h1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?"
+)
+_MOVE_OR_OPPONENT = (
+    r"(?:O-O-O|O-O|[KQRBN][a-h1-8]?x?[a-h][1-8][+#]?|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?[+#]?|"
+    r"he|she|they|your opponent|the king|his king|her king|their king)"
+)
+_FORCED_REPLY_RX = re.compile(
+    r"\bonly legal (?:move|reply|response|answer)\b|"
+    r"\bno other legal (?:move|reply|response)\b|"
+    r"\b(?:his|her|their) only (?:move|reply|option)\b|"
+    r"\bthe only move (?:he|she|they|your opponent) (?:has|can play)\b|"
+    r"\b(?:he|she|they|your opponent) (?:has|have) no (?:choice|other (?:move|option))\b|"
+    r"\bforced (?:reply|response)\b|"
+    # Past tense as well as present. A coach talking about a move the student
+    # already played naturally writes "Kxh8 was forced", and the present-only
+    # pattern let that straight through -- caught 2026-12-08 by a test that
+    # expected the claim to be rejected and watched it ship instead.
+    r"\b(?:is|was|were|are) forced to "
+    r"(?:take|recapture|capture|move|play|answer|respond)\b|"
+    r"\b(?:must|had to|has to|have to) (?:take|recapture|capture) (?:it|back|there)\b|"
+    rf"\b{_MOVE_OR_OPPONENT} (?:is|was|were|are)(?: still| then| also)? forced\b",
+    re.I,
+)
+
+
+# A conditional or a general maxim is not a claim about this position. The
+# shipped override on r3k2N/p2qb1p1/1p3n1p/1P6/3B4/P1NP4/2P2P1P/R2QK3 w Qq - 1 18
+# closes "If your opponent is forced to respond to your threat..." — true as
+# coaching advice, and the first version of this check rejected it. The guard is
+# scoped to the sentence the phrase sits in, so hit 1 of the same scan ("Black is
+# forced to take with Kxe6", false on the board) is still caught.
+_HYPOTHETICAL_RX = re.compile(
+    r"\b(?:if|when|whenever|unless|once|suppose|sometimes|usually|in general|"
+    r"any time|every time)\b", re.I,
+)
+
+
+def _hypothetical_at(caption: str, pos: int) -> bool:
+    """Is the phrase at ``pos`` inside a conditional or general clause?"""
+    start = max((caption.rfind(c, 0, pos) for c in ".!?\n"), default=-1)
+    return bool(_HYPOTHETICAL_RX.search(caption[start + 1:pos]))
+
+
+def _forced_reply_anchors(
+    caption: str, facts: Dict[str, Any], base: chess.Board
+) -> List[tuple]:
+    """Moves the text could be claiming a forced answer to.
+
+    Both the moves the text names and the moves the evidence packet names, because
+    a caption that contrasts two moves ("Black is forced to take, but Bg5+ first
+    ...") makes the forcedness claim about one of them and names the other. The
+    claim is credited if ANY of them really has a single legal reply, and reported
+    against the one with the fewest — the most charitable reading of the sentence.
+    """
+    anchors: List[tuple] = []
+    seen: set = set()
+    candidates = list(_SAN_TOKEN_RX.findall(caption))
+    candidates += [str(facts[k]) for k in ("move_san", "played_san", "best_move_san")
+                   if facts.get(k)]
+    for token in candidates:
+        try:
+            move = base.parse_san(token)
+        except Exception:
+            continue
+        if move in seen:
+            continue
+        seen.add(move)
+        after = base.copy(stack=False)
+        after.push(move)
+        anchors.append((base.san(move), after))
+    return anchors
+
+
+def _check_forced_reply(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]]:
+    claims = [m for m in _FORCED_REPLY_RX.finditer(caption)
+              if not _hypothetical_at(caption, m.start())]
+    if not claims:
+        return []
+    try:
+        base = chess.Board(facts["fen_before"])
+    except Exception:
+        return [{"check": "forced_reply",
+                 "detail": "forced-reply claim could not be verified"}]
+
+    anchors = _forced_reply_anchors(caption, facts, base)
+    if not anchors:
+        return [{"check": "forced_reply",
+                 "detail": "claims a reply is forced, but no move in the text is "
+                           "legal in this position, so the premise has nothing to "
+                           "stand on"}]
+
+    for _san, after in anchors:
+        if after.legal_moves.count() == 1:
+            return []
+
+    san, after = min(anchors, key=lambda a: a[1].legal_moves.count())
+    replies = sorted(after.san(m) for m in after.legal_moves)
+    if not replies:
+        ending = "checkmate" if after.is_checkmate() else "stalemate"
+        return [{"check": "forced_reply",
+                 "detail": f"calls the reply to {san} forced, but after {san} there "
+                           f"is no legal reply at all — it is {ending}. Say that."}]
+    return [{"check": "forced_reply",
+             "detail": f"calls the reply to {san} forced, but after {san} there are "
+                       f"{len(replies)} legal replies: {replies}. If the point is that "
+                       f"one of them is the only GOOD reply, say that — not that it is "
+                       f"the only move."}]
+
+
 _OPENING_PRAISE_RX = re.compile(
     r"\bclassic development\b|\bprincipled move\b|\bmain[- ]line move\b|"
     r"\bgood development\b",
@@ -1314,6 +1434,7 @@ def verify_caption(
         return base
     return (base
             + _check_forcing_move(caption, facts)
+            + _check_forced_reply(caption, facts)
             + _check_unsound_opening_praise(caption, facts)
             + _check_false_sacrifice(caption, facts)
             + _check_exchange_sequence(caption, facts)

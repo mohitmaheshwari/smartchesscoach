@@ -13,6 +13,7 @@ import {
 import { API } from "../../App";
 import { ANALYTICS_EVENTS, track } from "../../lib/analytics";
 import CandidateComparisonCard from "./CandidateComparisonCard";
+import CoachingConversationPanel from "./CoachingConversationPanel";
 import ReflectFlow from "../coachplan/ReflectFlow";
 
 
@@ -136,6 +137,7 @@ export default function PersonalizedReviewCoach({
   moves,
   onCompareCandidate,
   comparisonPlayingPly,
+  conversation,
 }) {
   const eventsById = useMemo(() => eventMap(events), [events]);
   const promptsByEvent = useMemo(
@@ -183,6 +185,14 @@ export default function PersonalizedReviewCoach({
     setError("");
     setActiveIndex(index);
     onChapterSelect?.(event, index);
+    // Opening a chapter is what makes the coach look at it. The engine run and
+    // the model call happen here, once, off the page load.
+    const moveNumber = Number(event.move?.number);
+    if (conversation?.enabled && conversation.hasMoment?.(moveNumber)) {
+      conversation.open(moveNumber);
+    } else {
+      conversation?.reset?.();
+    }
   };
 
   const submitReflection = async (event, prompt, optionId) => {
@@ -389,6 +399,13 @@ export default function PersonalizedReviewCoach({
   const fromEngine = Boolean(event.teaching?.explain_from_engine);
   const keepLine = (tapAnswer?.keep_line || (fromEngine ? "" : event.teaching?.principle) || "").trim();
   const visual = fromEngine ? {} : (event.teaching?.visual || {});
+  // docs/coaching_conversations_scope.md. The pilot takes over the answering
+  // step only where the coach actually selected this move; everywhere else the
+  // existing reflection prompt is untouched.
+  const eventMoveNumber = Number(event.move?.number);
+  const conversationActive = Boolean(
+    conversation?.enabled && conversation.hasMoment?.(eventMoveNumber)
+  );
   const moveRecord = (moves || [])[Number(event.move?.ply) - 1] || {};
   const candidateComparison = moveRecord.candidate_comparison || null;
   const hasVisual = Boolean(
@@ -463,6 +480,17 @@ export default function PersonalizedReviewCoach({
                 )}
               </div>
             )}
+            {/* docs/coaching_conversations_scope.md: at a moment the coach has
+                something to say, the nine-option grid is replaced by a real
+                interaction. When it has nothing, or the pilot flag is off, the
+                grid below is exactly what it has always been. */}
+            {conversationActive ? (
+              <CoachingConversationPanel
+                cc={conversation}
+                moveNumber={eventMoveNumber}
+              />
+            ) : (
+            <>
             <h2 className="font-serif text-2xl leading-snug text-slate-950 md:text-[30px]">
               {prompt.question}
             </h2>
@@ -489,6 +517,8 @@ export default function PersonalizedReviewCoach({
               <p className="mt-3 text-sm text-rose-700" role="alert">
                 {error}
               </p>
+            )}
+            </>
             )}
           </motion.div>
         ) : (

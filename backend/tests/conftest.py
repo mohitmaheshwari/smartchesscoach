@@ -26,3 +26,20 @@ def authenticated_session():
         pytest.skip("Dev login failed - skipping authenticated tests")
     
     return session
+
+
+@pytest.fixture(autouse=True)
+def _clear_coaching_facts_cache():
+    """The coaching moment-facts cache is process-global and keyed on the
+    position, so two test files using the same FEN shared one entry and a test
+    that asserted "no engine" got a cached answer instead. Correct in
+    production -- the same board really does have the same evidence whoever
+    asks -- and wrong between tests."""
+    try:
+        from services.coaching_moment_facts import clear_facts_cache
+    except Exception:                                      # noqa: BLE001
+        yield
+        return
+    clear_facts_cache()
+    yield
+    clear_facts_cache()

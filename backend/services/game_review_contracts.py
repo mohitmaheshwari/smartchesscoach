@@ -32,6 +32,11 @@ FEATURE_FLAG = "PERSONALIZED_GAME_REVIEW_COACH_ENABLED"
 QUALITY_V2_FEATURE_FLAG = "PERSONALIZED_GAME_REVIEW_QUALITY_V2_ENABLED"
 ROLLOUT_MODE_FLAG = "PERSONALIZED_GAME_REVIEW_COACH_ROLLOUT"
 USER_FEATURE_FLAG = "personalized_game_review_coach"
+# The coaching conversation pilot (2026-12-08). Independently default-off, with
+# the same two-key shape as everything else here: an env master switch AND a
+# per-user flag, so the product owner can turn it on for his account alone.
+CONVERSATION_FEATURE_FLAG = "COACHING_CONVERSATION_ENABLED"
+CONVERSATION_USER_FLAG = "coaching_conversation"
 CONTRACT_SCHEMA_VERSION = "personalized_game_review.v1"
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _ROLLOUT_MODES = frozenset({"validation", "all"})
@@ -161,6 +166,34 @@ def personalized_review_quality_v2_enabled(
         and str(source.get(QUALITY_V2_FEATURE_FLAG, "false")).strip().lower()
         in _TRUE_VALUES
     )
+
+
+def coaching_conversation_enabled(
+    user_doc: Optional[Mapping[str, Any]] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> bool:
+    """Is the coaching conversation on for THIS user?
+
+    Deliberately independent of the review master switch: the conversation is an
+    addition to Game Review, and a pilot that could only run where the whole
+    personalized review is already on would be two rollouts wearing one flag.
+
+    Env alone is not enough, and a per-user flag alone is not enough. That is the
+    house pattern (`personalized_game_review_access`), and the reason to copy it
+    is that a flag the code reads but nothing ever passes has shipped here three
+    times in two days.
+    """
+    source = os.environ if env is None else env
+    master = str(
+        source.get(CONVERSATION_FEATURE_FLAG, "false")
+    ).strip().lower() in _TRUE_VALUES
+    if not master:
+        return False
+    if str(source.get("COACHING_CONVERSATION_ROLLOUT", "")).strip().lower() == "all":
+        return True
+    flags = ((user_doc or {}).get("feature_flags") or {}).get(
+        CONVERSATION_USER_FLAG) or {}
+    return bool(isinstance(flags, Mapping) and flags.get("enabled") is True)
 
 
 def _require_text(value: str, field_name: str) -> None:

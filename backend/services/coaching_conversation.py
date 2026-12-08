@@ -1,0 +1,842 @@
+"""coaching_conversation.py — the coach decides what to do with one moment.
+
+2026-12-08, docs/coaching_conversations_scope.md, implementing the §1 correction:
+**the AI is the coach, not merely the copywriter.**
+
+The old rule in this codebase was "LLM as COPYWRITER, not chess engine"
+(v5_llm_polish.py:3), and it was written for a good reason: 38% of 87 model
+captions were wrong about the chess. That rule stays true about *chess facts*
+and is now stated properly:
+
+    Deterministic layer   establishes and verifies the board facts
+                          (coaching_moment_facts.MomentFacts -- what else was
+                          playable, at what eval, with which legal replies)
+    AI reasoning          IS the coach. It interprets the facts, reads what the
+                          student said before, and decides whether this moment
+                          is worth asking about, explaining, demonstrating,
+                          appreciating -- or passing over in silence. Then it
+                          writes the words.
+    The verifier          polices the chess inside those words, questions
+                          included. A premise is a claim.
+
+What this module deliberately does NOT do
+-----------------------------------------
+* It does not rank a fixed bank of questions. There is no template list here.
+  quick_tag_registry.py (788 lines, nine options, zero AI) is the thing being
+  replaced for this surface, not wrapped.
+* It does not write to the database. It returns what is worth remembering and
+  the caller persists it through the existing store.
+* It does not grade, promote a detector, or compute a behavioural score.
+
+Silence
+-------
+`contrastive_reasoner` already refuses a *claim* it cannot prove. Nothing
+anywhere refuses an *interaction*. ActKind.SILENT is that, and the AI may choose
+it freely; a budget then caps conversations deterministically, because "one
+meaningful conversation per game by default" is a product decision and not the
+model's to overrule.
+
+Honesty about failure
+---------------------
+If the coach's words make a chess claim the board does not support, the
+violation detail is handed back for one self-correction. If the second attempt
+also fails, the act is downgraded to SILENT with `held=True`. An unverified
+chess claim is never shown to a student, and a held moment is counted so the
+rate is visible rather than silent.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from dataclasses import dataclass, field, replace
+from enum import Enum
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
+
+from services.coaching_moment_facts import MomentFacts, derive_story
+from services.narrator_claim_verifier import verify_caption
+
+logger = logging.getLogger(__name__)
+
+CONVERSATION_VERSION = "coaching_conversation.v1"
+# One meaningful conversation per game, by default. "By default" is the whole
+# point of the number: the pilot needs to be able to show a second interaction
+# adapting to the first, and a review of a long game may deserve two. Raised by
+# env so the cap stays one number, not a per-call argument that drifts.
+DEFAULT_GAME_BUDGET = max(1, int(os.environ.get("COACHING_CONVERSATION_BUDGET", "1")))
+MAX_SELF_CORRECTIONS = 1
+COACH_MODEL = "gpt-4o-mini"
+
+
+class ActKind(str, Enum):
+    ASK = "ask"                  # a question with a coaching purpose
+    EXPLAIN = "explain"          # say the thing; no question
+    DEMONSTRATE = "demonstrate"  # put it on the board and play it out
+    APPRECIATE = "appreciate"    # name what he got right, and why it matters
+    SILENT = "silent"            # nothing worth saying here
+
+
+class InputMode(str, Enum):
+    BOARD = "board"              # he answers by playing moves
+    TEXT = "text"                # he answers in his own words
+    OPTIONS = "options"          # contextual choices, written for this position
+    NONE = "none"                # nothing to answer
+
+
+@dataclass(frozen=True)
+class StudentContext:
+    """What the coach already knows. Read from existing stores, never invented."""
+
+    rating: Optional[int] = None
+    # Tentative readings from earlier sessions: {"claim": ..., "evidence": ...,
+    # "alternatives_open": [...], "corrected_by_student": bool}
+    open_interpretations: Tuple[Dict[str, Any], ...] = ()
+    # Things he has said, most recent first, with the position they were said about.
+    past_answers: Tuple[Dict[str, Any], ...] = ()
+    # Themes discussed recently, so the coach does not repeat itself.
+    recent_themes: Tuple[str, ...] = ()
+    # Difficulties he has had before, which is what makes praise specific.
+    known_difficulties: Tuple[str, ...] = ()
+    # The same difficulties as tags the board can be matched against, so a good
+    # move can be recognised as an instance of one. Derived by the caller from
+    # what he has actually said (player_accepted_causes), never guessed here.
+    # Known tags: "misses_captures", "misses_checks", "leaves_pieces_takeable".
+    difficulty_tags: Tuple[str, ...] = ()
+    is_developer_testing: bool = False
+
+
+@dataclass(frozen=True)
+class GameConversationState:
+    """How much has already been said in THIS review."""
+
+    conversations_so_far: int = 0
+    budget: int = DEFAULT_GAME_BUDGET
+    asked_plies: Tuple[int, ...] = ()
+
+    @property
+    def budget_spent(self) -> bool:
+        return self.conversations_so_far >= self.budget
+
+
+@dataclass(frozen=True)
+class CoachAct:
+    """What the coach does at one moment, after verification."""
+
+    kind: ActKind
+    text: str = ""
+    input_mode: InputMode = InputMode.NONE
+    options: Tuple[str, ...] = ()
+    # Coaching that lands even if he declines to answer. §4: skipping must not
+    # cost him the lesson.
+    if_skipped: str = ""
+    focus_san: str = ""
+    board_fen: str = ""
+    # Why this act, in the coach's own words. Shown to us, not to the student.
+    rationale: str = ""
+    # What to carry forward, for the caller to persist. Tentative by construction.
+    remember: Dict[str, Any] = field(default_factory=dict)
+    verified: bool = True
+    held: bool = False
+    violations: Tuple[Dict[str, str], ...] = ()
+    attempts: int = 0
+    provenance: Tuple[str, ...] = ()
+
+    @property
+    def speaks(self) -> bool:
+        return self.kind != ActKind.SILENT and bool(self.text.strip())
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "kind": self.kind.value,
+            "text": self.text,
+            "input_mode": self.input_mode.value,
+            "options": list(self.options),
+            "if_skipped": self.if_skipped,
+            "focus_san": self.focus_san,
+            "board_fen": self.board_fen,
+            "rationale": self.rationale,
+            "remember": dict(self.remember),
+            "verified": self.verified,
+            "held": self.held,
+            "violations": [dict(v) for v in self.violations],
+            "attempts": self.attempts,
+            "provenance": list(self.provenance),
+            "version": CONVERSATION_VERSION,
+        }
+
+
+def silent(reason: str, *, held: bool = False,
+           violations: Sequence[Dict[str, str]] = (),
+           attempts: int = 0) -> CoachAct:
+    return CoachAct(kind=ActKind.SILENT, rationale=reason, held=held,
+                    violations=tuple(violations), attempts=attempts,
+                    verified=not held)
+
+
+# --------------------------------------------------------------------------
+# The facts the coach is given, in words. No chess is inferred here: every
+# sentence below is a restatement of a measured field.
+# --------------------------------------------------------------------------
+
+def _history_connection(facts: MomentFacts, student: StudentContext) -> str:
+    """Say when a good move is an instance of something he has said he misses.
+
+    Scope §6: appreciation may not rest on `is_brilliant` or on Maia rarity. What
+    makes a simple good move worth naming is that it is the thing HE has had
+    trouble with. That is a board fact (is this a capture? a check?) matched
+    against what he has actually told the coach -- not a new classifier.
+    """
+    story = derive_story(facts)
+    if not story.played_is_near_best:
+        return ""
+    for tag, condition, phrase in (
+        ("misses_captures", story.played_is_capture,
+         "this move IS a capture"),
+        ("misses_checks", story.played_is_check,
+         "this move IS a check"),
+    ):
+        if tag in student.difficulty_tags and condition:
+            return (
+                f"He has told you himself that he misses these, and {phrase} -- and it "
+                f"was the best move in the position. That connection is the reason this "
+                f"moment is worth a word: not that the move is clever, but that it is "
+                f"the exact thing he said he does not see. Say it that way, in his "
+                f"terms, without asking him to admit the weakness again."
+            )
+    return ""
+
+
+def describe_facts(facts: MomentFacts) -> str:
+    mover = "White" if facts.mover_is_white else "Black"
+    lines = [
+        f"Position (FEN): {facts.fen_before}",
+        f"{mover} to move, move {facts.move_number}. The student played "
+        f"{facts.played_san}.",
+        "",
+        "Every move below was evaluated by the same engine at the same depth, so "
+        "they are comparable with each other. A positive score is good for the "
+        "student. These are the ONLY moves and lines you may name.",
+    ]
+    for option in facts.options:
+        tags = []
+        if option.is_played:
+            tags.append("PLAYED")
+        if option.is_engine_best:
+            tags.append("engine's choice")
+        score = "no score available" if option.eval_cp is None else f"{option.eval_cp:+d}cp"
+        lines.append(
+            f"  - {option.san}: {score}"
+            + (f"  [{', '.join(tags)}]" if tags else "")
+        )
+        if option.line_san:
+            lines.append(f"      line: {' '.join(option.line_san)}")
+        replies = option.legal_replies
+        if len(replies) == 1:
+            lines.append(
+                f"      after {option.san} the opponent has exactly ONE legal move: "
+                f"{replies[0]}. This reply really is forced.")
+        else:
+            shown = ", ".join(replies[:8]) + ("..." if len(replies) > 8 else "")
+            lines.append(
+                f"      after {option.san} the opponent has {len(replies)} legal "
+                f"replies ({shown}). This reply is NOT forced -- do not say it is.")
+
+    spread = facts.spread_cp()
+    if spread is not None:
+        lines.append("")
+        if spread <= 50:
+            lines.append(
+                f"The best and worst of these are {spread}cp apart: several of these "
+                f"are reasonable and this was a choice, not an error.")
+        elif spread >= 300:
+            lines.append(
+                f"The best and worst of these are {spread}cp apart: one move really "
+                f"did matter here.")
+        else:
+            lines.append(f"The best and worst of these are {spread}cp apart.")
+
+    story = derive_story(facts)
+    said: List[str] = []
+    if story.sacrificed_material_already:
+        said.append(f"Before this move he was already {abs(story.mover_material_cp)}cp "
+                    f"of material DOWN. Whatever he was doing, he had paid for it.")
+    elif story.mover_material_cp >= 100:
+        said.append(f"He was {story.mover_material_cp}cp of material up.")
+    if story.threw_away_a_win:
+        said.append(f"He had a winning position ({story.best_eval_cp:+d}cp was "
+                    f"available) and the move he played leaves him at "
+                    f"{story.played_eval_cp:+d}cp. He threw away a won game here.")
+    if story.was_already_losing:
+        said.append("He was already losing before this move. Do not tell him this "
+                    "move lost the game.")
+    if story.best_move_given_away_to and story.best_move_san:
+        said.append(
+            f"The best move, {story.best_move_san}, really can be taken for nothing "
+            f"by {', '.join(story.best_move_given_away_to)} -- it is a sacrifice, and "
+            f"he needs to know what it buys.")
+    elif story.best_move_offered_to and story.best_move_san:
+        said.append(
+            f"The best move, {story.best_move_san}, looks wrong because "
+            f"{', '.join(story.best_move_offered_to)} appears to win the piece -- but "
+            f"taking it loses material once it is taken back. That is usually why a "
+            f"player at his level will not play it, and it is worth saying out loud.")
+    if story.nothing_was_at_stake:
+        said.append("His move is as good as the best one and the options are all "
+                    "within a few centipawns. Nothing happened here. There is "
+                    "very likely nothing worth saying.")
+    elif story.played_is_near_best:
+        said.append("His move is as good as the engine's choice.")
+    if said:
+        lines.append("")
+        lines.append("What this moment is:")
+        lines.extend(f"  - {s}" for s in said)
+
+    stored = facts.stored or {}
+    if stored:
+        keep = {k: stored[k] for k in
+                ("cp_loss", "evaluation", "best_move", "threat", "time_spent_seconds",
+                 "human_policy_top_san", "human_policy_top_pct")
+                if stored.get(k) is not None}
+        if keep:
+            lines.append("")
+            lines.append("From the stored analysis of this game (a different engine "
+                         "run; do not mix these numbers with the ones above):")
+            for k, v in keep.items():
+                lines.append(f"  {k}: {v}")
+    return "\n".join(lines)
+
+
+def describe_student(student: StudentContext, state: GameConversationState) -> str:
+    lines: List[str] = []
+    if student.rating is not None:
+        lines.append(f"Student's rating: about {student.rating}.")
+    if student.known_difficulties:
+        lines.append("Things he has struggled with before: "
+                     + "; ".join(student.known_difficulties))
+    for item in student.open_interpretations:
+        claim = str(item.get("claim") or "").strip()
+        if not claim:
+            continue
+        line = f'Tentative reading from an earlier session: "{claim}"'
+        if item.get("corrected_by_student"):
+            line += ("  -- HE DISAGREED with this. Treat it as his correction, not "
+                     "as something to re-test. Do not ask him to confirm it again.")
+        elif item.get("alternatives_open"):
+            line += f"  (still open: {'; '.join(item['alternatives_open'])})"
+        lines.append(line)
+    for answer in student.past_answers[:4]:
+        said = str(answer.get("said") or "").strip()
+        if said:
+            where = answer.get("about") or "an earlier position"
+            lines.append(f'He said, about {where}: "{said}"')
+    if student.recent_themes:
+        lines.append("Discussed recently (do not repeat unless it genuinely connects): "
+                     + ", ".join(student.recent_themes))
+    if student.is_developer_testing:
+        lines.append("NOTE: these answers came from developer testing, not from a "
+                     "student playing for real. Answer them and build on them in "
+                     "this conversation, but do not conclude a lasting trait from "
+                     "them and do not say he 'often' or 'usually' does anything.")
+    if state.conversations_so_far:
+        lines.append(f"You have already had {state.conversations_so_far} conversation(s) "
+                     f"in this review; the budget is {state.budget}.")
+    if not lines:
+        lines.append("This is the first time you are speaking to this student. You know "
+                     "nothing about him yet beyond this position.")
+    return "\n".join(lines)
+
+
+COACH_SYSTEM = """You are an experienced chess coach reviewing one game with one \
+student. You are the coach, not a caption writer: you decide what is worth doing \
+at this moment and you may decide that nothing is.
+
+You will be given verified board facts about a single decision and whatever you \
+already know about this student. Choose ONE action:
+
+  ask         - a question, because his answer would genuinely change what you \
+teach next. Never ask to fill in a record, and never ask something the facts \
+already answer.
+  explain     - he would not have found this himself and a question would just \
+be a quiz. Tell him.
+  demonstrate - put it on the board and let him play the line out.
+  appreciate  - he did something right that is worth naming. Only if you can say \
+WHY it was hard or why it matters FOR HIM -- that he applied something he \
+previously got wrong, or that it is the kind of move he used to miss, or that the \
+move most players at his level choose here costs material. "Solid developing \
+move", "good piece coordination" and "nice tactical awareness" are worth LESS \
+than silence: they are what a machine says when it has nothing to say. If you \
+cannot name the specific thing, choose silent instead.
+  silent      - most moves are ordinary. An ordinary move gets nothing. Choose \
+this whenever speaking would be noise. If the facts tell you nothing happened \
+here, that is not a hint, it is the answer: say nothing.
+
+Prefer ASK when the thing you do not know is what he was thinking, and the facts \
+cannot tell you. Prefer EXPLAIN when he could not have found it and a question \
+would just be a quiz. Do not explain four moves in a row; a review that never \
+asks him anything is a lecture.
+
+If this moment is about something he has already told you he struggles with, say \
+so in HIS words, not in yours, and do not make him repeat the admission.
+
+Rules you must not break:
+1. Only name moves, squares, pieces and lines that appear in the facts you were \
+given. If you want to say something the facts do not establish, do not say it.
+2. A question's premise is a claim. If you tell him a reply is forced, the facts \
+must say it is forced. They tell you the exact number of legal replies.
+3. Do not confuse a preference with a weakness. Choosing safety over complication \
+is a style, not an error, unless the facts show it cost him something.
+4. Write two plain sentences for a question. No jargon, no numbers in the text \
+unless the number is the point. Talk to him, not about him.
+5. Never tell him he was winning or losing unless the evals you were given say so.
+
+How he answers you (input_mode) is part of the question, so choose it on purpose:
+
+  board   - when what you need to know is a LINE: what he expected the opponent \
+to do, how far he looked, what he thought happened after the move he chose. He \
+plays it out on the board, both sides, and nothing answers back -- so ask for \
+board input whenever his calculation, not his reasoning, is the thing you are \
+missing. This is the most useful mode and the one you will reach for least \
+naturally. Use it.
+  text    - when what you need is his reasoning in his own words.
+  options - only when you can write choices that are specific to THIS position \
+and genuinely different from each other. Generic choices are a form, not a \
+question; prefer text or board.
+  none    - for explain and appreciate, where you are not asking him anything.
+
+Reply with JSON only:
+{
+  "kind": "ask" | "explain" | "demonstrate" | "appreciate" | "silent",
+  "text": "what you say to him, or \\"\\" if silent",
+  "input_mode": "board" | "text" | "options" | "none",
+  "options": ["only if input_mode is options; write them for THIS position"],
+  "if_skipped": "the coaching he still gets if he does not answer; \\"\\" if silent",
+  "focus_san": "the move under discussion",
+  "rationale": "one sentence, for your own records, on why this action",
+  "remember": {
+     "observation": "what you actually saw, stated as fact",
+     "interpretation": "your tentative reading, or \\"\\" if you have none",
+     "alternatives_open": ["other readings still consistent with this"],
+     "next_time": "what would confirm or kill your reading"
+  }
+}"""
+
+
+def _verifier_facts(facts: MomentFacts) -> Dict[str, Any]:
+    """The evidence packet narrator_claim_verifier expects, from MomentFacts."""
+    best = next((o for o in facts.options if o.is_engine_best), None)
+    played = facts.played
+    return {
+        "fen_before": facts.fen_before,
+        "move_san": facts.played_san,
+        "played_san": facts.played_san,
+        "best_move_san": (best.san if best else facts.stored.get("best_move")
+                          or facts.played_san),
+        "is_user_move": True,
+        "pv_after_played": list(played.line_san[1:]) if played.line_san else [],
+        "pv_after_best": list(best.line_san[1:]) if best and best.line_san else [],
+    }
+
+
+# Mohit's standing rule for anything a player reads: simple English, no numbers.
+# The model is told this and ignores it: the first run with a stronger model wrote
+# "Rh8+ leaves the position at -289, while Bd3 was +879" straight to the student.
+# A centipawn figure is engine-operator language, so it is checked, not requested.
+_ENGINE_NUMBER_RX = re.compile(
+    r"[+-]?\b\d{3,}\b(?!\s*(?:elo|rated))|\bcentipawns?\b|\b\d+\s?cp\b", re.I)
+
+_SAN_RX = re.compile(
+    r"\b(?:O-O-O|O-O|[KQRBN][a-h1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?"
+)
+# Words that look like moves. "e4 player", "the d4 pawn", "f6" as a square name are
+# ordinary coaching English, and a square is not a move claim.
+_NOT_A_MOVE = re.compile(r"^[a-h][1-8]$")
+
+
+def verified_move_vocabulary(facts: MomentFacts) -> set:
+    """Every move name the coach is entitled to use at this moment.
+
+    The old caption rule -- "output must contain only chess nouns present in the
+    structured facts" (v5_llm_polish.py:11) -- was enforced by a whitelist.
+    narrator_claim_verifier replaced it with specific board checks, which are
+    stronger about the claims they cover and silent about the ones they do not.
+    The gap is real and it showed up on the first run of this module: the coach
+    wrote "allows your opponent to threaten your position with h3 and Bxh3", and
+    `Bxh3` was in no fact it had been given. Nothing objected, because no check
+    asks "was this move ever evaluated?".
+
+    This is that question. A move may be named if it was one of the options, if
+    it appears in one of their engine lines, if it is a legal reply to one of
+    them, or if the stored analysis named it.
+    """
+    allowed: set = set()
+    for option in facts.options:
+        allowed.add(option.san)
+        allowed.update(option.line_san)
+        allowed.update(option.legal_replies)
+    for key in ("best_move", "threat", "human_policy_top_san"):
+        value = facts.stored.get(key)
+        if isinstance(value, str) and value.strip():
+            allowed.add(value.strip())
+    # SAN decorations are cosmetic: Rh8 and Rh8+ are the same claim.
+    return {san.rstrip("+#") for san in allowed if san}
+
+
+def _unverified_move_names(body: str, facts: MomentFacts) -> List[str]:
+    allowed = verified_move_vocabulary(facts)
+    unknown: List[str] = []
+    for token in _SAN_RX.findall(body):
+        bare = token.rstrip("+#")
+        if bare in allowed or _NOT_A_MOVE.match(bare):
+            continue
+        if bare not in unknown:
+            unknown.append(bare)
+    return unknown
+
+
+def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts) -> List[Dict[str, str]]:
+    """Check every sentence the student would see. Questions are not exempt."""
+    packet = _verifier_facts(facts)
+    violations: List[Dict[str, str]] = []
+    bodies = [(key, str(act_payload.get(key) or "").strip())
+              for key in ("text", "if_skipped")]
+    bodies += [("options", str(option)) for option in (act_payload.get("options") or [])]
+    for where, body in bodies:
+        if not body:
+            continue
+        for item in verify_caption(body, packet, strict_v2=True):
+            violations.append({**item, "where": where})
+        leaked = _ENGINE_NUMBER_RX.findall(body)
+        if leaked:
+            violations.append({
+                "check": "engine_numbers_in_student_text",
+                "where": where,
+                "detail": (f"says {', '.join(sorted(set(leaked)))} to the student. He "
+                           f"is a 1100-rated player, not an engine operator: say "
+                           f"'winning', 'losing', 'about equal' or 'you end up a rook "
+                           f"down' instead of a centipawn figure."),
+            })
+        unknown = _unverified_move_names(body, facts)
+        if unknown:
+            allowed = sorted(verified_move_vocabulary(facts))
+            violations.append({
+                "check": "unverified_move_name",
+                "where": where,
+                "detail": (f"names {', '.join(unknown)}, which was never evaluated at "
+                           f"this moment. You may only name these moves: "
+                           f"{', '.join(allowed)}. Say it with one of those, or say "
+                           f"something that needs no move name."),
+            })
+    return violations
+
+
+_JSON_RX = re.compile(r"\{.*\}", re.S)
+
+
+def parse_act_payload(raw: str) -> Optional[Dict[str, Any]]:
+    """Read the model's JSON. A malformed answer is silence, never a guess."""
+    if not raw:
+        return None
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text, flags=re.S)
+    match = _JSON_RX.search(text)
+    if not match:
+        return None
+    try:
+        payload = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _coerce(payload: Dict[str, Any], facts: MomentFacts,
+            *, attempts: int, violations: Sequence[Dict[str, str]],
+            model: str = COACH_MODEL) -> CoachAct:
+    try:
+        kind = ActKind(str(payload.get("kind") or "silent").strip().lower())
+    except ValueError:
+        kind = ActKind.SILENT
+    try:
+        mode = InputMode(str(payload.get("input_mode") or "none").strip().lower())
+    except ValueError:
+        mode = InputMode.NONE
+    text = str(payload.get("text") or "").strip()
+    if kind == ActKind.SILENT or not text:
+        return silent(str(payload.get("rationale") or "the coach chose to say nothing"),
+                      attempts=attempts, violations=violations)
+    if kind in (ActKind.EXPLAIN, ActKind.APPRECIATE) and mode == InputMode.NONE:
+        pass  # explaining and appreciating need no answer; that is correct
+    remember = payload.get("remember")
+    return CoachAct(
+        kind=kind,
+        text=text,
+        input_mode=mode,
+        options=tuple(str(o) for o in (payload.get("options") or []) if str(o).strip()),
+        if_skipped=str(payload.get("if_skipped") or "").strip(),
+        focus_san=str(payload.get("focus_san") or facts.played_san),
+        board_fen=facts.fen_before,
+        rationale=str(payload.get("rationale") or ""),
+        remember=dict(remember) if isinstance(remember, dict) else {},
+        verified=True,
+        violations=tuple(violations),
+        attempts=attempts,
+        # The model that actually answered, not the module default. Recording
+        # the default here made provenance say gpt-4o-mini on every turn a
+        # configured gpt-6-luna had written, so the one field whose job is to
+        # tell us which model wrote a sentence was the one field lying about it.
+        provenance=(CONVERSATION_VERSION, facts.version,
+                    f"engine_depth:{facts.engine.get('depth')}", f"model:{model}"),
+    )
+
+
+async def decide_coaching_act(
+    facts: MomentFacts,
+    *,
+    student: StudentContext,
+    state: GameConversationState = GameConversationState(),
+    llm: Optional[Callable[..., Awaitable[str]]] = None,
+    model: str = COACH_MODEL,
+    max_self_corrections: int = MAX_SELF_CORRECTIONS,
+) -> CoachAct:
+    """Let the coach decide what to do here, then police the chess in its words.
+
+    The budget is checked first and deterministically: the model may choose to
+    stay quiet, but it may not choose to exceed the product's conversation
+    budget. Everything after that is the model's call.
+    """
+    if state.budget_spent:
+        return silent(f"budget spent ({state.conversations_so_far}/{state.budget})")
+
+    if llm is None:
+        from llm_service import call_llm as llm  # imported late: tests inject a fake
+
+    connection = _history_connection(facts, student)
+    prompt = (
+        f"{describe_facts(facts)}\n\n"
+        f"--- what you know about this student ---\n{describe_student(student, state)}\n"
+        + (f"\n--- why this moment may be worth a word ---\n{connection}\n"
+           if connection else "")
+    )
+
+    attempts = 0
+    correction = ""
+    last_violations: List[Dict[str, str]] = []
+    while attempts <= max_self_corrections:
+        attempts += 1
+        try:
+            raw = await llm(COACH_SYSTEM, prompt + correction, model=model,
+                            max_tokens=2600)
+        except Exception as exc:                       # noqa: BLE001
+            logger.warning("coaching act: model call failed: %s", exc)
+            return silent(f"model unavailable: {type(exc).__name__}", attempts=attempts)
+
+        payload = parse_act_payload(raw)
+        if payload is None:
+            correction = ("\n\n--- your previous answer was not valid JSON. Reply with "
+                          "the JSON object only. ---\n")
+            last_violations = [{"check": "unparseable", "detail": "model did not return JSON",
+                                "where": "payload"}]
+            continue
+
+        if str(payload.get("kind") or "").strip().lower() == "silent":
+            return _coerce(payload, facts, attempts=attempts, violations=(), model=model)
+
+        violations = verify_act_text(payload, facts)
+        if not violations:
+            return _coerce(payload, facts, attempts=attempts, violations=(), model=model)
+
+        last_violations = violations
+        detail = "\n".join(f"  - in your {v.get('where')}: {v['detail']}" for v in violations)
+        correction = (
+            "\n\n--- your previous answer made a claim the board does not support. "
+            "The board truth is below. Say something that is true, or choose "
+            f"silent.\n{detail}\n---\n"
+        )
+
+    logger.info("coaching act HELD after %d attempts: %s", attempts, last_violations)
+    return silent("held: the coach could not say anything the board supports",
+                  held=True, violations=last_violations, attempts=attempts)
+
+
+# --------------------------------------------------------------------------
+# Reading the answer. This is the stage that did not exist: the loop audit of
+# 2026-12-08 found seven of eight stages built and nothing anywhere that read
+# the student's reply. A question nobody listens to is a form.
+# --------------------------------------------------------------------------
+
+REPLY_SYSTEM = """You are the same chess coach, mid-conversation. You asked a \
+student something about one of his own moves and he has answered. Answer him.
+
+What you do with his answer:
+* Respond to the CHESS in it first. If he expected something that cannot happen, \
+say what actually happens and why -- plainly, without making him feel caught out. \
+If he saw more than you credited him with, say so.
+* An answer that was not what you expected is information, not a wrong answer. \
+If it contradicts what you believed about him, your reading changes, not his answer.
+* If he declined to answer, teach the thing anyway in two sentences. He does not \
+lose the lesson by not typing.
+
+**He answered you, so you answer him. Saying nothing is not available here.** \
+Before he spoke, silence was often the right call; now it would read as the coach \
+walking away mid-sentence. You do not have to ask him anything further -- most of \
+the time you should not -- but you must say something back: acknowledge what he \
+saw, correct what cannot happen, name what he got right, or close the moment with \
+the one thing worth keeping from it. A conversation ends; it does not vanish.
+
+Same hard rules: only name moves, squares and lines that appear in the verified \
+facts you were given; a premise is a claim; never say a reply is forced unless the \
+facts say the opponent has exactly one legal move; two plain sentences.
+
+Reply with JSON only:
+{
+  "kind": "explain" | "demonstrate" | "appreciate" | "ask",
+  "text": "what you say back to him",
+  "input_mode": "board" | "text" | "options" | "none",
+  "options": [],
+  "if_skipped": "",
+  "focus_san": "the move under discussion",
+  "rationale": "one sentence on why this response",
+  "remember": {
+     "observation": "what his answer actually showed",
+     "interpretation": "your reading now, or \\"\\" if you have none",
+     "alternatives_open": ["readings still consistent with what he said"],
+     "revised": true if his answer changed what you believed, else false,
+     "student_said": "his answer, as he gave it",
+     "next_time": "what would confirm or kill your reading"
+  }
+}"""
+
+
+@dataclass(frozen=True)
+class StudentReply:
+    """What the student did with the question. Any of these, or nothing at all."""
+
+    text: str = ""
+    moves_played: Tuple[str, ...] = ()     # he answered on the board
+    option_chosen: str = ""                # he tapped a contextual choice
+    skipped: bool = False
+
+    def describe(self) -> str:
+        if self.skipped:
+            return ("He did not answer. He skipped the question.")
+        parts: List[str] = []
+        if self.moves_played:
+            parts.append("On the board he played: " + " ".join(self.moves_played))
+        if self.option_chosen:
+            parts.append(f'He chose: "{self.option_chosen}"')
+        if self.text:
+            parts.append(f'He said: "{self.text}"')
+        return "\n".join(parts) or "He gave no answer."
+
+
+def _never_walk_away(act: CoachAct, asked: CoachAct, reply: StudentReply,
+                     *, attempts: int) -> CoachAct:
+    """A student who engaged always gets an answer.
+
+    Silence before a conversation starts is often the right call. Silence after
+    he has typed something thoughtful is the coach walking off mid-sentence, and
+    it happened on one of three pilot runs. When the model stays quiet anyway --
+    or is HELD for making a claim the board will not support -- the moment is
+    closed with the teaching the coach already wrote for this position and that
+    was already verified when the question was composed. A conversation ends; it
+    does not vanish.
+
+    A skip is not engagement: there the panel shows the same teaching under
+    "Still worth knowing", so nothing is lost and nothing is invented.
+    """
+    if act.speaks or reply.skipped:
+        return act
+    closing = (asked.if_skipped or "").strip()
+    if not closing:
+        return act
+    return replace(
+        act,
+        kind=ActKind.EXPLAIN,
+        text=closing,
+        input_mode=InputMode.NONE,
+        options=(),
+        if_skipped="",
+        rationale=("the coach had nothing further; the moment is closed with the "
+                   "teaching it had already written for this position"),
+        attempts=attempts,
+        verified=True,
+    )
+
+
+async def respond_to_reply(
+    facts: MomentFacts,
+    asked: CoachAct,
+    reply: StudentReply,
+    *,
+    student: StudentContext,
+    llm: Optional[Callable[..., Awaitable[str]]] = None,
+    model: str = COACH_MODEL,
+    max_self_corrections: int = MAX_SELF_CORRECTIONS,
+) -> CoachAct:
+    """Answer what the student said. Same verification; his words are not a claim.
+
+    The student's own words are never checked against the board -- he is allowed
+    to be wrong, that is the point of asking. What is checked is the coach's
+    reply.
+    """
+    if llm is None:
+        from llm_service import call_llm as llm
+
+    prompt = (
+        f"{describe_facts(facts)}\n\n"
+        f"--- what you know about this student ---\n"
+        f"{describe_student(student, GameConversationState())}\n\n"
+        f"--- you asked him ---\n{asked.text}\n\n"
+        f"--- he answered ---\n{reply.describe()}\n"
+    )
+
+    attempts = 0
+    correction = ""
+    last_violations: List[Dict[str, str]] = []
+    while attempts <= max_self_corrections:
+        attempts += 1
+        try:
+            raw = await llm(REPLY_SYSTEM, prompt + correction, model=model,
+                            max_tokens=2600)
+        except Exception as exc:                       # noqa: BLE001
+            logger.warning("coaching reply: model call failed: %s", exc)
+            return _never_walk_away(
+                silent(f"model unavailable: {type(exc).__name__}", attempts=attempts),
+                asked, reply, attempts=attempts)
+
+        payload = parse_act_payload(raw)
+        if payload is None:
+            correction = ("\n\n--- that was not valid JSON. Reply with the JSON object "
+                          "only. ---\n")
+            last_violations = [{"check": "unparseable", "detail": "model did not return JSON",
+                                "where": "payload"}]
+            continue
+
+        violations = verify_act_text(payload, facts)
+        if not violations:
+            act = _coerce(payload, facts, attempts=attempts, violations=(), model=model)
+            # The reply is kept verbatim alongside the coach's reading of it, so a
+            # later session can quote him rather than quote our summary of him.
+            remember = dict(act.remember)
+            remember.setdefault("student_said", reply.text or
+                                " ".join(reply.moves_played) or reply.option_chosen)
+            remember["skipped"] = reply.skipped
+            remember["about"] = f"move {facts.move_number} {facts.played_san}"
+            remember["position_fen"] = facts.fen_before
+            return _never_walk_away(replace(act, remember=remember),
+                                    asked, reply, attempts=attempts)
+
+        last_violations = violations
+        detail = "\n".join(f"  - in your {v.get('where')}: {v['detail']}" for v in violations)
+        correction = (
+            "\n\n--- your previous answer made a claim the board does not support. "
+            "The board truth is below. Say something that is true, or choose "
+            f"silent.\n{detail}\n---\n"
+        )
+
+    logger.info("coaching reply HELD after %d attempts: %s", attempts, last_violations)
+    return _never_walk_away(
+        silent("held: the coach could not answer him with anything the board supports",
+               held=True, violations=last_violations, attempts=attempts),
+        asked, reply, attempts=attempts)
