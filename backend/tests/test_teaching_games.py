@@ -108,7 +108,8 @@ def test_every_move_of_the_idea_is_named_and_explained_from_the_board():
     assert notes[1] == "White saves the bishop. It goes to g5."
     assert notes[2] == "The pawn on e4 attacks the bishop on d3 and the knight on f3 at once."
     assert notes[3] == "White saves the bishop. It goes to e2. The knight on f3 is still attacked."
-    assert notes[4].startswith("Black takes the knight on f3.")
+    assert notes[4] == "Black takes the knight on f3."
+    assert steps[4]["arrows"] == []
     assert sorted(steps[2]["arrows"]) == [["e4", "d3"], ["e4", "f3"]]
     assert steps[1]["arrows"] == []
     assert outcome == "Black wins the knight on f3, and gives nothing back."

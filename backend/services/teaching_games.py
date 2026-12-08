@@ -237,7 +237,7 @@ def explain_line(pause_fen: str, solution: Sequence[str]) -> Tuple[List[Dict[str
     gained = 0
     steps: List[Dict[str, Any]] = []
     last_hits: List[int] = []
-    for san in solution:
+    for i, san in enumerate(solution):
         try:
             mv = board.parse_san(san)
         except ValueError:
@@ -257,6 +257,10 @@ def explain_line(pause_fen: str, solution: Sequence[str]) -> Tuple[List[Dict[str
         to = chess.square_name(mv.to_square)
         name = _NAME[(board.piece_at(mv.to_square) or mover).piece_type]
         hits = _hits(board, mv.to_square)
+        if side == solver and captured and i == len(solution) - 1 and not board.is_check():
+            # The closing capture: what it takes is the point. A fresh attack
+            # after the line is over only pulls the eye off the result.
+            hits = []
         arrows = [[to, chess.square_name(t)] for t in hits]
         parts: List[str] = []
         if side == solver:

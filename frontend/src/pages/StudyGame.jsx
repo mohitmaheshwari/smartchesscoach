@@ -307,7 +307,7 @@ export default function StudyGame({ user }) {
                   )}
                   {current && !ideaDone && (
                     <>
-                      <p className="text-note font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-note font-semibold text-muted-foreground">
                         {idea[lineStep]?.label}
                       </p>
                       <p className="mt-1 text-lead text-foreground" data-testid="study-idea-note">{current.note}</p>
@@ -315,7 +315,7 @@ export default function StudyGame({ user }) {
                   )}
                   {ideaDone && (
                     <div data-testid="study-idea-end">
-                      <p className="text-note font-semibold uppercase tracking-wide text-muted-foreground">
+                      <p className="text-note font-semibold text-muted-foreground">
                         {idea[lineStep]?.label}
                       </p>
                       {current?.note && <p className="mt-1 text-body text-foreground">{current.note}</p>}
