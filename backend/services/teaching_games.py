@@ -171,6 +171,171 @@ def _moves(raw: Any) -> List[str]:
     return raw.split() if isinstance(raw, str) else list(raw or ())
 
 
+_NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
+         chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
+_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}
+_SIDE = {chess.WHITE: "White", chess.BLACK: "Black"}
+
+
+def _hits(board: chess.Board, sq: int) -> List[int]:
+    """Squares of enemy pieces the piece on `sq` attacks that are worth
+    attacking: the king, a piece worth at least as much as the attacker, or an
+    undefended piece. Read off the board, so every sentence built on it is true."""
+    piece = board.piece_at(sq)
+    if piece is None:
+        return []
+    out = []
+    for t in board.attacks(sq):
+        p = board.piece_at(t)
+        if p is None or p.color == piece.color or p.piece_type == chess.PAWN:
+            continue
+        if (p.piece_type == chess.KING or _VALUE[p.piece_type] >= _VALUE[piece.piece_type]
+                or not board.is_attacked_by(p.color, t)):
+            out.append(t)
+    return sorted(out, key=lambda t: (board.piece_at(t).piece_type != chess.KING, -_VALUE[board.piece_at(t).piece_type]))
+
+
+def _the(board: chess.Board, sq: int) -> str:
+    return f"the {_NAME[board.piece_at(sq).piece_type]} on {chess.square_name(sq)}"
+
+
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _behind(board: chess.Board, sq: int, target: int) -> Optional[int]:
+    """For a long-range piece on `sq` attacking `target`: the next piece on the
+    same line beyond the target, when it belongs to the target's side and is
+    not a pawn. That is the skewer (king in front) or the pin (piece behind)."""
+    piece = board.piece_at(sq)
+    if piece is None or piece.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN):
+        return None
+    df = (chess.square_file(target) > chess.square_file(sq)) - (chess.square_file(target) < chess.square_file(sq))
+    dr = (chess.square_rank(target) > chess.square_rank(sq)) - (chess.square_rank(target) < chess.square_rank(sq))
+    f, r = chess.square_file(target) + df, chess.square_rank(target) + dr
+    while 0 <= f < 8 and 0 <= r < 8:
+        p = board.piece_at(chess.square(f, r))
+        if p is not None:
+            owner = board.piece_at(target).color
+            return chess.square(f, r) if p.color == owner and p.piece_type != chess.PAWN else None
+        f, r = f + df, r + dr
+    return None
+
+
+def explain_line(pause_fen: str, solution: Sequence[str]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """One plain sentence per move of the idea's line, and what the line won.
+
+    The study page showed the line with no words (Mohit, 2026-12-08, on the
+    fork page that ended "That is the idea at work."). Each sentence is a fact
+    of the board after that move: what it takes, what it attacks (and what
+    stands behind that on the same line), which of its own pieces it uncovers,
+    whether the other side moved an attacked piece away. No engine, no model."""
+    board = chess.Board(pause_fen)
+    solver = board.turn
+    won: List[str] = []
+    lost = 0
+    gained = 0
+    steps: List[Dict[str, Any]] = []
+    last_hits: List[int] = []
+    for san in solution:
+        try:
+            mv = board.parse_san(san)
+        except ValueError:
+            break
+        side = board.turn
+        mover = board.piece_at(mv.from_square)
+        cap_sq = mv.to_square
+        if board.is_en_passant(mv):
+            cap_sq = chess.square(chess.square_file(mv.to_square), chess.square_rank(mv.from_square))
+        captured = board.piece_at(cap_sq)
+        was_check = board.is_check()
+        threatened_before = mv.from_square in last_hits
+        taken_text = _the(board, cap_sq) if captured else None
+        others_before = {q: set(_hits(board, q)) for q in board.pieces(chess.KNIGHT, side) | board.pieces(chess.BISHOP, side)
+                         | board.pieces(chess.ROOK, side) | board.pieces(chess.QUEEN, side) if q != mv.from_square}
+        board.push(mv)
+        to = chess.square_name(mv.to_square)
+        name = _NAME[(board.piece_at(mv.to_square) or mover).piece_type]
+        hits = _hits(board, mv.to_square)
+        arrows = [[to, chess.square_name(t)] for t in hits]
+        parts: List[str] = []
+        if side == solver:
+            lead = f"The {name} on {to}" if not captured else f"Now the {name}"
+            if captured:
+                gained += _VALUE[captured.piece_type]
+                won.append(taken_text)
+                parts.append(f"{_SIDE[side]} takes {taken_text}.")
+            if mv.promotion:
+                parts.append(f"The pawn becomes a {_NAME[mv.promotion]}.")
+            king_hit = bool(hits) and board.piece_at(hits[0]).piece_type == chess.KING
+            if board.is_checkmate():
+                parts.append("Checkmate.")
+            elif len(hits) >= 2:
+                names = [_the(board, t) for t in hits]
+                if king_hit:
+                    parts.append(f"{lead} gives check and attacks {names[1]} at once.")
+                else:
+                    parts.append(f"{lead} attacks {names[0]} and {names[1]} at once.")
+            elif len(hits) == 1:
+                back = _behind(board, mv.to_square, hits[0])
+                if king_hit:
+                    parts.append(f"{lead} gives check.")
+                    if back is not None:
+                        parts.append(f"{_cap(_the(board, back))} stands behind the king on the same line.")
+                        arrows.append([chess.square_name(hits[0]), chess.square_name(back)])
+                else:
+                    tail = f", with {_the(board, back)} behind it" if back is not None else ""
+                    parts.append(f"{lead} attacks {_the(board, hits[0])}{tail}.")
+            # A piece of his own that the move uncovered.
+            for q, was in others_before.items():
+                p = board.piece_at(q)
+                if p is None or p.color != side:
+                    continue
+                fresh = [t for t in _hits(board, q) if t not in was and mv.from_square in chess.SquareSet(chess.between(q, t))]
+                if fresh:
+                    t = fresh[0]
+                    what = "gives check" if board.piece_at(t).piece_type == chess.KING else f"attacks {_the(board, t)}"
+                    parts.append(f"Moving it uncovers {_the(board, q)}, which now {what}.")
+                    arrows.append([chess.square_name(q), chess.square_name(t)])
+                    hits = hits + [t]
+                    break
+            if not parts:
+                parts.append(f"{_SIDE[side]} answers the check." if was_check else f"{_SIDE[side]} plays {san}.")
+            last_hits = hits
+        else:
+            if captured:
+                lost += _VALUE[captured.piece_type]
+                parts.append(f"{_SIDE[side]} takes {taken_text}.")
+            elif was_check:
+                parts.append(f"{_SIDE[side]} has to answer the check.")
+            elif threatened_before:
+                parts.append(f"{_SIDE[side]} saves the {name}. It goes to {to}.")
+            else:
+                parts.append(f"{_SIDE[side]} plays {san}.")
+            if mv.promotion:
+                parts.append(f"The pawn becomes a {_NAME[mv.promotion]}.")
+            if board.is_check():
+                parts.append(f"{_SIDE[side]} gives check.")
+            left = [t for t in last_hits if t != mv.from_square and board.piece_at(t)
+                    and board.piece_at(t).color == side and board.piece_at(t).piece_type != chess.KING
+                    and board.is_attacked_by(solver, t)]
+            if left and not captured:
+                parts.append(f"{_cap(_the(board, left[0]))} is still attacked.")
+            last_hits = []
+        steps.append({"san": san, "from": chess.square_name(mv.from_square), "to": to,
+                      "side": "white" if side == chess.WHITE else "black",
+                      "note": " ".join(parts), "arrows": arrows if side == solver else []})
+    if board.is_checkmate() and board.turn != solver:
+        outcome = f"{_SIDE[solver]} gives checkmate."
+    elif won and lost == 0:
+        outcome = f"{_SIDE[solver]} wins {' and '.join(won)}, and gives nothing back."
+    elif gained > lost:
+        outcome = f"After the trades, {_SIDE[solver]} is ahead in material."
+    else:
+        outcome = None
+    return steps, outcome
+
+
 def study(pgn: str, puzzle: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The walk-through: the game's moves up to the moment (ending with the
     opponent's move that allowed it), the pause position, the idea's line,
@@ -217,9 +382,10 @@ def study(pgn: str, puzzle: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         actual.append(b.san(mv))
         b.push(mv)
     h = game.headers
+    steps, outcome = explain_line(pause_fen, solution)
     return {
         "moves_before": before, "pause_fen": pause_fen, "solver": solver_colour(puzzle["fen"]),
-        "solution": solution, "game_after": actual, "found_in_game": bool(actual) and actual[0] == (solution or [None])[0],
+        "solution": solution, "solution_steps": steps, "outcome": outcome, "game_after": actual, "found_in_game": bool(actual) and actual[0] == (solution or [None])[0],
         "result": h.get("Result"), "opening": h.get("Opening"),
         "white_rating": h.get("WhiteElo"), "black_rating": h.get("BlackElo"),
     }
