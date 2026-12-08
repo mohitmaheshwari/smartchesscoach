@@ -430,3 +430,46 @@ def test_the_coachs_reply_is_verified_but_his_answer_is_not():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+# ------------------------------------------------- the switch has to be passed
+
+def test_both_compose_files_pass_the_pilot_switch():
+    """A flag the code reads and compose never passes cannot be turned on.
+
+    This is the fourth instance of that shape in this repo in two weeks, and it
+    nearly shipped here: the backend service lists its environment explicitly
+    and has no env_file, so COACHING_CONVERSATION_ENABLED in .env would have
+    reached nothing. The live containers come from docker-compose.yml (verified
+    2026-12-08 via the com.docker.compose.project.config_files label); the prod
+    file is asserted too so it cannot drift into being the one that drops it.
+    """
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    expected = (
+        "COACHING_CONVERSATION_ENABLED=${COACHING_CONVERSATION_ENABLED:-false}",
+        "COACHING_CONVERSATION_ROLLOUT=${COACHING_CONVERSATION_ROLLOUT:-}",
+        "COACHING_CONVERSATION_MODEL=${COACHING_CONVERSATION_MODEL:-gpt-6-luna}",
+        "COACHING_CONVERSATION_BUDGET=${COACHING_CONVERSATION_BUDGET:-1}",
+        "COACHING_CONVERSATION_WARM=${COACHING_CONVERSATION_WARM:-1}",
+    )
+    for compose_name in ("docker-compose.yml", "docker-compose.prod.yml"):
+        text = (repo_root / compose_name).read_text(encoding="utf-8")
+        for declaration in expected:
+            assert declaration in text, (
+                f"{compose_name} does not pass "
+                f"{declaration.split('=', 1)[0]} to the service that runs the code"
+            )
+
+
+def test_the_all_accounts_escape_hatch_is_not_hardcoded_on():
+    """ROLLOUT=all would open the pilot to everyone from compose alone."""
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    for compose_name in ("docker-compose.yml", "docker-compose.prod.yml"):
+        text = (repo_root / compose_name).read_text(encoding="utf-8")
+        assert "COACHING_CONVERSATION_ROLLOUT=all" not in text
+        assert "COACHING_CONVERSATION_ROLLOUT=${COACHING_CONVERSATION_ROLLOUT:-all}" \
+            not in text

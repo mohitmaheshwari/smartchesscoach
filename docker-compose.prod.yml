@@ -68,6 +68,17 @@ services:
       # thin-history fallback even when a verified active focus exists.
       - COACHING_CONTEXT_V1_ENABLED=${COACHING_CONTEXT_V1_ENABLED:-false}
       - COACHING_CONTEXT_V1_ROLES=${COACHING_CONTEXT_V1_ROLES:-admin,super_admin}
+      # The Game Review coaching conversation. The live containers come from
+      # docker-compose.yml, not this file (verified 2026-12-08 via the
+      # com.docker.compose.project.config_files label), so these are here only
+      # so this file does not drift into being the one that silently drops the
+      # switch. Default OFF, and ON is still not enough: every endpoint also
+      # needs users.feature_flags.coaching_conversation.enabled per account.
+      - COACHING_CONVERSATION_ENABLED=${COACHING_CONVERSATION_ENABLED:-false}
+      - COACHING_CONVERSATION_ROLLOUT=${COACHING_CONVERSATION_ROLLOUT:-}
+      - COACHING_CONVERSATION_MODEL=${COACHING_CONVERSATION_MODEL:-gpt-6-luna}
+      - COACHING_CONVERSATION_BUDGET=${COACHING_CONVERSATION_BUDGET:-1}
+      - COACHING_CONVERSATION_WARM=${COACHING_CONVERSATION_WARM:-1}
       # GEOMETRY ARROWS (2026-07-10, docs/coach_geometry_arrows_scope.md): living
       # plan overlay — verified pins/forks/loose-targets/open-files/latent lines as
       # green(you)/amber(coach) arrows on the PWC board.
