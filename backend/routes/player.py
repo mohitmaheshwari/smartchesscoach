@@ -911,9 +911,23 @@ async def get_motif_recognition(user: User = Depends(get_current_user)):
                                    motif_anticipation=prof.get("motif_anticipation"))
 
 
+MOTIF_DRILL_SIZE = 20
+
+
 @router.get("/motif-drill/{motif}")
-async def get_motif_drill(motif: str, user: User = Depends(get_current_user)):
-    """Serve only source-verified motif sequences from the user's own games."""
+async def get_motif_drill(
+    motif: str,
+    mix: bool = False,
+    user: User = Depends(get_current_user),
+):
+    """Serve only source-verified motif sequences from the user's own games.
+
+    `mix=1` is the graded training page (/training/pattern/{motif}): own
+    games, then proven community positions, then Lichess, never a solved
+    puzzle, and no answer fields -- the server grades. Without it the payload
+    is unchanged for the study page (/training/motif/{motif}), which shows the
+    solution and replays the player's own blunder, so it takes own rows only.
+    """
     from services.motif_profile_service import (
         count_unresolved_drills,
         get_drills,
@@ -985,9 +999,19 @@ async def get_motif_drill(motif: str, user: User = Depends(get_current_user)):
     candidate_drills = get_drills(prof.get("motif_profile"), motif)
     unresolved = count_unresolved_drills(prof.get("motif_profile"), motif)
     drills = []
+    source_counts = {"own": 0, "community": 0, "lichess": 0}
     if enforced:
         import chess
+        from services.coaching_puzzle_service import CoachingPuzzleService
         from services.verified_puzzle_runtime import resolve_verified_puzzle
+
+        # Own games first, then proven community positions, then Lichess.
+        # Shares mirror /training/prescribed (own ~40%, community ~20%) and an
+        # unused share cascades to the next source. A puzzle the player has
+        # already solved is never served again, from any source.
+        puzzle_service = CoachingPuzzleService(db)
+        solved_ids = await puzzle_service._get_solved_ids(user.user_id) if mix else set()
+        own_limit, community_limit = (8, 4) if mix else (MOTIF_DRILL_SIZE, 0)
 
         for candidate in candidate_drills:
             game_id = candidate.get("game_id")
@@ -996,6 +1020,8 @@ async def get_motif_drill(motif: str, user: User = Depends(get_current_user)):
                 unresolved += 1
                 continue
             puzzle_id = f"{game_id}_m{move_number}"
+            if puzzle_id in solved_ids:
+                continue
             resolved = await resolve_verified_puzzle(
                 db,
                 puzzle_id,
@@ -1032,8 +1058,51 @@ async def get_motif_drill(motif: str, user: User = Depends(get_current_user)):
                 unresolved += 1
                 continue
             drills.append(verified)
-            if len(drills) >= 20:
+            if len(drills) >= own_limit:
                 break
+        source_counts["own"] = len(drills)
+
+        def _board_fen(fen):
+            try:
+                return chess.Board(str(fen or "")).board_fen()
+            except ValueError:
+                return None
+
+        served_boards = {b for b in (_board_fen(d.get("position_fen")) for d in drills) if b}
+        community = [] if not mix else await puzzle_service.get_proven_motif_community_puzzles(
+            user.user_id,
+            motif,
+            limit=community_limit + (own_limit - len(drills)),
+            solved_ids=solved_ids,
+            exclude_board_fens=served_boards,
+        )
+        drills.extend(community)
+        source_counts["community"] = len(community)
+
+        remaining = MOTIF_DRILL_SIZE - len(drills)
+        if mix and remaining > 0:
+            from services.rating_resolver import get_coaching_rating
+
+            rating = await get_coaching_rating(db, user.user_id)
+            lichess = await puzzle_service._get_lichess_puzzles(
+                user_id=user.user_id,
+                weakness_pattern=motif,
+                rating_range=(max(600, rating - 200), rating + 200),
+                limit=remaining,
+                solved_ids=solved_ids,
+            )
+            served_boards |= {
+                b for b in (_board_fen(d.get("position_fen")) for d in drills) if b
+            }
+            for puzzle in lichess:
+                if _board_fen(puzzle.get("fen")) in served_boards:
+                    continue
+                drills.append({**puzzle, "position_fen": puzzle.get("fen"), "motif": motif})
+                source_counts["lichess"] += 1
+        if mix:
+            from services.verified_puzzle_runtime import public_puzzle_payload
+
+            drills = [public_puzzle_payload(d) for d in drills]
     else:
         drills = candidate_drills
         # Unsafe compatibility mode remains explicitly opt-in and is used only
@@ -1058,6 +1127,7 @@ async def get_motif_drill(motif: str, user: User = Depends(get_current_user)):
         "motif": motif,
         "count": len(drills),
         "unresolved_own_positions": unresolved,
+        "sources": source_counts,
         "drills": drills,
         "gated": False,
         "coaching_intro": {

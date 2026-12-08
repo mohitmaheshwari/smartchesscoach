@@ -231,7 +231,9 @@ export default function PrescribedTraining({ user = null }) {
         if (MOTIFS.includes(weakness)) {
           // Use motif-drill endpoint for pin/fork/skewer
           const response = await fetch(
-            `${API}/motif-drill/${weakness}`,
+            // mix=1: own games, then proven community, then Lichess; solved
+            // puzzles never return and answers stay on the server.
+            `${API}/motif-drill/${weakness}?mix=1`,
             { credentials: "include" }
           );
           if (response.ok) {
@@ -250,11 +252,12 @@ export default function PrescribedTraining({ user = null }) {
             // position AFTER it) and graded the user against it — asking them to play
             // a move that was illegal in the displayed position 92% of the time.
             const puzzles = (motifData.drills || [])
-              .filter(drill => drill.position_fen && drill.solution_san)
+              // The server grades by puzzle_id, so that is what a row needs;
+              // the answer is no longer sent with the puzzle.
+              .filter(drill => drill.position_fen && drill.puzzle_id)
               .map(drill => ({
                 ...drill,
                 fen: drill.position_fen,
-                solution_san: drill.solution_san,
                 source: drill.source || "your_game"
               }));
             data = {

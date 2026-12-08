@@ -879,6 +879,125 @@ class CoachingPuzzleService:
                 break
         return out
 
+    async def get_proven_motif_community_puzzles(
+        self,
+        user_id: str,
+        motif: str,
+        limit: int,
+        solved_ids: set,
+        exclude_board_fens: Optional[set] = None,
+    ) -> List[Dict]:
+        """Community positions whose stored verdict PROVES this motif.
+
+        The `motif` tag on community_puzzles is not proof: on 2026-12-07 2,771
+        rows were tagged skewer and 131 carried a skewer proof. A row counts
+        here only when `verified_admission.detector_id` is `shape:<motif>` (any
+        `shape:*_fork` for fork), verified by an independent replay of the ray
+        and the material it wins. Each row is then resolved exactly as the
+        grader will resolve it, and kept only when the rebuild still names the
+        same detector -- so every served id grades, and the label is still
+        true at answer time.
+
+        Solved positions are skipped under every id they can be recorded by:
+        the row id, and the `{game_id}_m{move}` id of the same position.
+        Own-game rows come first.
+        """
+        if limit <= 0:
+            return []
+        import chess
+        from services.verified_puzzle_runtime import resolve_verified_puzzle
+
+        def _detector_matches(detector_id: Any) -> bool:
+            detector_id = str(detector_id or "")
+            if motif == "fork":
+                return detector_id.startswith("shape:") and detector_id.endswith("fork")
+            return detector_id == f"shape:{motif}"
+
+        detector_query: Any = (
+            {"$regex": r"^shape:[a-z_]*fork$"} if motif == "fork" else f"shape:{motif}"
+        )
+        query = {
+            "verified_admission.detector_id": detector_query,
+            "verified_admission.status": {"$in": ["broad", "specific"]},
+            "approved": {"$ne": False},
+        }
+        projection = {
+            "fen": 1, "position_id": 1, "source_user_id": 1, "shared_by": 1,
+            "source_game_id": 1, "move_number": 1, "source_user_rating": 1,
+        }
+        seen = set(exclude_board_fens or ())
+        candidates: List[Dict] = []
+        for collection in ("community_training_positions", "community_puzzles"):
+            try:
+                cursor = self.db[collection].find(query, projection).limit(limit * 8)
+                async for row in cursor:
+                    row_id = row.get("position_id") or str(row.get("_id") or "")
+                    position_id = (
+                        f"{row.get('source_game_id')}_m{row.get('move_number')}"
+                        if row.get("source_game_id") and row.get("move_number") is not None
+                        else None
+                    )
+                    if not row_id or row_id in solved_ids or (
+                        position_id and position_id in solved_ids
+                    ):
+                        continue
+                    try:
+                        board_fen = chess.Board(str(row.get("fen") or "")).board_fen()
+                    except ValueError:
+                        continue
+                    if board_fen in seen:
+                        continue
+                    seen.add(board_fen)
+                    owner = row.get("source_user_id") or row.get("shared_by")
+                    candidates.append({
+                        "row_id": row_id,
+                        "own": owner == user_id,
+                        "rating": row.get("source_user_rating"),
+                    })
+            except Exception as e:
+                logger.warning(f"proven {motif} fetch from {collection} failed: {e}")
+
+        candidates.sort(key=lambda c: 0 if c["own"] else 1)
+        out: List[Dict] = []
+        for candidate in candidates:
+            resolved = await resolve_verified_puzzle(
+                self.db, candidate["row_id"], user_id=user_id
+            )
+            verdict = (resolved or {}).get("verified_admission") or {}
+            if not resolved or not _detector_matches(verdict.get("detector_id")):
+                continue
+            try:
+                board = chess.Board(str(resolved.get("fen") or ""))
+                solution = str(resolved.get("best_move_san") or "")
+                if not solution and resolved.get("best_move_uci"):
+                    solution = board.san(chess.Move.from_uci(str(resolved["best_move_uci"])))
+            except (TypeError, ValueError, AssertionError):
+                continue
+            if not solution:
+                continue
+            out.append({
+                "puzzle_id": candidate["row_id"],
+                "source": "your_game" if candidate["own"] else "community",
+                "from_user_game": candidate["own"],
+                "position_fen": board.fen(),
+                "fen": board.fen(),
+                "solution_san": solution,
+                "rating": candidate["rating"],
+                "motif": motif,
+                "themes": [motif],
+                "context": (
+                    "From one of your own games."
+                    if candidate["own"]
+                    else "From another player's game."
+                ),
+                # The accepted answers are the moves the proof replayed, so
+                # the question asks for exactly that and nothing wider.
+                "question": f"There is a {motif} here. Find it.",
+            })
+            if len(out) >= limit:
+                break
+        return out
+
     async def _get_community_puzzles(
         self,
         user_id: str,
@@ -1043,12 +1162,18 @@ class CoachingPuzzleService:
             return []
 
         solved_ids = solved_ids if solved_ids is not None else await self._get_solved_ids(user_id)
-        # Already-solved Lichess puzzle ids are stored as `lichess_<puzzle_id>`.
-        already_solved_lichess = {
-            sid.replace("lichess_", "")
-            for sid in solved_ids
-            if isinstance(sid, str) and sid.startswith("lichess_")
-        }
+        # Solved Lichess ids arrive in two spellings: `lichess_<id>` from this
+        # page and `lichess_puzzles:<id>` from the theme surface. The second
+        # used to strip to `puzzles:<id>`, which matches nothing, so a puzzle
+        # solved there could come back here.
+        already_solved_lichess = set()
+        for sid in solved_ids:
+            if not isinstance(sid, str):
+                continue
+            if sid.startswith("lichess_puzzles:"):
+                already_solved_lichess.add(sid.split(":", 1)[1])
+            elif sid.startswith("lichess_"):
+                already_solved_lichess.add(sid[len("lichess_"):])
 
         rating_low, rating_high = rating_range if rating_range and len(rating_range) == 2 else (600, 2200)
 
