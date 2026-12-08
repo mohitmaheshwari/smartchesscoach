@@ -35,6 +35,12 @@ from services.narrator_claim_verifier import verify_caption
 WRITER_MODEL = "claude-opus-5-5"
 CHECKER_MODEL = "claude-sonnet-5-5"     # a different model from the writer: no shared blind spots
 BETTER = 150                            # same bar as the picker's "clearly better"
+# Within LEVEL the line is "about level"; between LEVEL and BETTER one side is "a
+# little better". 2026-12-08, Mohit on 227b774d move 21: Qf6's line ends about a
+# pawn down (-0.93) and was told as "about level" while Nc5's ends near +2. Every
+# line within 1.5 pawns was "level": 7 of that game's 12 lines. Half a pawn is the
+# usual "equal" band; not yet locked on data.
+LEVEL = 50
 
 # (system_prompt, user_text, json_schema, model) -> (answer_dict, cost_usd)
 Ask = Callable[[str, str, Dict[str, Any], str], Tuple[Dict[str, Any], Optional[float]]]
@@ -58,7 +64,7 @@ Hard rules:
 - At most 6 beats in total. Do not read lines out move by move: name only the moves that matter (the first move, the key reply, the pattern move) and let the board play the rest.
 - The line marked "this is what was played in the game" happened. Every other line did not happen and is told with "if" or "suppose".
 - "you" is the viewer (the player whose game this is). Their opponent is "they" / "your opponent". Check who plays each move before you write about it: the side to move plays the first move of every line.
-- Say a line is good or bad only as the facts say: "who is better at the end of this line". Never call a move that leaves the other side better a good try.
+- Say a line is good or bad only as the facts say: "who is better at the end of this line". Use its words: "about level", "a little better" or "better". Never call "a little better" level, and never drop "a little". Never call a move that leaves the other side better a good try.
 - Never deny a pattern the facts name. If the facts say a move is a free piece or a fork, never say it is not.
 - "remember" is one short rule about the pattern in this position that the viewer can use in other games. In it too, a move that did not happen in the game is told with "would", "if" or "can", never as if it was played. Tie it to what happened here. It may only use the pattern names, pieces, squares and moves in the facts. Never explain why a file, diagonal or square matters unless a fact says so.
 - A line that is cut short is only told as far as it goes. Do not guess what happens after it.
@@ -112,12 +118,17 @@ def _who(side_is_user: bool) -> str:
 
 
 def _verdict(line: Dict[str, Any], mover_is_user: bool) -> str:
-    """'you', 'opponent' or 'level': who is better at the end of this line, for the viewer."""
+    """Who is better at the end of this line, for the viewer: 'level', 'you' or
+    'opponent', with '_slight' when the edge is between LEVEL and BETTER."""
     cp = line["cp_at_end_for_mover"]
-    if abs(cp) <= BETTER:
+    if abs(cp) <= LEVEL:
         return "level"
-    mover_better = cp > 0
-    return "you" if mover_better == mover_is_user else "opponent"
+    side = "you" if (cp > 0) == mover_is_user else "opponent"
+    return side + "_slight" if abs(cp) <= BETTER else side
+
+
+VERDICT_WORDS = {"level": "about level", "you": "you are better", "opponent": "your opponent is better",
+                 "you_slight": "you are a little better", "opponent_slight": "your opponent is a little better"}
 
 
 def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
@@ -135,7 +146,7 @@ def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
             f"{c['san']} by {mover if c['by'] == 'mover' else other} takes {'their' if (c['by'] == 'mover') == mover_is_user else 'your'} {c['took']}"
             for c in line.get("captures", [])] or ["none"],
         "ends_in_checkmate": line["ends_in_mate"],
-        "who is better at the end of this line": {"you": "you", "opponent": "your opponent"}.get(v, "about level"),
+        "who is better at the end of this line": VERDICT_WORDS[v],
     }
 
 
@@ -276,12 +287,13 @@ def mate_transition(fen: str, line: List[str], best_line: List[str]) -> Optional
 
 
 _YOU_BETTER = re.compile(r"\byou(?:'re| are| were| come out| came out| end up| ended up| stay| stayed| keep| kept"
-                         r"| remain| remained| stand)(?: \w+)? better\b|\b(?:left|leaves|keeps|kept) you better\b"
+                         r"| remain| remained| stand)(?: \w+){0,2} better\b|\b(?:left|leaves|keeps|kept) you better\b"
                          r"|\b(?:they|your opponent)(?: \w+)? (?:end up|ended up|are|were|is|was) worse\b", re.I)
 _OPP_BETTER = re.compile(r"\b(?:they|your opponent)(?:'re| are| is| were| was| come out| comes out| came out"
-                         r"| end up| ends up| ended up| stay| stays| stayed| remain| remains)(?: \w+)? better\b"
+                         r"| end up| ends up| ended up| stay| stays| stayed| remain| remains)(?: \w+){0,2} better\b"
                          r"|\b(?:left|leaves|keeps|kept) (?:them|your opponent) better\b"
                          r"|\byou(?: \w+)? (?:end up|ended up|are|were) worse\b", re.I)
+_SLIGHT = re.compile(r"\b(?:a little|slightly|a bit|a small edge)\b", re.I)
 _LEVEL = re.compile(r"\babout level\b|\b(?:stays|stayed|is|was|ends|ended|game is|it's) level\b|\bequal\b", re.I)
 _DENIAL = re.compile(r"\b(?:not|isn't|wasn't|is not|was not)(?: really| quite| actually)? (?:a )?"
                      r"(free|fork|skewer|mate)\b", re.I)
@@ -296,13 +308,17 @@ def framing_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str
         text = beat["say"]
         if line is not None:
             truth = _verdict(line, stop["is_user"])
+            side, slight = truth.replace("_slight", ""), truth.endswith("_slight")
             said = {k for k, rx in (("you", _YOU_BETTER), ("opponent", _OPP_BETTER), ("level", _LEVEL))
                     if rx.search(text)}
-            wrong = sorted(said - {truth})
+            wrong = sorted(said - {side})
+            # The size of the edge too: "a little better" only for a small edge, and a
+            # small edge is never told as plain "better".
+            if said & {"you", "opponent"} and not wrong and bool(_SLIGHT.search(text)) != slight:
+                wrong = ["how much"]
             if wrong:
                 problems.append({"beat": i, "check": "verdict_mismatch",
-                                 "detail": f"says {', '.join(wrong)} better/level; the facts say "
-                                           f"{ {'you': 'you are better', 'opponent': 'your opponent is better', 'level': 'about level'}[truth]}"})
+                                 "detail": f"says {', '.join(wrong)} better/level; the facts say {VERDICT_WORDS[truth]}"})
         for m in _DENIAL.finditer(text):
             if "looks_free" in stop.get("kinds", []) and m.group(1).lower() == "free":
                 continue          # a looks-free stop exists to say the capture is not free

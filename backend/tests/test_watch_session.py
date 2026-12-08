@@ -81,7 +81,7 @@ def test_moves_and_numbers_are_checked():
 def test_packet_says_who_is_better_for_the_viewer():
     p = packet(_stop(played_cp=-300))
     played = next(v for k, v in p.items() if k.startswith("line starting Nc3"))
-    assert played["who is better at the end of this line"] == "your opponent"
+    assert played["who is better at the end of this line"] == "your opponent is better"
     assert played["this is what was played in the game, and the line is the real game"] is True
 
 
@@ -410,3 +410,28 @@ def test_the_packet_says_a_take_back_is_a_trade():
     p = packet(stop)
     line = next(v for k, v in p.items() if k.startswith("line starting Bc4"))
     assert any("it is a trade, not a piece won" in k for k in line)
+
+
+def test_a_pawn_down_is_a_little_worse_not_about_level():
+    # 227b774d move 21: Qf6's line ends -93 for the viewer and was told "about level".
+    level = _ans(("What would you play here?", "position", 0),
+                 ("After Nc3 the game is about level.", "played", 2))
+    plain = _ans(("What would you play here?", "position", 0),
+                 ("After Nc3 your opponent is better.", "played", 2))
+    right = _ans(("What would you play here?", "position", 0),
+                 ("After Nc3 your opponent is a little better.", "played", 2))
+    stop = _stop(played_cp=-93)
+    assert [p["check"] for p in framing_problems(level, stop)] == ["verdict_mismatch"]
+    assert [p["check"] for p in framing_problems(plain, stop)] == ["verdict_mismatch"]
+    assert framing_problems(right, stop) == []
+    p = packet(stop)
+    played = next(v for k, v in p.items() if k.startswith("line starting Nc3"))
+    assert played["who is better at the end of this line"] == "your opponent is a little better"
+
+
+def test_within_half_a_pawn_is_about_level_and_a_big_edge_is_not_a_little():
+    assert framing_problems(_ans(("What would you play here?", "position", 0),
+                                 ("It stays about level.", "played", 2)), _stop(played_cp=-40)) == []
+    big = _ans(("What would you play here?", "position", 0),
+               ("After Nc3 your opponent is a little better.", "played", 2))
+    assert [p["check"] for p in framing_problems(big, _stop(played_cp=-300))] == ["verdict_mismatch"]
