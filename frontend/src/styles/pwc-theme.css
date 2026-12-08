@@ -44,7 +44,25 @@
 
   /* Mobile bottom-sheet sizing. Peek is a small persistent coach bar so the
      BOARD owns the screen (in the real app you move on the board, not via
-     candidate cards); tap the handle to expand and read/act. */
+     candidate cards); tap the handle to expand and read/act.
+
+     190px was not a small coach bar, it was an empty one. Measured on a
+     390x844 phone, 2026-12-08: of the 190, the drag handle took 18, the
+     "YOUR COACH" header 53 and the "Moves (N)" footer 65 -- 136px of chrome,
+     72% -- leaving a 53px window onto 324px of coaching. The student saw a
+     clipped "TODAY'S GOAL" heading and none of what the coach had just said.
+     The height is NOT the lever and stays at 190. Measured on the same
+     phone: a taller sheet runs into the board column's own controls, which
+     the board's padding-bottom does not actually reserve space for --
+     peek 210 buries 8px of the pre-move checklist, 230 buries 28px, 262
+     buries 60px of the checklist and 12px of the Resign button. Trading the
+     6rem nav clearance for height buys 16px before the sheet sits on the
+     bottom nav, which is not worth losing the gap on a device with a
+     different safe area.
+     What IS the lever is the 136px of chrome inside the 190. The mobile
+     rules below cut the collapsed header and footer padding, and the sidebar
+     puts the live message ahead of the static goal card: 53px -> 82px of
+     window, with the coach's actual sentence in it instead of a heading. */
   --pwc-sheet-peek: min(190px, 23vh);
   --pwc-sheet-full: min(86dvh, calc(100dvh - 9rem));
   /* The Experience V1 mobile nav is 4rem tall, sits 0.75rem above the
@@ -179,6 +197,20 @@
 @media (max-width: 1023px) {
   .pwc-shell {
     transform: none !important;
+  }
+
+  /* Give the coaching the sheet's height back. While the sheet is only
+     peeking, its header and footer are chrome around the one thing the
+     student opened the feature for; at 190px they cost more than twice the
+     content window. Tightened only while collapsed -- once the student pulls
+     the sheet open there is room, so the full padding returns. */
+  .pwc-coach-col:not(.pwc-sheet-open) .pwc-coach-body > * > .border-b {
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+  .pwc-coach-col:not(.pwc-sheet-open) .pwc-coach-body > * > .border-t {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
   }
 }
 

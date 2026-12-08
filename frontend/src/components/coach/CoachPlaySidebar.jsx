@@ -1105,15 +1105,33 @@ const CoachPlaySidebar = ({
             </div>
           </div>
 
-          {/* Main Content - Scrollable */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* Main Content - Scrollable.
+              flex column with gap rather than block + space-y, so a child can
+              be reordered (the goal card goes last on a phone once play has
+              started) without the margin-collapsing surprises space-y gives
+              when visual order and DOM order differ. */}
+          <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
 
             {/* ═══ Today's Goal — coaching-presence v1 (spine arc) ═══
                 Pinned at the top for the whole game; accountability + the
-                post-game story refer back to it. Calm, single subtle accent. */}
+                post-game story refer back to it. Calm, single subtle accent.
+
+                `order-last` on a phone once the game is under way. The card
+                is 91px of text that does not change for the whole game, and
+                on a 390x844 screen the collapsed sheet gives the scroll
+                column 53px -- so this static card filled the window and the
+                coach's actual message, 185px of it, sat entirely below the
+                fold behind a drag handle the student has to discover.
+                Measured 2026-12-08, four moves out of four. Before the first
+                move there is nothing else to show, so it leads; after it, the
+                live coaching leads and the goal is one scroll away. On
+                desktop (lg) the column is tall enough for both, so the
+                original order stands. */}
             {session?.session_goal?.text && !gameOver && (
               <div
-                className="rounded-lg border border-border bg-muted/30 px-3.5 py-3"
+                className={`rounded-lg border border-border bg-muted/30 px-3.5 py-3${
+                  (session?.move_history?.length || 0) > 0 ? " order-last lg:order-none" : ""
+                }`}
                 data-testid="session-goal-card"
               >
                 <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-semibold mb-1.5">

@@ -407,15 +407,26 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             </div>
           )}
 
-        {/* Player info bar */}
-        <div className="flex items-center justify-between mt-2 p-2 rounded-lg bg-muted/50 text-sm">
-          <div className="flex items-center gap-2">
+        {/* Player info bar.
+            flex-wrap, because neither group can shrink and on a narrow phone
+            the row ran off the screen: measured 2026-12-08 at 390x844, the
+            Resign button's right edge sat at 420px against a 390px viewport,
+            so the only control that ends a game was 30px off-screen and
+            untappable. Wrapping costs one line of height when it is needed
+            and nothing when it is not. */}
+        <div className="flex flex-wrap items-center justify-between gap-y-2 mt-2 px-1.5 py-2 sm:p-2 rounded-lg bg-muted/50 text-sm">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <div
-              className={`w-4 h-4 rounded-full ${
+              className={`w-4 h-4 rounded-full shrink-0 ${
                 selectedColor === "white" ? "bg-white border" : "bg-gray-900"
               }`}
             />
-            <span className="font-medium">You</span>
+            {/* "You" is dropped on the narrowest phones: the colour dot
+                identifies the side and the badge beside it already begins
+                "Your". It is the last 28px needed to keep this row on one
+                line at 360px, below which it wrapped and pushed the pre-move
+                checklist under the coach sheet. */}
+            <span className="font-medium hidden sm:inline">You</span>
             {isPlayerTurn && !gameOver && (
               <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-xs">
                 Your turn
@@ -436,8 +447,18 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
           {/* One bottom bar instead of three stacked rows. Flip and Resign
               used to sit in their own centered row below this one, so the
               board was pushed up by furniture it did not need. */}
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-xs">
+          {/* gap-1.5 rather than gap-2: with the labels hidden the two groups
+              came to 331px against 326px of inner width -- five pixels short
+              of fitting, so the row wrapped, grew 20px, and slid the pre-move
+              checklist under the coach sheet. Measured at 390x844. */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* The player clock steps aside under 340px (iPhone 5 and the
+                like). At 320 the row is still 30px over even with both
+                labels hidden, and a wrapped row slides the pre-move
+                checklist under the coach sheet. Resign and Flip have to stay
+                reachable; the clock is the one thing here that is also shown
+                elsewhere on the screen. */}
+            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex">
               <Clock className="w-3 h-3 mr-1" />
               {Math.floor((session?.user_time_remaining || 900) / 60)}:
               {String(
@@ -460,9 +481,15 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             >
               {soundOff ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </Button>
-            <Button variant="outline" size="sm" onClick={flipBoard} className="h-7 px-2.5">
-              <RotateCcw className="w-3.5 h-3.5 mr-1" />
-              Flip
+            {/* Label hidden on the narrowest phones. Wrapping this row is the
+                safety net, but a wrapped row makes the board column taller
+                than the padding that reserves space for the coach sheet, and
+                the pre-move checklist then slid 11px under it at 360px wide.
+                Dropping one word keeps the row on one line instead. */}
+            <Button variant="outline" size="sm" onClick={flipBoard}
+                    className="h-7 px-2.5" aria-label="Flip the board">
+              <RotateCcw className="w-3.5 h-3.5 sm:mr-1" />
+              <span className="hidden sm:inline">Flip</span>
             </Button>
             {!gameOver && (
               <Button
@@ -470,10 +497,11 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 size="sm"
                 onClick={resignGame}
                 data-testid="resign-btn"
+                aria-label="Resign the game"
                 className="h-7 px-2.5 text-muted-foreground"
               >
-                <Flag className="w-3.5 h-3.5 mr-1" />
-                Resign
+                <Flag className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Resign</span>
               </Button>
             )}
           </div>

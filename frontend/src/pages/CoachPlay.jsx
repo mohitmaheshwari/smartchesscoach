@@ -1315,7 +1315,10 @@ const CoachPlay = ({ user }) => {
           // Measured the same day: 0 of 516 coach sessions have ever carried
           // practice_mode.
           const activeSession = data.active_sessions[0];
-          await resumeSessionRef.current?.(activeSession.session_id);
+          // The one genuine resume: the student arrived and an older game
+          // was waiting. Every other caller of this is a silent resync.
+          await resumeSessionRef.current?.(activeSession.session_id,
+                                           { announce: true });
         }
       }
     } catch (error) {
@@ -1323,7 +1326,13 @@ const CoachPlay = ({ user }) => {
     }
   };
 
-  const resumeSession = async (sessionId) => {
+  // `announce` says this is the student actually picking up an older game,
+  // not one of the three background resyncs that share this function (tab
+  // regained focus, move-count divergence, opening correction). Those used to
+  // pop "Resumed your game!" too, so a game started seconds earlier announced
+  // itself as resumed the first time the tab was re-focused. Default off: a
+  // resync is invisible by definition.
+  const resumeSession = async (sessionId, { announce = false } = {}) => {
     sessionLifecycleRequestRef.current += 1;
     const lifecycleRequest = sessionLifecycleRequestRef.current;
     resumeRequestRef.current += 1;
@@ -1455,7 +1464,7 @@ const CoachPlay = ({ user }) => {
           setOpeningGuidance(ot);
         }
         
-        if (!resumedUnified) {
+        if (announce && !resumedUnified) {
           toast.success("Resumed your game!");
         }
         if (resumedUnified) {
@@ -2308,6 +2317,14 @@ const CoachPlay = ({ user }) => {
       }
     } catch (error) {
       console.error("Error fetching interactive coaching:", error);
+    } finally {
+      // This function raised the "Coach is thinking…" shimmer and never
+      // lowered it -- not on success, not on a non-OK response, not on a
+      // throw. The spinner therefore stayed on screen ABOVE the coaching it
+      // was waiting for, so every move looked like the coach was still
+      // working after it had already answered. Seen on both phone and
+      // desktop on 2026-12-08, four moves out of four.
+      setLoadingFeedback(false);
     }
   };
 
