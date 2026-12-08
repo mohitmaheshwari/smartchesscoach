@@ -74,13 +74,17 @@ def san_line(board: chess.Board, moves: Sequence[chess.Move]) -> List[str]:
 
 
 def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
-         max_plain: int = HYPO_PLAIN) -> Dict[str, Any]:
-    """Replay a line; name each move the provers call a tactic; count what each side loses."""
+         max_plain: int = HYPO_PLAIN, took_on: Optional[int] = None) -> Dict[str, Any]:
+    """Replay a line; name each move the provers call a tactic; count what each side loses.
+
+    took_on: the square the game's previous move captured on, if it captured. A first
+    move that takes back there is a trade, never a "free piece" (2026-12-08, 227b774d:
+    15...Nxe7 after 15.Bxe7 was told as "takes the bishop as a free piece")."""
     b = board.copy()
     events: List[Dict[str, Any]] = []
     captures: List[Dict[str, Any]] = []
     lost: Dict[str, List[str]] = {"mover": [], "other": []}
-    prev = None
+    prev = (took_on, True) if took_on is not None else None
     cut = None
     shown = 0
     extra = 0
@@ -175,19 +179,24 @@ def end_cp(eng: chess.engine.SimpleEngine, w: Dict[str, Any], mover: chess.Color
 
 
 def branch(eng: chess.engine.SimpleEngine, board: chess.Board, move: chess.Move, label: str,
-           depth: int, game_line: Optional[Sequence[chess.Move]] = None) -> Dict[str, Any]:
-    """One line from the stop position. The game's own line comes from the game, never the engine."""
+           depth: int, game_line: Optional[Sequence[chess.Move]] = None,
+           took_on: Optional[int] = None) -> Dict[str, Any]:
+    """One line from the stop position. The game's own line comes from the game, never the engine.
+
+    took_on: where the game's previous move captured, so a first move taking back there is a trade."""
     cp, pv = score_move(eng, board, move, depth)
     if game_line is not None:
         pv = list(game_line[:LINE_PLIES])
-        w = walk(board, pv, board.turn, max_plain=PLAYED_PLAIN)
+        w = walk(board, pv, board.turn, max_plain=PLAYED_PLAIN, took_on=took_on)
     else:
         pv = pv[:LINE_PLIES]
-        w = walk(board, pv, board.turn)
+        w = walk(board, pv, board.turn, took_on=took_on)
         sac = [e for e in w["events"] if e["by"] == "other" and "free piece" in e["motifs"]]
         if sac and sac[0]["i"] >= 2 and end_cp(eng, w, board.turn) > 150:
             pv = pv[:sac[0]["i"] - 1]
-            w = walk(board, pv, board.turn)
+            w = walk(board, pv, board.turn, took_on=took_on)
+    w["takes_back_on"] = (chess.square_name(took_on) if took_on is not None and pv
+                          and pv[0].to_square == took_on and board.is_capture(pv[0]) else None)
     w["cp_at_end_for_mover"] = end_cp(eng, w, board.turn)
     return {"label": label, "uci": move.uci(), "san": board.san(move), "cp_for_mover": clip(cp),
             "happened": game_line is not None, "line_san": san_line(board, pv)[:w["shown_plies"]], **w}

@@ -147,6 +147,9 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
     for b in stop["branches"]:
         d = _describe(b, mover_is_user)
         tags = [b["label"]] + b.get("also", [])
+        if b.get("takes_back_on"):
+            d[f"{b['san']} takes back on {b['takes_back_on']}: {_who(not mover_is_user)} had just taken a piece "
+              f"there, so it is a trade, not a piece won. Never call it free or say a piece was won"] = True
         if "played" in tags and b.get("missed"):
             d[f"{b['san']} was played in the game, but the rest of this line did NOT happen: it is how "
               f"{_who(not mover_is_user)} could have punished it. Tell it with 'could' or 'if'"] = True

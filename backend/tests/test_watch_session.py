@@ -313,7 +313,7 @@ def test_a_costly_move_the_opponent_did_not_punish_shows_the_punishment(monkeypa
 
     calls = []
 
-    def fake_branch(eng, board, move, label, depth, game_line=None):
+    def fake_branch(eng, board, move, label, depth, game_line=None, took_on=None):
         calls.append((label, game_line is not None))
         if label == "played" and game_line is not None:
             cp, end = 300, 587          # the game: the opponent gave it back
@@ -339,7 +339,7 @@ def test_a_costly_move_the_opponent_did_not_punish_shows_the_punishment(monkeypa
 def test_every_costly_move_is_a_stop_with_no_cap_and_no_gap(monkeypatch):
     from services.watch_session import picker
 
-    def fake_branch(eng, board, move, label, depth, game_line=None):
+    def fake_branch(eng, board, move, label, depth, game_line=None, took_on=None):
         cp, end = (300, -400) if label == "played" else (500, 100)
         return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[], events=[])
 
@@ -391,3 +391,22 @@ def test_a_square_naming_the_piece_on_it_is_not_a_move():
            "remember": "Watch your d4 pawn."}
     assert not [c for c in code_checks(ok, stop, "white") if c["check"] == "move_not_in_facts"]
     assert len([c for c in code_checks(bad, stop, "white") if c["check"] == "move_not_in_facts"]) == 2
+
+
+def test_taking_back_after_the_game_s_capture_is_a_trade_not_a_free_piece():
+    # 227b774d: 15.Bxe7, then 15...Nxe7 was told as "takes the bishop as a free piece".
+    board = chess.Board("r2q1rk1/3nBppp/p1n1p1b1/1p1p4/3P2P1/1BN2N1P/PPP2P2/R2QR1K1 b - - 0 15")
+    line = [board.parse_san("Nxe7")]
+    alone = walk(board, line, chess.BLACK)
+    after_capture = walk(board, line, chess.BLACK, took_on=chess.E7)
+    assert any("free piece" in e["motifs"] for e in alone["events"])       # what the stop used to say
+    assert not any("free piece" in e["motifs"] for e in after_capture["events"])
+    assert after_capture["other_lost"] == ["bishop"]                       # the capture is still counted
+
+
+def test_the_packet_says_a_take_back_is_a_trade():
+    stop = _stop()
+    stop["branches"][1]["takes_back_on"] = "c4"
+    p = packet(stop)
+    line = next(v for k, v in p.items() if k.startswith("line starting Bc4"))
+    assert any("it is a trade, not a piece won" in k for k in line)

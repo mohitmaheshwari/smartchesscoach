@@ -155,13 +155,24 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
                ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Pass 2: every candidate whose verdict survives at line depth becomes a stop."""
     stops, dropped = [], []
+    # Where each game move captured: a stop right after a capture shows a take-back
+    # as a trade, never as a piece won.
+    took: Dict[int, int] = {}
+    gb = chess.Board()
+    for i, mv in enumerate(game):
+        if mv not in gb.legal_moves:
+            break
+        if gb.is_capture(mv):
+            took[i] = mv.to_square
+        gb.push(mv)
     for r in _candidates(rows):
         kind = r["kinds"][0]
         board = chess.Board(r["fen"])
+        took_on = took.get(r["ply"] - 1)
         other = (r["free_move"], "looks_free") if kind == "looks_free" else (r["good_move"], r["good_label"])
         played = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
-                        game_line=game[r["ply"]:])
-        alt = branch(eng, board, chess.Move.from_uci(other[0]), other[1], LINE_DEPTH)
+                        game_line=game[r["ply"]:], took_on=took_on)
+        alt = branch(eng, board, chess.Move.from_uci(other[0]), other[1], LINE_DEPTH, took_on=took_on)
         # The screen judged moves at SCREEN_DEPTH; the lines are played at LINE_DEPTH.
         # Re-judge at LINE_DEPTH so a label never says the opposite of its line.
         _, deep_best, _ = best(eng, board, LINE_DEPTH)
@@ -183,7 +194,8 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
             # (2026-12-08, 227b774d 15...Qxe7: 16.Nxd5 wins a pawn, and exd5 loses the
             # queen to Rxe7; White played something else). Was: no stop. Now the stop
             # shows the punishment that was there, told as what could have happened.
-            missed = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH)
+            missed = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
+                            took_on=took_on)
             after = board.copy()
             after.push(chess.Move.from_uci(r["played"]))
             nxt = game[r["ply"] + 1] if r["ply"] + 1 < len(game) else None
