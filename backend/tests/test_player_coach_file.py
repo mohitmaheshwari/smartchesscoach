@@ -174,3 +174,56 @@ def test_flag(monkeypatch):
 
 def test_payload_without_a_file_is_building():
     assert pcf.payload(None, []) == {"enabled": True, "state": "building"}
+
+
+# --------------------------------------------------------------------------
+# the two evidence windows
+# --------------------------------------------------------------------------
+
+def test_lifetime_and_recent_evidence_do_not_share_a_window():
+    """One number used to bound openings AND every behaviour window.
+
+    Under the shared 60, 61 of the 82 stored player files held
+    `openings: []` -- accounts with 455 and 578 analysed games were told
+    nothing about their repertoire. A repertoire accumulates, so its window
+    is wide; what the player is doing NOW must not widen with it.
+    """
+    assert pcf.OPENING_GAMES > pcf.BEHAVIOUR_GAMES
+    # Still bounded. The ask was a purpose-specific window, not a full scan.
+    assert pcf.OPENING_GAMES <= pcf.SITTING_GAMES_READ
+
+
+def test_the_behaviour_window_is_exactly_what_progress_asks_for():
+    """BEHAVIOUR_GAMES is kept at 60 on purpose, not inherited.
+
+    progress() splits its ids into PROGRESS_NOW most recent and PROGRESS_THEN
+    before that. A narrower ceiling starves the comparison; a wider one is
+    thrown away. So the ceiling must equal the sum.
+    """
+    from services import player_coach_habit as pch
+    assert pcf.BEHAVIOUR_GAMES == pch.PROGRESS_NOW + pch.PROGRESS_THEN
+    # And every other recent window has to fit inside it.
+    assert pch.HABIT_GAMES <= pcf.BEHAVIOUR_GAMES
+    assert pcf.axis_window_games() <= pcf.BEHAVIOUR_GAMES
+
+
+def test_widening_openings_must_not_widen_the_habit_window(monkeypatch):
+    """The regression this guards: build_file took its behaviour games from
+    the opening slice, so raising one raised both."""
+    from datetime import datetime, timezone
+    from services import player_coach_habit as pch
+
+    games = [{"game_id": "g%d" % i, "is_analyzed": True, "pgn": "1. e4 *",
+              "played_at_utc": datetime(2026, 1, 1, tzinfo=timezone.utc),
+              "user_color": "white", "result": "loss"}
+             for i in range(pcf.OPENING_GAMES + 20)]
+    monkeypatch.setattr(pcf, "dedupe_games", lambda gs: list(gs))
+    doc = pcf.build_file("u", games, [], [], [], None, {}, [], None)
+    # progress may decline to speak, but when it measures it must measure
+    # the behaviour window, never the opening one.
+    measured = (doc.get("progress") or {}).get("rows") or []
+    for row in measured:
+        now_games = row["measured"]["now_games"]
+        then_games = row["measured"]["then_games"]
+        assert now_games + then_games <= pcf.BEHAVIOUR_GAMES, row["measured"]
+        assert now_games <= pch.PROGRESS_NOW, row["measured"]

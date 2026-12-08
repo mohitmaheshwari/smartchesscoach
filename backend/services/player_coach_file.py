@@ -67,11 +67,59 @@ COLLECTION = "player_coach_files"
 # points at stake. A version change makes the next page open rebuild the file.
 # 7 (same day): the plan lists `opening_keys`, so a week locked to a vanished
 # opening step is dropped (player_plan_week.gone_step).
-SCHEMA_VERSION = 8  # 8: behaviour and clock_advice (docs/home_behaviour_and_clock_scope.md)
+# 9 (2026-12-08): the opening window and the behaviour window are separate
+# constants. Openings read 240 games, not 60; 61 of 82 stored files had
+# `openings: []` under one shared number. The bump makes every file rebuild.
+SCHEMA_VERSION = 9
 FLAG_ENV = "BETWEEN_GAMES_USERS"
 
-# Newest analysed games read for the opening habits, traps and progress.
-OPENING_GAMES = 60
+# --- Evidence windows: one per purpose, not one number for all of them ----
+#
+# These were a single constant. `analysed_ids` was sliced once at
+# [:OPENING_GAMES] and every other window was carved out of that slice, so one
+# number named after openings also bounded the habit, progress, behaviour-axis
+# and rate windows. The sub-windows are all narrower than 60 (habit 30,
+# progress 20 now + 40 then, axes <=30, rates 10), so the cap was never what
+# limited them -- but nothing in the code said so, and moving the number would
+# have moved all of them silently.
+#
+# What the single number DID limit is the dimension it is named for.
+# Measured 2026-12-08 over prod: 61 of the 82 stored player files hold
+# `openings: []` -- 74% of students are told nothing about their repertoire,
+# including accounts with 455 and 578 analysed games. An opening habit needs
+# three games sharing the same first-two-move family AND the same better move
+# inside the first twelve moves, and that conjunction does not fill in sixty
+# games.
+#
+# Locked on the curve, 12 users with >=120 analysed games, same code and same
+# band at every width -- only the window changed:
+#   window        60   120   180   240   360   600
+#   users with >0  2     5     6    11    11    11   (of 12)
+#   median habits  0     0   0.5   2.0   3.0   3.0
+#   median secs 0.53  0.95  1.45  1.78  2.42  3.83
+# 240 takes the whole coverage gain (6 -> 11 of 12); 360 and 600 add no
+# further user and only raise the count against a HABITS_SHOWN=3 cap, for
+# twice the read. One of the twelve yields nothing at any width: openings is
+# genuinely silent for that player, which is a legitimate answer.
+#
+# The cost lands in a background build -- build_and_store is an asyncio task
+# on first open, and the analysis worker's refresh_if_present_sync after each
+# analysed game. Nothing heavy runs on a page request. +1.25s median beside a
+# multi-minute Stockfish analysis.
+#
+# Lifetime knowledge, not current behaviour: a repertoire accumulates, and
+# what a player knows about the Caro-Kann does not expire because the last
+# sixty games were Sicilians. That is why this window is wide and the
+# behaviour windows stay short. Still bounded -- never a full scan: the games
+# read itself is capped at SITTING_GAMES_READ.
+OPENING_GAMES = 240
+
+# Current playing behaviour: the ceiling for every recent-evidence window.
+# 60 is kept deliberately, not inherited -- progress asks for exactly
+# PROGRESS_NOW (20) + PROGRESS_THEN (40), so a narrower ceiling would starve
+# it and a wider one would change nothing.
+BEHAVIOUR_GAMES = 60
+
 # The opening is the player's first twelve moves.
 OPENING_LAST_MOVE = 12
 PLIES_READ = 30
@@ -779,7 +827,10 @@ def build_file(
     rating = _rating(games_newest_first)
     band = _band(rating)
     analyses = [a for a in analyses if a.get("game_id") in kept_ids]
-    analysed = [g for g in games_newest_first if g.get("is_analyzed")][:OPENING_GAMES]
+    # `analyses` carry the opening window (OPENING_GAMES, lifetime); `analysed`
+    # is the current-behaviour window (BEHAVIOUR_GAMES) that habit, progress
+    # and the ranked problems are taken from. Two windows, not one.
+    analysed = [g for g in games_newest_first if g.get("is_analyzed")][:BEHAVIOUR_GAMES]
     analysed_ids = [g["game_id"] for g in analysed]
     by_id = {g["game_id"]: g for g in games_newest_first}
 
@@ -1101,8 +1152,12 @@ def _slips_per_game(observations: Iterable[Mapping[str, Any]]) -> Dict[str, Tupl
 def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
     games = list(db.games.find({"user_id": user_id}, _GAME_FIELDS)
                  .sort("played_at_utc", -1).limit(SITTING_GAMES_READ))
-    analysed_ids = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")][:OPENING_GAMES]
-    analyses = list(db.game_analyses.aggregate(_analysis_pipeline(analysed_ids))) if analysed_ids else []
+    all_analysed = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")]
+    # Two windows. `opening_ids` is the lifetime repertoire read; everything
+    # about what he is doing NOW stays on `analysed_ids`.
+    opening_ids = all_analysed[:OPENING_GAMES]
+    analysed_ids = all_analysed[:BEHAVIOUR_GAMES]
+    analyses = list(db.game_analyses.aggregate(_analysis_pipeline(opening_ids))) if opening_ids else []
     last_rows: List[Dict[str, Any]] = []
     if analysed_ids:
         found = list(db.game_analyses.aggregate(_last_rows_pipeline(analysed_ids[0])))
@@ -1160,13 +1215,17 @@ async def build_and_store(db, user_id: str) -> Dict[str, Any]:
 
     games = await (db.games.find({"user_id": user_id}, _GAME_FIELDS)
                    .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None))
-    analysed_ids = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")][:OPENING_GAMES]
+    all_analysed = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")]
+    # Two windows -- see OPENING_GAMES / BEHAVIOUR_GAMES. Must match
+    # build_and_store_sync: the worker uses that one and the page uses this one.
+    opening_ids = all_analysed[:OPENING_GAMES]
+    analysed_ids = all_analysed[:BEHAVIOUR_GAMES]
     analyses: List[Dict[str, Any]] = []
     last_rows: List[Dict[str, Any]] = []
     observations: List[Dict[str, Any]] = []
     dev_rows: List[Dict[str, Any]] = []
     if analysed_ids:
-        analyses = await db.game_analyses.aggregate(_analysis_pipeline(analysed_ids)).to_list(None)
+        analyses = await db.game_analyses.aggregate(_analysis_pipeline(opening_ids)).to_list(None)
         found = await db.game_analyses.aggregate(_last_rows_pipeline(analysed_ids[0])).to_list(1)
         last_rows = (found[0].get("rows") if found else None) or []
         observations = await db.move_observations.find(
