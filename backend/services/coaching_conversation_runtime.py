@@ -433,6 +433,25 @@ async def _turns_this_game(db: Any, user_id: str, game_id: str) -> List[Dict[str
     return out
 
 
+async def _is_pilot_tester(db: Any, user_id: str) -> bool:
+    """Is this account testing the pilot rather than being coached by it?
+
+    Read from the same per-user flag that opens the feature, so turning the
+    pilot on for someone is also what decides how their rows are labelled --
+    one place to set, not two that can disagree.
+    """
+    try:
+        doc = await db.users.find_one(
+            {"user_id": user_id}, {"_id": 0, "feature_flags": 1})
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("pilot tester flag unavailable for %s: %s", user_id, exc)
+        return False
+    flags = ((doc or {}).get("feature_flags") or {}).get("coaching_conversation")
+    if not isinstance(flags, Mapping):
+        return False
+    return flags.get("tester") is True
+
+
 async def record_turn(
     db: Any,
     *,
@@ -449,6 +468,19 @@ async def record_turn(
 
     Keeps what §5 asks for: his actual answer, the verified board context, the
     coach's tentative interpretation, and whether he contradicted it.
+
+    The row also records whether it came from someone testing the pilot rather
+    than from a student reviewing his game. The restricted pilot runs on the
+    owner's own production account, so without that mark his evaluation
+    conversations would be indistinguishable from the first real students'
+    and would quietly become part of their evidence.
+
+    It is read from the account's own pilot flag, NOT from
+    `student.is_developer_testing`. Those two answer different questions.
+    `is_developer_testing` shapes the prompt -- it tells the coach not to
+    conclude a lasting trait from throwaway answers -- and switching it on for
+    the owner would blunt the memory that §6 asks him to judge. This is a data
+    label, so it stays a data label.
     """
     now = datetime.now(timezone.utc)
     rid = reflection_id or f"cc_{uuid.uuid4().hex[:16]}"
@@ -460,6 +492,7 @@ async def record_turn(
         "game_id": game_id,
         "created_at": now,
         "updated_at": now,
+        "pilot_tester": await _is_pilot_tester(db, user_id),
         "coaching": {
             "move_number": move_number,
             "about": (f"move {move_number} {facts.played_san}" if facts

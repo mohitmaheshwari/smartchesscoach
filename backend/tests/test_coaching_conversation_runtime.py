@@ -292,6 +292,52 @@ def test_the_turn_goes_into_reflection_sessions_and_keeps_his_words():
     assert coaching["coach_said"] == "He can just take it."
 
 
+def test_the_owners_pilot_turns_are_labelled_as_testing():
+    """§5: keep the pilot's own testing out of the first students' evidence.
+
+    The pilot runs on the owner's real production account, so nothing about
+    the account itself separates his evaluation from a student being coached.
+    The flag that opens the feature for him is what marks his rows.
+    """
+    from services.coaching_conversation import ActKind, CoachAct
+
+    db = FakeDB(users=FakeCollection([
+        {"user_id": "owner", "feature_flags": {
+            "coaching_conversation": {"enabled": True, "tester": True}}}]))
+    asyncio.run(record_turn(db, user_id="owner", game_id="g1", move_number=17,
+                            facts=None, act=CoachAct(kind=ActKind.EXPLAIN, text="x")))
+    doc = db.reflection_sessions.writes[0]["update"]["$set"]
+    assert doc["pilot_tester"] is True
+
+
+def test_a_real_students_turns_are_not_labelled_as_testing():
+    """An account the pilot is merely switched on for is still a student."""
+    from services.coaching_conversation import ActKind, CoachAct
+
+    db = FakeDB(users=FakeCollection([
+        {"user_id": "s1", "feature_flags": {
+            "coaching_conversation": {"enabled": True}}}]))
+    asyncio.run(record_turn(db, user_id="s1", game_id="g1", move_number=17,
+                            facts=None, act=CoachAct(kind=ActKind.EXPLAIN, text="x")))
+    doc = db.reflection_sessions.writes[0]["update"]["$set"]
+    assert doc["pilot_tester"] is False
+
+
+def test_an_unreadable_account_is_not_guessed_to_be_a_tester():
+    """A failed read must not silently relabel a student's evidence."""
+    from services.coaching_conversation import ActKind, CoachAct
+
+    class Broken(FakeCollection):
+        async def find_one(self, *a, **kw):
+            raise RuntimeError("no primary available")
+
+    db = FakeDB(users=Broken())
+    asyncio.run(record_turn(db, user_id="s1", game_id="g1", move_number=17,
+                            facts=None, act=CoachAct(kind=ActKind.EXPLAIN, text="x")))
+    doc = db.reflection_sessions.writes[0]["update"]["$set"]
+    assert doc["pilot_tester"] is False
+
+
 def test_a_failed_write_does_not_break_the_review():
     from services.coaching_conversation import ActKind, CoachAct
 
