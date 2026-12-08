@@ -178,6 +178,17 @@ def student_went_for_the_same_target(row: Mapping[str, Any]) -> bool:
     Compared on destination squares only: the board, no engine. The square
     is the last two characters of the UCI, which holds for a promotion too
     (`c7c8q` -> `c8`).
+
+    THIS IS A CONSERVATIVE SAFEGUARD, NOT A PROOF OF RELEVANCE. Reviewer,
+    2026-12-08, and it is worth stating plainly so nobody later mistakes it
+    for one. Passing this check does NOT establish that the position is a
+    good lesson for its objective. It rules out one specific way of being
+    wrong -- telling a student they missed material they had already taken.
+    Other ways remain open and are not covered here, for example a chance
+    on a different square that the student's move defended against anyway,
+    or a "win" that a student at this level could not reasonably be asked
+    to see. Those need their own evidence if and when they are worth
+    handling; do not read a pass here as the position being justified.
     """
     played = row.get("move_uci")
     if not isinstance(played, str) or len(played) < 4:
@@ -276,6 +287,10 @@ def _side_to_move(fen: Optional[str]) -> Optional[str]:
 # because that is the one still worth working on. These are coaching
 # intervals, not thresholds: nothing is measured against them.
 REST_AFTER_MET_DAYS = 30
+# Solving it after being told where to look is not the same as solving it.
+# The student has not yet shown they can find this alone, so the position
+# comes back sooner than one they found unaided.
+REST_AFTER_ASSISTED_MET_DAYS = 7
 REST_AFTER_MISSED_DAYS = 3
 REST_AFTER_UNMEASURED_DAYS = 1
 
@@ -307,7 +322,7 @@ async def _attempt_history(db, user_id: str) -> Dict[str, Dict[str, Any]]:
         cursor = db.training_solve_attempts.find(
             {"user_id": user_id},
             {"_id": 0, "position_id": 1, "verdict": 1, "solved": 1,
-             "attempted_at": 1, "objective_key": 1})
+             "attempted_at": 1, "objective_key": 1, "assistance": 1})
         async for row in cursor:
             ref = row.get("position_id")
             if not ref:
@@ -322,6 +337,7 @@ async def _attempt_history(db, user_id: str) -> Dict[str, Dict[str, Any]]:
             if verdict is None and row.get("solved") is not None:
                 verdict = "met" if row.get("solved") else "not_met"
             history[ref] = {"at": when, "verdict": verdict,
+                            "assistance": row.get("assistance"),
                             "objective_key": row.get("objective_key")}
     except Exception as exc:  # pragma: no cover - store unavailable
         logger.warning("objective_practice: could not read attempt history (%s)",
@@ -342,9 +358,14 @@ def position_is_resting(entry: Optional[Mapping[str, Any]],
         # rather than forever.
         return True
     verdict = entry.get("verdict")
-    days = (REST_AFTER_MET_DAYS if verdict == "met"
-            else REST_AFTER_MISSED_DAYS if verdict == "not_met"
-            else REST_AFTER_UNMEASURED_DAYS)
+    if verdict == "met":
+        days = (REST_AFTER_ASSISTED_MET_DAYS
+                if entry.get("assistance") == ASSIST_HINT
+                else REST_AFTER_MET_DAYS)
+    elif verdict == "not_met":
+        days = REST_AFTER_MISSED_DAYS
+    else:
+        days = REST_AFTER_UNMEASURED_DAYS
     now = now or datetime.now(timezone.utc)
     return (now - when) < timedelta(days=days)
 
@@ -752,6 +773,14 @@ async def practice_history(db, user_id: str,
     window = rows[:HISTORY_WINDOW]
     met = sum(1 for r in window if r.get("verdict") == "met")
     missed = sum(1 for r in window if r.get("verdict") == "not_met")
+    # Finding it after being shown where to look is progress, but it is not
+    # the same evidence as finding it alone, and the coach must not read it
+    # as the same. Kept apart here so every decision downstream can choose.
+    met_unaided = sum(1 for r in window if r.get("verdict") == "met"
+                      and r.get("assistance") != ASSIST_HINT)
+    met_assisted = met - met_unaided
+    last_was_assisted = bool(window and window[0].get("verdict") == "met"
+                             and window[0].get("assistance") == ASSIST_HINT)
     streak_missed = 0
     for r in window:
         if r.get("verdict") == "not_met":
@@ -762,6 +791,9 @@ async def practice_history(db, user_id: str,
         "attempts": len(rows),
         "recent": window,
         "met": met,
+        "met_unaided": met_unaided,
+        "met_assisted": met_assisted,
+        "last_was_assisted": last_was_assisted,
         "missed": missed,
         "last_verdict": window[0].get("verdict") if window else None,
         "last_position_id": window[0].get("position_id") if window else None,
@@ -786,6 +818,8 @@ def coaching_carry(history: Mapping[str, Any]) -> Dict[str, Any]:
     last = history.get("last_verdict")
     missed_run = int(history.get("consecutive_missed") or 0)
     met = int(history.get("met") or 0)
+    met_unaided = int(history.get("met_unaided") or 0)
+    last_assisted = bool(history.get("last_was_assisted"))
     missed = int(history.get("missed") or 0)
 
     if attempts == 0:
@@ -805,12 +839,22 @@ def coaching_carry(history: Mapping[str, Any]) -> Dict[str, Any]:
                              "your time with this one."),
             "offer_hint": False, "tone": "support", "reason": "last_missed",
         }
-    if last == "met" and met >= 2 and missed == 0:
+    # A success that followed a nudge does not yet show the student can find
+    # this alone, so it neither earns harder ground nor the same praise. The
+    # coach says what actually happened and gives them the unaided try.
+    if last == "met" and last_assisted:
         return {
-            "opening_line": ("You have found these the last couple of times. "
-                             "Let's see a harder one."),
+            "opening_line": ("You found the last one once I pointed at the "
+                             "square. Let's see this one without the nudge."),
+            "offer_hint": False, "tone": "encouragement",
+            "reason": "last_met_with_help",
+        }
+    if last == "met" and met_unaided >= 2 and missed == 0:
+        return {
+            "opening_line": ("You have found these on your own the last couple "
+                             "of times. Let's see a harder one."),
             "offer_hint": False, "tone": "appreciation",
-            "reason": "run_of_successes",
+            "reason": "run_of_unaided_successes",
         }
     if last == "met":
         return {

@@ -483,12 +483,71 @@ def test_two_misses_in_a_row_make_the_coach_offer_help():
     assert carry["reason"] == "consecutive_misses"
 
 
-def test_a_run_of_successes_moves_the_coach_on():
+def test_a_run_of_unaided_successes_moves_the_coach_on():
     carry = coaching_carry({"attempts": 3, "last_verdict": "met",
-                            "consecutive_missed": 0, "met": 3, "missed": 0})
+                            "consecutive_missed": 0, "met": 3,
+                            "met_unaided": 3, "missed": 0})
     assert carry["tone"] == "appreciation"
     assert "harder" in carry["opening_line"]
     assert carry["offer_hint"] is False
+
+
+def test_a_success_that_followed_a_hint_does_not_earn_harder_ground():
+    """
+    Solving it after being told where to look is progress, not proof the
+    student can find it alone. Escalating on that evidence would set them up
+    to fail, so the coach gives them the unaided try first.
+    """
+    carry = coaching_carry({"attempts": 3, "last_verdict": "met",
+                            "consecutive_missed": 0, "met": 3,
+                            "met_unaided": 0, "last_was_assisted": True,
+                            "missed": 0})
+    assert carry["reason"] == "last_met_with_help"
+    assert "harder" not in carry["opening_line"]
+    assert "without the nudge" in carry["opening_line"]
+    assert carry["offer_hint"] is False
+
+
+def test_a_run_counted_from_assisted_solves_is_not_a_run():
+    """Three successes, every one of them hinted: still not harder ground."""
+    carry = coaching_carry({"attempts": 3, "last_verdict": "met",
+                            "consecutive_missed": 0, "met": 3,
+                            "met_unaided": 0, "last_was_assisted": True,
+                            "missed": 0})
+    assert carry["reason"] != "run_of_unaided_successes"
+
+
+@pytest.mark.asyncio
+async def test_history_separates_assisted_from_unaided_successes():
+    from services.objective_practice import practice_history
+    rows = [
+        {"verdict": "met", "assistance": "hint_shown",
+         "attempted_at": "2026-12-08T10:00:00+00:00", "position_id": "p1"},
+        {"verdict": "met", "assistance": "none",
+         "attempted_at": "2026-12-07T10:00:00+00:00", "position_id": "p2"},
+    ]
+    h = await practice_history(_Db([], attempts=rows), "user_x", "missed_tactic")
+    assert h["met"] == 2
+    assert h["met_unaided"] == 1
+    assert h["met_assisted"] == 1
+    assert h["last_was_assisted"] is True
+
+
+def test_a_hinted_solve_comes_back_sooner_than_an_unaided_one():
+    """
+    The student has not shown they can find it alone, so the position is not
+    put away for a month.
+    """
+    from datetime import datetime, timedelta, timezone
+    from services.objective_practice import position_is_resting
+    now = datetime.now(timezone.utc)
+    ten_days_ago = now - timedelta(days=10)
+    assert position_is_resting(
+        {"at": ten_days_ago, "verdict": "met", "assistance": "none"},
+        now=now) is True
+    assert position_is_resting(
+        {"at": ten_days_ago, "verdict": "met", "assistance": "hint_shown"},
+        now=now) is False
 
 
 def test_the_hint_narrows_the_search_without_giving_the_move():

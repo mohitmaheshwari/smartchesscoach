@@ -47,6 +47,12 @@ import "@/styles/pwc-theme.css";
 // coach move shows on the board + in the COACH PLAYED sidebar while the panel still asks you to predict
 // it. The reveal must be deferred at the SOURCE (the /move flow), not withheld after. Disabled until
 // that rework lands. Flip to true only after the deferred-at-source fix is verified.
+// How long the setup screen will wait on /coach/play/experience before it
+// renders the legacy setup anyway. Measured 2026-12-08: that endpoint answers
+// in 0.09-0.10s, so this never fires in normal operation -- it exists so a
+// slow or hanging read cannot hold back the coach's practice card.
+const EXPERIENCE_WAIT_BUDGET_MS = 1200;
+
 const PREDICT_MOVE_ENABLED = true;  // re-enabled with the defer-at-source fix (coach move not applied
                                     // until you guess, so nothing leaks).
 const RATE_MOVE_ENABLED = true;     // ON 2026-07-14 (W4): verified fail-open live; self-grades now feed
@@ -122,26 +128,51 @@ const CoachPlay = ({ user }) => {
     setUnifiedHelpLoading(false);
   }, [session?.session_id]);
 
+  // Which setup variant to render. This read gates the whole setup screen,
+  // the coach's practice card included, so two things matter: it must happen
+  // once, and it must never be the reason the student is left looking at a
+  // spinner.
+  //
+  // It used to abort itself on cleanup, so the dev double-mount threw away a
+  // request already in flight and issued a second one. Measured 2026-12-08:
+  // the endpoint answers in 0.09-0.10s and returns experience_version
+  // "legacy", so the wasted round trip bought nothing at all.
+  // The request is held in a ref rather than guarded by a boolean, so it is
+  // issued once while every mount still subscribes to its result. A plain
+  // "already fetched, return early" guard is wrong here: the second mount
+  // would skip the effect and nothing would ever clear the loading flag,
+  // leaving the student on the spinner for good.
+  const experienceReadRef = useRef(null);
   useEffect(() => {
-    const controller = new AbortController();
-    setExperienceLoading(true);
-    fetch(`${API}/coach/play/experience`, {
-      credentials: "include",
-      signal: controller.signal,
-    })
-      .then((response) => (response.ok ? response.json() : null))
+    let ignore = false;
+    if (!experienceReadRef.current) {
+      experienceReadRef.current = fetch(`${API}/coach/play/experience`, {
+        credentials: "include",
+      }).then((response) => (response.ok ? response.json() : null));
+    }
+    // Falling back to the legacy setup is already what a failed read does.
+    // A read that has not answered in time is the same situation, so treat
+    // it the same way instead of waiting indefinitely.
+    const fallback = setTimeout(() => {
+      if (!ignore) setExperienceLoading(false);
+    }, EXPERIENCE_WAIT_BUDGET_MS);
+    experienceReadRef.current
       .then((data) => {
-        if (data) setExperienceConfig(data);
+        if (!ignore && data) setExperienceConfig(data);
       })
       .catch((error) => {
-        if (error?.name !== "AbortError") {
+        if (!ignore) {
           console.warn("[CoachPlay] Experience preload failed; using legacy setup.", error);
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setExperienceLoading(false);
+        clearTimeout(fallback);
+        if (!ignore) setExperienceLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      ignore = true;
+      clearTimeout(fallback);
+    };
   }, []);
 
   useEffect(() => {
@@ -1218,20 +1249,22 @@ const CoachPlay = ({ user }) => {
   // on the setup screen, and only there: during a game there is nothing to
   // offer, and after one is launched the suggestion is already in hand.
   useEffect(() => {
-    if (gameStarted || practiceMode) return;
-    const controller = new AbortController();
-    fetch(`${API}/coach/play/practice-suggestion`, {
-      credentials: "include",
-      signal: controller.signal,
-    })
+    if (gameStarted || practiceMode) return undefined;
+    // Not aborted on cleanup: this is an idempotent read with no parameters,
+    // and throwing it away on the dev double-mount only bought a second
+    // round trip and an ERR_ABORTED in the log.
+    let ignore = false;
+    fetch(`${API}/coach/play/practice-suggestion`, { credentials: "include" })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        if (data) setPracticeSuggestion(data);
+        if (!ignore && data) setPracticeSuggestion(data);
       })
       .catch(() => {
         /* no suggestion is a normal outcome; the goal still shows */
       });
-    return () => controller.abort();
+    return () => {
+      ignore = true;
+    };
   }, [gameStarted, practiceMode]);
 
   // Launching one. This does NOT navigate: the existing practice plumbing in

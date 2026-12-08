@@ -362,13 +362,18 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
                      "manufacture praise when it does not.")
     if student.practice_outcomes:
         po = student.practice_outcomes
+        last_line = ("found." if po.get("last_verdict") == "met"
+                     else "missed." if po.get("last_verdict") == "not_met"
+                     else "did not settle either way.")
+        if po.get("last_verdict") == "met" and po.get("last_was_assisted"):
+            last_line = ("found, but only after the coach pointed at the "
+                         "square. Treat that as progress, not as proof he can "
+                         "find it alone.")
         lines.append(
             f"On the practice positions for this objective he has tried "
-            f"{po.get('attempts')}, found {po.get('met')} and missed "
-            f"{po.get('missed')}; the last one he "
-            + ("found." if po.get("last_verdict") == "met"
-               else "missed." if po.get("last_verdict") == "not_met"
-               else "did not settle either way."))
+            f"{po.get('attempts')}, found {po.get('met')} "
+            f"({po.get('met_unaided')} of those without any help) and missed "
+            f"{po.get('missed')}; the last one he " + last_line)
         carry = (po.get("carry") or {}).get("opening_line")
         if carry:
             lines.append(f'The coach has already decided to open with: "{carry}" '
