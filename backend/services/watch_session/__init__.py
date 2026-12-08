@@ -1,7 +1,7 @@
 """Watch the game with the coach: one session per game (docs/coach_session_engine_scope.md).
 
 build_session() is the whole pipeline for one game: screen every position, pick
-up to three stops, play their lines out, write and check the words. It takes its
+every stop, play their lines out, write and check the words. It takes its
 engine, its natural-move source and its model call as arguments, so the worker
 on Mohit's PC and (later) a server worker run the same code.
 """
@@ -18,8 +18,9 @@ from services.watch_session.picker import (MIN_GAP, NaturalMoves, count_silent, 
                                           screen_game)
 from services.watch_session.writer import Ask, write_stop
 
-SCHEMA_VERSION = 3      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
+SCHEMA_VERSION = 4      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
                         # 3: stops are the viewer's costly moves and looks-free captures (section 9)
+                        # 4: no cap: every costly move, unpunished ones and quiet ones included (2026-12-08)
 
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,

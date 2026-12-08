@@ -526,3 +526,29 @@ didn't take on b2. Good:", then the same reason.
   quick screen reads the game history and sees the draw; the deeper check reads
   the position alone and does not. The writer has no "repetition" fact yet, so
   such a stop is dropped, not told wrongly.
+
+### 9.8 Every mistake is taught (Mohit, 2026-12-08)
+
+Mohit, on game 227b774d, where 15...Qxe7 (the d5 pawn falls to Nxd5, and exd5
+loses the queen to Rxe7) was not a stop: "it should show up everything, that's
+the plan, why only 3, a game that has most teaching should have most things to
+teach, so it should teach everything please."
+
+This replaces three rules of 9.3:
+
+- **No budget.** Every costly move of the viewer is a stop, and every avoided
+  looks-free capture whose loss shows early. No cap of three, no four-ply gap
+  between game stops, no "one looks-free stop per game". (The four-ply gap stays
+  only between the opening-slot stop and a game stop.)
+- **A mistake the opponent did not punish is a stop.** Was dropped as "the
+  game's line does not show the cost". The played line is then Stockfish's
+  punishment, told as what could have happened, with the move the opponent
+  really played, and labelled "What they could have played", never "In the game".
+- **A mistake with no capture, check or fork in its lines is a stop.** Was
+  dropped as "nothing the board can name". The words say only which move was
+  better and who is better at the end of each line, as the facts say.
+
+Unchanged: a move is a stop only when its cost survives the deeper check (a
+move the deeper check does not call a mistake is still dropped), the "still
+clearly better" and "nothing at stake" rules, and every writer check.
+227b774d before this: 7 costly moves found, 2 shown.

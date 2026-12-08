@@ -68,6 +68,8 @@ Hard rules:
 - OPENING stops (the facts have "opening at this position" and a line marked as a main move): name the opening exactly as the facts write it, then show the main move and what was played, and where each line leads, as the facts say. Call it "a main move", never "the usual move" or "the most common move". Never explain an opening's plans, ideas or history: say only what the facts say.
 - KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
 - Never name an opening or a trap that is not written in the facts.
+- MISSED PUNISHMENT (the played line says it did NOT happen and how the other side could have punished it): say the viewer's move was a mistake, show what the opponent could have played, told with "could" or "if", and say they played the move the facts give instead and missed it. Then show the better move. Never tell the punishment as if it happened.
+- NO PATTERN NAMED (every line says "none proved"): say only which move was better and who is better at the end of each line, as the facts say. Do not give a reason, a plan or a threat: there is none in the facts.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
 - LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 
@@ -145,7 +147,13 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
     for b in stop["branches"]:
         d = _describe(b, mover_is_user)
         tags = [b["label"]] + b.get("also", [])
-        if "played" in tags:
+        if "played" in tags and b.get("missed"):
+            d[f"{b['san']} was played in the game, but the rest of this line did NOT happen: it is how "
+              f"{_who(not mover_is_user)} could have punished it. Tell it with 'could' or 'if'"] = True
+            if b.get("game_reply_san"):
+                d[f"what {_who(not mover_is_user)} really played next in the game"] = (
+                    f"{b['game_reply_san']}, which missed this")
+        elif "played" in tags:
             d["this is what was played in the game, and the line is the real game"] = True
         if "your_level" in tags or "your_level_2" in tags:
             d["a natural move here for a player at the viewer's level"] = True
@@ -205,6 +213,8 @@ def _moves_in_packet(stop: Dict[str, Any]) -> set:
     ms = set()
     for b in stop["branches"] + ([stop["trap"]] if stop.get("trap") else []):
         ms.update(b["line_san"])
+        if b.get("game_reply_san"):
+            ms.add(b["game_reply_san"])
     return {m.rstrip("+#") for m in ms}
 
 

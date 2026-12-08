@@ -9,8 +9,8 @@ from services.watch_session.lines import loss_shows_early, walk
 from services.watch_session.opening import departures, opening_name, trap_encounters, trap_to_know
 from services.watch_session.picker import UnsupportedGame, _candidates, game_moves, looks_free
 from services.watch_session.view import public_session
-from services.watch_session.writer import (_facts_for, code_checks, framing_problems, mate_transition,
-                                           name_problems, packet)
+from services.watch_session.writer import (_facts_for, _moves_in_packet, code_checks, framing_problems,
+                                           mate_transition, name_problems, packet)
 
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
 
@@ -305,21 +305,63 @@ def test_a_looks_free_stop_may_say_not_free_and_name_the_square():
     assert "denied_pattern" not in checks and "move_not_in_facts" not in checks
 
 
-def test_a_costly_move_the_opponent_gave_back_is_not_a_stop(monkeypatch):
-    # 8d8b53b1 move 18: Rf1 cost at depth, but f5 gave a rook back (Bxg8), so the
-    # game's line ended far better than the "good" line.
+def test_a_costly_move_the_opponent_did_not_punish_shows_the_punishment(monkeypatch):
+    # 8d8b53b1 move 18 (Rf1) and 227b774d 15...Qxe7: the move cost at depth, but the
+    # game's line did not show it. Mohit 2026-12-08: teach every mistake. The stop
+    # stays, and its played line is the punishment that was there, not the game.
     from services.watch_session import picker
 
+    calls = []
+
     def fake_branch(eng, board, move, label, depth, game_line=None):
-        cp, end = {"played": (300, 587), "stronger": (500, -62)}[label]
+        calls.append((label, game_line is not None))
+        if label == "played" and game_line is not None:
+            cp, end = 300, 587          # the game: the opponent gave it back
+        elif label == "played":
+            cp, end = 300, -300         # the punishment that was there
+        else:
+            cp, end = 500, -62
         return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[],
+                     happened=game_line is not None,
                      events=[{"i": 0, "san": "x", "by": "mover", "motifs": ["free piece"]}])
 
     monkeypatch.setattr(picker, "branch", fake_branch)
     monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
-    row = _row(34, True, "d2d4", {"f1c4": 0, "d2d4": 200})
-    stops, dropped = picker.pick_stops([row], [], None)
-    assert stops == [] and dropped[0]["why"] == "the game's line does not show the cost"
+    row = _row(0, True, "d2d4", {"f1c4": 0, "d2d4": 200})
+    game = [chess.Move.from_uci("d2d4"), chess.Move.from_uci("d7d5")]
+    stops, dropped = picker.pick_stops([row], game, None)
+    assert dropped == [] and len(stops) == 1
+    played = stops[0]["branches"][0]
+    assert played["missed"] is True and played["happened"] is False
+    assert ("played", False) in calls
+
+
+def test_every_costly_move_is_a_stop_with_no_cap_and_no_gap(monkeypatch):
+    from services.watch_session import picker
+
+    def fake_branch(eng, board, move, label, depth, game_line=None):
+        cp, end = (300, -400) if label == "played" else (500, 100)
+        return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[], events=[])
+
+    monkeypatch.setattr(picker, "branch", fake_branch)
+    monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
+    rows = [_row(p, True, "d2d4", {"f1c4": 0, "d2d4": 200 + p}) for p in (20, 22, 24, 30, 40)]
+    stops, dropped = picker.pick_stops(rows, [], None)
+    # Five costly moves, two of them two plies apart, and quiet lines: all five stay.
+    assert [s["ply"] for s in stops] == [20, 22, 24, 30, 40] and dropped == []
+
+
+def test_a_missed_punishment_is_told_as_not_happened_and_its_reply_is_allowed():
+    stop = _looks_free_stop()
+    stop["kinds"] = ["played_vs_stronger"]
+    stop["is_user"] = True
+    stop["branches"][0]["missed"] = True
+    stop["branches"][0]["game_reply_san"] = "Kh1"
+    p = packet(stop)
+    played = next(v for k, v in p.items() if k.startswith("line starting Nf6"))
+    assert not any("the line is the real game" in k for k in played)
+    assert any("did NOT happen" in k for k in played)
+    assert "Kh1" in _moves_in_packet(stop)
 
 
 def test_a_looks_free_remember_line_is_checked_on_the_capture_line():

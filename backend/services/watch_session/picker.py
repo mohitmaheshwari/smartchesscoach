@@ -48,9 +48,12 @@ FAIL = 150
 CLEARLY_BETTER = 150
 SILENT_LOSS = 100
 LOST_ALREADY = -500
-MAX_STOPS = 3
-MIN_GAP = 4
-CANDIDATES = 8
+MIN_GAP = 4            # only between the opening-slot stop and a game stop (__init__.py)
+# No cap on game stops (Mohit, 2026-12-08: "it should show up everything ... a game
+# that has most teaching should have most things to teach"). Every costly move of
+# the viewer whose cost survives the deeper check is a stop, and every avoided
+# looks-free capture whose loss shows early. Was: three stops, four plies apart,
+# one looks-free stop, and two more drops (below) that hid real mistakes.
 
 # (fen, player_elo, opponent_elo, k) -> [(uci, probability)], best first
 NaturalMoves = Callable[[str, int, int, int], List[Tuple[str, float]]]
@@ -145,21 +148,15 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                            "weight": lm - L.get(good, 0)})
     free_rows.sort(key=lambda r: -r["weight"])
     costly.sort(key=lambda r: -r["weight"])
-    return free_rows[:CANDIDATES] + costly[:CANDIDATES]
+    return free_rows + costly
 
 
 def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: chess.engine.SimpleEngine
                ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Pass 2: up to MAX_STOPS stops, at least MIN_GAP plies apart, at most one looks-free stop."""
+    """Pass 2: every candidate whose verdict survives at line depth becomes a stop."""
     stops, dropped = [], []
     for r in _candidates(rows):
-        if len(stops) == MAX_STOPS:
-            break
         kind = r["kinds"][0]
-        if kind == "looks_free" and any("looks_free" in s["kinds"] for s in stops):
-            continue
-        if any(abs(r["ply"] - s["ply"]) < MIN_GAP for s in stops):
-            continue
         board = chess.Board(r["fen"])
         other = (r["free_move"], "looks_free") if kind == "looks_free" else (r["good_move"], r["good_label"])
         played = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
@@ -176,15 +173,26 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
                 why = "the loss does not show within the opponent's first three moves"
         else:
             why = (None if loss_played >= FAIL and loss_alt < FAIL else "no verdict survives at line depth")
-        if why is None and quiet(played) and quiet(alt):
-            why = "nothing the board can name"
-        # The lines must show what the stop teaches. 2026-12-04, 8d8b53b1 move 18: Rf1
-        # cost at depth, but the opponent's f5 gave a rook back, so the game's line
-        # ended far better than the "good" line. Nothing bad happened: no stop.
-        worse, better = (alt, played) if kind == "looks_free" else (played, alt)
-        if why is None and worse["cp_at_end_for_mover"] > better["cp_at_end_for_mover"] - FAIL:
-            why = ("the game's line does not show the cost" if kind != "looks_free"
-                   else "the capture's line does not end clearly worse than the game's")
+        if kind == "looks_free":
+            if why is None and quiet(played) and quiet(alt):
+                why = "nothing the board can name"
+            if why is None and alt["cp_at_end_for_mover"] > played["cp_at_end_for_mover"] - FAIL:
+                why = "the capture's line does not end clearly worse than the game's"
+        elif why is None and played["cp_at_end_for_mover"] > alt["cp_at_end_for_mover"] - FAIL:
+            # The game's line does not show the cost: the opponent did not punish it
+            # (2026-12-08, 227b774d 15...Qxe7: 16.Nxd5 wins a pawn, and exd5 loses the
+            # queen to Rxe7; White played something else). Was: no stop. Now the stop
+            # shows the punishment that was there, told as what could have happened.
+            missed = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH)
+            after = board.copy()
+            after.push(chess.Move.from_uci(r["played"]))
+            nxt = game[r["ply"] + 1] if r["ply"] + 1 < len(game) else None
+            missed["missed"] = True
+            missed["game_reply_san"] = after.san(nxt) if nxt is not None and nxt in after.legal_moves else None
+            played = missed
+        # A costly move with no capture, check or fork in either line is still a stop
+        # (was dropped as "nothing the board can name"): the words then say only
+        # which move was better and who stands better at the end of each line.
         if why:
             dropped.append({"ply": r["ply"], "kind": kind, "why": why, "alt": alt["san"], "alt_label": other[1],
                             "loss_played": loss_played, "loss_alt": loss_alt, "deep_best": deep_best})

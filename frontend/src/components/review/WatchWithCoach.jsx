@@ -2,8 +2,8 @@
  * WatchWithCoach -- replay the game with the coach beside you.
  * docs/coach_session_engine_scope.md (signed 2026-12-03).
  *
- * The board plays the game quickly and the coach is silent, except at up to
- * three stops. At a stop the coach asks what you would play, then plays out on
+ * The board plays the game quickly and the coach is silent, except at its
+ * stops: every costly move of yours (no cap since 2026-12-08). At a stop the coach asks what you would play, then plays out on
  * the board the moves players at your level naturally choose and where they
  * lead, and ends with one thing to remember.
  *
@@ -64,7 +64,17 @@ const LINE_STYLE = {
   known_trap: line("The trap", "yellow"),
   looks_free: line("Looks free", "red"),
   best: line("Best move", "green"),
+  // Your move was played, but the line after it did not happen: the punishment
+  // the opponent missed (2026-12-08). Never labelled "In the game".
+  missed: line("What they could have played", "red"),
 };
+
+/** The style for a beat's board: the played line that did not happen is "missed". */
+function styleFor(stop, board) {
+  if (board === "position") return null;
+  if (board === "played" && stop?.lines?.played && stop.lines.played.happened === false) return LINE_STYLE.missed;
+  return LINE_STYLE[board] || null;
+}
 
 const STOP_KIND = { opening: "The opening", known_trap: "A known trap", looks_free: "Looks free" };
 
@@ -491,7 +501,7 @@ function WatchPlayer({ session, userColor, onClose }) {
     lastMove = null;
     if (answering && answerFen) fen = answerFen;
     if (shownLine && lineFrames) {
-      const style = LINE_STYLE[beat.board] || LINE_STYLE.played;
+      const style = styleFor(stop, beat.board) || LINE_STYLE.played;
       boardLabel = style;
       const step = Math.min(lineStep, lineFrames.fens.length - 1);
       fen = lineFrames.fens[step];
@@ -736,7 +746,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                 {beatIdx > 0 && (
                   <ol className="relative space-y-5 border-l border-border pl-5">
                     {beats.slice(1, beatIdx + 1).map((b, i) => {
-                      const style = b.board !== "position" ? LINE_STYLE[b.board] : null;
+                      const style = styleFor(stop, b.board);
                       const current = i + 1 === beatIdx;
                       const newLabel = style && (i === 0 || beats[i].board !== b.board);
                       return (
