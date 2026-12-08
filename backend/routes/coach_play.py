@@ -722,14 +722,38 @@ async def get_player_identity(
         {"user_id": user.user_id},
         {"_id": 0}
     )
-    
+
+    # The docstring above promised a 3-session minimum and nothing enforced
+    # it: any stored doc answered has_identity: True. The setup screen then
+    # told the student "I remember your games. You tend to play like the
+    # improviser." Measured in prod 2026-12-08: all 33 stored identities say
+    # "The Improviser", median sessions_analyzed 1, median confidence 0.10,
+    # and 0 of 33 have traits that satisfy that label's own ranges -- the old
+    # matcher returned the best-scoring label rather than a qualifying one,
+    # and an all-zero player scores highest on Improviser.
+    #
+    # Two gates, both on evidence this endpoint already stores: the sessions
+    # it documents, and the label holding up against the traits behind it.
+    # A student we do not know yet is told nothing, which the setup screen
+    # already has words for.
+    from coach_play.identity_engine import IdentityEngine, label_is_supported
+
+    min_sessions = IdentityEngine.MIN_SESSIONS_FOR_IDENTITY
+
+    if identity:
+        sessions = identity.get("sessions_analyzed") or 0
+        supported = label_is_supported(identity.get("identity_label"),
+                                       identity.get("trait_snapshot"))
+        if sessions < min_sessions or not supported:
+            identity = None
+
     if not identity:
         return {
             "has_identity": False,
             "message": "Play more games with coach to build your identity profile.",
-            "sessions_needed": 3
+            "sessions_needed": min_sessions
         }
-    
+
     return {
         "has_identity": True,
         "identity": identity

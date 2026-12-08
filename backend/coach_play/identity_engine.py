@@ -304,10 +304,27 @@ class IdentityEngine:
         )
     
     def _determine_identity_label(self) -> Tuple[str, str, str]:
-        """Determine best-fitting identity label based on traits"""
+        """The label this player's traits actually satisfy, else The Learner.
+
+        This used to take the best-SCORING label rather than a label the
+        traits qualify for, and `best_score` started at -inf so something
+        always won. A player with no evidence at all -- every trait 0.0 --
+        came out as "The Improviser": it is the only label with a range that
+        contains zero on one of its two traits (consistency -50..50), so it
+        scored +5 while every other label scored -5 or -10. The Learner
+        branch below was unreachable.
+
+        Measured in prod 2026-12-08: 33 of 33 stored identities say "The
+        Improviser", NONE of them satisfies its own label's trait ranges,
+        median confidence is 0.10 and median sessions_analyzed is 1 against
+        a documented minimum of 3. The student was told "I remember your
+        games. You tend to play like the improviser" on the strength of
+        nothing. CHESSGURU_CONSTITUTION.md principle 6 forbids the invented
+        score and principle 7 says Unknown is a legitimate finding.
+        """
         best_match = None
         best_score = -float('inf')
-        
+
         for identity in IDENTITY_LABELS:
             score = 0
             match_count = 0
@@ -326,18 +343,21 @@ class IdentityEngine:
                     # Trait is out of range, penalty
                     score -= 5
             
-            # Bonus for matching all required traits
-            if match_count == len(identity["traits"]):
-                score += 10
-            
+            # A label is only a candidate when the traits meet EVERY range it
+            # names. A partial match is not a weaker version of this player's
+            # style, it is a different style.
+            if match_count != len(identity["traits"]):
+                continue
+            score += 10
+
             if score > best_score:
                 best_score = score
                 best_match = identity
-        
+
         if best_match:
             return best_match["label"], best_match["description"], best_match["icon"]
-        
-        # Default identity if no good match
+
+        # Nothing fits yet, and that is a real answer.
         return "The Learner", "Still developing your unique style. Keep playing!", "graduation-cap"
     
     def _add_narrative_entry(
@@ -423,3 +443,26 @@ def update_player_identity(
         cpr_score=cpr_score
     )
     return identity.to_dict()
+
+
+def label_is_supported(identity_label: Optional[str],
+                       trait_snapshot: Optional[Dict[str, Any]]) -> bool:
+    """Do these traits actually satisfy the ranges that label is defined by?
+
+    For reading identities ALREADY STORED, which were written by the older
+    matcher that returned a best-scoring label rather than a qualifying one.
+    Measured 2026-12-08: 0 of the 33 stored identities pass this.
+    """
+    if not identity_label or not isinstance(trait_snapshot, dict):
+        return False
+    spec = next((x for x in IDENTITY_LABELS if x["label"] == identity_label), None)
+    if spec is None:
+        return False
+    for trait, (low, high) in spec["traits"].items():
+        try:
+            value = float(trait_snapshot.get(trait.value, 0) or 0)
+        except (TypeError, ValueError):
+            return False
+        if not (low <= value <= high):
+            return False
+    return True
