@@ -27,6 +27,29 @@ import math
 
 logger = logging.getLogger(__name__)
 
+#: Write `coaching_summaries` at all? No.
+#:
+#: Dependencies checked 2026-12-08 before turning this off, across
+#: backend/ and frontend/src/: the ONLY mentions of the collection are the
+#: writer in this file, an index in migrations/002_production_indexes.py,
+#: and tests/test_coaching.py, which asserts on a MagicMock. No endpoint,
+#: service, page or script reads it. 15,864 docs, 65 users, zero readers.
+#:
+#: And the docs are not merely unread, they are wrong: because the detector
+#: loop filtered on a field that does not exist (see process_game_for_coaching),
+#: all 15,864 carry detected_issues: 0, and 15,774 of them state
+#: competence_level "mastered" with improvements 100.0 for every one of the
+#: ten issue types. That is an invented numerical competence score with
+#: nothing behind it, which CHESSGURU_CONSTITUTION.md principles 5 and 6
+#: forbid an impression from resting on.
+#:
+#: The field-name bug is fixed below, so a caller gets real detections now.
+#: Generation stays off because the student is reached through
+#: move_observations and the promotion gate, not through a second,
+#: unvalidated scoring path. Turning this True means first naming a reader
+#: and validating the competence levels it would publish.
+STORE_COACHING_SUMMARIES = False
+
 
 class IssueType(str, Enum):
     """Types of chess-related issues the engine tracks"""
@@ -178,8 +201,15 @@ def detect_issues_from_move(
         ValueError: If move_eval is missing critical fields
     """
     try:
-        # Skip opponent moves
-        if not move_eval.get("is_user_move", False):
+        # Skip opponent moves.
+        #
+        # Second copy of the same defect: this read `is_user_move`, which
+        # move_evaluations does not carry (1.07% of prod analyses have it;
+        # the field is `is_opponent_move`). With `False` as the default,
+        # EVERY move returned None here -- so even a caller that passed the
+        # filter in process_game_for_coaching got nothing. Both had to be
+        # fixed for one detection to appear.
+        if move_eval.get("is_opponent_move", False):
             return None
 
         # Skip moves without meaningful loss
@@ -1082,6 +1112,9 @@ def process_game_for_coaching(
     """
     Main integration point with analysis_worker.py
 
+    NOT CALLED BY THE ANALYSIS PIPELINE SINCE 2026-12-08. Keep the function;
+    do not re-wire it without reading STORE_IS_WRITE_ONLY below.
+
     After Stockfish analysis completes, this function:
     1. Detects all issues from the game
     2. Aggregates them with historical data
@@ -1112,9 +1145,18 @@ def process_game_for_coaching(
         logger.info(f"[COACHING_ENGINE] Processing game {game_id} for {user_id}")
 
         # Step 1: Detect issues
+        #
+        # This read `is_user_move`, a field move_evaluations does not carry.
+        # Measured 2026-12-08 in prod: 271 of 25,456 analyses have it at all
+        # (1.07%); the field that exists is `is_opponent_move`. So the loop
+        # selected nothing, detected_issues was always empty, and the summary
+        # it produced told every player they had MASTERED all ten issue types
+        # with 100.0% improvement -- 15,864 of 15,864 stored docs say
+        # detected_issues: 0, and 15,774 (99.43%) call piece_safety
+        # "mastered", across 65 users.
         detected_issues = []
         for i, move_eval in enumerate(move_evaluations):
-            if move_eval.get("is_user_move"):
+            if not move_eval.get("is_opponent_move"):
                 issue = detect_issues_from_move(
                     move_eval,
                     i + 1,
@@ -1165,11 +1207,12 @@ def process_game_for_coaching(
             }
 
             # Upsert coaching summary to database
-            db.coaching_summaries.update_one(
-                {"game_id": game_id, "user_id": user_id},
-                {"$set": coaching_summary},
-                upsert=True
-            )
+            if STORE_COACHING_SUMMARIES:
+                db.coaching_summaries.update_one(
+                    {"game_id": game_id, "user_id": user_id},
+                    {"$set": coaching_summary},
+                    upsert=True
+                )
 
             logger.info(
                 f"[COACHING_ENGINE] Completed for {game_id}: "

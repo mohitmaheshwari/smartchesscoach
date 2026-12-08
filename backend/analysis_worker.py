@@ -1730,6 +1730,20 @@ def _process_job(db, job):
             intent_enriched_count = 0
             for i, move_eval in enumerate(move_evaluations):
                 # Only process user moves with errors (learning moments)
+                #
+                # THIS PHASE IS DEAD, and deliberately left so. `is_user_move`
+                # is not a field move_evaluations carry -- nothing in the
+                # stockfish/analysis path emits it; the field is
+                # `is_opponent_move`. Measured 2026-12-08: 33 of 33 games
+                # processed that day logged "[INTENT] Completed: 0 moves
+                # enriched" in both prod workers, and the intent_* fields
+                # this loop writes are on 0 of 25,456 stored analyses.
+                #
+                # Not switched to `is_opponent_move` on purpose: nothing
+                # outside backend/analysis/intent_*.py reads intent_type,
+                # intent_sentence or intent_quality, so turning it on buys
+                # per-move cost and no student-visible coaching. Name a
+                # reader first, then flip the field.
                 if not move_eval.get("is_user_move", False):
                     continue
                 
@@ -3168,33 +3182,30 @@ def _process_job(db, job):
             logger.warning(f"[TRAINING] Position extraction failed (non-critical): {train_err}")
 
         # =========================================================================
-        # PHASE 10: COACHING ENGINE
-        # Generate personalized coaching decisions based on game issues
+        # PHASE 10: COACHING ENGINE -- REMOVED 2026-12-08
+        #
+        # This phase called process_game_for_coaching() on every analysed
+        # game and wrote a doc to `coaching_summaries`. It produced 15,864
+        # docs for 65 users that NOTHING reads (dependencies checked across
+        # backend/ and frontend/src/: the writer, one index, and a mocked
+        # test are the only mentions), and every one of them was wrong --
+        # detected_issues: 0 on 15,864 of 15,864, because the detector loop
+        # filtered on `is_user_move`, a field move_evaluations does not
+        # carry. 99.43% of the docs therefore state that the player has
+        # MASTERED all ten issue types with 100.0% improvement.
+        #
+        # It also ran a per-game query over the user's last 10 game_analyses
+        # pulling stockfish_analysis.move_evaluations -- the exact scan
+        # pattern this file avoids elsewhere -- to feed that empty
+        # aggregation.
+        #
+        # The field-name bug is fixed in services/coaching_engine.py and the
+        # function is kept, but it is deliberately not wired here. The
+        # student is reached through move_observations and the promotion
+        # gate; a second, unvalidated competence-scoring path is not a
+        # coaching surface. See STORE_COACHING_SUMMARIES in that module
+        # before re-wiring.
         # =========================================================================
-        try:
-            from services.coaching_engine import process_game_for_coaching
-
-            coaching_result = process_game_for_coaching(
-                db,
-                game_id,
-                user_id,
-                move_evaluations,
-                user_rating,
-                user_color,
-                game.get("time_control", "rapid")
-            )
-
-            if coaching_result and "error" not in coaching_result:
-                logger.info(
-                    f"[COACHING_ENGINE] Generated coaching for {game_id}: "
-                    f"issues={coaching_result.get('detected_issues', 0)}, "
-                    f"prescription={coaching_result.get('prescription', {}).get('primary_issue', 'none') if coaching_result.get('prescription') else 'none'}"
-                )
-            else:
-                logger.warning(f"[COACHING_ENGINE] Failed to generate coaching: {coaching_result.get('error', 'unknown')}")
-        except Exception as coaching_err:
-            # Non-fatal - log but don't fail the analysis
-            logger.warning(f"[COACHING_ENGINE] Failed to process coaching (non-fatal): {coaching_err}")
 
         # Did the analysis actually LAND? Reaching this line only proves the
         # pipeline ran to the end, not that its writes survived.

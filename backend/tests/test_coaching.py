@@ -1162,8 +1162,18 @@ class TestPrescriptionHistoryLogging:
         assert "game_id" in result
         assert result["game_id"] == "game_001"
 
-    def test_coaching_summary_stored_in_db(self):
-        """Test that coaching summary is stored in database"""
+    def test_coaching_summary_is_NOT_stored(self):
+        """The store is off, and the summary is still returned.
+
+        `coaching_summaries` had 15,864 docs and 65 users with zero readers
+        anywhere in backend/ or frontend/src/, and all 15,864 carried
+        detected_issues: 0 with "mastered" competence on every issue type.
+        Generation is off (STORE_COACHING_SUMMARIES); the return value still
+        works so a caller can use the result without a write.
+        """
+        from services.coaching_engine import STORE_COACHING_SUMMARIES
+        assert STORE_COACHING_SUMMARIES is False
+
         mock_db = MagicMock()
         mock_db.game_analyses.find.return_value.sort.return_value.limit.return_value = []
 
@@ -1172,7 +1182,6 @@ class TestPrescriptionHistoryLogging:
                 "move_san": "Nf3",
                 "cp_loss": 350,
                 "evaluation": "blunder",
-                "is_user_move": True,
                 "cognitive_gap": "piece_safety",
             }
         ]
@@ -1187,8 +1196,57 @@ class TestPrescriptionHistoryLogging:
             "blitz"
         )
 
-        # Verify upsert was called
-        mock_db.coaching_summaries.update_one.assert_called()
+        mock_db.coaching_summaries.update_one.assert_not_called()
+        assert result["game_id"] == "game_002"
+
+    def test_the_detector_loop_reads_the_field_that_exists(self):
+        """THE ONE THAT MATTERS. The loop filtered on `is_user_move`, which
+        move_evaluations does not carry -- 271 of 25,456 prod analyses have
+        it at all (1.07%); the real field is `is_opponent_move`. So nothing
+        was ever detected, and the summary told every player they had
+        mastered everything.
+
+        The fixtures in this file all set is_user_move: True, which is why
+        the bug survived its own tests. This one uses the prod shape.
+        """
+        mock_db = MagicMock()
+        mock_db.game_analyses.find.return_value.sort.return_value.limit.return_value = []
+
+        move_evaluations = [
+            {"move": "Nf3", "cp_loss": 350, "evaluation": "blunder",
+             "cognitive_gap": "piece_safety", "is_opponent_move": False},
+            {"move": "e5", "cp_loss": 400, "evaluation": "blunder",
+             "cognitive_gap": "piece_safety", "is_opponent_move": True},
+        ]
+
+        result = process_game_for_coaching(
+            mock_db, "game_field", "user_field", move_evaluations,
+            1400, "white", "blitz")
+
+        # the user's blunder is seen; the opponent's is not
+        assert result["detected_issues"] == 1, result["detected_issues"]
+
+    def test_no_issues_does_not_mean_everything_is_mastered(self):
+        """A game with nothing detected must not publish a competence verdict.
+
+        99.43% of the 15,864 stored docs said competence_level "mastered"
+        for all ten issue types off zero detections. Whatever this function
+        returns on an empty game, it must not be stored (above) -- and the
+        aggregation must be empty rather than confident.
+        """
+        mock_db = MagicMock()
+        mock_db.game_analyses.find.return_value.sort.return_value.limit.return_value = []
+
+        result = process_game_for_coaching(
+            mock_db, "game_clean", "user_clean",
+            [{"move": "e4", "cp_loss": 5, "evaluation": "good",
+              "is_opponent_move": False}],
+            1400, "white", "blitz")
+
+        assert result["detected_issues"] == 0
+        assert result["aggregated_issues"] == {}
+        assert result["prescription"] is None
+        mock_db.coaching_summaries.update_one.assert_not_called()
 
     def test_coaching_summary_includes_metrics(self):
         """Test that coaching summary includes all metrics"""
