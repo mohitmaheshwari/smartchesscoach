@@ -378,3 +378,16 @@ def test_a_beat_with_no_moves_shown_is_the_stop_position():
     from services.watch_session.writer import _settle
     ans = _settle({"beats": [{"say": "Why didn't you play Rxa5?", "board": "looks_free", "upto": 0}]})
     assert ans["beats"][0]["board"] == "position"
+
+
+def test_a_square_naming_the_piece_on_it_is_not_a_move():
+    # 227b774d 15...Qxe7 was held for "your d5 pawn" while Nxd5 was in the facts.
+    stop = _stop()                                  # lines: Nc3 Nf6 / Bc4 Bc5
+    ok = {"beats": [{"say": "What would you play here?", "board": "position", "upto": 0},
+                    {"say": "Then they hit your f6 knight.", "board": "position", "upto": 0}],
+          "remember": "Watch your c5 bishop."}
+    bad = {"beats": [{"say": "What would you play here?", "board": "position", "upto": 0},
+                     {"say": "Then they hit your d4 pawn.", "board": "position", "upto": 0}],
+           "remember": "Watch your d4 pawn."}
+    assert not [c for c in code_checks(ok, stop, "white") if c["check"] == "move_not_in_facts"]
+    assert len([c for c in code_checks(bad, stop, "white") if c["check"] == "move_not_in_facts"]) == 2

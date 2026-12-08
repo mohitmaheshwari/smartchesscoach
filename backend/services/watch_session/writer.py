@@ -308,6 +308,15 @@ def framing_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str
 
 
 _SQUARE_WORD = re.compile(r"\b(?:on|to|at|from|onto)\s+$", re.I)
+# "your d5 pawn": a square used to name the piece on it (2026-12-08, 227b774d
+# 15...Qxe7 was held for "d5" while Nxd5, in the facts, lands there).
+_PIECE_AFTER = re.compile(r"^\s+(?:pawn|knight|bishop|rook|queen|king)s?\b", re.I)
+
+
+def _names_a_square(text: str, m: "re.Match", landed: set) -> bool:
+    """The token is a square a move in the facts lands on, used as a square: "the pawn on h2", "your h2 pawn"."""
+    return m.group(0) in landed and bool(_SQUARE_WORD.search(text[:m.start()]) or _PIECE_AFTER.search(text[m.end():]))
+
 
 _NAME_RE = re.compile(r"\b((?:[A-Z][\w'\-]*\s+){0,4}(?:Defen[cs]e|Opening|Gambit|Game|Attack|Trap|System|Variation"
                       r"|Countergambit|Mate))\b")
@@ -355,8 +364,8 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
             tok = m.group(0)
             if tok.rstrip("+#") in allowed:
                 continue
-            if tok in landed and _SQUARE_WORD.search(beat["say"][:m.start()]):
-                continue          # "the pawn on h2": a square a move in the facts lands on
+            if _names_a_square(beat["say"], m, landed):
+                continue          # "the pawn on h2" / "your h2 pawn": a square a move in the facts lands on
             problems.append({"beat": i, "check": "move_not_in_facts", "detail": tok})
         if beat["board"] != "position":
             try:
@@ -376,8 +385,9 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
             problems.append({"beat": 0, "check": "wrong_side_question",
                              "detail": "It is your opponent's move here: ask what you would expect them to play."})
     rem = ans.get("remember", "")
-    for tok in SAN_RE.findall(rem):
-        if tok.rstrip("+#") not in allowed:
+    for m in SAN_RE.finditer(rem):
+        tok = m.group(0)
+        if tok.rstrip("+#") not in allowed and not _names_a_square(rem, m, landed):
             problems.append({"beat": "remember", "check": "move_not_in_facts", "detail": tok})
     if re.search(r"\d", SAN_RE.sub("", rem)):
         problems.append({"beat": "remember", "check": "number", "detail": rem})
