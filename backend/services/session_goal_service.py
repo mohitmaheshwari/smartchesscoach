@@ -63,6 +63,22 @@ _BAND_GOALS = {
 }
 _BAND_GOAL_FALLBACK = "Today, let's keep your pieces safe — a quick check before each move."
 
+# What to DO, for the objective the student is actually on. One action they
+# can take on the very next move. No scores, no schedule, no taxonomy words:
+# a student cannot act on "81% critical" or on "day 7 of 14".
+_FOCUS_GOALS = {
+    "piece_safety":    ("Today, one thing: before you let go of a piece, ask "
+                        "whether they can take it."),
+    "missed_tactic":   ("Today, before anything else, look for what you can "
+                        "win — a capture, a fork, a check that gains."),
+    "king_safety":     ("Today, keep an eye on your king. Get it safe early "
+                        "and notice when lines open towards it."),
+    "time_management": ("Today, keep an even pace. Spend your time on the "
+                        "moves that decide something, not the easy ones."),
+}
+_FOCUS_GOAL_FALLBACK = ("Today, slow down on the moves that matter and check "
+                        "your opponent's reply before you commit.")
+
 
 def _band_default_goal(user_rating: Optional[int]) -> Dict:
     # Compute the band KEY directly from the documented RATING_BANDS thresholds
@@ -104,11 +120,27 @@ async def derive_session_goal(db, user_id: str, user_rating: Optional[int] = Non
             days_left = focus.get("days_remaining") or 14
             # Closing line for the dominant subtype (if we have one)
             closing = _CLOSING_BY_SUBTYPE.get(dom) if dom else None
-            topic_label = focus.get("topic_label") or topic.replace("_", " ").title()
-            if closing:
-                text = f"Today: {topic_label}. {closing}"
+
+            # What the student used to read here: "Today: Missed tactic (81%
+            # critical) — day 7 of 14." Neither half is coaching.
+            # `coaching_label` is an internal analytics string and the
+            # percentage is the share of this pattern's events marked
+            # critical -- a number about our own taxonomy, not about them,
+            # and nothing they can do anything with. The day counter counts
+            # down a schedule nobody agreed to and says nothing about what to
+            # do at the board.
+            #
+            # A goal has to tell them what to DO on the next move. The
+            # instruction already stored on the focus row says exactly that
+            # when it is available, so it is preferred over anything written
+            # here (principle 3: reuse before you build).
+            stored_instruction = (focus.get("instruction_text") or "").strip()
+            if stored_instruction:
+                text = stored_instruction
             else:
-                text = f"Today: {topic_label} — day {days_in + 1} of 14."
+                text = _FOCUS_GOALS.get(topic) or _FOCUS_GOAL_FALLBACK
+                if closing:
+                    text = f"{text} {closing}"
             return {
                 "text": text,
                 "focus_area": topic,

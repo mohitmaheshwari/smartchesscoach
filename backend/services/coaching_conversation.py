@@ -103,6 +103,18 @@ class StudentContext:
     # what he has actually said (player_accepted_causes), never guessed here.
     # Known tags: "misses_captures", "misses_checks", "leaves_pieces_takeable".
     difficulty_tags: Tuple[str, ...] = ()
+    # What this student is currently working on, from the one canonical reader
+    # (services/focus_bridge). {"topic_key", "what_to_do", "since"} or None.
+    # The coach should not change the subject every session.
+    current_objective: Optional[Dict[str, Any]] = None
+    # Things the student has actually done well, each naming a real move in a
+    # real game, so praise can be specific instead of warm. Every line here
+    # has already passed the board verifier.
+    strengths: Tuple[Dict[str, Any], ...] = ()
+    # How the practice on the current objective has gone, and what the coach
+    # decided to do differently because of it. {"attempts", "met", "missed",
+    # "last_verdict", "carry": {...}} or None when nothing has been tried.
+    practice_outcomes: Optional[Dict[str, Any]] = None
     is_developer_testing: bool = False
 
 
@@ -333,6 +345,34 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
     if student.recent_themes:
         lines.append("Discussed recently (do not repeat unless it genuinely connects): "
                      + ", ".join(student.recent_themes))
+    if student.current_objective:
+        what = str(student.current_objective.get("what_to_do") or "").strip()
+        if what:
+            lines.append("What he is working on at the moment, in his own coach's "
+                         f'words: "{what}" Stay on it unless this position gives '
+                         "you a real reason not to -- changing the subject every "
+                         "session is how a student ends up working on nothing.")
+    if student.strengths:
+        lines.append("Things he has actually done well, each one a real move in a "
+                     "real game of his (these are board-checked, so you may say "
+                     "them as facts): "
+                     + " ".join(str(s.get("text") or "").strip()
+                                for s in student.strengths if s.get("text")))
+        lines.append("Say so when this position shows one of these again. Do not "
+                     "manufacture praise when it does not.")
+    if student.practice_outcomes:
+        po = student.practice_outcomes
+        lines.append(
+            f"On the practice positions for this objective he has tried "
+            f"{po.get('attempts')}, found {po.get('met')} and missed "
+            f"{po.get('missed')}; the last one he "
+            + ("found." if po.get("last_verdict") == "met"
+               else "missed." if po.get("last_verdict") == "not_met"
+               else "did not settle either way."))
+        carry = (po.get("carry") or {}).get("opening_line")
+        if carry:
+            lines.append(f'The coach has already decided to open with: "{carry}" '
+                         "Be consistent with that.")
     if student.is_developer_testing:
         lines.append("NOTE: these answers came from developer testing, not from a "
                      "student playing for real. Answer them and build on them in "

@@ -10907,3 +10907,166 @@ def build_move_teaching_decision(
         human_policy_evidence=inputs.human_policy_evidence,
         candidate_comparison=candidate_comparison,
     )
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Practice recall lines (docs/objective_practice_connection_scope.md)
+#
+# When the coach opens the board at a moment from the student's own game it
+# has to say WHICH moment, and that sentence is chess-teaching prose about a
+# real position. It therefore belongs here, inside the central layer, and
+# goes through the same board verifier as every other caption rather than
+# being hand-assembled at the call site. The guard that flagged the first
+# version (backend/scripts/check_caption_sources.py) was right.
+# ──────────────────────────────────────────────────────────────────────
+
+# Said when the facts do not support a specific sentence. It makes no claim
+# about the board at all, so there is nothing in it to be wrong.
+PRACTICE_RECALL_NEUTRAL = "This position came up in one of your own games."
+
+
+def _practice_recall_facts(observation: Mapping[str, Any]) -> Dict[str, Any]:
+    """The evidence packet the verifier needs, from one stored observation."""
+    import chess as _chess
+
+    fen_before = observation.get("fen_before")
+    fen_after = None
+    try:
+        board = _chess.Board(str(fen_before or ""))
+        uci = str(observation.get("move_uci") or "")
+        if uci:
+            board.push(_chess.Move.from_uci(uci.lower()))
+            fen_after = board.fen()
+    except (ValueError, AssertionError, _chess.InvalidMoveError,
+            _chess.IllegalMoveError):
+        fen_after = None
+    return {
+        "move_san": observation.get("move_san"),
+        "fen_before": fen_before,
+        "fen_after": fen_after,
+        "is_user_move": True,
+        "cp_loss": abs(int(observation.get("cp_loss") or 0)),
+        "eval_before_cp": observation.get("eval_before"),
+        "eval_after_cp": observation.get("eval_after"),
+        "best_move_san": None,
+        "pv_after_played": [],
+        "pv_after_best": [],
+    }
+
+
+def _practice_recall_candidate(objective_key: str,
+                               observation: Mapping[str, Any]) -> Optional[str]:
+    played = observation.get("move_san")
+    if not played:
+        return None
+
+    if objective_key == "piece_safety":
+        fact = observation.get("destination_safety_exact") or {}
+        piece = fact.get("moved_piece")
+        square = fact.get("destination")
+        reply = fact.get("opponent_reply_san")
+        if piece and square and reply:
+            return (f"You played {played}, putting your {piece} on {square}, "
+                    f"and {reply} took it.")
+        if reply:
+            return f"You played {played} and {reply} took the piece."
+        return None
+
+    if objective_key == "missed_tactic":
+        # Deliberately says nothing about whether the played move was good.
+        # The detector proves another move wins material; it proves nothing
+        # about this one, and an earlier wording that said "you played X
+        # instead" was false on a position where X took the enemy queen.
+        return (f"Here you played {played}. There is a move in this position "
+                f"that wins material, and I would like you to find it.")
+
+    return None
+
+
+def build_practice_recall(objective_key: str,
+                          observation: Mapping[str, Any]) -> Dict[str, Any]:
+    """One verified sentence naming the moment this practice position is.
+
+    Returns {"text", "verified", "violations"}. When the board verifier
+    objects to anything in the sentence, the student gets the neutral line
+    instead -- a caption that cannot be checked is not shipped just because
+    it reads well.
+    """
+    candidate = _practice_recall_candidate(str(objective_key or ""), observation)
+    if not candidate:
+        return {"text": PRACTICE_RECALL_NEUTRAL, "verified": False,
+                "violations": [{"check": "no_candidate",
+                                "detail": "facts do not support a specific line"}]}
+    try:
+        from services.narrator_claim_verifier import verify_caption
+        violations = verify_caption(candidate,
+                                    _practice_recall_facts(observation),
+                                    strict_v2=True)
+    except Exception as exc:  # pragma: no cover - verifier unavailable
+        logger.warning("build_practice_recall: verifier failed (%s)", str(exc)[:120])
+        return {"text": PRACTICE_RECALL_NEUTRAL, "verified": False,
+                "violations": [{"check": "verifier_error",
+                                "detail": type(exc).__name__}]}
+    if violations:
+        logger.info("build_practice_recall: rejected %r (%s)",
+                    candidate[:80], violations)
+        return {"text": PRACTICE_RECALL_NEUTRAL, "verified": False,
+                "violations": violations}
+    return {"text": candidate, "verified": True, "violations": []}
+
+
+# Appreciation lines. A coach who only ever names faults is not a coach, and
+# these are chess prose about a real position, so they are built here and
+# board-verified like everything else. Deliberately modest sentences: they
+# say what the student DID, not how good it was, because the stored fields
+# record a decision, not a judgement of brilliance.
+_STRENGTH_LINES = {
+    "found_best_in_critical":
+        "In that game you found {move} at the moment it mattered.",
+    "punished_opponent_blunder":
+        "When they slipped, you took your chance with {move}.",
+    "responded_to_threat":
+        "You saw what they were threatening and answered with {move}.",
+    "kept_piece_safe":
+        "You put your {piece} on {square} where it could not be taken.",
+}
+
+
+def build_strength_note(kind: str,
+                        observation: Mapping[str, Any]) -> Dict[str, Any]:
+    """One verified sentence appreciating something the student actually did.
+
+    Returns {"text", "verified", "violations"}; an unverifiable sentence is
+    not shipped, and the caller shows nothing rather than vague praise.
+    Praise with a wrong fact in it is worse than silence.
+    """
+    template = _STRENGTH_LINES.get(str(kind or ""))
+    played = observation.get("move_san")
+    if not template or not played:
+        return {"text": "", "verified": False,
+                "violations": [{"check": "no_candidate", "detail": str(kind)}]}
+    fact = observation.get("destination_safety_exact") or {}
+    try:
+        candidate = template.format(
+            move=played,
+            piece=fact.get("moved_piece") or "piece",
+            square=fact.get("destination") or "")
+    except (KeyError, IndexError):
+        return {"text": "", "verified": False,
+                "violations": [{"check": "template_error", "detail": str(kind)}]}
+    if "{" in candidate or candidate.rstrip().endswith("on ."):
+        return {"text": "", "verified": False,
+                "violations": [{"check": "incomplete_facts", "detail": str(kind)}]}
+    try:
+        from services.narrator_claim_verifier import verify_caption
+        violations = verify_caption(candidate,
+                                    _practice_recall_facts(observation),
+                                    strict_v2=True)
+    except Exception as exc:  # pragma: no cover
+        logger.warning("build_strength_note: verifier failed (%s)", str(exc)[:120])
+        return {"text": "", "verified": False,
+                "violations": [{"check": "verifier_error",
+                                "detail": type(exc).__name__}]}
+    if violations:
+        return {"text": "", "verified": False, "violations": violations}
+    return {"text": candidate, "verified": True, "violations": []}

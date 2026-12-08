@@ -796,9 +796,32 @@ async def get_practice_suggestion(user: User = Depends(get_current_user)):
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
 
-    from services.objective_practice import select_practice_situation
+    from services.objective_practice import (
+        coaching_carry, practice_hint, practice_history, recent_strengths,
+        select_practice_situation,
+    )
 
-    return await select_practice_situation(db, user.user_id)
+    situation = await select_practice_situation(db, user.user_id)
+
+    # Appreciation travels with the offer whether or not there is a position
+    # to practise: a student whose objective has no board source should still
+    # hear what they do well.
+    situation["strengths"] = await recent_strengths(db, user.user_id)
+
+    if not situation.get("has_practice"):
+        return situation
+
+    # What the coach does differently because of how the last ones went.
+    history = await practice_history(db, user.user_id,
+                                     situation.get("topic_key"))
+    carry = coaching_carry(history)
+    situation["carry"] = carry
+    situation["attempts_so_far"] = history.get("attempts")
+    # The hint is only sent when the coach has decided to offer it. Sending
+    # it always and hiding it in the client would mean an attempt recorded as
+    # unaided could have been assisted.
+    situation["hint"] = practice_hint(situation) if carry.get("offer_hint") else ""
+    return situation
 
 
 @router.post("/practice-attempt")

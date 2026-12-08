@@ -1250,6 +1250,11 @@ const CoachPlay = ({ user }) => {
       question: suggestion.question || null,
       recall: suggestion.recall || null,
       targetMoves: suggestion.target_moves || null,
+      carryLine: suggestion.carry?.opening_line || null,
+      // The hint is only present when the coach decided to offer it. It
+      // travels with the attempt so a solve that followed a nudge is never
+      // read later as an unaided one.
+      hint: suggestion.hint || null,
     });
     // The board must open for whoever is to move in the stored position, not
     // for the colour the student last chose.
@@ -2789,6 +2794,7 @@ const CoachPlay = ({ user }) => {
             seconds: timeSpent,
             session_id: sessionId,
             target_moves: practicePosition.targetMoves || null,
+            assistance: practicePosition.hint ? "hint_shown" : "none",
           }),
         })
           .then((res) => (res.ok ? res.json() : null))

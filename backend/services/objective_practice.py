@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +73,8 @@ class PracticeObjective:
     # Reads the chosen observation row and returns the one or more moves that
     # satisfy the objective, or None when the row does not name any.
     target_moves: Callable[[Mapping[str, Any]], Optional[List[str]]]
-    # Builds the "why this position" line from the row. Plain English.
-    recall: Callable[[Mapping[str, Any]], str]
+    # No `recall` field: the "which moment is this" sentence is built and
+    # board-verified in the central caption layer, by objective key.
 
 
 def _ds_targets(row: Mapping[str, Any]) -> Optional[List[str]]:
@@ -88,18 +88,17 @@ def _ds_targets(row: Mapping[str, Any]) -> Optional[List[str]]:
     return None
 
 
-def _ds_recall(row: Mapping[str, Any]) -> str:
-    fact = row.get("destination_safety_exact") or {}
-    played = row.get("move_san") or "that move"
-    square = fact.get("destination")
-    reply = fact.get("opponent_reply_san")
-    piece = fact.get("moved_piece")
-    if square and reply and piece:
-        return (f"You played {played}, putting your {piece} on {square}, "
-                f"and {reply} took it.")
-    if reply:
-        return f"You played {played} and {reply} took the piece."
-    return f"You played {played} and lost the piece you had just moved."
+def _recall(objective_key: str, row: Mapping[str, Any]) -> Dict[str, Any]:
+    """The "which moment is this" sentence, built and verified elsewhere.
+
+    No chess prose is assembled in this module. The sentence is chess
+    teaching about a real position, so it belongs in the central caption
+    layer and goes through the same board verifier as every other caption
+    (services/caption_pipeline.build_practice_recall). An unverifiable
+    sentence comes back neutral rather than shipped.
+    """
+    from services.caption_pipeline import build_practice_recall
+    return build_practice_recall(objective_key, row)
 
 
 def _tactic_targets(row: Mapping[str, Any]) -> Optional[List[str]]:
@@ -121,21 +120,6 @@ def _tactic_targets(row: Mapping[str, Any]) -> Optional[List[str]]:
     return moves or None
 
 
-def _tactic_recall(row: Mapping[str, Any]) -> str:
-    """Said so it stays true when the played move ALSO won something.
-
-    The first wording was "There was something to win and you played Qxf3
-    instead", which implies the move won nothing. Checked by hand on the
-    position this code picked for the owner's own account on 2026-12-08,
-    Qxf3 takes White's queen. The detector proves a different move wins
-    material; it does not prove the played move did not. Saying it did would
-    be a false claim in warm prose, which is the worst kind.
-    """
-    played = row.get("move_san") or "your move"
-    return (f"Here you played {played}. There is a move in this position "
-            f"that wins material, and I would like you to find it.")
-
-
 OBJECTIVES: Dict[str, PracticeObjective] = {
     "piece_safety": PracticeObjective(
         topic_key="piece_safety",
@@ -143,7 +127,6 @@ OBJECTIVES: Dict[str, PracticeObjective] = {
                   "just moved. Find a move that leaves nothing of yours hanging."),
         selector={"destination_safety_exact.fires": True},
         target_moves=_ds_targets,
-        recall=_ds_recall,
     ),
     "missed_tactic": PracticeObjective(
         topic_key="missed_tactic",
@@ -154,7 +137,6 @@ OBJECTIVES: Dict[str, PracticeObjective] = {
             {"tactic_opportunity.mate_in_one.coachable": True},
         ]},
         target_moves=_tactic_targets,
-        recall=_tactic_recall,
     ),
 }
 
@@ -173,6 +155,86 @@ NO_BOARD_SOURCE = {
 
 def practice_objective_for(topic_key: Optional[str]) -> Optional[PracticeObjective]:
     return OBJECTIVES.get(str(topic_key or ""))
+
+
+# The error label this codebase already uses: is_critical is set by
+# cp_loss >= 100, so a decision at or above it is one the engine already
+# called an error. Not a new threshold -- the existing one.
+COMPARATIVE_CP_FLOOR = 100
+
+
+def student_went_for_the_same_target(row: Mapping[str, Any]) -> bool:
+    """Did the move played already go for the square the chance goes to?
+
+    Caught by hand-checking a served board. In
+    `5rk1/1ppq2p1/3Rp2p/p3p3/P3Pn2/N1P2N1P/1PQ2BP1/6K1 b - - 0 23` the
+    student played Qxd6 (d7d6), taking White's rook. The proved chance was
+    c7d6 -- the PAWN taking the same rook. The engine is right that the
+    queen capture cost 144cp, but "there is a move here that wins material
+    and I would like you to find it" tells a student who has just taken a
+    rook that they missed winning material. They did not. The lesson in
+    that position is which capture to choose, which is not this objective.
+
+    Compared on destination squares only: the board, no engine. The square
+    is the last two characters of the UCI, which holds for a promotion too
+    (`c7c8q` -> `c8`).
+    """
+    played = row.get("move_uci")
+    if not isinstance(played, str) or len(played) < 4:
+        return False
+    landed_on = played[2:4]
+    for uci in _tactic_targets(row) or []:
+        if len(uci) >= 4 and uci[2:4] == landed_on:
+            return True
+    return False
+
+
+def comparative_claim_holds(objective_key: str,
+                            row: Mapping[str, Any]) -> Tuple[bool, str]:
+    """Does the evidence support asking the student to find something better?
+
+    Proving that SOME move wins material does not prove the move they played
+    was a mistake. The position picked for a real account had the student
+    taking the opponent's queen, so a sentence implying an oversight would
+    have been an unsupported comparison -- the engine happened to agree there
+    (cp_loss 431, from a winning -476 to a level -45), but nothing in the
+    selection was checking that.
+
+    So the comparison is checked against evidence already stored on the row:
+
+      missed_tactic  the engine's own verdict on the move played must reach
+                     the error label, and the position must not be one where
+                     the score is already beyond material talk (the shared
+                     helper, because mate scores inflate cp_loss and 13-17%
+                     of "errors" left the player still winning).
+
+      piece_safety   the detector proves the destination could be taken and
+                     the exchange loses material. That IS the comparison --
+                     it is a claim about the move played, not about a rival
+                     move -- so it needs no second gate.
+    """
+    if objective_key == "piece_safety":
+        fact = row.get("destination_safety_exact") or {}
+        loss = fact.get("net_material_loss_cp")
+        if not isinstance(loss, (int, float)) or loss <= 0:
+            return False, "no_proved_material_loss"
+        return True, "destination_loses_material"
+
+    if objective_key == "missed_tactic":
+        from services.caption_pipeline import _position_already_decided
+
+        cp_loss = row.get("cp_loss")
+        if not isinstance(cp_loss, (int, float)):
+            return False, "no_engine_verdict_on_the_move_played"
+        if abs(float(cp_loss)) < COMPARATIVE_CP_FLOOR:
+            return False, "move_played_cost_nothing"
+        if _position_already_decided(row.get("eval_after")):
+            return False, "position_already_decided"
+        if student_went_for_the_same_target(row):
+            return False, "student_went_for_the_same_target"
+        return True, "engine_verdict_supports_the_comparison"
+
+    return False, "objective_not_mapped"
 
 
 # ---------------------------------------------------------------------------
@@ -208,19 +270,83 @@ def _side_to_move(fen: Optional[str]) -> Optional[str]:
     return {"w": "white", "b": "black"}.get(parts[1])
 
 
-async def _already_served(db, user_id: str) -> set:
-    refs = set()
+# How long a position rests before the coach will use it again. Solving it
+# once is not finishing with it -- a coach comes back to the same moment
+# later to see whether it stuck. Getting it wrong brings it back sooner,
+# because that is the one still worth working on. These are coaching
+# intervals, not thresholds: nothing is measured against them.
+REST_AFTER_MET_DAYS = 30
+REST_AFTER_MISSED_DAYS = 3
+REST_AFTER_UNMEASURED_DAYS = 1
+
+
+def _as_datetime(value: Any) -> Optional["datetime"]:
+    from datetime import datetime, timezone
+
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
+async def _attempt_history(db, user_id: str) -> Dict[str, Dict[str, Any]]:
+    """Per position: when it was last practised and how it went.
+
+    Keeps the most recent attempt per position. Older rows have no
+    `verdict` (they predate this surface); those rest the shortest time,
+    which is the safe direction -- offering an old position again costs a
+    student nothing, while hiding one forever removes a lesson.
+    """
+    history: Dict[str, Dict[str, Any]] = {}
     try:
         cursor = db.training_solve_attempts.find(
-            {"user_id": user_id}, {"_id": 0, "position_id": 1})
+            {"user_id": user_id},
+            {"_id": 0, "position_id": 1, "verdict": 1, "solved": 1,
+             "attempted_at": 1, "objective_key": 1})
         async for row in cursor:
             ref = row.get("position_id")
-            if ref:
-                refs.add(ref)
+            if not ref:
+                continue
+            when = _as_datetime(row.get("attempted_at"))
+            prior = history.get(ref)
+            if prior is not None:
+                prior_when = prior.get("at")
+                if prior_when is not None and (when is None or when <= prior_when):
+                    continue
+            verdict = row.get("verdict")
+            if verdict is None and row.get("solved") is not None:
+                verdict = "met" if row.get("solved") else "not_met"
+            history[ref] = {"at": when, "verdict": verdict,
+                            "objective_key": row.get("objective_key")}
     except Exception as exc:  # pragma: no cover - store unavailable
-        logger.warning("objective_practice: could not read served positions (%s)",
+        logger.warning("objective_practice: could not read attempt history (%s)",
                        str(exc)[:120])
-    return refs
+    return history
+
+
+def position_is_resting(entry: Optional[Mapping[str, Any]],
+                        now: Optional["datetime"] = None) -> bool:
+    """True while a position is too recent to put in front of the student."""
+    from datetime import datetime, timedelta, timezone
+
+    if not entry:
+        return False
+    when = entry.get("at")
+    if when is None:
+        # Practised at an unknown time. Rest it for the shortest interval
+        # rather than forever.
+        return True
+    verdict = entry.get("verdict")
+    days = (REST_AFTER_MET_DAYS if verdict == "met"
+            else REST_AFTER_MISSED_DAYS if verdict == "not_met"
+            else REST_AFTER_UNMEASURED_DAYS)
+    now = now or datetime.now(timezone.utc)
+    return (now - when) < timedelta(days=days)
 
 
 def _refusal(reason: str, detail: str, topic_key: Optional[str] = None) -> Dict[str, Any]:
@@ -293,12 +419,13 @@ async def select_practice_situation(db, user_id: str,
                         "This student has no recorded decision this objective "
                         "is about.", topic_key)
 
-    served = await _already_served(db, user_id)
+    history = await _attempt_history(db, user_id)
     skipped_served = 0
     skipped_unprovable = 0
+    skipped_irrelevant = 0
     for row in rows:
         ref = position_reference(row.get("game_id"), row.get("move_number"))
-        if ref in served:
+        if position_is_resting(history.get(ref)):
             skipped_served += 1
             continue
         targets = objective.target_moves(row)
@@ -307,6 +434,13 @@ async def select_practice_situation(db, user_id: str,
             # nothing to ask the student for.
             skipped_unprovable += 1
             continue
+        holds, why = comparative_claim_holds(objective.topic_key, row)
+        if not holds:
+            # The objective's own detector fired, but the evidence does not
+            # support asking this student to find something better HERE.
+            skipped_irrelevant += 1
+            continue
+        recall = _recall(objective.topic_key, row)
         return {
             "schema_version": SCHEMA_VERSION,
             "has_practice": True,
@@ -316,10 +450,12 @@ async def select_practice_situation(db, user_id: str,
             "to_move": _side_to_move(row.get("fen_before")),
             "student_color": row.get("color"),
             "question": objective.question,
-            "recall": objective.recall(row),
+            "recall": recall["text"],
+            "recall_verified": recall["verified"],
             "played_before": row.get("move_san"),
             "played_before_uci": row.get("move_uci"),
             "target_moves": targets,
+            "relevance": why,
             "source": {
                 "game_id": row.get("game_id"),
                 "move_number": row.get("move_number"),
@@ -333,19 +469,26 @@ async def select_practice_situation(db, user_id: str,
     # same thing to say. "Already practised" is progress; "nothing provable"
     # is a gap in the evidence, and reporting the first when the second is
     # true would hide it.
-    if skipped_served and not skipped_unprovable:
-        return _refusal("all_positions_served",
-                        "Every position this objective is about has already "
-                        "been practised.", topic_key)
+    if skipped_served and not (skipped_unprovable or skipped_irrelevant):
+        return _refusal("all_positions_resting",
+                        "Every position this objective is about was practised "
+                        "recently. They come back round once they have rested.",
+                        topic_key)
     if skipped_unprovable and not skipped_served:
         return _refusal("no_provable_target",
                         "The decisions on record for this objective name no "
                         "move that can be proved, so there is nothing to ask "
                         "for.", topic_key)
+    if skipped_irrelevant and not (skipped_served or skipped_unprovable):
+        return _refusal("no_relevant_position",
+                        "The decisions on record for this objective do not "
+                        "support asking the student to find something better.",
+                        topic_key)
     return _refusal("no_unserved_provable_position",
                     f"Of {len(rows)} recorded decisions, {skipped_served} were "
-                    f"already practised and {skipped_unprovable} name no "
-                    f"provable move.", topic_key)
+                    f"recently practised, {skipped_unprovable} name no provable "
+                    f"move and {skipped_irrelevant} do not support the "
+                    f"comparison.", topic_key)
 
 
 # ---------------------------------------------------------------------------
@@ -508,3 +651,190 @@ __all__ = [
     "practice_objective_for",
     "select_practice_situation",
 ]
+
+
+# ---------------------------------------------------------------------------
+# strengths: what this student actually does well
+# ---------------------------------------------------------------------------
+# No score, no threshold, no classifier. A coach watching a game appreciates
+# a good decision when they see one and says so; these are the stored fields
+# that already record a decision going RIGHT, and the coach names the most
+# recent real instance. Nothing is ranked and nothing is aggregated into a
+# number.
+#
+# Measured for one real student on 2026-12-08: found the best move in a
+# critical moment 297 times, punished an opponent's slip 628, answered a
+# threat 2,756, kept a moved piece safe 4,187. `tactical_pattern_executed`
+# is on the schema but populated 0 times, so it is not read here.
+STRENGTH_KINDS = (
+    ("found_best_in_critical", {"found_best_in_critical": True}),
+    ("punished_opponent_blunder", {"punished_opponent_blunder": True}),
+    ("responded_to_threat", {"responded_to_threat": True}),
+    ("kept_piece_safe", {"destination_safety_exact.outcome": "handled"}),
+)
+
+STRENGTH_PROJECTION = {
+    "_id": 0, "fen_before": 1, "move_san": 1, "move_uci": 1, "game_id": 1,
+    "move_number": 1, "phase": 1, "destination_safety_exact": 1,
+}
+
+
+async def recent_strengths(db, user_id: str, limit: int = 2) -> List[Dict[str, Any]]:
+    """Concrete good decisions, newest first, one per kind at most.
+
+    Each carries the move and the game it happened in, so the appreciation
+    can be checked by the student against their own memory. Returns [] when
+    there is nothing to point at -- silence beats vague praise.
+    """
+    from services.caption_pipeline import build_strength_note
+
+    out: List[Dict[str, Any]] = []
+    for kind, selector in STRENGTH_KINDS:
+        if len(out) >= limit:
+            break
+        try:
+            rows = await db.move_observations.find(
+                {"user_id": user_id, "fen_before": {"$type": "string"},
+                 **selector},
+                STRENGTH_PROJECTION).sort("derived_at", -1).to_list(length=1)
+        except Exception as exc:
+            logger.warning("recent_strengths: read failed (%s)", str(exc)[:120])
+            return out
+        if not rows:
+            continue
+        row = rows[0]
+        note = build_strength_note(kind, row)
+        if not note.get("verified"):
+            continue
+        out.append({
+            "kind": kind,
+            "text": note["text"],
+            "move_san": row.get("move_san"),
+            "source": {"game_id": row.get("game_id"),
+                       "move_number": row.get("move_number")},
+        })
+    return out
+
+
+# ---------------------------------------------------------------------------
+# learning from what happened (directive section 4)
+# ---------------------------------------------------------------------------
+# Storing the attempt is not learning from it. These read the attempts back
+# and change what the coach does next: which position it offers, whether it
+# offers help before the student moves, and what it says when it opens.
+#
+# Deliberately NOT a model and NOT a score. It is the handful of facts a
+# coach carries in their head between sessions: did they get the last one,
+# how have the recent ones gone, and is this one worth a nudge.
+HINT_AFTER_CONSECUTIVE_MISSES = 2
+HISTORY_WINDOW = 10
+
+
+async def practice_history(db, user_id: str,
+                           objective_key: Optional[str] = None
+                           ) -> Dict[str, Any]:
+    """What has happened on this objective's practice, most recent first."""
+    query: Dict[str, Any] = {"user_id": user_id,
+                             "schema_version": SCHEMA_VERSION}
+    if objective_key:
+        query["objective_key"] = objective_key
+    try:
+        rows = await db.training_solve_attempts.find(
+            query, {"_id": 0, "verdict": 1, "attempted_at": 1, "position_id": 1,
+                    "objective_key": 1, "assistance": 1, "user_move": 1}
+        ).to_list(length=200)
+    except Exception as exc:
+        logger.warning("practice_history: read failed (%s)", str(exc)[:120])
+        rows = []
+    rows.sort(key=lambda r: (_as_datetime(r.get("attempted_at"))
+                             or _as_datetime("1970-01-01T00:00:00+00:00")),
+              reverse=True)
+    window = rows[:HISTORY_WINDOW]
+    met = sum(1 for r in window if r.get("verdict") == "met")
+    missed = sum(1 for r in window if r.get("verdict") == "not_met")
+    streak_missed = 0
+    for r in window:
+        if r.get("verdict") == "not_met":
+            streak_missed += 1
+        elif r.get("verdict") == "met":
+            break
+    return {
+        "attempts": len(rows),
+        "recent": window,
+        "met": met,
+        "missed": missed,
+        "last_verdict": window[0].get("verdict") if window else None,
+        "last_position_id": window[0].get("position_id") if window else None,
+        "consecutive_missed": streak_missed,
+        "objective_key": objective_key,
+    }
+
+
+def coaching_carry(history: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the coach does differently because of what happened last time.
+
+    Three decisions, all driven by the stored attempts:
+      opening_line  what it says before the student moves
+      offer_hint    whether it volunteers help this time
+      tone          so the surface can show appreciation rather than warning
+
+    The opening line names no squares and no moves, so it carries no chess
+    claim and needs no board verification -- it is about the sessions, not
+    about a position.
+    """
+    attempts = int(history.get("attempts") or 0)
+    last = history.get("last_verdict")
+    missed_run = int(history.get("consecutive_missed") or 0)
+    met = int(history.get("met") or 0)
+    missed = int(history.get("missed") or 0)
+
+    if attempts == 0:
+        return {"opening_line": "", "offer_hint": False, "tone": "neutral",
+                "reason": "no_attempts_yet"}
+
+    if missed_run >= HINT_AFTER_CONSECUTIVE_MISSES:
+        return {
+            "opening_line": ("This one has caught you a couple of times now, "
+                             "so I'll give you a nudge before you move."),
+            "offer_hint": True, "tone": "support",
+            "reason": "consecutive_misses",
+        }
+    if last == "not_met":
+        return {
+            "opening_line": ("Last time a position like this caught you. Take "
+                             "your time with this one."),
+            "offer_hint": False, "tone": "support", "reason": "last_missed",
+        }
+    if last == "met" and met >= 2 and missed == 0:
+        return {
+            "opening_line": ("You have found these the last couple of times. "
+                             "Let's see a harder one."),
+            "offer_hint": False, "tone": "appreciation",
+            "reason": "run_of_successes",
+        }
+    if last == "met":
+        return {
+            "opening_line": "You found the last one. Let's keep it going.",
+            "offer_hint": False, "tone": "appreciation", "reason": "last_met",
+        }
+    return {"opening_line": "", "offer_hint": False, "tone": "neutral",
+            "reason": "no_clear_signal"}
+
+
+def practice_hint(situation: Mapping[str, Any]) -> str:
+    """A nudge that narrows the search without giving the move away.
+
+    Names a square or a piece, never the move, so the student still has to
+    find it. Built from the same facts the position was selected on.
+    """
+    topic = situation.get("topic_key")
+    if topic == "piece_safety":
+        return ("Look at the piece you are about to move, and at every square "
+                "it could land on. One of them can be taken.")
+    if topic == "missed_tactic":
+        targets = situation.get("target_moves") or []
+        square = str(targets[0])[2:4] if targets and len(str(targets[0])) >= 4 else ""
+        if square:
+            return f"Something is available on {square}. Work out what gets there."
+        return "There is material to be won here. Check every capture first."
+    return ""

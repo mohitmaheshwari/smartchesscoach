@@ -26,6 +26,7 @@ import {
   Play,
   Navigation,
   GraduationCap,
+  Sparkles,
 } from "lucide-react";
 
 /* ── Opening Suggestions sub-component ── */
@@ -233,6 +234,25 @@ const CoachPlaySetup = ({
             <p className="text-sm text-foreground leading-relaxed mt-2">
               {practiceSuggestion.question}
             </p>
+            {/* What the coach decided because of how the last ones went. */}
+            {practiceSuggestion.carry?.opening_line && (
+              <p
+                className="text-sm text-muted-foreground leading-relaxed mt-2 italic"
+                data-testid="practice-carry-line"
+              >
+                {practiceSuggestion.carry.opening_line}
+              </p>
+            )}
+            {/* Only sent when the coach decided to offer it, so an attempt
+                recorded as unaided really was unaided. */}
+            {practiceSuggestion.hint && (
+              <p
+                className="text-sm text-foreground leading-relaxed mt-2 pl-3 border-l-2 border-primary/40"
+                data-testid="practice-hint"
+              >
+                {practiceSuggestion.hint}
+              </p>
+            )}
             <Button
               onClick={() => onStartObjectivePractice?.(practiceSuggestion)}
               className="w-full mt-3"
@@ -240,6 +260,31 @@ const CoachPlaySetup = ({
             >
               Practise this position
             </Button>
+          </div>
+        )}
+
+        {/* Appreciation. Shown whether or not there is a position to
+            practise, because a student whose objective has no board source
+            should still hear what they do well. Every line has passed the
+            board verifier and names a real move in a real game of theirs;
+            when there is nothing to point at this renders nothing, because
+            vague praise is worse than silence. */}
+        {!practiceMode && practiceSuggestion?.strengths?.length > 0 && (
+          <div
+            className="mb-6 p-4 rounded-lg border border-border bg-muted/30"
+            data-testid="student-strengths"
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="font-medium text-sm">Things you already do well</span>
+            </div>
+            <ul className="space-y-1.5">
+              {practiceSuggestion.strengths.map((s) => (
+                <li key={s.kind} className="text-sm text-muted-foreground leading-relaxed">
+                  {s.text}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

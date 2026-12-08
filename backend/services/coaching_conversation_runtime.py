@@ -188,6 +188,53 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
     except Exception as exc:                               # noqa: BLE001
         logger.debug("reflection history unavailable: %s", exc)
 
+    # What the student is working on, what they do well, and how the practice
+    # has gone. All three come from stores that already exist -- the canonical
+    # focus reader, the observation corpus and the attempt store -- so this
+    # adds no new place for the coach's understanding to live. Each is read
+    # defensively: a store that cannot answer leaves the field empty rather
+    # than failing the conversation, because a coach that knows less is still
+    # a coach and a coach that crashes is not.
+    current_objective: Optional[Dict[str, Any]] = None
+    try:
+        from services.focus_bridge import get_active_focus_bundle
+        from services.session_goal_service import _FOCUS_GOALS
+
+        focus = await get_active_focus_bundle(db, user_id)
+        topic = (focus or {}).get("topic_key")
+        if topic:
+            current_objective = {
+                "topic_key": topic,
+                # What to DO, not the internal label: `coaching_label` reads
+                # "Missed tactic (81% critical)", which is a fact about our
+                # taxonomy and not something a student can act on.
+                "what_to_do": ((focus.get("instruction_text") or "").strip()
+                               or _FOCUS_GOALS.get(topic) or ""),
+                "since": focus.get("started_at"),
+            }
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("active objective unavailable: %s", exc)
+
+    strengths: List[Dict[str, Any]] = []
+    practice_outcomes: Optional[Dict[str, Any]] = None
+    try:
+        from services.objective_practice import (
+            coaching_carry, practice_history, recent_strengths)
+
+        strengths = await recent_strengths(db, user_id, limit=3)
+        history = await practice_history(
+            db, user_id, (current_objective or {}).get("topic_key"))
+        if history.get("attempts"):
+            practice_outcomes = {
+                "attempts": history["attempts"],
+                "met": history["met"],
+                "missed": history["missed"],
+                "last_verdict": history["last_verdict"],
+                "carry": coaching_carry(history),
+            }
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("practice evidence unavailable: %s", exc)
+
     return StudentContext(
         rating=rating,
         open_interpretations=tuple(interpretations[:4]),
@@ -195,6 +242,9 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
         recent_themes=tuple(themes[:6]),
         known_difficulties=tuple(difficulties[:4]),
         difficulty_tags=tuple(tags),
+        current_objective=current_objective,
+        strengths=tuple(strengths),
+        practice_outcomes=practice_outcomes,
         is_developer_testing=not_a_real_student
         or (developer_testing and not interpretations),
     )

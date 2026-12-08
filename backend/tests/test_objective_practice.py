@@ -35,6 +35,9 @@ from services.objective_practice import (  # noqa: E402
 
 PIECE_SAFETY_FEN = "rn3rk1/5ppp/2p5/p3p2n/Pp2P1qb/1B3R2/1PPQNPP1/R1B3K1 w - - 0 17"
 TACTIC_FEN = "5rk1/1bq1Nppp/p5n1/1p1p4/2p2r2/P1P5/BP1Q2PP/3R1RK1 b - - 1 22"
+# The owner's own game, move 15: Qxf3 here TAKES White's queen, which is why
+# the recall line must not say the move won nothing.
+QXF3_FEN = "r3kb1r/pp3ppp/2p1pq2/8/1P6/P4Q1P/2PP1PP1/R1B1R1K1 b kq - 0 15"
 
 
 # ---------------------------------------------------------------------------
@@ -143,11 +146,51 @@ def test_another_move_is_not_claimed_to_be_bad():
 
 def test_the_recall_line_never_says_the_played_move_won_nothing():
     """A capture of the queen must not be described as winning nothing."""
-    from services.objective_practice import OBJECTIVES
-    recall = OBJECTIVES["missed_tactic"].recall({"move_san": "Qxf3"})
-    assert "Qxf3" in recall
-    assert "instead" not in recall.lower()
-    assert "there was something to win" not in recall.lower()
+    from services.caption_pipeline import build_practice_recall
+    out = build_practice_recall("missed_tactic", {
+        "fen_before": QXF3_FEN, "move_san": "Qxf3", "move_uci": "f6f3"})
+    assert "Qxf3" in out["text"]
+    assert "instead" not in out["text"].lower()
+    assert "there was something to win" not in out["text"].lower()
+
+
+def test_no_chess_prose_is_assembled_in_this_service():
+    """
+    The recall sentence is chess teaching about a real position, so it is
+    built in the central caption layer and board-verified there. The guard
+    at backend/scripts/check_caption_sources.py flagged the first version
+    and was right; this test keeps it from drifting back.
+    """
+    import subprocess
+    import sys as _sys
+
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    result = subprocess.run(
+        [_sys.executable, "scripts/check_caption_sources.py", "--strict",
+         "services/objective_practice.py"],
+        cwd=here, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_recall_the_verifier_rejects_falls_back_to_a_neutral_line():
+    """A caption that cannot be checked is not shipped because it reads well."""
+    from services.caption_pipeline import (
+        PRACTICE_RECALL_NEUTRAL, build_practice_recall)
+
+    # No move_san: nothing to build a specific sentence from.
+    out = build_practice_recall("piece_safety", {"fen_before": PIECE_SAFETY_FEN})
+    assert out["text"] == PRACTICE_RECALL_NEUTRAL
+    assert out["verified"] is False
+    assert out["violations"]
+
+
+def test_an_unmapped_objective_gets_the_neutral_line():
+    from services.caption_pipeline import (
+        PRACTICE_RECALL_NEUTRAL, build_practice_recall)
+    out = build_practice_recall("king_safety", {
+        "fen_before": PIECE_SAFETY_FEN, "move_san": "Rxf7", "move_uci": "f3f7"})
+    assert out["text"] == PRACTICE_RECALL_NEUTRAL
+    assert out["verified"] is False
 
 
 def test_a_tactic_situation_with_nothing_proved_grades_nothing():
@@ -272,13 +315,47 @@ async def test_selection_returns_the_position_and_the_recall():
 
 
 @pytest.mark.asyncio
-async def test_a_position_is_never_served_twice():
+async def test_a_position_just_practised_is_not_served_again_now():
+    from datetime import datetime, timezone
     db = _Db([_ds_row(move_number=17)],
-             attempts=[{"position_id": "game_g1_m17"}])
+             attempts=[{"position_id": "game_g1_m17", "verdict": "met",
+                        "attempted_at": datetime.now(timezone.utc).isoformat()}])
     out = await select_practice_situation(db, "user_x",
                                           focus={"topic_key": "piece_safety"})
     assert out["has_practice"] is False
-    assert out["reason"] == "all_positions_served"
+    assert out["reason"] == "all_positions_resting"
+
+
+@pytest.mark.asyncio
+async def test_a_position_solved_long_ago_comes_back():
+    """
+    Solving something once is not finishing with it. A coach returns to the
+    same moment later to see whether it stuck.
+    """
+    from datetime import datetime, timedelta, timezone
+    long_ago = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
+    db = _Db([_ds_row(move_number=17)],
+             attempts=[{"position_id": "game_g1_m17", "verdict": "met",
+                        "attempted_at": long_ago}])
+    out = await select_practice_situation(db, "user_x",
+                                          focus={"topic_key": "piece_safety"})
+    assert out["has_practice"] is True
+    assert out["position_id"] == "game_g1_m17"
+
+
+def test_a_missed_position_rests_far_less_than_a_solved_one():
+    """The one they got wrong is the one still worth working on."""
+    from datetime import datetime, timedelta, timezone
+    from services.objective_practice import position_is_resting
+    five_days = datetime.now(timezone.utc) - timedelta(days=5)
+    assert position_is_resting({"at": five_days, "verdict": "not_met"}) is False
+    assert position_is_resting({"at": five_days, "verdict": "met"}) is True
+
+
+def test_an_attempt_with_no_timestamp_rests_rather_than_vanishing():
+    from services.objective_practice import position_is_resting
+    assert position_is_resting({"at": None, "verdict": "met"}) is True
+    assert position_is_resting(None) is False
 
 
 @pytest.mark.asyncio
@@ -365,9 +442,212 @@ async def test_already_practised_and_unprovable_are_not_the_same_refusal():
                                                  "chances": ["g6e7"]}},
     }
     db = _Db([provable_but_served, unprovable],
-             attempts=[{"position_id": "game_g8_m22"}])
+             attempts=[{"position_id": "game_g8_m22", "verdict": "met",
+                        "attempted_at": __import__("datetime").datetime.now(
+                            __import__("datetime").timezone.utc).isoformat()}])
     out = await select_practice_situation(db, "user_x",
                                           focus={"topic_key": "missed_tactic"})
     assert out["reason"] == "no_unserved_provable_position", out
-    assert "1 were already practised" in out["detail"]
-    assert "1 name no" in out["detail"]
+    assert "1 were recently practised" in out["detail"]
+    assert "1 name no provable move" in out["detail"]
+
+
+# ---------------------------------------------------------------------------
+# the coach learns from what happened (directive section 4)
+# ---------------------------------------------------------------------------
+from services.objective_practice import (  # noqa: E402
+    coaching_carry,
+    practice_hint,
+    recent_strengths,
+)
+
+
+def test_with_no_attempts_the_coach_says_nothing_extra():
+    carry = coaching_carry({"attempts": 0})
+    assert carry["opening_line"] == ""
+    assert carry["offer_hint"] is False
+
+
+def test_a_miss_changes_what_the_coach_says_next_time():
+    carry = coaching_carry({"attempts": 1, "last_verdict": "not_met",
+                            "consecutive_missed": 1, "met": 0, "missed": 1})
+    assert carry["tone"] == "support"
+    assert "caught you" in carry["opening_line"]
+    assert carry["offer_hint"] is False
+
+
+def test_two_misses_in_a_row_make_the_coach_offer_help():
+    carry = coaching_carry({"attempts": 2, "last_verdict": "not_met",
+                            "consecutive_missed": 2, "met": 0, "missed": 2})
+    assert carry["offer_hint"] is True
+    assert carry["reason"] == "consecutive_misses"
+
+
+def test_a_run_of_successes_moves_the_coach_on():
+    carry = coaching_carry({"attempts": 3, "last_verdict": "met",
+                            "consecutive_missed": 0, "met": 3, "missed": 0})
+    assert carry["tone"] == "appreciation"
+    assert "harder" in carry["opening_line"]
+    assert carry["offer_hint"] is False
+
+
+def test_the_hint_narrows_the_search_without_giving_the_move():
+    hint = practice_hint({"topic_key": "missed_tactic",
+                          "target_moves": ["g6e7"]})
+    assert "e7" in hint
+    assert "Nxe7" not in hint and "g6e7" not in hint
+
+
+def test_the_piece_safety_hint_names_no_square_at_all():
+    hint = practice_hint({"topic_key": "piece_safety"})
+    assert hint
+    assert not any(f"{f}{r}" in hint for f in "abcdefgh" for r in "12345678")
+
+
+# ---------------------------------------------------------------------------
+# relevance (directive section 7)
+# ---------------------------------------------------------------------------
+from services.objective_practice import (  # noqa: E402
+    comparative_claim_holds, student_went_for_the_same_target,
+)
+
+
+def test_a_tactic_position_where_the_move_played_cost_nothing_is_not_served():
+    """
+    Proving some move wins material does not prove the student's move was a
+    mistake. Without the engine's own verdict on the move played, asking
+    them to find something better is an unsupported comparison.
+    """
+    holds, why = comparative_claim_holds("missed_tactic",
+                                         {"cp_loss": 20, "eval_after": -30})
+    assert holds is False
+    assert why == "move_played_cost_nothing"
+
+
+def test_a_real_error_supports_the_comparison():
+    holds, why = comparative_claim_holds("missed_tactic",
+                                         {"cp_loss": 431, "eval_after": -45})
+    assert holds is True
+
+
+def test_an_already_decided_position_is_not_served():
+    """Mate scores inflate cp_loss; a resigned-level score is not a lesson."""
+    holds, why = comparative_claim_holds("missed_tactic",
+                                         {"cp_loss": 900, "eval_after": -4200})
+    assert holds is False
+    assert why == "position_already_decided"
+
+
+def test_a_missing_engine_verdict_is_not_treated_as_an_error():
+    holds, why = comparative_claim_holds("missed_tactic", {"eval_after": -45})
+    assert holds is False
+    assert why == "no_engine_verdict_on_the_move_played"
+
+
+QXD6_ROW = {
+    # 5rk1/1ppq2p1/3Rp2p/p3p3/P3Pn2/N1P2N1P/1PQ2BP1/6K1 b - - 0 23
+    # The student's queen on d7 took White's rook on d6. The proved chance
+    # is c7d6 -- the pawn taking the SAME rook.
+    "cp_loss": 144, "eval_after": 227, "move_uci": "d7d6", "move_san": "Qxd6",
+    "tactic_opportunity": {
+        "free_material": {"coachable": True, "chances": ["c7d6"]},
+        "mate_in_one": {"coachable": False, "chances": []},
+    },
+}
+
+
+def test_a_student_who_captured_the_same_piece_is_not_told_they_missed_it():
+    """
+    The engine verdict alone said this was a 144cp error, which is true, but
+    the lesson attached to the objective is "find what you can win" -- and
+    they won it. 12.4% of otherwise-eligible prod rows look like this.
+    """
+    assert student_went_for_the_same_target(QXD6_ROW) is True
+    holds, why = comparative_claim_holds("missed_tactic", QXD6_ROW)
+    assert holds is False
+    assert why == "student_went_for_the_same_target"
+
+
+def test_a_different_target_square_still_supports_the_comparison():
+    """Positive control: Qxf3 took a queen on f3, the chance wins a rook on
+    a1. Different squares, so the comparison stands and is still served."""
+    row = {"cp_loss": 431, "eval_after": -45, "move_uci": "f6f3",
+           "tactic_opportunity": {
+               "free_material": {"coachable": True, "chances": ["f6a1"]}}}
+    assert student_went_for_the_same_target(row) is False
+    assert comparative_claim_holds("missed_tactic", row)[0] is True
+
+
+def test_a_promotion_chance_compares_on_the_square_not_the_piece():
+    row = {"move_uci": "c7c8q",
+           "tactic_opportunity": {
+               "free_material": {"coachable": True, "chances": ["b7c8n"]}}}
+    assert student_went_for_the_same_target(row) is True
+
+
+def test_a_row_with_no_played_move_is_not_guessed_at():
+    assert student_went_for_the_same_target({"tactic_opportunity": {
+        "free_material": {"coachable": True, "chances": ["c7d6"]}}}) is False
+
+
+def test_piece_safety_needs_a_proved_material_loss():
+    assert comparative_claim_holds("piece_safety", {
+        "destination_safety_exact": {"net_material_loss_cp": 200}})[0] is True
+    assert comparative_claim_holds("piece_safety", {
+        "destination_safety_exact": {"net_material_loss_cp": 0}})[0] is False
+
+
+# ---------------------------------------------------------------------------
+# strengths (directive section 6)
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_a_student_with_nothing_to_praise_gets_silence_not_filler():
+    db = _Db([])
+    assert await recent_strengths(db, "user_x") == []
+
+
+@pytest.mark.asyncio
+async def test_a_good_decision_is_named_with_the_actual_move():
+    row = {
+        "fen_before": PIECE_SAFETY_FEN, "move_san": "Re3", "move_uci": "f3e3",
+        "game_id": "g4", "move_number": 17,
+        "destination_safety_exact": {"outcome": "handled",
+                                     "moved_piece": "rook",
+                                     "destination": "e3"},
+    }
+    db = _Db([row])
+    out = await recent_strengths(db, "user_x", limit=1)
+    assert out, "a real successful decision should be appreciated"
+    assert "Re3" in out[0]["text"] or "rook on e3" in out[0]["text"]
+    assert out[0]["source"]["game_id"] == "g4"
+
+
+def test_strengths_carry_no_score_and_no_threshold():
+    """
+    Directive section 6: no strength scores, no statistical thresholds, no
+    classifiers. The module must expose nothing of the kind.
+    """
+    import services.objective_practice as mod
+    for name in dir(mod):
+        lowered = name.lower()
+        assert "strength_score" not in lowered
+        assert "strength_threshold" not in lowered
+
+
+# ---------------------------------------------------------------------------
+# the goal the student reads (directive section 2)
+# ---------------------------------------------------------------------------
+def test_the_goal_says_what_to_do_and_counts_nothing():
+    """
+    It used to read "Today: Missed tactic (81% critical) - day 7 of 14".
+    The percentage describes our taxonomy and the counter counts a schedule;
+    neither tells the student what to do on the next move.
+    """
+    from services.session_goal_service import _FOCUS_GOALS
+
+    for topic, line in _FOCUS_GOALS.items():
+        assert "%" not in line, topic
+        assert "critical" not in line.lower(), topic
+        assert "day " not in line.lower(), topic
+        assert len(line.split()) <= 30, topic
+        assert line[0].isupper() and line.rstrip().endswith("."), topic
