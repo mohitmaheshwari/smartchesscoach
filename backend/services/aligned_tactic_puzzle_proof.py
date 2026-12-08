@@ -192,6 +192,40 @@ def verify_created_alignment(
     }
 
 
+def prove_created_alignment_pays_off(
+    board_before: chess.Board,
+    move: Any,
+    continuation: Sequence[Any],
+    kind: str,
+) -> Optional[dict]:
+    """The move creates a pin or skewer AND the stored line cashes it.
+
+    `verify_created_alignment` proves only that pieces line up. Over 70
+    accounts' own-game drills, 2026-12-08, 749 of 777 geometry skewers and
+    872 of 928 geometry pins won nothing in the engine's own line -- the
+    skewer the player was shown on 2026-12-07 was a queen double attack that
+    won a bishop and gave the knight back. This runs the same payoff models
+    the community puzzles are admitted on (`_stored_payoff`), from the board
+    where the move is played. `continuation` is the line AFTER the move.
+    """
+    played = parse_legal_move(board_before, move)
+    if played is None:
+        return None
+    geometry = verify_created_alignment(board_before, played, kind)
+    if geometry is None:
+        return None
+    after = board_before.copy(stack=False)
+    after.push(played)
+    key = (
+        chess.parse_square(geometry["front_square"]),
+        chess.parse_square(geometry["rear_square"]),
+    )
+    alignment = _ray_alignments(after, board_before.turn).get(key)
+    if alignment is None:
+        return None
+    return _stored_payoff(board_before, played, list(continuation or []), dict(alignment))
+
+
 def _candidate_delta(
     board_before: chess.Board,
     best: chess.Move,

@@ -73,6 +73,24 @@ def verify_created_fork(
     }
 
 
+def prove_created_fork_pays_off(
+    board_before: chess.Board,
+    move: Any,
+    continuation: Sequence[Any],
+) -> Optional[dict]:
+    """The move forks two pieces AND the stored line captures one of them.
+
+    The geometry-only check above accepted 284 of 757 own-game forks over 70
+    accounts (2026-12-08) whose engine line never won a forked piece. This is
+    the payoff proof the community fork puzzles are admitted on.
+    `continuation` is the line AFTER the move.
+    """
+    played = parse_legal_move(board_before, move)
+    if played is None:
+        return None
+    return _independent_fork_and_payoff(board_before, played, list(continuation or []))
+
+
 def _independent_fork_and_payoff(
     board_before: chess.Board,
     best: chess.Move,

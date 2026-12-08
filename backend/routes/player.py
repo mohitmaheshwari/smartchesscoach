@@ -1054,7 +1054,8 @@ async def get_motif_drill(
                 "solution_san": solution,
                 "source": "own_verified",
             }
-            if not motif_drill_sequence_is_verified(verified, motif):
+            if not motif_drill_sequence_is_verified(
+                    verified, motif, resolved.get("pv_after_played")):
                 unresolved += 1
                 continue
             drills.append(verified)

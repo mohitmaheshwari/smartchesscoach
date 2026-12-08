@@ -45,7 +45,8 @@ def _route_setup(monkeypatch, solved):
             }}}
 
     async def resolve(db, puzzle_id, *, user_id=None):
-        return {"fen": FEN_BEFORE, "best_move_san": BEST, "best_move_uci": "d8d5"}
+        return {"fen": FEN_BEFORE, "best_move_san": BEST, "best_move_uci": "d8d5",
+                "pv_after_played": ["Nf7", "Qd5", "Nxh8"]}
 
     async def solved_ids(self, user_id):
         return set(solved)
@@ -98,7 +99,8 @@ def test_mix_payload_carries_no_answer(monkeypatch):
 
     for drill in result["drills"]:
         assert drill["puzzle_id"] and drill["position_fen"]
-        for private in ("solution", "solution_san", "best_move_san", "best_move_uci"):
+        for private in ("solution", "solution_san", "best_move_san", "best_move_uci",
+                        "pv_after_played"):
             assert private not in drill, (drill["puzzle_id"], private)
         assert "acceptable_moves_uci" not in (drill.get("verified_admission") or {})
 

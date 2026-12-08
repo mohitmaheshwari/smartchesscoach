@@ -129,6 +129,63 @@ def classify_aligned_geometry(aligned: List[Dict[str, Any]]) -> set:
     return _classify_aligned(aligned)
 
 
+# Motifs whose label needs the stored engine line to cash them, not only the
+# shape. Discovered and loose keep their own direct checks.
+PAYOFF_PROVED_MOTIFS = ("fork", "pin", "skewer")
+_REPLY_MOTIF_PRIORITY = ("fork", "pin", "skewer", "discovered", "loose")
+
+
+def _reply_pays_off(board_after_blunder: chess.Board, reply: Any,
+                    continuation: List[Any], motif: str) -> bool:
+    if motif == "fork":
+        from services.fork_puzzle_proof import prove_created_fork_pays_off
+        return prove_created_fork_pays_off(board_after_blunder, reply, continuation) is not None
+    from services.aligned_tactic_puzzle_proof import prove_created_alignment_pays_off
+    return prove_created_alignment_pays_off(
+        board_after_blunder, reply, continuation, motif) is not None
+
+
+def _reply_motifs(fen_after: str, pv: List[Any]) -> set:
+    """Every motif the opponent's reply `pv[0]` really used against the player.
+
+    Fork, pin and skewer need three things to agree: the caption detector,
+    the independent geometry walk, and the opponent's stored engine line
+    winning material or mating THROUGH the motif. The shape alone is not the
+    motif: 2026-12-08, over 70 accounts, 749 of 777 own-game skewers and 872
+    of 928 pins won nothing in the engine's line. A shape that does not pay
+    off is dropped here, so the position counts as whatever it did prove --
+    the next motif in priority, or nothing.
+
+    One helper for the profile tally and for puzzle tagging, so "you keep
+    getting skewered" and the skewer drill always talk about the same moves.
+    """
+    from services.caption_facts import extract_facts
+    got: set = set()
+    try:
+        gf = extract_facts(fen_before=fen_after, played_san=pv[0],
+                           cp_loss=0, mover_is_user=False)
+        if _named_forks(gf):
+            got.add("fork")
+        got |= _classify_aligned(gf.get("aligned_pieces_evidence"))
+        if gf.get("discovered_attack_evidence"):
+            got.add("discovered")
+    except Exception:
+        got = set()
+    if got.intersection(PAYOFF_PROVED_MOTIFS):
+        try:
+            board = chess.Board(fen_after)
+            continuation = list(pv[1:])
+            for motif in PAYOFF_PROVED_MOTIFS:
+                if motif in got and not _reply_pays_off(board, pv[0], continuation, motif):
+                    got.discard(motif)
+        except Exception:
+            got -= set(PAYOFF_PROVED_MOTIFS)
+    # Loose-defensive is a direct board check, outside the extract_facts try.
+    if _pv_captures_own_loose(fen_after, pv[0]):
+        got.add("loose")
+    return got
+
+
 def _empty_motif() -> Dict[str, Any]:
     return {"made_sound": 0, "made_tunnel": 0, "got": 0, "got_positions": []}
 
@@ -198,21 +255,7 @@ def compute_game_motifs(move_evaluations: List[Dict], user_color: Optional[str] 
         # Store: position before user's move (fen) + best move (what user should play instead)
         # + opponent's creating move (so UI can show "see how they create it")
         if fen_after and pv and cp >= BLUNDER_CP:
-            try:
-                gf = extract_facts(fen_before=fen_after, played_san=pv[0],
-                                   cp_loss=0, mover_is_user=False)
-                got = set()
-                if _named_forks(gf):
-                    got.add("fork")
-                got |= _classify_aligned(gf.get("aligned_pieces_evidence"))
-                if gf.get("discovered_attack_evidence"):
-                    got.add("discovered")
-            except Exception:
-                got = set()
-            # Loose-defensive: does the opp PV first move capture an own
-            # loose piece? Direct board check, not via caption_facts.
-            if _pv_captures_own_loose(fen_after, pv[0]):
-                got.add("loose")
+            got = _reply_motifs(fen_after, pv)
             for mt in got:
                 out[mt]["got"] += 1
                 # 2026-08-13 contract fix. The record carries TWO positions and each
@@ -352,28 +395,12 @@ def position_allows_motif(ev: Dict) -> Optional[str]:
     discovered > loose. Fork is highest-teaching-value (creates two threats),
     loose is lowest (one piece drops). Only one motif tag per position.
     """
-    from services.caption_facts import extract_facts
     fa = ev.get("fen_after")
     pv = ev.get("pv_after_played") or []
     if not (fa and pv and abs(int(ev.get("cp_loss") or 0)) >= BLUNDER_CP):
         return None
-    try:
-        gf = extract_facts(fen_before=fa, played_san=pv[0], cp_loss=0, mover_is_user=False)
-        if _named_forks(gf):
-            return "fork"
-        aligned = _classify_aligned(gf.get("aligned_pieces_evidence"))
-        if "pin" in aligned:
-            return "pin"
-        if "skewer" in aligned:
-            return "skewer"
-        if gf.get("discovered_attack_evidence"):
-            return "discovered"
-    except Exception:
-        pass
-    # Loose defensive — separate primitive, checked outside the try/except.
-    if _pv_captures_own_loose(fa, pv[0]):
-        return "loose"
-    return None
+    got = _reply_motifs(fa, pv)
+    return next((m for m in _REPLY_MOTIF_PRIORITY if m in got), None)
 
 
 def get_drills(motif_profile_raw: Optional[Dict[str, Dict]], motif: str) -> List[Dict[str, str]]:
@@ -414,16 +441,25 @@ def get_drills(motif_profile_raw: Optional[Dict[str, Dict]], motif: str) -> List
     return out
 
 
-def motif_drill_sequence_is_verified(drill: Dict[str, Any], motif: str) -> bool:
-    """Require the stored motif detector and an independent geometry walk.
+def motif_drill_sequence_is_verified(drill: Dict[str, Any], motif: str,
+                                     opponent_line: Optional[List[Any]] = None) -> bool:
+    """Require the motif detector, the independent geometry walk, and payoff.
+
+    `opponent_line` is the opponent's stored engine line after the player's
+    blunder (`pv_after_played` of the analysed move), starting with the reply
+    that creates the motif. Without it nothing proves the motif won anything,
+    so the drill is not verified -- a shape on its own is not a skewer
+    (2026-12-07: a "skewer" drill that was a queen double attack winning a
+    bishop and giving the knight back).
 
     The best-move answer is verified separately against the original stored
-    game analysis by the route. This function proves only that the recorded
-    blunder/reply sequence is legal and that the reply really creates the
-    named fork, pin, or skewer.
+    game analysis by the route.
     """
     wanted = str(motif or "").strip().lower()
     if wanted not in {"fork", "pin", "skewer"}:
+        return False
+    line = [str(m) for m in (opponent_line or [])]
+    if not line:
         return False
     try:
         before = chess.Board(str(drill.get("position_fen") or ""))
@@ -431,26 +467,19 @@ def motif_drill_sequence_is_verified(drill: Dict[str, Any], motif: str) -> bool:
         blunder = before.parse_san(str(drill.get("user_blunder_move") or ""))
         after_blunder = before.copy(stack=False)
         after_blunder.push(blunder)
-        reply_raw = str(drill.get("opp_creates_motif") or "")
-        reply = after_blunder.parse_san(reply_raw)
+        reply = after_blunder.parse_san(str(drill.get("opp_creates_motif") or ""))
     except (TypeError, ValueError, AssertionError):
+        return False
+    from services.stored_line_verifier import parse_legal_move
+    if parse_legal_move(after_blunder, line[0]) != reply:
         return False
 
     detected = position_allows_motif({
         "fen_after": after_blunder.fen(),
-        "pv_after_played": [reply_raw],
+        "pv_after_played": line,
         "cp_loss": BLUNDER_CP,
     })
-    if detected != wanted:
-        return False
-    if wanted == "fork":
-        from services.fork_puzzle_proof import verify_created_fork
-
-        return verify_created_fork(after_blunder, reply) is not None
-
-    from services.aligned_tactic_puzzle_proof import verify_created_alignment
-
-    return verify_created_alignment(after_blunder, reply, wanted) is not None
+    return detected == wanted
 
 
 def count_unresolved_drills(motif_profile_raw: Optional[Dict[str, Dict]], motif: str) -> int:

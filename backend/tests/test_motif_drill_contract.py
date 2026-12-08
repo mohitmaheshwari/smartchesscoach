@@ -40,6 +40,10 @@ FEN_BEFORE = "3q4/k6r/8/4N3/8/8/8/4K3 b - - 0 1"
 BLUNDER = "Rh8"
 BEST = "Qd5"
 OPP_FORK = "Nf7"
+# The opponent's stored engine line after the blunder. The fork has to WIN
+# something in it (2026-12-08): the queen steps away and the knight takes
+# the rook it forked.
+FORK_LINE = ["Nf7", "Qd5", "Nxh8"]
 
 
 def _play(fen, san):
@@ -59,7 +63,7 @@ def _mk_eval(cp_loss=400, move_number=21):
         "fen_before": FEN_BEFORE,
         "fen_after": FEN_AFTER,
         "cp_loss": cp_loss,
-        "pv_after_played": [OPP_FORK],
+        "pv_after_played": list(FORK_LINE),
         "is_opponent_move": False,
     }
 
@@ -273,34 +277,74 @@ def test_the_fork_actually_forks_two_pieces():
     assert len(valuable) >= 2, f"not a two-piece fork: {[p.symbol() for p in targets]}"
 
 
-def test_verified_motif_sequence_requires_two_agreeing_geometry_walks():
-    fork = {
-        "position_fen": FEN_BEFORE,
-        "solution_san": BEST,
-        "user_blunder_move": BLUNDER,
-        "opp_creates_motif": OPP_FORK,
-    }
-    pin = {
-        "position_fen": "4k3/7p/2n5/8/2B5/8/8/4K3 b - - 0 1",
-        "solution_san": "Kd7",
-        "user_blunder_move": "h6",
-        "opp_creates_motif": "Bb5",
-    }
-    skewer = {
-        "position_fen": "k3r3/7p/2q5/8/2B5/8/8/6K1 b - - 0 1",
-        "solution_san": "Kb7",
-        "user_blunder_move": "h6",
-        "opp_creates_motif": "Bb5",
-    }
+FORK_DRILL = {
+    "position_fen": FEN_BEFORE,
+    "solution_san": BEST,
+    "user_blunder_move": BLUNDER,
+    "opp_creates_motif": OPP_FORK,
+}
+PIN_DRILL = {
+    "position_fen": "4k3/7p/2n5/8/2B5/8/8/4K3 b - - 0 1",
+    "solution_san": "Kd7",
+    "user_blunder_move": "h6",
+    "opp_creates_motif": "Bb5",
+}
+PIN_LINE = ["Bb5", "h5", "Bxc6+"]
+# The a4 pawn guards b5. Without it the queen simply takes the bishop, which
+# is not a skewer at all (front_can_break_alignment, f3d2bd94c) -- the old
+# fixture had no guard and had been failing since 2026-10-22.
+SKEWER_DRILL = {
+    "position_fen": "k3r3/7p/2q5/8/P1B5/8/8/6K1 b - - 0 1",
+    "solution_san": "Kb7",
+    "user_blunder_move": "h6",
+    "opp_creates_motif": "Bb5",
+}
+SKEWER_LINE = ["Bb5", "Qc7", "Bxe8"]
 
-    assert motif_drill_sequence_is_verified(fork, "fork")
-    assert motif_drill_sequence_is_verified(pin, "pin")
-    assert motif_drill_sequence_is_verified(skewer, "skewer")
-    assert not motif_drill_sequence_is_verified(fork, "pin")
+
+def test_verified_motif_sequence_requires_geometry_and_payoff():
+    assert motif_drill_sequence_is_verified(FORK_DRILL, "fork", FORK_LINE)
+    assert motif_drill_sequence_is_verified(PIN_DRILL, "pin", PIN_LINE)
+    assert motif_drill_sequence_is_verified(SKEWER_DRILL, "skewer", SKEWER_LINE)
+    assert not motif_drill_sequence_is_verified(FORK_DRILL, "pin", FORK_LINE)
     assert not motif_drill_sequence_is_verified(
-        {**fork, "opp_creates_motif": "Nf3"},
-        "fork",
-    )
+        {**FORK_DRILL, "opp_creates_motif": "Nf3"}, "fork", ["Nf3"])
+
+
+def test_a_shape_without_its_line_is_not_verified():
+    for drill, motif in ((FORK_DRILL, "fork"), (PIN_DRILL, "pin"), (SKEWER_DRILL, "skewer")):
+        assert not motif_drill_sequence_is_verified(drill, motif)
+        assert not motif_drill_sequence_is_verified(drill, motif, [])
+
+
+def test_a_line_that_does_not_start_with_the_reply_is_refused():
+    assert not motif_drill_sequence_is_verified(
+        SKEWER_DRILL, "skewer", ["Bd5", "Qxd5"])
+
+
+def test_a_skewer_that_wins_nothing_through_the_line_is_not_a_skewer():
+    # The queen walks off and the bishop never takes the rook behind it.
+    assert not motif_drill_sequence_is_verified(
+        SKEWER_DRILL, "skewer", ["Bb5", "Qc7", "Kf2"])
+    # Material is won, but not through the skewer: the queen takes the
+    # bishop and the pawn recaptures. That is a blunder, not a skewer.
+    assert not motif_drill_sequence_is_verified(
+        SKEWER_DRILL, "skewer", ["Bb5", "Qxb5", "axb5"])
+
+
+def test_the_2026_12_07_skewer_drill_is_refused():
+    # Shown on /training/pattern/skewer. Qxc7 lines the queen up with the b8
+    # rook and the b7 bishop, but the engine's own line wins the bishop and
+    # gives the knight back: nothing is won through a skewer.
+    drill = {
+        "position_fen": "1r5k/pbp3pp/8/5p2/2Q5/1PN5/P1P2qPP/6RK b - - 4 23",
+        "solution_san": "Re8",
+        "user_blunder_move": "Qxc2",
+        "opp_creates_motif": "Qxc7",
+    }
+    line = ["Qxc7", "Rc8", "Qxb7", "Rxc3", "Qb8+", "Rc8",
+            "Qxa7", "h6", "Qa4", "Rc5", "h3", "Kh7"]
+    assert not motif_drill_sequence_is_verified(drill, "skewer", line)
 
 
 def test_enforced_route_serves_individually_verified_own_game_row(monkeypatch):
@@ -330,6 +374,7 @@ def test_enforced_route_serves_individually_verified_own_game_row(monkeypatch):
             "fen": FEN_BEFORE,
             "best_move_san": BEST,
             "best_move_uci": "d8d5",
+            "pv_after_played": list(FORK_LINE),
         }
 
     monkeypatch.setenv("VERIFIED_PUZZLE_ADMISSION_ENFORCED", "true")
