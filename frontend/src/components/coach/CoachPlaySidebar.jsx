@@ -946,6 +946,10 @@ const LegacyChatMessages = ({
 const CoachPlaySidebar = ({
   /* game state */
   session,
+  /* objective practice: the position the coach chose, and its verdict on the
+     one move it was about (docs/objective_practice_connection_scope.md) */
+  practiceObjective,
+  practiceVerdict,
   currentFen,
   isPlayerTurn,
   gameOver,
@@ -1111,6 +1115,57 @@ const CoachPlaySidebar = ({
               started) without the margin-collapsing surprises space-y gives
               when visual order and DOM order differ. */}
           <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+
+            {/* ═══ The practice position, and the answer to it ═══
+                This leads the column and does not get `order-last`, unlike
+                the goal card: it is the live coaching for the one decision
+                this board was opened for, and on a 390x844 phone the
+                collapsed sheet shows roughly one card, so whatever sits
+                first is what the student reads.
+
+                Before the move it carries the question, so the student knows
+                what they are looking for while they look at the board.
+                After it, the coach's verdict replaces the question -- the
+                question is answered, and repeating it alongside the answer
+                reads like the coach did not notice.
+                docs/objective_practice_connection_scope.md */}
+            {practiceObjective?.objectiveKey && !gameOver && (
+              <div
+                className={`rounded-lg border px-3.5 py-3 ${
+                  practiceVerdict?.verdict === "met"
+                    ? "border-emerald-300 bg-emerald-500/10 dark:border-emerald-900/50"
+                    : practiceVerdict?.verdict === "not_met"
+                      ? "border-amber-300 bg-amber-500/10 dark:border-amber-900/50"
+                      : "border-primary/20 bg-primary/5"
+                }`}
+                data-testid="practice-objective-card"
+              >
+                <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-semibold mb-1.5">
+                  {practiceVerdict ? "Your move" : "Your own game"}
+                </p>
+                {practiceVerdict?.coaching ? (
+                  <p
+                    className="text-[13.5px] leading-relaxed text-foreground"
+                    data-testid="practice-verdict"
+                  >
+                    {practiceVerdict.coaching}
+                  </p>
+                ) : (
+                  <>
+                    {practiceObjective.recall && (
+                      <p className="text-[13px] leading-relaxed text-muted-foreground">
+                        {practiceObjective.recall}
+                      </p>
+                    )}
+                    {practiceObjective.question && (
+                      <p className="text-[13.5px] leading-relaxed text-foreground mt-1.5">
+                        {practiceObjective.question}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
 
             {/* ═══ Today's Goal — coaching-presence v1 (spine arc) ═══
                 Pinned at the top for the whole game; accountability + the

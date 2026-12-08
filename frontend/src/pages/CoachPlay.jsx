@@ -382,7 +382,16 @@ const CoachPlay = ({ user }) => {
   // Practice mode state (from Lab alternate timeline)
   const [practiceMode, setPracticeMode] = useState(false);
   const [practicePosition, setPracticePosition] = useState(null);
-  
+
+  // Objective -> practice (docs/objective_practice_connection_scope.md).
+  // The coach picks a position from the student's own games for the
+  // objective they are actually on, and grades the one move it is about.
+  // `null` until the read answers; `has_practice: false` is a real answer and
+  // means no card is shown rather than a card with nothing behind it.
+  const [practiceSuggestion, setPracticeSuggestion] = useState(null);
+  const [practiceVerdict, setPracticeVerdict] = useState(null);
+  const practiceGradedRef = useRef(false);
+
   // Chat state (replaces popup modal)
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
@@ -1203,6 +1212,50 @@ const CoachPlay = ({ user }) => {
         }
       }
     }
+  }, []);
+
+  // The coach's own practice suggestion for the current objective. Read once
+  // on the setup screen, and only there: during a game there is nothing to
+  // offer, and after one is launched the suggestion is already in hand.
+  useEffect(() => {
+    if (gameStarted || practiceMode) return;
+    const controller = new AbortController();
+    fetch(`${API}/coach/play/practice-suggestion`, {
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (data) setPracticeSuggestion(data);
+      })
+      .catch(() => {
+        /* no suggestion is a normal outcome; the goal still shows */
+      });
+    return () => controller.abort();
+  }, [gameStarted, practiceMode]);
+
+  // Launching one. This does NOT navigate: the existing practice plumbing in
+  // startGame already reads practicePosition for starting_fen, practice_mode
+  // and source_game_id, so setting the state here is the whole connection.
+  const startObjectivePractice = useCallback((suggestion) => {
+    if (!suggestion?.fen) return;
+    setPracticeMode(true);
+    setPracticePosition({
+      fen: suggestion.fen,
+      userColor: suggestion.to_move || "white",
+      source: "objective_practice",
+      gameId: suggestion.source?.game_id || null,
+      objectiveKey: suggestion.topic_key || null,
+      positionId: suggestion.position_id || null,
+      question: suggestion.question || null,
+      recall: suggestion.recall || null,
+      targetMoves: suggestion.target_moves || null,
+    });
+    // The board must open for whoever is to move in the stored position, not
+    // for the colour the student last chose.
+    setSelectedColor(suggestion.to_move || "white");
+    setPracticeVerdict(null);
+    practiceGradedRef.current = false;
   }, []);
 
   // Compute session reflection when game ends (Phase 1, 2026-07-09)
@@ -2714,6 +2767,47 @@ const CoachPlay = ({ user }) => {
           game_mode: gameMode,
         });
       }
+
+      // Objective practice: grade the ONE move the position was about, and
+      // record it against the objective. Only the first move counts -- the
+      // position was chosen for a single decision, and everything after it is
+      // an ordinary game. docs/objective_practice_connection_scope.md.
+      if (practiceMode
+          && practicePosition?.objectiveKey
+          && practicePosition?.fen
+          && !practiceGradedRef.current) {
+        practiceGradedRef.current = true;
+        fetch(`${API}/coach/play/practice-attempt`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            position_id: practicePosition.positionId,
+            fen: practicePosition.fen,
+            objective_key: practicePosition.objectiveKey,
+            move: moveSan,
+            seconds: timeSpent,
+            session_id: sessionId,
+            target_moves: practicePosition.targetMoves || null,
+          }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((graded) => {
+            if (!graded?.coaching) return;
+            setPracticeVerdict(graded);
+            // Open the sheet on a phone. The collapsed peek is 190px and the
+            // verdict was being cut off mid-word behind the Moves bar
+            // (measured on a 390x844 screen, 2026-12-08). This is the coach
+            // answering the one question the board was opened for; it should
+            // not arrive clipped behind a handle the student has to find.
+            setCoachSheetOpen(true);
+          })
+          .catch(() => {
+            // The game carries on. A verdict we could not fetch is better
+            // left unsaid than guessed at.
+            practiceGradedRef.current = false;
+          });
+      }
       
       // CURRICULUM ENFORCEMENT: Backend rejected the move
       if (data.curriculum_redirect) {
@@ -4070,6 +4164,8 @@ const CoachPlay = ({ user }) => {
         setEvidenceMode={setEvidenceMode}
         pastGamesHistory={pastGamesHistory}
         playerIdentityData={playerIdentityData}
+        practiceSuggestion={practiceSuggestion}
+        onStartObjectivePractice={startObjectivePractice}
         startGame={startGame}
         showPreGameStreakPopup={showPreGameStreakPopup}
         setShowPreGameStreakPopup={setShowPreGameStreakPopup}
@@ -4342,6 +4438,8 @@ const CoachPlay = ({ user }) => {
         ) : (
         <CoachPlaySidebar
           session={session}
+          practiceVerdict={practiceVerdict}
+          practiceObjective={practiceMode ? practicePosition : null}
           currentFen={currentFen}
           isPlayerTurn={isPlayerTurn}
           gameOver={gameOver}

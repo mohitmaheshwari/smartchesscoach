@@ -723,40 +723,150 @@ async def get_player_identity(
         {"_id": 0}
     )
 
-    # The docstring above promised a 3-session minimum and nothing enforced
-    # it: any stored doc answered has_identity: True. The setup screen then
-    # told the student "I remember your games. You tend to play like the
-    # improviser." Measured in prod 2026-12-08: all 33 stored identities say
-    # "The Improviser", median sessions_analyzed 1, median confidence 0.10,
-    # and 0 of 33 have traits that satisfy that label's own ranges -- the old
-    # matcher returned the best-scoring label rather than a qualifying one,
-    # and an all-zero player scores highest on Improviser.
+    # ONE gate, and it is not a game count.
     #
-    # Two gates, both on evidence this endpoint already stores: the sessions
-    # it documents, and the label holding up against the traits behind it.
-    # A student we do not know yet is told nothing, which the setup screen
-    # already has words for.
-    from coach_play.identity_engine import IdentityEngine, label_is_supported
+    # The setup screen told the student "I remember your games. You tend to
+    # play like the improviser." Measured in prod 2026-12-08: all 33 stored
+    # identities say "The Improviser" and 0 of 33 have traits that satisfy
+    # that label's own ranges. The old matcher returned the best-SCORING
+    # label rather than a qualifying one, and a player with every trait at
+    # zero scores highest on Improviser. So the sentence rested on nothing.
+    #
+    # The first version of this gate also required 3 sessions. That has been
+    # removed: a minimum game count is exactly what the no-scientific-drift
+    # directive forbids, and it was answering the wrong question. A coach who
+    # has watched one game and seen a student attack at every opportunity may
+    # say so, tentatively. A coach who has seen nothing may not invent it.
+    # What matters is whether the reading is supported by what was observed,
+    # not how many games it took -- so the only check is whether the label
+    # holds up against the traits behind it.
+    from coach_play.identity_engine import label_is_supported
 
-    min_sessions = IdentityEngine.MIN_SESSIONS_FOR_IDENTITY
-
-    if identity:
-        sessions = identity.get("sessions_analyzed") or 0
-        supported = label_is_supported(identity.get("identity_label"),
-                                       identity.get("trait_snapshot"))
-        if sessions < min_sessions or not supported:
-            identity = None
+    if identity and not label_is_supported(identity.get("identity_label"),
+                                           identity.get("trait_snapshot")):
+        identity = None
 
     if not identity:
         return {
             "has_identity": False,
-            "message": "Play more games with coach to build your identity profile.",
-            "sessions_needed": min_sessions
+            "message": "Play a game with me and I'll start to see how you play.",
         }
 
     return {
         "has_identity": True,
         "identity": identity
+    }
+
+
+# ==================== OBJECTIVE -> PRACTICE ====================
+# docs/objective_practice_connection_scope.md. The objective and the board
+# have existed side by side without touching: 0 of 516 coach sessions ever
+# started from a position other than the opening, so "Today's goal" was a
+# sentence beside a board that knew nothing about it. These two endpoints are
+# the join -- one read that names a position from the student's own games for
+# the objective they are on, and one write that records what they did with it.
+
+
+class PracticeAttemptRequest(BaseModel):
+    position_id: str
+    fen: str
+    objective_key: str
+    move: str
+    # What the student was shown before they moved. The read endpoint returns
+    # the recall line and the question; a surface that also revealed the piece
+    # or the winning move sends hint_shown so the attempt is not read later as
+    # an unaided one.
+    assistance: Optional[str] = None
+    seconds: Optional[float] = None
+    session_id: Optional[str] = None
+    target_moves: Optional[List[str]] = None
+
+
+@router.get("/practice-suggestion")
+async def get_practice_suggestion(user: User = Depends(get_current_user)):
+    """One position from this student's own games for their current objective.
+
+    Answers `has_practice: false` with a reason rather than inventing a
+    position. Two of the four stored objectives have no board source at all
+    (measured 2026-12-08: king_safety 0 of 6 users have a position any
+    shipped detector proves, and time_management is not a board objective),
+    so a surface must be able to show the goal with no practice card.
+    """
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+
+    from services.objective_practice import select_practice_situation
+
+    return await select_practice_situation(db, user.user_id)
+
+
+@router.post("/practice-attempt")
+async def record_practice_attempt(
+    request: PracticeAttemptRequest,
+    user: User = Depends(get_current_user),
+):
+    """Grade one practice move against the objective and record the attempt.
+
+    The grade uses the prover the objective is defined by -- no engine, so
+    this is a fast call. The record goes to `training_solve_attempts`, the
+    store that already holds attempts in a resolvable `game_<id>_m<n>` form,
+    carrying the five things the directive asks be preserved: the exact
+    starting position, the objective, the source reference, the move actually
+    played, and whether help was given.
+    """
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+
+    from services.objective_practice import (
+        ASSIST_HINT, ASSIST_NONE, attempt_record, grade_attempt,
+        practice_objective_for,
+    )
+
+    if practice_objective_for(request.objective_key) is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No practice objective is defined for {request.objective_key!r}.",
+        )
+
+    situation = {
+        "topic_key": request.objective_key,
+        "fen": request.fen,
+        "position_id": request.position_id,
+        "target_moves": request.target_moves,
+        "source": {},
+    }
+    graded = grade_attempt(situation, request.move)
+
+    assistance = ASSIST_HINT if request.assistance == ASSIST_HINT else ASSIST_NONE
+    record = attempt_record(
+        user.user_id, situation, request.move, graded,
+        assistance=assistance, seconds=request.seconds,
+        session_id=request.session_id,
+    )
+    # The reference the read endpoint built already resolves to a game and a
+    # move; split it back out so the row carries them as fields too.
+    ref = str(request.position_id or "")
+    if ref.startswith("game_") and "_m" in ref:
+        body, _, number = ref.rpartition("_m")
+        record["source_game_id"] = body[len("game_"):] or None
+        try:
+            record["source_move_number"] = int(number)
+        except ValueError:
+            record["source_move_number"] = None
+
+    try:
+        await db.training_solve_attempts.insert_one(dict(record))
+    except Exception as exc:
+        logger.warning("practice-attempt: could not record (%s)", str(exc)[:160])
+
+    return {
+        "verdict": graded.get("verdict"),
+        "coaching": graded.get("coaching"),
+        "objective_key": request.objective_key,
+        "position_id": request.position_id,
+        "assistance": assistance,
     }
 
 

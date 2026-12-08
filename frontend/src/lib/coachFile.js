@@ -49,7 +49,13 @@ export function useCoachFile(path = "/coach-file", enabled = true) {
   return enabled ? data : null;
 }
 
-/** Start Play with Coach from a position of his own games (practice mode). */
+/** Start Play with Coach from a position of his own games (practice mode).
+ *
+ * The objective fields travel with the position when the coach chose it for a
+ * stated objective (docs/objective_practice_connection_scope.md). Without
+ * them the board still opens; the move just is not graded against anything,
+ * which is the right outcome for a position the student picked themselves.
+ */
 export function playFrom(position, navigate) {
   if (!position?.fen) return;
   try {
@@ -58,8 +64,13 @@ export function playFrom(position, navigate) {
       JSON.stringify({
         fen: position.fen,
         userColor: position.user_color || position.color || "white",
-        source: "coach_file",
+        source: position.objective_key ? "objective_practice" : "coach_file",
         gameId: position.source_game_id || position.game_id || null,
+        objectiveKey: position.objective_key || null,
+        positionId: position.position_id || null,
+        question: position.question || null,
+        recall: position.recall || null,
+        targetMoves: position.target_moves || null,
       }),
     );
   } catch {

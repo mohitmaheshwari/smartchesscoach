@@ -135,7 +135,11 @@ class LoginRequest(BaseModel):
 
 # Dev mode config
 DEV_MODE = os.environ.get("DEV_MODE", "false").lower() == "true"
-DEV_USER_ID = "dev_user_local"
+# Overridable so a developer can open the app AS a named student against a
+# read-only copy of real data, which is the only way to see a personalised
+# screen the way that student sees it. DEV_MODE already gates the whole path,
+# so this changes nothing in production, and the default is unchanged.
+DEV_USER_ID = os.environ.get("DEV_USER_ID", "dev_user_local")
 
 OAUTH_STATE_VERSION = 1
 OAUTH_STATE_MAX_AGE_SECONDS = 10 * 60

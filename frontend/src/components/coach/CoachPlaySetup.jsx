@@ -132,6 +132,8 @@ const CoachPlaySetup = ({
   setEvidenceMode,
   pastGamesHistory,
   playerIdentityData,
+  practiceSuggestion,
+  onStartObjectivePractice,
   startGame,
   showPreGameStreakPopup,
   setShowPreGameStreakPopup,
@@ -200,6 +202,47 @@ const CoachPlaySetup = ({
           Back to Home
         </Button>
 
+        {/* The coach's own suggestion, when it has one.
+            This is the join between what the coach understands and what the
+            student does next: the objective they are on, a moment out of
+            their own games where it showed up, and one tap to stand in it
+            again.
+
+            It LEADS the screen. Placed lower down it was below the fold on a
+            390x844 phone, behind a Lichess upsell and a hero that says
+            nothing about this student -- so the one personal thing on the
+            page was the one thing they had to scroll for. Measured
+            2026-12-08.
+
+            `has_practice: false` renders nothing at all. Two of the four
+            stored objectives have no board source, so a card here would be a
+            promise with nothing behind it.
+            docs/objective_practice_connection_scope.md */}
+        {!practiceMode && practiceSuggestion?.has_practice && (
+          <div
+            className="mb-6 p-4 rounded-lg bg-primary/5 border border-primary/30"
+            data-testid="objective-practice-suggestion"
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <Target className="w-4 h-4 text-primary shrink-0" />
+              <span className="font-medium text-sm">I found a moment from your own game</span>
+            </div>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              {practiceSuggestion.recall}
+            </p>
+            <p className="text-sm text-foreground leading-relaxed mt-2">
+              {practiceSuggestion.question}
+            </p>
+            <Button
+              onClick={() => onStartObjectivePractice?.(practiceSuggestion)}
+              className="w-full mt-3"
+              data-testid="start-objective-practice"
+            >
+              Practise this position
+            </Button>
+          </div>
+        )}
+
         {/* Play vs Human. The unified screen shows this as a third mode card;
             this is the same entry for the legacy screen, so neither path
             silently loses the feature. */}
@@ -241,20 +284,38 @@ const CoachPlaySetup = ({
               animate="animate"
               className="space-y-6"
             >
-            {/* Practice Mode Indicator */}
+            {/* Practice Mode Indicator.
+                When the coach chose this position for a stated objective it
+                also says which moment it was and what to look for, because
+                "a position from your game" on its own does not tell the
+                student what they are meant to be doing with it.
+                docs/objective_practice_connection_scope.md */}
             {practiceMode && practicePosition && (
               <motion.div
                 variants={staggerItem}
-                className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-200"
+                className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-200 dark:border-emerald-900/40"
                 data-testid="practice-mode-indicator"
               >
                 <div className="flex items-center gap-2 mb-2">
-                  <Target className="w-4 h-4 text-emerald-700" />
-                  <span className="font-medium text-emerald-700">A position from your game</span>
+                  <Target className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                  <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                    A position from your game
+                  </span>
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  Start where the game turned. I’ll stay with you while you try a different plan.
-                </p>
+                {practicePosition.recall ? (
+                  <>
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      {practicePosition.recall}
+                    </p>
+                    <p className="text-sm text-foreground leading-relaxed mt-2">
+                      {practicePosition.question}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Start where the game turned. I’ll stay with you while you try a different plan.
+                  </p>
+                )}
               </motion.div>
             )}
 
