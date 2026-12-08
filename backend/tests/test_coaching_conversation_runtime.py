@@ -292,50 +292,60 @@ def test_the_turn_goes_into_reflection_sessions_and_keeps_his_words():
     assert coaching["coach_said"] == "He can just take it."
 
 
+def _recorded(db, user_id="u1"):
+    from services.coaching_conversation import ActKind, CoachAct
+    asyncio.run(record_turn(db, user_id=user_id, game_id="g1", move_number=17,
+                            facts=None, act=CoachAct(kind=ActKind.EXPLAIN, text="x")))
+    return db.reflection_sessions.writes[0]["update"]["$set"]
+
+
 def test_the_owners_pilot_turns_are_labelled_as_testing():
-    """§5: keep the pilot's own testing out of the first students' evidence.
+    """Keep the pilot's own testing out of the first students' evidence.
 
     The pilot runs on the owner's real production account, so nothing about
     the account itself separates his evaluation from a student being coached.
     The flag that opens the feature for him is what marks his rows.
     """
-    from services.coaching_conversation import ActKind, CoachAct
-
     db = FakeDB(users=FakeCollection([
         {"user_id": "owner", "feature_flags": {
             "coaching_conversation": {"enabled": True, "tester": True}}}]))
-    asyncio.run(record_turn(db, user_id="owner", game_id="g1", move_number=17,
-                            facts=None, act=CoachAct(kind=ActKind.EXPLAIN, text="x")))
-    doc = db.reflection_sessions.writes[0]["update"]["$set"]
-    assert doc["pilot_tester"] is True
+    assert _recorded(db, "owner")["evidence_class"] == "tester"
 
 
-def test_a_real_students_turns_are_not_labelled_as_testing():
+def test_a_real_students_turns_are_labelled_as_a_students():
     """An account the pilot is merely switched on for is still a student."""
-    from services.coaching_conversation import ActKind, CoachAct
-
     db = FakeDB(users=FakeCollection([
         {"user_id": "s1", "feature_flags": {
             "coaching_conversation": {"enabled": True}}}]))
-    asyncio.run(record_turn(db, user_id="s1", game_id="g1", move_number=17,
-                            facts=None, act=CoachAct(kind=ActKind.EXPLAIN, text="x")))
-    doc = db.reflection_sessions.writes[0]["update"]["$set"]
-    assert doc["pilot_tester"] is False
+    assert _recorded(db, "s1")["evidence_class"] == "student"
 
 
-def test_an_unreadable_account_is_not_guessed_to_be_a_tester():
-    """A failed read must not silently relabel a student's evidence."""
-    from services.coaching_conversation import ActKind, CoachAct
+def test_an_unreadable_account_is_unknown_not_a_student():
+    """Requirement 8: unknown tester status is never filed as student evidence.
 
+    An earlier version returned False here, which is the quiet direction to
+    fail in -- nothing downstream could tell an unreadable account's row from
+    a real measurement.
+    """
     class Broken(FakeCollection):
         async def find_one(self, *a, **kw):
             raise RuntimeError("no primary available")
 
-    db = FakeDB(users=Broken())
-    asyncio.run(record_turn(db, user_id="s1", game_id="g1", move_number=17,
-                            facts=None, act=CoachAct(kind=ActKind.EXPLAIN, text="x")))
-    doc = db.reflection_sessions.writes[0]["update"]["$set"]
-    assert doc["pilot_tester"] is False
+    assert _recorded(FakeDB(users=Broken()))["evidence_class"] == "unknown"
+
+
+def test_a_missing_account_is_unknown_not_a_student():
+    """No account found is not evidence about a student either."""
+    assert _recorded(FakeDB(users=FakeCollection([])))["evidence_class"] == "unknown"
+
+
+def test_the_three_labels_are_the_only_ones_written():
+    """A fourth value would break every query written against these three."""
+    from services.coaching_conversation_runtime import (
+        EVIDENCE_STUDENT, EVIDENCE_TESTER, EVIDENCE_UNKNOWN)
+
+    assert {EVIDENCE_TESTER, EVIDENCE_STUDENT, EVIDENCE_UNKNOWN} == {
+        "tester", "student", "unknown"}
 
 
 def test_a_failed_write_does_not_break_the_review():

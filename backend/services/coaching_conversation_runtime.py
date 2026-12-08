@@ -433,23 +433,41 @@ async def _turns_this_game(db: Any, user_id: str, game_id: str) -> List[Dict[str
     return out
 
 
-async def _is_pilot_tester(db: Any, user_id: str) -> bool:
-    """Is this account testing the pilot rather than being coached by it?
+# Three values, never two. A row is a tester's, a student's, or we do not know.
+EVIDENCE_TESTER = "tester"
+EVIDENCE_STUDENT = "student"
+EVIDENCE_UNKNOWN = "unknown"
+
+
+async def _evidence_class(db: Any, user_id: str) -> str:
+    """Whose evidence is this row -- a tester's, a student's, or unestablished?
 
     Read from the same per-user flag that opens the feature, so turning the
     pilot on for someone is also what decides how their rows are labelled --
     one place to set, not two that can disagree.
+
+    A failed read returns `unknown`, NOT `student`. An earlier version of this
+    returned False on failure, which silently filed an unreadable account's
+    conversation as genuine student evidence -- the quiet direction to fail in,
+    because nothing downstream could tell it from a real measurement. A
+    three-value label also makes the careless query impossible to write:
+    `{"evidence_class": "student"}` cannot accidentally sweep in an unknown,
+    the way `{"pilot_tester": {"$ne": true}}` would have.
     """
     try:
         doc = await db.users.find_one(
             {"user_id": user_id}, {"_id": 0, "feature_flags": 1})
     except Exception as exc:                               # noqa: BLE001
-        logger.debug("pilot tester flag unavailable for %s: %s", user_id, exc)
-        return False
-    flags = ((doc or {}).get("feature_flags") or {}).get("coaching_conversation")
+        logger.warning("evidence class unestablished for %s: %s", user_id, exc)
+        return EVIDENCE_UNKNOWN
+    if doc is None:
+        # The account itself could not be found. That is not a student either.
+        logger.warning("evidence class unestablished: no account for %s", user_id)
+        return EVIDENCE_UNKNOWN
+    flags = (doc.get("feature_flags") or {}).get("coaching_conversation")
     if not isinstance(flags, Mapping):
-        return False
-    return flags.get("tester") is True
+        return EVIDENCE_STUDENT
+    return EVIDENCE_TESTER if flags.get("tester") is True else EVIDENCE_STUDENT
 
 
 async def record_turn(
@@ -469,11 +487,17 @@ async def record_turn(
     Keeps what §5 asks for: his actual answer, the verified board context, the
     coach's tentative interpretation, and whether he contradicted it.
 
-    The row also records whether it came from someone testing the pilot rather
-    than from a student reviewing his game. The restricted pilot runs on the
-    owner's own production account, so without that mark his evaluation
-    conversations would be indistinguishable from the first real students'
-    and would quietly become part of their evidence.
+    The row also records WHOSE evidence it is -- a tester's, a student's, or
+    unestablished. The restricted pilot runs on the owner's own production
+    account, so without that mark his evaluation conversations would be
+    indistinguishable from the first real students' and would quietly become
+    part of their evidence.
+
+    The row is kept either way. §7 of the pilot approval asks that the owner's
+    conversations be preserved, because personal coaching memory and continuity
+    are exactly what he is evaluating -- so nothing here filters his history out
+    of the coach's own reading. The label only keeps him out of product-wide
+    measurement.
 
     It is read from the account's own pilot flag, NOT from
     `student.is_developer_testing`. Those two answer different questions.
@@ -492,7 +516,7 @@ async def record_turn(
         "game_id": game_id,
         "created_at": now,
         "updated_at": now,
-        "pilot_tester": await _is_pilot_tester(db, user_id),
+        "evidence_class": await _evidence_class(db, user_id),
         "coaching": {
             "move_number": move_number,
             "about": (f"move {move_number} {facts.played_san}" if facts
