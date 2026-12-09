@@ -180,6 +180,12 @@ describe("the first lesson", () => {
     expect(bodies("/probe/answer").map((b) => b.answer)).toEqual(["yes", "exf4", "exf4"]);
   });
 
+  test("the mute button is in the page, so the floating one cannot cover Skip", async () => {
+    await toMoments();
+    expect(el("sound-toggle")).not.toBeNull();
+    expect(el("hub-skip")).not.toBeNull();
+  });
+
   test("no arrow gives a position away", async () => {
     await toMoments();
     expect(el("board").dataset.arrows).toBe("[]");
@@ -399,7 +405,7 @@ describe("the first lesson", () => {
   test("asks what they meant before showing anything", async () => {
     await toDiscovery();
     expect(text()).toContain("What were you going for?");
-    expect(text()).toContain("Your move 4 was Ng5. You were White.");
+    expect(text()).toContain("On move 4, you played Ng5.");
     expect(el("idea-next")).toBeNull();
     expect(text()).not.toContain("PROVED MOMENT");
     await click("idea-attack:f7");

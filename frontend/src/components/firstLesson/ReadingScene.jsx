@@ -64,6 +64,7 @@ export default function ReadingScene({ gameId, wasLoss, found, onOpen, onStart, 
       title={title}
       lead={lead}
       testId="scene-reading"
+      sound={Boolean(trying && moment.item)}
       onSkip={ready ? undefined : onSkip}
     >
       {!failed && (

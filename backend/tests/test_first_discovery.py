@@ -78,6 +78,16 @@ def test_a_win_they_really_missed():
     assert m["kind"] == "missed" and m["before"].san(m["best"]) == "Qxh5"
 
 
+def test_taking_the_same_thing_with_another_piece_is_not_missing_it():
+    """White takes the queen with the bishop. The engine liked the knight."""
+    fen = "4k3/8/8/3q4/8/2N2B2/8/4K3 w - - 0 1"
+    spec = dict(moves="Bxd5 Ke7", color="white", costly=0, start=fen)
+    assert moment({**spec, "best": "Nxd5"}) is None
+    # Taking a pawn instead of that queen IS missing it.
+    fen = "4k3/8/8/3q4/6p1/2N2B2/8/4K3 w - - 0 1"
+    assert moment({**spec, "moves": "Bxg4 Ke7", "start": fen, "best": "Nxd5"})["kind"] == "missed"
+
+
 def test_a_piece_that_could_be_taken_but_was_not_is_not_mentioned():
     """It would be true, but the game never showed it to them."""
     assert moment({**KNIGHT_TAKEN, "moves": "e4 e5 Nf3 d6 Nc3 Be7 Ng5 Nf6"}) is None

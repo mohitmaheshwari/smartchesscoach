@@ -23,6 +23,12 @@ export default function DiscoveryScene({ gameId, onDone, onUnavailable }) {
   const unavailable = useRef(onUnavailable);
   unavailable.current = onUnavailable;
 
+  // On a phone what the coach says back is below the choices, out of sight.
+  const next = useRef(null);
+  useEffect(() => {
+    if (idea) next.current?.scrollIntoView?.({ block: "nearest" });
+  }, [idea]);
+
   useEffect(() => {
     let gone = false;
     callApi(`/onboarding/first-discovery/${gameId}`)
@@ -64,7 +70,7 @@ export default function DiscoveryScene({ gameId, onDone, onUnavailable }) {
       <Stage
         key="idea"
         title="What were you going for?"
-        lead={`Your move ${moment.move_number} was ${moment.san}. You were ${moment.you_are === "black" ? "Black" : "White"}.`}
+        lead={`Let’s look at one moment. On move ${moment.move_number}, you played ${moment.san}.`}
         testId="scene-discovery"
         aside={(
           <div className="fl-board">
@@ -101,7 +107,7 @@ export default function DiscoveryScene({ gameId, onDone, onUnavailable }) {
           {idea && <p className="fl-reply" data-testid="idea-reply">{idea.reply}</p>}
         </div>
         {idea && (
-          <div className="fl-actions">
+          <div className="fl-actions" ref={next}>
             <button type="button" className="fl-btn" data-testid="idea-next" onClick={() => setLooking(true)}>
               Look again with me
             </button>

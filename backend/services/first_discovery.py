@@ -89,9 +89,17 @@ def _moment(before: chess.Board, move: chess.Move, reply: Optional[chess.Move],
     if reply is not None and _wins_something(after, reply, won):
         return {"kind": "taken"}
     if best is not None and best != move and best in before.legal_moves \
-            and explain_best_move(before, best):
+            and _beats(before, best, won) and explain_best_move(before, best):
         return {"kind": "missed", "best": best}
     return None
+
+
+def _beats(before: chess.Board, best: chess.Move, won: int) -> bool:
+    """Is this worth telling someone whose own move took something too?
+
+    "There was something here for you" is wrong to say to a student who took
+    that same knight with another piece. Seen in the first real run."""
+    return won < MIN_GAIN_CP or captured_value_cp(before, best) > won
 
 
 def _best_by_position(evaluations: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
