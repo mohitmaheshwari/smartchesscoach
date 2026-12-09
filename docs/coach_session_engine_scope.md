@@ -750,3 +750,56 @@ pawn comes to b5 and hits it. Then your opponent plays Re8."
 - Known gap: a mate threat is said on the move card only. The coach's lines leave it out,
   because the mate check holds any mate word a line's own mate does not back.
 - Sessions are rebuilt at schema 7.
+
+## 16. Model games for an opening objective (T1 section 8, Mohit, 2026-12-09)
+
+Mohit's brief: "Select instructive model-game moments relevant to the opening and the
+student's learning objective. Explain how the opening leads to a particular middlegame
+plan. Do not simply recommend famous games without explaining their relevance. Reuse
+existing Watch With Coach functionality and approved game sources."
+
+### Existing surfaces (checked 2026-12-09)
+- Watch builds sessions only from the student's own games (`games` rows), and stops only
+  on costly moves and captures that look free (sections 9, 9.10).
+- The repo has no stored model-game moves. "Famous games" are name strings only
+  (`opening_teaching_db.py` famous_games, `structure_plan_database.py`,
+  `opening_mastery.py` model_games=[]).
+- `structure_plan_database.py` has hand-written plans for about six structures (IQP,
+  French Advance, Scheveningen, King's Indian, Carlsbad, rook endings). The Philidor and
+  most of the students' openings are not among them, and the text is unverified.
+- The Lichess masters database (explorer.lichess.ovh/masters) is already called by
+  `backend/lichess_opening_service.py`. It answers without a token (checked 2026-12-09)
+  and returns master games with full PGNs for any position.
+
+### What it is
+From an opening objective (e9's `/api/openings/coach` recommendation), the student opens a
+Watch session on one master game that reached their teaching position and played the move
+they are learning. The coach stops where it matters: first at the teaching position
+("What would you play here?", with the move card from section 12), then where the plan
+of that opening shows in the middlegame. It says why this game is relevant to the
+student, from the objective's own words.
+
+### What the user sees
+    WATCH WITH COACH · Model game · Philidor Defence
+    Why this game: your Philidor games turn on one decision at move 4.
+    [board]  Stop 1: What would you play here?   (the student's own move, then ...exd4)
+             Stop 2: Black has castled and the pieces are out. Now the pawns go to b5
+                     and a5, attacking the knight on c3 and the king behind it.
+             Stop 3: ...
+
+### How it works
+- Launch: e9 fills `recommendation.practice.watch_with_coach` with
+  `{available, reason, href: "/watch/model?fen=&move=&color=&objective="}` (proposed to e9
+  2026-12-09; not yet agreed).
+- Source: the masters database's top games for the position after the move, preferring a
+  game the learning side did not lose, at classical or rapid speed.
+- Plan moments: the middlegame moves of the learning side that the board proves matter
+  (section 15 reasons: pawn breaks that attack a pawn, pieces reaching attacking squares,
+  castling sides), at most three stops. The writer tells them only from those facts.
+- Built once per (position, move) and shared by every student.
+
+### Open questions
+1. Is the Lichess masters database an "approved game source"? (Mohit)
+2. The launch contract with e9 (sent 2026-12-09).
+3. Where the build runs: the PC worker (as now) or the backend, since a model game needs
+   no Maia screen.
