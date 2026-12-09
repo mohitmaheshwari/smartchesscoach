@@ -118,7 +118,8 @@ function Session({ rec, reduce, onStart }) {
   const modelGame = useModelGame(rec.board?.answer_hidden ? null : rec.practice?.watch_with_coach);
   const play = rec.practice?.play_with_coach;
   const opening = rec.opening;
-  const evidence = (rec.evidence || []).length >= 2 ? rec.evidence.slice(0, 3) : [];
+  // The server sends one game only when it is talking about one game.
+  const evidence = (rec.evidence || []).slice(0, 3);
 
   return (
     <section

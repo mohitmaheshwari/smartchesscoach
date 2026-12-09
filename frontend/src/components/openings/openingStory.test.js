@@ -74,3 +74,22 @@ test("pawn shape: keeps pawns and kings, and says only what is on the squares", 
   ]);
   expect(pawnShape("nonsense", "white")).toBeNull();
 });
+
+test("a moment they handled well is their own move, not a stronger one", () => {
+  const r = rec({ objective: { kind: "handled_well" } });
+  r.board.arrows = [r.board.arrows[1]];
+  const { frames, stages } = buildStory(r);
+  expect(stages.map((s) => s.label)).toEqual(["How you get here", "Your move"]);
+  expect(frames[frames.length - 1].caption).toBe("You moved the pawn. That was the best move.");
+});
+
+test("the spot they reach most shows the best answer, or asks for it", () => {
+  const r = rec({ objective: { kind: "common_position" } });
+  r.board.arrows = [r.board.arrows[1]];
+  const told = buildStory(r);
+  expect(told.frames[0].caption).toBe("This spot keeps coming up in your games.");
+  expect(told.frames[told.frames.length - 1].caption).toBe("Moving the pawn is the best answer.");
+  r.board.arrows = [];
+  r.board.answer_hidden = true;
+  expect(buildStory(r).stages.map((s) => s.id)).toEqual(["line", "find"]);
+});
