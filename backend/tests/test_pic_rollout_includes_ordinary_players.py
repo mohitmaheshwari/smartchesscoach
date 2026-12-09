@@ -67,3 +67,49 @@ def test_the_normalisation_matches_the_exclusion_checks(monkeypatch):
     # the same expression the exclusion checks use
     assert str(None or "user").strip().lower() == "user"
     assert focus_bridge._pic_fields_eligible(None) is True
+
+
+# ---------------------------------------------------------------------------
+# "all" means all, on BOTH rollouts
+#
+# Listing roles had already excluded people twice. The `all` sentinel was
+# added to the Home coaching context for that reason, and only there -- so
+# the phrase that means "everyone" worked on one gate on the page and was
+# read as a literal role name by the other.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", [None, "", "user", "student", "coach",
+                                  "admin", "super_admin", "a_role_invented_later"])
+def test_all_opens_pic_to_every_role(monkeypatch, role):
+    monkeypatch.setenv("PERSONAL_IMPROVEMENT_CYCLE_ROLES", "all")
+    monkeypatch.setattr(focus_bridge, "_pic_flag_enabled", lambda: True)
+    assert focus_bridge._pic_fields_eligible(role) is True, (
+        f"role {role!r} was shut out of a rollout set to 'all'")
+
+
+def test_all_does_not_defeat_the_kill_switch(monkeypatch):
+    monkeypatch.setenv("PERSONAL_IMPROVEMENT_CYCLE_ROLES", "all")
+    monkeypatch.setattr(focus_bridge, "_pic_flag_enabled", lambda: False)
+    for role in (None, "user", "student", "admin"):
+        assert focus_bridge._pic_fields_eligible(role) is False
+
+
+def test_the_two_rollouts_agree_on_what_all_means(monkeypatch):
+    """The same student, the same page, two gates: they must not disagree."""
+    monkeypatch.setenv("PERSONAL_IMPROVEMENT_CYCLE_ROLES", "all")
+    monkeypatch.setenv("COACHING_CONTEXT_V1_ROLES", "all")
+    monkeypatch.setattr(focus_bridge, "_pic_flag_enabled", lambda: True)
+    for role in (None, "user", "student"):
+        assert (focus_bridge._pic_fields_eligible(role)
+                is focus_bridge._role_is_in_rollout(role) is True)
+
+
+@pytest.mark.parametrize("configured", ["Admin,User", "ALL", " All "])
+def test_a_rollout_list_is_case_insensitive(monkeypatch, configured):
+    """Set, read back, logged as set -- and matching nobody. It had to be
+    lower-cased here because the role is lower-cased before comparison."""
+    monkeypatch.setenv("PERSONAL_IMPROVEMENT_CYCLE_ROLES", configured)
+    monkeypatch.setattr(focus_bridge, "_pic_flag_enabled", lambda: True)
+    assert focus_bridge._pic_fields_eligible("user") is True, (
+        f"PERSONAL_IMPROVEMENT_CYCLE_ROLES={configured!r} matched no one")
