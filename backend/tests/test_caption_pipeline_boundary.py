@@ -1119,9 +1119,8 @@ class TestCoachExtras:
         assert "two" in d.coach_extras.explanation.lower()
 
     def test_capture_free_piece_populates_correctly(self):
-        """Coach captures an undefended pawn — should fire the
-        coach_capture_free variant with explanation referencing the
-        captured piece type + square.
+        """Coach captures an undefended pawn — the coach_capture variant
+        names the captured piece and its square, and says it is lost.
 
         The older position kept the black queen on d8, which defends d5, so
         the pawn was not free at all and the pipeline correctly chose
@@ -1147,12 +1146,9 @@ class TestCoachExtras:
         extras = d.coach_extras
         assert extras is not None
         assert extras.move_san == "Nxd5"
-        # The undefended-target template should mention "undefended"
-        # and the target square d5 — text exact match is brittle, just
-        # check the substrings.
-        assert "undefended" in extras.explanation.lower()
-        assert "d5" in extras.explanation
-        # coach_capture_free carries no plan by design -- the teaching sits in
+        assert extras.explanation == (
+            "Nxd5 takes your pawn on d5, and you cannot take back.")
+        # coach_capture carries no plan by design -- the teaching sits in
         # teaching_point and in the question put to the player.
         assert extras.teaching_point != ""
         assert extras.hint_for_user != ""

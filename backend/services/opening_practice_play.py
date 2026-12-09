@@ -254,10 +254,31 @@ def _was_stopped(session: Mapping[str, Any]) -> bool:
                for d in session.get("coaching_decisions") or [])
 
 
+def _why_better(fen: str, played_san: str, better_san: str,
+                reply_line: Optional[List[str]]) -> Optional[str]:
+    """Why the other move was stronger: what it does, and what the student's
+    own move lets the opponent do. Both are the opening coach's own checks of
+    the board and the engine's reply; a part neither proves is left out."""
+    from services.opening_coach import teaching_point, what_better_does, what_it_allows
+    reply = (reply_line or [None])[0]
+    parts = []
+    does = what_better_does(fen, played_san, better_san) or ""
+    # "Puts your knight on d4" only says the move over again.
+    if does and not does.startswith("The better move puts your "):  # allow-noncentral-caption: board fact
+        parts.append(re.sub(r"(^|(?<=\. ))The better move ", "It ", does))  # allow-noncentral-caption: board fact
+    allows = what_it_allows(fen, played_san, better_san, reply)
+    if allows and allows.startswith("Then your opponent "):
+        parts.append(f"After {played_san}, {allows[len('Then '):]}")  # allow-noncentral-caption: board fact
+    elif allows and allows.startswith("Then the "):
+        parts.append(f"After {played_san} comes {reply}, and {allows[len('Then '):]}")  # allow-noncentral-caption: board fact
+    if not parts:
+        return (teaching_point(fen, played_san, better_san) or {}).get("why")
+    return " ".join(parts)
+
+
 async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
                  move: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """Judge the first move once, and write down what the student did."""
-    from services.opening_coach import teaching_point
     from services.opening_learning import (
         SOUND_CP, answer_was_just_shown, record_objective_evidence)
     from services.opening_practice_evidence import evaluate_practice_alternative
@@ -287,7 +308,7 @@ async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
             text = "Good move. I had another one in mind, and yours is just as good."  # allow-noncentral-caption: engine fact
         else:
             verdict = "missed"
-            why = (teaching_point(practice["fen"], san, snap["better_san"]) or {}).get("why")
+            why = _why_better(practice["fen"], san, board.san(better), checked.get("reply_line"))
             text = f"The stronger move was {board.san(better)}." + (f" {why}" if why else "")  # allow-noncentral-caption: engine fact
     lesson = snap.get("lesson_key") or practice.get("lesson_key")
     helped = bool(grades or practice.get("hint_used") or _was_stopped(session))
@@ -315,6 +336,23 @@ def _clean(text: Optional[str]) -> Optional[str]:
     return text if text and len(text) <= NOTE_MAX and not re.search(r"\d", bare) else None
 
 
+def _capture_words(last: Mapping[str, Any], user_color: str,
+                   history: List[Mapping[str, Any]]) -> Optional[str]:
+    """What the coach's card would say of the coach's own capture."""
+    if "x" not in str(last.get("move") or "") or _board(last.get("fen_before")) is None:
+        return None
+    try:
+        from services.live_v5_teaching import coach_move_narration_for_live_move
+        said = coach_move_narration_for_live_move(
+            fen_before=last["fen_before"], played_san=last["move"], user_color=user_color,
+            move_history_san=[m["move"] for m in history if m.get("move")],
+            full_move_number=chess.Board(last["fen_before"]).fullmove_number)
+    except Exception:
+        logger.exception("opening practice: capture not described")
+        return None
+    return (said or {}).get("explanation") or None
+
+
 def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
                   brief: bool = False) -> Optional[str]:
     """One short line about the opponent's last move, or None. `brief` when
@@ -329,10 +367,15 @@ def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
     step = (index.get(before) or {}).get(last.get("uci"))
     lesson = _lesson(practice.get("lesson_key"))
     own_side = str(lesson.get("color") or "").lower() == practice["user_color"]
+    # Something of the student's is gone: that comes before any lesson. The
+    # words are the coach's usual ones for a capture (R17, caption_pipeline).
+    taken = _capture_words(last, practice["user_color"], history)
+    if taken:
+        return taken if history[-1] is last else None  # already answered
     parts = []
-    if any(r.get("pos") == before and r.get("uci") == last.get("uci")
-           for r in practice.get("replies") or []):
-        parts.append("Players in your own games answered this way too.")
+    if not brief and any(r.get("pos") == before and r.get("uci") == last.get("uci")
+                         for r in practice.get("replies") or []):
+        parts.append("You have met this reply in your own games.")
     # The lesson speaks from its own side of the board, so its words about
     # the opponent are only right for a student on that side.
     if step and own_side:
