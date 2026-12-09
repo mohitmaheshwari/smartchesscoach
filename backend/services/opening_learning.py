@@ -29,7 +29,7 @@ import hashlib
 import io
 import logging
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 import chess
@@ -48,6 +48,9 @@ SOUND_CP = 20
 # The student has had this many goes at the same step; offering it a further
 # time is the repetition Mohit's brief forbids, so something else comes first.
 STUCK_AFTER = 2
+
+# Finding a move minutes after being shown it is remembering, not finding.
+SAME_SITTING = timedelta(hours=1)
 
 STATUS_TEXT = {
     "in_progress": "You tried this one. You have not found the move yet.",
@@ -128,6 +131,19 @@ async def record_objective_evidence(db, user_id: str, opening_key: str,
         upsert=True,
     )
     return True
+
+
+async def answer_was_just_shown(db, user_id: str, opening_key: str, objective_key: str,
+                                now: Optional[datetime] = None) -> bool:
+    """Did the student see this move in the lesson, or in a helped try, in
+    the same sitting? Then finding it now is not finding it alone."""
+    row = await db.user_opening_mastery.find_one(
+        {"user_id": user_id, "opening_key": opening_key},
+        {"_id": 0, "objective_evidence": 1}) or {}
+    ev = (row.get("objective_evidence") or {}).get(evidence_id(objective_key)) or {}
+    now = now or datetime.now(timezone.utc)
+    shown = [_dt(ev.get(f"last_{e}")) for e in ("studied", "missed", "assisted")]
+    return any(d and now - d < SAME_SITTING for d in shown)
 
 
 # ── reading ─────────────────────────────────────────────────────────────────

@@ -412,15 +412,21 @@ def teaching_point(fen: str, played_san: str, better_san: str) -> Optional[Dict[
 
 
 def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
-                    idea: Optional[str]) -> Dict[str, str]:
+                    idea: Optional[str], reveal: bool = True) -> Dict[str, str]:
     """Title and why, in short plain sentences. The moves are on the board
-    (the played and better arrows), so the words never need to name them."""
+    (the played and better arrows), so the words never need to name them.
+
+    `reveal=False` when the next step is to find the move: the words then
+    stop before the answer."""
     side = "White" if obj["player_color"] == "white" else "Black"
     name = _name(family_name)
     when = often(int(obj.get("games") or 0))
     kind = obj.get("kind") or "early_decision"
     point = (teaching_point(str(obj.get("fen") or ""), str(obj.get("played_san") or ""),
                             str(obj.get("better_san") or "")) or {})
+    if not reveal:
+        idea, point = None, {"title": point.get("title"),
+                             "why": "Now find the stronger one."}  # allow-noncentral-caption: engine fact
     title = plain(idea) or point.get("title")
     if kind == "unexpected_reply":
         point_why = point.get("why") or "There is a stronger answer."  # allow-noncentral-caption: engine fact
@@ -1085,11 +1091,18 @@ def _recommend(objectives, families, mastery_by_key, game_date,
         fam = obj.get("family")
         lesson_key = (fam or {}).get("lesson_key")
         colour = obj["player_color"]
-        text = _objective_text(obj, (fam or {}).get("name"), objective_idea(obj, lesson_key))
+        # Past the lesson, the student is asked to find the move. Drawing the
+        # answer on the way to the board would make "on your own" untrue.
+        finding = bool(lesson_key) and status in _CTA
+        text = _objective_text(obj, (fam or {}).get("name"), objective_idea(obj, lesson_key),
+                               reveal=not finding)
+        arrows = [{"from": obj["played"][0], "to": obj["played"][1], "kind": "played"}]
+        if not finding:
+            arrows.append({"from": obj["better"][0], "to": obj["better"][1], "kind": "better"})
         if lesson_key:
             href = f"/openings/{lesson_key}?player_color={colour}&objective={quote(obj['key'], safe='')}"
             # Having been through the lesson, the next step is the move itself.
-            if status in _CTA:
+            if finding:
                 href += "&practice=1"
             label = _CTA.get(status, "Start the session")
         else:
@@ -1102,9 +1115,9 @@ def _recommend(objectives, families, mastery_by_key, game_date,
                         if fam else None),
             "board": {"fen": obj["fen"], "orientation": colour,
                       "line_san": obj.get("line_san") or [],
-                      "better_line_san": [obj["better_san"]],
-                      "arrows": [{"from": obj["played"][0], "to": obj["played"][1], "kind": "played"},
-                                 {"from": obj["better"][0], "to": obj["better"][1], "kind": "better"}]},
+                      "better_line_san": [] if finding else [obj["better_san"]],
+                      "answer_hidden": finding,
+                      "arrows": arrows},
             "evidence": _evidence(obj, game_date),
             "status": status,
             "status_text": STATUS_TEXT.get(status),
