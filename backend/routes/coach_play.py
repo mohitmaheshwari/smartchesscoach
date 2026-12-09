@@ -839,12 +839,19 @@ async def record_practice_attempt(
 ):
     """Grade one practice move against the objective and record the attempt.
 
-    The grade uses the prover the objective is defined by -- no engine, so
-    this is a fast call. The record goes to `training_solve_attempts`, the
-    store that already holds attempts in a resolvable `game_<id>_m<n>` form,
-    carrying the five things the directive asks be preserved: the exact
-    starting position, the objective, the source reference, the move actually
-    played, and whether help was given.
+    piece_safety is graded by its prover, with no engine. missed_tactic spends
+    one engine search here, and deliberately: the request carries the move list
+    the client was served, and a client is not the authority on what counts as
+    a right answer. The same `endorse_target` the selection ran re-establishes
+    from the position itself which nominated move is worth asking for and which
+    OTHER moves the engine rates alongside its best -- so a student who finds a
+    different good move is told they found one instead of being marked wrong.
+
+    The record goes to `training_solve_attempts`, the store that already holds
+    attempts in a resolvable `game_<id>_m<n>` form, carrying the five things
+    the directive asks be preserved: the exact starting position, the
+    objective, the source reference, the move actually played, and whether
+    help was given.
     """
     global db
     if db is None:
@@ -856,8 +863,8 @@ async def record_practice_attempt(
         raise HTTPException(status_code=404, detail="Not available.")
 
     from services.objective_practice import (
-        ASSIST_HINT, ASSIST_NONE, attempt_record, grade_attempt,
-        practice_objective_for,
+        ASSIST_HINT, ASSIST_NONE, attempt_record, endorse_target,
+        grade_attempt, practice_objective_for,
     )
 
     if practice_objective_for(request.objective_key) is None:
@@ -866,11 +873,32 @@ async def record_practice_attempt(
             detail=f"No practice objective is defined for {request.objective_key!r}.",
         )
 
+    targets = list(request.target_moves or [])
+    accepted: list = []
+    if request.objective_key == "missed_tactic" and targets:
+        verdict = await _asyncio.to_thread(endorse_target, request.fen, targets)
+        if verdict["status"] == "endorsed":
+            targets = [e["uci"] for e in verdict["endorsed"]]
+            accepted = verdict["accepted"]
+        elif verdict["status"] == "rejected":
+            # The position was only served after an endorsement passed, so a
+            # rejection here means the client sent a move list this position
+            # does not support. Grade on nothing rather than on its word.
+            logger.warning("practice-attempt: engine rejects the claimed "
+                           "targets %s (%s)", targets, verdict["detail"][:160])
+            targets = []
+        else:
+            # No engine. Keep the move list the selection already endorsed
+            # rather than refusing to grade a student who has just answered.
+            logger.warning("practice-attempt: no engine verdict (%s)",
+                           verdict["detail"][:160])
+
     situation = {
         "topic_key": request.objective_key,
         "fen": request.fen,
         "position_id": request.position_id,
-        "target_moves": request.target_moves,
+        "target_moves": targets,
+        "accepted_moves": accepted,
         "source": {},
     }
     graded = grade_attempt(situation, request.move)

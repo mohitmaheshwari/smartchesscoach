@@ -32,9 +32,30 @@ papered over:
     time_management 11 users  not a board objective at all
 
 So 43 of 60 users (72%) can be handed practice today and 17 cannot.
+
+One position does not become a lesson just because a detector named it. The
+chain a missed_tactic position has to clear before a student sees it, in order
+and each with its own job:
+
+    the detector nominates     `tactic_opportunity`, already stored
+    a board prover rejects     `_moves_that_actually_win`: no engine, drops a
+      what provably loses      nomination that loses material outright
+    the stored engine verdict  `comparative_claim_holds`: the move actually
+      supports the comparison  played has to reach the error label
+    the engine endorses the    `endorse_target`: the move the student will be
+      move as worth finding    asked for has to be one the engine would ask
+                               for in that position
+    the recall sentence is     `caption_pipeline.build_practice_recall`
+      board-verified
+
+Added 2026-12-09, reviewer: dropping a false sentence about a nominated move
+left the inferior move itself still being taught. A nomination is a
+nomination; the engine is what says whether finding it is worth a student's
+time. Where it cannot say, nothing is served.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -147,9 +168,14 @@ def _moves_that_actually_win(fen: Optional[str],
     this prover scores the bad nomination Nxe4 at **+300** and does NOT reject
     it, because the refutation (d5, forking bishop and knight) costs the piece
     a ply beyond its horizon. It does reject Nxh7 at -100. So this gate removes
-    nominations that provably lose material; it is NOT a defence against that
-    specific position, and the wording in `grade_attempt` carries that weight
-    instead. Deepening the search would be a new prover, which is out of scope.
+    nominations that provably lose material, and that is ALL it does.
+
+    It is deliberately kept as the cheap first pass -- a board-only check needs
+    no engine and answers the objective's own question, "is there material to
+    be won here" -- but it is no longer the last word. Whether the surviving
+    nomination is a move worth asking a student to find is settled by
+    `endorse_target`, which does reject the Nxe4 case (354cp below the best
+    move at depth 18, measured in the prod container 2026-12-09).
     """
     if not fen or not moves:
         return []
@@ -173,6 +199,150 @@ def _moves_that_actually_win(fen: Optional[str],
         if gain is not None and gain >= MIN_TACTIC_GAIN_CP:
             kept.append(uci)
     return kept
+
+
+# ---------------------------------------------------------------------------
+# does the nominated target actually serve the lesson?
+# ---------------------------------------------------------------------------
+# Reviewer, 2026-12-09: removing the false sentence "Nxe4 wins material" left
+# an inferior teaching TARGET behind. A detector nomination is a nomination.
+# Whether going and finding that move is worth a student's time is a question
+# about the position, and the engine is what answers it.
+#
+# These three numbers are not new thresholds:
+#
+#   depth 16   `candidate_quality` records the measurement behind using 18 for
+#              ranking alternatives (two moves 14cp apart at depth 12 were
+#              56cp apart at 18, with a different move best), so 12 is unsafe
+#              for exactly this job. Measured on the reviewer's position in the
+#              prod container on 2026-12-09, nice 19, multipv 8: depth 12
+#              0.40s, 14 0.77s, 16 0.78s, 18 2.15s. The verdict here is the
+#              same at every one of those depths -- the nomination sits 245cp
+#              (d12) to 357cp (d16) below the best move -- so this takes the
+#              deepest search that stays under a second rather than paying
+#              2.15s per position to reach the same answer.
+#   margin     COMPARATIVE_CP_FLOOR, the floor this codebase already uses for
+#              "the engine calls this an error" (is_critical is set by
+#              cp_loss >= 100). A move that far below the best move is one the
+#              engine would mark as a mistake if the student played it, and
+#              asking a student to go and find a move the engine would mark as
+#              a mistake is the defect being fixed. Not a new number.
+#   budget     at most this many positions get an engine search in one request,
+#              so a slow box cannot turn the sidebar into a stall. The
+#              remaining candidates keep their turn on a later request.
+PRACTICE_ENGINE_DEPTH = 16
+PRACTICE_ENGINE_MULTIPV = 8
+ENGINE_CHECK_BUDGET = 3
+
+
+def endorse_target(fen: Optional[str], nominations: Sequence[str],
+                   played_uci: Optional[str] = None, *,
+                   engine: Any = None,
+                   depth: int = PRACTICE_ENGINE_DEPTH) -> Dict[str, Any]:
+    """Ask the engine whether these nominations are worth going to find.
+
+    No new prover and no new engine wrapper: this is `candidate_quality`,
+    the module the Judgment rows already use for "what were the other
+    choices worth". It is mover-relative by `score.pov(board.turn)`, keeps a
+    mate separate from a centipawn score, and abstains with a stated reason.
+
+    A nomination is endorsed when it is within `COMPARATIVE_CP_FLOOR` of the
+    engine's best move in that position. The comparison runs on
+    `Candidate.order_key()` rather than `loss_of()` on purpose: order_key
+    puts a mate beyond any centipawn value, so mate-vs-mate compares as a
+    couple of points apart (the mate_in_one branch keeps working) while
+    mate-vs-centipawns comes out astronomically apart (a quiet move is not
+    endorsed when mate is on the board). `loss_of()` returns None the moment
+    either side is a mate, which would read as "cannot tell" for a case the
+    ranking answers perfectly well.
+
+    Returns a dict, never raises:
+
+        status    "endorsed"   at least one nomination survived
+                  "rejected"   the engine scored every nomination too far
+                               below the best move to ask for
+                  "unavailable" no engine, or it declined to answer
+        endorsed  the nominations that survived, best first
+        accepted  every move the engine rates within the margin of its best,
+                  which is what makes "a different good move" gradeable as
+                  right instead of wrong
+        best      the engine's first choice
+        detail    plain words naming what happened, for the evidence trail
+
+    "unavailable" is NOT a pass. A target that cannot be checked does not get
+    served; the caller abstains, which is what the reviewer asked for when
+    the lesson cannot be supported.
+    """
+    out: Dict[str, Any] = {
+        "status": "unavailable", "endorsed": [], "accepted": [],
+        "best": None, "depth": depth, "margin_cp": COMPARATIVE_CP_FLOOR,
+        "detail": "",
+    }
+    if not fen or not nominations:
+        out["detail"] = "nothing to check"
+        return out
+
+    import chess
+
+    from services.candidate_quality import compute, open_analysis_engine
+
+    try:
+        board = chess.Board(str(fen))
+    except ValueError:
+        out["detail"] = "the position does not parse"
+        return out
+
+    own_engine = None
+    try:
+        if engine is None:
+            own_engine = engine = open_analysis_engine()
+        quality = compute(board, engine, depth=depth,
+                          multipv=PRACTICE_ENGINE_MULTIPV,
+                          played_uci=played_uci)
+    except Exception as exc:                                   # noqa: BLE001
+        out["detail"] = "the engine could not be reached: %s" % (str(exc)[:120],)
+        return out
+    finally:
+        if own_engine is not None:
+            try:
+                own_engine.quit()
+            except Exception:                                  # noqa: BLE001
+                pass
+
+    if not quality.available:
+        out["detail"] = str(quality.abstain_reason or "the engine abstained")
+        return out
+
+    best = quality.best
+    out["depth"] = quality.depth or depth
+    out["best"] = {"uci": best.uci, "san": best.san}
+    bar = best.order_key() - COMPARATIVE_CP_FLOOR
+    out["accepted"] = [{"uci": c.uci, "san": c.san}
+                       for c in quality.candidates if c.order_key() >= bar]
+
+    endorsed = [{"uci": c.uci, "san": c.san} for c in quality.candidates
+                if c.order_key() >= bar
+                and c.uci.lower() in {str(n).lower() for n in nominations}]
+    if endorsed:
+        out["status"] = "endorsed"
+        out["endorsed"] = endorsed
+        out["detail"] = ("the engine rates %s with its own best move (%s)"
+                         % (endorsed[0]["san"], best.san))
+        return out
+
+    out["status"] = "rejected"
+    gaps = []
+    for uci in nominations:
+        cand = quality.by_uci(str(uci).lower())
+        if cand is None:
+            gaps.append("%s is not among the engine's top %d moves"
+                        % (uci, PRACTICE_ENGINE_MULTIPV))
+        else:
+            gaps.append("%s is %dcp below %s"
+                        % (cand.san, best.order_key() - cand.order_key(),
+                           best.san))
+    out["detail"] = "; ".join(gaps)
+    return out
 
 
 OBJECTIVES: Dict[str, PracticeObjective] = {
@@ -499,6 +669,7 @@ async def select_practice_situation(db, user_id: str,
     skipped_served = 0
     skipped_unprovable = 0
     skipped_irrelevant = 0
+    shortlist: List[Tuple[Mapping[str, Any], str, List[str], str]] = []
     for row in rows:
         ref = position_reference(row.get("game_id"), row.get("move_number"))
         if position_is_resting(history.get(ref)):
@@ -513,57 +684,79 @@ async def select_practice_situation(db, user_id: str,
             # sentence on 2026-12-09.
             targets = _moves_that_actually_win(row.get("fen_before"),
                                                targets or [])
-        if objective.topic_key == "missed_tactic" and not targets:
-            # The row qualified on one branch but carries no provable move;
-            # nothing to ask the student for.
-            skipped_unprovable += 1
-            continue
+            if not targets:
+                # The row qualified on one branch but carries no provable move;
+                # nothing to ask the student for.
+                skipped_unprovable += 1
+                continue
         holds, why = comparative_claim_holds(objective.topic_key, row)
         if not holds:
             # The objective's own detector fired, but the evidence does not
             # support asking this student to find something better HERE.
             skipped_irrelevant += 1
             continue
-        recall = _recall(objective.topic_key, row)
-        return {
-            "schema_version": SCHEMA_VERSION,
-            "has_practice": True,
-            "topic_key": objective.topic_key,
-            "position_id": ref,
-            "fen": row.get("fen_before"),
-            "to_move": _side_to_move(row.get("fen_before")),
-            "student_color": row.get("color"),
-            "question": objective.question,
-            "recall": recall["text"],
-            "recall_verified": recall["verified"],
-            "played_before": row.get("move_san"),
-            "played_before_uci": row.get("move_uci"),
-            "target_moves": targets,
-            "relevance": why,
-            "source": {
-                "game_id": row.get("game_id"),
-                "move_number": row.get("move_number"),
-                "ply": row.get("ply"),
-                "phase": row.get("phase"),
-            },
-            "instruction_text": (focus or {}).get("instruction_text"),
-        }
+        if not targets:
+            # piece_safety nominates no move at all -- it is graded by running
+            # the prover on whatever the student plays -- so there is no target
+            # to put to the engine. Its claim is about the move that WAS made.
+            return _situation(objective, row, ref, targets, why, focus)
+        # A nominated move is a nomination. Whether it is worth going to find
+        # is a question about the position, so it waits for the engine.
+        shortlist.append((row, ref, list(targets), why))
 
-    # Two different reasons the loop can fall through, and they are not the
+    # The engine pass. One search per position, at most ENGINE_CHECK_BUDGET of
+    # them, in a worker thread so a slow box cannot hold up the event loop.
+    skipped_inferior = 0
+    engine_unavailable = ""
+    if shortlist:
+        checked = await asyncio.to_thread(_endorse_shortlist,
+                                          shortlist[:ENGINE_CHECK_BUDGET])
+        for (row, ref, targets, why), verdict in zip(shortlist, checked):
+            if verdict["status"] == "endorsed":
+                endorsed = [e["uci"] for e in verdict["endorsed"]]
+                logger.info("objective_practice: engine endorsed %s for %s (%s)",
+                            endorsed[0], ref, verdict["detail"])
+                return _situation(objective, row, ref, endorsed, why, focus,
+                                  endorsement=verdict)
+            if verdict["status"] == "rejected":
+                skipped_inferior += 1
+                logger.info("objective_practice: engine rejected %s for %s (%s)",
+                            targets, ref, verdict["detail"])
+            else:
+                engine_unavailable = verdict["detail"]
+                logger.warning("objective_practice: no engine verdict for %s (%s)",
+                               ref, verdict["detail"])
+                break
+
+    # Several different reasons the loop can fall through, and they are not the
     # same thing to say. "Already practised" is progress; "nothing provable"
     # is a gap in the evidence, and reporting the first when the second is
     # true would hide it.
-    if skipped_served and not (skipped_unprovable or skipped_irrelevant):
+    if engine_unavailable:
+        # Not a pass. A target nobody checked does not get served.
+        return _refusal("engine_unavailable",
+                        "Could not check with the engine whether the move on "
+                        "offer here is worth finding, so no position is set. "
+                        "(%s)" % (engine_unavailable[:160],), topic_key)
+    if skipped_inferior and not (skipped_served or skipped_unprovable
+                                 or skipped_irrelevant):
+        return _refusal("no_endorsed_target",
+                        "The moves nominated for this objective are not ones "
+                        "the engine would ask for in those positions, so there "
+                        "is nothing worth practising yet.", topic_key)
+    if skipped_served and not (skipped_unprovable or skipped_irrelevant
+                               or skipped_inferior):
         return _refusal("all_positions_resting",
                         "Every position this objective is about was practised "
                         "recently. They come back round once they have rested.",
                         topic_key)
-    if skipped_unprovable and not skipped_served:
+    if skipped_unprovable and not (skipped_served or skipped_inferior):
         return _refusal("no_provable_target",
                         "The decisions on record for this objective name no "
                         "move that can be proved, so there is nothing to ask "
                         "for.", topic_key)
-    if skipped_irrelevant and not (skipped_served or skipped_unprovable):
+    if skipped_irrelevant and not (skipped_served or skipped_unprovable
+                                   or skipped_inferior):
         return _refusal("no_relevant_position",
                         "The decisions on record for this objective do not "
                         "support asking the student to find something better.",
@@ -571,8 +764,82 @@ async def select_practice_situation(db, user_id: str,
     return _refusal("no_unserved_provable_position",
                     f"Of {len(rows)} recorded decisions, {skipped_served} were "
                     f"recently practised, {skipped_unprovable} name no provable "
-                    f"move and {skipped_irrelevant} do not support the "
-                    f"comparison.", topic_key)
+                    f"move, {skipped_irrelevant} do not support the comparison "
+                    f"and {skipped_inferior} name a move the engine would not "
+                    f"ask for.", topic_key)
+
+
+def _endorse_shortlist(entries: Sequence[Tuple[Mapping[str, Any], str,
+                                               List[str], str]]
+                       ) -> List[Dict[str, Any]]:
+    """Endorse candidates in order, on ONE engine, stopping at the first pass.
+
+    Sync on purpose: the engine is a sync subprocess and the caller hands this
+    to a worker thread. The engine is opened once for the whole shortlist
+    rather than per position, and closed whatever happens.
+    """
+    from services.candidate_quality import open_analysis_engine
+
+    results: List[Dict[str, Any]] = []
+    engine = None
+    try:
+        engine = open_analysis_engine()
+    except Exception as exc:                                   # noqa: BLE001
+        return [{"status": "unavailable", "endorsed": [], "accepted": [],
+                 "best": None, "depth": PRACTICE_ENGINE_DEPTH,
+                 "margin_cp": COMPARATIVE_CP_FLOOR,
+                 "detail": "no analysis engine could be opened: %s"
+                           % (str(exc)[:120],)}]
+    try:
+        for row, _ref, targets, _why in entries:
+            verdict = endorse_target(row.get("fen_before"), targets,
+                                     row.get("move_uci"), engine=engine)
+            results.append(verdict)
+            if verdict["status"] in ("endorsed", "unavailable"):
+                break
+    finally:
+        try:
+            engine.quit()
+        except Exception:                                      # noqa: BLE001
+            pass
+    return results
+
+
+def _situation(objective: PracticeObjective, row: Mapping[str, Any], ref: str,
+               targets: Optional[Sequence[str]], why: str,
+               focus: Optional[Mapping[str, Any]],
+               endorsement: Optional[Mapping[str, Any]] = None
+               ) -> Dict[str, Any]:
+    """The situation handed to the student, once it has earned being served."""
+    recall = _recall(objective.topic_key, row)
+    accepted = list((endorsement or {}).get("accepted") or [])
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "has_practice": True,
+        "topic_key": objective.topic_key,
+        "position_id": ref,
+        "fen": row.get("fen_before"),
+        "to_move": _side_to_move(row.get("fen_before")),
+        "student_color": row.get("color"),
+        "question": objective.question,
+        "recall": recall["text"],
+        "recall_verified": recall["verified"],
+        "played_before": row.get("move_san"),
+        "played_before_uci": row.get("move_uci"),
+        "target_moves": list(targets or []),
+        # Other moves the engine rates alongside its best. A student who finds
+        # one of these has done the thing that was asked, and is told so.
+        "accepted_moves": accepted,
+        "relevance": why,
+        "engine_check": endorsement or None,
+        "source": {
+            "game_id": row.get("game_id"),
+            "move_number": row.get("move_number"),
+            "ply": row.get("ply"),
+            "phase": row.get("phase"),
+        },
+        "instruction_text": (focus or {}).get("instruction_text"),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -635,14 +902,32 @@ def grade_attempt(situation: Mapping[str, Any], move: str) -> Dict[str, Any]:
                     "coaching": ("That is the one. You found what the position "
                                  "was offering."),
                     "evidence": {"matched": normalised, "targets": targets}}
+        # A different good move is a right answer, not a wrong one. These are
+        # the moves the engine rated alongside its best when the position was
+        # chosen, so accepting them costs no second search -- and marking a
+        # student wrong for finding one would teach them to distrust their own
+        # judgement.
+        accepted = {str(m.get("uci") or "").lower(): m.get("san")
+                    for m in (situation.get("accepted_moves") or [])
+                    if isinstance(m, Mapping)}
+        if normalised and normalised.lower() in accepted:
+            return {"verdict": "met",
+                    "coaching": ("That works too. The engine likes it as much "
+                                 "as the move I had in mind."),
+                    "evidence": {"matched": normalised,
+                                 "matched_as": "accepted_alternative",
+                                 "targets": targets,
+                                 "accepted": sorted(accepted)}}
         shown = _as_san(fen, targets[0]) or targets[0]
         # NOT "the move I can prove wins material here". That sentence shipped
         # on 2026-12-09 and was false: the nomination it named was the worst of
-        # the position's three captures. Both board provers available here were
-        # measured against that position and neither rejects it, so the claim
-        # cannot be made good -- it can only stop being made. What IS
-        # established is what this position was selected for and what the move
-        # takes, and that is all this says now.
+        # the position's three captures. Neither board prover rejects that
+        # nomination (both score it +300; the refutation is a ply past their
+        # horizon), which is why the claim stopped being made -- and why the
+        # move itself now has to clear `endorse_target` before a student is
+        # ever asked for it. `shown` is therefore a move the engine rates with
+        # its own best; this sentence still does not claim anything about what
+        # the student played instead, because nothing here measured that.
         return {"verdict": "not_met",
                 "coaching": (f"The move this position was about is {shown}. "
                              f"Yours may well be playable too — this one was "
@@ -732,11 +1017,14 @@ __all__ = [
     "ASSIST_HINT",
     "ASSIST_NONE",
     "CANDIDATE_LIMIT",
+    "ENGINE_CHECK_BUDGET",
     "NO_BOARD_SOURCE",
     "OBJECTIVES",
+    "PRACTICE_ENGINE_DEPTH",
     "SCHEMA_VERSION",
     "PracticeObjective",
     "attempt_record",
+    "endorse_target",
     "grade_attempt",
     "position_reference",
     "practice_objective_for",
