@@ -107,6 +107,10 @@ class StudentContext:
     # what he has actually said (player_accepted_causes), never guessed here.
     # Known tags: "misses_captures", "misses_checks", "leaves_pieces_takeable".
     difficulty_tags: Tuple[str, ...] = ()
+    # What he said he wants to change, in the words he tapped when he joined
+    # (users.player_motivation). His wish, not a finding about his chess. ""
+    # when he was not asked or did not say.
+    wants: str = ""
     # What this student is currently working on, from the one canonical reader
     # (services/focus_bridge). {"topic_key", "what_to_do", "since"} or None.
     # The coach should not change the subject every session.
@@ -658,6 +662,12 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
         lines.append(f"Student's rating: about {student.rating}.")
     lines.extend(describe_game_read(student.game_read))
     lines.extend(describe_decisions(student.decisions))
+    if student.wants:
+        lines.append("WHAT HE TOLD YOU HE WANTS, when he joined, in his own "
+                     f'words: "{student.wants}" He said it, so you may remind '
+                     "him that he said it. It is not evidence about his chess: "
+                     "never say his games show it unless something below does. "
+                     "Do not bring it up every time.")
     if student.known_difficulties:
         # Provenance matters: these are HIS words about himself, picked from a
         # list we offered him. That is worth more than a detector fire in some

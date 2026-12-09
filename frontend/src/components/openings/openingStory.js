@@ -82,7 +82,7 @@ export function buildStory(rec, lessonSteps = null) {
   const played = arrowOf("played", "amber");
   const better = arrowOf("better", "green");
 
-  if (kind === "plans" || kind === "play" || (!played && !better)) {
+  if (kind === "plans" || kind === "play" || (!played && !better && !board.answer_hidden)) {
     const sans = lessonSteps?.length ? lessonSteps.map((s) => s.move) : board.line_san;
     const line = walk(START_FEN, sans);
     if (!line.length) {
@@ -112,17 +112,19 @@ export function buildStory(rec, lessonSteps = null) {
 
   // The student's own game, up to the position the session is about.
   const line = walk(START_FEN, board.line_san);
+  // One game is "one of your games"; the spot they reach most is all of them.
+  const from = kind === "common_position" ? "This spot keeps coming up in your games." : "This is from one of your games.";
   const reaches =
     line.length > 0 &&
     line.length === (board.line_san || []).length &&
     samePosition(line[line.length - 1].fen, board.fen);
   if (reaches) {
     stage("line", "How you get here", [
-      { fen: START_FEN, caption: "This is from one of your games." },
+      { fen: START_FEN, caption: from },
       ...line.map((m) => ({
         fen: m.fen,
         lastMove: m.lastMove,
-        caption: "This is from one of your games.",
+        caption: from,
       })),
     ]);
   }
@@ -151,10 +153,15 @@ export function buildStory(rec, lessonSteps = null) {
   }
   if (betterMove) {
     const sameWords = playedMove && gerund(playedMove) === gerund(betterMove);
-    const caption = sameWords
+    const caption = kind === "handled_well"
+      ? `You ${pastTense(betterMove)}. That was the best move.`
+      : kind === "common_position"
+      ? `${gerund(betterMove)} is the best answer.`
+      : sameWords
       ? "This move is stronger. Follow the green arrow."
       : `${gerund(betterMove)} is stronger here.`;
-    stage("better", "The stronger move", [
+    const label = { handled_well: "Your move", common_position: "The best answer" }[kind];
+    stage("better", label || "The stronger move", [
       { fen: board.fen, lastMove: here, arrows: [played, better].filter(Boolean), caption },
       { fen: betterMove.fen, lastMove: betterMove.lastMove, caption },
     ]);

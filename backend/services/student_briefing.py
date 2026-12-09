@@ -337,7 +337,7 @@ def student_briefing(student: StudentContext) -> str:
     """What the coach is told about him; "" when that is nothing but a rating."""
     if not any((student.game_read, student.current_objective, student.strengths,
                 student.past_answers, student.known_difficulties,
-                student.practice_outcomes)):
+                student.practice_outcomes, student.wants)):
         return ""
     note = _objective_note(student)
     told = describe_student(replace(student, current_objective=None),

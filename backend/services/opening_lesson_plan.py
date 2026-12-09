@@ -387,14 +387,17 @@ def _objective_chapter(obj: Dict[str, Any], idea: Optional[str]) -> Optional[Dic
     stronger = plain(idea) or "This is the stronger move here."  # allow-noncentral-caption: engine fact
     if point.get("title") and not plain(idea):
         stronger = f"{stronger} {point['title']}."
-    steps[-1]["say"] = "This spot came up in your own games, more than once."
+    once = bool(obj.get("moment")) and obj.get("kind") != "common_position"
+    steps[-1]["say"] = ("This is from one of your own games." if once
+                        else "This spot came up in your own games, more than once.")
     steps.append({
         "move": obj["better_san"],
         # The one move at this spot our own analysis has already measured as
         # costly; any other try is judged before it is called wrong.
         "known_wrong": obj["played_san"],
         "say": stronger,
-        "ask": "Same spot as in your games. What would you play?",
+        "ask": ("Same spot as in your game. What would you play?" if once
+                else "Same spot as in your games. What would you play?"),
         "if_wrong": "Not quite. Look at the whole board again.",
     })
     return {

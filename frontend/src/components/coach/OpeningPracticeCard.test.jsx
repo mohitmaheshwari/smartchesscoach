@@ -55,6 +55,28 @@ test("an ordinary game is asked about once and shows nothing", async () => {
   expect(container.innerHTML).toBe("");
 });
 
+test("tells the page when it speaks, so the other cards can wait", async () => {
+  const heard = [];
+  const onVoice = (v) => heard.push(v);
+  answer(CARD);
+  await show({ onVoice });
+  expect(heard[heard.length - 1]).toEqual({ practising: true, speaking: true, judging: false });
+  answer({ ...CARD, ask: null, verdict: { kind: "missed", text: "No." } });
+  await show({ onVoice, currentFen: "b" });
+  expect(heard[heard.length - 1].judging).toBe(true);
+  answer({ ...CARD, ask: null });
+  await show({ onVoice, currentFen: "c" });
+  expect(heard[heard.length - 1]).toEqual({ practising: true, speaking: false, judging: false });
+});
+
+test("stops asking as soon as the move is made", async () => {
+  answer(CARD);
+  await show();
+  global.fetch = jest.fn(() => new Promise(() => {}));
+  await show({ currentFen: "b" });
+  expect(container.textContent).not.toContain("What is the stronger move?");
+});
+
 test("stays quiet when the student plays without the coach", async () => {
   answer(CARD);
   await show({ silent: true });

@@ -518,9 +518,9 @@ def _hits(board: chess.Board, square: int) -> List[int]:
     return out
 
 
-def _reply_fact(fen: str, move_san: str, reply_san: str) -> Optional[Tuple[str, str]]:
-    """(identity, sentence) for what one reply does after one move, when the
-    board alone proves it. None when it does not."""
+def _reply_fact(fen: str, move_san: str, reply_san: str) -> Optional[Tuple[str, str, str, str]]:
+    """(identity, sentence, type, piece) for what one reply does after one
+    move, when the board alone proves it. None when it does not."""
     mv = _legal_san(fen, move_san)
     if mv is None:
         return None
@@ -537,10 +537,14 @@ def _reply_fact(fen: str, move_san: str, reply_san: str) -> Optional[Tuple[str, 
     castles, promotes = board.is_castling(reply), reply.promotion
     board.push(reply)
     if board.is_checkmate():
-        return ("mate", "Then your opponent has checkmate.")
+        return ("mate", "Then your opponent has checkmate.", "mate", "king")
     if castles or promotes:
         return None
     to = reply.to_square
+    def on(sq):
+        # A piece they did not just move is named by its square, so it is
+        # clear which one.
+        return "" if sq == mv.to_square else f" on {chess.square_name(sq)}"
     if lost is not None:
         # A trade is not a loss: skip it when our move had just taken
         # something, unless what they take is guarded by nothing at all and
@@ -548,23 +552,28 @@ def _reply_fact(fen: str, move_san: str, reply_san: str) -> Optional[Tuple[str, 
         if took:
             return None
         if _safe_at(board, to):
-            return (f"takes:{to}", f"Then your opponent takes your {_PIECE[lost]} for free.")
+            return (f"takes:{to}", f"Then your opponent takes your {_PIECE[lost]}{on(to)} for free.",
+                    "takes", _PIECE[lost])
         if _VALUE[lost] > _VALUE[hitter_type]:
             return (f"takes:{to}",
-                    f"Then your opponent takes your {_PIECE[lost]} with a {hitter}.")
+                    f"Then your opponent takes your {_PIECE[lost]}{on(to)} with a {hitter}.",
+                    "takes", _PIECE[lost])
         return None
     if not _safe_at(board, to):
         return None
     hits = sorted(_hits(board, to), key=lambda sq: -_VALUE[board.piece_type_at(sq)])
+    if hits and board.piece_type_at(hits[0]) != chess.PAWN:
+        # A pawn beside a piece is not "two pieces at once".
+        hits = [sq for sq in hits if board.piece_type_at(sq) != chess.PAWN]
     where = f"Then the {hitter} on {chess.square_name(to)}"
     if len(hits) >= 2:
         a, b = (_PIECE[board.piece_type_at(sq)] for sq in hits[:2])
         both = f"two of your {a}s" if a == b else f"your {a} and your {b}"
-        return (f"hits:{to}:{hits[0]}:{hits[1]}", f"{where} hits {both}.")
+        return (f"hits:{to}:{hits[0]}:{hits[1]}", f"{where} hits {both}.", "fork", a)
     if len(hits) == 1:
         name = _PIECE[board.piece_type_at(hits[0])]
         check = "gives check and " if board.is_check() else ""
-        return (f"hits:{to}:{hits[0]}", f"{where} {check}hits your {name}.")
+        return (f"hits:{to}:{hits[0]}", f"{where} {check}hits your {name}{on(hits[0])}.", "hits", name)
     return None
 
 
@@ -573,17 +582,98 @@ def what_it_allows(fen: str, played_san: str, better_san: str,
     """What the engine's reply does to the student, only when the board proves
     it, and only when the stronger move would not have allowed the same thing:
     a threat that is there either way is not what this move allowed."""
+    fact = allowed_fact(fen, played_san, better_san, reply_san)
+    return fact["text"] if fact else None
+
+
+def allowed_fact(fen: str, played_san: str, better_san: str,
+                 reply_san: Optional[str]) -> Optional[Dict[str, str]]:
+    """`what_it_allows` with what kind of thing it is, and to which piece."""
     if not reply_san:
         return None
     fact = _reply_fact(fen, played_san, reply_san)
     if fact is None:
         return None
     same = _reply_fact(fen, better_san, reply_san)
-    return None if same and same[0] == fact[0] else fact[1]
+    if same and same[0] == fact[0]:
+        return None
+    out = {"text": fact[1], "type": fact[2], "piece": fact[3]}
+    if fact[2] in ("takes", "hits"):
+        square = int(fact[0].split(":")[-1])
+        if _keeps_safe(fen, played_san, better_san, square):
+            # The piece they just moved is safe by not moving it, which says
+            # little; a piece left behind is saved by the better move.
+            out["keeps"] = "moved" if square == _legal_san(fen, played_san).to_square else "left"
+    return out
 
 
-def what_better_does(fen: str, played_san: str, better_san: str) -> Optional[str]:
+def better_words(fen: str, played_san: str, better_san: str, line_san=None,
+                 allowed: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """What the better move is for, said so that it answers what the student's
+    own move let happen."""
+    fact = better_fact(fen, played_san, better_san, line_san)
+    keeps = (allowed or {}).get("keeps")
+    if keeps == "left" or (keeps and (not fact or fact["type"] in ("move", "capture", "saved"))):
+        return "The better move keeps it safe."  # allow-noncentral-caption: board fact
+    return fact["text"] if fact else None
+
+
+def _keeps_safe(fen: str, played_san: str, better_san: str, square: int) -> bool:
+    """After the stronger move, is the piece the reply went for really safe:
+    nothing takes it for free, and nothing cheaper takes it at all?"""
+    played, better = _legal_san(fen, played_san), _legal_san(fen, better_san)
+    board = chess.Board(fen)
+    # Where that piece stands before either move.
+    origin = played.from_square if played and square == played.to_square else square
+    if better is None or board.color_at(origin) != board.turn:
+        return False
+    worth = _VALUE[board.piece_type_at(origin)]
+    now = better.to_square if better.from_square == origin else origin
+    board.push(better)
+    for m in list(board.legal_moves):
+        if m.to_square != now or not board.is_capture(m):
+            continue
+        if _VALUE[board.piece_type_at(m.from_square)] < worth:
+            return False
+        after = board.copy(stack=False)
+        after.push(m)
+        if not any(r.to_square == now for r in after.legal_moves):
+            return False
+    return True
+
+
+def _last_move(line_san: Optional[Iterable[str]], fen: str) -> Optional[Tuple[int, bool]]:
+    """(square, was a capture) of the move that led to `fen`, or None when
+    the line is not known to end there."""
+    board, last = chess.Board(), None
+    try:
+        for san in line_san or ():
+            mv = board.parse_san(san)
+            last = (mv.to_square, board.is_capture(mv))
+            board.push(mv)
+    except ValueError:
+        return None
+    return last if last and _pos(board) == _pos(fen) else None
+
+
+def what_better_does(fen: str, played_san: Optional[str], better_san: str,
+                     line_san: Optional[Iterable[str]] = None) -> Optional[str]:
     """What the stronger move is for, as a fact about the board."""
+    fact = better_fact(fen, played_san, better_san, line_san)
+    return fact["text"] if fact else None
+
+
+def _material(board: chess.Board, colour: bool) -> int:
+    return sum(_VALUE[p.piece_type] for p in board.piece_map().values()
+               if p.color == colour and p.piece_type != chess.KING)
+
+
+def better_fact(fen: str, played_san: Optional[str], better_san: str,
+                line_san: Optional[Iterable[str]] = None) -> Optional[Dict[str, str]]:
+    """`what_better_does` with what kind of thing it is, and which piece."""
+    def fact(kind, piece, text):
+        return {"type": kind, "piece": piece, "text": text}
+
     played, better = _legal_san(fen, played_san), _legal_san(fen, better_san)
     if better is None:
         return None
@@ -593,13 +683,24 @@ def what_better_does(fen: str, played_san: str, better_san: str) -> Optional[str
     after = board.copy(stack=False)
     after.push(better)
     if after.is_checkmate():
-        return f"{lead} is checkmate."
+        return fact("mate", name, f"{lead} is checkmate.")
     if board.is_castling(better):
-        return f"{lead} is to castle. Your king gets safe."  # allow-noncentral-caption: board fact
+        return fact("castle", "king", f"{lead} is to castle. Your king gets safe.")  # allow-noncentral-caption: board fact
     if board.is_capture(better):
         taken = "pawn" if board.is_en_passant(better) else _PIECE[board.piece_type_at(better.to_square)]
-        free = " for free" if _safe_at(after, better.to_square) else ""
-        return f"{lead} takes a {taken}{free}."  # allow-noncentral-caption: board fact
+        last = _last_move(line_san, fen)
+        if played is not None and played.to_square == better.to_square:
+            return fact("other_taker", taken, f"{lead} takes with your {name} instead.")  # allow-noncentral-caption: board fact
+        if last and last[1] and last[0] == better.to_square:
+            return fact("take_back", taken, f"{lead} takes back.")  # allow-noncentral-caption: board fact
+        # Free is only free when they had not just taken something there, so
+        # it needs the move before: without it, only "takes" is proved.
+        if last and _safe_at(after, better.to_square):
+            # A pawn behind is a pawn they are owed, not a gift.
+            if _material(board, me) < _material(board, not me):
+                return fact("win_back", taken, f"{lead} wins a {taken} back.")  # allow-noncentral-caption: board fact
+            return fact("free", taken, f"{lead} takes a {taken} for free.")  # allow-noncentral-caption: board fact
+        return fact("capture", taken, f"{lead} takes a {taken}.")  # allow-noncentral-caption: board fact
     before = _under_fire(board, me)
     if before and played is not None:
         after_played = board.copy(stack=False)
@@ -609,17 +710,18 @@ def what_better_does(fen: str, played_san: str, better_san: str) -> Optional[str
                  and sq not in (played.from_square, played.to_square)]
         if saved:
             piece = _PIECE[board.piece_type_at(max(saved, key=lambda q: (board.piece_type_at(q), -q)))]
-            return f"Your {piece} is under attack. {lead} fixes it."  # allow-noncentral-caption: board fact
+            return fact("saved", piece, f"Your {piece} is under attack. {lead} fixes it.")  # allow-noncentral-caption: board fact
     hits = [q for q in _hits(after, better.to_square)
             if after.piece_type_at(q) != chess.PAWN]
     if hits and _safe_at(after, better.to_square):
         piece = _PIECE[max((after.piece_type_at(q) for q in hits), key=lambda t: _VALUE[t])]
-        return f"{lead} attacks a {piece}."  # allow-noncentral-caption: board fact
+        return fact("attack", piece, f"{lead} attacks a {piece}.")  # allow-noncentral-caption: board fact
     if better.from_square in _MINOR_HOME[me].get(b_type, ()):
-        return f"{lead} brings out your {name}."  # allow-noncentral-caption: board fact
+        other = "other " if played is not None and board.piece_type_at(played.from_square) == b_type else ""
+        return fact("develop", name, f"{lead} brings out your {other}{name}.")  # allow-noncentral-caption: board fact
     if b_type == chess.PAWN and better.to_square in _CENTRE:
-        return f"{lead} puts a pawn in the centre."  # allow-noncentral-caption: board fact
-    return f"{lead} puts your {name} on {chess.square_name(better.to_square)}."  # allow-noncentral-caption: engine fact
+        return fact("centre", "pawn", f"{lead} puts a pawn in the centre.")  # allow-noncentral-caption: board fact
+    return fact("move", name, f"{lead} puts your {name} on {chess.square_name(better.to_square)}.")  # allow-noncentral-caption: engine fact
 
 
 def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
@@ -630,6 +732,9 @@ def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
 
     `reveal=False` when the next step is to find the move: the words then
     stop before the answer."""
+    if obj.get("moment"):
+        from services.opening_moments import words
+        return words(obj, reveal)
     fen, played, better = (str(obj.get(k) or "") for k in ("fen", "played_san", "better_san"))
     kind = obj.get("kind") or "early_decision"
     title = (teaching_point(fen, played, better) or {}).get("title")
@@ -638,13 +743,14 @@ def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
         title = title or plain(idea)
     lead = {"unexpected_reply": "Your opponent leaves the usual moves here.",
             "after_book": "This is where you leave our line."}.get(kind)
-    allows = what_it_allows(fen, played, better, obj.get("reply_san"))
+    allowed = allowed_fact(fen, played, better, obj.get("reply_san"))
+    allows = (allowed or {}).get("text")
     parts = [lead,
              what_you_did(fen, played, int(obj.get("played_games", obj.get("games")) or 0)),
              allows or "It cost you."]
     parts.append("Now find a better one." if not reveal
                  else "The better move stops that." if (allows or "").endswith("checkmate.")  # allow-noncentral-caption: board fact
-                 else what_better_does(fen, played, better) or "There is a stronger move.")  # allow-noncentral-caption: engine fact
+                 else better_words(fen, played, better, obj.get("line_san"), allowed) or "There is a stronger move.")  # allow-noncentral-caption: engine fact
     return {"title": title or {"unexpected_reply": "When your opponent tries something else",
                                "after_book": "The moment you leave the usual moves"}.get(
                                    kind, "A better move in a familiar spot"),
@@ -752,7 +858,8 @@ def leave_point(pgn: Optional[str], index: Mapping[str, Any], colour: str) -> Op
     return None
 
 
-async def _engine_rows(db, game_ids: List[str]) -> Dict[str, Dict[str, Dict[str, Any]]]:
+async def _engine_rows(db, game_ids: List[str],
+                       plies: int = ENGINE_ROWS) -> Dict[str, Dict[str, Dict[str, Any]]]:
     """game_id -> position -> stored evaluation row, for a handful of games.
 
     Read by id with only the first plies -- never a scan of game_analyses."""
@@ -762,7 +869,7 @@ async def _engine_rows(db, game_ids: List[str]) -> Dict[str, Dict[str, Dict[str,
     cursor = db.game_analyses.find(
         {"game_id": {"$in": list(game_ids)}},
         {"_id": 0, "game_id": 1,
-         "stockfish_analysis.move_evaluations": {"$slice": ENGINE_ROWS}})
+         "stockfish_analysis.move_evaluations": {"$slice": plies}})
     async for doc in cursor:
         rows = ((doc.get("stockfish_analysis") or {}).get("move_evaluations")) or []
         out[doc.get("game_id")] = {_pos(r.get("fen_before") or ""): r for r in rows
@@ -984,7 +1091,7 @@ async def _name_unnamed(db, user_id: str, games: List[Dict[str, Any]]) -> None:
             g["opening_named_from_moves"] = True
 
 
-async def _gather(db, user_id: str) -> Dict[str, Any]:
+async def _gather(db, user_id: str, with_moments: bool = True) -> Dict[str, Any]:
     """Everything the page and the lesson read, from one pass over the stores."""
     from services.opening_library_service import resolve_teachable_opening
     from services.standard_chess import without_variants
@@ -1136,17 +1243,32 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
                  "move_number": inst.get("move_number"), "event": "same_decision_again"})
         checks.get(o["key"], []).sort(key=lambda h: h["when"])
     learning = learn.build_learning(evidence, checks)
-    return {"learning": learning,
+    # No early choice left to work on: one real moment from their own games,
+    # said as one moment, before any general lesson.
+    moments: List[Dict[str, Any]] = []
+    if with_moments and not _queue(objectives, learning):
+        from services.opening_moments import opening_moments
+        try:
+            moments = await opening_moments(db, user_id, games, families, game_family, game_date,
+                                            rating, taken={_pos(o["fen"]) for o in objectives})
+        except Exception:  # an extra, never the reason the page is down
+            logger.exception("[OPENING_COACH] moments failed")
+        # A spot only reached through a move we teach them out of is not new.
+        moments = [m for m in moments if not any(
+            u["player_color"] == m["player_color"] and u.get("line_san")
+            and m["line_san"][:len(u["line_san"]) + 1] == u["line_san"] + [u["played_san"]]
+            for u in objectives)]
+    return {"learning": learning, "moments": moments,
             "games": games, "grouped": grouped, "families": families, "game_family": game_family,
             "game_date": game_date, "mastery_rows": mastery_rows, "mastery_by_key": mastery_by_key,
             "objectives": objectives, "habits_by_family": habits_by_family, "rating": rating}
 
 
-async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
+async def build_opening_coach(db, user_id: str, with_moments: bool = True) -> Dict[str, Any]:
     from services.opening_learning import public_learning
     from services.opening_library_service import OPENING_DATABASE
 
-    ctx = await _gather(db, user_id)
+    ctx = await _gather(db, user_id, with_moments)
     games, grouped, families = ctx["games"], ctx["grouped"], ctx["families"]
     game_family, game_date = ctx["game_family"], ctx["game_date"]
     mastery_rows, mastery_by_key = ctx["mastery_rows"], ctx["mastery_by_key"]
@@ -1154,7 +1276,8 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
 
     learning = ctx["learning"]
     recommendation, chosen_key = _recommend(objectives, families, mastery_by_key,
-                                            game_date, learning, _analysed(games))
+                                            game_date, learning, _analysed(games),
+                                            ctx["moments"])
 
     repertoire = {"white": [], "black": []}
     for (colour, _), fam in sorted(families.items(), key=lambda kv: -len(kv[1]["game_ids"])):
@@ -1336,51 +1459,90 @@ def _practice_links(fen, move, colour, href) -> Dict[str, Any]:
             "watch_with_coach": watch_link(fen, move, colour, href)}
 
 
-def _recommend(objectives, families, mastery_by_key, game_date,
-               learning, analysed: bool = True) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """One session: the first decision not yet put to rest, else the plans of
-    an opening they play, else a real game."""
+def _moment_headline(obj, finding: bool) -> str:
+    from services.opening_moments import headline
+    # While they are looking for the move, the headline keeps it to itself.
+    return "One move is worth a second try." if finding else headline(obj)
+
+
+def _moment_queue(moments, learning, mastery_by_key) -> List[Tuple[Dict[str, Any], str]]:
+    """The moments still worth a session, the one already begun first."""
+    from services.opening_learning import is_stuck
+    out = []
+    for i, obj in enumerate(moments or ()):
+        entry = learning.get(obj["key"]) or {}
+        status = entry.get("status") or "new"
+        if status in _DONE or is_stuck(entry.get("evidence"), status):
+            continue
+        if obj["kind"] == "handled_well":
+            # It leads into the lesson; once they have been there it is said.
+            lesson = (obj.get("family") or {}).get("lesson_key")
+            if lesson and any(_line_work(mastery_by_key.get(lesson), obj["player_color"])):
+                continue
+        out.append((status == "new", i, obj, status))
+    out.sort(key=lambda r: r[:2])
+    return [(obj, status) for _, _, obj, status in out]
+
+
+def _session(obj, status: str, game_date, learning) -> Tuple[Dict[str, Any], Optional[str]]:
+    """The recommendation for one decision from the student's own games."""
     from urllib.parse import quote
 
     from services.opening_learning import STATUS_TEXT
-    for obj, status in _queue(objectives, learning):
-        fam = obj.get("family")
-        lesson_key = (fam or {}).get("lesson_key")
-        colour = obj["player_color"]
-        # Past the lesson, the student is asked to find the move. Drawing the
-        # answer on the way to the board would make "on your own" untrue.
-        finding = bool(lesson_key) and status in _CTA
-        text = _objective_text(obj, (fam or {}).get("name"), objective_idea(obj, lesson_key),
-                               reveal=not finding)
-        arrows = [{"from": obj["played"][0], "to": obj["played"][1], "kind": "played"}]
-        if not finding:
-            arrows.append({"from": obj["better"][0], "to": obj["better"][1], "kind": "better"})
-        if lesson_key:
-            href = f"/openings/{lesson_key}?player_color={colour}&objective={quote(obj['key'], safe='')}"
-            # Having been through the lesson, the next step is the move itself.
-            if finding:
-                href += "&practice=1"
-            label = _CTA.get(status, "Start the session")
-        else:
-            href, label = obj.get("review_url"), "See it in your game"
-        return {
-            "objective": {"key": obj["key"], "title": text["title"], "why": text["why"],
-                          "kind": obj.get("kind") or "early_decision"},
-            "opening": ({"lesson_key": lesson_key, "name": fam["name"],
-                         "player_color": colour, "family_key": fam["family_key"]}
-                        if fam else None),
-            "board": {"fen": obj["fen"], "orientation": colour,
-                      "line_san": obj.get("line_san") or [],
-                      "better_line_san": [] if finding else [obj["better_san"]],
-                      "answer_hidden": finding,
-                      "arrows": arrows},
-            "evidence": _evidence(obj, game_date),
-            "status": status,
-            "status_text": STATUS_TEXT.get(status),
-            "because": _because(learning, obj["key"]),
-            "cta": {"label": label, "href": href},
-            "practice": _practice_links(obj["fen"], obj["better_san"], colour, href),
-        }, lesson_key
+    fam = obj.get("family")
+    lesson_key = (fam or {}).get("lesson_key")
+    colour = obj["player_color"]
+    # Past the lesson, the student is asked to find the move. Drawing the
+    # answer on the way to the board would make "on your own" untrue.
+    kind = obj.get("kind") or "early_decision"
+    finding = bool(lesson_key) and status in _CTA and kind != "handled_well"
+    text = _objective_text(obj, (fam or {}).get("name"), objective_idea(obj, lesson_key),
+                           reveal=not finding)
+    arrows = []
+    if obj.get("played"):
+        arrows.append({"from": obj["played"][0], "to": obj["played"][1], "kind": "played"})
+    if not finding:
+        arrows.append({"from": obj["better"][0], "to": obj["better"][1], "kind": "better"})
+    if lesson_key and kind == "handled_well":
+        href, label = f"/openings/{lesson_key}?player_color={colour}", "See what comes next"
+    elif lesson_key:
+        href = f"/openings/{lesson_key}?player_color={colour}&objective={quote(obj['key'], safe='')}"
+        # Having been through the lesson, the next step is the move itself.
+        if finding:
+            href += "&practice=1"
+        label = _CTA.get(status, "Start the session")
+    else:
+        href, label = obj.get("review_url"), "See it in your game"
+    return {
+        "objective": {"key": obj["key"], "title": text["title"], "why": text["why"],
+                      "kind": kind,
+                      **({"headline": _moment_headline(obj, finding)} if obj.get("moment") else {})},
+        "opening": ({"lesson_key": lesson_key, "name": fam["name"],
+                     "player_color": colour, "family_key": fam["family_key"]}
+                    if fam else None),
+        "board": {"fen": obj["fen"], "orientation": colour,
+                  "line_san": obj.get("line_san") or [],
+                  "better_line_san": [] if finding else [obj["better_san"]],
+                  "answer_hidden": finding,
+                  "arrows": arrows},
+        "evidence": _evidence(obj, game_date),
+        "status": status,
+        "status_text": STATUS_TEXT.get(status),
+        "because": _because(learning, obj["key"]),
+        "cta": {"label": label, "href": href},
+        "practice": _practice_links(obj["fen"], obj["better_san"], colour, href),
+    }, lesson_key
+
+
+def _recommend(objectives, families, mastery_by_key, game_date,
+               learning, analysed: bool = True,
+               moments=()) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """One session: the first decision not yet put to rest, else one moment
+    from their own games, else the plans of an opening they play, else a real
+    game."""
+    for obj, status in (_queue(objectives, learning)
+                        or _moment_queue(moments, learning, mastery_by_key))[:1]:
+        return _session(obj, status, game_date, learning)
 
     # No early decision left to work on: the plans of an opening they really
     # play, most played first, never a random one from the library -- and
@@ -1462,7 +1624,8 @@ def _evidence(obj, game_date) -> List[Dict[str, Any]]:
                     "move_number": inst.get("move_number"), "fen": inst.get("fen"),
                     "href": f"/game/{gid}?move={inst.get('move_number')}"})
     out.sort(key=lambda e: e["date"] or "", reverse=True)
-    return out if len(out) >= MIN_GAMES_FOR_AGAIN else []
+    # One game is enough to say "in one game", and only for that.
+    return out if obj.get("moment") or len(out) >= MIN_GAMES_FOR_AGAIN else []
 
 
 async def _no_games(db, user_id: str) -> Dict[str, Any]:
@@ -1550,6 +1713,12 @@ def _assessment(games, families, objectives, rec, learning) -> Dict[str, Any]:
         }[kind]
         if where:
             body.append(f"Today we work on {where}.")
+    elif chosen.get("headline"):
+        head = chosen["headline"]
+        body.append("You have worked on your early moves." if objectives
+                    else "No early move keeps costing you.")
+        if where:
+            body.append(f"So today is one moment from {where}.")
     else:
         if objectives:
             # Worked on is not fixed: only new games can say that.
@@ -1570,7 +1739,7 @@ def _assessment(games, families, objectives, rec, learning) -> Dict[str, Any]:
             body.append("I read your openings first, then every move.")
         elif not rec:
             body.append("This can change as you play more games.")
-    if rec and kind != "play":
+    if rec and kind != "play" and (not chosen.get("headline") or rec.get("status") == "still_recurring"):
         body.append(_why_this_one(rec, families, objectives, learning, analysed))
     return {"headline": head, "body": [b for b in body if b], "games_read": n, "state": "ready",
             "uncertainty": ("You have only a few games so far. This is a first look."
@@ -1668,7 +1837,8 @@ async def opening_hook(db, user_id: str) -> Dict[str, Any]:
     opening_learning.opening_learning, which reads far less.
     """
     from services.opening_learning import last_activity
-    page = await build_opening_coach(db, user_id)
+    # Home's bar is a choice that repeats, so it does not look for one moment.
+    page = await build_opening_coach(db, user_id, with_moments=False)
     rec = page.get("recommendation") or {}
     candidate = None
     if (rec.get("objective") or {}).get("kind") in ("early_decision", "after_book", "unexpected_reply"):
@@ -1695,7 +1865,7 @@ async def objective_by_key(db, user_id: str, key: str) -> Optional[Dict[str, Any
     if not key or not str(key).startswith("opening:"):
         return None
     ctx = await _gather(db, user_id)
-    for obj in ctx["objectives"]:
+    for obj in ctx["objectives"] + ctx["moments"]:
         if obj["key"] != key:
             continue
         if not obj.get("line_san"):

@@ -9,6 +9,8 @@
     "coach_move_is_active": "Gate flag — true when coach_move_context was supplied to build_move_teaching_decision",
     "coach_intent": "v2 teaching_goal label from coach_move_context: 'hanging_piece_punishment' | 'fork_opportunity' | 'threat_awareness' | 'opening_guidance'",
     "coach_target_was_undefended": "True iff move was a capture AND captured square had no defenders BEFORE the move (free piece)",
+    "coach_capture_words": "Set on captures: what was taken, whether it can be taken back, what is attacked next (caption_pipeline._coach_capture_words)",
+    "coach_left_piece_loose": "True iff the move is unsound because a piece OTHER than the one moved can be won",
     "coach_was_castling": "True iff move is castling",
     "coach_castling_side": "'kingside' | 'queenside' when castling",
     "coach_attack_targets": "List of {piece, square, defender_count, attacker_count} for opp non-king pieces the moved piece now attacks",
@@ -34,16 +36,29 @@
     { "when": { "is_checkmate": true }, "variant": "coach_delivers_mate" },
     {
       "when": {
+        "is_capture": true,
+        "coach_capture_words": "present"
+      },
+      "variant": "coach_capture"
+    },
+    {
+      "when": {
+        "coach_move_is_sound": false,
+        "coach_left_piece_loose": true
+      },
+      "variant": "coach_left_loose"
+    },
+    {
+      "when": {
         "coach_move_is_sound": false
       },
       "variant": "coach_overreach"
     },
     {
       "when": {
-        "is_capture": true,
-        "coach_target_was_undefended": true
+        "coach_promotes": true
       },
-      "variant": "coach_capture_free"
+      "variant": "coach_promotes"
     },
     {
       "when": {
@@ -70,13 +85,6 @@
         "is_check": true
       },
       "variant": "coach_gives_check"
-    },
-    {
-      "when": {
-        "coach_intent": "hanging_piece_punishment",
-        "is_capture": true
-      },
-      "variant": "coach_capture_free"
     },
     {
       "when": {
@@ -107,12 +115,6 @@
         "coach_intent": "threat_awareness"
       },
       "variant": "coach_threat_general"
-    },
-    {
-      "when": {
-        "is_capture": true
-      },
-      "variant": "coach_capture_trade"
     },
     {
       "when": {
@@ -179,23 +181,29 @@
     }
   ],
   "variants": {
-    "coach_capture_free": {
-      "explanation": "{played_san} — your {captured_piece_type} on {target_square} was undefended.",
+    "coach_capture": {
+      "explanation": "{coach_capture_words}",
       "plan": "",
-      "teaching_point": "Count attackers vs defenders on every piece before you move.",
-      "hint_for_user": "Now check the rest of your board — is another piece of yours sitting on a square nothing defends?"
+      "teaching_point": "After every capture, look first at whether you can take back.",
+      "hint_for_user": "{coach_capture_hint}"
+    },
+    "coach_left_loose": {
+      "explanation": "{played_san} — but the coach left one of its pieces loose.",
+      "plan": "",
+      "teaching_point": "After every move, look for pieces that can be taken.",
+      "hint_for_user": "Look for the capture. Which of the coach's pieces can you win?"
+    },
+    "coach_promotes": {
+      "explanation": "{played_san} — the coach's pawn becomes a {coach_promotes_to}.",
+      "plan": "",
+      "teaching_point": "A pawn close to the last rank has to be stopped early.",
+      "hint_for_user": "Look at {target_square} first. Can you take the new {coach_promotes_to}?"
     },
     "coach_overreach": {
       "explanation": "{played_san} — but the piece it just moved can be taken. Look for the capture.",
       "plan": "",
       "teaching_point": "When a piece lands with a threat, first check it's safe itself — a fork only works if the forking piece can't simply be captured.",
       "hint_for_user": "Find the capture. Which of your pieces reaches {target_square}?"
-    },
-    "coach_capture_trade": {
-      "explanation": "{played_san} — trading the {moving_piece_type} for your {captured_piece_type}.",
-      "plan": "",
-      "teaching_point": "Don't trade for the sake of trading — trade when it improves your structure or activity.",
-      "hint_for_user": "Count what each side gave up on {target_square}. Did that trade leave you better or worse?"
     },
     "coach_creates_fork": {
       "explanation": "{played_san} — this piece is now attacking two of your pieces at once.",
