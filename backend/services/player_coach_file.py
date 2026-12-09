@@ -72,6 +72,10 @@ COLLECTION = "player_coach_files"
 # `openings: []` under one shared number. The bump makes every file rebuild.
 SCHEMA_VERSION = 9
 FLAG_ENV = "BETWEEN_GAMES_USERS"
+# Opens the Learn page alone. BETWEEN_GAMES_USERS also swaps Home for the plan
+# Home and changes Games and Progress, so it cannot be the switch that opens
+# Learn to every student. Same format: user ids, or "*".
+LEARN_FLAG_ENV = "LEARN_PAGE_USERS"
 
 # --- Evidence windows: one per purpose, not one number for all of them ----
 #
@@ -158,10 +162,19 @@ SITTING_ACTIVE_WITHIN_MIN = 60
 # --------------------------------------------------------------------------
 # Flag
 # --------------------------------------------------------------------------
-def is_enabled_for(user_id: str) -> bool:
-    raw = os.environ.get(FLAG_ENV, "")
-    ids = {x.strip() for x in raw.split(",") if x.strip()}
+def _listed(env: str, user_id: str) -> bool:
+    ids = {x.strip() for x in os.environ.get(env, "").split(",") if x.strip()}
     return "*" in ids or user_id in ids
+
+
+def is_enabled_for(user_id: str) -> bool:
+    return _listed(FLAG_ENV, user_id)
+
+
+def learn_open_for_request(request: Any, user_id: str) -> bool:
+    """May this student open Learn? Whoever has the coach pages, plus everyone
+    LEARN_PAGE_USERS names."""
+    return _listed(LEARN_FLAG_ENV, user_id) or is_enabled_for_request(request, user_id)
 
 
 def is_enabled_for_request(request: Any, user_id: str) -> bool:
@@ -269,6 +282,52 @@ def instance_kind(fen: str, san: str, best: str) -> Optional[str]:
     if (after - before) or move.to_square in after:
         return "safety"
     return "choice"
+
+
+def did_well_on(fen: str, san: str, want: str) -> bool:
+    """Is this move him DOING the thing he is working on, rather than failing it?
+
+    `instance_kind` above answers "what kind of moment is this", and its
+    "safety" means his move LEFT a piece takeable -- it labels the mistake.
+    Asking it whether he got something right returns the wrong answer, which
+    is how the first version of this read every quiet move as a success.
+
+    So the test here is the inverse, and it has to be non-trivial: "nothing of
+    mine is hanging" is true of most moves ever played and is not an
+    achievement. What counts:
+
+      safety  something of his WAS takeable before he moved, and after his
+              move nothing of his is -- he saw it and dealt with it.
+      shot    his move was itself a capture or a check -- he took the thing
+              that was there. The caller checks it was also the best move.
+
+    Board facts only, using the same `is_hanging` the rest of this module
+    uses. No detector, no engine.
+    """
+    from services.first_steps import is_hanging
+
+    try:
+        board = chess.Board(fen)
+        move = board.parse_san(san)
+    except (ValueError, AssertionError):
+        return False
+
+    if want == "shot":
+        return bool(board.is_capture(move) or board.gives_check(move))
+
+    if want == "safety":
+        me = board.turn
+        before = {sq for sq, p in board.piece_map().items()
+                  if p.color == me and is_hanging(board, sq)}
+        if not before:
+            return False            # nothing was in danger: nothing to praise
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        after = {sq for sq, p in after_board.piece_map().items()
+                 if p.color == me and is_hanging(after_board, sq)}
+        return not after
+
+    return False
 
 
 # --------------------------------------------------------------------------
@@ -819,6 +878,7 @@ def build_file(
     reliability: Optional[Mapping[str, Mapping[str, Any]]] = None,
     behaviour: Optional[Mapping[str, Mapping[str, Any]]] = None,
     axes: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    focus: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Pure: everything is read by the caller. `moments_fn(habit, games_by_id)`
     builds the habit's board moments with the engine (None in tests)."""
@@ -840,7 +900,8 @@ def build_file(
 
     observations = [o for o in observations if o.get("game_id") in set(analysed_ids)]
     gmap = pch.games_map(analysed)
-    habit = pch.choose_habit(analysed_ids, gmap, observations, (previous or {}).get("habit"), now=now)
+    habit = pch.choose_habit(analysed_ids, gmap, observations, (previous or {}).get("habit"), now=now,
+                             focus=focus)
     habit_check = None
     if habit:
         evidence = habit.pop("_evidence", [])
@@ -908,6 +969,11 @@ _GAME_FIELDS = {"_id": 0, "game_id": 1, "played_at_utc": 1, "result": 1, "user_c
                 "is_analyzed": 1, "user_rating": 1, "user_rating_at_time": 1,
                 "white_rating": 1, "black_rating": 1, "pgn": 1, "platform": 1,
                 "platform_game_id": 1, "url": 1, "termination": 1, "game_outcome": 1}
+
+# What the student is officially working on (services/focus_bridge.py owns it).
+FOCUS_COLLECTION = "user_active_focus"
+_FOCUS_FILTER = {"status": "active", "$or": [{"type": {"$exists": False}}, {"type": "weakness"}]}
+_FOCUS_FIELDS = {"_id": 0, "topic_key": 1, "detector_quality_id": 1}
 
 _OBS_FILTER_OR = [{"missed_pattern": {"$ne": None}}, {"development_decision": "missed"}]
 _OBS_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "fen_before": 1, "move_uci": 1,
@@ -1197,7 +1263,8 @@ def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
     axes = behaviour_axes(beh_rows, game_order=axis_window, band=_band)
     doc = build_file(user_id, games, analyses, observations, last_rows, previous, fires, deciding_rows, engine_moments,
                      skipped=skipped, slips_per_game=slips, reliability=reliability,
-                     behaviour=behaviour, axes=axes)
+                     behaviour=behaviour, axes=axes,
+                     focus=db[FOCUS_COLLECTION].find_one({"user_id": user_id, **_FOCUS_FILTER}, _FOCUS_FIELDS))
     from services import player_plan_week as ppw
     # A week is locked only for a player who can see the plan: 78 of the first
     # 92 weeks belonged to players who could not (docs/coaching_intelligence_scope.md, 1a).
@@ -1260,7 +1327,8 @@ async def build_and_store(db, user_id: str) -> Dict[str, Any]:
     # The build may run the engine: keep it off the event loop.
     doc = await asyncio.to_thread(build_file, user_id, games, analyses, observations, last_rows,
                                   previous, fires, deciding_rows, engine_moments, None, skipped, slips,
-                                  reliability, behaviour, axes)
+                                  reliability, behaviour, axes,
+                                  await db[FOCUS_COLLECTION].find_one({"user_id": user_id, **_FOCUS_FILTER}, _FOCUS_FIELDS))
     from services import player_plan_week as ppw
     row = (await ppw.ensure_week(db, user_id, week_start(), doc.get("plan"), games,
                                  {a["game_id"]: a.get("rows") or [] for a in analyses}, observations,
@@ -1734,9 +1802,25 @@ def payload(doc: Optional[Mapping[str, Any]], recent: Sequence[Mapping[str, Any]
     if not doc:
         return {"enabled": True, "state": "building"}
     band = doc.get("band")
+    source = doc.get("source") if isinstance(doc.get("source"), Mapping) else {}
     return {
         "enabled": True,
         "state": "ready",
+        # There is nothing for the coach to read yet.
+        #
+        # Measured 2026-12-09: 63 of 146 accounts have no analysed game at
+        # all. `build_and_store` has no minimum, so each of them gets a
+        # perfectly current file in which every section is empty -- an empty
+        # page wearing a fresh version number. A surface could only tell "the
+        # coach found nothing to say about you" apart from "the coach has not
+        # read anything about you" by inspecting several empty lists, and none
+        # of the five did, so all five showed empty sections.
+        #
+        # Said once here so every surface branches on one field and they
+        # cannot disagree. `state` deliberately stays "ready": the file IS
+        # built, and a new state value would blank the pages that wait for
+        # exactly that one.
+        "no_games": not source.get("analysed_games_read"),
         "schema_version": doc.get("schema_version"),
         "built_at": doc.get("built_at"),
         "band": band,

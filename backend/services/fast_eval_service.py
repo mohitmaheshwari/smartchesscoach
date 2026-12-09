@@ -117,10 +117,14 @@ def fast_eval(
         engine = _get_engine()
 
         # ─── EVAL BEFORE (use cache or quick compute) ─────
+        best_move_san = ""
         if cached_eval_before is not None:
             eval_before = cached_eval_before
         else:
-            eval_before = _quick_eval(engine, board_before, PASS_A_NODES)
+            # One search answers both "how was it before?" and "what was
+            # best?", so a caller without a cached score pays no extra pass.
+            eval_before, best_move_san = _quick_eval_and_best(
+                engine, board_before, PASS_A_NODES)
 
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
@@ -136,13 +140,13 @@ def fast_eval(
         eval_after = _quick_eval(engine, board_after, PASS_A_NODES)
 
         # ─── BEST MOVE ─────
-        best_move_san = ""
-        try:
-            info_best = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_A_NODES))
-            if info_best.get("pv"):
-                best_move_san = board_before.san(info_best["pv"][0])
-        except Exception:
-            pass
+        if not best_move_san:
+            try:
+                info_best = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_A_NODES))
+                if info_best.get("pv"):
+                    best_move_san = board_before.san(info_best["pv"][0])
+            except Exception:
+                pass
 
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
@@ -175,17 +179,35 @@ def fast_eval(
         return _timeout_result(cached_eval_before)
 
 
+def _white_pawns(info: Dict) -> float:
+    """An engine answer as pawns from White's perspective."""
+    score = info["score"].white()
+    if score.is_mate():
+        # Compared, not `.mate() > 0`: a delivered checkmate is mate in 0, and
+        # reading that as "not positive" graded White's mating move a blunder.
+        return 100.0 if score > chess.engine.Cp(0) else -100.0
+    cp = score.score()
+    return cp / 100.0 if cp is not None else 0.0
+
+
 def _quick_eval(engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int) -> float:
     """Get eval in centipawns/100 (from White's perspective)."""
     try:
-        info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
-        score = info["score"].white()
-        if score.is_mate():
-            return 100.0 if score.mate() > 0 else -100.0
-        cp = score.score()
-        return cp / 100.0 if cp is not None else 0.0
+        return _white_pawns(engine.analyse(board, chess.engine.Limit(nodes=nodes)))
     except Exception:
         return 0.0
+
+
+def _quick_eval_and_best(
+    engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int,
+) -> Tuple[float, str]:
+    """`_quick_eval`, plus the best move (SAN, or "") the same search found."""
+    try:
+        info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
+        pv = info.get("pv")
+        return _white_pawns(info), (board.san(pv[0]) if pv else "")
+    except Exception:
+        return 0.0, ""
 
 
 def _compute_cp_loss(eval_before: float, eval_after: float, side_to_move: chess.Color) -> int:

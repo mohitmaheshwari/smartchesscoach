@@ -630,6 +630,9 @@ async def get_user_opening_repertoire(db, user_id: str) -> Dict[str, Any]:
                 color = next(iter(colors))
                 if color not in {"white", "black"}:
                     continue
+                # One game is never "the same early decision" (T1 brief §3).
+                if len(ids) < 2:
+                    continue
                 key = match_opening_to_library(
                     mistake.get("opening_family", "")
                 )

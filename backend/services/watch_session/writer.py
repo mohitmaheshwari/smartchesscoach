@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import chess
 
 from services.narrator_claim_verifier import verify_caption
+from services.watch_session.purpose import line_purposes_san
 
 # 2026-12-09 Mohit chose gpt-6-luna after a five-round trial on 22 stops (8 games): with STYLE below
 # it passed 22/22 on the same code checks and checker, at about a twentieth of Opus's cost. Opus
@@ -79,9 +80,11 @@ Hard rules:
 - Never name an opening or a trap that is not written in the facts.
 - MISSED PUNISHMENT (the played line says it did NOT happen and how the other side could have punished it): say the move was a mistake, show what the other side could have played, told with "could" or "if", and say that side played the move the facts give instead and missed it. Then show the better move. Never tell the punishment as if it happened.
 - OPPONENT'S MISTAKE (the side to move is your opponent): the stop is about their mistake, and the lesson is still for the viewer. Say what your opponent played and the stronger move they had. If the played line happened in the game, say how you took the chance, as the facts say. If it is a missed punishment, say you could have punished it and played the move the facts give instead. The "remember" line uses the "When they ..." shape.
-- NO PATTERN NAMED (every line says "none proved"): say only which move was better and who is better at the end of each line, as the facts say. Do not give a reason, a plan or a threat: there is none in the facts.
+- WHY A MOVE IS PLAYED: "why moves in this line are played" gives the reason for some moves, proved on the board. Every move you name that has a reason there gets its reason in the same sentence, in simple words and only as written (for example "Your opponent answers a6, getting ready to push the pawn to b5, where it would attack your bishop on c4." / "Then you play Be2, moving your bishop away before the pawn comes to b5 and hits it."). Say a next move a reason looks ahead to only as it is written there: a piece going to a square, never as a move name. A move with no reason there gets none: never invent a plan, threat or reason for it. These reasons are for the beats: "remember" never repeats a reason of a move by the other side.
+- NO PATTERN NAMED (every line says "none proved" for named patterns): say which move was better and who is better at the end of each line, and the reasons from "why moves in this line are played", as the facts say. Give no other reason, plan or threat.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
 - LOOKS-FREE stops (a line marked "this capture looks free" or "this capture looks like a fair trade"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, or that it looks like a fair trade, exactly as its facts say, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). When the facts say a move traps a piece, say which piece is trapped and that it has no safe square. Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
+- WHAT THIS STUDENT IS WORKING ON (the facts have a "student" section): it names the one difficulty this student is already working on, and the rule they are practising. It tells you which idea to put first; it is never a chess claim about this position. If a line in these facts shows that same difficulty, say in one short sentence that this is the thing they are working on, and let their rule guide what the "remember" line asks them to check. If these facts do not show it, ignore the whole section and say nothing about it: never force the link. Never say how often they do it or in how many games, never say "you always" or "you often", and never say the difficulty happened in this game unless a line in these facts shows it. Never put it in beat 1.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -153,7 +156,7 @@ CHECKER_SYSTEM = """You check a chess coach's script against the FACTS it was wr
 - DENIAL: the sentence denies a pattern the facts name (for example "not really free" when the facts say free piece).
 - HAPPENED: the sentence tells a move or line that did not happen in the game as if it did (for example "Rxe7 took the queen" when only the line marked as played in the game happened), or tells the game's own moves as if they had not happened. The "remember" line is checked too.
 - NAME: the sentence names an opening or a trap that is not written in the facts, or explains an opening's plans, ideas or history beyond the facts.
-- INVENTED: the sentence states a capture, check, fork, skewer, mate, threat or piece won that is not in the facts, or says a move took a piece that "captures in this line" gives to a different move.
+- INVENTED: the sentence states a capture, check, fork, skewer, mate, threat, plan, reason or piece won that is not in the facts, or says a move took a piece that "captures in this line" gives to a different move. A reason written in "why moves in this line are played" for that move is in the facts.
 If every sentence is consistent with the facts, return an empty list. Do not list a sentence for being vague, incomplete or awkward."""
 
 CHECKER_SCHEMA = {
@@ -184,7 +187,59 @@ VERDICT_WORDS = {"level": "about level", "you": "you are better", "opponent": "y
                  "you_slight": "you are a little better", "opponent_slight": "your opponent is a little better"}
 
 
-def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
+def _why_rows(fen: Optional[str], line: Dict[str, Any], mover_is_user: bool) -> List[str]:
+    """Why each move of the line is played, proved on the board (scope section 15)."""
+    if not fen:
+        return []
+    start = chess.Board(fen)
+    side = start.turn
+    user = side if mover_is_user else not side
+    out = []
+    for i, (san, p) in enumerate(zip(line["line_san"], line_purposes_san(fen, line["line_san"], user))):
+        # A mate threat is not handed to the writer: the mate check (narrator_claim_verifier)
+        # holds any mate word a line's own mate does not back. The move card says it.
+        if p and p["kind"] != "threatens_mate":
+            text = _PIECE_ON.sub(lambda m: _keep_square(m, start, user), p["text"])
+            out.append(f"{san} by {_who((i % 2 == 0) == mover_is_user)}: {text}")
+    return out
+
+
+_PIECE_ON = re.compile(r"(your|their) (pawn|knight|bishop|rook|queen|king) on ([a-h][1-8])")
+_TYPE = {"pawn": chess.PAWN, "knight": chess.KNIGHT, "bishop": chess.BISHOP, "rook": chess.ROOK,
+         "queen": chess.QUEEN, "king": chess.KING}
+
+
+def _keep_square(m: "re.Match", start: chess.Board, user: chess.Color) -> str:
+    """"their bishop on b2" keeps its square only when that piece stands there at the stop:
+    the square checks read the stop position, and the piece may get there only in the line."""
+    color = user if m.group(1) == "your" else not user
+    if start.piece_at(chess.parse_square(m.group(3))) == chess.Piece(_TYPE[m.group(2)], color):
+        return m.group(0)
+    return f"{m.group(1)} {m.group(2)}"
+
+
+_SQ = re.compile(r"\b[a-h][1-8]\b")
+
+
+def _why_squares(stop: Dict[str, Any]) -> set:
+    """Squares the reasons name ("your bishop on c4", "to b5"): words may name them as squares."""
+    out = set()
+    for b in stop.get("branches") or []:
+        for row in _why_rows(stop.get("fen"), b, stop["is_user"]):
+            out.update(_SQ.findall(row.split(": ", 1)[1]))
+    return out
+
+
+def _follow_ups(fen: Optional[str], line: Dict[str, Any], mover_is_user: bool) -> List[str]:
+    """Next moves a reason looks ahead to (said as a piece going to a square)."""
+    if not fen:
+        return []
+    side = chess.Board(fen).turn
+    user = side if mover_is_user else not side
+    return [p["follow_up"] for p in line_purposes_san(fen, line["line_san"], user) if p and p.get("follow_up")]
+
+
+def _describe(line: Dict[str, Any], mover_is_user: bool, fen: Optional[str] = None) -> Dict[str, Any]:
     mover, other = _who(mover_is_user), _who(not mover_is_user)
     named = []
     for e in line["events"]:
@@ -198,10 +253,12 @@ def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
             named.append(f"{e['san']} by {by} traps {owner} {t['piece']} on {t['square']}: "
                          f"it is attacked and has no safe square")
     v = _verdict(line, mover_is_user)
+    why = _why_rows(fen, line, mover_is_user)
     return {
         "line": " ".join(line["line_san"]),
         "first move played by": mover,
         "named_patterns": named or ["none proved"],
+        "why moves in this line are played": why or ["none proved"],
         f"pieces {mover} lose in this line": line["mover_lost"] or ["nothing"],
         f"pieces {other} lose in this line": line["other_lost"] or ["nothing"],
         "captures in this line, in order": [
@@ -212,13 +269,56 @@ def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
     }
 
 
-def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
+# The student section of the facts (2026-12-09). Watch is meant to be the same coach
+# as the rest of the product, so the writer is told which difficulty this student is
+# already working on and may put that idea first when a line in the facts shows it.
+# Two strings only, both already written FOR the student elsewhere (the habit's label
+# and its rule, services/coach_plan_service.RULES). Deliberately NOT the counts the
+# file also holds ("times", "in_games", "of_games"): a number in a beat fails the
+# "no numbers" code check, and published text here carries no numbers anyway.
+# The section goes into the same packet the checker is given (write_stop passes
+# `facts` to model_check), so a sentence that repeats it is checkable, not invented.
+STUDENT_MAX = 200
+
+
+def _plain_line(text: Any) -> Optional[str]:
+    """One short line of ordinary English, or None.
+
+    Text that could trip a code check is dropped whole rather than cleaned: a digit
+    fails the "number" check and a move-shaped token fails "move_not_in_facts", so a
+    label or rule carrying either would hold the stop for a reason that has nothing
+    to do with the chess on the board.
+    """
+    t = " ".join(str(text or "").split())
+    if not t or len(t) > STUDENT_MAX or re.search(r"\d", t) or SAN_RE.search(t):
+        return None
+    return t
+
+
+def student_facts(student: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The student slice of the facts, from player_coach_file.student_read, or None.
+
+    None whenever there is nothing safe to say, so a stop for a student with no
+    habit on file is written exactly as it was before this section existed.
+    """
+    habit = (student or {}).get("habit") or {}
+    label = _plain_line(habit.get("label"))
+    if not label:
+        return None
+    out = {"the difficulty this student is working on": label}
+    rule = _plain_line(habit.get("rule"))
+    if rule:
+        out["the rule they are practising"] = rule
+    return out
+
+
+def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     mover_is_user = stop["is_user"]
     p: Dict[str, Any] = {"move_number": stop["move_number"],
                          "side_to_move": f"{_who(mover_is_user)} ({stop['mover']})",
                          "position_fen": stop["fen"]}
     for b in stop["branches"]:
-        d = _describe(b, mover_is_user)
+        d = _describe(b, mover_is_user, stop["fen"])
         tags = [b["label"]] + b.get("also", [])
         if b.get("takes_back_on"):
             d[f"{b['san']} takes back on {b['takes_back_on']}: {_who(not mover_is_user)} had just taken a piece "
@@ -274,12 +374,15 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
         }
     if stop.get("trap"):
         t = stop["trap"]
-        d = _describe(t, mover_is_user)
+        d = _describe(t, mover_is_user, stop["fen"])
         first = "the move stronger players usually look at" if t.get("after_is_stronger") else "a natural move"
         d["note"] = (f"{t['after_san']} is {first} here. After it, {t['reply_san']} is the natural reply for "
                      f"{_who(not mover_is_user)} at the viewer's level, and it walks into this line. "
                      f"This did not happen in the game.")
         p["trap line (board: trap)"] = d
+    sf = student_facts(student)
+    if sf:
+        p["student"] = sf
     return p
 
 
@@ -299,6 +402,7 @@ def _moves_in_packet(stop: Dict[str, Any]) -> set:
         ms.update(b["line_san"])
         if b.get("game_reply_san"):
             ms.add(b["game_reply_san"])
+        ms.update(_follow_ups(stop.get("fen"), b, stop["is_user"]))
     return {m.rstrip("+#") for m in ms}
 
 
@@ -447,6 +551,7 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     problems: List[Dict[str, Any]] = []
     allowed = _moves_in_packet(stop)
     landed = {re.findall(r"[a-h][1-8]", m)[-1] for m in allowed if re.findall(r"[a-h][1-8]", m)}
+    landed |= _why_squares(stop)
     beats = ans.get("beats", [])
     for i, beat in enumerate(beats):
         for m in SAN_RE.finditer(beat["say"]):
@@ -505,9 +610,13 @@ def model_check(ans: Dict[str, Any], facts: Dict[str, Any], ask: Ask, model: str
 
 
 def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = WRITER_MODEL,
-               checker_model: Optional[str] = CHECKER_MODEL) -> Dict[str, Any]:
-    """Write one stop's script and check it. Returns the script, its status and what the checks found."""
-    facts = packet(stop)
+               checker_model: Optional[str] = CHECKER_MODEL,
+               student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Write one stop's script and check it. Returns the script, its status and what the checks found.
+
+    `student` is player_coach_file.student_read()'s dict; with None the facts and the
+    prompts are exactly what they were before the student section existed."""
+    facts = packet(stop, student=student)
     text = "FACTS:\n" + json.dumps(facts, indent=1)
     cost = 0.0
 

@@ -126,6 +126,8 @@ services:
       # Between-games Home panel (docs/coach_pages_scope.md): comma list of
       # user ids, or "*". Empty = off for everyone.
       - BETWEEN_GAMES_USERS=${BETWEEN_GAMES_USERS:-}
+      # The Learn page alone, without the plan Home: user ids, or "*".
+      - LEARN_PAGE_USERS=${LEARN_PAGE_USERS:-}
       # Human-move opponent in coach mode (docs/coaching_intelligence_scope.md, 1c): user ids or "*". Empty = off.
       - PWC_HUMAN_OPPONENT_USERS=${PWC_HUMAN_OPPONENT_USERS:-}
       # Phase 8 composition switch. It does not enroll anyone by itself;
@@ -147,6 +149,9 @@ services:
       # ALSO needs users.feature_flags.micro_assessment.enabled per
       # player, so a pilot cohort is a flag grant and never a deploy.
       - MICRO_ASSESSMENT_ENABLED=${MICRO_ASSESSMENT_ENABLED:-false}
+      # Opening practice accepts a sound move that is not the book move. Listed
+      # here because a value set only in .env never reaches the container.
+      - PERSONALIZED_OPENING_COACH_V1_ENABLED=${PERSONALIZED_OPENING_COACH_V1_ENABLED:-false}
       - CAUSAL_PERSONAL_CAPTIONS_ENABLED=${CAUSAL_PERSONAL_CAPTIONS_ENABLED:-0}
       # The Game Review coaching conversation. Default OFF, and ON here is
       # still not enough: every endpoint also needs
@@ -430,6 +435,9 @@ services:
       - LLM_CAPTIONS_ENABLED=${LLM_CAPTIONS_ENABLED:-0}
       - LLM_CAPTION_MODEL=${LLM_CAPTION_MODEL:-gpt-6-luna}
       - EXACT_ENDGAME_ENGINE_ENABLED=${EXACT_ENDGAME_ENGINE_ENABLED:-false}
+      # Must match the backend's: the worker rebuilds the coach file after every
+      # game, and without this it dropped the week's locked plan step each time.
+      - BETWEEN_GAMES_USERS=${BETWEEN_GAMES_USERS:-}
       - HUMAN_POLICY_EVIDENCE_ENABLED=${HUMAN_POLICY_EVIDENCE_ENABLED:-false}
       # Must match the backend's band: the worker is what writes stored
       # evidence, so a band set on only one of the two would produce rows

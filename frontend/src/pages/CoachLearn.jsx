@@ -16,6 +16,7 @@ import { useEffect } from "react";
 import Layout from "@/components/Layout";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { useCoachFile } from "@/lib/coachFile";
+import CoachFileEmpty from "@/components/coach/CoachFileEmpty";
 import {
   HabitMoments,
   OpeningHabit,
@@ -54,6 +55,28 @@ export default function CoachLearn({ user }) {
   const openings = ready ? file.openings || [] : [];
   const myTraps = ready ? allTraps(file) : [];
   const habit = ready ? file.habit : null;
+  // The coach has not read anything about this student yet. The server says so
+  // in one field rather than every page inferring it from empty lists.
+  const noGames = ready && file.no_games;
+  // ONE objective across the surfaces: the one Home names, served beside the
+  // file. The habit is the fallback for a student with no objective.
+  const objective = ready ? file.objective : null;
+  const title = objective?.title || objective?.what_to_do || habit?.label || null;
+  // The server says whether the file's examples are examples OF this
+  // objective, and where it can really be practised. Never guessed here: the
+  // habit and the objective use different words for the same thing.
+  const showExamples = Boolean(habit && (!objective || objective.examples_match));
+  const moments = showExamples ? habit.moments || [] : [];
+  const practice = objective
+    ? objective.practice
+    : habit?.practice_key && { href: `/training/pattern/${habit.practice_key}`, label: "Practise this" };
+  // Only positions not already on this page: an opening or a moment shown
+  // above has its own Play button, and a moment of some other habit would
+  // name a second thing to work on.
+  const shown = new Set([...openings, ...(habit?.moments || [])].map((p) => p.fen || p.fen_before));
+  const playable = (ready ? file.play_positions || [] : []).filter((p) => !shown.has(p.fen));
+  // One instruction, not two: the objective's own sentence replaces the habit's rule.
+  const watch = showExamples ? { ...habit, rule: objective?.what_to_do ? null : habit.rule } : null;
 
   return (
     <Layout user={user}>
@@ -75,12 +98,83 @@ export default function CoachLearn({ user }) {
             </div>
           )}
 
-          {ready && (
+          {!file && (
+            <div className="cg-panel h-48 animate-pulse rounded-panel" data-testid="coach-learn-loading" aria-hidden="true" />
+          )}
+
+          {noGames && (
+            <CoachFileEmpty
+              what="Your coach has not read any of your games yet."
+              waiting={Boolean(file.games_waiting)}
+              testid="coach-learn-empty"
+            />
+          )}
+
+          {ready && !noGames && (
             <>
+              <Section eyebrow="What you're working on" title={title || "Nothing to train yet"} testid="coach-learn-habit">
+                {title ? (
+                  <div className="space-y-6">
+                    {objective?.what_to_do && objective.what_to_do !== title && (
+                      <p className="max-w-[620px] text-lead text-foreground" data-testid="coach-learn-instruction">
+                        {objective.what_to_do}
+                      </p>
+                    )}
+                    {!showExamples && !practice && (
+                      <p className="text-body text-muted-foreground" data-testid="coach-learn-no-examples">
+                        Your coach set this from your recent games.
+                      </p>
+                    )}
+                    {practice ? (
+                      <Link
+                        to={practice.href}
+                        className="cg-primary-action !px-5 !py-2.5 text-note"
+                        data-testid="coach-learn-practise"
+                      >
+                        <Target className="h-4 w-4" /> {practice.label || "Practise this"}
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/play-with-coach"
+                        className="cg-primary-action !px-5 !py-2.5 text-note"
+                        data-testid="coach-learn-play-game"
+                      >
+                        <Swords className="h-4 w-4" /> Try it in a game
+                      </Link>
+                    )}
+                    {watch && <WatchFor habit={watch} linkToLearn={false} />}
+                    {moments.length > 0 && (
+                      <div>
+                        <p className="text-body font-semibold text-foreground">Where it happened in your games</p>
+                        <div className="mt-4">
+                          <HabitMoments habit={habit} notation={notation} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-body text-muted-foreground">
+                      None of the problems your coach can check showed up in your recent games.
+                    </p>
+                    <Link
+                      to="/play-with-coach"
+                      className="cg-primary-action mt-6 !px-5 !py-2.5 text-note"
+                      data-testid="coach-learn-play-game"
+                    >
+                      <Swords className="h-4 w-4" /> Play a game
+                    </Link>
+                  </>
+                )}
+              </Section>
+
               <Section eyebrow="Built from your games" title="Your opening file" testid="coach-learn-openings">
                 {openings.length === 0 && myTraps.length === 0 ? (
+                  /* Never promise that more games will fill this: 54 of 83
+                     students have no opening habit (2026-12-09), some of them
+                     with hundreds of games read. */
                   <p className="text-body text-muted-foreground">
-                    No opening habit stands out in your games yet. It shows up once more of your games are read.
+                    No opening habit stands out in your games yet.
                   </p>
                 ) : (
                   <div className="space-y-10">
@@ -94,36 +188,9 @@ export default function CoachLearn({ user }) {
                 )}
               </Section>
 
-              <Section eyebrow="The habit you're training" title={habit ? habit.label : "Nothing to train yet"} testid="coach-learn-habit">
-                {habit ? (
-                  <div className="space-y-6">
-                    <WatchFor habit={habit} linkToLearn={false} />
-                    <div>
-                      <p className="text-body font-semibold text-foreground">Where it happened in your games</p>
-                      <div className="mt-4">
-                        <HabitMoments habit={habit} notation={notation} />
-                      </div>
-                    </div>
-                    {habit.practice_key && (
-                      <Link
-                        to={`/training/pattern/${habit.practice_key}`}
-                        className="cg-primary-action !min-h-10 !px-5 !py-2.5 text-note"
-                        data-testid="coach-learn-practise"
-                      >
-                        <Target className="h-4 w-4" /> Practise it
-                      </Link>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-body text-muted-foreground">
-                    None of the problems your coach can check showed up in your recent games.
-                  </p>
-                )}
-              </Section>
-
-              {file.play_positions?.length > 0 && (
-                <Section eyebrow="Play" title="Play from your own positions" testid="coach-learn-play">
-                  <PlayPositions positions={file.play_positions} />
+              {playable.length > 0 && (
+                <Section eyebrow="Play" title="Play from your own games" testid="coach-learn-play">
+                  <PlayPositions positions={playable} />
                 </Section>
               )}
             </>

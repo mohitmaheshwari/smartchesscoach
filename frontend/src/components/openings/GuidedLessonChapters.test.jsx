@@ -90,6 +90,23 @@ describe("moving through a multi-chapter lesson", () => {
   const spine = () =>
     Array.from(container.querySelectorAll('[data-testid^="lesson-chapter-"]'));
 
+  test("finishing the student's own position says which one, and offers the board", async () => {
+    const onChapterComplete = jest.fn();
+    const onStartPractice = jest.fn();
+    const own = { key: "your_game", title: "The position from your games", kind: "walkthrough",
+      objective_key: "opening:white:e4:d4", play: [{ move: "e4", say: "" }] };
+    await act(async () => root.render(
+      <GuidedOpeningLesson openingKey="scotch" opening={OPENING}
+        plan={{ chapters: [own, ...PLAN.chapters] }}
+        onChapterComplete={onChapterComplete} onStartPractice={onStartPractice} />
+    ));
+    expect(onChapterComplete).not.toHaveBeenCalled();
+    await playThrough();
+    expect(onChapterComplete.mock.calls[0][0].objective_key).toBe("opening:white:e4:d4");
+    await clickText("Try it yourself");
+    expect(onStartPractice).toHaveBeenCalled();
+  });
+
   test("the spine shows every chapter", async () => {
     await render();
     expect(spine()).toHaveLength(3);

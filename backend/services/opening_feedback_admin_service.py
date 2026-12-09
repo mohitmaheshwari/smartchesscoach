@@ -251,6 +251,17 @@ async def list_effective_openings(db) -> List[Dict[str, Any]]:
             "opening_name": effective.get("opening_name"),
             "updated_at": (await get_opening_feedback_override(db, canonical_key) or {}).get("updated_at"),
             "sources": effective.get("source_metadata", {}).get("sources", []),
+            "eco": effective.get("eco") or "",
+            "color": effective.get("color") or "white",
+            # first_moves comes from the feedback dict already loaded above,
+            # so the listing stays one pass with no extra lookups. The
+            # openings page uses it to show each opening on a board instead
+            # of describing the position in prose.
+            "first_moves": [
+                step.get("move")
+                for step in (effective.get("main_line") or [])[:6]
+                if isinstance(step, dict) and step.get("move")
+            ],
         })
     return rows
 

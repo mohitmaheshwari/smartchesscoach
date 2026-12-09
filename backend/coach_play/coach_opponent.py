@@ -431,8 +431,14 @@ class CoachOpponent:
         try:
             from coach_play.coach_blunder_guard import select_sound_coach_move
             from services.engine_pool import warm_engine_scope
-            # No skill_level/uci_elo → full strength, so the guard's eval is the truth.
-            with warm_engine_scope() as strong:
+            # The guard's eval has to BE the truth, so ask for full strength
+            # explicitly. Passing no skill_level/uci_elo was assumed to mean
+            # full strength, but it only means "don't change it" -- and the
+            # borrow at line ~293 above deliberately weakens this same shared
+            # engine to the student's rating. Its reset runs in a bare except,
+            # so one silent failure there left the blunder guard judging the
+            # coach's move at ~1200 strength and vetoing nothing. 2026-12-09.
+            with warm_engine_scope(full_strength=True) as strong:
                 final, guarded = select_sound_coach_move(
                     strong,
                     board,
@@ -449,36 +455,52 @@ class CoachOpponent:
             return proposed
     
     def _get_eval_sync(self, fen: str) -> Tuple[float, Optional[int]]:
-        """Get position evaluation synchronously"""
+        """The position's evaluation, in pawns from white's side, and mate-in if any.
+
+        Borrows the shared warm engine, like _get_move_sync above. This one was
+        never converted and stayed on popen_uci, which made it the most expensive
+        step left on the coach's reply path: measured 0.754s, 0.864s and 1.780s on
+        three positions from a real game, against 0.061-0.082s for the warm
+        get_move beside it. The depth-12 search is a few tens of milliseconds; the
+        rest was starting and stopping a process. 2026-12-09.
+
+        full_strength because this number is STORED as the position's evaluation
+        and read back by the post-game analysis, so it must not inherit the
+        weakening get_move deliberately applies to that same shared engine.
+        """
         board = chess.Board(fen)
-        
+
+        def _read(engine):
+            info = engine.analyse(board, chess.engine.Limit(depth=12, time=0.3))
+            return info.get("score")
+
+        score = None
         try:
-            with chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH) as engine:
-                info = engine.analyse(board, chess.engine.Limit(depth=12, time=0.3))
-                score = info.get("score")
-                
-                if score:
-                    pov_score = score.white()  # Always from white's perspective
-                    
-                    if pov_score.is_mate():
-                        mate_in = pov_score.mate()
-                        # Cap eval at ±10 for display purposes when mate
-                        eval_score = 10.0 if mate_in > 0 else -10.0
-                        return (eval_score, mate_in)
-                    else:
-                        # Convert centipawns to pawns
-                        cp = pov_score.score()
-                        eval_score = cp / 100.0 if cp else 0.0
-                        # Cap at ±10 for display
-                        eval_score = max(-10.0, min(10.0, eval_score))
-                        return (eval_score, None)
-                
-                return (0.0, None)
-                
+            from services.engine_pool import warm_engine_scope
+            with warm_engine_scope(full_strength=True) as engine:
+                score = _read(engine)
         except Exception as e:
-            print(f"Eval error: {e}")
+            logger.info("coach eval: warm engine unavailable (%s); spawning one", e)
+            try:
+                with chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH) as engine:
+                    score = _read(engine)
+            except Exception as e2:
+                print(f"Eval error: {e2}")
+                return (0.0, None)
+
+        if not score:
             return (0.0, None)
-    
+
+        pov_score = score.white()  # Always from white's perspective
+        if pov_score.is_mate():
+            mate_in = pov_score.mate()
+            # Cap eval at +/-10 for display purposes when mate
+            return (10.0 if mate_in > 0 else -10.0, mate_in)
+
+        cp = pov_score.score()
+        eval_score = cp / 100.0 if cp else 0.0
+        return (max(-10.0, min(10.0, eval_score)), None)
+
     def _get_fallback_move(self, fen: str) -> Optional[str]:
         """Fallback: return first legal move"""
         try:

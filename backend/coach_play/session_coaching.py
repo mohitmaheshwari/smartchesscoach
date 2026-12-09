@@ -63,10 +63,23 @@ READ_VERSIONS = ("session_coaching.v1", "session_coaching.v2")
 
 SURFACE = "play_with_coach"
 
-# The one objective this starts with. Chosen because it is the demonstration
-# student's own active focus and the practice loop already holds his history
-# on it -- not by coverage. piece_safety stays on the practice loop for now.
-SUPPORTED_OBJECTIVES = ("missed_tactic",)
+# What the in-game coach will work on. `missed_tactic` came first because the
+# practice loop already held the demonstration student's history on it.
+#
+# The other two joined on 2026-12-09. The reason is not coverage for its own
+# sake: the owner's own focus resolves to `opponent_threats`, so with one
+# objective here the coach went quiet in his games about the exact habit his
+# own file says keeps costing him. A coach that can only talk about the one
+# objective it was built around is not his coach.
+#
+# Each of these has a board source and a grader behind it, so none of them
+# can be offered without something real to practise:
+#   piece_safety      destination_safety_exact, graded by the prover
+#   opponent_threats  ignored_opponent_threat, graded by describe_threat and
+#                     threat_is_answered (board only, no engine)
+# Measured on prod 2026-12-09: 36 of 60 users have >=5 piece_safety positions,
+# and 70 users have rows that pass the opponent_threats gates.
+SUPPORTED_OBJECTIVES = ("missed_tactic", "piece_safety", "opponent_threats")
 
 # How much the coach may interrupt one game. One question plus up to two short
 # remarks. Approved by the reviewer as a configurable initial default and

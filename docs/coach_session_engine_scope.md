@@ -704,3 +704,151 @@ Mohit: "I would want a Stockfish evaluation bar at the side too."
   newest position is searched, so the bar keeps up with the game playing.
 - Checkmate on the board fills the bar for the side that mated and reads "#". Where the
   browser cannot run the engine, the bar is not shown.
+
+## 15. Why each move of a line is played (Mohit, 2026-12-09)
+
+Mohit, on 48317aec move 12: "it just tells the line, but coach commentary should also tell
+why the line suggests something ... c3, it suggests a6, their best move, but what a6
+achieves for them, that kind of relative why in commentary would make it really exclusive."
+
+Was: a line was read as its moves, plus what they took and any named tactic.
+
+Now every move of a line can carry one reason, proved on the board before and after the
+move (`services/watch_session/purpose.py`). In order, the first that holds:
+
+1. It threatens mate: the moved piece mates next move, or the move opened the mating line.
+2. It attacks a piece that cannot just stay (attacked by something cheaper, or unguarded),
+   while the moved piece is safe. When another piece does the attacking, it says the piece
+   "can now be taken".
+3. It gives check.
+4. It pins a piece to the king, or to a bigger or unguarded piece behind it.
+5. It moves a piece away before a next move the other side got ready can hit it, or out
+   of an attack.
+6. It protects, blocks the attack on, or frees from attack one of its own pieces.
+7. It gets ready for a next move that would hit a piece that cannot stay, and that next
+   move was not already safe. Said only when the line answers it: the piece is moved away
+   later, or the next move is played.
+8. Castling (king safe), a rook to an open file, a knight or bishop's first move.
+
+A move with none of these gets no reason. Nothing is guessed.
+
+The example, as the player's own move card now reads it: "You play c3, blocking the attack
+on your pawn on b2. Your opponent answers a6, getting ready to push the pawn to b5, where
+it would attack your bishop on c4. Then you play Qd2. Then your opponent plays Bg4,
+bringing their bishop into the game. Then you play Be2, moving your bishop away before the
+pawn comes to b5 and hits it. Then your opponent plays Re8."
+
+- The move card (section 12) adds the reason after each move it names, unless a tactic
+  is already named there.
+- The coach's lines get the reasons as facts ("why moves in this line are played") and
+  say a move's reason with the move. The checker counts a reason written there as a fact.
+- A next move a reason looks ahead to is said as a piece going to a square ("push the
+  pawn to b5"), never as a move name, so the voice never moves the board early
+  (section 11). Squares named in the reasons are allowed in the words.
+- In the coach's lines a piece keeps its square only when it stands there at the stop
+  ("your bishop"), because the square checks read the stop position.
+- Known gap: a mate threat is said on the move card only. The coach's lines leave it out,
+  because the mate check holds any mate word a line's own mate does not back.
+- Sessions are rebuilt at schema 7.
+
+## 16. Model games for an opening objective (T1 section 8, Mohit, 2026-12-09)
+
+Mohit's brief: "Select instructive model-game moments relevant to the opening and the
+student's learning objective. Explain how the opening leads to a particular middlegame
+plan. Do not simply recommend famous games without explaining their relevance. Reuse
+existing Watch With Coach functionality and approved game sources."
+
+### Existing surfaces (checked 2026-12-09)
+- Watch builds sessions only from the student's own games (`games` rows), and stops only
+  on costly moves and captures that look free (sections 9, 9.10).
+- The repo has no stored model-game moves. "Famous games" are name strings only
+  (`opening_teaching_db.py` famous_games, `structure_plan_database.py`,
+  `opening_mastery.py` model_games=[]).
+- `structure_plan_database.py` has hand-written plans for about six structures (IQP,
+  French Advance, Scheveningen, King's Indian, Carlsbad, rook endings). The Philidor and
+  most of the students' openings are not among them, and the text is unverified.
+- The Lichess masters database (explorer.lichess.ovh/masters) is already called by
+  `backend/lichess_opening_service.py`. It answers without a token (checked 2026-12-09)
+  and returns master games with full PGNs for any position.
+
+### What it is
+From an opening objective (e9's `/api/openings/coach` recommendation), the student opens a
+Watch session on one master game that reached their teaching position and played the move
+they are learning. The coach stops where it matters: first at the teaching position
+("What would you play here?", with the move card from section 12), then where the plan
+of that opening shows in the middlegame. It says why this game is relevant to the
+student, from the objective's own words.
+
+### What the user sees
+    WATCH WITH COACH · Model game · Philidor Defence
+    Why this game: your Philidor games turn on one decision at move 4.
+    [board]  Stop 1: What would you play here?   (the student's own move, then ...exd4)
+             Stop 2: Black has castled and the pieces are out. Now the pawns go to b5
+                     and a5, attacking the knight on c3 and the king behind it.
+             Stop 3: ...
+
+### How it works
+- Launch: e9 fills `recommendation.practice.watch_with_coach` with
+  `{available, reason, href: "/watch/model?fen=&move=&color=&objective="}` (proposed to e9
+  2026-12-09; not yet agreed).
+- Source: the masters database's top games for the position after the move, preferring a
+  game the learning side did not lose, at classical or rapid speed.
+- Plan moments: the middlegame moves of the learning side that the board proves matter
+  (section 15 reasons: pawn breaks that attack a pawn, pieces reaching attacking squares,
+  castling sides), at most three stops. The writer tells them only from those facts.
+- Built once per (position, move) and shared by every student.
+
+### Decisions (2026-12-09)
+1. Source: the Lichess masters database is approved (Mohit, relayed by the coordinator).
+2. Launch contract with e9: agreed. e9 asks
+   `GET /api/coach/watch/model/availability?fen=&move=&color=` and gets `{available, reason}`;
+   when available, the lesson links to `/watch/model?fen=&move=&color=` (optional `back=`).
+3. Where it is built: in the backend, on the first ask, in seconds. No PC worker, no Maia,
+   no writer model: every sentence comes from the board (section 15 reasons), so a model
+   game costs nothing per student and is shared by all.
+
+### As built (branch claude/watch-model-games, not deployed)
+- `services/watch_session/model_game.py`: picks the game and builds the public session.
+  - Among the masters database's top games through the teaching position after the lesson
+    move: never one the learning side lost, never blitz or bullet; a classical win is
+    taken first. The game must play on at least 24 more plies.
+  - Stop 1 is the lesson move ("What would you play here?", then "Dubov played exd4,
+    taking White's pawn." and the next moves with their reasons).
+  - At most two more stops in the 40 plies after it, at least 6 plies apart: pawn breaks
+    and pawn storms toward the king's side, then trades or moves with a proved reason.
+  - The plan ("The plan in this game: after exd4, Black castled short, and then pushed
+    the kingside pawns to h5, h4 toward White's king, which had castled short.") is said
+    once, as the last stop's Remember, and again on the end card with who won.
+- Routes (`routes/coach_watch.py`), open to every signed-in student:
+  `GET /coach/watch/model/availability`, `GET /coach/watch/model`, and the try-a-move route
+  for `model:` ids. Cached in the `watch_model_sessions` collection; a position with no
+  fitting game is asked again after a week; a source failure caches nothing.
+- Page: `/watch/model` (`pages/WatchModel.jsx`) opens the same Watch player. The top bar
+  names the game ("Carlsen vs Dubov, Lindores Abbey Prelim 2020"), the line chip says
+  "In the master game", the stop chip says "A master game", the button says "Back to the
+  lesson".
+- Checked 2026-12-09 on a local build with the real Philidor session from the live
+  source, phone and desktop: all three stops, the end card, the no-game card; no sideways
+  scroll.
+
+### Not built yet
+- "Why this game" from the objective's own words (the mockup above): the page has no
+  objective text to show until e9 passes it.
+- The capture tray still says "You took / They took" in a master game.
+
+## 17. Watch open to every student (2026-12-09)
+
+Mohit, 2026-12-09: no per-user gates. The coordinator set the bounds on what it costs.
+
+- Every signed-in student has Watch: the menu link, the button on a game's review, the
+  /watch page and a press. The `watch_with_coach` flag is no longer read.
+- The worker builds a student's latest five analysed games by itself only if the student
+  was active in the last 7 days: a game of theirs was imported, or they logged in. On prod
+  on 2026-12-09 that was 31 of 146 students (30 by an imported game, 2 by a login).
+- Those automatic builds stop for the day once they have cost $40 (`WATCH_DAILY_CAP_USD`;
+  about $0.23-0.62 a game, so roughly 65-170 games a day). The rest wait for the next day.
+- A game a student presses is always built, first, and never counts against the cap.
+- The spend log: `watch_spend`, one row per day (UTC), with `latest_usd`, `latest_games`,
+  `pressed_usd`, `pressed_games`. A game is counted once, when its queue row is finished.
+- The worker log says, at each pass that queues or claims, how many students are active
+  and what automatic builds have cost today against the cap.

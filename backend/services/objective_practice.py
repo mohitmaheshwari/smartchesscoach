@@ -25,13 +25,44 @@ are the two stored topic_keys with a board source a detector can prove:
     piece_safety    36 of 60 users   36/36 have >=5 positions (median 43, min 7)
     missed_tactic    7 of 60 users    7/7 have >=1, 6/7 have >=5 (median 12)
 
-The other two stored objectives get nothing, and that is reported rather than
+The other two stored objectives got nothing, and that was reported rather than
 papered over:
 
     king_safety     6 users   0 of 6 have a position any detector proves
     time_management 11 users  not a board objective at all
 
-So 43 of 60 users (72%) can be handed practice today and 17 cannot.
+So 43 of 60 users (72%) could be handed practice and 17 could not.
+
+THE THIRD OBJECTIVE, 2026-12-09: `opponent_threats`, and what king_safety now
+maps to.
+--------------------------------------------------------------------------
+A student whose objective is king_safety was handed a coaching objective with
+no practice at all. The fix is NOT a king-safety detector. It is the one live
+primitive that records the student failing to answer something concrete:
+
+    ignored_opponent_threat   boolean on move_observations. Set in
+      services/move_observation_deriver.py:1206 as "the opponent's previous
+      move created a threat AND this move was not good enough"
+      (`_is_good_enough`: evaluation in best/excellent/good/brilliant and
+      cp_loss < 50). It already feeds `axis:threat_answered` with calibrated
+      peer rates (services/player_behaviour_reading.py).
+
+    Field coverage reported by the owner on 2026-12-09 -- 827,245 of 827,259
+    rows carry the field -- is HIS measurement, not re-measured here. Nothing
+    in this module depends on the number.
+
+Deliberately NOT built on `ignored_king_attack`
+(services/cognitive_gap_subtypes.py:202), which fires on "three or more
+squares in the king ring are attacked" plus a quiet move plus cp_loss. That
+counts attackers; it does not establish that anything is threatened, and
+counting-based king-safety teaching was rejected by review. So this objective
+is named after threats, says "threat" to the student, and never says
+"pieces near your king".
+
+king_safety is therefore an ALIAS (`OBJECTIVE_ALIASES`) rather than a third
+spelling of the same thing: the stored focus still reads king_safety, the
+practice it resolves to is the one there is evidence for, and the student is
+told about threats because that is what is actually being graded.
 
 One position does not become a lesson just because a detector named it. The
 chain a missed_tactic position has to clear before a student sees it, in order
@@ -107,6 +138,78 @@ def _ds_targets(row: Mapping[str, Any]) -> Optional[List[str]]:
     prover on whatever the student plays instead.
     """
     return None
+
+
+def _threat_targets(row: Mapping[str, Any]) -> Optional[List[str]]:
+    """opponent_threats names NO correct move, for the same reason piece_safety does not.
+
+    The stored field proves the student's reply did not hold. It does not
+    name a reply that would have, and there is rarely one: a threat can be
+    answered by moving the piece, by guarding it, by taking the attacker, by
+    blocking, or by a counter-threat. Nominating one of those as "the answer"
+    would be a claim this module cannot support, so the grader runs an
+    existing threat prover on whatever the student plays instead.
+    """
+    return None
+
+
+# Which named threats are served as practice. `describe_threat` names four
+# kinds; one of them is excluded, and not as a quality filter:
+#
+#   in_check   `threat_is_answered` answers this kind from LEGALITY alone --
+#              getting out of check is what makes a move legal -- so every
+#              legal move except one that walks into mate would be graded
+#              "met". The grader could not tell answering the threat from
+#              playing any move at all, so the position is not served. Not a
+#              threshold and not a judgement about checks; it is the one kind
+#              this grader cannot distinguish.
+#
+# The three that are served are the ones where answering is a real decision:
+# the opponent's mate in one, material that can be taken on a named square
+# (floor: one pawn, `_MIN_MATERIAL_THREAT_CP`), and a pawn about to queen.
+SERVED_THREAT_KINDS = ("mate_in_one", "loses_material", "pawn_about_to_promote")
+
+
+def _nameable_threat(fen: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The threat the side to move is facing, if an existing prover can name it.
+
+    No new prover: this is `services/defensive_move_puzzle_proof.describe_threat`,
+    the board-only (no engine) threat namer already shipped for the
+    `defensiveMove` work, paired here with that module's own
+    `threat_is_answered`.
+
+    The one measurement quoted from it is the one it re-measured on
+    2026-12-02 and stands behind: on 1,000 Lichess `defensiveMove` puzzles
+    rated 600-1500 it names a threat at all in 61.9% of positions. Its older
+    cross-fire figures (2.7% on `fork`, 0.0% on `mateIn2`) are NOT quoted
+    here: that module records them as predating its 2026-12-02 null-move fix
+    and says they are not to be used as a baseline. So how often this namer
+    is wrong about a threat is not established, and nothing here claims it.
+
+    Returns None when the position does not parse, when no threat can be
+    named, or when the only threat is one this grader cannot distinguish from
+    legality (see SERVED_THREAT_KINDS). A position that cannot be graded is
+    not served.
+    """
+    if not fen:
+        return None
+    import chess
+
+    from services.defensive_move_puzzle_proof import describe_threat
+
+    try:
+        board = chess.Board(str(fen))
+    except ValueError:
+        return None
+    try:
+        threat = describe_threat(board)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("objective_practice: threat namer failed (%s)",
+                       str(exc)[:120])
+        return None
+    if not threat or threat.get("threat_kind") not in SERVED_THREAT_KINDS:
+        return None
+    return dict(threat)
 
 
 def _recall(objective_key: str, row: Mapping[str, Any]) -> Dict[str, Any]:
@@ -376,15 +479,44 @@ OBJECTIVES: Dict[str, PracticeObjective] = {
         ]},
         target_moves=_tactic_targets,
     ),
+    "opponent_threats": PracticeObjective(
+        topic_key="opponent_threats",
+        question=("Before you get on with your own plan, look at what they are "
+                  "threatening. Find a move that deals with it."),
+        selector={"ignored_opponent_threat": True},
+        target_moves=_threat_targets,
+    ),
+}
+
+# One stored objective is served by another objective's practice, because the
+# practice is what there is evidence for.
+#
+# king_safety -> opponent_threats. The owner's own account carries a
+# king_safety focus and was handed an objective with no practice, which is why
+# this exists. The alias is one-way and explicit: the focus keeps its stored
+# spelling, and the practice the student is handed carries the topic_key of
+# the objective that is actually being graded ("opponent_threats"), so the
+# attempt row, the grader and the question all agree on what was measured.
+#
+# Nothing here claims king_safety and threat-answering are the same concept.
+# The claim is narrower and is the one the evidence supports: of the things
+# this codebase can prove about a position, failing to answer a concrete
+# threat is the one a student working on their king's safety can practise.
+OBJECTIVE_ALIASES = {
+    "king_safety": "opponent_threats",
 }
 
 # Objectives that are stored and real but have nothing to practise on a board.
 # The reason travels with the refusal so a surface can say the true thing
 # instead of inventing a position.
+#
+# king_safety left this map on 2026-12-09: it resolves through
+# OBJECTIVE_ALIASES now. Its old refusal was accurate about shipped king-safety
+# detectors and is still the reason there is no king-safety prover -- see
+# memory/project_focus_can_be_plannable_but_untrainable.md -- but "no practice
+# at all" was a release blocker, and `ignored_opponent_threat` is a live
+# primitive about the same half of the game.
 NO_BOARD_SOURCE = {
-    "king_safety": ("no_detector_source",
-                    "Measured 2026-12-08: 0 of the 6 users with this focus have "
-                    "a position any shipped detector proves."),
     "time_management": ("not_a_board_objective",
                         "How long a move took is not a decision a position can "
                         "put back in front of the student."),
@@ -392,7 +524,10 @@ NO_BOARD_SOURCE = {
 
 
 def practice_objective_for(topic_key: Optional[str]) -> Optional[PracticeObjective]:
-    return OBJECTIVES.get(str(topic_key or ""))
+    """The objective to practise for a stored topic_key, aliases resolved."""
+    key = str(topic_key or "")
+    key = OBJECTIVE_ALIASES.get(key, key)
+    return OBJECTIVES.get(key)
 
 
 # The error label this codebase already uses: is_critical is set by
@@ -461,6 +596,16 @@ def comparative_claim_holds(objective_key: str,
                      the exchange loses material. That IS the comparison --
                      it is a claim about the move played, not about a rival
                      move -- so it needs no second gate.
+
+      opponent_threats  the stored field is already a claim about the move
+                     played ("they threatened something and this reply did
+                     not hold"), so it needs no rival move either. It is
+                     held to the same error label and the same
+                     already-decided guard as missed_tactic, because its own
+                     bar is lower than the error label: `_is_good_enough`
+                     lets the field fire from cp_loss 50, and a position
+                     where the reply cost less than the error label is not
+                     one to put back in front of a student.
     """
     if objective_key == "piece_safety":
         fact = row.get("destination_safety_exact") or {}
@@ -482,6 +627,20 @@ def comparative_claim_holds(objective_key: str,
         if student_went_for_the_same_target(row):
             return False, "student_went_for_the_same_target"
         return True, "engine_verdict_supports_the_comparison"
+
+    if objective_key == "opponent_threats":
+        from services.caption_pipeline import _position_already_decided
+
+        if row.get("ignored_opponent_threat") is not True:
+            return False, "no_proved_ignored_threat"
+        cp_loss = row.get("cp_loss")
+        if not isinstance(cp_loss, (int, float)):
+            return False, "no_engine_verdict_on_the_move_played"
+        if abs(float(cp_loss)) < COMPARATIVE_CP_FLOOR:
+            return False, "move_played_cost_nothing"
+        if _position_already_decided(row.get("eval_after")):
+            return False, "position_already_decided"
+        return True, "the_reply_played_did_not_hold"
 
     return False, "objective_not_mapped"
 
@@ -669,6 +828,18 @@ async def select_practice_situation(db, user_id: str,
         "_id": 0, "fen_before": 1, "move_san": 1, "move_uci": 1, "game_id": 1,
         "move_number": 1, "ply": 1, "color": 1, "phase": 1, "cp_loss": 1,
         "destination_safety_exact": 1, "tactic_opportunity": 1,
+        # Read by `comparative_claim_holds` for opponent_threats: the selector
+        # matched on it, but the relevance check reads the row, not the query,
+        # and a projection that drops it would skip every row it matched.
+        "ignored_opponent_threat": 1,
+        # `eval_after` was ALREADY read by the missed_tactic branch of
+        # `comparative_claim_holds` and was never projected, so
+        # `_position_already_decided` -- which fails open on a missing number
+        # -- has been inert on this path since it was written. Added here
+        # because the opponent_threats branch needs the same guard; the
+        # missed_tactic guard starts working as a side effect, which is the
+        # behaviour its own test already asserts.
+        "eval_after": 1,
     }
     try:
         rows = await db.move_observations.find(query, projection).sort(
@@ -687,6 +858,7 @@ async def select_practice_situation(db, user_id: str,
     skipped_served = 0
     skipped_unprovable = 0
     skipped_irrelevant = 0
+    skipped_no_threat = 0
     shortlist: List[Tuple[Mapping[str, Any], str, List[str], str]] = []
     for row in rows:
         ref = position_reference(row.get("game_id"), row.get("move_number"))
@@ -706,6 +878,15 @@ async def select_practice_situation(db, user_id: str,
                 # The row qualified on one branch but carries no provable move;
                 # nothing to ask the student for.
                 skipped_unprovable += 1
+                continue
+        if objective.topic_key == "opponent_threats":
+            # The position is graded by running an existing threat prover on
+            # whatever the student plays, so a position that prover cannot
+            # read is a position with no verdict. Checked here, before the
+            # student ever sees it, rather than discovered at grading time.
+            # Board only, no engine.
+            if _nameable_threat(row.get("fen_before")) is None:
+                skipped_no_threat += 1
                 continue
         holds, why = comparative_claim_holds(objective.topic_key, row)
         if not holds:
@@ -757,34 +938,50 @@ async def select_practice_situation(db, user_id: str,
                         "offer here is worth finding, so no position is set. "
                         "(%s)" % (engine_unavailable[:160],), topic_key)
     if skipped_inferior and not (skipped_served or skipped_unprovable
-                                 or skipped_irrelevant):
+                                 or skipped_irrelevant or skipped_no_threat):
         return _refusal("no_endorsed_target",
                         "The moves nominated for this objective are not ones "
                         "the engine would ask for in those positions, so there "
                         "is nothing worth practising yet.", topic_key)
     if skipped_served and not (skipped_unprovable or skipped_irrelevant
-                               or skipped_inferior):
+                               or skipped_inferior or skipped_no_threat):
         return _refusal("all_positions_resting",
                         "Every position this objective is about was practised "
                         "recently. They come back round once they have rested.",
                         topic_key)
-    if skipped_unprovable and not (skipped_served or skipped_inferior):
+    if skipped_unprovable and not (skipped_served or skipped_inferior
+                                   or skipped_no_threat):
         return _refusal("no_provable_target",
                         "The decisions on record for this objective name no "
                         "move that can be proved, so there is nothing to ask "
                         "for.", topic_key)
+    if skipped_no_threat and not (skipped_served or skipped_unprovable
+                                  or skipped_irrelevant or skipped_inferior):
+        # Said as its own reason rather than folded into "no provable move":
+        # the decisions ARE on record and the student did fail to answer
+        # something. What is missing is a threat the grader can name in that
+        # position, which is a gap in what this module can prove and not a
+        # sign the student has nothing to work on.
+        return _refusal("no_nameable_threat",
+                        "The decisions on record for this objective are in "
+                        "positions where nothing can be named as the threat, "
+                        "so there would be no way to judge an answer.",
+                        topic_key)
     if skipped_irrelevant and not (skipped_served or skipped_unprovable
-                                   or skipped_inferior):
+                                   or skipped_inferior or skipped_no_threat):
         return _refusal("no_relevant_position",
                         "The decisions on record for this objective do not "
                         "support asking the student to find something better.",
                         topic_key)
-    return _refusal("no_unserved_provable_position",
-                    f"Of {len(rows)} recorded decisions, {skipped_served} were "
-                    f"recently practised, {skipped_unprovable} name no provable "
-                    f"move, {skipped_irrelevant} do not support the comparison "
-                    f"and {skipped_inferior} name a move the engine would not "
-                    f"ask for.", topic_key)
+    detail = (f"Of {len(rows)} recorded decisions, {skipped_served} were "
+              f"recently practised, {skipped_unprovable} name no provable "
+              f"move, {skipped_irrelevant} do not support the comparison "
+              f"and {skipped_inferior} name a move the engine would not "
+              f"ask for.")
+    if skipped_no_threat:
+        detail += (f" A further {skipped_no_threat} are in positions where "
+                   f"nothing can be named as the threat.")
+    return _refusal("no_unserved_provable_position", detail, topic_key)
 
 
 def _endorse_shortlist(entries: Sequence[Tuple[Mapping[str, Any], str,
@@ -888,6 +1085,13 @@ def grade_attempt(situation: Mapping[str, Any], move: str) -> Dict[str, Any]:
                            bishop, rook or queen walking onto a square that
                            can take it. Saying nothing beats grading on
                            something else.
+
+    No fifth verdict, and `opponent_threats` does not get one: it uses "met",
+    "not_met" and "unmeasured". It has no "sound_alternative" because that
+    verdict exists to appreciate a move the engine rates alongside its best
+    when the student missed the one nominated move -- and this objective
+    nominates no move and spends no engine search, so there is no band to be
+    inside. A move that answers the threat IS "met" however it does it.
     """
     topic_key = situation.get("topic_key")
     fen = situation.get("fen")
@@ -924,6 +1128,65 @@ def grade_attempt(situation: Mapping[str, Any], move: str) -> Dict[str, Any]:
                          "onto a square the opponent can take it on."),
             "evidence": graded,
         }
+
+    if topic_key == "opponent_threats":
+        # Graded by an existing prover, on the board, with no engine: the
+        # named threat from `describe_threat` and `threat_is_answered`, the
+        # pair shipped with services/defensive_move_puzzle_proof.py. Nothing
+        # new is built here and nothing is searched, so this stays safe to
+        # call from a request the way the piece_safety grader already is.
+        #
+        # WHAT A "met" HERE DOES AND DOES NOT MEAN. It means: the threat this
+        # prover named is answered by the move played, and the opponent has no
+        # mate in one afterwards. It does NOT mean the move is the best move,
+        # that it is a good move, or that nothing else on the board is left
+        # loose -- the prover checks the named threat and the mate probe, and
+        # nothing wider. So the coaching says the threat was dealt with and
+        # claims no more than that.
+        import chess
+
+        threat = _nameable_threat(fen)
+        if threat is None:
+            return {"verdict": "unmeasured",
+                    "coaching": ("I cannot name what they are threatening "
+                                 "here, so I will not mark your move either "
+                                 "way."),
+                    "evidence": {"reason": "no_nameable_threat",
+                                 "measured": False}}
+        normalised = _as_uci(fen, played)
+        if not normalised:
+            return {"verdict": "unmeasured",
+                    "coaching": ("That is not a legal move in this position, "
+                                 "so there is nothing for me to judge."),
+                    "evidence": {"reason": "move_not_legal_here",
+                                 "threat": threat, "measured": False}}
+        from services.defensive_move_puzzle_proof import threat_is_answered
+        try:
+            answered = threat_is_answered(chess.Board(str(fen)),
+                                          chess.Move.from_uci(normalised),
+                                          threat)
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("objective_practice: threat prover failed (%s)",
+                           str(exc)[:120])
+            return {"verdict": "unmeasured",
+                    "coaching": ("I could not check this one, so I will not "
+                                 "mark your move either way."),
+                    "evidence": {"reason": "prover_unavailable",
+                                 "threat": threat, "measured": False}}
+        square = threat.get("threat_square")
+        evidence = {"threat": threat, "played": normalised, "measured": True,
+                    "threat_answered": bool(answered)}
+        if answered:
+            return {"verdict": "met",
+                    "coaching": (f"That deals with the threat on {square}. "
+                                 f"Asking what they are threatening before you "
+                                 f"carry on is the habit."),
+                    "evidence": evidence}
+        return {"verdict": "not_met",
+                "coaching": (f"The threat on {square} is still there after "
+                             f"that. Look for a move that takes it away "
+                             f"before you carry on with your own plan."),
+                "evidence": evidence}
 
     if topic_key == "missed_tactic":
         targets = [str(t).lower() for t in (situation.get("target_moves") or [])]
@@ -1091,8 +1354,10 @@ __all__ = [
     "ENGINE_CHECK_BUDGET",
     "NO_BOARD_SOURCE",
     "OBJECTIVES",
+    "OBJECTIVE_ALIASES",
     "PRACTICE_ENGINE_DEPTH",
     "SCHEMA_VERSION",
+    "SERVED_THREAT_KINDS",
     "PracticeObjective",
     "attempt_record",
     "endorse_target",
@@ -1329,4 +1594,16 @@ def practice_hint(situation: Mapping[str, Any]) -> str:
         # material claim in a nudge. With no square to point at, the honest
         # nudge is where to look.
         return "Check every capture before anything else."
+    if topic == "opponent_threats":
+        # The square comes from the same prover the grading uses, so the nudge
+        # points where the verdict will be decided. It names no move, and it
+        # does not say WHAT is in danger there -- working that out is the
+        # exercise.
+        threat = _nameable_threat(situation.get("fen"))
+        square = (threat or {}).get("threat_square")
+        if square:
+            return (f"Start with {square}. Work out what they are going to do "
+                    f"there, then find the move that stops it.")
+        return ("Ask what their last move made possible, and check every "
+                "capture and check they now have.")
     return ""

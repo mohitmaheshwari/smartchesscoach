@@ -15,6 +15,7 @@ import Layout from "@/components/Layout";
 import CurriculumStateStrip from "@/components/curriculum/CurriculumStateStrip";
 import { PreGameStreakPopup } from "@/components/streak";
 import { API } from "@/App";
+import { readCoachAccess } from "@/lib/coachPlayAccess";
 import UnifiedCoachPlaySetup from "@/components/coach/UnifiedCoachPlaySetup";
 import {
   ArrowLeft,
@@ -186,6 +187,27 @@ const CoachPlaySetup = ({
       />
     );
   }
+
+  // Same rule as the unified screen: follow the backend's two answers. The
+  // start button used to do nothing at all once today's coached game was used.
+  const {
+    coachAllowed, playAllowed, coachGatedButPlayable, upgradeHref, gatedMessage,
+  } = readCoachAccess({ experienceConfig, upgradeInfo, gameMode });
+  const coachBlocked = gameMode === "coach" && !coachAllowed;
+  const begin = () => {
+    if (coachGatedButPlayable) {
+      // Passed as well as set: setGameMode is not visible to startGame's
+      // closure on this tick.
+      setGameMode("play");
+      startGame({ gameMode: "play" });
+      return;
+    }
+    if (coachBlocked && !playAllowed) {
+      navigate(upgradeHref);
+      return;
+    }
+    startGame();
+  };
 
   return (
     <Layout user={user}>
@@ -520,7 +542,7 @@ const CoachPlaySetup = ({
             {/* Start Button */}
             <motion.div variants={staggerItem}>
             <Button
-              onClick={startGame}
+              onClick={begin}
               disabled={loading}
               className="cg-primary-action w-full h-12 text-base"
               data-testid="start-game-btn"
@@ -530,6 +552,15 @@ const CoachPlaySetup = ({
                   <Loader2 className="w-5 h-5 mr-2 animate-spin" />
                   Starting...
                 </>
+              ) : coachGatedButPlayable ? (
+                <>
+                  <Play className="w-5 h-5 mr-2" />
+                  {practiceMode
+                    ? "Replay this position without coaching"
+                    : "Play without coaching"}
+                </>
+              ) : coachBlocked ? (
+                "See coaching access"
               ) : practiceMode ? (
                 <>
                   <Target className="w-5 h-5 mr-2" />
@@ -542,6 +573,28 @@ const CoachPlaySetup = ({
                 </>
               )}
             </Button>
+            {coachBlocked && (
+              <p
+                className="mt-3 text-center text-sm leading-relaxed text-muted-foreground"
+                data-testid="coach-gated-note"
+              >
+                {gatedMessage}{" "}
+                {playAllowed && (
+                  <>
+                    You can still play{practiceMode ? " this position" : ""}; I
+                    just won’t talk while you do.{" "}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="font-medium text-foreground underline underline-offset-4"
+                  onClick={() => navigate(upgradeHref)}
+                  data-testid="coach-gated-upgrade"
+                >
+                  See coaching access
+                </button>
+              </p>
+            )}
             </motion.div>
 
             {/* Info */}

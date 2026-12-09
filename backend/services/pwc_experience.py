@@ -17,6 +17,40 @@ UNIFIED_V1_EXPERIENCE = "unified_v1"
 UNIFIED_V1_FEATURE_KEY = "pwc_unified_experience_v1"
 PWC_V2_SHADOW_FEATURE_KEY = "pwc_v2_shadow"
 
+# "everyone", spelled the same way as in services/focus_bridge.py. A rollout
+# that means everyone should not have to enumerate the role names: measured
+# against production 2026-12-09, the 83 accounts with a coach file hold four
+# different roles (78 `user`, 2 `student`, 2 `super_admin`, 1 `admin`), and a
+# list naming three of them silently excludes the fourth. The defaults below
+# are unchanged, so this on its own opens nothing.
+ALL_ROLES = "all"
+
+
+def _role_matches(user_role: Any, roles: set[str]) -> bool:
+    """Is this role inside a rollout list?
+
+    Shared by both rollouts in this module on purpose. In focus_bridge the
+    sentinel had been added to only one of two checks, so "open it to
+    everyone" worked on one surface and excluded the same students from the
+    other. Routing both through one function is what stops that here.
+
+    An absent role is an ordinary player, not "no role".
+    """
+    if ALL_ROLES in roles:
+        return True
+    return str(user_role or "user").strip().lower() in roles
+
+
+def _parse_roles(env_name: str, default: str) -> set[str]:
+    """Read a rollout list: comma-separated, trimmed, lower-cased.
+
+    Lower-casing matters. The role is normalised before the comparison, so
+    `...ROLES=Admin,User` would be set, read back, and match nobody, with
+    nothing anywhere saying so.
+    """
+    raw = os.environ.get(env_name, default)
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
 
 def _flag_enabled() -> bool:
     return (
@@ -26,11 +60,10 @@ def _flag_enabled() -> bool:
 
 
 def _rollout_roles() -> set[str]:
-    raw = os.environ.get(
+    return _parse_roles(
         "PWC_UNIFIED_EXPERIENCE_V1_ROLES",
         "admin,super_admin",
     )
-    return {item.strip().lower() for item in raw.split(",") if item.strip()}
 
 
 def _v2_shadow_flag_enabled() -> bool:
@@ -38,8 +71,7 @@ def _v2_shadow_flag_enabled() -> bool:
 
 
 def _v2_shadow_rollout_roles() -> set[str]:
-    raw = os.environ.get("PWC_V2_SHADOW_ROLES", "admin,super_admin")
-    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+    return _parse_roles("PWC_V2_SHADOW_ROLES", "admin,super_admin")
 
 
 def pwc_v2_shadow_eligible(user_doc: Mapping[str, Any] | None) -> bool:
@@ -60,8 +92,7 @@ def pwc_v2_shadow_eligible(user_doc: Mapping[str, Any] | None) -> bool:
     if explicit is True:
         return True
 
-    role = str(user_doc.get("role") or "user").strip().lower()
-    return role in _v2_shadow_rollout_roles()
+    return _role_matches(user_doc.get("role"), _v2_shadow_rollout_roles())
 
 
 def unified_v1_eligible(user_doc: Mapping[str, Any] | None) -> bool:
@@ -82,8 +113,7 @@ def unified_v1_eligible(user_doc: Mapping[str, Any] | None) -> bool:
     if explicit is True:
         return True
 
-    role = str(user_doc.get("role") or "user").strip().lower()
-    return role in _rollout_roles()
+    return _role_matches(user_doc.get("role"), _rollout_roles())
 
 
 def preferred_experience_version(

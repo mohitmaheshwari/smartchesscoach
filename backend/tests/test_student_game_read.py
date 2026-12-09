@@ -960,3 +960,43 @@ def test_every_objective_the_coach_can_teach_can_be_practised_or_is_named():
         assert bool(practice_objective_for(key)) is expect_practisable, (
             f"focus {bundle} gave objective {key!r}, "
             f"practisable={bool(practice_objective_for(key))}")
+
+
+# ------------------------------------- the rejected rule may not reach a student
+
+def test_the_rejected_piece_counting_rule_is_never_the_objective():
+    """Measured 2026-12-09: 24 of the 83 production coach files still store
+    "Every move, count his pieces near your king. Two or more: deal with them
+    first." The reviewer rejected that sentence as chess-incorrect -- the
+    number of enemy pieces near a king does not say whether it is threatened.
+    The rule sources were corrected, but stored files carry the old text until
+    they are rebuilt, and this module reads stored files.
+    """
+    from services.coaching_objective import resolve_objective
+
+    doc = mate_file()
+    doc["habit"]["rule"] = ("Every move, count his pieces near your king. "
+                            "Two or more: deal with them first.")
+    read = student_read(doc)
+
+    # With no focus at all, the rejected rule must not become the objective.
+    objective = resolve_objective(None, read)
+    what = (objective or {}).get("what_to_do", "")
+    assert "count his pieces" not in what
+    assert "count their pieces" not in what
+
+    # With a focus, the corrected focus goal stands in for it.
+    objective = resolve_objective(
+        {"topic_key": "king_safety", "started_at": "2026-12-01"}, read)
+    what = (objective or {}).get("what_to_do", "")
+    assert "count" not in what.lower()
+    assert "check or a capture" in what
+
+
+def test_a_sound_habit_rule_is_still_used():
+    """The guard is one literal pattern, not a rule validator."""
+    from services.coaching_objective import resolve_objective
+
+    read = student_read(mate_file())
+    objective = resolve_objective(None, read)
+    assert "every check you can give" in (objective or {}).get("what_to_do", "")
