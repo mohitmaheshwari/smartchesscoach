@@ -217,7 +217,7 @@ export default function WatchWithCoach({ gameId, userColor }) {
   );
 }
 
-function WatchOverlay({ gameId, userColor, onClose }) {
+export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to the review" }) {
   const [data, setData] = useState(null); // {state, session?}
   const [error, setError] = useState(false);
   useScrollLock();
@@ -282,7 +282,7 @@ function WatchOverlay({ gameId, userColor, onClose }) {
                 </p>
               )}
               <Button variant="outline" onClick={onClose} className={`${PILL} mt-6`}>
-                Back to the review
+                {backLabel}
               </Button>
             </div>
           </div>

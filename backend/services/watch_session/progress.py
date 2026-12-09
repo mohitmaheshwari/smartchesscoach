@@ -22,6 +22,7 @@ DEFAULT_SECONDS_PER_STOP = 60.0
 DEFAULT_PLIES = 80
 DEFAULT_STOPS = 2
 SAVE_SECONDS = 20
+MIN_PLY = 12            # positions before this are not read (picker.MIN_PLY)
 # A pass stamps the worker on claim and on every step. Longer than the slowest
 # step seen (an 8-minute read) plus one interval, so a long build never reads as "off".
 OFFLINE_AFTER_S = 20 * 60
@@ -51,6 +52,20 @@ def rates(history: Iterable[Dict[str, Any]]) -> Dict[str, float]:
             per_stop.append(float(secs["writer"]) / counts["stops"])
     return {"position": median(per_pos) if per_pos else DEFAULT_SECONDS_PER_POSITION,
             "stop": median(per_stop) if per_stop else DEFAULT_SECONDS_PER_STOP}
+
+
+def predict(plies: int, worker: Optional[Dict[str, Any]], speed: Dict[str, float], ahead: int,
+            now: Optional[datetime] = None) -> Dict[str, Any]:
+    """About how long a game nobody has pressed yet would take, if pressed now.
+
+    2026-12-09, Mohit: "an option to see games watch with coach directly on site with
+    ETA". The same parts as estimate(): the wait for the worker's next look, the builds
+    ahead of it, then reading this game's positions and writing its stops."""
+    row = {"status": "queued", "plies": plies}
+    out = estimate(row, worker, speed, ahead, now=now)
+    one = speed["position"] * DEFAULT_PLIES + speed["stop"] * DEFAULT_STOPS + SAVE_SECONDS
+    mine = speed["position"] * max(0, int(plies or DEFAULT_PLIES) - MIN_PLY) + speed["stop"] * DEFAULT_STOPS + SAVE_SECONDS
+    return {"worker_online": out["worker_online"], "eta_seconds": int(out["eta_seconds"] - one + mine)}
 
 
 def estimate(row: Dict[str, Any], worker: Optional[Dict[str, Any]], speed: Dict[str, float],

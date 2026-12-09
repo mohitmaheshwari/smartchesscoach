@@ -1,6 +1,7 @@
 """Watch the game with the coach (docs/coach_session_engine_scope.md).
 
 GET  /api/coach/watch/availability   is Watch on for this user (the per-user flag)
+GET  /api/coach/watch/games          the player's recent games, each with its Watch state and ETA
 GET  /api/coach/watch/{game_id}      the session, or where it is: preparing / not_started / failed
 POST /api/coach/watch/{game_id}      ask for a session (queues the game; the worker builds it)
 
@@ -10,6 +11,7 @@ These handlers only read watch_sessions and write one watch_queue row.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict
@@ -18,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from routes.auth import User, get_current_user
 from services.access_scope import user_scope_filter
-from services.watch_session import progress
+from services.watch_session import SCHEMA_VERSION, progress
 from services.watch_session.view import public_session
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,8 @@ db = None
 
 USER_FLAG = "watch_with_coach"
 MAX_PRESSED_RETRIES = 3
+GAMES_LIMIT = 30
+SAN_TOKEN = re.compile(r"(?<![.\w])(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?")
 
 
 def set_db(database):
@@ -81,13 +85,20 @@ async def _progress(q: Dict[str, Any]) -> Dict[str, Any]:
         return {}
 
 
+def _stale(doc: Dict[str, Any]) -> bool:
+    """Built under older stop rules (2026-12-09: section 9.9 added both sides' mistakes)."""
+    return int(doc.get("schema_version") or 0) < SCHEMA_VERSION
+
+
 async def _state(game_id: str) -> Dict[str, Any]:
     doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0})
-    if doc:
-        session = public_session(doc)
-        return {"state": "ready" if session["stops"] else "no_moment", "session": session}
     q = await db.watch_queue.find_one({"game_id": game_id}, {"_id": 0})
     status = (q or {}).get("status")
+    # An old session being remade: show the progress, not the old session.
+    if doc and not (_stale(doc) and status in ("queued", "running")):
+        session = public_session(doc)
+        return {"state": "ready" if session["stops"] else "no_moment", "session": session,
+                "old_rules": _stale(doc)}
     if status in ("queued", "running"):
         return {"state": "preparing", "progress": await _progress(q)}
     if status == "failed":
@@ -100,6 +111,64 @@ async def _state(game_id: str) -> Dict[str, Any]:
 @router.get("/availability")
 async def watch_availability(user: User = Depends(get_current_user)):
     return {"available": await _enabled(user)}
+
+
+def _plies(pgn: str) -> int:
+    body = re.sub(r"\{[^}]*\}|\([^)]*\)|\[[^\]]*\]", " ", pgn or "")
+    return len(SAN_TOKEN.findall(body))
+
+
+def _result_for(game: Dict[str, Any]) -> str:
+    r, color = game.get("result") or "", game.get("user_color")
+    if r == "1/2-1/2":
+        return "draw"
+    if r in ("1-0", "0-1"):
+        return "won" if (r == "1-0") == (color == "white") else "lost"
+    return ""
+
+
+@router.get("/games")
+async def watch_games(user: User = Depends(get_current_user)):
+    """The player's recent games for the Watch page: state, stops and about how long.
+
+    Reads games (no pgn beyond counting its moves), watch_sessions and watch_queue for
+    these ids only; never game_analyses."""
+    if not await _enabled(user):
+        raise HTTPException(status_code=404, detail="Not available")
+    games = await db.games.find(
+        {**user_scope_filter(user)},
+        {"_id": 0, "game_id": 1, "user_color": 1, "opponent_name": 1, "opponent": 1, "opponent_rating": 1,
+         "result": 1, "played_at_utc": 1, "date_played": 1, "time_control": 1, "platform": 1,
+         "opening_name": 1, "imported_at": 1, "pgn": 1},
+    ).sort("imported_at", -1).limit(GAMES_LIMIT).to_list(GAMES_LIMIT)
+    ids = [g["game_id"] for g in games]
+    sessions = {d["game_id"]: d async for d in db.watch_sessions.find(
+        {"game_id": {"$in": ids}}, {"_id": 0, "game_id": 1, "schema_version": 1, "counts": 1})}
+    queue = {d["game_id"]: d async for d in db.watch_queue.find({"game_id": {"$in": ids}}, {"_id": 0})}
+    worker = await db.watch_worker.find_one({"_id": "pc"}, {"_id": 0})
+    speed = await _speed()
+    busy = await db.watch_queue.count_documents({"status": {"$in": ["queued", "running"]}})
+    out = []
+    for g in games:
+        gid, doc, q = g["game_id"], sessions.get(g["game_id"]), queue.get(g["game_id"]) or {}
+        status = q.get("status")
+        row = {"game_id": gid, "user_color": g.get("user_color"),
+               "opponent": g.get("opponent_name") or g.get("opponent"), "opponent_rating": g.get("opponent_rating"),
+               "result": _result_for(g), "played_at": g.get("played_at_utc") or g.get("date_played"),
+               "time_control": g.get("time_control"), "opening": g.get("opening_name")}
+        if status in ("queued", "running") and (not doc or _stale(doc)):
+            row.update(state="preparing", progress=await _progress(q))
+        elif doc:
+            shown = int((doc.get("counts") or {}).get("shown") or 0)
+            row.update(state="ready" if shown else "no_moment", stops=shown, old_rules=_stale(doc))
+        elif status in ("failed", "unsupported"):
+            row.update(state=status)
+        else:
+            row.update(state="not_started")
+        if row["state"] == "not_started" or row.get("old_rules"):
+            row["predicted"] = progress.predict(_plies(g.get("pgn") or ""), worker, speed, busy)
+        out.append(row)
+    return {"games": out}
 
 
 @router.get("/{game_id}")
@@ -116,9 +185,16 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Not available")
     game = await _owned_game(game_id, user)
     current = await _state(game_id)
+    now = datetime.now(timezone.utc).isoformat()
+    if current.get("old_rules"):
+        # Made under older stop rules: a press remakes it (the old one shows until the new one lands).
+        await db.watch_queue.update_one(
+            {"game_id": game_id, "status": {"$nin": ["queued", "running"]}},
+            {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None,
+                      "attempts": 0}})
+        return await _state(game_id)
     if current["state"] in ("ready", "no_moment", "preparing", "unsupported"):
         return current
-    now = datetime.now(timezone.utc).isoformat()
     await db.watch_queue.update_one(
         {"game_id": game_id},
         {"$setOnInsert": {"game_id": game_id, "user_id": game.get("user_id"), "attempts": 0, "created_at": now}},

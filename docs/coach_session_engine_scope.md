@@ -583,3 +583,26 @@ This replaces two rules of 9.3:
 Measured on 10 of the test user's games (picker only, 2026-12-09): 83 stops, 43 of them
 on the opponent's moves; 3e443f97 and 5ae61126 go from 0 stops to 2 each. Dry run with
 the writer on e61fceff: 9 stops (was 4), all 9 pass every check. Session schema 5.
+
+## 10. The Watch page: every game, with its time (Mohit, 2026-12-09)
+
+Mohit: "i need an option to see games watch with coach directly on site with ETA".
+Before this, Watch opened only from inside one game's review page, and the time left
+showed only after pressing.
+
+- **Where:** `/watch`, linked as "Watch with coach" in the menu, only for accounts with
+  Watch switched on (the same per-user flag as the button).
+- **What each game shows:** opponent, result, date, time control, opening, and one line:
+  - ready: "N moments to watch", button Watch;
+  - nothing to stop for: "No mistakes to stop for";
+  - not made yet: "Ready in about N minutes" (or "under a minute"), button Watch;
+  - being made: the time left and a bar, updated every few seconds;
+  - made under older stop rules: "Made with the old rules", button "Remake and watch";
+  - the PC worker off: an amber note that games wait in line until it is back.
+- **The time** before a press comes from the same parts as the time after it
+  (`progress.predict`): the worker's next look, the builds ahead, then this game's moves
+  at the measured seconds per position, plus the measured time to write.
+- **Old sessions are remade on a press:** a session whose schema is older than the
+  current one shows as "Made with the old rules"; pressing it queues a rebuild, and the
+  old one stays watchable until the new one lands.
+- The button opens the same Watch screen as the review page.

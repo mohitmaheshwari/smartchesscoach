@@ -30,7 +30,8 @@ import {
   BookOpen,
   Flag,
   Target,
-  Users
+  Users,
+  PlayCircle
 } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { API } from "@/App";
@@ -67,6 +68,17 @@ const Layout = ({ children, user, fullBleed = false }) => {
   const { theme, toggleTheme } = useTheme();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Watch with coach page (2026-12-09): linked only for accounts with Watch switched on.
+  const [watchOn, setWatchOn] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    fetch(`${API}/coach/watch/availability`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => { if (alive) setWatchOn(Boolean(body?.available)); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const watchNav = watchOn ? [{ name: 'Watch with coach', href: '/watch', icon: PlayCircle }] : [];
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const prevUnreadCountRef = useRef(0);
@@ -198,6 +210,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
     { name: 'Games', href: CURRICULUM_ROUTES.gameReview, icon: FlaskConical, bar: 'Games' },
     { name: 'Learn', href: '/learn', icon: BookOpen, bar: 'Learn' },
     { name: 'Progress', href: '/progress', icon: TrendingUp, bar: 'Progress' },
+    ...watchNav,
     ...(isAcademyStaff() ? [{ name: 'Academy', href: '/academy', icon: Users }] : []),
   ];
 
@@ -213,6 +226,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
     // Ungated on purpose: the page does not depend on personalCurriculum.
     { name: 'Pattern Training', href: '/training/prescribed', icon: Target, bar: 'Train' },
     { name: 'Progress', href: '/progress', icon: TrendingUp, bar: 'Progress' },
+    ...watchNav,
     // Academy staff only. Set by the academy page itself after the server
     // lists an academy for this account, so Layout makes no extra request.
     ...(isAcademyStaff() ? [{ name: 'Academy', href: '/academy', icon: Users }] : []),
