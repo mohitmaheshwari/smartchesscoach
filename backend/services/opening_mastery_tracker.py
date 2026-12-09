@@ -638,6 +638,7 @@ async def record_opening_practice_completion(
     mistakes_count: int = 0,
     hints_used: int = 0,
     completion_kind: str = "authored_line",
+    answer_shown: bool = False,
 ) -> Dict:
     """Persist server-graded practice evidence without awarding mastery.
 
@@ -650,7 +651,8 @@ async def record_opening_practice_completion(
     color = "black" if str(player_color or "white").lower() == "black" else "white"
     mistakes = max(0, int(mistakes_count or 0))
     hints = max(0, int(hints_used or 0))
-    independent = mistakes == 0 and hints == 0
+    # `answer_shown`: a lesson showed this move moments ago, so it counts as help.
+    independent = mistakes == 0 and hints == 0 and not answer_shown
     evidence_status = (
         "independent_practice" if independent else "assisted_practice"
     )
@@ -716,6 +718,7 @@ async def record_opening_practice_completion(
         "role": role,
         "mistakes_count": mistakes,
         "hints_used": hints,
+        "answer_shown": bool(answer_shown),
         "recorded_at": now,
     }
     result = await db.user_opening_mastery.update_one(

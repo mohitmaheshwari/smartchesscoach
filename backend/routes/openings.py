@@ -61,6 +61,8 @@ class ProgressUpdateRequest(BaseModel):
     main_line_progress: Optional[int] = None
     trap_learned: Optional[str] = None
     practiced: Optional[bool] = False
+    # The coach's objective this lesson opened on, when it had one.
+    objective: Optional[str] = None
 
 
 class OpeningCorrectionRequest(BaseModel):
@@ -90,6 +92,28 @@ async def get_opening_repertoire(user: User = Depends(get_current_user)):
     
     repertoire = await get_user_opening_repertoire(db, user.user_id)
     return repertoire
+
+
+@router.get("/openings/coach")
+async def get_opening_coach(user: User = Depends(get_current_user)):
+    """The personal opening coach: one read for the /openings landing page.
+
+    Declared before /openings/{opening_key}, which would otherwise take
+    "coach" as an opening key. Shape: services/opening_coach.py.
+    """
+    from services.opening_coach import build_opening_coach
+
+    return await build_opening_coach(db, user.user_id)
+
+
+@router.get("/openings/learning")
+async def get_opening_learning(user: User = Depends(get_current_user)):
+    """What the student has done in openings and whether it reached a real
+    game. The light read for Home and Progress: services/opening_learning.py.
+    """
+    from services.opening_learning import opening_learning
+
+    return await opening_learning(db, user.user_id)
 
 
 @router.get("/openings/profile")
@@ -148,7 +172,10 @@ async def get_opening_library():
         {
             "key": opening["opening_key"],
             "name": opening["opening_name"],
-            "has_admin_override": opening.get("updated_at") is not None
+            "has_admin_override": opening.get("updated_at") is not None,
+            "eco": opening.get("eco") or "",
+            "color": opening.get("color") or "white",
+            "first_moves": opening.get("first_moves") or [],
         }
         for opening in openings
     ]
@@ -363,6 +390,7 @@ async def get_opening_lesson(
 async def get_opening_lesson_plan(
     opening_key: str,
     player_color: Optional[str] = None,
+    objective: Optional[str] = None,
     user: User = Depends(get_current_user),
 ):
     """One ordered thread for this student, with nothing to choose first.
@@ -378,6 +406,7 @@ async def get_opening_lesson_plan(
         user.user_id,
         opening_key,
         player_color=player_color,
+        objective=objective,
     )
     if not plan:
         raise HTTPException(status_code=404, detail="No lesson for this opening")
@@ -602,8 +631,30 @@ async def update_opening_progress(
         trap_learned=progress_data.trap_learned,
         practiced=progress_data.practiced
     )
-    
+
+    # Which of the student's own decisions this lesson was about. Rebuilt on
+    # the server from their games, so the browser cannot invent one.
+    result["objective_recorded"] = False
+    if progress_data.objective:
+        from services.opening_coach import objective_by_key, objective_snapshot
+        from services.opening_learning import record_objective_evidence
+
+        obj = await objective_by_key(db, user.user_id, progress_data.objective)
+        canonical = _canonical_lesson_key(opening_key)
+        lesson = ((obj or {}).get("family") or {}).get("lesson_key")
+        if obj and canonical and lesson and _canonical_lesson_key(lesson) == canonical:
+            result["objective_recorded"] = await record_objective_evidence(
+                db, user.user_id, canonical, objective_snapshot(obj), "studied")
+
     return result
+
+
+def _canonical_lesson_key(opening_key: str) -> Optional[str]:
+    """The key user_opening_mastery rows are stored under."""
+    from services.opening_library_service import get_opening_data
+
+    opening = get_opening_data(opening_key)
+    return (opening.get("canonical_key") or opening_key) if opening else None
 
 
 # ==================== INTERACTIVE PRACTICE MODE ====================
@@ -615,27 +666,60 @@ async def _record_practice_completion(
     """Write one idempotent, non-mastery practice evidence item."""
     from services.opening_mastery_tracker import record_opening_practice_completion
 
-    return await record_opening_practice_completion(
+    snap = session.get("objective")
+    mastery_key = session.get("canonical_opening_key") or session["opening_key"]
+    shown = False
+    if snap:
+        from services.opening_learning import answer_was_just_shown
+
+        shown = await answer_was_just_shown(
+            db, session["user_id"], mastery_key, snap["key"])
+
+    result = await record_opening_practice_completion(
         db,
         session["user_id"],
-        session.get("canonical_opening_key") or session["opening_key"],
+        mastery_key,
         session["session_id"],
         session.get("user_color") or "white",
         player_role=session.get("player_role"),
         mistakes_count=len(session.get("mistakes_made") or []),
         hints_used=int(session.get("hints_used") or 0),
-        completion_kind=completion_kind,
+        # One decision from the student's own game is not the whole line.
+        completion_kind="own_position" if snap else completion_kind,
+        answer_shown=shown,
     )
+    if snap and result.get("recorded"):
+        from services.opening_learning import record_objective_evidence
+
+        alone = result.get("evidence_status") == "independent_practice"
+        await record_objective_evidence(
+            db, session["user_id"], mastery_key,
+            snap, "independent" if alone else "assisted")
+        if completion_kind == "authored_line":
+            result["message"] = (
+                "You found the stronger move with no help. "  # allow-noncentral-caption: engine fact
+                "I will look for it in your new games."
+                if alone else
+                "You found it. You saw the answer a short while ago. "
+                "Come back later and try it with no help."
+                if shown and not session.get("mistakes_made") and not session.get("hints_used") else
+                "You found it with some help. Next time, try it with no help."
+            )
+    return result
 
 
 @router.post("/openings/{opening_key}/practice/start")
 async def start_practice_session(
     opening_key: str,
     player_color: Optional[str] = None,
+    objective: Optional[str] = None,
     user: User = Depends(get_current_user)
 ):
     """
     Start an interactive practice session for an opening.
+
+    With `objective` (the key from GET /openings/coach) the session starts on
+    the student's own position and asks for that one decision.
     
     The coach plays the opponent's moves and provides Socratic feedback
     when the user makes mistakes.
@@ -682,7 +766,41 @@ async def start_practice_session(
         "hints_used": 0,
         "created_at": datetime.now(timezone.utc)
     }
-    
+
+    if objective:
+        from services.opening_coach import (
+            objective_by_key,
+            objective_snapshot,
+            practice_hint_for,
+        )
+
+        obj = await objective_by_key(db, user.user_id, objective)
+        # A key that is stale, forged or for the other side falls back to the
+        # normal line rather than failing the student's practice.
+        lesson = ((obj or {}).get("family") or {}).get("lesson_key")
+        if (obj and lesson and obj["player_color"] == user_color
+                and _canonical_lesson_key(lesson) == session["canonical_opening_key"]):
+            session["objective"] = objective_snapshot(obj)
+            session["main_line"] = [{"move": obj["better_san"],
+                                     "explanation": practice_hint_for(obj)}]
+            session["fen"] = obj["fen"]
+            board = chess.Board(obj["fen"])
+            await db.opening_practice_sessions.insert_one(session)
+            return {
+                "session_id": session_id,
+                "opening_name": opening["name"],
+                "user_color": user_color,
+                "player_role": player_role,
+                "fen": session["fen"],
+                "coach_move": None,
+                "coach_explanation": None,
+                "hint": None,
+                "prompt": "This spot is from your own games. What is the stronger move?",  # allow-noncentral-caption: engine fact
+                "objective_key": objective,
+                "move_number": board.fullmove_number,
+                "is_user_turn": True,
+            }
+
     # If user plays black, play white's first move automatically
     coach_move = None
     coach_explanation = None
@@ -985,6 +1103,15 @@ async def make_practice_move(
             {"session_id": request.session_id},
             {"$push": {"mistakes_made": mistake}}
         )
+        # A wrong answer is an answer: it is what makes the coach keep the
+        # student on this spot instead of reading silence as "not tried".
+        if session.get("objective"):
+            from services.opening_learning import record_objective_evidence
+
+            await record_objective_evidence(
+                db, user.user_id,
+                session.get("canonical_opening_key") or session["opening_key"],
+                session["objective"], "missed")
         
         # Generate Socratic feedback
         socratic_feedback = await generate_socratic_feedback(

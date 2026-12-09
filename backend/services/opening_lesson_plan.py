@@ -369,11 +369,46 @@ def _playable(chapter: Dict[str, Any], main_line: List[str]) -> List[Dict[str, A
     return []
 
 
+def _objective_chapter(obj: Dict[str, Any], idea: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The student's own position, reached by their own game's moves.
+
+    T1, 2026-12-09: the personal chapter above only fires for the eight
+    families the normaliser maps and only for games that carry a stored
+    opening name, so a Scotch or a Lichess game never got one. When the
+    page sends an objective, the lesson opens on that position instead.
+    """
+    line = list(obj.get("line_san") or [])
+    if not line:
+        return None
+    steps = [{"move": san, "say": ""} for san in line]
+    from services.opening_coach import plain, teaching_point
+    point = teaching_point(obj["fen"], obj["played_san"], obj["better_san"]) or {}
+    stronger = plain(idea) or "This is the stronger move here."  # allow-noncentral-caption: engine fact
+    if point.get("title") and not plain(idea):
+        stronger = f"{stronger} {point['title']}."
+    steps[-1]["say"] = "This spot came up in your own games, more than once."
+    steps.append({
+        "move": obj["better_san"],
+        "say": stronger,
+        "ask": "Same spot as in your games. What would you play?",
+        "if_wrong": "Not quite. Look at the whole board again.",
+    })
+    return {
+        "key": "your_game",
+        "title": "The position from your games",
+        "kind": "walkthrough",
+        "coach_intro": obj.get("why") or "",
+        "steps": steps,
+        "objective_key": obj.get("key"),
+    }
+
+
 async def build_lesson_plan(
     db,
     user_id: str,
     opening_key: str,
     player_color: str = None,
+    objective: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """One ordered thread for this student, with no choices to make first."""
     resolved = resolve_opening_key(opening_key) or opening_key
@@ -398,7 +433,21 @@ async def build_lesson_plan(
 
     chapters: List[Dict[str, Any]] = []
 
-    personal = _personal_chapter(mistakes)
+    personal = None
+    if objective and db is not None and user_id:
+        try:
+            from services.opening_coach import authored_idea_at, objective_by_key
+
+            obj = await objective_by_key(db, user_id, objective)
+            if obj and (not player_color or obj["player_color"] == str(player_color).lower()):
+                from services.opening_coach import _objective_text
+                obj["why"] = _objective_text(obj, (obj.get("family") or {}).get("name"), None)["why"]
+                personal = _objective_chapter(
+                    obj, authored_idea_at(resolved, obj["fen"], obj["better_san"]))
+        except Exception:
+            personal = None
+    if personal is None:
+        personal = _personal_chapter(mistakes)
     if personal:
         chapters.append(personal)
 
