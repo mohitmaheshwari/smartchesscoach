@@ -69,7 +69,9 @@ async def recent_game_ids(db, user_id: str, limit: int = RECENT_GAMES) -> List[s
             {"user_id": user_id, "is_analyzed": True},
             {"_id": 0, "game_id": 1},
         )
-        .sort("imported_at", -1)
+        # The day it was PLAYED. A backfill imports old games late, so import
+        # order put old games in the "Last 10" column.
+        .sort([("played_at_utc", -1), ("imported_at", -1)])
         .limit(limit)
         .to_list(limit)
     )
