@@ -54,7 +54,7 @@ export default function OpeningPracticeCard({ sessionId, currentFen, gameOver, s
 
   return (
     <div
-      className={`mx-3 mt-2 shrink-0 rounded-lg border px-3.5 py-2.5 ${
+      className={`pwc-hold-aside mx-3 mt-2 shrink-0 rounded-lg border px-3.5 py-2.5 ${
         TONE[verdict?.kind] || "border-border bg-muted/50"
       }`}
       data-testid="opening-practice-card"

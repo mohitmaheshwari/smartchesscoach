@@ -4658,13 +4658,14 @@ const CoachPlay = ({ user }) => {
             }}
             aria-label={coachSheetOpen ? "Collapse coach panel" : "Expand coach panel"}
           />
+          {/* Outside the body: there the first child is the panel that scrolls. */}
+          <OpeningPracticeCard
+            sessionId={session?.session_id}
+            currentFen={currentFen}
+            gameOver={gameOver}
+            silent={gameMode === "play" || chatOpen}
+          />
           <div className={`pwc-coach-body${chatOpen ? " pwc-chat-open" : ""}`}>
-        <OpeningPracticeCard
-          sessionId={session?.session_id}
-          currentFen={currentFen}
-          gameOver={gameOver}
-          silent={gameMode === "play" || chatOpen}
-        />
         {unifiedExperience ? (
           <UnifiedCoachPanel
             key={session?.session_id}
