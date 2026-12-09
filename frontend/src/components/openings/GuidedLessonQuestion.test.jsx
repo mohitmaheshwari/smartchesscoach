@@ -128,3 +128,31 @@ test("the closing chapter says what to remember and finishes the lesson", async 
   await click(q("lesson-pawn-shape"));
   expect(mockBoard.fen.split(" ")[0]).toBe("4k3/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/4K3");
 });
+
+test("each move says whose it is, and never promises a reason it does not give", async () => {
+  await render(plan("white"));
+  await start();
+  expect(q("lesson-mover").textContent).toBe("You play");
+  await wait(3500);
+  expect(q("lesson-mover").textContent).toBe("Black plays");
+  expect(container.textContent).not.toMatch(/reason for this move|key idea\.\.\.|Why this move/i);
+});
+
+test("on a phone the question sits with the board, not down in the coach's panel", async () => {
+  window.matchMedia = (query) => ({ matches: query.includes("reduce"), addEventListener() {}, removeEventListener() {} });
+  const seen = [];
+  Element.prototype.scrollIntoView = function scrolled(opts) { seen.push(opts.block); };
+  try {
+    await render(plan("black"));
+    await start();
+    const question = q("lesson-question");
+    const board = q("guided-board");
+    expect(board.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(question.compareDocumentPosition(q("lesson-mover")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll('[data-testid="lesson-question"]')).toHaveLength(1);
+    expect(seen).toContain("nearest");
+  } finally {
+    delete window.matchMedia;
+    delete Element.prototype.scrollIntoView;
+  }
+});
