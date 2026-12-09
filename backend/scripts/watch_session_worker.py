@@ -39,9 +39,12 @@ import io
 import json
 import logging
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -63,6 +66,15 @@ LATEST_N = 5
 LEASE_MINUTES = 60
 EVERY_S = int(os.environ.get("WATCH_EVERY_S") or 300)   # the Task Scheduler interval, for the waiting card's estimate
 MODEL_TRIES = 4
+# 2026-12-09, Mohit: a press should be ready in about a minute. Was: Task Scheduler ran a
+# pass every 5 min (up to 5 min before a press was even seen), one engine, stops written
+# one by one: about 4-9 min. Now --loop stays up, the watcher sees a press within a
+# second, a game runs on ENGINES engines and its stops are written at the same time.
+ENGINES = int(os.environ.get("WATCH_ENGINES") or 8)
+POLL_S = 1                 # how often the watcher looks at the queue on prod (what the waiting card is told)
+LATEST_EVERY_S = 60        # how often --loop queues the latest games of flagged users
+LOCK_STALE_S = 120         # the lock is touched every 15 s; older than this, its process is gone
+WATCHER_LIFE_S = 3600      # the remote watcher ends itself after an hour; the worker starts a new one
 
 log = logging.getLogger("watch_session_worker")
 
@@ -176,6 +188,74 @@ except Exception as e:
     out = {"relay_error": type(e).__name__, "body": str(e)[:400]}
 print("RESULT_JSON:" + json.dumps(out))
 '''
+
+
+# Runs on prod for as long as the worker is up: one ssh session instead of an ssh call every
+# second. Prints WAKE while anything is queued, and keeps the waiting card's "worker online"
+# fresh. It ends when its stdin closes (the worker or ssh went away) or after WATCHER_LIFE_S.
+_REMOTE_WATCH = r'''
+import os, sys, threading, time
+from datetime import datetime, timezone
+from pymongo import MongoClient
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()
+db = MongoClient(os.environ["MONGO_URL"])[os.environ.get("DB_NAME", "chess_coach")]
+def now(): return datetime.now(timezone.utc).isoformat()
+t0 = time.time(); beat = 0.0
+while time.time() - t0 < %(life)d:
+    q = {"$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now()}}]}
+    if db.watch_queue.find_one(q, {"_id": 1}):
+        print("WAKE", flush=True)
+    if time.time() - beat >= 20:
+        db.watch_worker.update_one({"_id": "pc"}, {"$set": {"last_pass_at": now(), "every_s": %(poll)d}},
+                                   upsert=True)
+        print("BEAT", flush=True)
+        beat = time.time()
+    time.sleep(%(poll)d)
+'''
+
+
+class Watcher:
+    """The worker's side of _REMOTE_WATCH: wait() returns True when prod has work."""
+
+    def __init__(self):
+        self.proc = None
+        self.lines: "queue.Queue[str]" = queue.Queue()
+        self.started = 0.0
+
+    def _start(self) -> None:
+        code = base64.b64encode((_REMOTE_WATCH % {"life": WATCHER_LIFE_S, "poll": POLL_S}).encode()).decode()
+        cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", SSH,
+               f"docker exec -i {CONTAINER} python3 -u -c \"import base64;exec(base64.b64decode('{code}'))\""]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     text=True)
+        self.started = time.time()
+        proc = self.proc
+        threading.Thread(target=lambda: [self.lines.put(ln.strip()) for ln in proc.stdout], daemon=True).start()
+
+    def wait(self, timeout: float) -> bool:
+        if self.proc is None or self.proc.poll() is not None:
+            if self.proc is not None:
+                log.warning("queue watcher ended (code %s); starting a new one", self.proc.returncode)
+                time.sleep(5)
+            self._start()
+            return True          # claim once while the watcher comes up, so nothing waits on it
+        woke = False
+        try:
+            line = self.lines.get(timeout=timeout)
+            woke = line == "WAKE"
+            while True:          # drain: a busy build leaves many WAKE lines behind
+                woke = self.lines.get_nowait() == "WAKE" or woke
+        except queue.Empty:
+            pass
+        return woke
+
+    def close(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.stdin.close()
+                self.proc.wait(timeout=10)
+            except Exception:  # noqa: BLE001
+                self.proc.kill()
 
 
 def remote(script: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -320,6 +400,7 @@ class Tools:
         from services.watch_session.picker import maia_natural_moves
         self.engine_path = engine_path
         self.eng = None
+        self.pool = None
         self.natural = maia_natural_moves(Maia2Provider(model_type="rapid", device="cpu", model_path=MAIA_PATH))
 
     def fresh_engine(self):
@@ -330,7 +411,23 @@ class Tools:
         self.eng.configure({"Threads": 1, "Hash": 128})
         return self.eng
 
+    def fresh_pool(self, n: int = 0):
+        """ENGINES new Stockfish processes per game, Threads=1 each, as fresh_engine was."""
+        import chess.engine
+        from services.watch_session.pool import EnginePool
+        self.close()
+        engines = []
+        for _ in range(n or ENGINES):
+            e = chess.engine.SimpleEngine.popen_uci(self.engine_path)
+            e.configure({"Threads": 1, "Hash": 64})
+            engines.append(e)
+        self.pool = EnginePool(engines)
+        return self.pool
+
     def close(self) -> None:
+        if self.pool is not None:
+            self.pool.close()
+            self.pool = None
         if self.eng is None:
             return
         try:
@@ -340,12 +437,18 @@ class Tools:
         self.eng = None
 
 
+_stage_lane = ThreadPoolExecutor(1, thread_name_prefix="watch-stage")   # one lane keeps the stages in order
+
+
 def report_stage(game_id: str, stage: str, **counts: Any) -> None:
-    """Tell prod which step this game is on, for the waiting card. Never fails the build."""
-    try:
-        remote(_REMOTE_STAGE, {"game_id": game_id, "stage": stage, **counts})
-    except Exception as exc:  # noqa: BLE001
-        log.warning("stage %s for %s not reported: %s", stage, game_id, str(exc)[:200])
+    """Tell prod which step this game is on, for the waiting card. Never fails or slows the build:
+    the ssh call takes a second or two, so it runs beside the build."""
+    def send() -> None:
+        try:
+            remote(_REMOTE_STAGE, {"game_id": game_id, "stage": stage, **counts})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("stage %s for %s not reported: %s", stage, game_id, str(exc)[:200])
+    _stage_lane.submit(send)
 
 
 def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
@@ -356,7 +459,7 @@ def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
     elo = viewer_elo(game.get("pgn") or "", color)
     if elo is None:
         raise ValueError("no rating for the player in the PGN")
-    return build_session(game, elo, tools.natural, tools.fresh_engine(), ask, on_stage=on_stage)
+    return build_session(game, elo, tools.natural, None, ask, on_stage=on_stage, pool=tools.fresh_pool())
 
 
 def send_one(path: Path) -> bool:
@@ -384,6 +487,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--game", default=None, help="build one game by game_id, whatever its queue state")
     ap.add_argument("--engine", default=os.environ.get("STOCKFISH_PATH"))
     ap.add_argument("--maia", default=None, help="the rapid_model.pt to load (default: MAIA2_MODEL_PATH)")
+    ap.add_argument("--loop", action="store_true",
+                    help="stay up with Maia loaded and build a pressed game within seconds (Task Scheduler restarts it)")
     ap.add_argument("--dry-run", action="store_true",
                     help="with --game: read the game, build, save locally; nothing on prod changes")
     args = ap.parse_args(argv)
@@ -405,68 +510,118 @@ def main(argv: Optional[List[str]] = None) -> int:
                         handlers=[logging.FileHandler(LOG_DIR / "worker.log", encoding="utf-8"),
                                   logging.StreamHandler(sys.stdout)])
     lock = LOG_DIR / "worker.lock"
-    if lock.exists() and time.time() - lock.stat().st_mtime < 3 * 3600:
+    if lock.exists() and time.time() - lock.stat().st_mtime < LOCK_STALE_S:
         log.info("another pass is running (lock %s); leaving", lock)
         return 0
     lock.write_text(str(os.getpid()))
+    stop_beat = threading.Event()
+    threading.Thread(target=_heartbeat, args=(lock, stop_beat), daemon=True).start()
     tools = None
+    watcher = None
     try:
-        if not args.dry_run:
-            send_pending()
-        claimed = remote(_REMOTE_FETCH, {"game_id": args.game}) if args.dry_run else remote(_REMOTE_CLAIM, {"limit": args.limit, "game_id": args.game, "flag": USER_FLAG,
-                                         "latest_n": LATEST_N, "lease_minutes": LEASE_MINUTES,
-                                         "every_s": EVERY_S})
-        rows = claimed.get("rows") or []
-        log.info("queued %s latest game(s); claimed %d", claimed.get("queued_latest"), len(rows))
-        if rows:
+        if args.dry_run:
+            rows = remote(_REMOTE_FETCH, {"game_id": args.game}).get("rows") or []
             tools = Tools(args.engine)
-        for row in rows:
-            game = row.get("game") or {}
-            gid = row["queue"]["game_id"]
+            process(rows, tools, dry_run=True)
+            return 0
+        if not args.loop:
+            send_pending()
+            rows = claim(args.limit, args.game, EVERY_S)
+            if rows:
+                tools = Tools(args.engine)
+                process(rows, tools)
+            return 0
+        # --loop: stay up with Maia loaded; the watcher wakes us within about a second of a press.
+        tools = Tools(args.engine)
+        watcher = Watcher()
+        log.info("watching the queue (Maia loaded, %d engines per game)", ENGINES)
+        last_claim = 0.0
+        while True:
+            woke = watcher.wait(timeout=5.0)
+            if not woke and time.time() - last_claim < LATEST_EVERY_S:
+                continue
+            last_claim = time.time()
             try:
-                if not game:
-                    raise ValueError("game not found")
-                on_stage = None
-                if not args.dry_run:
-                    from services.watch_session.picker import game_moves
-                    report_stage(gid, "reading", plies=len(game_moves(game.get("pgn") or "")))
-                    on_stage = lambda stage, **c: report_stage(gid, stage, **c)  # noqa: E731
-                session = build(game, tools, on_stage=on_stage)
-            except UnsupportedGame as exc:
-                log.info("%s unsupported: %s", gid, exc)
-                if not args.dry_run:
-                    remote(_REMOTE_RELEASE, {"game_id": gid, "status": "unsupported", "error": str(exc)})
-                continue
-            except Exception as exc:  # noqa: BLE001
-                log.exception("build failed for %s", gid)
-                if not args.dry_run:
-                    remote(_REMOTE_RELEASE, {"game_id": gid, "status": "failed",
-                                             "error": f"{type(exc).__name__}: {exc}"})
-                continue
-            log.info("%s -> %s stops, %s shown, $%.2f, %ss engine, %ss writer", gid, session["counts"]["stops"],
-                     session["counts"]["shown"], session["cost_usd"], session["seconds"]["engine"],
-                     session["seconds"]["writer"])
-            if args.dry_run:
-                out = LOG_DIR / f"dry_{gid}.json"
-                out.write_text(json.dumps(session, indent=1, default=str), encoding="utf-8")
-                print(f"written to {out}")
-                continue
-            PENDING_DIR.mkdir(parents=True, exist_ok=True)
-            pending = PENDING_DIR / f"{gid}.json"
-            pending.write_text(json.dumps(session, default=str), encoding="utf-8")
-            report_stage(gid, "saving")
-            send_one(pending)
-        return 0
+                send_pending()
+                rows = claim(args.limit, None, POLL_S)
+                if rows:
+                    process(rows, tools)
+            except Exception:  # noqa: BLE001 - a slow ssh call must not end the loop; try again shortly
+                log.exception("loop step failed; trying again in 10 s")
+                time.sleep(10)
     except Exception:  # noqa: BLE001 - Task Scheduler drops stderr; the log is the only record
         log.exception("pass failed")
         return 1
     finally:
+        stop_beat.set()
+        if watcher:
+            watcher.close()
         if tools:
             tools.close()
         try:
             lock.unlink()
         except OSError:
             pass
+
+
+def _heartbeat(lock: Path, stop: threading.Event) -> None:
+    """Keep the lock fresh while this process lives, so a dead worker's lock goes stale fast."""
+    while not stop.wait(15):
+        try:
+            os.utime(lock, None)
+        except OSError:
+            pass
+
+
+def claim(limit: int, game_id: Optional[str], every_s: int) -> List[Dict[str, Any]]:
+    claimed = remote(_REMOTE_CLAIM, {"limit": limit, "game_id": game_id, "flag": USER_FLAG,
+                                     "latest_n": LATEST_N, "lease_minutes": LEASE_MINUTES, "every_s": every_s})
+    rows = claimed.get("rows") or []
+    if rows or claimed.get("queued_latest"):
+        log.info("queued %s latest game(s); claimed %d", claimed.get("queued_latest"), len(rows))
+    return rows
+
+
+def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -> None:
+    """Build and send each claimed row. A failed build releases its row; it never stops the others."""
+    for row in rows:
+        game = row.get("game") or {}
+        gid = row["queue"]["game_id"]
+        t0 = time.time()
+        try:
+            if not game:
+                raise ValueError("game not found")
+            on_stage = None
+            if not dry_run:
+                from services.watch_session.picker import game_moves
+                report_stage(gid, "reading", plies=len(game_moves(game.get("pgn") or "")))
+                on_stage = lambda stage, **c: report_stage(gid, stage, **c)  # noqa: E731
+            session = build(game, tools, on_stage=on_stage)
+        except UnsupportedGame as exc:
+            log.info("%s unsupported: %s", gid, exc)
+            if not dry_run:
+                remote(_REMOTE_RELEASE, {"game_id": gid, "status": "unsupported", "error": str(exc)})
+            continue
+        except Exception as exc:  # noqa: BLE001
+            log.exception("build failed for %s", gid)
+            if not dry_run:
+                remote(_REMOTE_RELEASE, {"game_id": gid, "status": "failed",
+                                         "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        log.info("%s -> %s stops, %s shown, $%.2f, %ss engine, %ss writer", gid, session["counts"]["stops"],
+                 session["counts"]["shown"], session["cost_usd"], session["seconds"]["engine"],
+                 session["seconds"]["writer"])
+        if dry_run:
+            out = LOG_DIR / f"dry_{gid}.json"
+            out.write_text(json.dumps(session, indent=1, default=str), encoding="utf-8")
+            print(f"written to {out}")
+            continue
+        PENDING_DIR.mkdir(parents=True, exist_ok=True)
+        pending = PENDING_DIR / f"{gid}.json"
+        pending.write_text(json.dumps(session, default=str), encoding="utf-8")
+        report_stage(gid, "saving")
+        send_one(pending)
+        log.info("%s ready %.0fs after it was claimed", gid, time.time() - t0)
 
 
 if __name__ == "__main__":

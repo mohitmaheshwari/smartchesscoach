@@ -8,6 +8,7 @@ on Mohit's PC and (later) a server worker run the same code.
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
@@ -18,26 +19,32 @@ from services.watch_session.picker import (MIN_GAP, NaturalMoves, count_silent, 
                                           screen_game)
 from services.watch_session.writer import Ask, write_stop
 
+# Stops are written at the same time (2026-12-09: one after another, a game's words took
+# about three minutes). Each stop is one writer call, the checker, and at most one retry.
+WRITE_LANES = 8
+
 SCHEMA_VERSION = 4      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
                         # 3: stops are the viewer's costly moves and looks-free captures (section 9)
                         # 4: no cap: every costly move, unpunished ones and quiet ones included (2026-12-08)
 
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
-                  eng: chess.engine.SimpleEngine, ask: Ask,
-                  on_stage: Optional[Callable[..., None]] = None) -> Dict[str, Any]:
+                  eng: Optional[chess.engine.SimpleEngine], ask: Ask,
+                  on_stage: Optional[Callable[..., None]] = None, pool=None) -> Dict[str, Any]:
     """game: a `games` row with game_id, pgn and user_color. Returns the watch_sessions row.
 
     on_stage(stage, **counts) is told when the engine part ends and the writing starts,
-    so the waiting card can say which step the game is on."""
+    so the waiting card can say which step the game is on. With pool (an EnginePool) the
+    engine work runs on all its engines at once and eng is not needed."""
     t0 = time.time()
     user_color = (game.get("user_color") or "white").lower()
     moves = game_moves(game.get("pgn") or "")
-    rows = screen_game(moves, viewer_elo, user_color == "white", natural, eng)
-    stops, dropped = pick_stops(rows, moves, eng)
+    rows = screen_game(moves, viewer_elo, user_color == "white", natural, eng, pool=pool)
+    slot_job = pool.submit(lambda e: opening_slot(moves, user_color, e)) if pool else None
+    stops, dropped = pick_stops(rows, moves, eng, pool=pool)
     # Section 8: one opening-slot stop on top of the game stops. A bigger game stop
     # close to it wins, so it never pushes out a middlegame moment.
-    slot = opening_slot(moves, user_color, eng)
+    slot = slot_job.result() if slot_job else opening_slot(moves, user_color, eng)
     extra, note = slot["stop"], slot["note"]
     if extra and all(abs(extra["ply"] - s["ply"]) >= MIN_GAP for s in stops):
         stops = sorted(stops + [extra], key=lambda s: s["ply"])
@@ -50,10 +57,9 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     t1 = time.time()
     if on_stage:
         on_stage("writing", stops=len(stops))
-    written = []
-    for s in stops:
-        w = write_stop(s, user_color, ask)
-        written.append({**s, **w})
+    with ThreadPoolExecutor(max(1, min(WRITE_LANES, len(stops))), thread_name_prefix="watch-write") as ex:
+        words = list(ex.map(lambda s: write_stop(s, user_color, ask), stops))
+    written = [{**s, **w} for s, w in zip(stops, words)]
     shown = [s for s in written if s["status"] == "passed"]
     return {
         "schema_version": SCHEMA_VERSION,

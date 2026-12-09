@@ -84,12 +84,27 @@ def looks_free(board: chess.Board, natural_top: Sequence[Tuple[str, float]]) -> 
     return out
 
 
+def _screen_one(eng: chess.engine.SimpleEngine, board: chess.Board, mv: chess.Move,
+                H: chess.Move, free: List[Tuple[str, float]]) -> Tuple[Optional[chess.Move], int, Dict[str, int]]:
+    """The engine half of screening one position: the best move and what each candidate loses."""
+    B, best_cp, _ = best(eng, board, SCREEN_DEPTH)
+    cand = {H, mv} | {chess.Move.from_uci(u) for u, _ in free}
+    loss = {}
+    for x in cand:
+        sc = best_cp if x == B else score_move(eng, board, x, SCREEN_DEPTH)[0]
+        loss[x.uci()] = best_cp - sc
+    return B, best_cp, loss
+
+
 def screen_game(moves: Sequence[chess.Move], viewer_elo: int, user_is_white: bool,
-                natural: NaturalMoves, eng: chess.engine.SimpleEngine) -> List[Dict[str, Any]]:
-    """Pass 1: every position from MIN_PLY on, both sides."""
+                natural: NaturalMoves, eng: Optional[chess.engine.SimpleEngine], pool=None) -> List[Dict[str, Any]]:
+    """Pass 1: every position from MIN_PLY on, both sides.
+
+    With a pool (services.watch_session.pool.EnginePool), Maia runs here one position at a
+    time and each position's engine work starts on a free engine as soon as Maia is done."""
     low, high = int(viewer_elo), min(int(viewer_elo) + STRONG, STRONG_CAP)
     board = chess.Board()
-    rows = []
+    pending = []
     for ply, mv in enumerate(moves):
         if ply < MIN_PLY or board.is_game_over():
             board.push(mv)
@@ -100,21 +115,20 @@ def screen_game(moves: Sequence[chess.Move], viewer_elo: int, user_is_white: boo
         nat = [lo[0]] + [x for x in lo[1:3] if x[1] >= NAT_P]
         H = chess.Move.from_uci(hi[0][0])
         free = looks_free(board, lo)
-        B, best_cp, _ = best(eng, board, SCREEN_DEPTH)
-        cand = {H, mv} | {chess.Move.from_uci(u) for u, _ in free}
-        loss = {}
-        for x in cand:
-            sc = best_cp if x == B else score_move(eng, board, x, SCREEN_DEPTH)[0]
-            loss[x.uci()] = best_cp - sc
-        rows.append({
+        here = board.copy(stack=False)
+        job = pool.submit(_screen_one, here, mv, H, free) if pool else _screen_one(eng, here, mv, H, free)
+        pending.append((job, {
             "ply": ply, "fen": fen, "mover": "white" if board.turn else "black",
             "is_user": board.turn == (chess.WHITE if user_is_white else chess.BLACK),
             "played": mv.uci(), "T": nat[0][0], "H": H.uci(), "nat": [[u, round(p, 3)] for u, p in nat],
             "looks_free": [[u, round(p, 3)] for u, p in free],
-            "B": B.uci() if B else None, "best_cp": best_cp, "loss": loss,
-            "levels": [low, high],
-        })
+        }))
         board.push(mv)
+    rows = []
+    for job, row in pending:
+        B, best_cp, loss = job.result() if pool else job
+        rows.append({**row, "B": B.uci() if B else None, "best_cp": best_cp, "loss": loss,
+                     "levels": [low, high]})
     return rows
 
 
@@ -151,10 +165,11 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return free_rows + costly
 
 
-def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: chess.engine.SimpleEngine
-               ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Pass 2: every candidate whose verdict survives at line depth becomes a stop."""
-    stops, dropped = [], []
+def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Optional[chess.engine.SimpleEngine],
+               pool=None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Pass 2: every candidate whose verdict survives at line depth becomes a stop.
+
+    Candidates are judged independently, so with a pool they run on all engines at once."""
     # Where each game move captured: a stop right after a capture shows a take-back
     # as a trade, never as a piece won.
     took: Dict[int, int] = {}
@@ -165,57 +180,65 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: ches
         if gb.is_capture(mv):
             took[i] = mv.to_square
         gb.push(mv)
-    for r in _candidates(rows):
-        kind = r["kinds"][0]
-        board = chess.Board(r["fen"])
-        took_on = took.get(r["ply"] - 1)
-        other = (r["free_move"], "looks_free") if kind == "looks_free" else (r["good_move"], r["good_label"])
-        played = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
-                        game_line=game[r["ply"]:], took_on=took_on)
-        alt = branch(eng, board, chess.Move.from_uci(other[0]), other[1], LINE_DEPTH, took_on=took_on)
-        # The screen judged moves at SCREEN_DEPTH; the lines are played at LINE_DEPTH.
-        # Re-judge at LINE_DEPTH so a label never says the opposite of its line.
-        _, deep_best, _ = best(eng, board, LINE_DEPTH)
-        loss_played = clip(deep_best - played["cp_for_mover"])
-        loss_alt = clip(deep_best - alt["cp_for_mover"])
-        if kind == "looks_free":
-            why = (None if loss_alt >= FAIL and loss_played < FAIL else "no verdict survives at line depth")
-            if why is None and not loss_shows_early(alt, board.turn):
-                why = "the loss does not show within the opponent's first three moves"
-        else:
-            why = (None if loss_played >= FAIL and loss_alt < FAIL else "no verdict survives at line depth")
-        if kind == "looks_free":
-            if why is None and quiet(played) and quiet(alt):
-                why = "nothing the board can name"
-            if why is None and alt["cp_at_end_for_mover"] > played["cp_at_end_for_mover"] - FAIL:
-                why = "the capture's line does not end clearly worse than the game's"
-        elif why is None and played["cp_at_end_for_mover"] > alt["cp_at_end_for_mover"] - FAIL:
-            # The game's line does not show the cost: the opponent did not punish it
-            # (2026-12-08, 227b774d 15...Qxe7: 16.Nxd5 wins a pawn, and exd5 loses the
-            # queen to Rxe7; White played something else). Was: no stop. Now the stop
-            # shows the punishment that was there, told as what could have happened.
-            missed = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
-                            took_on=took_on)
-            after = board.copy()
-            after.push(chess.Move.from_uci(r["played"]))
-            nxt = game[r["ply"] + 1] if r["ply"] + 1 < len(game) else None
-            missed["missed"] = True
-            missed["game_reply_san"] = after.san(nxt) if nxt is not None and nxt in after.legal_moves else None
-            played = missed
-        # A costly move with no capture, check or fork in either line is still a stop
-        # (was dropped as "nothing the board can name"): the words then say only
-        # which move was better and who stands better at the end of each line.
-        if why:
-            dropped.append({"ply": r["ply"], "kind": kind, "why": why, "alt": alt["san"], "alt_label": other[1],
-                            "loss_played": loss_played, "loss_alt": loss_alt, "deep_best": deep_best})
-            continue
-        stops.append({
-            "ply": r["ply"], "move_number": r["ply"] // 2 + 1, "fen": r["fen"], "mover": r["mover"],
-            "is_user": r["is_user"], "kinds": [kind], "weight": r["weight"], "levels": r["levels"],
-            "best_san": board.san(chess.Move.from_uci(r["B"])) if r["B"] else None,
-            "branches": [played, alt], "trap": None,
-        })
+    cands = _candidates(rows)
+    judged = (pool.map(lambda e, r: _judge(e, r, game, took), cands) if pool
+              else [_judge(eng, r, game, took) for r in cands])
+    stops = [x for k, x in judged if k == "stop"]
+    dropped = [x for k, x in judged if k == "drop"]
     return sorted(stops, key=lambda s: s["ply"]), dropped
+
+
+def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[chess.Move],
+           took: Dict[int, int]) -> Tuple[str, Dict[str, Any]]:
+    """One candidate at line depth: ("stop", stop) or ("drop", why it was dropped)."""
+    kind = r["kinds"][0]
+    board = chess.Board(r["fen"])
+    took_on = took.get(r["ply"] - 1)
+    other = (r["free_move"], "looks_free") if kind == "looks_free" else (r["good_move"], r["good_label"])
+    played = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
+                    game_line=game[r["ply"]:], took_on=took_on)
+    alt = branch(eng, board, chess.Move.from_uci(other[0]), other[1], LINE_DEPTH, took_on=took_on)
+    # The screen judged moves at SCREEN_DEPTH; the lines are played at LINE_DEPTH.
+    # Re-judge at LINE_DEPTH so a label never says the opposite of its line.
+    _, deep_best, _ = best(eng, board, LINE_DEPTH)
+    loss_played = clip(deep_best - played["cp_for_mover"])
+    loss_alt = clip(deep_best - alt["cp_for_mover"])
+    if kind == "looks_free":
+        why = (None if loss_alt >= FAIL and loss_played < FAIL else "no verdict survives at line depth")
+        if why is None and not loss_shows_early(alt, board.turn):
+            why = "the loss does not show within the opponent's first three moves"
+    else:
+        why = (None if loss_played >= FAIL and loss_alt < FAIL else "no verdict survives at line depth")
+    if kind == "looks_free":
+        if why is None and quiet(played) and quiet(alt):
+            why = "nothing the board can name"
+        if why is None and alt["cp_at_end_for_mover"] > played["cp_at_end_for_mover"] - FAIL:
+            why = "the capture's line does not end clearly worse than the game's"
+    elif why is None and played["cp_at_end_for_mover"] > alt["cp_at_end_for_mover"] - FAIL:
+        # The game's line does not show the cost: the opponent did not punish it
+        # (2026-12-08, 227b774d 15...Qxe7: 16.Nxd5 wins a pawn, and exd5 loses the
+        # queen to Rxe7; White played something else). Was: no stop. Now the stop
+        # shows the punishment that was there, told as what could have happened.
+        missed = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
+                        took_on=took_on)
+        after = board.copy()
+        after.push(chess.Move.from_uci(r["played"]))
+        nxt = game[r["ply"] + 1] if r["ply"] + 1 < len(game) else None
+        missed["missed"] = True
+        missed["game_reply_san"] = after.san(nxt) if nxt is not None and nxt in after.legal_moves else None
+        played = missed
+    # A costly move with no capture, check or fork in either line is still a stop
+    # (was dropped as "nothing the board can name"): the words then say only
+    # which move was better and who stands better at the end of each line.
+    if why:
+        return "drop", {"ply": r["ply"], "kind": kind, "why": why, "alt": alt["san"], "alt_label": other[1],
+                        "loss_played": loss_played, "loss_alt": loss_alt, "deep_best": deep_best}
+    return "stop", {
+        "ply": r["ply"], "move_number": r["ply"] // 2 + 1, "fen": r["fen"], "mover": r["mover"],
+        "is_user": r["is_user"], "kinds": [kind], "weight": r["weight"], "levels": r["levels"],
+        "best_san": board.san(chess.Move.from_uci(r["B"])) if r["B"] else None,
+        "branches": [played, alt], "trap": None,
+    }
 
 
 class UnsupportedGame(ValueError):
