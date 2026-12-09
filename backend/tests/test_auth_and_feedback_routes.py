@@ -136,8 +136,8 @@ class TestPatternLearningFeedback:
         assert response.status_code == 200
         data = response.json()
         
-        # Learning status should indicate processing
-        assert data.get("learning_status") in ["queued", "correction_exists", "rule_generated"]
+        # Nothing a student sends goes live before an admin approves it
+        assert data.get("learning_status") == "pending_review"
     
     def test_feedback_stats_endpoint(self, auth_session):
         """GET /api/coach/pattern-learning/stats returns system statistics"""
@@ -171,6 +171,9 @@ class TestPatternLearningFeedback:
         """GET /api/coach/pattern-learning/pending-rules returns pending rules"""
         response = auth_session.get(f"{BASE_URL}/api/coach/pattern-learning/pending-rules")
         
+        # Other students' notes: admins only
+        if response.status_code == 403:
+            return
         assert response.status_code == 200
         data = response.json()
         

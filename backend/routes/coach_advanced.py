@@ -2338,10 +2338,9 @@ async def submit_pattern_feedback(
     """
     Submit feedback when a coach explanation is wrong.
 
-    This triggers the self-learning system to:
-    1. Store the feedback
-    2. Generate a corrected explanation immediately
-    3. Learn a new classification rule for similar positions
+    Any signed-in student may send this. It never changes what other students
+    see: the feedback, the rewritten explanation and any rule suggested from it
+    all wait until an admin approves them (/approve-rule).
 
     Body:
     - position_fen: FEN of the position before the move
@@ -2364,7 +2363,7 @@ async def submit_pattern_feedback(
     - feedback_id: ID of the stored feedback
     - corrected_explanation: The corrected explanation to show the user
     - pattern: The correct pattern classification
-    - learning_status: "queued", "correction_exists", or "rule_generated"
+    - learning_status: "pending_review"
     """
     from services.pattern_learning.auto_correction_service import get_auto_correction_service
 
@@ -2460,7 +2459,7 @@ async def get_pattern_learning_stats(user: User = Depends(get_current_user)):
 
 
 @router.get("/coach/pattern-learning/pending-rules")
-async def get_pending_rules(user: User = Depends(get_current_user)):
+async def get_pending_rules(user: User = Depends(require_admin)):
     """
     Get rules pending human review.
 
@@ -2470,23 +2469,25 @@ async def get_pending_rules(user: User = Depends(get_current_user)):
 
     service = get_auto_correction_service()
     rules = await service.get_pending_rules()
+    corrections = await service.get_pending_corrections()
 
     return {
         "count": len(rules),
-        "rules": rules
+        "rules": rules,
+        "corrections": corrections,
     }
 
 
 @router.post("/coach/pattern-learning/approve-rule")
 async def approve_learned_rule(
     request: Dict = Body(...),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_admin)
 ):
     """
-    Approve a pending learned rule.
+    Approve a pending learned rule, or a pending correction.
 
     Body:
-    - rule_id: The rule ID to approve
+    - rule_id: The rule ID (lr_...) or correction ID (corr_...) to approve
     """
     from services.pattern_learning.auto_correction_service import get_auto_correction_service
 
@@ -2508,13 +2509,13 @@ async def approve_learned_rule(
 @router.post("/coach/pattern-learning/reject-rule")
 async def reject_learned_rule(
     request: Dict = Body(...),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_admin)
 ):
     """
-    Reject a pending learned rule.
+    Reject a pending learned rule, or a correction.
 
     Body:
-    - rule_id: The rule ID to reject
+    - rule_id: The rule ID (lr_...) or correction ID (corr_...) to reject
     - reason: Reason for rejection
     """
     from services.pattern_learning.auto_correction_service import get_auto_correction_service
