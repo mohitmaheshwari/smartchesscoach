@@ -329,6 +329,9 @@ def _player_strings(out):
 def _assert_plain(text, names=()):
     for n in names:
         text = text.replace(n, "Name")
+    # The name of a square is the one thing with a digit in it the coach may
+    # say, so a student's move can be named ("your bishop on f5", 2026-12-09).
+    text = re.sub(r"\bon [a-h][1-8]\b", "there", text)
     assert not re.search(r"\d", text), text
     assert "%" not in text, text
     for term in JARGON:
@@ -381,3 +384,143 @@ def test_the_watch_link_is_offered_for_the_teaching_position():
     q = parse_qs(urlparse(w["availability_url"]).query)
     assert q["fen"] == [SCOTCH_FEN] and q["move"] == ["Bc4"] and q["color"] == ["white"]
     assert parse_qs(urlparse(w["href"]).query)["back"][0].startswith("/openings/scotch-game")
+
+
+# ── the words name the move, what it allows and what the better one is for ──
+
+BISHOP_FEN = "rnbqkbnr/ppp1pppp/3p4/8/3P4/2N5/PPP1PPPP/R1BQKBNR b KQkq - 0 2"
+
+
+def test_the_student_is_told_what_their_move_allows():
+    why = oc._objective_text({"fen": BISHOP_FEN, "played_san": "Bf5", "better_san": "Nf6",
+                              "reply_san": "e4", "games": 3}, "X", None)["why"]
+    assert why == ("You put your bishop on f5 here, more than once. "
+                   "Then the pawn on e4 hits your bishop. "
+                   "The better move brings out your knight.")
+    _assert_plain(why)
+
+
+@pytest.mark.parametrize("reply", [None, "a3", "Qh9", "Nf3"])
+def test_a_reason_that_cannot_be_proved_is_not_given(reply):
+    why = oc._objective_text({"fen": BISHOP_FEN, "played_san": "Bf5", "better_san": "Nf6",
+                              "reply_san": reply, "games": 3}, "X", None)["why"]
+    assert "Then" not in why and "It cost you." in why
+
+
+def test_a_threat_that_can_simply_be_taken_is_not_a_threat():
+    # The same pawn push, but Black's pawn on d5 can take it.
+    fen = BISHOP_FEN.replace("ppp1pppp/3p4/8", "ppp1pppp/8/3p4")
+    assert oc.what_it_allows(fen, "Bf5", "Nf6", "e4") is None
+
+
+def test_a_threat_the_better_move_allows_too_is_not_blamed_on_the_move():
+    # Bd3 hits nothing new; e5 forks d6 and f6 whichever quiet move is played.
+    fen = "rnbqkb1r/pppppppp/5n2/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2"
+    assert oc.what_it_allows(fen, "a6", "Nc6", "e5") is None   # hits the knight either way
+    assert "pawn on e5 hits your knight" in oc.what_it_allows(fen, "a6", "Nd5", "e5")
+
+
+@pytest.mark.parametrize("fen,played,reply,says", [
+    ("rnb1kbnr/pppp1ppp/8/4p2q/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 3", "Qxf3", "Qxf3", None),  # took first
+    ("rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2", "a6", "a3", None),
+    ("rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2", "g4", "Qh4#",
+     "Then your opponent has checkmate."),
+    ("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "Bb5", "c6",
+     "Then the pawn on c6 hits your bishop."),
+    ("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "Ba6", "bxa6",
+     "Then your opponent takes your bishop for free."),
+])
+def test_each_thing_a_reply_can_do(fen, played, reply, says):
+    fact = oc._reply_fact(fen, played, reply)
+    assert (fact[1] if fact else None) == says
+    if says:
+        _assert_plain(says)
+
+
+@pytest.mark.parametrize("fen,better,says", [
+    ("r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "O-O",
+     "The better move is to castle. Your king gets safe."),
+    ("rnbqkbnr/ppp2ppp/8/3pp3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3", "Nxe5",
+     "The better move takes a pawn for free."),
+    ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "e4",
+     "The better move puts a pawn in the centre."),
+    ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "h3",
+     "The better move puts your pawn on h3."),
+])
+def test_what_the_better_move_is_for(fen, better, says):
+    assert oc.what_better_does(fen, "a3", better) == says
+    _assert_plain(says)
+
+
+# ── the top of the page: today's session, and why that one ──────────────────
+
+def test_the_engine_line_of_the_students_own_game_reaches_the_words():
+    db = _walk_db(300)
+    for doc in db.game_analyses.rows:
+        for row in doc["stockfish_analysis"]["move_evaluations"]:
+            if row.get("move") == "Ng5":
+                row["pv_after_played"] = ["h6", "Nf3"]
+    why = asyncio.run(oc.build_opening_coach(db, "u1"))["recommendation"]["objective"]["why"]
+    assert "You put your knight on g5" in why and "on h6 hits your knight" in why
+
+
+def test_the_page_says_what_today_is_for_and_why_not_the_one_they_play_more():
+    db = _walk_db(300)
+    db.games.rows += [_game(i, "Ponziani Opening") for i in range(50, 60)]
+    for g in db.games.rows:
+        g["is_analyzed"] = True
+    out = asyncio.run(oc.build_opening_coach(db, "u1"))
+    a = out["assessment"]
+    assert a["body"][0] == "Today we work on the Scotch Game as White."
+    assert a["body"][1].startswith("You play the ")
+    assert "mostly" not in json.dumps(a) and "left out" not in json.dumps(a)
+    assert a["state"] == "ready"
+
+
+def test_games_not_yet_analysed_are_not_called_clean():
+    games = [_game(i, "Ponziani Opening") for i in range(1, 8)]
+    db = _DB(games=games)
+    db.game_analyses = _Coll()
+    out = asyncio.run(oc.build_opening_coach(db, "u1"))
+    assert out["assessment"]["headline"] == "I have not been through your moves yet."
+    assert "No early move" not in json.dumps(out)
+    assert {f["early_decisions"] for f in out["repertoire"]["white"]} == {"too_few_games"}
+
+
+@pytest.mark.parametrize("platforms,user,state,says", [
+    ([], {}, "no_games", "Connect your games"),
+    (["coach"], {}, "coach_games_only", "our games together"),
+    ([], {"chess_com_username": "x"}, "linked_no_games", "no games are here yet"),
+    (["coach", "lichess"], {}, "ready", None),
+])
+def test_a_student_with_no_games_here_is_told_the_real_reason(platforms, user, state, says):
+    db = _DB(games=[_game(i, "Italian Game", platform=p) for i, p in enumerate(platforms, 1)])
+    db.game_analyses = _Coll()
+    db.users = _Coll([{"user_id": "u1", **user}])
+    a = asyncio.run(oc.build_opening_coach(db, "u1"))["assessment"]
+    assert a["state"] == state
+    assert (says in a["headline"]) if says else ("Connect" not in a["headline"])
+    for text in (a["headline"], *a["body"]):
+        _assert_plain(text)
+
+
+# ── whose choice an opening is ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("name,colour,whose", [
+    ("Scandinavian Defense", "white", "opponent"), ("Scandinavian Defense", "black", "you"),
+    ("Italian Game", "white", "you"), ("Italian Game", "black", "opponent"),
+    ("Philidor Defense", "white", "opponent"), ("Sicilian Najdorf", "black", "you"),
+    ("Four Knights Game", "white", None), ("Nonsense", "white", None),
+])
+def test_an_opening_is_played_or_faced(name, colour, whose):
+    assert oc.chosen_by({"name": name, "player_color": colour}) == whose
+
+
+def test_the_opponents_choice_is_never_called_the_students():
+    db = _DB(games=[_game(i, "Scandinavian Defense") for i in range(1, 8)])
+    db.game_analyses = _Coll()
+    out = asyncio.run(oc.build_opening_coach(db, "u1"))
+    (fam,) = out["repertoire"]["white"]
+    assert fam["chosen_by"] == "opponent"
+    if out["recommendation"]:
+        assert "You play the Scandinavian" not in out["recommendation"]["objective"]["why"]

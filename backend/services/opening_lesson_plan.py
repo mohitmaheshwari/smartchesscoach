@@ -343,6 +343,7 @@ def _playable(chapter: Dict[str, Any], main_line: List[str]) -> List[Dict[str, A
                 "say": step.get("say") or "",
                 "ask": step.get("ask"),
                 "if_wrong": step.get("if_wrong"),
+                **({"known_wrong": step["known_wrong"]} if step.get("known_wrong") else {}),
             }
             for step in chapter.get("steps") or []
         ]
@@ -389,6 +390,9 @@ def _objective_chapter(obj: Dict[str, Any], idea: Optional[str]) -> Optional[Dic
     steps[-1]["say"] = "This spot came up in your own games, more than once."
     steps.append({
         "move": obj["better_san"],
+        # The one move at this spot our own analysis has already measured as
+        # costly; any other try is judged before it is called wrong.
+        "known_wrong": obj["played_san"],
         "say": stronger,
         "ask": "Same spot as in your games. What would you play?",
         "if_wrong": "Not quite. Look at the whole board again.",
@@ -441,7 +445,8 @@ async def build_lesson_plan(
             obj = await objective_by_key(db, user_id, objective)
             if obj and (not player_color or obj["player_color"] == str(player_color).lower()):
                 from services.opening_coach import _objective_text
-                obj["why"] = _objective_text(obj, (obj.get("family") or {}).get("name"), None)["why"]
+                obj["why"] = _objective_text(obj, (obj.get("family") or {}).get("name"), None,
+                                             reveal=False)["why"]
                 personal = _objective_chapter(
                     obj, authored_idea_at(resolved, obj["fen"], obj["better_san"]))
         except Exception:

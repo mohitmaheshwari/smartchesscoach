@@ -118,6 +118,8 @@ test("the server's status and its reason for moving on are shown", async () => {
 test("no games: the shared empty state, and no session or results", async () => {
   await show({ ...DATA, assessment: { headline: "Connect your games and I will read your openings.", body: [], games_read: 0, uncertainty: "x" }, recommendation: null, repertoire: { white: [], black: [] } });
   expect(q("openings-empty-import")).not.toBeNull();
+  // A game with the coach does not fill this page, so it is not offered as a way to.
+  expect(q("openings-empty").textContent).not.toContain("play one with your coach");
   expect(q("opening-no-session")).toBeNull();
   expect(q("opening-statistics")).toBeNull();
   expect(q("opening-library")).not.toBeNull();
@@ -164,4 +166,26 @@ test("while the coach reads, the page stands and the library already works", asy
   await act(async () => answer());
   expect(q("opening-session")).not.toBeNull();
   expect(q("opening-library")).toBe(library);
+});
+
+test("an opening the opponent chose is faced, not played", async () => {
+  const fam = (chosen_by) => ({
+    family_key: "scandinavian_defense", name: "Scandinavian Defense", player_color: "white",
+    familiarity: "regular", early_decisions: "no_repeated_problem", variations: [], chosen_by,
+  });
+  await show({ ...DATA, repertoire: { white: [fam("opponent")], black: [] } });
+  expect(container.textContent).toContain("You face this a lot.");
+  expect(container.textContent).not.toContain("You play this a lot");
+  act(() => root.unmount());
+  container.remove();
+  await show({ ...DATA, repertoire: { white: [fam("you")], black: [] } });
+  expect(container.textContent).toContain("You play this a lot.");
+});
+
+test("a student whose only games are with the coach is told that, not to connect", async () => {
+  await show({ ...DATA, assessment: { headline: "So far I have only seen our games together.",
+    body: ["Bring those in and I will read your openings."], games_read: 0, state: "coach_games_only" },
+    recommendation: null, repertoire: { white: [], black: [] } });
+  expect(container.textContent).toContain("So far I have only seen our games together.");
+  expect(q("openings-empty").textContent).toContain("Bring those in and I will read your openings.");
 });

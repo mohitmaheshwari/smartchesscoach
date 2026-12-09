@@ -19,6 +19,13 @@ const HOW_OFTEN = {
   occasional: "You play this sometimes",
   rare: "You have tried this",
 };
+// The same counts when the opening is the other side's choice: a student with
+// White does not play the Scandinavian, they meet it.
+const HOW_OFTEN_FACED = {
+  regular: "You face this a lot",
+  occasional: "You face this sometimes",
+  rare: "You have faced this",
+};
 
 // Only what is worth the student's attention. "Nothing keeps coming back" is
 // true of most rows, so saying it on each one would say nothing.
@@ -28,7 +35,7 @@ const EARLY = {
 };
 
 export const familyNote = (family) =>
-  `${[HOW_OFTEN[family.familiarity], EARLY[family.early_decisions]].filter(Boolean).join(". ")}.`;
+  `${[(family.chosen_by === "opponent" ? HOW_OFTEN_FACED : HOW_OFTEN)[family.familiarity], EARLY[family.early_decisions]].filter(Boolean).join(". ")}.`;
 
 function studiedNote(studied = {}) {
   if (studied.independent) return "Practised on your own";

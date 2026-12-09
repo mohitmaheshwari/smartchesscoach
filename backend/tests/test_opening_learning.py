@@ -407,3 +407,96 @@ def test_the_learning_route_is_declared_before_the_opening_key_route():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             "routes", "openings.py"), encoding="utf-8").read()
     assert src.index('"/openings/learning"') < src.index('"/openings/{opening_key}"')
+
+
+# ── a sound move is never called wrong (Mohit, 2026-12-09) ──────────────────
+#
+# With the personal-coach flag off the engine was never asked, and with it on
+# an engine that could not answer counted against the student. Either way a
+# good move came back "wrong" and was stored as a miss.
+
+ON_OFF = pytest.mark.parametrize("flag", ["true", "false"])
+
+
+def _judge(monkeypatch, flag, cp):
+    from services import opening_practice_evidence as pe
+
+    async def engine(board, move, depth=18):
+        return None if cp is None else {"cp_loss": cp, "best_move_san": "Bc4", "reply_line": ["d6"]}
+    monkeypatch.setenv("PERSONALIZED_OPENING_COACH_V1_ENABLED", flag)
+    monkeypatch.setattr(pe, "evaluate_practice_alternative", engine)
+    pe._VERDICTS.clear()
+    return pe
+
+
+def _missed(db):
+    rows = db.user_opening_mastery.rows
+    evs = [e for r in rows for e in (r.get("objective_evidence") or {}).values()]
+    return sum(int(e.get("missed") or 0) for e in evs)
+
+
+@ON_OFF
+@pytest.mark.parametrize("cp", [0, 20, 21, 80, None])
+def test_a_move_we_cannot_fault_is_never_wrong(monkeypatch, flag, cp):
+    _judge(monkeypatch, flag, cp)
+    db = _student()
+    session = _start(db)
+    out = _move(db, session, "c2c3")
+    assert out.get("also_good") or out.get("move_quality") == "sound_alternative"
+    assert "Wrong" not in json.dumps(out) and "before moving again" not in json.dumps(out).lower()
+    assert _missed(db) == 0
+    assert not db.opening_practice_sessions.rows[0].get("mistakes_made")
+    if out.get("also_good"):
+        _assert_plain(out["feedback"]["message"])
+        # It is not the answer either: the student still has to find it.
+        assert _move(db, session, "f1c4")["complete"] is True
+
+
+@ON_OFF
+def test_a_move_the_engine_shows_is_costly_is_still_wrong(monkeypatch, flag):
+    _judge(monkeypatch, flag, 300)
+    db = _student()
+    out = _move(db, _start(db), "d1d4")
+    assert out["correct"] is False and not out.get("also_good") and out["try_again"] is True
+    assert _missed(db) == 1
+
+
+@ON_OFF
+def test_the_students_own_measured_mistake_is_wrong_even_with_no_engine(monkeypatch, flag):
+    _judge(monkeypatch, flag, None)
+    db = _student()
+    out = _move(db, _start(db), "f3g5")
+    assert out["correct"] is False and not out.get("also_good")
+    assert _missed(db) == 1
+
+
+@ON_OFF
+@pytest.mark.parametrize("cp,move,known,verdict", [
+    (None, "f1c4", None, "found"), (5, "c2c3", None, "also_good"), (60, "c2c3", None, "also_good"),
+    (None, "c2c3", None, "also_good"), (400, "c2c3", None, "wrong"),
+    (None, "f3g5", "Ng5", "wrong"), (None, "c2c3", "Ng5", "also_good"),
+])
+def test_the_lesson_judges_a_try_before_calling_it_wrong(monkeypatch, flag, cp, move, known, verdict):
+    _judge(monkeypatch, flag, cp)
+    ro = _routes(_student())
+    out = _run(ro.judge_lesson_try(ro.LessonTryRequest(
+        fen=SCOTCH_FEN, move=move, expected="Bc4", known_wrong=known), USER))
+    assert out["verdict"] == verdict
+    if out["message"]:
+        _assert_plain(out["message"])
+
+
+def test_the_lesson_only_judges_a_legal_move():
+    ro = _routes(_student())
+    for fen, move in ((SCOTCH_FEN, "a1a8"), ("nonsense", "e2e4"), (SCOTCH_FEN, "zz")):
+        with pytest.raises(ro.HTTPException) as err:
+            _run(ro.judge_lesson_try(ro.LessonTryRequest(fen=fen, move=move, expected="Bc4"), USER))
+        assert err.value.status_code == 400
+
+
+def test_the_chapter_names_the_one_move_already_measured_as_costly():
+    from services.opening_lesson_plan import build_lesson_plan
+    plan = _run(build_lesson_plan(_student(), "u1", "scotch-game", player_color="white", objective=KEY))
+    ask = plan["chapters"][0]["play"][-1]
+    assert ask["move"] == "Bc4" and ask["known_wrong"] == "Ng5"
+    assert "brings out" not in plan["chapters"][0]["coach_intro"]  # it asks for that very move

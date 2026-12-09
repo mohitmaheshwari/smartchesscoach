@@ -15,14 +15,19 @@
 import { Link } from "react-router-dom";
 import { Download, Swords } from "lucide-react";
 
-export default function CoachFileEmpty({ what = "Your coach starts here", testid = "coach-file-empty" }) {
+const FILLS_IN =
+  "Bring in the games you have already played, or play one with your coach, and this fills in from your own moves.";
+
+// `more={null}` for a page that a game with the coach does not fill (Openings).
+export default function CoachFileEmpty({
+  what = "Your coach starts here",
+  more = FILLS_IN,
+  testid = "coach-file-empty",
+}) {
   return (
     <div className="cg-panel rounded-panel p-6" data-testid={testid}>
       <p className="text-body text-foreground">{what}</p>
-      <p className="mt-2 text-body text-muted-foreground">
-        Bring in the games you have already played, or play one with your coach,
-        and this fills in from your own moves.
-      </p>
+      {more && <p className="mt-2 text-body text-muted-foreground">{more}</p>}
       <div className="mt-5 flex flex-wrap gap-3">
         <Link
           to="/import"
