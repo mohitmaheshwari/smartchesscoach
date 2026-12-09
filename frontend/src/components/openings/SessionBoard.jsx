@@ -126,7 +126,6 @@ export default function SessionBoard({ story, orientation, reduce }) {
           interactive={false}
           showDests={false}
           showCoordinates={false}
-          edgeCoordinates
         />
       </div>
 

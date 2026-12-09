@@ -482,21 +482,6 @@ const GuidedOpeningLesson = ({
                   onMove={handleAnswer}
                 />
               </div>
-
-              {/* Move badge overlay */}
-              {currentMoveIndex >= 0 && coachMessage && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="absolute left-2 top-2"
-                >
-                  <Badge className="bg-black/70 px-2 py-1 text-[11px] text-white backdrop-blur sm:px-3 sm:text-xs">
-                    {coachMessage.moveNumber}.
-                    {coachMessage.isWhite ? "" : "..."}
-                    <span className="ml-1 font-mono font-bold">{coachMessage.move}</span>
-                  </Badge>
-                </motion.div>
-              )}
             </div>
           </CardContent>
         </Card>

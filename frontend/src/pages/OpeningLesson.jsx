@@ -368,7 +368,7 @@ const OpeningLesson = () => {
             className="-ml-3 mb-2 h-8 text-muted-foreground hover:text-foreground sm:mb-3"
           >
             <ChevronLeft className="w-4 h-4 mr-1" />
-            Back to Repertoire
+            Back to your openings
           </Button>
           
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -380,7 +380,7 @@ const OpeningLesson = () => {
                 <p className="experience-eyebrow mb-1 text-[10px] font-bold uppercase">Opening lesson</p>
                 <h1 className="truncate font-heading text-xl font-bold tracking-tight sm:text-3xl">{opening.name}</h1>
                 <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                  {opening.eco} • {opening.color === "white" ? "White Opening" : "Black Defense"}
+                  You play {resolvedOrientation === "black" ? "Black" : "White"}
                 </p>
               </div>
             </div>
