@@ -278,6 +278,9 @@ def habit_objective(habit: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
+_OTHER_VOICE = re.compile(r"\b(they|them|their|black|white|opponent)\b", re.I)
+
+
 def authored_idea_at(lesson_key: Optional[str], fen: str, move_san: str) -> Optional[str]:
     """The lesson's own explanation of `move_san`, only when the lesson
     reaches this exact position. Matching on the move alone put the idea for
@@ -302,7 +305,10 @@ def authored_idea_at(lesson_key: Optional[str], fen: str, move_san: str) -> Opti
                 break
             if " ".join(board.fen().split()[:4]) == target and mv == want:
                 idea = str(step.get("explanation") or "").strip()
-                return idea or None
+                # The lesson speaks from its own side of the board: to a
+                # student on the other side, "they defend the pawn" names
+                # their own move as the opponent's.
+                return idea if idea and not _OTHER_VOICE.search(idea) else None
             board.push(mv)
     return None
 
@@ -427,7 +433,8 @@ def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
     if not reveal:
         idea, point = None, {"title": point.get("title"),
                              "why": "Now find the stronger one."}  # allow-noncentral-caption: engine fact
-    title = plain(idea) or point.get("title")
+    # The student's own mistake names the lesson; the book's words are second.
+    title = point.get("title") or plain(idea)
     if kind == "unexpected_reply":
         point_why = point.get("why") or "There is a stronger answer."  # allow-noncentral-caption: engine fact
         return {"title": title or "When your opponent tries something else",
@@ -700,6 +707,20 @@ def studied_state(mastery: Optional[Mapping[str, Any]], colour: str) -> Dict[str
     }
 
 
+def _line_work(mastery: Optional[Mapping[str, Any]], colour: str) -> Tuple[int, int]:
+    """(lesson views, practices) of the opening itself. Work on one decision
+    from the student's own games is counted on the same row, and is not the
+    opening's plans."""
+    studied = studied_state(mastery, colour)
+    views, practised = studied["lesson_views"], studied["assisted"] + studied["independent"]
+    stored = (mastery or {}).get("objective_evidence")
+    for ev in (stored.values() if isinstance(stored, Mapping) else ()):
+        views -= int(ev.get("studied") or 0)
+        if ev.get("player_color") == colour:
+            practised -= int(ev.get("assisted") or 0) + int(ev.get("independent") or 0)
+    return max(0, views), max(0, practised)
+
+
 def _line_contains(lesson_key: Optional[str], fen: str, move_san: str) -> bool:
     """Does the lesson's main line itself play this move in this position?"""
     if not lesson_key:
@@ -846,7 +867,7 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
     objectives.sort(key=lambda o: -int(o["games"]))
 
     # The board plays the student's own game into the teaching position.
-    wanted = {o["example_game_id"] for o in objectives[:3]
+    wanted = {o["example_game_id"] for o in objectives
               if o.get("example_game_id") and not o.get("line_san")}
     pgns = {}
     if wanted:
@@ -856,6 +877,14 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
     for o in objectives:
         if not o.get("line_san"):
             o["line_san"] = line_to_position(pgns.get(o.get("example_game_id")), o["fen"])
+    # A decision the student only meets by first playing a move we teach them
+    # out of is not a lesson of its own: teaching it endorses that move.
+    for o in objectives:
+        o["follows"] = next(
+            (u["key"] for u in objectives
+             if u is not o and u["player_color"] == o["player_color"] and u["line_san"]
+             and o["line_san"][:len(u["line_san"]) + 1] == u["line_san"] + [u["played_san"]]),
+            None)
 
     # What the student has done about each objective, and what new games say.
     from services import opening_learning as learn
@@ -1047,7 +1076,7 @@ def _queue(objectives, learning) -> List[Tuple[Dict[str, Any], str]]:
     for i, obj in enumerate(objectives):
         entry = learning.get(obj["key"]) or {}
         status = entry.get("status") or "new"
-        if status in _DONE:
+        if status in _DONE or obj.get("follows"):
             continue
         if status == "still_recurring":
             rank = 0          # it came back in a real game: that is the news
@@ -1134,10 +1163,10 @@ def _recommend(objectives, families, mastery_by_key, game_date,
                    key=lambda f: -len(f["game_ids"]))
     for fam in mains:
         key = f"opening:{fam['player_color']}:{fam['family_key']}:plans"
-        studied = studied_state(mastery_by_key.get(fam["lesson_key"]), fam["player_color"])
-        if studied["assisted"] or studied["independent"] or studied["lesson_views"] >= PLAN_VIEWS:
+        views, practised = _line_work(mastery_by_key.get(fam["lesson_key"]), fam["player_color"])
+        if practised or views >= PLAN_VIEWS:
             continue
-        seen = bool(studied["lesson_views"])
+        seen = bool(views)
         side = fam["player_color"].title()
         href = f"/openings/{fam['lesson_key']}?player_color={fam['player_color']}"
         if seen:
@@ -1232,6 +1261,10 @@ def _assessment(games, families, unnamed, objectives, rec) -> Dict[str, Any]:
         body.append(chosen.get("why") or "")
         if len(objectives) > 1:
             body.append("There is more to work on. We take it one step at a time.")
+    elif objectives:
+        # Worked on is not fixed: only new games can say that.
+        head = "You have worked on your early moves."
+        body.append("Your new games will show if it helped.")
     else:
         head = "No early move keeps costing you so far."
         body.append("This can change as you play more games.")
