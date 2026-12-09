@@ -84,6 +84,7 @@ Hard rules:
 - NO PATTERN NAMED (every line says "none proved" for named patterns): say which move was better and who is better at the end of each line, and the reasons from "why moves in this line are played", as the facts say. Give no other reason, plan or threat.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
 - LOOKS-FREE stops (a line marked "this capture looks free" or "this capture looks like a fair trade"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, or that it looks like a fair trade, exactly as its facts say, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). When the facts say a move traps a piece, say which piece is trapped and that it has no safe square. Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
+- WHAT THIS STUDENT IS WORKING ON (the facts have a "student" section): it names the one difficulty this student is already working on, and the rule they are practising. It tells you which idea to put first; it is never a chess claim about this position. If a line in these facts shows that same difficulty, say in one short sentence that this is the thing they are working on, and let their rule guide what the "remember" line asks them to check. If these facts do not show it, ignore the whole section and say nothing about it: never force the link. Never say how often they do it or in how many games, never say "you always" or "you often", and never say the difficulty happened in this game unless a line in these facts shows it. Never put it in beat 1.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -268,7 +269,50 @@ def _describe(line: Dict[str, Any], mover_is_user: bool, fen: Optional[str] = No
     }
 
 
-def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
+# The student section of the facts (2026-12-09). Watch is meant to be the same coach
+# as the rest of the product, so the writer is told which difficulty this student is
+# already working on and may put that idea first when a line in the facts shows it.
+# Two strings only, both already written FOR the student elsewhere (the habit's label
+# and its rule, services/coach_plan_service.RULES). Deliberately NOT the counts the
+# file also holds ("times", "in_games", "of_games"): a number in a beat fails the
+# "no numbers" code check, and published text here carries no numbers anyway.
+# The section goes into the same packet the checker is given (write_stop passes
+# `facts` to model_check), so a sentence that repeats it is checkable, not invented.
+STUDENT_MAX = 200
+
+
+def _plain_line(text: Any) -> Optional[str]:
+    """One short line of ordinary English, or None.
+
+    Text that could trip a code check is dropped whole rather than cleaned: a digit
+    fails the "number" check and a move-shaped token fails "move_not_in_facts", so a
+    label or rule carrying either would hold the stop for a reason that has nothing
+    to do with the chess on the board.
+    """
+    t = " ".join(str(text or "").split())
+    if not t or len(t) > STUDENT_MAX or re.search(r"\d", t) or SAN_RE.search(t):
+        return None
+    return t
+
+
+def student_facts(student: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The student slice of the facts, from player_coach_file.student_read, or None.
+
+    None whenever there is nothing safe to say, so a stop for a student with no
+    habit on file is written exactly as it was before this section existed.
+    """
+    habit = (student or {}).get("habit") or {}
+    label = _plain_line(habit.get("label"))
+    if not label:
+        return None
+    out = {"the difficulty this student is working on": label}
+    rule = _plain_line(habit.get("rule"))
+    if rule:
+        out["the rule they are practising"] = rule
+    return out
+
+
+def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     mover_is_user = stop["is_user"]
     p: Dict[str, Any] = {"move_number": stop["move_number"],
                          "side_to_move": f"{_who(mover_is_user)} ({stop['mover']})",
@@ -336,6 +380,9 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
                      f"{_who(not mover_is_user)} at the viewer's level, and it walks into this line. "
                      f"This did not happen in the game.")
         p["trap line (board: trap)"] = d
+    sf = student_facts(student)
+    if sf:
+        p["student"] = sf
     return p
 
 
@@ -563,9 +610,13 @@ def model_check(ans: Dict[str, Any], facts: Dict[str, Any], ask: Ask, model: str
 
 
 def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = WRITER_MODEL,
-               checker_model: Optional[str] = CHECKER_MODEL) -> Dict[str, Any]:
-    """Write one stop's script and check it. Returns the script, its status and what the checks found."""
-    facts = packet(stop)
+               checker_model: Optional[str] = CHECKER_MODEL,
+               student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Write one stop's script and check it. Returns the script, its status and what the checks found.
+
+    `student` is player_coach_file.student_read()'s dict; with None the facts and the
+    prompts are exactly what they were before the student section existed."""
+    facts = packet(stop, student=student)
     text = "FACTS:\n" + json.dumps(facts, indent=1)
     cost = 0.0
 
