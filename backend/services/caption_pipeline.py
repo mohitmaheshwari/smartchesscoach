@@ -2113,6 +2113,127 @@ def inject_opp_side_narration_facts(
     return coach_line_result
 
 
+def _coach_capture_words(
+    board_before: chess.Board,
+    move: chess.Move,
+    student_color: chess.Color,
+    prev_move_san: Optional[str],
+    better_reply: bool = False,
+) -> Tuple[str, str]:
+    """(words, hint) for a coach capture, in the order a student needs it: what
+    was taken, whether it can be taken back, then what is attacked next.
+
+    Board and exchange arithmetic only, so every clause is checkable. Added
+    2026-12-09: over 86 real coach games 102 of 324 captures never said that
+    anything was captured ("Bxd4 attacks your knight on c3" while a knight had
+    just been lost on d4).
+    """
+    from coach_play.coach_blunder_guard import (
+        _lva_capture, _see_on_square, piece_value_cp, see_gain,
+    )
+    name = chess.piece_name
+    en_passant = board_before.is_en_passant(move)
+    captured = chess.PAWN if en_passant else board_before.piece_type_at(move.to_square)
+    if captured is None:
+        return "", ""
+    hint = "Before you reply: is anything else of yours loose?"
+    san = board_before.san(move).rstrip("+#")
+    to_name = chess.square_name(move.to_square)
+    board = board_before.copy(stack=False)
+    board.push(move)
+
+    # 1. What was taken. "takes back" only when the student's own last move was
+    # this piece capturing on this very square.
+    prev = str(prev_move_san or "").rstrip("+#!?")
+    letter = {"N": chess.KNIGHT, "B": chess.BISHOP, "R": chess.ROOK,
+              "Q": chess.QUEEN, "K": chess.KING}
+    takes_back = (
+        not en_passant and "x" in prev and prev.endswith(to_name)
+        and letter.get(prev[0], chess.PAWN) == captured
+    )
+    if takes_back:
+        text = f"{san} takes back: your {name(captured)} on {to_name} is gone"
+    elif en_passant:
+        text = f"{san} takes your {name(captured)} in passing"
+    else:
+        text = f"{san} takes your {name(captured)} on {to_name}"
+    if move.promotion:
+        text += f" and becomes a {name(move.promotion)}"
+    if board.is_check():
+        text += ", with check"
+
+    # 2. Can it be taken back, and does that hold up?
+    recaptures = {}
+    for reply in board.legal_moves:
+        if reply.to_square == move.to_square:
+            value = see_gain(board, reply)
+            kept = recaptures.get(reply.from_square)
+            if kept is None or value > kept:
+                recaptures[reply.from_square] = value
+    if not recaptures:
+        # After an even swap this is nothing new, so only say it of a loss.
+        text += "." if takes_back else ", and you cannot take back."
+    else:
+        taker_sq, gain = max(
+            recaptures.items(),
+            key=lambda kv: (kv[1], -piece_value_cp(board.piece_type_at(kv[0]))),
+        )
+        taker = name(board.piece_type_at(taker_sq))
+        text += "."
+        if gain > 0:
+            # Which piece is best is a choice for the student.
+            if len(recaptures) == 1:
+                text += f" You can take back with your {taker}."
+            else:
+                text += " You can take back."
+            if better_reply:
+                # The engine's word, from the analysis the coach's turn ran.
+                # Never which move: finding it is the student's.
+                return text[:-1] + ", but you have a better move.", (
+                    "Can you find it before you take back?")
+            return text, "Look one move further: what could the coach play after that?"
+        # The exchange runs on: name what takes next, read off the board.
+        after = board.copy(stack=False)
+        after.push(next(
+            m for m in board.legal_moves
+            if m.from_square == taker_sq and m.to_square == move.to_square
+        ))
+        guard = _lva_capture(after, move.to_square)
+        if guard is not None:
+            text += (
+                f" Your {taker} can take back, but the coach's "
+                f"{name(after.piece_type_at(guard.from_square))} guards {to_name}."
+            )
+            hint = "Count what each side gives up before you take."
+
+    # 3. What is next. Only when the piece stands, and only a piece the coach
+    # would really win (an exchange count, not a line drawn on the board).
+    if not board.is_check():
+        coach_next = board.copy(stack=False)
+        coach_next.push(chess.Move.null())
+        worst = None
+        for target_sq in board.attacks(move.to_square):
+            target = board.piece_at(target_sq)
+            if (target is None or target.color != student_color
+                    or target.piece_type == chess.KING):
+                continue
+            hit = chess.Move(move.to_square, target_sq)
+            if not coach_next.is_legal(hit):
+                continue
+            if see_gain(coach_next, hit) <= 0:
+                continue
+            value = piece_value_cp(target.piece_type)
+            if worst is None or value > worst[0]:
+                worst = (value, target, target_sq)
+        if worst is not None and worst[1].piece_type != chess.PAWN:
+            text += (
+                f" Your {name(worst[1].piece_type)} on "
+                f"{chess.square_name(worst[2])} is attacked too."
+            )
+            hint = f"What will you do about your {name(worst[1].piece_type)}?"
+    return text, hint
+
+
 def inject_coach_move_facts(
     caption_facts: Dict[str, Any],
     *,
@@ -2120,6 +2241,7 @@ def inject_coach_move_facts(
     move: chess.Move,
     user_color: str,
     coach_move_context: Optional[Dict[str, Any]],
+    prev_move_san: Optional[str] = None,
 ) -> None:
     """Stamp the deterministic facts the central layer needs to produce
     PWC `coach_move_coaching` payload — the structured shape that
@@ -2213,11 +2335,30 @@ def inject_coach_move_facts(
     caption_facts["coach_move_is_sound"] = True
     try:
         from coach_play.coach_blunder_guard import material_hung_after
-        _worst_hang, _ = material_hung_after(board_before, move)
+        _worst_hang, _worst_cap = material_hung_after(board_before, move)
         if _worst_hang >= 300:
             caption_facts["coach_move_is_sound"] = False
+            # "the piece it just moved can be taken" is only true when that is
+            # the piece that hangs; otherwise something else was left loose.
+            caption_facts["coach_left_piece_loose"] = bool(
+                _worst_cap is not None and _worst_cap.to_square != move.to_square
+            )
     except Exception:
         pass
+
+    if board_before.is_capture(move):
+        try:
+            (caption_facts["coach_capture_words"],
+             caption_facts["coach_capture_hint"]) = _coach_capture_words(
+                board_before, move, student_color, prev_move_san,
+                better_reply=bool(coach_move_context.get("better_reply")),
+            )
+        except Exception:
+            logger.exception("[caption_pipeline] coach capture words failed")
+            caption_facts["coach_capture_words"] = ""
+    caption_facts["coach_promotes"] = bool(move.promotion)
+    if move.promotion:
+        caption_facts["coach_promotes_to"] = chess.piece_name(move.promotion)
 
     # Was the captured square undefended BEFORE the move? Free piece
     # vs trade is a core teaching distinction smart_coaching surfaces
@@ -2284,6 +2425,10 @@ def inject_coach_move_facts(
                 "defender_count": len(defenders),
                 "attacker_count": len(attackers),
             })
+    # The most valuable target is the one the card names.
+    coach_attack_targets.sort(
+        key=lambda t: -_PIECE_VAL.get(chess.PIECE_NAMES.index(t["piece"]), 0)
+    )
     caption_facts["coach_attack_targets"] = coach_attack_targets
 
     # What can the STUDENT exploit? Hanging coach pieces, fork chances.
@@ -8249,6 +8394,7 @@ def build_move_teaching_decision(
         move=played_move,
         user_color=inputs.user_color,
         coach_move_context=_effective_coach_ctx,
+        prev_move_san=inputs.prev_move_san,
     )
 
     # ─── 3c. User-mistake Socratic facts (migration off smart_coaching.

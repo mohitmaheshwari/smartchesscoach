@@ -42,9 +42,7 @@ from services.coaching_conversation import (
     _ENGINE_NUMBER_RX,
     _SAN_RX,
     _call_within,
-    GameConversationState,
     StudentContext,
-    describe_student,
     parse_act_payload,
     verify_act_text,
 )
@@ -54,6 +52,24 @@ from services.coaching_moment_facts import (
     material_balance_cp,
 )
 from services.narrator_claim_verifier import verify_position_text
+from services.student_briefing import (
+    _HABIT_RX,
+    _HE_DOES_RX,
+    _NOT_KNOWN_RX,
+    _SPOKEN,
+    _TOPIC_WORDS,
+    _sentences,
+    _topic,
+    _violation,
+    HIS_WORK_RX,
+    TOUCH_WORDS,
+    for_this_question,
+    move_verdict,
+    second_objective,
+    student_briefing,
+    topic_of,
+    touches_objective,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +82,8 @@ CHAT_TIMEOUT_S = float(os.environ.get("COACH_CHAT_TIMEOUT_S", "15"))
 CHAT_DEPTH = int(os.environ.get("COACH_CHAT_DEPTH", "12"))
 ENGINE_TIMEOUT_S = float(os.environ.get("COACH_CHAT_ENGINE_TIMEOUT_S", "8"))
 CONTEXT_TTL_S = 300.0
+# An answer without his own game in it beats making him wait for it.
+EVIDENCE_TIMEOUT_S = 4.0
 MAX_QUESTION = 500
 # The coach's own model, then a quicker one if it has not answered in time. He
 # is waiting mid-game, and one slow model must not cost him the answer.
@@ -73,9 +91,6 @@ FAST_MODEL = os.environ.get("COACH_CHAT_FAST_MODEL", "gpt-4o-mini")
 FIRST_TRY_S = float(os.environ.get("COACH_CHAT_FIRST_TRY_S", "9"))
 # A runaway client is the only thing this stops; no student types this fast.
 MAX_PER_HOUR = int(os.environ.get("COACH_CHAT_PER_HOUR", "60"))
-# Two moves this close are the same move to a club player.
-CLOSE_CP = 40
-CLEARLY_WORSE_CP = 120
 
 _PIECE_NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
                chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
@@ -396,61 +411,11 @@ def _material_when_told(sentence: str, facts: MomentFacts) -> Optional[int]:
     return count if (count > 0) - (count < 0) == (settled > 0) - (settled < 0) else None
 
 
-def move_verdict(facts: MomentFacts) -> str:
-    """How the move he asked about did: near_best | a_bit_worse | much_worse."""
-    best = max((o.eval_cp for o in facts.options if o.eval_cp is not None), default=None)
-    mine = facts.played.eval_cp
-    if best is None or mine is None:
-        return "unknown"
-    gap = best - mine
-    # Winning both ways, or lost both ways: the gap is an engine convention.
-    if gap <= CLOSE_CP or (mine >= 600 and best >= 600) or (mine <= -600 and best <= -600):
-        return "near_best"
-    return "much_worse" if gap >= CLEARLY_WORSE_CP else "a_bit_worse"
-
-
 _VERDICT_WORDS = {
     "near_best": "The move is as good as anything else on the board.",
     "a_bit_worse": "The move is playable; something else was a little better.",
     "much_worse": "The move costs him. Something else was clearly better.",
     "unknown": "The engine could not settle this move. Do not judge it.",
-}
-
-
-_HIS_WORK_RX = re.compile(
-    r"\b(?:work\w*|focus|rule|improve|practi[cs]e|goal|weakness\w*)\b", re.I)
-# What he is working on, as something a board can show. The same join the
-# review's moment selector uses (coaching_conversation_runtime).
-_OBJECTIVE_KIND = {"piece_safety": "safety", "missed_tactic": "shot"}
-
-
-def touches_objective(facts: MomentFacts, student: StudentContext) -> Optional[str]:
-    """Did this move keep or break what he is working on? "kept" | "broke" | None.
-
-    Tying every question back to his rule is a tic, and a rule tied to a move
-    it has nothing to do with teaches him it means nothing. So the board
-    decides, with the two readers the product already has.
-    """
-    from services.player_coach_file import did_well_on, instance_kind
-
-    want = _OBJECTIVE_KIND.get((student.current_objective or {}).get("topic_key") or "")
-    if not want:
-        return None
-    san, verdict = facts.played.san, move_verdict(facts)
-    if verdict == "near_best":
-        return "kept" if did_well_on(facts.fen_before, san, want) else None
-    if verdict == "unknown":
-        return None
-    best = next((o.san for o in facts.options if o.is_engine_best), "")
-    kind = instance_kind(facts.fen_before, san, best if want == "shot" else "")
-    return "broke" if kind == want else None
-
-
-_TOUCH_WORDS = {
-    "kept": "This move is him DOING what he is working on. Tell him so.",
-    "broke": "This move is the very thing he is working on, gone wrong. Make that "
-             "connection for him.",
-    None: "",
 }
 
 
@@ -488,7 +453,7 @@ def describe_move(facts: MomentFacts, subject: Subject,
         lines.append("There is a stronger move, and you must not tell him what it "
                      "is or hint at the square: it is his game. Tell him what is "
                      "wrong with this one, if the line above shows it.")
-    lines += filter(None, [_TOUCH_WORDS[touches_objective(facts, student)]])
+    lines += filter(None, [TOUCH_WORDS[touches_objective(facts, student)]])
     lines.append("Name at most two moves, only from above, each given to the side "
                  "that plays it, and put the stronger move in a sentence of its "
                  "own. Do not name a tactic, and do not say a piece is attacked, "
@@ -545,7 +510,6 @@ async def _move_facts(subject: Subject) -> Optional[MomentFacts]:
 
 # ------------------------------------------------------------ checking the chess
 
-_SENTENCE_RX = re.compile(r"[^.!?]+[.!?]*")
 _SQUARE_RX = re.compile(r"\b[a-h][1-8]\b")
 _PIECE_WORDS = r"(?:pawn|knight|bishop|rook|queen|king|piece)s?"
 # Geometry and tactics. No engine line settles these in words, so about this
@@ -608,14 +572,6 @@ _TRADE_RX = re.compile(
     r"\b(?:trad(?:e|es|ed|ing)|exchang\w+|swap\w*|tak(?:e|es|ing) back|took back|"
     r"recaptur\w+)\b", re.I)
 _PUSH_RX = re.compile(r"\b(?:play|push|try|consider|go)\s+[a-h][1-8]\b", re.I)
-
-
-def _sentences(text: str) -> List[str]:
-    return [s.strip() for s in _SENTENCE_RX.findall(text) if s.strip()]
-
-
-def _violation(check: str, detail: str) -> Dict[str, str]:
-    return {"check": check, "detail": detail, "where": "answer"}
 
 
 def _captured_by(san: str, facts: MomentFacts) -> set:
@@ -847,17 +803,6 @@ _TOPICS = tuple((re.compile(a, re.I), re.compile(b, re.I)) for a, b in (
     (r"\b(?:pawn structure|isolated|doubled pawns?)\b", r"pawn structure|isolated|doubled"),
     (r"\bsacrific\w*", r"\bsacrific"),
 ))
-_HABIT_RX = re.compile(
-    r"\byou (?:don't|do not|rarely|hardly(?: ever)?)\s+(?:really\s+)?(?:look|check|see|"
-    r"notice|calculate|think|ask|castle|develop|spot)\b|"
-    r"\byou (?:miss|rush|forget|hang|overlook|ignore)\b|"
-    r"\byou(?:'ve| have)? (?:often|usually|keep|kept|tend|sometimes|frequently|"
-    r"repeatedly|regularly|struggle|like to|prefer|love|been)\b|"
-    r"\byour (?:habit|pattern|games|recent games|record|main|biggest|usual|"
-    r"strengths?|weakness\w*|openings?|repertoire|style|tendency|mistakes?)\b|"
-    r"\byou(?:'re| are) (?:good|strong|weak|great|bad) (?:at|in|with)\b|"
-    r"\b(?:lately|recently|again and again|players (?:at|of) your level|costing you)\b|"
-    r"\b(?:times|of your games)\b|\bworking on\b", re.I)
 _ABSOLUTE_RX = re.compile(
     r"\byou(?:'ve)? (?:always|never)\b|\bevery time you\b|"
     # "you can't win every game" is a comfort, not a claim about him
@@ -874,12 +819,6 @@ _GROWTH_RX = re.compile(
 _MEMORY_RX = re.compile(r"\b(?:you (?:told|mentioned)|you(?:'ve| have) (?:told|"
                         r"said|mentioned)|you said|last time we)\b", re.I)
 _LAST_GAME_RX = re.compile(r"\byour last game\b", re.I)
-# The coach's own "I don't know", never the student's "you don't look".
-_NOT_KNOWN_RX = re.compile(
-    r"\b(?:I|we)\s+(?:really\s+|honestly\s+)?(?:don't|do not|haven't|have not|"
-    r"can't|cannot|won't|couldn't|"
-    r"(?:didn't|did not|shouldn't have|should not have) sa(?:y|id))\b|"
-    r"\bnot (?:yet|enough)\b", re.I)
 _NUMBER_WORDS = {w: str(i) for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve".split())}
 _COUNT_RX = re.compile(
@@ -944,7 +883,8 @@ def student_violations(text: str, *, briefing: str, question: str) -> List[Dict[
 
 
 _HIS_RECORD_RX = re.compile(
-    r"\b(?:your (?:last |recent )?games?|in (?:that|the last|the|one|a) (?:recent )?(?:game|one)|you (?:usually |often )?(?:open|start)|openings?|"
+    r"\b(?:your (?:last |recent )?games?|games you lost|in (?:that|the last|the|one|a) "
+    r"(?:(?:most )?recent |newest |latest )?(?:game|one)\b|you (?:usually |often )?(?:open|start)|openings?|"
     r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed)|"
     r"(?:a number|many|most|several|some|a few) (?:of )?games|your rule|your habit|"
     r"(?:has been|been|keeps?|has) cost(?:ing)? you|working on|your focus|"
@@ -1006,155 +946,6 @@ def violations_in(text: str, *, question: str, briefing: str,
 
 # ------------------------------------------------------- how it talks about his work
 
-# One objective, said like a person. The stored words are an instruction to us
-# ("Today, before you get on with your own plan, check whether..."), and read
-# out they sound like a recipe. The coach is given them as a note; these are
-# what is said when there is no coach to put it into words.
-_SPOKEN = {
-    "piece_safety": ("keeping your pieces safe",
-                     "Before you let go of one, see what could take it there."),
-    "king_safety": ("threats to your king",
-                    "When your opponent moves, see if a check or a capture is "
-                    "coming at it before you get on with your own idea."),
-    "missed_tactic": ("spotting what you can win",
-                      "Before you settle on a quiet move, see if there's "
-                      "something to win."),
-    "time_management": ("giving the hard moves more time",
-                        "When a move feels hard, stay with it a little longer."),
-}
-# What the model is given instead: the idea, not the instruction. Whatever
-# sentence it is handed comes back, so it is handed none that is an answer -- and
-# none that describes him, which comes back as something seen in his games.
-_IDEA = {
-    "piece_safety": "one look at the square a piece is going to, to see if it can "
-                    "simply be taken there",
-    "king_safety": "seeing what the other side is aiming at the king, a check or a "
-                   "capture, before getting busy with a plan",
-    "missed_tactic": "looking for something to win before an ordinary move",
-    "time_management": "staying longer with a move that is hard",
-}
-_SAME_TOPIC = {"opponent_threats": "king_safety", "fork": "missed_tactic",
-               "skewer": "missed_tactic", "pin": "missed_tactic",
-               "mate": "missed_tactic", "landing": "piece_safety",
-               "king_attack": "king_safety"}
-# How each one sounds when somebody is talking about it.
-_TOPIC_WORDS = {
-    "piece_safety": re.compile(
-        r"\b(?:hang(?:s|ing)?|piece safety|pieces? safe|unprotected|undefended|"
-        r"(?:can|could|might) (?:simply |just |easily )?(?:be taken|take (?:it|them|"
-        r"(?:a|the|your) piece))|let(?:ting)? go of|"
-        r"leav\w+ (?:a |your |the )?pieces?|three looks|safe squares?)\b", re.I),
-    "king_safety": re.compile(
-        r"\b(?:your king|king safety|(?:attack|threat|danger)\w* (?:on|to|against) "
-        r"(?:your|the) king)\b", re.I),
-    "missed_tactic": re.compile(
-        r"\b(?:tactic\w*|forks?|skewers?|checkmates?|(?:what|something) (?:you can|to) "
-        r"win|check that (?:gains|wins))\b", re.I),
-    "time_management": re.compile(
-        r"\b(?:clock|time trouble|rush\w*|too fast|slow(?:ing)? down)\b", re.I),
-}
-_MOST_OFTEN_RX = re.compile(
-    r"\b(?:most (?:often|common)|commonest|common mistakes?|mistakes? (?:do|am) i|"
-    r"keep (?:making|doing)|get wrong)\b", re.I)
-_DECIDING_RX = re.compile(
-    r"\b(?:fast|quick\w*|slow\w*|time|clock|rush\w*|ahead|behind|threat\w*|"
-    r"checks?|captures?|aggressive|style)\b", re.I)
-_LAST_GAME_ASKED_RX = re.compile(
-    r"\b(?:last|latest|recent|previous|that|this) games?\b|\bgame go wrong\b", re.I)
-_OPENING_ASKED_RX = re.compile(
-    r"\b(?:openings?|repertoire|play|start(?:ing)?|white|black|first move|lines?)\b", re.I)
-# He does it: said of him, as against told what to do.
-_HE_DOES_RX = re.compile(
-    r"\bin (?:your|those|these|some|several|the) (?:\w+ ){0,2}games\b|\bin those\b|"
-    r"\b(?:sometimes|often|usually|several times|repeatedly)\b|\bcost(?:ing)? you\b|"
-    r"\byou(?:'ve| have) (?:missed|left|lost|been)\b|"
-    r"\b(?:I|we)(?:'ve| have) (?:seen|noticed|found)\b", re.I)
-_RATING_ASKED_RX = re.compile(r"\b(?:rating|rated|elo|level|how good)\b", re.I)
-_PRAISE_RX = re.compile(r"\b(?:good|well|best|strengths?|strong|right|better)\b", re.I)
-
-
-def _topic(key: Any) -> str:
-    key = str(key or "")
-    return _SAME_TOPIC.get(key, key)
-
-
-def for_this_question(student: StudentContext, question: str = "",
-                      about_his_work: bool = True) -> StudentContext:
-    """The same StudentContext, down to one objective and what belongs to it.
-
-    The file holds a dozen true things. Given all of them, the coach pairs the
-    objective with whichever mistake comes to hand: a king-safety objective
-    "connects to" pieces left hanging. So he is given one thing to work on,
-    evidence only from that topic, and the rest only when he asks about it.
-
-    `about_his_work` is False for a move that has nothing to do with it.
-    """
-    from services.coaching_objective import habit_is_about
-
-    read = dict(student.game_read or {})
-    habit = dict(read.pop("habit", None) or {})
-    objective = student.current_objective if about_his_work else None
-    if objective and not habit_is_about(habit, objective.get("topic_key")):
-        if habit and _MOST_OFTEN_RX.search(question):
-            objective = None            # he asked about exactly this; it is the answer
-        else:
-            habit = {}
-    if not about_his_work:
-        habit = {}
-    if habit:
-        read["habit"] = {k: v for k, v in habit.items() if k != "rule"}
-    read.pop("worse_than_peers", None)                     # every one another topic
-    if not _PRAISE_RX.search(question):
-        read.pop("better_than_peers", None)
-    if not _OPENING_ASKED_RX.search(question):
-        read.pop("plays", None)
-    # One game decided by one move is not evidence for the objective, and put
-    # side by side the two get joined up. Asked about the game, it is the answer.
-    if _LAST_GAME_ASKED_RX.search(question) and read.get("last_game"):
-        objective = None
-        read.pop("habit", None)
-    else:
-        read.pop("last_game", None)
-    return replace(
-        student, rating=student.rating if _RATING_ASKED_RX.search(question) else None,
-        game_read=read or None, current_objective=objective,
-        decisions=student.decisions if _DECIDING_RX.search(question) else None,
-        strengths=student.strengths if _PRAISE_RX.search(question) else (),
-        practice_outcomes=student.practice_outcomes if objective else None)
-
-
-def _objective_note(student: StudentContext) -> str:
-    objective = student.current_objective or {}
-    what = str(objective.get("what_to_do") or "").strip()
-    if not what:
-        if not student.game_read or student.game_read.get("habit") or \
-                student.game_read.get("last_game"):
-            return ""
-        n = student.game_read.get("games_read")
-        return ((f"YOU HAVE READ {n} OF HIS GAMES AND HAVE" if n else "YOU HAVE")
-                + " NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell him "
-                  "so. Do not pick one, and do not say when or how there will be one.")
-    from services.coaching_objective import objective_title
-
-    key = objective.get("topic_key")
-    about = objective_title(key) or _SPOKEN.get(_topic(key), ("",))[0]
-    habit = (student.game_read or {}).get("habit") or {}
-    # A sentence written for this student, or a mistake more particular than
-    # its topic, says more than the topic's idea does.
-    own_words = (objective.get("chosen_from") == "focus_instruction"
-                 or (objective.get("from_game_read") and habit.get("pattern")))
-    idea = what if own_words else _IDEA.get(_topic(key), what)
-    note = ("THE ONE THING HE IS WORKING ON" + (f": {about}." if about else ".")
-            + f"\n  A note to you, not words to say: {idea}.")
-    if habit.get("label"):
-        note += "\n  The only evidence for it is the mistake listed above."
-    else:
-        note += ("\n  Say what to do, not what he does. You have not seen it in his "
-                 "games, so do not say you have, and do not give it as a reason he "
-                 "loses.")
-    return note
-
-
 _QUOTED_RX = re.compile(r"[\"\u201c][^\"\u201c\u201d]{12,}[\"\u201d]")
 _COST_GAMES_RX = re.compile(
     r"\b(?:cost(?:s|ing)?|los(?:t|es|ing)) you (?:the |some |a |several |many )?games?\b|"
@@ -1174,6 +965,49 @@ _RECIPE_RX = re.compile(
 
 def _words(text: str) -> List[str]:
     return re.findall(r"[a-z']+", text.replace("\u2019", "'").lower())
+
+
+_N_OF_M_RX = re.compile(
+    r"(?<![\w.])(\d+|" + "|".join(_NUMBER_WORDS) + r") (?:out )?of (?:the |your |those |"
+    r"these )?(?:last |recent )?(\d+|" + "|".join(_NUMBER_WORDS) + r")(?![\w.])", re.I)
+_MOST_LOSSES_RX = re.compile(
+    r"\b(?:most|majority|mostly|main|mainly|biggest|usually|always|every|all|each)\b"
+    r"[^.!?]*\b(?:loss(?:es)?|los[et]|losing|games?)\b|"
+    r"\bthe reason (?:you|why)\b|\b(?:that's|that is|this is|it's|is) why you(?:'re| are)? "
+    r"(?:keep |always )?los(?:e|ing)\b", re.I)
+
+
+_THE_OTHERS_RX = re.compile(r"\b(?:the (?:others|rest)|other (?:\w+ )?(?:loss(?:es)?|games|ones))\b", re.I)
+_LAST_GAME_NOW_RX = re.compile(
+    r"\b(?:newest|latest|most recent|last) (?:game|one|loss)\b", re.I)
+_EACH_ITS_OWN_RX = re.compile(
+    r"\bdifferent (?:reason|thing|cause|mistake)s?\b|\bcost(?:ing)? you\b", re.I)
+
+
+def loss_violations(text: str, why: Mapping[str, Any]) -> List[Dict[str, str]]:
+    """What he is told about why he loses is the count, and no more than it."""
+    n, lost, window = why["cause"]["in_games"], why["lost"], why["window"]
+
+    def number(word: str) -> int:
+        return int(_NUMBER_WORDS.get(word.lower(), word))
+
+    out: List[Dict[str, str]] = []
+    said = {number(m) for m in re.findall(
+        r"(?<![\w.])(\d+|" + "|".join(_NUMBER_WORDS) + r")(?![\w.])", text, re.I)}
+    if n not in said:
+        out.append(_violation("leaves_out_the_count",
+                              f"does not say that this was {n} of the {lost} games he lost."))
+    for m in _N_OF_M_RX.finditer(text):
+        if (number(m.group(1)), number(m.group(2))) not in (
+                (n, lost), (lost, window), (n, window)):
+            out.append(_violation("loss_count_is_wrong",
+                                  f"says {m.group(0)}. It was {n} of the {lost} he lost, "
+                                  f"out of {window} read."))
+    if 2 * n <= lost and _MOST_LOSSES_RX.search(text) or _THE_OTHERS_RX.search(text):
+        out.append(_violation("blames_more_than_was_counted",
+                              f"says more than that it was {n} of the {lost} games "
+                              "he lost. Nobody has worked out the others."))
+    return out
 
 
 def voice_violations(text: str, *, student: StudentContext, question: str = "",
@@ -1200,12 +1034,32 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
         out.append(_violation("mistake_called_a_lost_piece",
                               "says it cost him a piece. What is known is that the "
                               "piece could be taken, not that it was."))
-    if _COST_GAMES_RX.search(plain):
+    why = (student.game_read or {}).get("losses") or {}
+    if ((why.get("cause") or (student.game_read or {}).get("own_game"))
+            and _LAST_GAME_NOW_RX.search(plain)):
+        out.append(_violation("not_his_last_game",
+                              "says it was his newest or last game. It was one of his "
+                              "games; say it that way."))
+    if why.get("cause"):
+        out += loss_violations(plain, why)
+    elif why and _EACH_ITS_OWN_RX.search(plain):
+        out.append(_violation("unproved_reason",
+                              "gives a reason for his losses. All that is known is that "
+                              "no one thing keeps deciding them."))
+    elif _COST_GAMES_RX.search(plain):
         out.append(_violation("mistake_called_a_lost_game",
                               "says the mistake lost him games. It cost him in them; "
                               "nobody has worked out which games it lost."))
-    own = _topic(objective.get("topic_key"))
-    if own in _TOPIC_WORDS and not (student.game_read or {}).get("habit"):
+    read = student.game_read or {}
+    shown = (why.get("cause") or read.get("own_game") or {}).get("detail") or ""
+    for piece, square in re.findall(rf"({_PIECE_WORDS}) on ([a-h][1-8])", shown):
+        if any(square in s and (named := _PIECE_WORD_RX.findall(s))
+               and piece not in (p.lower() for p in named) for s in _sentences(plain)):
+            out.append(_violation("his_own_game_told_wrong",
+                                  f"gets his game wrong: it was his {piece} on {square}."))
+    own = topic_of(student)
+    if own in _TOPIC_WORDS and not (read.get("habit") or read.get("own_game")
+                                    or why.get("cause")):
         # "I don't know why, but one thing I've seen is ..." is two statements
         parts = [p for s in _sentences(text.replace("\u2019", "'"))
                  for p in re.split(r"\bbut\b|;", s)]
@@ -1220,21 +1074,8 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
                     "says he does this in his games. You have nothing that shows it: "
                     "say what to do, not what he has done."))
                 break
-    if own in _TOPIC_WORDS:
-        for sentence in _sentences(text):
-            # In a game the board decides what comes up; only what is said
-            # about HIM has to stay with his objective.
-            if in_a_game and not _HABIT_RX.search(sentence):
-                continue
-            other = next((t for t, rx in _TOPIC_WORDS.items()
-                          if t != own and rx.search(sentence)
-                          and not rx.search(question)), None)
-            if other:
-                out.append(_violation(
-                    "second_objective",
-                    f"brings up {_SPOKEN[other][0]}, which is not what he is "
-                    f"working on. Stay with {_SPOKEN[own][0]} and nothing else."))
-                break
+    out += second_objective(text, student=student, question=question,
+                            in_a_game=in_a_game)
     return out
 
 
@@ -1243,6 +1084,21 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
 def _ended(text: str) -> str:
     text = (text or "").strip()
     return text if not text or text[-1] in ".!?" else text + "."
+
+
+def _to_him(text: str) -> str:
+    for his, yours in (("he was", "you were"), ("he", "you"), ("his", "your")):
+        text = re.sub(rf"\b{his}\b", yours, text)
+    return text
+
+
+def _why_he_loses(why: Mapping[str, Any], how: str) -> str:
+    cause = why["cause"]
+    how = how or _SPOKEN.get(cause["topic"], ("", ""))[1]
+    return " ".join(p for p in (
+        f"I looked at the {why['lost']} games you lost out of the last {why['window']} I "
+        f"read. In {cause['in_games']} of them the game turned on the same thing: "
+        + _to_him(cause["what"]), _to_him(cause["detail"]), how) if p)
 
 
 def plain_answer(*, student: StudentContext, subject: Subject,
@@ -1277,14 +1133,22 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     about, how = _SPOKEN.get(_topic(objective.get("topic_key")), ("", ""))
     if not about and objective.get("title"):
         about = str(objective["title"])[:1].lower() + str(objective["title"])[1:]
-    if not parts and not (about and _HIS_WORK_RX.search(question)):
+    why = (student.game_read or {}).get("losses") or {}
+    if not parts and why.get("cause"):
+        return _why_he_loses(why, how)
+    if not parts and why:
+        parts.append(f"I've looked at the {why['lost']} games you lost out of the last "
+                     f"{why['window']} I read, and no one thing keeps deciding them.")
+    elif not parts and not (about and HIS_WORK_RX.search(question)):
         parts.append("I can't be sure about that one, so I won't guess."
                      + ("" if subject.kind == "none" else
                         " Ask me about a move and I'll check it."))
     if about:
         parts.append(" ".join(p for p in (
-            f"Right now we're working on {about.rstrip('.')}.", how) if p))
-    elif student.game_read and _HIS_WORK_RX.search(question):
+            f"Right now we're working on {about.rstrip('.')}.", how,
+            _to_him(((student.game_read or {}).get("own_game") or {}).get("detail") or "")
+        ) if p))
+    elif student.game_read and HIS_WORK_RX.search(question):
         parts = ["I've read some of your games, and there isn't one thing I'd pick out "
                  "for you yet."]
     elif not student.game_read:
@@ -1352,7 +1216,19 @@ async def student_context(db: Any, user_id: str) -> StudentContext:
         return hit[1]
     from services.coaching_conversation_runtime import build_student_context
 
-    student = await build_student_context(db, user_id)
+    async def evidence() -> Dict[str, Any]:
+        from services.student_evidence import read_evidence
+
+        try:
+            return await asyncio.wait_for(read_evidence(db, user_id), EVIDENCE_TIMEOUT_S)
+        except Exception as exc:                           # noqa: BLE001
+            logger.warning("coach chat: his games unavailable: %s",
+                           type(exc).__name__)
+            return {}
+
+    student, proved = await asyncio.gather(build_student_context(db, user_id), evidence())
+    if proved:
+        student = replace(student, game_read={**(student.game_read or {}), **proved})
     if len(_context_cache) > 500:
         _context_cache.clear()
     _context_cache[user_id] = (now + CONTEXT_TTL_S, student)
@@ -1369,18 +1245,6 @@ def too_many(user_id: str) -> bool:
         _asked.clear()
     _asked[user_id] = recent + [now]
     return False
-
-
-def student_briefing(student: StudentContext) -> str:
-    """What the coach is told about him; "" when that is nothing but a rating."""
-    if not any((student.game_read, student.current_objective, student.strengths,
-                student.past_answers, student.known_difficulties,
-                student.practice_outcomes, student.wants)):
-        return ""
-    note = _objective_note(student)
-    told = describe_student(replace(student, current_objective=None),
-                            GameConversationState())
-    return "\n".join(part for part in (told, note) if part)
 
 
 async def answer_student(
@@ -1422,7 +1286,8 @@ async def answer_student(
     who = for_this_question(
         who, question,
         about_his_work=bool(facts is None or touches_objective(facts, who)
-                            or _HIS_WORK_RX.search(question)))
+                            or HIS_WORK_RX.search(question)),
+        in_a_game=pos is not None and not pos.over)
     briefing = student_briefing(who)
 
     if facts is not None:

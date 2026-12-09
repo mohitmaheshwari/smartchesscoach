@@ -108,7 +108,7 @@ export GIT_COMMIT="$HEAD_SHA"
 # --- 3. backend: build and run must BOTH succeed ---------------------------
 if [ "$TARGET" = "all" ] || [ "$TARGET" = "backend" ]; then
   step "backend image"
-  docker compose build backend analysis-worker \
+  docker compose build backend analysis-worker analysis-express \
     || die "backend image build failed; backend still on the previous image"
   ok "image built"
 
@@ -122,6 +122,10 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "backend" ]; then
   #
   # 2 by default: ~2 cores for analysis, the rest left for the API and Mongo.
   # Override with ANALYSIS_WORKERS=N ./scripts/deploy.sh
+  #
+  # analysis-express is one more on top, kept for a new student's first game
+  # (docker-compose.yml). It may use 4 cores for a few seconds, so count it as
+  # 4 when choosing N: on the 8-core box, N=4.
   ANALYSIS_WORKERS="${ANALYSIS_WORKERS:-2}"
 
   # Clear orphaned containers before recreating. When compose recreates a
@@ -133,7 +137,7 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "backend" ]; then
   # until the orphan was deleted by hand. The deploy correctly reported FAIL --
   # but a failure here means users are DOWN, unlike a failure in the
   # verification step below, where the release is already live.
-  ORPHANS="$(docker ps -a --filter 'name=_smartchesscoach-analysis-worker'              --filter 'name=_chess-coach-backend' --format '{{.ID}}' || true)"
+  ORPHANS="$(docker ps -a --filter 'name=_smartchesscoach-analysis-worker'              --filter 'name=_smartchesscoach-analysis-express'              --filter 'name=_chess-coach-backend' --format '{{.ID}}' || true)"
   if [ -n "$ORPHANS" ]; then
     printf '    note  removing %s orphaned container(s) left by an earlier deploy
 '       "$(printf '%s
@@ -142,8 +146,8 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "backend" ]; then
     docker rm -f $ORPHANS >/dev/null 2>&1 || true
   fi
 
-  docker compose up -d --scale analysis-worker="$ANALYSIS_WORKERS" backend analysis-worker     || die "backend containers failed to start -- THE SITE IS DOWN, this is not a verification failure"
-  ok "analysis workers: $ANALYSIS_WORKERS"
+  docker compose up -d --scale analysis-worker="$ANALYSIS_WORKERS" --scale analysis-express=1 backend analysis-worker analysis-express     || die "backend containers failed to start -- THE SITE IS DOWN, this is not a verification failure"
+  ok "asked for $ANALYSIS_WORKERS analysis workers and 1 express worker"
 
   step "backend running the intended commit"
   for _ in $(seq 1 30); do
@@ -203,6 +207,38 @@ for _ in $(seq 1 30); do
 done
 [ "$CODE" = "200" ] || die "$HEALTH_URL returned $CODE"
 ok "$HEALTH_URL 200"
+
+# --- 5b. the analysis workers: how many, from which image, and staying up ----
+#
+# Nothing else here can see a worker. The eight live checks read the queue,
+# and a queue with nobody reading it looks healthy until it is long.
+if [ "$TARGET" = "all" ] || [ "$TARGET" = "backend" ]; then
+  step "analysis workers"
+  check_workers() { # service, how many
+    local ids want_image id restarts
+    ids="$(docker compose ps -q --status running "$1")" || return 1
+    [ "$(printf '%s' "$ids" | grep -c .)" = "$2" ] \
+      || { printf '    note  %s: expected %s running, found %s\n' "$1" "$2" "$(printf '%s' "$ids" | grep -c .)"; return 1; }
+    want_image="$(docker image inspect --format '{{.Id}}' "$(docker compose config --images "$1" | grep -- "$1\$")")" || return 1
+    for id in $ids; do
+      [ "$(docker inspect --format '{{.Image}}' "$id")" = "$want_image" ] \
+        || { printf '    note  %s: a container is not on the image just built\n' "$1"; return 1; }
+    done
+    # One that dies at startup is "running" between its restarts.
+    # shellcheck disable=SC2086
+    restarts="$(docker inspect --format '{{.Id}} {{.RestartCount}}' $ids)"
+    sleep 15
+    # shellcheck disable=SC2086
+    [ "$(docker inspect --format '{{.Id}} {{.RestartCount}}' $ids)" = "$restarts" ] \
+      || { printf '    note  %s: a container keeps restarting\n' "$1"; return 1; }
+  }
+  for PAIR in "analysis-worker $ANALYSIS_WORKERS" "analysis-express 1"; do
+    # shellcheck disable=SC2086
+    check_workers $PAIR \
+      || die "${PAIR% *} is wrong -- the site is up, but games may not be analysed"
+    ok "$PAIR running, on the image just built"
+  done
+fi
 
 # --- 6. prove a non-admin can reach the complete coaching journey ----------
 step "strict deployment and non-admin journey verification"

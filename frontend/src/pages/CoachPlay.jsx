@@ -452,6 +452,8 @@ const CoachPlay = ({ user }) => {
   // Practice mode state (from Lab alternate timeline)
   const [practiceMode, setPracticeMode] = useState(false);
   const [practicePosition, setPracticePosition] = useState(null);
+  // Is the opening card speaking? One coach voice at a time (2026-12-09).
+  const [openingVoice, setOpeningVoice] = useState(null);
 
   // Objective -> practice (docs/objective_practice_connection_scope.md).
   // The coach picks a position from the student's own games for the
@@ -4665,6 +4667,7 @@ const CoachPlay = ({ user }) => {
             currentFen={currentFen}
             gameOver={gameOver}
             silent={gameMode === "play" || chatOpen}
+            onVoice={setOpeningVoice}
           />
           <div className={`pwc-coach-body${chatOpen ? " pwc-chat-open" : ""}`}>
         {unifiedExperience ? (
@@ -4693,6 +4696,7 @@ const CoachPlay = ({ user }) => {
             onPlayAnyway={playUnifiedMoveAnyway}
             onNewGame={newGame}
             onPostgameAction={recordUnifiedPostgameAction}
+            openingVoice={openingVoice}
           />
         ) : (
         <CoachPlaySidebar
@@ -4700,6 +4704,7 @@ const CoachPlay = ({ user }) => {
           practiceVerdict={practiceVerdict}
           practiceObjective={practiceMode ? practicePosition : null}
           sessionObjective={sessionObjective}
+          openingVoice={openingVoice}
           sessionMoment={sessionMoment}
           momentReplying={momentReplying}
           onAnswerSessionMoment={answerSessionMoment}

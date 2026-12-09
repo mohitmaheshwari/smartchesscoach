@@ -1,0 +1,236 @@
+"""What a student's own games prove, and one subject per conversation.
+
+Two faults these hold shut. A coach may not blame a loss on something nobody
+showed, so a cause needs three lost games that the board or a trusted detector
+says turned on it. And Game Review must get the same one-objective briefing as
+Coach Chat, so a review cannot pair his objective with another thing.
+
+Run: python -m pytest backend/tests/test_student_evidence.py
+"""
+import asyncio
+import os
+import sys
+
+import chess
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from services import coach_chat as cc  # noqa: E402
+from services import student_evidence as se  # noqa: E402
+from services.coaching_conversation import (  # noqa: E402
+    CoachAct,
+    StudentContext,
+    StudentReply,
+    decide_coaching_act,
+    respond_to_reply,
+)
+from services.student_briefing import asks_why_he_loses  # noqa: E402
+from tests.test_coach_chat import KING_STUDENT, SAFE_STUDENT, queen_facts  # noqa: E402
+
+# White plays 4.Nxe5 and loses the knight to Nxe5 (a real game of the corpus).
+BEFORE = "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
+TAKEN = "r1bqkb1r/pppp1ppp/5n2/4n3/2B1P3/8/PPPP1PPP/RNBQK2R w KQkq - 0 5"
+# The same, if his opponent had not taken it.
+SAFE = "r1bqkb1r/ppp2ppp/2np1n2/4N3/2B1P3/8/PPPP1PPP/RNBQK2R w KQkq - 0 5"
+
+
+def lost_game(i, *, cost=360, after=-330, uci="f3e5", next_fen=TAKEN, ends=-600, **game):
+    g = {"game_id": f"g{i}", "result": "0-1", "user_color": "white", **game}
+    rows = [{"game_id": f"g{i}", "ply": 7, "color": "white", "eval_before": 30,
+             "cp_loss": cost, "fen_before": BEFORE, "move_uci": uci},
+            {"game_id": f"g{i}", "ply": 9, "color": "white", "eval_before": after,
+             "cp_loss": 0, "fen_before": next_fen, "move_uci": "d2d4"},
+            {"game_id": f"g{i}", "ply": 11, "color": "white", "eval_before": ends,
+             "cp_loss": 0, "fen_before": next_fen, "move_uci": "d2d4"}]
+    return g, rows
+
+
+def evidence(*pairs):
+    return se.evidence_from([g for g, _ in pairs], [r for _, rows in pairs for r in rows])
+
+
+def test_the_same_thing_in_three_lost_games_is_an_answer():
+    why = evidence(*[lost_game(i) for i in range(6)])["losses"]
+    assert why["lost"] == 6 and why["window"] == 6
+    assert why["cause"]["topic"] == "piece_safety" and why["cause"]["in_games"] == 6
+    assert "knight on e5 could be taken, and it was" in why["cause"]["detail"]
+
+
+# (the piece was not taken; a small slip; he came back to level; too few of them)
+@pytest.mark.parametrize("games", [
+    [lost_game(i, next_fen=SAFE) for i in range(6)],
+    [lost_game(i, cost=90) for i in range(6)],
+    [lost_game(i, ends=0) for i in range(6)],
+    [lost_game(i) for i in range(2)] + [lost_game(i, next_fen=SAFE) for i in range(2, 6)],
+    [lost_game(i) for i in range(3)] + [lost_game(i, next_fen=SAFE) for i in range(3, 19)],
+])
+def test_a_loss_is_never_blamed_on_what_was_not_shown(games):
+    assert evidence(*games)["losses"]["cause"] is None
+
+
+def test_a_game_he_won_is_no_reason_for_losing():
+    games = [lost_game(i, result="1-0") for i in range(6)]
+    assert "losses" not in evidence(*games)
+
+
+def test_time_is_the_reason_only_in_a_game_he_was_not_losing():
+    def out_of_time(ends):
+        return [lost_game(i, cost=0, after=0, ends=ends, termination="timeout")
+                for i in range(6)]
+    assert evidence(*out_of_time(50))["losses"]["cause"]["topic"] == "time_management"
+    assert evidence(*out_of_time(-700))["losses"]["cause"] is None
+
+
+def test_a_trade_is_not_a_piece_left_to_be_taken():
+    board = chess.Board()
+    for san in ("e4", "e5", "Nf3", "Nc6", "d4", "exd4"):
+        board.push_san(san)
+    before = board.fen()
+    move = board.parse_san("Nxd4")
+    board.push(move)
+    board.push_san("Nxd4")
+    assert se.taken_piece({"fen_before": before, "move_uci": move.uci()},
+                          {"fen_before": board.fen()}) is None
+
+
+@pytest.mark.parametrize("question,in_a_game,yes", [
+    ("Why do I keep losing?", False, True),
+    ("why am i losing so many games", True, True),
+    ("Why can't I win?", False, True),
+    ("Why am I losing?", True, False),           # the game on the board
+    ("Why did I lose that game?", False, False),
+    ("What should I work on?", False, False),
+])
+def test_when_he_is_asking_why_he_loses(question, in_a_game, yes):
+    assert asks_why_he_loses(question, in_a_game) is yes
+
+
+# ------------------------------------------------------- what the coach is told
+
+CAUSE = {"topic": "piece_safety", "in_games": 5, "what": se._WHAT["piece_safety"],
+         "detail": "In one of his games, with White, his queen on c6 could be taken, and it was."}
+PROVED = {"losses": {"window": 30, "lost": 11, "cause": CAUSE},
+          "own_games": {"king_safety": {"in_games": 7, "of_games": 30, "detail":
+                        "In one of his games, with Black, his king was under attack "
+                        "and he played Qe7."}}}
+
+
+def knows(student, **more):
+    return StudentContext(**{**student.__dict__,
+                             "game_read": {**(student.game_read or {}), **(more or PROVED)}})
+
+
+KING = knows(KING_STUDENT)
+WHY = "Why do I keep losing?"
+
+
+def told(question, student=KING):
+    return cc.student_briefing(cc.for_this_question(student, question))
+
+
+def said(text, question=WHY, student=KING):
+    who = cc.for_this_question(student, question)
+    return [v["check"] for v in cc.violations_in(
+        text, question=question, briefing=cc.student_briefing(who), facts=None, read=None,
+        pos=None, reveal=True) + cc.voice_violations(text, student=who, question=question)]
+
+
+def test_why_he_loses_is_answered_with_the_count_and_nothing_else():
+    given = told(WHY)
+    assert "In 5 of those 11" in given and "left a piece" in given
+    assert "king" not in given.lower()               # his objective is another thing
+    assert "WHY HE LOSES" not in told("What should I work on?")
+
+
+@pytest.mark.parametrize("text,check", [
+    ("In 5 of the 11 games you lost, you left a piece where it could be taken.", None),
+    ("In five of your 11 losses a piece could simply be taken.", None),
+    ("In 7 of the 11 games you lost, you left a piece to be taken.", "loss_count_is_wrong"),
+    ("You leave pieces where they can be taken.", "leaves_out_the_count"),
+    ("In 5 of the 11, and in most of your losses, a piece could be taken.",
+     "blames_more_than_was_counted"),
+    ("In 5 of 11 a piece was taken. The reason you lose is that.",
+     "blames_more_than_was_counted"),
+    ("In 5 of the 11 games you lost a piece could be taken; that isn't what decided the "
+     "other losses.", "blames_more_than_was_counted"),
+    ("In 5 of the 11 games you lost, your king was under attack.", "second_objective"),
+])
+def test_the_count_is_said_as_it_was_counted(text, check):
+    got = said(text)
+    assert (not got) if check is None else (check in got), got
+
+
+def test_with_nothing_shared_he_is_told_so():
+    student = knows(KING_STUDENT, losses={"window": 30, "lost": 12, "cause": None})
+    given = told(WHY, student)
+    assert "no one thing keeps" in given and "keeps costing him" not in given
+    assert "unproved_reason" in said("Each was lost for a different reason.", student=student)
+    assert not said("You lost 12 of the last 30 games I read, and no one thing keeps "
+                    "deciding them.", student=student)
+
+
+@pytest.mark.parametrize("cause", [CAUSE, None, {**CAUSE, "topic": "time_management",
+                                                 "what": se._WHAT["time_management"],
+                                                 "detail": ""}])
+def test_with_no_model_the_answer_is_the_same_truth(cause):
+    student = knows(KING_STUDENT, losses={"window": 30, "lost": 11, "cause": cause})
+    who = cc.for_this_question(student, WHY)
+    text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None, read=None,
+                           question=WHY)
+    assert "11 games you lost" in text and not said(text, student=student), text
+    assert " he " not in text and " his " not in text
+
+
+def test_two_students_with_one_objective_hear_their_own_games():
+    question = "What should I work on?"
+    assert "his king was under attack and he played Qe7" in told(question)
+    assert not said("Look at what is aimed at your king first. In one of your games, with "
+                    "Black, your king was under attack and you played Qe7.", question)
+    assert "not_his_last_game" in said(
+        "In your newest game your king was under attack and you played Qe7.", question)
+    where = {"piece_safety": {"in_games": 2, "of_games": 30, "detail":
+             "In one of his games, with White, his bishop on g5 could be taken."}}
+    student = knows(SAFE_STUDENT, own_games=where)
+    assert not said("In one of your games your bishop on g5 could be taken.", question, student)
+    assert "his_own_game_told_wrong" in said(
+        "In one of your games your knight on g5 could be taken.", question, student)
+    # and with the board in front of him, not unless he asks about his work
+    who = cc.for_this_question(KING, "What should I look for here?", in_a_game=True)
+    assert "Qe7" not in cc.student_briefing(who)
+
+
+# ------------------------------------------------------------------ Game Review
+
+def coach_that_says(*answers):
+    seen = []
+    pending = list(answers)
+
+    async def llm(system, user, **_):
+        seen.append(user)
+        return pending.pop(0)
+
+    llm.seen = seen
+    return llm
+
+
+MIXED = '{"kind":"explain","text":"You often leave pieces where they can be taken."}'
+FINE = '{"kind":"explain","text":"Look at what is coming at your king first."}'
+
+
+def test_game_review_is_told_one_thing_and_so_is_the_reply():
+    act = CoachAct(kind="ask", text="What did you expect here?")
+    for run in (lambda llm: decide_coaching_act(queen_facts(), student=KING, llm=llm),
+                lambda llm: respond_to_reply(queen_facts(), act, StudentReply(text="Not sure."),
+                                             student=KING, llm=llm)):
+        llm = coach_that_says(FINE)
+        assert asyncio.run(run(llm)).text
+        assert "Answering threats to your king" in llm.seen[0]
+        assert "Leaving a piece" not in llm.seen[0] and "Kh8" not in llm.seen[0]
+
+
+def test_game_review_is_sent_back_when_it_brings_up_another_thing():
+    llm = coach_that_says(MIXED, FINE)
+    act = asyncio.run(decide_coaching_act(queen_facts(), student=KING, llm=llm))
+    assert act.text.startswith("Look at what is coming")
+    assert "not what he is working on" in llm.seen[1]

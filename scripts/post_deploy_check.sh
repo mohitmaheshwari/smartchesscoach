@@ -70,12 +70,19 @@ case "$binding" in
 esac
 
 # 7. Analysis worker alive + connected (log heartbeat within 10 min)
-if docker logs --since 10m "$(docker ps --format '{{.Names}}' | grep analysis-worker | head -1)" 2>&1 | grep -q "Connection refused\|ServerSelectionTimeout"; then
-  say "analysis worker Mongo connectivity" "FAIL (connection errors in log)"
-  FAIL=1
-else
-  say "analysis worker Mongo connectivity" "OK"
-fi
+#    One ordinary worker and the express worker.
+for kind in analysis-worker analysis-express; do
+  name="$(docker ps --format '{{.Names}}' | grep "$kind" | head -1)"
+  if [ -z "$name" ]; then
+    say "$kind Mongo connectivity" "FAIL (not running)"
+    FAIL=1
+  elif docker logs --since 10m "$name" 2>&1 | grep -q "Connection refused\|ServerSelectionTimeout"; then
+    say "$kind Mongo connectivity" "FAIL (connection errors in log)"
+    FAIL=1
+  else
+    say "$kind Mongo connectivity" "OK"
+  fi
+done
 
 # 8. THE COACHING CHECK — does the coach actually SPEAK when it should?
 #    Added 2026-09-15 after a release passed this gate and then coached

@@ -14,15 +14,21 @@ const TONE = {
  * whether it is an opening practice, and a "no" is never asked again.
  * `silent` keeps the note of what the student did without talking (a game
  * the student chose to play without the coach).
+ * `onVoice` tells the page whether this card is speaking, so the coach's other
+ * cards can wait their turn: {practising, speaking, judging}.
  */
-export default function OpeningPracticeCard({ sessionId, currentFen, gameOver, silent = false }) {
+export default function OpeningPracticeCard({ sessionId, currentFen, gameOver, silent = false, onVoice }) {
   const [card, setCard] = useState(null);
   const notAPractice = useRef(null);
   const latest = useRef(0);
 
+  const fen = useRef(currentFen);
+  fen.current = currentFen;
+
   const ask = useCallback(async (hint = false) => {
     if (!sessionId || notAPractice.current === sessionId) return;
     const mine = ++latest.current;
+    const askedAt = fen.current;
     try {
       const response = await fetch(`${API}/coach/play/opening-practice/card`, {
         method: "POST",
@@ -34,7 +40,7 @@ export default function OpeningPracticeCard({ sessionId, currentFen, gameOver, s
       const data = await response.json();
       if (!data?.card) notAPractice.current = sessionId;
       // A slow answer about an earlier move must not replace a newer one.
-      if (mine === latest.current) setCard(data?.card || null);
+      if (mine === latest.current) setCard(data?.card ? { ...data.card, askedAt } : null);
     } catch {
       /* the game carries on without it */
     }
@@ -48,9 +54,18 @@ export default function OpeningPracticeCard({ sessionId, currentFen, gameOver, s
     setCard(null);
   }, [sessionId]);
 
-  if (!card || silent || gameOver) return null;
-  const { title, ask: question, can_hint: canHint, hint, verdict, note } = card;
-  if (!question && !hint && !verdict && !note) return null;
+  const open = Boolean(card) && !silent && !gameOver;
+  const { title, verdict, note } = card || {};
+  // Judging a move takes a few seconds; do not keep asking for it meanwhile.
+  const { ask: question, can_hint: canHint, hint } = card?.askedAt === currentFen ? card : {};
+  const speaking = open && Boolean(question || hint || verdict || note);
+  const judging = speaking && Boolean(verdict);
+
+  useEffect(() => {
+    onVoice?.({ practising: open, speaking, judging });
+  }, [onVoice, open, speaking, judging]);
+
+  if (!speaking) return null;
 
   return (
     <div

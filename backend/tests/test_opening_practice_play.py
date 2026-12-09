@@ -275,7 +275,39 @@ def test_an_answer_met_before_is_named_as_such():
     doc, _ = game(START, "Bc4", "a6", replies=[
         {"pos": " ".join(after.split()[:4]), "uci": "a7a6", "n": 1}])
     note = op.position_note(doc, doc["opening_practice"])
-    assert note.startswith("Players in your own games") and "past the lesson" in note
+    assert note.startswith("You have met this reply in your own games.") and "past the lesson" in note
+
+
+def test_a_capture_comes_before_any_lesson():
+    doc, _ = game(START, "d4", "exd4", "Nf3", "a6")
+    doc["move_history"] = doc["move_history"][:2]
+    note = op.position_note(doc, doc["opening_practice"])
+    assert note == "exd4 takes your pawn on d4. You can take back with your queen."
+    # Once the student has answered it, it is old news.
+    doc, _ = game(START, "d4", "exd4", "Nf3")
+    assert op.position_note(doc, doc["opening_practice"]) is None
+
+
+def test_a_threat_is_not_lost_behind_the_opening_card():
+    fen = fen_after("e4", "e5", "Nf3", "Nc6", "d4", "exd4")
+    doc, _ = game(fen, "Nxd4", "Bc5", lesson_key="scotch-game")
+    assert "Bc5 attacks your knight on d4." in op.position_note(doc, doc["opening_practice"])
+
+
+def test_the_miss_says_what_the_better_move_does_and_what_yours_allows():
+    # Scotch Game: Black has just taken on d4.
+    fen = fen_after("e4", "e5", "Nf3", "Nc6", "d4", "exd4")
+    assert op._why_better(fen, "h3", "Nxd4", []) == ("It takes a pawn.", None)
+    # A queen left where a pawn can take it.
+    fen = fen_after("e4", "e5")
+    said = op._why_better(fen, "Qg4", "Nf3", ["Nf6"])
+    assert said == ("It brings out your knight.",
+                    "After Qg4 comes Nf6, and the knight on f6 hits your queen.")
+
+
+def test_the_better_move_is_not_just_said_twice():
+    fen = fen_after("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "Nc3", "Nf6", "d3", "d6")
+    assert "puts your" not in (op._why_better(fen, "a3", "Nd5", [])[0] or "")
 
 
 def test_leaving_the_lesson_is_said_once():

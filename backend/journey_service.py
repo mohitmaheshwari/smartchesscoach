@@ -11,6 +11,7 @@ Handles:
 """
 
 import asyncio
+import json
 import logging
 import re
 from datetime import datetime, timezone, timedelta
@@ -296,6 +297,40 @@ async def fetch_recent_lichess_games(username: str, since_timestamp: int = None)
             
     except Exception as e:
         logger.error(f"Error fetching Lichess games for {username}: {e}")
+        return []
+
+
+async def fetch_newest_games(username: str, platform: str, count: int) -> List[Dict]:
+    """The player's newest games as the platform sends them, newest first.
+
+    For looking at a player, not for importing: fetch_recent_* return oldest
+    first because the sync's watermark needs that. Reads as little as it can,
+    going back at most as far as a first sync does."""
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            if platform == "lichess":
+                response = await client.get(
+                    f"https://lichess.org/api/games/user/{username}",
+                    params={"max": count},
+                    headers={"Accept": "application/x-ndjson", "User-Agent": "ChessCoachAI/1.0"})
+                if response.status_code != 200:
+                    return []
+                return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+
+            games: List[Dict] = []
+            for year, month in reversed(chesscom_archive_months(None, datetime.now(timezone.utc))):
+                response = await client.get(
+                    f"https://api.chess.com/pub/player/{username}/games/{year}/{month:02d}",
+                    headers={"User-Agent": "ChessCoachAI/1.0"})
+                if response.status_code != 200:
+                    continue
+                page = (response.json() or {}).get("games", [])
+                games.extend(sorted(page, key=lambda g: g.get("end_time", 0), reverse=True))
+                if len(games) >= count:
+                    break
+            return games[:count]
+    except Exception as e:
+        logger.error(f"Error fetching newest {platform} games for {username}: {e}")
         return []
 
 

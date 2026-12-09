@@ -449,7 +449,7 @@ def test_each_thing_a_reply_can_do(fen, played, reply, says):
     ("r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "O-O",
      "The better move is to castle. Your king gets safe."),
     ("rnbqkbnr/ppp2ppp/8/3pp3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3", "Nxe5",
-     "The better move takes a pawn for free."),
+     "The better move takes a pawn."),
     ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "e4",
      "The better move puts a pawn in the centre."),
     ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "h3",
