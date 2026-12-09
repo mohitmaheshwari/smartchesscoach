@@ -7,11 +7,13 @@ signed in docs/coach_session_engine_scope.md section 3.
                   and the next two when Maia gives them at least NAT_P;
   stronger move   Maia-2's top move at the player's rating + STRONG;
   silence         the move played is the stronger move and costs under SILENT_LOSS;
-  stop kinds      (section 9, signed 2026-12-04) the viewer's own move cost them: the
-                  move played, then the stronger move; and a capture that looks free
-                  but loses, which was not played: why not, from Stockfish's line
-                  read on the board. Nothing else: no bad moves nobody played, no
-                  opponent mistakes, no "trap you could have set".
+  stop kinds      (section 9, signed 2026-12-04; 9.9, Mohit 2026-12-09) a move that cost
+                  the side that played it, the viewer's or the opponent's: the move
+                  played, then the stronger move; and a capture that looks free but
+                  loses, which was not played: why not, from Stockfish's line read on
+                  the board, where the loss is material, mate, or a piece trapped
+                  within the opponent's first three moves. Nothing else: no other bad
+                  moves nobody played, no "trap you could have set".
 
 Numbers are the probe's. Where they came from:
   MIN_PLY 12      Maia has no move history, so its opening picks are weak (Round 1).
@@ -134,7 +136,7 @@ def screen_game(moves: Sequence[chess.Move], viewer_elo: int, user_is_white: boo
 
 def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Positions worth trying, in priority order: looks-free captures first (most
-    tempting first), then the viewer's costly moves (costliest first)."""
+    tempting first), then costly moves of either side (costliest first)."""
     free_rows, costly = [], []
     for r in rows:
         L = {k: clip(v) for k, v in r["loss"].items()}
@@ -155,7 +157,9 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         # best move. 2026-12-04, game 70d16650: Ne4 threw away +3, but stronger
         # players would have played it too, so requiring H != played hid it.
         good, label = (H, "stronger") if lh <= GOOD else (r["B"], "best")
-        if r["is_user"] and good and M != good and lm >= FAIL and not still_fine(M):
+        # Both sides (Mohit, 2026-12-09: "coach should watch all the mistakes and
+        # blunders, both sides"). Was: the viewer's moves only.
+        if good and M != good and lm >= FAIL and not still_fine(M):
             if r["best_cp"] >= 700 and r["best_cp"] - lm >= 500:
                 continue              # nothing at stake: winning big, and the move played still wins
             costly.append({**r, "kinds": ["played_vs_stronger"], "good_move": good, "good_label": label,

@@ -35,6 +35,34 @@ PROVERS = (("mate", mate_in_one_moves), ("fork", fork_moves), ("skewer", skewer_
            ("free piece", free_material_moves))
 
 
+def _trapped_by(after: chess.Board, side: chess.Color) -> List[Dict[str, str]]:
+    """The other side's pieces that `side`'s move just left trapped: [{"piece", "square"}]."""
+    from services.board_concepts import enemy_trapped_pieces
+    try:
+        return [{"piece": t["piece"], "square": t["square"]} for t in enemy_trapped_pieces(after, side)]
+    except Exception:         # noqa: BLE001 - a position the rule cannot read names nothing
+        return []
+
+
+def _lost_later(after: chess.Board, rest: Sequence[chess.Move], sq: int) -> bool:
+    """The piece on `sq` is taken later in the engine's line (followed as it moves).
+
+    2026-12-09, e61fceff move 8: the board rule called a queen trapped after Rf1, and
+    the line's next move was Qxg2, out and safe. A trapped piece is named only when
+    the line goes on to win it."""
+    b = after.copy(stack=False)
+    owner = b.color_at(sq)
+    for mv in rest:
+        if mv not in b.legal_moves:
+            return False
+        if mv.to_square == sq and b.turn != owner:
+            return True
+        if mv.from_square == sq:
+            sq = mv.to_square
+        b.push(mv)
+    return False
+
+
 def clip(x: int) -> int:
     return max(-CAP, min(CAP, int(x)))
 
@@ -88,6 +116,7 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
     cut = None
     shown = 0
     extra = 0
+    seen_trapped: set = set()
     for i, mv in enumerate(moves):
         if mv not in b.legal_moves:
             break
@@ -108,10 +137,6 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
                     tags.append(name)
             except Exception:         # noqa: BLE001 - a prover that cannot read a position names nothing
                 pass
-        if "mate" in tags:
-            tags = ["mate"]
-        if cut is None and any(t in ("mate", "fork", "skewer") for t in tags):
-            cut = i + 3
         prev = (mv.to_square, b.is_capture(mv))
         who = "mover" if b.turn == mover else "other"
         cap = b.piece_at(mv.to_square) if b.is_capture(mv) else None
@@ -120,10 +145,28 @@ def walk(board: chess.Board, moves: Sequence[chess.Move], mover: chess.Color,
         if cap:
             lost["other" if who == "mover" else "mover"].append(NAME[cap.piece_type])
             captures.append({"i": i, "san": san, "by": who, "took": NAME[cap.piece_type]})
-        if tags:
-            events.append({"i": i, "san": san, "by": who, "motifs": tags})
+        side = b.turn
         b.push(mv)
         shown = i + 1
+        # A move that leaves a piece of the other side attacked with no safe square
+        # (2026-12-09, Mohit: "you take a piece but it traps your bigger piece").
+        # board_concepts.enemy_trapped_pieces is the checked trapped-piece rule
+        # (measured on Lichess trappedPiece puzzles); a mate outranks it.
+        trapped = [] if "mate" in tags else _trapped_by(b, side)
+        trapped = [t for t in trapped if (side, t["piece"]) not in seen_trapped    # each piece named once
+                   and _lost_later(b, moves[i + 1:], chess.parse_square(t["square"]))]
+        seen_trapped.update((side, t["piece"]) for t in trapped)
+        if trapped:
+            tags.append("trapped piece")
+        if "mate" in tags:
+            tags = ["mate"]
+        if cut is None and any(t in ("mate", "fork", "skewer", "trapped piece") for t in tags):
+            cut = i + 3
+        if tags:
+            ev = {"i": i, "san": san, "by": who, "motifs": tags}
+            if trapped:
+                ev["trapped"] = trapped
+            events.append(ev)
     worth = lambda names: sum(VALUE[n] for n in names)  # noqa: E731
     return {"events": events, "captures": captures, "mover_lost": lost["mover"], "other_lost": lost["other"],
             "material_for_mover": worth(lost["other"]) - worth(lost["mover"]),
@@ -155,6 +198,14 @@ def loss_shows_early(w: Dict[str, Any], mover: chess.Color, plies: int = EARLY_P
     for i in range(min(plies, shown)):
         if net[i] <= -EARLY_LOSS and (i + 1 >= shown or net[i + 1] <= -EARLY_LOSS):
             return True
+    # Or the other side traps one of the mover's pieces within those plies, and that
+    # piece is worth more than what the mover had won by then (2026-12-09: the
+    # trapped piece is lost later, past the plies the line shows).
+    for e in w.get("events") or []:
+        if e["by"] == "other" and e["i"] < plies:
+            for t in e.get("trapped") or []:
+                if VALUE.get(t["piece"], 0) - max(0, net[e["i"]]) >= EARLY_LOSS:
+                    return True
     return False
 
 

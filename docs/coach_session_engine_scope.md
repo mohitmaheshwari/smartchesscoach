@@ -552,3 +552,34 @@ Unchanged: a move is a stop only when its cost survives the deeper check (a
 move the deeper check does not call a mistake is still dropped), the "still
 clearly better" and "nothing at stake" rules, and every writer check.
 227b774d before this: 7 costly moves found, 2 shown.
+
+### 9.9 Both sides, and the capture that gets a bigger piece trapped (Mohit, 2026-12-09)
+
+Mohit, after games 3e443f97 and 5ae61126 had no stops although the opponent blundered
+in both (9.d3 lost about four and a half pawns; 15...Qd7 allowed mate): "coach should
+watch all the mistake and blunders both sides". And: "when there is a line in next 2
+to 3 moves which does a capture but is not winning, for example, you take up a piece
+but it traps your bigger piece, is a line to teach, so coach should talk about that
+too even if players have not played it."
+
+This replaces two rules of 9.3:
+
+- **The opponent's costly moves are stops**, by the same rules as the viewer's (the
+  cost survives the deeper check, the "still clearly better" and "nothing at stake"
+  rules). The lesson is still for the viewer: what the opponent played, the move they
+  should have played, and, from the played line, how the viewer took the chance. When
+  the viewer did not take it, the played line is the punishment the viewer missed,
+  labelled "What you could have played" (the viewer's own unpunished mistake keeps
+  "What they could have played").
+- **A trapped piece counts as the loss.** A looks-free capture is a stop when, within
+  the opponent's first three replies, the line loses two pawns or more, mates, or
+  **traps one of the taker's pieces worth more than what the taker has won by then**.
+  The trap is the existing board rule (`board_concepts.enemy_trapped_pieces`, measured
+  on Lichess trappedPiece puzzles), and it is named only when Stockfish's line goes on
+  to win that piece (e61fceff move 8: the rule called a queen trapped, and the next
+  move took a pawn and got her out). The writer says which piece is trapped and that
+  it has no safe square.
+
+Measured on 10 of the test user's games (picker only, 2026-12-09): 83 stops, 43 of them
+on the opponent's moves; 3e443f97 and 5ae61126 go from 0 stops to 2 each. Dry run with
+the writer on e61fceff: 9 stops (was 4), all 9 pass every check. Session schema 5.

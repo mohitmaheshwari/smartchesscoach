@@ -67,12 +67,16 @@ const LINE_STYLE = {
   // Your move was played, but the line after it did not happen: the punishment
   // the opponent missed (2026-12-08). Never labelled "In the game".
   missed: line("What they could have played", "red"),
+  // Their mistake, and the punishment you missed (2026-12-09: stops on both sides).
+  missed_you: line("What you could have played", "green"),
 };
 
 /** The style for a beat's board: the played line that did not happen is "missed". */
 function styleFor(stop, board) {
   if (board === "position") return null;
-  if (board === "played" && stop?.lines?.played && stop.lines.played.happened === false) return LINE_STYLE.missed;
+  if (board === "played" && stop?.lines?.played && stop.lines.played.happened === false) {
+    return stop.is_user === false ? LINE_STYLE.missed_you : LINE_STYLE.missed;
+  }
   return LINE_STYLE[board] || null;
 }
 

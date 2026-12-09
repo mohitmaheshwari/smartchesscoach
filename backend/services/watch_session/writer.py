@@ -54,7 +54,7 @@ BOARDS = ["position", "played", "your_level", "your_level_2", "stronger", "trap"
 
 SYSTEM = """You are a friendly chess coach sitting next to a club player (rated about 600-1500, maybe reading in a second language) while you watch one of their games together, like a streamer. You are given FACTS about one position from the game. Write what you say at this stop.
 
-The point of the stop: either a move cost the viewer, and you show what was played and the stronger move; or a capture looked free but would have lost, and you show why it was not taken. The player should remember the pattern next time.
+The point of the stop: either a move cost the side that played it (the viewer or their opponent), and you show what was played and the stronger move; or a capture looked free but would have lost, and you show why it was not taken. The player should remember the pattern next time.
 
 Hard rules:
 - Use ONLY the facts given. Every capture, check, fork, skewer, mate or piece won that you mention must appear in the facts. Never add a threat, plan or reason that is not in the facts.
@@ -77,10 +77,11 @@ Hard rules:
 - OPENING stops (the facts have "opening at this position" and a line marked as a main move): name the opening exactly as the facts write it, then show the main move and what was played, and where each line leads, as the facts say. Call it "a main move", never "the usual move" or "the most common move". Never explain an opening's plans, ideas or history: say only what the facts say.
 - KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
 - Never name an opening or a trap that is not written in the facts.
-- MISSED PUNISHMENT (the played line says it did NOT happen and how the other side could have punished it): say the viewer's move was a mistake, show what the opponent could have played, told with "could" or "if", and say they played the move the facts give instead and missed it. Then show the better move. Never tell the punishment as if it happened.
+- MISSED PUNISHMENT (the played line says it did NOT happen and how the other side could have punished it): say the move was a mistake, show what the other side could have played, told with "could" or "if", and say that side played the move the facts give instead and missed it. Then show the better move. Never tell the punishment as if it happened.
+- OPPONENT'S MISTAKE (the side to move is your opponent): the stop is about their mistake, and the lesson is still for the viewer. Say what your opponent played and the stronger move they had. If the played line happened in the game, say how you took the chance, as the facts say. If it is a missed punishment, say you could have punished it and played the move the facts give instead. The "remember" line uses the "When they ..." shape.
 - NO PATTERN NAMED (every line says "none proved"): say only which move was better and who is better at the end of each line, as the facts say. Do not give a reason, a plan or a threat: there is none in the facts.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
-- LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
+- LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). When the facts say a move traps a piece, say which piece is trapped and that it has no safe square. Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -112,7 +113,7 @@ STYLE RULES. These are as strict as the hard rules above. Read every beat agains
    <check this> must name ONE concrete thing the viewer can look at on the board, and it must come from the facts: a piece that can take (as in "if a pawn can just take it"), a piece left without a guard, a check, or the pieces each side gives up. Never write a check that points at nothing, such as "check who is better after the reply", "think about the position", "be careful", "look at the whole board" or "calculate first". If the lesson is about trades, the check is counting them: "Before you start a trade, count the pieces each side gives up: here you gave a rook for a bishop and a pawn."
    Never write "Before you ..." about a move the opponent would play. It must NOT replay the line move by move. It must not start with "Remember". It names at most two moves.
 
-7. Call the played move a mistake ONLY when the played line ends with the viewer worse, or the facts call it a mistake. When the played line ends about level or better for the viewer, never call it a mistake or bad: say the other move was stronger, using the facts' words for who is better at the end.
+7. Call the played move a mistake ONLY when the played line ends with the side that played it worse, or the facts call it a mistake. When the played line ends about level or better for the side that played it, never call it a mistake or bad: say the other move was stronger, using the facts' words for who is better at the end.
 
 8. The stronger move gets its own beat that says what it DOES (takes a piece, gives check, forks, keeps a piece safe), as the facts say, and then who is better at the end.
 
@@ -185,8 +186,17 @@ VERDICT_WORDS = {"level": "about level", "you": "you are better", "opponent": "y
 
 def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
     mover, other = _who(mover_is_user), _who(not mover_is_user)
-    named = [f"{e['san']} by {mover if e['by'] == 'mover' else other} is a {' and a '.join(e['motifs'])}"
-             for e in line["events"]]
+    named = []
+    for e in line["events"]:
+        by = mover if e["by"] == "mover" else other
+        rest = [m for m in e["motifs"] if m != "trapped piece"]
+        if rest:
+            named.append(f"{e['san']} by {by} is a {' and a '.join(rest)}")
+        # The trapped piece belongs to the side that did NOT play the move.
+        owner = "their" if (e["by"] == "mover") == mover_is_user else "your"
+        for t in e.get("trapped") or []:
+            named.append(f"{e['san']} by {by} traps {owner} {t['piece']} on {t['square']}: "
+                         f"it is attacked and has no safe square")
     v = _verdict(line, mover_is_user)
     return {
         "line": " ".join(line["line_san"]),
