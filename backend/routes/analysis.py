@@ -190,7 +190,9 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
 
     from journey_service import platform_identity_from_pgn
     from pymongo.errors import DuplicateKeyError
+    from services.standard_chess import without_variants
 
+    games_to_import = without_variants(games_to_import)
     imported_count = 0
     for game_data in games_to_import[:30]:
         # The same identity the background sync uses, so a game it already
@@ -284,6 +286,13 @@ async def analyze_game(req: AnalyzeGameRequest, background_tasks: BackgroundTask
     )
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
+
+    from services.standard_chess import is_variant_game
+    if is_variant_game(game):
+        raise HTTPException(
+            status_code=400,
+            detail="This game is a chess variant. The coach reviews standard chess only.",
+        )
 
     existing_analysis = await db.game_analyses.find_one(
         {"game_id": req.game_id},

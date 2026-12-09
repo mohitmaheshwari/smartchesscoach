@@ -1232,6 +1232,13 @@ def _process_job(db, job):
         
         user_color = game.get("user_color", "white")
 
+        # Every queued game passes here, so this is the one place a variant
+        # stored before the import refused them can still be stopped.
+        from services.standard_chess import variant_in_pgn
+        if variant_in_pgn(pgn):
+            mark_job_skipped(db, game_id, "variant")
+            return True
+
         # Nothing the user played means nothing to coach and nothing broken.
         expected_user_moves = user_move_count(pgn, user_color)
         if expected_user_moves == 0:

@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from routes.auth import User, get_current_user
 from services.access_scope import user_scope_filter
+from services.standard_chess import without_variants
 from services.watch_session import SCHEMA_VERSION, progress
 from services.watch_session.view import public_session
 
@@ -147,6 +148,7 @@ async def watch_games(user: User = Depends(get_current_user)):
          "result": 1, "played_at_utc": 1, "date_played": 1, "time_control": 1, "platform": 1,
          "opening_name": 1, "imported_at": 1, "pgn": 1},
     ).sort("imported_at", -1).limit(GAMES_LIMIT).to_list(GAMES_LIMIT)
+    games = without_variants(games)
     ids = [g["game_id"] for g in games]
     sessions = {d["game_id"]: d async for d in db.watch_sessions.find(
         {"game_id": {"$in": ids}}, {"_id": 0, "game_id": 1, "schema_version": 1, "counts": 1})}

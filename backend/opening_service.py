@@ -381,6 +381,8 @@ async def analyze_opening_repertoire(db, user_id: str) -> Dict[str, Any]:
         {"user_id": user_id},
         {"_id": 0, "game_id": 1, "pgn": 1, "user_color": 1, "result": 1, "white_player": 1, "black_player": 1}
     ).to_list(200)
+    from services.standard_chess import without_variants
+    games = without_variants(games)
     
     analyses = {}
     async for a in db.game_analyses.find({"user_id": user_id}, {"_id": 0}):
