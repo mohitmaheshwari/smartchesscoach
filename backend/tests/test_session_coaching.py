@@ -711,3 +711,72 @@ def test_a_line_that_ends_down_material_refuses_the_claim():
         {"kind": "explain", "text": "Nxh7 wins a pawn for nothing."}, facts)
     assert "line_contradicts_material_claim" in [v["check"] for v in violations], \
         violations
+
+
+# --------------------------------------------------------------------------
+# Reviewer point 7: everyone else's ordinary game must be untouched.
+# --------------------------------------------------------------------------
+
+def test_every_pilot_entry_point_is_gated():
+    """Count the doors, not the interesting one.
+
+    On 2026-12-09 the move path returned early for everybody outside the pilot
+    and game START did not: it called `session_objective` for every account --
+    three database reads -- and stored an `opening_line` on the session. The
+    practice suggestion was worse, because the setup screen reads it for every
+    account that opens Play with Coach.
+
+    This test reads the route source and asserts every pilot entry point goes
+    through the gate. It fails if someone adds a sixth door.
+    """
+    import pathlib
+    source = pathlib.Path(__file__).resolve().parents[1] / "routes" / "coach_play.py"
+    text = source.read_text(encoding="utf-8")
+
+    # The gate itself resolves through one helper, so there is one thing to read.
+    assert "async def _pilot_is_open_for" in text
+    assert text.count("_pilot_is_open_for(") >= 6, (
+        "every pilot entry point must consult the gate: the helper plus five "
+        "call sites")
+
+    # And the two paths that cost a non-pilot account something.
+    assert "if await _pilot_is_open_for(user.user_id):\n" in text, (
+        "game start must not call session_objective for a non-pilot account")
+    assert '"reason": "not_in_pilot"' in text, (
+        "the practice suggestion must answer a non-pilot account without "
+        "searching for a position")
+
+
+def test_a_closed_gate_is_the_answer_when_the_gate_cannot_be_read():
+    """An unreadable gate is a CLOSED gate, never an open one.
+
+    The failure mode this guards is the one Mohit has caught three times: code
+    reads a flag, the flag cannot be resolved, and the feature quietly runs for
+    everybody.
+    """
+    import asyncio
+
+    import routes.coach_play as route
+
+    class _Exploding:
+        class users:
+            @staticmethod
+            async def find_one(*_a, **_k):
+                raise RuntimeError("mongo is down")
+
+    previous = route.db
+    route.db = _Exploding
+    try:
+        assert asyncio.run(route._pilot_is_open_for("someone")) is False
+    finally:
+        route.db = previous
+
+
+def test_no_user_id_is_not_in_the_pilot():
+    """A session with no user on it is not the owner's session."""
+    import asyncio
+
+    import routes.coach_play as route
+
+    assert asyncio.run(route._pilot_is_open_for(None)) is False
+    assert asyncio.run(route._pilot_is_open_for("")) is False

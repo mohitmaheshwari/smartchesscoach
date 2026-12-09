@@ -796,6 +796,14 @@ async def get_practice_suggestion(user: User = Depends(get_current_user)):
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
 
+    # Restricted pilot. Gated HERE rather than in the client, which reads this
+    # once on the setup screen for every account: without this, every player
+    # who opened Play with Coach ran a practice-position search and could be
+    # offered a card, which is a change to an ordinary game belonging to
+    # somebody who is not in the pilot.
+    if not await _pilot_is_open_for(user.user_id):
+        return {"has_practice": False, "reason": "not_in_pilot", "strengths": []}
+
     from services.objective_practice import (
         coaching_carry, practice_hint, practice_history, recent_strengths,
         select_practice_situation,
@@ -841,6 +849,11 @@ async def record_practice_attempt(
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
+
+    # Restricted pilot: nobody outside it writes a practice attempt, even by
+    # calling this directly.
+    if not await _pilot_is_open_for(user.user_id):
+        raise HTTPException(status_code=404, detail="Not available.")
 
     from services.objective_practice import (
         ASSIST_HINT, ASSIST_NONE, attempt_record, grade_attempt,
@@ -1305,6 +1318,39 @@ async def get_coach_play_move_feedback(
             "session_moment": _pending_session_moment(session_doc)}
 
 
+async def _pilot_is_open_for(user_id: Any) -> bool:
+    """Is the in-game coaching pilot open for this account?
+
+    The same two-switch gate the Game Review conversation uses -- the env
+    switch AND the per-user flag -- read fresh rather than cached, so the owner
+    can close the pilot without a deploy. Not a second flag invented for this
+    surface.
+
+    Every entry point to the pilot goes through here. There are two, and on
+    2026-12-09 only one of them was gated: the move path returned early for
+    everybody else, but game START still called `session_objective` for every
+    account, which reads the session goal, the practice history and the last
+    session's carry, and stored an `opening_line` on the session. That is three
+    extra database reads and a new field on an ordinary game belonging to
+    somebody who is not in the pilot. A gate on the interesting path is not a
+    gate on the feature.
+
+    A gate that cannot be read is a closed gate: an account is in the pilot
+    only if the switches positively say so.
+    """
+    if not user_id:
+        return False
+    try:
+        from services.game_review_contracts import coaching_conversation_enabled
+
+        account = await db.users.find_one(
+            {"user_id": user_id}, {"_id": 0, "feature_flags": 1})
+        return bool(coaching_conversation_enabled(account or {}))
+    except Exception as exc:
+        logger.info("in-game coaching: gate unavailable (%s)", str(exc)[:100])
+        return False
+
+
 async def _observe_session_objective(*, session_id: str, move_san: str,
                                      move_number: Any) -> None:
     """Watch for the one thing this session is about, and decide what to do.
@@ -1330,19 +1376,8 @@ async def _observe_session_objective(*, session_id: str, move_san: str,
     if not objective_key:
         return
 
-    # Restricted pilot. The same two-switch gate the Game Review conversation
-    # uses, read fresh on every move so the owner can close it without a
-    # deploy -- not a second flag invented for this surface.
     user_id = session_doc.get("user_id")
-    try:
-        from services.game_review_contracts import coaching_conversation_enabled
-
-        account = await db.users.find_one(
-            {"user_id": user_id}, {"_id": 0, "feature_flags": 1})
-        if not coaching_conversation_enabled(account or {}):
-            return
-    except Exception as exc:
-        logger.info("session objective: gate unavailable (%s)", str(exc)[:100])
+    if not await _pilot_is_open_for(user_id):
         return
 
     # The position the student moved FROM, rebuilt by replaying the stored
@@ -1526,6 +1561,11 @@ async def respond_to_session_moment(
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
 
+    # Restricted pilot: no account outside it reaches the coaching
+    # conversation, even by calling this directly.
+    if not await _pilot_is_open_for(user.user_id):
+        raise HTTPException(status_code=404, detail="Not available.")
+
     from coach_play.session_coaching import READ_VERSIONS, coach_reply
 
     session_doc = await db.coach_sessions.find_one(
@@ -1648,6 +1688,11 @@ async def play_session_moment_line(
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
+
+    # Restricted pilot: no account outside it reaches the coaching
+    # conversation, even by calling this directly.
+    if not await _pilot_is_open_for(user.user_id):
+        raise HTTPException(status_code=404, detail="Not available.")
     session_doc = await db.coach_sessions.find_one(
         {"session_id": request.session_id}, {"_id": 0, "user_id": 1})
     if not session_doc:
@@ -8336,13 +8381,17 @@ async def start_play_with_coach(
         # on it -- so the board and the practice positions cannot tell him
         # two different stories. Stored on the session because every later
         # decision in this game is judged against it.
+        # Restricted pilot: for everybody else this is not reached at all, so
+        # an ordinary game starts exactly as it did before -- no extra reads,
+        # no new field on the session.
         try:
-            from coach_play.session_coaching import session_objective
-            _objective = await session_objective(db, user.user_id)
-            await db.coach_sessions.update_one(
-                {"session_id": session.session_id},
-                {"$set": {"session_objective": _objective}},
-            )
+            if await _pilot_is_open_for(user.user_id):
+                from coach_play.session_coaching import session_objective
+                _objective = await session_objective(db, user.user_id)
+                await db.coach_sessions.update_one(
+                    {"session_id": session.session_id},
+                    {"$set": {"session_objective": _objective}},
+                )
         except Exception as _so_exc:
             logger.warning("session objective not set: %s", str(_so_exc)[:160])
 
