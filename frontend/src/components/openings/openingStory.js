@@ -159,6 +159,16 @@ export function buildStory(rec, lessonSteps = null) {
       { fen: betterMove.fen, lastMove: betterMove.lastMove, caption },
     ]);
   }
+  // Already taught: the next step is to find it, so the answer stays off the board.
+  if (board.answer_hidden && !betterMove) {
+    stage("find", "Your turn", [
+      {
+        fen: board.fen,
+        lastMove: here,
+        caption: "Back to the same spot. There is a stronger move. Can you find it?",
+      },
+    ]);
+  }
   if (!frames.length && board.fen) stage("line", "The position", [{ fen: board.fen }]);
   return { frames, stages };
 }

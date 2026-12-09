@@ -27,7 +27,7 @@ export default function SessionBoard({ story, orientation, reduce }) {
   const [pawns, setPawns] = useState(false);
 
   const restIndex = useMemo(() => {
-    const better = stages.find((s) => s.id === "better");
+    const better = stages.find((s) => s.id === "better" || s.id === "find");
     return better ? better.from : Math.max(0, frames.length - 1);
   }, [frames.length, stages]);
 
@@ -114,7 +114,9 @@ export default function SessionBoard({ story, orientation, reduce }) {
       data-testid="opening-session-board"
       data-stage={showPawns ? "pawns" : frame.stage}
     >
-      <div className="experience-board-stage">
+      {/* Squares are whole pixels, so a fluid board can leave a few spare ones
+          at its edge. They take the frame's colour instead of a dark strip. */}
+      <div className="experience-board-stage [&_.board-stage-board]:!bg-transparent">
         <LichessBoard
           fen={showPawns ? shape.fen : frame.fen}
           orientation={orientation === "black" ? "black" : "white"}

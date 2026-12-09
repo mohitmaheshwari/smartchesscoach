@@ -328,9 +328,14 @@ const GuidedOpeningLesson = ({
     setIsPlaying(!prefersStill());
   };
   
+  const isComplete = currentMoveIndex === mainLine.length - 1;
+
   // Toggle play/pause
   const togglePlay = () => {
     if (currentMoveIndex === -1) {
+      startLesson();
+    } else if (isComplete) {
+      reset();
       startLesson();
     } else {
       setIsPlaying(!isPlaying);
@@ -401,15 +406,13 @@ const GuidedOpeningLesson = ({
     updateBoard(-1);
   };
   
-  const isComplete = currentMoveIndex === mainLine.length - 1;
-
   const questionCard = asking ? (
     <div className="rounded-xl border border-primary/40 bg-primary/10 p-4" data-testid="lesson-question">
       <p className="text-sm font-semibold text-foreground">Your move</p>
       <p className="mt-1 text-base leading-relaxed text-foreground" data-testid="lesson-ask">{nextMove.ask}</p>
       {wrongTry && (
         <p className="mt-3 text-sm leading-relaxed text-foreground/90" role="status" data-testid="lesson-wrong">
-          That is not the move I had in mind. {nextMove.ifWrong || "Try once more, or let me show you."}
+          {nextMove.ifWrong || "That is not the move I had in mind. Try once more, or let me show you."}
         </p>
       )}
       <div className="mt-3 flex items-center justify-between gap-3">
@@ -728,7 +731,8 @@ const GuidedOpeningLesson = ({
                     <Button
                       size="sm"
                       onClick={goToNextChapter}
-                      className="experience-primary"
+                      variant={chapter?.objective_key && onStartPractice ? "outline" : "default"}
+                      className={chapter?.objective_key && onStartPractice ? "border-border" : "experience-primary"}
                       data-testid="lesson-next-chapter"
                     >
                       <Play className="mr-1 h-4 w-4" />
@@ -823,7 +827,7 @@ const GuidedOpeningLesson = ({
             <Button
               onClick={togglePlay}
               disabled={asking}
-              className={`min-w-0 px-2 sm:px-4 ${isPlaying ? "bg-secondary text-secondary-foreground hover:bg-secondary/90" : "experience-primary"}`}
+              className={`min-w-0 px-2 sm:px-4 ${isPlaying || isComplete ? "bg-secondary text-secondary-foreground hover:bg-secondary/90" : "experience-primary"}`}
             >
               {asking ? (
                 "Your move"

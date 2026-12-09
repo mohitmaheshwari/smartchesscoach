@@ -113,14 +113,15 @@ function Assessment({ assessment, session }) {
 function Session({ rec, reduce, onStart }) {
   const steps = usePlansLine(rec);
   const story = useMemo(() => buildStory(rec, steps), [rec, steps]);
-  const modelGame = useModelGame(rec.practice?.watch_with_coach);
+  // The model game plays the answer, so it waits while the answer is hidden.
+  const modelGame = useModelGame(rec.board?.answer_hidden ? null : rec.practice?.watch_with_coach);
   const play = rec.practice?.play_with_coach;
   const opening = rec.opening;
   const evidence = (rec.evidence || []).length >= 2 ? rec.evidence.slice(0, 3) : [];
 
   return (
     <section
-      className="mt-8 grid items-start gap-x-12 gap-y-5 sm:mt-10 lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]"
+      className="mt-8 grid items-start gap-x-12 gap-y-5 sm:mt-10 lg:grid-cols-[minmax(0,34.125rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]"
       data-testid="opening-session"
       aria-label="Your next session"
     >
