@@ -2021,6 +2021,9 @@ const CoachPlay = ({ user }) => {
       setBoardOrientation(selectedColor);
       setIsPlayerTurn(data.is_player_turn);
       setGameStarted(true);
+      // On a phone the start button is below the fold, and the board then
+      // opened with its top row under the header.
+      window.scrollTo(0, 0);
       setMoveStartTime(Date.now());
 
       // The replay has begun, so the stashed position has done its job. This

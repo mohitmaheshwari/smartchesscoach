@@ -21,6 +21,7 @@ import asyncio
 import io
 import logging
 import random
+import re
 from collections import Counter
 from typing import Any, Dict, List, Mapping, Optional
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -294,7 +295,7 @@ async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
         else:
             verdict = "missed"
             why = (teaching_point(practice["fen"], san, snap["better_san"]) or {}).get("why")
-            text = "You had a stronger move here." + (f" {why}" if why else "")  # allow-noncentral-caption: engine fact
+            text = f"The stronger move was {board.san(better)}." + (f" {why}" if why else "")  # allow-noncentral-caption: engine fact
     lesson = snap.get("lesson_key") or practice.get("lesson_key")
     helped = bool(grades or practice.get("hint_used") or _was_stopped(session))
     mastery_key = (_lesson(lesson).get("canonical_key") or lesson) if lesson else None
@@ -313,13 +314,18 @@ async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
 
 
 def _clean(text: Optional[str]) -> Optional[str]:
-    from services.opening_coach import plain
-    text = plain((text or "").strip())
-    return text if text and len(text) <= NOTE_MAX else None
+    """Lesson words fit for the card: short, and no figures. A square's name
+    is not a figure; the rest of this page speaks in squares too."""
+    text = " ".join(x for x in re.split(r"(?<=[.!?])\s+", (text or "").strip())
+                    if "our players" not in x)  # a count of other people's games
+    bare = re.sub(r"\b[a-h][1-8]\b", "", text)
+    return text if text and len(text) <= NOTE_MAX and not re.search(r"\d", bare) else None
 
 
-def position_note(session: Mapping[str, Any], practice: Mapping[str, Any]) -> Optional[str]:
-    """One short line about the opponent's last move, or None."""
+def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
+                  brief: bool = False) -> Optional[str]:
+    """One short line about the opponent's last move, or None. `brief` when
+    the coach is already saying something about the student's own move."""
     from services.opening_coach import _OTHER_VOICE
     history = session.get("move_history") or []
     last = next((m for m in reversed(history) if m.get("by") == "coach"), None)
@@ -340,7 +346,7 @@ def position_note(session: Mapping[str, Any], practice: Mapping[str, Any]) -> Op
         words = _clean(step.get("explanation"))
         if words and words.split()[0] in ("They", "White", "Black"):
             parts.append(words)
-    if index and not step and _pos(last.get("fen_after")) not in index:
+    if not brief and index and not step and _pos(last.get("fen_after")) not in index:
         out_at = next((m for m in history
                        if m.get("by") == "coach" and _pos(m.get("fen_after")) not in index), None)
         if out_at is last:
@@ -380,5 +386,5 @@ async def card(db, session: Mapping[str, Any], want_hint: bool = False) -> Optio
         # It is about the first move, so it goes when the second one is made.
         "verdict": ({"kind": grade["verdict"], "text": grade["text"]}
                     if grade and own_moves == 1 else None),
-        "note": position_note(session, practice),
+        "note": position_note(session, practice, brief=bool(grade and own_moves == 1)),
     }

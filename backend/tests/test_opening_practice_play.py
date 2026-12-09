@@ -228,7 +228,7 @@ def test_a_miss_then_a_better_try_is_a_miss_then_help(evidence, monkeypatch):
     engine_says(monkeypatch, 200)
     doc, db = game(START, "Qh5", objective=OBJECTIVE)
     got = card(doc, db)["verdict"]
-    assert got["kind"] == "missed" and not any(c.isdigit() for c in got["text"])
+    assert got["kind"] == "missed" and "Nf3" in got["text"]
     doc["move_history"] = game(START, "Nf3")[0]["move_history"]
     assert card(doc, db)["verdict"]["kind"] == "found"
     assert [e for _, e in evidence] == ["missed", "assisted"]
@@ -249,6 +249,20 @@ def test_without_a_decision_to_make_nothing_is_marked(evidence):
 def test_the_opponents_answer_is_explained_in_the_lessons_words():
     doc, _ = game(START, "Bc4", "Nc6")
     assert op.position_note(doc, doc["opening_practice"]).startswith("They defend the pawn")
+
+
+def test_the_lessons_words_may_name_a_square_but_never_a_figure():
+    assert op._clean("They attack your pawn on e4.") == "They attack your pawn on e4."
+    assert op._clean("They win 0.8 here.") is None
+    assert op._clean("Our games: 14 of 20.") is None
+    assert op._clean("They prop up e5. Nine of our players lost here.") == "They prop up e5."
+
+
+def test_the_coach_says_one_thing_at_a_time(evidence, monkeypatch):
+    engine_says(monkeypatch, 200)
+    doc, db = game(START, "Qh5", "a6", objective=OBJECTIVE)
+    got = card(doc, db)
+    assert got["verdict"] and got["note"] is None
 
 
 def test_the_lessons_words_stay_on_the_lessons_side():
