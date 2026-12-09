@@ -71,8 +71,20 @@ _FOCUS_GOALS = {
                         "whether they can take it."),
     "missed_tactic":   ("Today, before anything else, look for what you can "
                         "win — a capture, a fork, a check that gains."),
-    "king_safety":     ("Today, keep an eye on your king. Get it safe early "
-                        "and notice when lines open towards it."),
+    # Corrected 2026-12-09 on the reviewer's instruction. The old words were
+    # "keep an eye on your king. Get it safe early and notice when lines open
+    # towards it." -- true enough as advice and useless as a thinking
+    # objective: there is no moment in a game at which a student can do it,
+    # and nothing can tell him whether he did. This is the third place the
+    # king-safety objective is written (the others are
+    # coach_plan_service.RULES["king_attack"] and SIGNS["king_attack"]), and
+    # it is the one that reaches the student when the canonical focus decides
+    # the objective. All three now say the same thing, and it is the same
+    # thing the practice question asks: services.objective_practice
+    # OBJECTIVES["opponent_threats"].
+    "king_safety":     ("Today, before you get on with your own plan, check "
+                        "whether they have a check or a capture coming at "
+                        "your king."),
     "time_management": ("Today, keep an even pace. Spend your time on the "
                         "moves that decide something, not the easy ones."),
 }

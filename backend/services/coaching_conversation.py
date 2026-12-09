@@ -610,6 +610,44 @@ def describe_decisions(profile: Optional[Dict[str, Any]]) -> List[str]:
     return lines
 
 
+# Why the selector stopped here, in words. These are facts about OUR choice,
+# never about the position: the board facts are in `describe_facts` and are the
+# only thing the coach may assert. Until now the reason was computed, returned
+# in the API response and never shown to the coach, so a moment picked because
+# the student did the very thing he is working on arrived looking like any
+# other move.
+_SELECTION_REASONS = {
+    "threw_away_a_win": (
+        "He had a winning position here and this move gave the win away. That "
+        "is the most expensive kind of moment there is, so it is worth his "
+        "full attention."),
+    "error_while_winning": (
+        "He was winning and this move cost something, though he is still "
+        "winning. Worth a word, not alarm."),
+    "serious_mistake": "This move cost him a lot.",
+    "found_what_peers_miss": (
+        "He found a move that players at his level usually miss. This is good "
+        "chess and he probably does not know how good."),
+    "found_it_under_pressure": (
+        "This position decided something and he found the best move in it."),
+    "a_choice_worth_discussing": (
+        "Not a blunder -- a real choice, where what he was weighing is more "
+        "interesting than the small cost."),
+    "did_the_thing_he_works_on": (
+        "THIS IS THE ONE TO NOTICE: this move is an instance of the very "
+        "habit he is working on, and he got it right. Say so, name the move, "
+        "and connect it to what he has been told to look for -- being noticed "
+        "for doing it is what makes the habit stick. But do not tell him he "
+        "has learned it or fixed it: one good move is good chess, not proof. "
+        "If the position gives you nothing honest to say, stay silent rather "
+        "than manufacture praise."),
+}
+
+
+def describe_selection(why_here: str) -> str:
+    return _SELECTION_REASONS.get(str(why_here or "").strip(), "")
+
+
 def describe_student(student: StudentContext, state: GameConversationState) -> str:
     lines: List[str] = []
     if student.rating is not None:
@@ -872,6 +910,22 @@ _MATERIAL_GAIN_RX = re.compile(
     re.I,
 )
 
+# The loss side of the same vocabulary. The gerund is first on purpose: the
+# production check's regex (narrator_claim_verifier._MATERIAL_LOSS_RX) reads
+# `\bloses? material\b`, which matches "lose material" and "loses material" but
+# NOT "losing material" -- and "you end up losing material instead" is the exact
+# string that reached a student on 2026-12-09.
+_MATERIAL_LOSS_CLAIM_RX = re.compile(
+    r"\blos(?:e|es|ing)\s+(?:material|(?:a|the|an)\s+"
+    r"(?:piece|pawn|knight|bishop|rook|queen|exchange))\b"
+    r"|\bcost(?:s|ing)?\s+(?:you\s+)?(?:material|(?:a|the|an)\s+"
+    r"(?:piece|pawn|knight|bishop|rook|queen))\b"
+    r"|\bhands?\s+material\s+away\b"
+    r"|\bdrops?\s+(?:a|the|an)\s+(?:piece|pawn|knight|bishop|rook|queen)\b"
+    r"|\bdown\s+(?:a|an)\s+(?:piece|pawn|knight|bishop|rook|queen)\b",
+    re.I,
+)
+
 _SENTENCE_RX = re.compile(r"[^.!?]+[.!?]?")
 
 
@@ -979,6 +1033,45 @@ def _check_material_claim(body: str, facts: MomentFacts) -> List[Dict[str, str]]
                         f"says {bare} wins material, but replaying {bare}'s own "
                         f"engine line to the end leaves him a pawn or more of "
                         f"material DOWN. Say what the line really does."),
+                })
+
+    # The mirror arm, added 2026-12-09 for a false sentence a real model call
+    # sent a real student in the sandbox demo: "after Bxf3 ... you end up
+    # losing material instead". Bxf3 was the BEST move on the same engine run
+    # (+63) and the move he actually played scored -368, so the coach told him
+    # the best move on the board loses material. Nothing caught it. Two
+    # separate reasons, both measured rather than assumed:
+    #   * `_MATERIAL_GAIN_RX` is a WINS vocabulary, so a loss claim never
+    #     entered the loop above at all.
+    #   * the production loss check (narrator_claim_verifier.
+    #     _check_unsupported_material_loss) replays the line after the move he
+    #     PLAYED, so it structurally cannot judge a claim about an alternative,
+    #     and its own regex misses the gerund "losing material" besides.
+    # This is the exact mirror of `eval_contradicts_material_claim` above, same
+    # 100cp bound, same direction of safety: it only ever refuses, and it only
+    # ever speaks about an ALTERNATIVE. "Your Nxd4 loses material" stays
+    # sayable about the move he really played, which is the fair case.
+    for sentence in _SENTENCE_RX.findall(body):
+        if not _MATERIAL_LOSS_CLAIM_RX.search(sentence):
+            continue
+        for token in _SAN_RX.findall(sentence):
+            bare = token.rstrip("+#")
+            option = by_san.get(bare)
+            if option is None or bare in flagged or _NOT_A_MOVE.match(bare):
+                continue
+            if option.is_played or option.eval_cp is None or played_cp is None:
+                continue
+            if (option.eval_cp - played_cp) >= 100:
+                flagged.add(bare)
+                violations.append({
+                    "check": "eval_contradicts_material_loss_claim",
+                    "detail": (
+                        f"says {bare} loses material, but on the same engine "
+                        f"run {bare} comes out clearly BETTER than the move he "
+                        f"actually played. Telling him the stronger move loses "
+                        f"material points him away from the best move on the "
+                        f"board. Say what {bare} really does, or talk about "
+                        f"the move he played instead."),
                 })
     return violations
 
@@ -1091,6 +1184,9 @@ async def decide_coaching_act(
     max_self_corrections: int = MAX_SELF_CORRECTIONS,
     # None keeps today's behaviour (Game Review). A live game passes a bound.
     timeout_s: Optional[float] = None,
+    # Why the selector put this moment in front of the coach. Our own reason
+    # for stopping here, not a claim about the board.
+    why_here: str = "",
 ) -> CoachAct:
     """Let the coach decide what to do here, then police the chess in its words.
 
@@ -1105,9 +1201,12 @@ async def decide_coaching_act(
         from llm_service import call_llm as llm  # imported late: tests inject a fake
 
     connection = _history_connection(facts, student)
+    picked = describe_selection(why_here)
     prompt = (
         f"{describe_facts(facts)}\n\n"
         f"--- what you know about this student ---\n{describe_student(student, state)}\n"
+        + (f"\n--- why this moment was put in front of you ---\n{picked}\n"
+           if picked else "")
         + (f"\n--- why this moment may be worth a word ---\n{connection}\n"
            if connection else "")
     )

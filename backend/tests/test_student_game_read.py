@@ -519,10 +519,22 @@ def test_the_objective_words_and_its_practice_agree():
         fb.get_active_focus_bundle = original
 
     obj = ctx.current_objective
-    assert "every check you can give" in obj["what_to_do"]
-    # Filed where its words came from, not under an unrelated focus topic.
-    assert obj["topic_key"] == "missed_tactic"
-    assert obj["from_game_read"] is True
+    # Rewritten 2026-12-09. The principle is unchanged and is the point of the
+    # test: the words a student is given and the positions he is served must
+    # come from the same objective. What changed is which one wins. The habit
+    # used to override the canonical focus, which made the pair agree by
+    # discarding the focus -- and measurement showed that discarded the focus
+    # for 59 of the 61 students who have one, disagreeing with it for 34 of 60.
+    # Now the focus decides the objective whenever practice exists for it, and
+    # `king_safety` resolves through OBJECTIVE_ALIASES to `opponent_threats`,
+    # which is served. So the pair still agrees, the other way round.
+    from services.objective_practice import practice_objective_for
+
+    assert obj["topic_key"] == "king_safety"
+    assert practice_objective_for(obj["topic_key"]) is not None
+    # And the words are the corrected practical objective, not the vague one.
+    assert "own plan" in obj["what_to_do"]
+    assert "keep an eye on your king" not in obj["what_to_do"]
 
 
 def test_no_habit_and_no_instruction_falls_back_to_the_focus_default():
@@ -542,7 +554,9 @@ def test_no_habit_and_no_instruction_falls_back_to_the_focus_default():
         fb.get_active_focus_bundle = original
 
     assert ctx.current_objective["topic_key"] == "king_safety"
-    assert "keep an eye on your king" in ctx.current_objective["what_to_do"]
+    # The corrected wording, not the vague "keep an eye on your king" the
+    # reviewer rejected. Same sentence the practice question asks.
+    assert "check or a capture" in ctx.current_objective["what_to_do"]
 
 
 def test_no_focus_and_no_habit_means_no_invented_objective():
@@ -708,3 +722,241 @@ def test_the_query_is_bounded_so_a_big_account_costs_the_same():
     stages = _decision_pipeline("u")
     assert any(s.get("$limit") == DECISION_WINDOW_ROWS for s in stages)
     assert stages[0]["$match"]["user_id"] == "u"
+
+
+# ------------------------------- item 7: noticing him DOING the thing he works on
+
+def test_a_good_move_that_instances_his_objective_becomes_a_moment():
+    """A coach that only stops at mistakes teaches a student that attention is
+    something you get for getting things wrong."""
+    from services.coaching_conversation_runtime import (
+        DID_HIS_OBJECTIVE, select_moments)
+
+    # White's knight on e5 is attacked by the pawn on d6 and defended by
+    # nothing, so something of his IS takeable. He moves it to safety and it is
+    # the best move. Costs nothing, so the severity scorer discards it.
+    analysis = {"game_id": "g", "stockfish_analysis": {"move_evaluations": [
+        {"move": "Nf3", "move_number": 10, "is_opponent_move": False,
+         "fen_before": "4k3/8/3p4/4N3/8/8/8/4K3 w - - 0 1",
+         "cp_loss": 0, "is_best": True, "best_move": "Nf3"},
+    ]}}
+    without = select_moments(analysis, user_is_white=True)
+    withobj = select_moments(analysis, user_is_white=True,
+                             objective_kind="landing")
+    # Without an objective the selection is exactly as before.
+    assert [m["reason"] for m in without] == []
+    assert [m["reason"] for m in withobj] == ["did_the_thing_he_works_on"]
+    assert withobj[0]["interest"] == DID_HIS_OBJECTIVE
+
+
+def test_an_unknown_objective_kind_changes_nothing():
+    from services.coaching_conversation_runtime import select_moments
+
+    analysis = {"game_id": "g", "stockfish_analysis": {"move_evaluations": [
+        {"move": "Nf3", "move_number": 10, "is_opponent_move": False,
+         "fen_before": "4k3/8/3p4/4N3/8/8/8/4K3 w - - 0 1",
+         "cp_loss": 0, "is_best": True, "best_move": "Nf3"},
+    ]}}
+    assert select_moments(analysis, user_is_white=True,
+                          objective_kind="time_management") == \
+        select_moments(analysis, user_is_white=True)
+
+
+def test_a_quiet_move_with_nothing_in_danger_is_not_an_achievement():
+    """"Nothing of mine is hanging" is true of most moves ever played. The
+    first version of this read every such move as the student succeeding at
+    his objective."""
+    from services.player_coach_file import did_well_on
+
+    # Nothing of White's is attacked here, so saving nothing is no success.
+    quiet = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+    assert did_well_on(quiet, "e4", "safety") is False
+
+
+def test_saving_a_piece_that_was_really_in_danger_counts():
+    from services.player_coach_file import did_well_on
+
+    danger = "4k3/8/3p4/4N3/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(danger, "Nf3", "safety") is True
+    # And leaving it there does not.
+    assert did_well_on(danger, "Ke2", "safety") is False
+
+
+def test_a_shot_is_a_capture_or_a_check():
+    from services.player_coach_file import did_well_on
+
+    # A capture: knight e5 takes the pawn on d7.
+    capture = "4k3/3p4/8/4N3/8/8/8/4K3 w - - 0 1"
+    assert did_well_on(capture, "Nxd7", "shot") is True
+    # A check without a capture: knight e4 to f6 hits the king on e8.
+    check = "4k3/8/8/8/4N3/8/8/4K3 w - - 0 1"
+    assert did_well_on(check, "Nf6+", "shot") is True
+    # Neither.
+    assert did_well_on(check, "Nc3", "shot") is False
+
+
+def test_an_unreadable_move_is_not_a_success():
+    from services.player_coach_file import did_well_on
+
+    assert did_well_on("not a fen", "Nf3", "safety") is False
+    assert did_well_on("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", "Qz9", "shot") is False
+
+
+def test_the_coach_is_told_why_the_moment_was_chosen():
+    """The reason was computed, returned in the API response, and never shown
+    to the coach -- so a moment picked because he did the thing he works on
+    arrived looking like any other move."""
+    from services.coaching_conversation import describe_selection
+
+    text = describe_selection("did_the_thing_he_works_on")
+    assert "THIS IS THE ONE TO NOTICE" in text
+    assert "instance of the very" in text
+    # And it must not hand him mastery for one move.
+    assert "not proof" in text
+    assert "stay silent rather than manufacture praise" in text
+
+
+def test_every_selection_reason_has_words_for_the_coach():
+    """A reason with no English is a moment the coach cannot read."""
+    from services.coaching_conversation import _SELECTION_REASONS
+    from services.coaching_conversation_runtime import _interest
+
+    produced = set()
+    for move in (
+        {"cp_loss": 400, "eval_before": 900, "is_best": False},
+        {"cp_loss": 206, "eval_before": 729, "is_best": False},
+        {"cp_loss": 300, "eval_before": 0, "is_best": False},
+        {"cp_loss": 0, "is_best": True, "human_policy_top_cp_loss": 400},
+        {"cp_loss": 0, "is_best": True, "is_critical": True},
+        {"cp_loss": 60, "is_best": False},
+    ):
+        _, reason = _interest(move, True)
+        if reason:
+            produced.add(reason)
+    produced.add("did_the_thing_he_works_on")
+    missing = produced - set(_SELECTION_REASONS)
+    assert not missing, f"reasons with no words for the coach: {missing}"
+
+
+def test_an_unknown_reason_adds_nothing_to_the_prompt():
+    from services.coaching_conversation import describe_selection
+
+    assert describe_selection("") == ""
+    assert describe_selection("something_new") == ""
+
+
+# ------------------------------------- the taught objective must be the practised one
+
+def _ctx_with_focus(coach_file, bundle, monkeypatch):
+    """Same context builder, with a canonical focus bundle in place.
+
+    `get_active_focus_bundle` is patched rather than faked through documents
+    because the real reader applies ACTIVE_WEAKNESS_FILTER and an
+    authorization check; what is under test here is the precedence between a
+    focus and a habit, not that reader.
+    """
+    import services.focus_bridge as focus_bridge
+
+    async def _fake(db, user_id):
+        return bundle
+
+    monkeypatch.setattr(focus_bridge, "get_active_focus_bundle", _fake)
+    db = FakeDB(
+        users=FakeCollection([{"user_id": coach_file["user_id"],
+                               "rating": coach_file["rating"]}]),
+        player_coach_files=FakeCollection([coach_file]))
+    return asyncio.run(build_student_context(db, coach_file["user_id"]))
+
+
+def test_a_practisable_focus_beats_the_habit():
+    """Measured in the sandbox 2026-12-09: 61 of 82 students have an
+    authorized focus and only 2 carry an instruction_text, so the habit was
+    overriding the canonical focus for 59. Where both existed, 34 of 60
+    disagreed -- taught one objective, served practice for another, because
+    select_practice_situation reads focus_bridge and never this context.
+    """
+    import pytest as _pytest
+    mp = _pytest.MonkeyPatch()
+    try:
+        ctx = _ctx_with_focus(
+            mate_file(),
+            {"topic_key": "piece_safety", "started_at": "2026-12-01"}, mp)
+    finally:
+        mp.undo()
+    # The habit here is `missed_tactic`; the focus is `piece_safety`.
+    assert ctx.current_objective["topic_key"] == "piece_safety"
+
+
+def test_a_focus_with_no_board_source_falls_back_to_the_habit():
+    """`time_management` is the focus for 11 of the 82 and is the one entry in
+    NO_BOARD_SOURCE. Keeping it would leave those students an objective that
+    nothing can practise."""
+    import pytest as _pytest
+    mp = _pytest.MonkeyPatch()
+    try:
+        ctx = _ctx_with_focus(
+            mate_file(),
+            {"topic_key": "time_management", "started_at": "2026-12-01"}, mp)
+    finally:
+        mp.undo()
+    assert ctx.current_objective["topic_key"] == "missed_tactic"
+    assert ctx.current_objective["from_game_read"] is True
+
+
+def test_the_habit_supplies_the_words_when_it_is_the_same_objective():
+    """Specificity without incoherence: the focus decides WHICH objective, the
+    habit decides the WORDS when both resolve to the same practice objective.
+    """
+    import pytest as _pytest
+    mp = _pytest.MonkeyPatch()
+    try:
+        ctx = _ctx_with_focus(
+            mate_file(),
+            {"topic_key": "missed_tactic", "started_at": "2026-12-01"}, mp)
+    finally:
+        mp.undo()
+    assert ctx.current_objective["topic_key"] == "missed_tactic"
+    assert "every check you can give" in ctx.current_objective["what_to_do"]
+    assert ctx.current_objective["from_game_read"] is True
+
+
+def test_a_written_instruction_still_beats_everything():
+    import pytest as _pytest
+    mp = _pytest.MonkeyPatch()
+    try:
+        ctx = _ctx_with_focus(
+            mate_file(),
+            {"topic_key": "piece_safety", "started_at": "2026-12-01",
+             "instruction_text": "Count the defenders before you take."}, mp)
+    finally:
+        mp.undo()
+    assert ctx.current_objective["what_to_do"] == (
+        "Count the defenders before you take.")
+
+
+def test_every_objective_the_coach_can_teach_can_be_practised_or_is_named():
+    """The coherence rule, stated as a test rather than a hope.
+
+    An objective whose topic_key has no practice objective is allowed only
+    when NOTHING practisable was available -- never in preference to something
+    that was.
+    """
+    from services.objective_practice import practice_objective_for
+
+    import pytest as _pytest
+    for bundle, expect_practisable in (
+        ({"topic_key": "piece_safety", "started_at": "x"}, True),
+        ({"topic_key": "missed_tactic", "started_at": "x"}, True),
+        ({"topic_key": "king_safety", "started_at": "x"}, True),
+        ({"topic_key": "time_management", "started_at": "x"}, True),
+        (None, True),
+    ):
+        mp = _pytest.MonkeyPatch()
+        try:
+            ctx = _ctx_with_focus(mate_file(), bundle, mp)
+        finally:
+            mp.undo()
+        key = (ctx.current_objective or {}).get("topic_key")
+        assert bool(practice_objective_for(key)) is expect_practisable, (
+            f"focus {bundle} gave objective {key!r}, "
+            f"practisable={bool(practice_objective_for(key))}")

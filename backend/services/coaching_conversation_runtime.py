@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import chess
 
 from services.coaching_conversation import (
+    DEFAULT_GAME_BUDGET,
     ActKind,
     CoachAct,
     GameConversationState,
@@ -279,28 +280,80 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
         instruction = ((focus or {}).get("instruction_text") or "").strip()
         habit_practice = (habit.get("practice_key") or habit.get("kind") or "")
 
+        # Can practice actually be served for a topic? `practice_objective_for`
+        # resolves the aliases (king_safety -> opponent_threats) and returns
+        # None for a topic with no board source. This is the test that keeps
+        # the objective the coach TEACHES and the objective the student
+        # PRACTISES the same one, because select_practice_situation reads the
+        # focus bundle, not this context.
+        def _practisable(key: Optional[str]) -> bool:
+            if not key:
+                return False
+            try:
+                from services.objective_practice import practice_objective_for
+                return practice_objective_for(key) is not None
+            except Exception:                              # noqa: BLE001
+                return False
+
         if topic and instruction:
             # A real instruction written for this focus. Nothing beats it.
             current_objective = {"topic_key": topic, "what_to_do": instruction,
                                  "since": focus.get("started_at")}
-        elif habit_rule:
-            # No instruction for the focus, so the four-bucket default is all
-            # the focus can offer -- and `_FOCUS_GOALS` has four entries for
-            # the whole catalogue, so two students with different mistakes get
-            # the same sentence. His habit has a rule written for HIS mistake.
+        elif topic and _practisable(topic):
+            # The canonical focus wins whenever practice exists for it.
             #
-            # Measured 2026-12-09 on production: user_b189135388c9 (missing
-            # checkmates) and user_76ee10b87522 (leaving pieces takeable) were
-            # BOTH on focus topic `king_safety` with no instruction text, so
-            # both were handed "keep an eye on your king". Their habits differ
-            # and their rules differ.
+            # Measured in the sandbox on 2026-12-09 across the 82 students who
+            # have a coach file: 61 have an authorized focus but only 2 carry
+            # an instruction_text, so the habit branch below was overriding the
+            # canonical focus for the other 59. Where both a focus and a habit
+            # existed (60 students) they named the SAME objective for 26 and a
+            # DIFFERENT one for 34. Those 34 would have been taught one
+            # objective and served practice for another, because
+            # services.objective_practice.select_practice_situation reads
+            # services.focus_bridge -- the locked assignment with a lifecycle
+            # and five other consumers -- and never reads this context.
             #
-            # The objective then takes its practice key from the habit too.
-            # Keeping the focus topic while using the habit's words produced an
-            # objective that said "look at every check you can give" and was
-            # filed under king_safety -- text and practice pulling apart, which
-            # is exactly the incoherence a student feels as a coach not paying
-            # attention.
+            # So the focus decides WHICH objective; the habit still decides the
+            # WORDS when it is about the same objective, which is where the
+            # per-student specificity belongs. A habit rule filed under an
+            # unrelated topic is exactly the incoherence described below, so it
+            # is not used for the words unless the topics resolve to the same
+            # practice objective.
+            same_topic = False
+            try:
+                from services.objective_practice import practice_objective_for
+                focus_po = practice_objective_for(topic)
+                habit_po = practice_objective_for(habit_practice)
+                same_topic = bool(focus_po and habit_po
+                                  and focus_po.topic_key == habit_po.topic_key)
+            except Exception:                              # noqa: BLE001
+                same_topic = False
+            current_objective = {
+                "topic_key": topic,
+                "what_to_do": (habit_rule if (same_topic and habit_rule)
+                               else (_FOCUS_GOALS.get(topic) or "")),
+                "since": focus.get("started_at"),
+                "from_game_read": bool(same_topic and habit_rule),
+                "habit_label": habit.get("label") if same_topic else None,
+            }
+        elif habit_rule and _practisable(habit_practice):
+            # Reached when there is no focus at all, or when the focus topic
+            # has no board source. `time_management` is the focus for 11 of
+            # the 82 and is the one entry in NO_BOARD_SOURCE, so without this
+            # branch those students would have an objective nothing can
+            # practise.
+            #
+            # His habit carries a rule written for HIS mistake, which is
+            # specific where `_FOCUS_GOALS` has four entries for the whole
+            # catalogue: the student who misses mates gets "look at every
+            # check you can give", the one who misses skewers gets "look along
+            # the lines their king and queen stand on".
+            #
+            # The objective takes its practice key from the habit too. Keeping
+            # a focus topic while using the habit's words produced an objective
+            # that said "look at every check you can give" and was filed under
+            # king_safety -- text and practice pulling apart, which is exactly
+            # the incoherence a student feels as a coach not paying attention.
             current_objective = {
                 "topic_key": habit_practice or topic or "habit",
                 "what_to_do": habit_rule,
@@ -309,6 +362,11 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
                 "habit_label": habit.get("label"),
             }
         elif topic:
+            # A focus with no board source and no habit to fall back on. The
+            # student still has something to work on and should be told it;
+            # there is simply no position to practise it on, and
+            # select_practice_situation refuses by name rather than inventing
+            # one.
             current_objective = {
                 "topic_key": topic,
                 # What to DO, not the internal label: `coaching_label` reads
@@ -316,6 +374,17 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
                 # taxonomy and not something a student can act on.
                 "what_to_do": _FOCUS_GOALS.get(topic) or "",
                 "since": focus.get("started_at"),
+            }
+        elif habit_rule:
+            # A habit with no board source either (`fork` and `skewer` are the
+            # habit keys with no practice objective, 4 of the 82). Still worth
+            # saying; still nothing to practise on.
+            current_objective = {
+                "topic_key": habit_practice or "habit",
+                "what_to_do": habit_rule,
+                "since": habit.get("since"),
+                "from_game_read": True,
+                "habit_label": habit.get("label"),
             }
         # No focus and no habit means no objective, which is honest: there is
         # nothing yet to work on, and inventing one would be worse.
@@ -431,18 +500,74 @@ def _interest(move: Mapping[str, Any],
     return 0.0, ""
 
 
+# A habit's kind, as `player_coach_file` labels it, against what
+# `instance_kind` can see on a board. Both already exist; this is only the
+# join between them.
+_OBJECTIVE_INSTANCE = {
+    "landing": "safety",         # leaving a piece where it can be taken
+    "king_attack": "safety",     # not answering something aimed at him
+    "missed_tactic": "shot",     # the win was a capture or a check
+}
+# Above "a choice worth discussing" (40) and below "found it under pressure"
+# (60): him doing the thing he is working on is worth more than an ordinary
+# interesting move and less than a shot his peers miss.
+DID_HIS_OBJECTIVE = 50.0
+
+
+def _did_his_objective(move: Mapping[str, Any], want: str) -> bool:
+    """Is this good move him DOING the thing he is working on?
+
+    Uses `player_coach_file.did_well_on`, which is board facts: for safety,
+    that something of his WAS takeable and after his move nothing is; for a
+    shot, that his move was itself a capture or a check.
+
+    Not `instance_kind` -- that labels which kind of MISTAKE a moment is, and
+    its "safety" means the move left a piece takeable. Asking it whether he
+    got something right reads every quiet move as a success, which is what
+    the first version of this did.
+
+    This surfaces the moment. It does NOT mean the lesson landed -- a good
+    move is good chess, and treating one as proof would hand a student
+    mastery for getting something right once.
+    """
+    try:
+        from services.player_coach_file import did_well_on
+
+        return did_well_on(str(move.get("fen_before") or ""),
+                           str(move.get("move") or ""), want)
+    except Exception:                                      # noqa: BLE001
+        return False
+
+
 def select_moments(
     analysis: Mapping[str, Any],
     *,
     limit: int = MAX_MOMENTS_PER_GAME,
     user_is_white: Optional[bool] = None,
+    objective_kind: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """Up to `limit` decisions worth a coach's attention, spread over the game."""
+    """Up to `limit` decisions worth a coach's attention, spread over the game.
+
+    `objective_kind` is the kind of habit this student is working on. Given
+    one, a good move that is an instance of it becomes a moment in its own
+    right, so the coach can notice him DOING the thing rather than only
+    catching him failing at it. Without it the selection is exactly as before.
+    """
+    want = _OBJECTIVE_INSTANCE.get(str(objective_kind or ""))
     scored: List[Tuple[float, str, Mapping[str, Any]]] = []
     for move in _user_moves(analysis):
         score, reason = _interest(move, user_is_white)
         if score > 0:
             scored.append((score, reason, move))
+        elif want and (move.get("is_best")
+                       or (isinstance(move.get("cp_loss"), (int, float))
+                           and move["cp_loss"] <= 10)):
+            # Only moves the scorer already discarded, and only ones that were
+            # good, so the board work here is a handful of positions a game
+            # rather than all of them.
+            if _did_his_objective(move, want):
+                scored.append((DID_HIS_OBJECTIVE, "did_the_thing_he_works_on",
+                               move))
     scored.sort(key=lambda row: -row[0])
 
     chosen: List[Dict[str, Any]] = []
@@ -759,7 +884,8 @@ async def open_conversation(
     )
 
     act = await decide_coaching_act(facts, student=student, state=state,
-                                    model=model, timeout_s=timeout_s)
+                                    model=model, timeout_s=timeout_s,
+                                    why_here=str(moment.get("reason") or ""))
     reflection_id = None
     if persist and act.speaks:
         reflection_id = await record_turn(

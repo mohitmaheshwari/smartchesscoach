@@ -780,3 +780,106 @@ def test_no_user_id_is_not_in_the_pilot():
 
     assert asyncio.run(route._pilot_is_open_for(None)) is False
     assert asyncio.run(route._pilot_is_open_for("")) is False
+
+
+# --------------------------------------------------------------------------
+# The loss mirror. Added 2026-12-09 after reading the rendered output of a
+# real model call in the sandbox two-student demo.
+# --------------------------------------------------------------------------
+
+# Student A's game e0d7a8fe, move 6. Black played Nxd4 and dropped a knight.
+# The evals below were measured in the sandbox on 2026-12-09 off the stored
+# analysis plus a Stockfish run: Bxf3 +63 (the engine's best), Nge7 -34,
+# g6 -43, Nxd4 -368 (played).
+MISSED_BXF3_FEN = "r2qkbnr/ppp2ppp/2n5/3pP3/3P1Bb1/5N2/PPP3PP/RN1QKB1R b KQkq - 0 6"
+
+
+def _bxf3_facts() -> MomentFacts:
+    board = chess.Board(MISSED_BXF3_FEN)
+    return MomentFacts(
+        fen_before=MISSED_BXF3_FEN,
+        played_san="Nxd4",
+        mover_is_white=False,
+        move_number=6,
+        options=(
+            MoveOption(san="Bxf3", eval_cp=63, line_san=("Bxf3", "gxf3"),
+                       legal_replies=legal_replies_after(board, "Bxf3"),
+                       is_engine_best=True),
+            MoveOption(san="Nge7", eval_cp=-34, line_san=("Nge7",),
+                       legal_replies=legal_replies_after(board, "Nge7")),
+            MoveOption(san="g6", eval_cp=-43, line_san=("g6",),
+                       legal_replies=legal_replies_after(board, "g6")),
+            MoveOption(san="Nxd4", eval_cp=-368, line_san=("Nxd4", "Nxd4"),
+                       legal_replies=legal_replies_after(board, "Nxd4"),
+                       is_played=True),
+        ),
+        engine={"depth": 18},
+        stored={"cp_loss": 408, "evaluation": "blunder", "best_move": "Bxf3"},
+    )
+
+
+def test_the_loss_sentence_i_shipped_is_now_refused():
+    """The real sentence a real model call sent in the sandbox demo.
+
+    "after Bxf3 ... you end up losing material instead" -- about the BEST move
+    on the board, which scores 431cp above the move he actually played. It
+    passed every check that existed, for two separate measured reasons: the
+    material loop is gated on a WINS vocabulary, and the production loss check
+    replays the line after the move he PLAYED, so it cannot judge a claim about
+    an alternative at all.
+    """
+    facts = _bxf3_facts()
+    shipped = ("Actually, after Bxf3, the rook on a1 does protect the bishop, "
+               "but the opponent can capture it with gxf3, and you end up "
+               "losing material instead.")
+    checks = [v["check"] for v in verify_act_text({"text": shipped}, facts)]
+    assert "eval_contradicts_material_loss_claim" in checks
+
+
+def test_the_gerund_is_in_the_loss_vocabulary():
+    """"losing material" is the form that slipped through, so it is the form
+    the test pins. `\bloses? material\b` does not match it."""
+    from services.coaching_conversation import _MATERIAL_LOSS_CLAIM_RX
+
+    for phrase in ("you end up losing material",
+                   "that loses material",
+                   "this will lose material",
+                   "it costs you material",
+                   "that drops a piece",
+                   "you end up down a knight"):
+        assert _MATERIAL_LOSS_CLAIM_RX.search(phrase), phrase
+
+
+def test_a_loss_claim_about_the_move_he_played_is_still_allowed():
+    """Nxd4 really does lose a knight. The coach must keep being able to say
+    so -- the arm only ever speaks about an ALTERNATIVE."""
+    facts = _bxf3_facts()
+    checks = [v["check"] for v in
+              verify_act_text({"text": "Nxd4 loses material here."}, facts)]
+    assert "eval_contradicts_material_loss_claim" not in checks
+
+
+def test_a_loss_claim_about_a_genuinely_worse_alternative_is_allowed():
+    """The arm refuses only when the named alternative is at least a pawn
+    BETTER than the move he played. On the free-knight position Nxe4 is -138
+    against the played -60: it really is the worse move, so saying it loses
+    material is fair and must not be refused."""
+    facts = _measured_facts()
+    checks = [v["check"] for v in
+              verify_act_text({"text": "Nxe4 loses material."}, facts)]
+    assert "eval_contradicts_material_loss_claim" not in checks
+
+
+def test_a_bare_pawn_move_is_not_read_as_a_move_claim():
+    """A known and deliberate limit, pinned so it is not mistaken for cover.
+
+    `_NOT_A_MOVE` (coaching_conversation.py) excludes bare `[a-h][1-8]`
+    because "the d4 pawn" and "f6" as a square name are ordinary coaching
+    English. The cost is that a false loss claim about a PAWN move slips this
+    arm. g6 scores -43 against the played -368 here, so "g6 loses material"
+    is just as false as the Bxf3 sentence -- and is not caught.
+    """
+    facts = _bxf3_facts()
+    checks = [v["check"] for v in
+              verify_act_text({"text": "g6 loses material."}, facts)]
+    assert "eval_contradicts_material_loss_claim" not in checks
