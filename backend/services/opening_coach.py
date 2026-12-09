@@ -325,6 +325,92 @@ def _name(family_name: Optional[str]) -> str:
     return plain(family_name) or "your opening"
 
 
+_PIECE = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
+          chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
+_MINOR_HOME = {chess.WHITE: {chess.KNIGHT: (chess.B1, chess.G1), chess.BISHOP: (chess.C1, chess.F1)},
+               chess.BLACK: {chess.KNIGHT: (chess.B8, chess.G8), chess.BISHOP: (chess.C8, chess.F8)}}
+_CENTRE = (chess.D4, chess.E4, chess.D5, chess.E5)
+
+
+def _under_fire(board: chess.Board, colour: bool) -> Dict[int, int]:
+    """square -> number of guards, for pieces attacked more often than guarded."""
+    out: Dict[int, int] = {}
+    for sq, piece in board.piece_map().items():
+        if piece.color != colour or piece.piece_type == chess.KING:
+            continue
+        hit, guard = len(board.attackers(not colour, sq)), len(board.attackers(colour, sq))
+        if hit > guard:
+            out[sq] = guard
+    return out
+
+
+def teaching_point(fen: str, played_san: str, better_san: str) -> Optional[Dict[str, str]]:
+    """The idea behind the stronger move, read off the board.
+
+    Without this every student was told the same thing ("a better move in a
+    familiar spot") whatever their mistake. Each sentence is a plain fact
+    about the two moves: which piece moved, whether it was already out, what
+    stands attacked. Which move is stronger is the engine's word; no reason
+    beyond the board fact is claimed. None when no such fact applies.
+    """
+    played, better = _legal_san(fen, played_san), _legal_san(fen, better_san)
+    if played is None or better is None or played == better:
+        return None
+    board = chess.Board(fen)
+    me = board.turn
+    p_type, b_type = board.piece_type_at(played.from_square), board.piece_type_at(better.from_square)
+    p_name, b_name = _PIECE[p_type], _PIECE[b_type]
+    home = _MINOR_HOME[me]
+    develops = better.from_square in home.get(b_type, ())
+    brings = f"The stronger move brings out your {b_name}."  # allow-noncentral-caption: board fact
+    if board.is_castling(better):
+        if p_type == chess.QUEEN:
+            return {"title": "Castle first, then bring the queen",
+                    "why": "You move the queen here. The stronger move is to castle."}  # allow-noncentral-caption: board fact
+        return {"title": "Get your king safe first",
+                "why": f"You move a {p_name} here. The stronger move is to castle."  # allow-noncentral-caption: board fact
+                if p_type != chess.KING else "The stronger move is to castle."}  # allow-noncentral-caption: board fact
+    before = _under_fire(board, me)
+    if before:
+        after_played, after_better = board.copy(stack=False), board.copy(stack=False)
+        after_played.push(played)
+        after_better.push(better)
+        left, fixed = _under_fire(after_played, me), _under_fire(after_better, me)
+        # A piece the stronger move saves and the played move leaves there.
+        saved = [sq for sq in before
+                 if sq in left and sq not in fixed and sq != played.from_square
+                 and sq != played.to_square]
+        if saved:
+            sq = max(saved, key=lambda q: (board.piece_type_at(q), -q))
+            name = _PIECE[board.piece_type_at(sq)]
+            danger = (f"Your {name} is under attack and has no guard."
+                      if before[sq] == 0 else f"Your {name} has more attackers than guards.")
+            fixes = (f"The stronger move brings out your {b_name} and fixes it."  # allow-noncentral-caption: board fact
+                     if develops else "The stronger move fixes it.")  # allow-noncentral-caption: board fact
+            return {"title": "Look at what is under attack",
+                    "why": f"{danger} Your move leaves it that way. {fixes}"}
+    if develops:
+        if p_type in home and played.from_square not in home[p_type]:
+            return {"title": "Bring out a new piece first",
+                    "why": f"You move a {p_name} that is already out. {brings}"}
+        if p_type == chess.QUEEN:
+            return {"title": "Pieces first, then the queen",
+                    "why": f"You move the queen here. {brings}"}
+        if p_type == chess.PAWN:
+            return {"title": "Bring out a piece, not a pawn",
+                    "why": f"You move a pawn here. {brings}"}
+        if p_type in home and p_type != b_type:
+            return {"title": "Choose which piece comes out first",
+                    "why": f"You bring out a {p_name} here. {brings}"}
+    if played.from_square == better.from_square:
+        return {"title": "Right piece, better square",
+                "why": f"Your {p_name} is the right piece to move. It has a stronger square."}  # allow-noncentral-caption: engine fact
+    if b_type == chess.PAWN and better.to_square in _CENTRE:
+        return {"title": "Fight for the centre",
+                "why": "The stronger move is a pawn move in the centre."}  # allow-noncentral-caption: board fact
+    return None
+
+
 def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
                     idea: Optional[str]) -> Dict[str, str]:
     """Title and why, in short plain sentences. The moves are on the board
@@ -333,20 +419,45 @@ def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
     name = _name(family_name)
     when = often(int(obj.get("games") or 0))
     kind = obj.get("kind") or "early_decision"
+    point = (teaching_point(str(obj.get("fen") or ""), str(obj.get("played_san") or ""),
+                            str(obj.get("better_san") or "")) or {})
+    title = plain(idea) or point.get("title")
     if kind == "unexpected_reply":
-        return {"title": plain(idea) or "When your opponent tries something else",
+        point_why = point.get("why") or "There is a stronger answer."  # allow-noncentral-caption: engine fact
+        return {"title": title or "When your opponent tries something else",
                 "why": (f"In the {name} as {side}, opponents try this move. "
-                        f"It has happened {when}. Your answer cost you each time. "
-                        "There is a stronger answer.")}  # allow-noncentral-caption: engine fact, no chess explanation
+                        f"It has happened {when}. Your answer cost you each time. {point_why}")}
+    point_why = point.get("why") or "There is a stronger move."  # allow-noncentral-caption: engine fact
     if kind == "after_book":
-        return {"title": plain(idea) or "The moment you leave the usual moves",
+        return {"title": title or "The moment you leave the usual moves",
                 "why": (f"In the {name} as {side}, you leave our line here. "
-                        f"It has happened {when}. Your move costs you. "
-                        "There is a stronger one.")}  # allow-noncentral-caption: engine fact, no chess explanation
-    return {"title": plain(idea) or "A better move in a familiar spot",
+                        f"It has happened {when}. Your move costs you. {point_why}")}
+    return {"title": title or "A better move in a familiar spot",
             "why": (f"This position comes up in your games as {side}. "
-                    f"You have made the same choice {when}. "
-                    "It cost you. There is a stronger move.")}  # allow-noncentral-caption: engine fact, no chess explanation
+                    f"You have made the same choice {when}. It cost you. {point_why}")}
+
+
+def objective_idea(obj: Mapping[str, Any], lesson_key: Optional[str]) -> Optional[str]:
+    """The lesson's own words for the stronger move, at this exact position."""
+    if not lesson_key:
+        return None
+    from services.opening_library_service import OPENING_DATABASE
+    canonical = (OPENING_DATABASE.get(lesson_key) or {}).get("canonical_key")
+    return authored_idea_at(canonical, obj["fen"], obj["better_san"])
+
+
+def practice_hint_for(obj: Mapping[str, Any]) -> str:
+    """The idea to nudge with. Never the move itself."""
+    point = teaching_point(obj["fen"], obj["played_san"], obj["better_san"]) or {}
+    return point.get("title") or "Look at the whole board before you choose"
+
+
+def objective_snapshot(obj: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the evidence store keeps about an objective (opening_learning)."""
+    from services.opening_learning import snapshot
+    fam = obj.get("family") or {}
+    text = _objective_text(obj, fam.get("name"), objective_idea(obj, fam.get("lesson_key")))
+    return snapshot(obj, title=text["title"])
 
 
 # ── objectives from the lesson tree ─────────────────────────────────────────
@@ -583,23 +694,41 @@ def studied_state(mastery: Optional[Mapping[str, Any]], colour: str) -> Dict[str
     }
 
 
-def recommendation_status(studied: Mapping[str, Any], instance_dates: List[datetime]) -> str:
-    """Where the student is on this objective. Never claims improvement.
+def _line_contains(lesson_key: Optional[str], fen: str, move_san: str) -> bool:
+    """Does the lesson's main line itself play this move in this position?"""
+    if not lesson_key:
+        return False
+    from services.opening_library_service import OPENING_DATABASE
+    board = chess.Board()
+    target, want = _pos(fen), _legal_san(fen, move_san)
+    for step in (OPENING_DATABASE.get(lesson_key) or {}).get("main_line") or []:
+        try:
+            mv = board.parse_san(step["move"] if isinstance(step, dict) else str(step))
+        except ValueError:
+            return False
+        if _pos(board) == target:
+            return mv == want
+        board.push(mv)
+    return False
 
-    "practised_independently" says the student played the lesson line alone,
-    not that the habit is gone; the habit is only "still_recurring" when a
-    real game after the study repeated it.
-    """
-    touched = [d for d in (studied.get("last_studied"), studied.get("last_practised")) if d]
-    if touched and any(d > max(touched) for d in instance_dates):
-        return "still_recurring"
-    if studied.get("independent"):
-        return "practised_independently"
-    if studied.get("assisted"):
-        return "practised_assisted"
-    if studied.get("lesson_views"):
-        return "studied"
-    return "new"
+
+def _line_practice_evidence(obj: Mapping[str, Any],
+                            mastery: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Practising the whole main line counts for this objective only when the
+    line passes through this exact decision. Reciting a line says nothing
+    about a decision that is not in it."""
+    practice = (mastery or {}).get("last_practice_evidence") or {}
+    when = _as_dt(practice.get("recorded_at"))
+    if (not when or practice.get("player_color") != obj["player_color"]
+            or practice.get("completion_kind") not in (None, "authored_line")):
+        return None
+    fam = obj.get("family") or {}
+    if not _line_contains(fam.get("lesson_key"), obj["fen"], obj["better_san"]):
+        return None
+    from services.opening_learning import snapshot
+    event = "independent" if str(practice.get("status")) == "independent_practice" else "assisted"
+    return {**snapshot(obj), "first_at": when, "last_at": when, f"last_{event}": when,
+            event: 1, "virtual": True}
 
 
 # ── assembly ────────────────────────────────────────────────────────────────
@@ -706,6 +835,10 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
         fam = o.get("family") or {}
         habits_by_family[(o["player_color"], fam.get("family_key"))] += 1
 
+    # The choice made most often comes first. The stores' own order ranks a
+    # habit over all its positions; only the shown position is claimed here.
+    objectives.sort(key=lambda o: -int(o["games"]))
+
     # The board plays the student's own game into the teaching position.
     wanted = {o["example_game_id"] for o in objectives[:3]
               if o.get("example_game_id") and not o.get("line_san")}
@@ -717,17 +850,42 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
     for o in objectives:
         if not o.get("line_san"):
             o["line_san"] = line_to_position(pgns.get(o.get("example_game_id")), o["fen"])
-    return {"games": games, "grouped": grouped, "families": families, "game_family": game_family,
+
+    # What the student has done about each objective, and what new games say.
+    from services import opening_learning as learn
+    evidence = learn.evidence_by_objective(mastery_rows)
+    for o in objectives:
+        if o["key"] not in evidence:
+            fam = o.get("family") or {}
+            line = _line_practice_evidence(o, mastery_by_key.get(fam.get("lesson_key") or ""))
+            if line:
+                evidence[o["key"]] = line
+    checks = await learn.new_game_checks(db, user_id, evidence, games, game_date)
+    # The coach file's own measured repeats count too; a game it read may be
+    # outside the window above.
+    for o in objectives:
+        if o["key"] not in evidence:
+            continue
+        have = {h["game_id"] for h in checks.get(o["key"]) or []}
+        first = _as_dt(evidence[o["key"]].get("first_at"))
+        for inst in o["instances"]:
+            when = game_date.get(inst.get("game_id"))
+            if inst.get("game_id") in have or not when or not first or when <= first:
+                continue
+            checks.setdefault(o["key"], []).append(
+                {"game_id": inst.get("game_id"), "when": when, "fen": inst.get("fen"),
+                 "move_number": inst.get("move_number"), "event": "same_decision_again"})
+        checks.get(o["key"], []).sort(key=lambda h: h["when"])
+    learning = learn.build_learning(evidence, checks)
+    return {"learning": learning,
+            "games": games, "grouped": grouped, "families": families, "game_family": game_family,
             "game_date": game_date, "mastery_rows": mastery_rows, "mastery_by_key": mastery_by_key,
             "objectives": objectives, "habits_by_family": habits_by_family, "rating": rating}
 
 
 async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
-    from services.opening_library_service import (
-        OPENING_DATABASE,
-        _authored_idea_for_move,
-        resolve_teachable_opening,
-    )
+    from services.opening_learning import public_learning
+    from services.opening_library_service import OPENING_DATABASE
 
     ctx = await _gather(db, user_id)
     games, grouped, families = ctx["games"], ctx["grouped"], ctx["families"]
@@ -735,10 +893,9 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
     mastery_rows, mastery_by_key = ctx["mastery_rows"], ctx["mastery_by_key"]
     objectives, habits_by_family = ctx["objectives"], ctx["habits_by_family"]
 
+    learning = ctx["learning"]
     recommendation, chosen_key = _recommend(objectives, families, mastery_by_key,
-                                            game_date, OPENING_DATABASE,
-                                            _authored_idea_for_move,
-                                            resolve_teachable_opening)
+                                            game_date, learning)
 
     repertoire = {"white": [], "black": []}
     for (colour, _), fam in sorted(families.items(), key=lambda kv: -len(kv[1]["game_ids"])):
@@ -773,13 +930,12 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
                                   objectives, recommendation),
         "recommendation": recommendation,
         "continue": _continue(mastery_rows, chosen_key, OPENING_DATABASE),
-        "recent_developments": _recent(games, families, game_family, objectives,
-                                       mastery_by_key, game_date),
+        "recent_developments": _recent(games, families, game_family, learning, game_date),
+        "learning": public_learning(learning),
         "repertoire": repertoire,
         "library": {"count": len(OPENING_DATABASE), "href": "/openings?view=library"},
         "unsupported": [
             "The coach reads your games. It does not read your own words yet.",
-            "Model games are not linked to openings yet.",
         ],
     }
 
@@ -872,87 +1028,160 @@ def line_to_position(pgn: Optional[str], fen: Optional[str]) -> List[str]:
     return []
 
 
-def _recommend(objectives, families, mastery_by_key, game_date, OPENING_DATABASE,
-               authored_idea, resolve_teachable) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """One session. The first habit not yet put to rest, else the main opening's plans."""
-    for obj in objectives:
+_CTA = {"still_recurring": "Practise it again", "in_progress": "Try it again",
+        "practised_assisted": "Try it without help", "studied": "Practise it"}
+# Put to rest until a new game says otherwise.
+_DONE = ("practised_independently", "applied_in_game")
+
+
+def _queue(objectives, learning) -> List[Tuple[Dict[str, Any], str]]:
+    """The objectives still worth a session, in the order to offer them."""
+    from services.opening_learning import is_stuck
+    ranked = []
+    for i, obj in enumerate(objectives):
+        entry = learning.get(obj["key"]) or {}
+        status = entry.get("status") or "new"
+        if status in _DONE:
+            continue
+        if status == "still_recurring":
+            rank = 0          # it came back in a real game: that is the news
+        elif not (obj.get("family") or {}).get("lesson_key"):
+            rank = 3          # there is no lesson to send them to
+        elif is_stuck(entry.get("evidence"), status):
+            rank = 2          # tried several times; let something else in first
+        else:
+            rank = 1
+        ranked.append((rank, i, obj, status))
+    ranked.sort(key=lambda r: r[:2])
+    return [(obj, status) for _, _, obj, status in ranked]
+
+
+def _because(learning, chosen_key: Optional[str]) -> Optional[str]:
+    """Why the recommendation is not the one they just worked on."""
+    done = [e for k, e in learning.items() if e["status"] in _DONE and k != chosen_key]
+    if not done:
+        return None
+    last = max(done, key=lambda e: max([_as_dt(e["evidence"].get("last_at")) or
+                                        _as_dt(e["evidence"]["first_at"])]
+                                       + [h["when"] for h in e["checks"]]))
+    if last["status"] == "applied_in_game":
+        return "You used your last lesson in a real game. Here is the next one."
+    return "You found the last move on your own. Here is the next one."
+
+
+def _practice_links(fen, move, colour, href) -> Dict[str, Any]:
+    return {"play_with_coach": {"available": False, "reason": "not linked yet", "href": None},
+            "watch_with_coach": watch_link(fen, move, colour, href)}
+
+
+def _recommend(objectives, families, mastery_by_key, game_date,
+               learning) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """One session: the first decision not yet put to rest, else the plans of
+    an opening they play, else a real game."""
+    from urllib.parse import quote
+
+    from services.opening_learning import STATUS_TEXT
+    for obj, status in _queue(objectives, learning):
         fam = obj.get("family")
         lesson_key = (fam or {}).get("lesson_key")
-        studied = studied_state(mastery_by_key.get(lesson_key or ""), obj["player_color"])
-        dates = [d for d in (game_date.get(g) for g in obj["game_ids"]) if d]
-        status = recommendation_status(studied, dates)
-        # Practised on its own and not seen in a game since: move on to the
-        # next difficulty instead of reteaching this one.
-        if status == "practised_independently":
-            continue
-        lesson = None
+        colour = obj["player_color"]
+        text = _objective_text(obj, (fam or {}).get("name"), objective_idea(obj, lesson_key))
         if lesson_key:
-            res = resolve_teachable(lesson_key)
-            lesson = OPENING_DATABASE.get((res or {}).get("public_lesson_key") or lesson_key)
-        idea = authored_idea_at(lesson.get("canonical_key"), obj["fen"], obj["better_san"]) if lesson else None
-        text = _objective_text(obj, (fam or {}).get("name"), idea)
-        if lesson_key and lesson:
-            from urllib.parse import quote
-            href = (f"/openings/{lesson_key}?player_color={obj['player_color']}"
-                    f"&objective={quote(obj['key'], safe='')}")
-            label = {"still_recurring": "Practise it again", "practised_assisted": "Try it without help",
-                     "studied": "Practise it"}.get(status, "Start the session")
+            href = f"/openings/{lesson_key}?player_color={colour}&objective={quote(obj['key'], safe='')}"
+            # Having been through the lesson, the next step is the move itself.
+            if status in _CTA:
+                href += "&practice=1"
+            label = _CTA.get(status, "Start the session")
         else:
-            href = obj.get("review_url")
-            label = "See it in your game"
-        rec = {
+            href, label = obj.get("review_url"), "See it in your game"
+        return {
             "objective": {"key": obj["key"], "title": text["title"], "why": text["why"],
                           "kind": obj.get("kind") or "early_decision"},
             "opening": ({"lesson_key": lesson_key, "name": fam["name"],
-                         "player_color": obj["player_color"], "family_key": fam["family_key"]}
+                         "player_color": colour, "family_key": fam["family_key"]}
                         if fam else None),
-            "board": {"fen": obj["fen"], "orientation": obj["player_color"],
+            "board": {"fen": obj["fen"], "orientation": colour,
                       "line_san": obj.get("line_san") or [],
                       "better_line_san": [obj["better_san"]],
                       "arrows": [{"from": obj["played"][0], "to": obj["played"][1], "kind": "played"},
                                  {"from": obj["better"][0], "to": obj["better"][1], "kind": "better"}]},
             "evidence": _evidence(obj, game_date),
             "status": status,
+            "status_text": STATUS_TEXT.get(status),
+            "because": _because(learning, obj["key"]),
             "cta": {"label": label, "href": href},
-            "practice": {"play_with_coach": {"available": False, "reason": "not linked yet", "href": None},
-                         "watch_with_coach": watch_link(obj["fen"], obj["better_san"],
-                                                        obj["player_color"], href)},
-        }
-        return rec, lesson_key
-    # No measured habit to work on: the student's most-played family with a
-    # verified lesson, framed as its plans -- never a random library opening.
-    best = None
-    for (colour, _), fam in families.items():
-        if not fam["lesson_key"] or len(fam["game_ids"]) < MIN_GAMES_FOR_A_READ:
+            "practice": _practice_links(obj["fen"], obj["better_san"], colour, href),
+        }, lesson_key
+
+    # No early decision left to work on: the plans of an opening they really
+    # play, most played first, never a random one from the library -- and
+    # never one whose lesson they have already practised.
+    mains = sorted((f for f in families.values()
+                    if f["lesson_key"] and len(f["game_ids"]) >= MIN_GAMES_FOR_A_READ),
+                   key=lambda f: -len(f["game_ids"]))
+    for fam in mains:
+        key = f"opening:{fam['player_color']}:{fam['family_key']}:plans"
+        studied = studied_state(mastery_by_key.get(fam["lesson_key"]), fam["player_color"])
+        if studied["assisted"] or studied["independent"] or studied["lesson_views"] >= PLAN_VIEWS:
             continue
-        if best is None or len(fam["game_ids"]) > len(best["game_ids"]):
-            best = fam
-    if best is None:
+        seen = bool(studied["lesson_views"])
+        side = fam["player_color"].title()
+        href = f"/openings/{fam['lesson_key']}?player_color={fam['player_color']}"
+        if seen:
+            href += "&practice=1"
+        # "No early move keeps costing you" is only true when none was found.
+        found = any((o.get("family") or {}).get("family_key") == fam["family_key"]
+                    and o["player_color"] == fam["player_color"] for o in objectives)
+        return {
+            "objective": {"key": key,
+                          "title": f"What to aim for in the {_name(fam['name'])}",
+                          "why": (f"You play the {_name(fam['name'])} as {side} a lot. "
+                                  + ("" if found else "No early move keeps costing you there. ")
+                                  + "Next is knowing what to aim for after the first moves."),
+                          "kind": "plans"},
+            "opening": {"lesson_key": fam["lesson_key"], "name": fam["name"],
+                        "player_color": fam["player_color"], "family_key": fam["family_key"]},
+            "board": {"fen": _lesson_preview_fen(fam["lesson_key"]), "orientation": fam["player_color"],
+                      "line_san": _lesson_preview_line(fam["lesson_key"]),
+                      "better_line_san": [], "arrows": []},
+            "evidence": [],
+            "status": "studied" if seen else "new",
+            "status_text": STATUS_TEXT_PLANS if seen else None,
+            "because": _because(learning, key),
+            "cta": {"label": "Practise it" if seen else "Start the session", "href": href},
+            "practice": _practice_links(_lesson_preview_fen(fam["lesson_key"]), None,
+                                        fam["player_color"], href),
+        }, fam["lesson_key"]
+    if not mains:
         return None, None
-    studied = studied_state(mastery_by_key.get(best["lesson_key"]), best["player_color"])
-    status = recommendation_status(studied, [])
-    side = "White" if best["player_color"] == "white" else "Black"
+    # Every lesson they need has been worked through. Saying so and sending
+    # them to play is honest; offering the same introduction again is not.
+    fam = mains[0]
+    fen = _lesson_preview_fen(fam["lesson_key"])
     return {
-        "objective": {"key": f"opening:{best['player_color']}:{best['family_key']}:plans",
-                      "title": f"What to aim for in the {_name(best['name'])}",
-                      "why": (f"You play the {_name(best['name'])} as {side} a lot. "
-                              "No early move keeps costing you there. "
-                              "Next is knowing what to aim for after the first moves."),
-                      "kind": "plans"},
-        "opening": {"lesson_key": best["lesson_key"], "name": best["name"],
-                    "player_color": best["player_color"], "family_key": best["family_key"]},
-        "board": {"fen": _lesson_preview_fen(best["lesson_key"]), "orientation": best["player_color"],
-                  "line_san": _lesson_preview_line(best["lesson_key"]),
+        "objective": {"key": f"opening:{fam['player_color']}:{fam['family_key']}:play",
+                      "title": f"Now play the {_name(fam['name'])}",
+                      "why": ("You have worked through the lessons for your openings. "
+                              "Next is using them in a real game. "
+                              "I read your new games and start from what I see."),
+                      "kind": "play"},
+        "opening": {"lesson_key": fam["lesson_key"], "name": fam["name"],
+                    "player_color": fam["player_color"], "family_key": fam["family_key"]},
+        "board": {"fen": fen, "orientation": fam["player_color"],
+                  "line_san": _lesson_preview_line(fam["lesson_key"]),
                   "better_line_san": [], "arrows": []},
         "evidence": [],
-        "status": status,
-        "cta": {"label": "Start the session" if status == "new" else "Continue",
-                "href": f"/openings/{best['lesson_key']}?player_color={best['player_color']}"},
-        "practice": {"play_with_coach": {"available": False, "reason": "not linked yet", "href": None},
-                     "watch_with_coach": watch_link(_lesson_preview_fen(best["lesson_key"]), None,
-                                                    best["player_color"],
-                                                    f"/openings/{best['lesson_key']}?player_color={best['player_color']}")},
-    }, best["lesson_key"]
+        "status": "new",
+        "status_text": None,
+        "because": _because(learning, None),
+        "cta": {"label": "Play a game", "href": "/play-with-coach"},
+        "practice": _practice_links(fen, None, fam["player_color"], "/openings"),
+    }, fam["lesson_key"]
+
+
+# A lesson read this often without practising is not offered a further time.
+PLAN_VIEWS = 2
+STATUS_TEXT_PLANS = "You went through this lesson. Next, play the moves yourself."
 
 
 def _evidence(obj, game_date) -> List[Dict[str, Any]]:
@@ -1031,24 +1260,28 @@ def _continue(mastery_rows, chosen_key, OPENING_DATABASE) -> Optional[Dict[str, 
             "href": f"/openings/{public}?player_color={colour}"}
 
 
-def _recent(games, families, game_family, objectives, mastery_by_key, game_date) -> List[Dict[str, Any]]:
+_GAME_TEXT = {
+    "same_decision_again": "The spot from your lesson came up again. You made the same move.",
+    "chose_better": "The spot from your lesson came up again. You chose a good move.",
+}
+
+
+def _recent(games, families, game_family, learning, game_date) -> List[Dict[str, Any]]:
     """What the newest games changed, from stored facts only."""
     out: List[Dict[str, Any]] = []
-    # A measured habit showing up again after the student studied it.
-    for obj in objectives:
-        fam = obj.get("family") or {}
-        studied = studied_state(mastery_by_key.get(fam.get("lesson_key") or ""), obj["player_color"])
-        touched = [d for d in (studied["last_studied"], studied["last_practised"]) if d]
-        if not touched:
-            continue
-        for inst in obj["instances"]:
-            d = game_date.get(inst.get("game_id"))
-            if d and d > max(touched):
-                out.append({"game_id": inst.get("game_id"), "date": d.date().isoformat(),
-                            "family_key": fam.get("family_key"), "player_color": obj["player_color"],
-                            "event": "same_decision_again", "move_number": inst.get("move_number"),
-                            "fen": inst.get("fen"), "line_san": [],
-                            "text": "The spot from your lesson came up again. You made the same move."})
+    # The spot from a lesson, met again in a real game: told either way.
+    for key, entry in learning.items():
+        ev = entry["evidence"]
+        for hit in entry["checks"]:
+            text = _GAME_TEXT.get(hit["event"])
+            if not text:
+                continue
+            fam = game_family.get(hit["game_id"])
+            out.append({"game_id": hit["game_id"], "date": hit["when"].date().isoformat(),
+                        "family_key": fam[1] if fam else None,
+                        "player_color": ev.get("player_color"), "objective_key": key,
+                        "event": hit["event"], "move_number": hit["move_number"],
+                        "fen": hit["fen"], "line_san": [], "text": text})
     # A family met once in the whole window. Said as what it is -- the first
     # in these games -- since older games may hold more of it. One at most,
     # so a student who tries many lines does not get a list of novelties.
@@ -1081,33 +1314,29 @@ async def opening_hook(db, user_id: str) -> Dict[str, Any]:
       last_activity  the most recent opening study or practice, said as what
                      it was (seen / practised with help / practised alone),
                      never as improvement
+      learning       the history per objective, studied / with help / alone /
+                     used in games / still happening (opening_learning)
+
+    Home or Progress wanting only the history should call
+    opening_learning.opening_learning, which reads far less.
     """
+    from services.opening_learning import last_activity
     page = await build_opening_coach(db, user_id)
     rec = page.get("recommendation") or {}
     candidate = None
-    if (rec.get("objective") or {}).get("kind") == "early_decision":
+    if (rec.get("objective") or {}).get("kind") in ("early_decision", "after_book", "unexpected_reply"):
         candidate = {
             "topic_key": rec["objective"]["key"],
             "what_to_do": rec["objective"]["title"],
             "why": rec["objective"]["why"],
             "status": rec.get("status"),
+            "because": rec.get("because"),
             "games": len(rec.get("evidence") or []),
             "href": (rec.get("cta") or {}).get("href"),
         }
     rows = await db.user_opening_mastery.find({"user_id": user_id}, {"_id": 0}).to_list(200)
-    last = None
-    for row in rows:
-        practice = row.get("last_practice_evidence") or {}
-        when = _as_dt(practice.get("recorded_at")) or _as_dt(row.get("last_viewed"))
-        if not when:
-            continue
-        kind = ("practised_alone" if str(practice.get("status")) == "independent_practice"
-                else "practised_with_help" if practice else "studied")
-        if last is None or when > last["when"]:
-            last = {"when": when, "lesson_key": row.get("opening_key"), "kind": kind}
-    if last:
-        last = {**last, "when": last["when"].isoformat()}
-    return {"candidate": candidate, "last_activity": last}
+    return {"candidate": candidate, "last_activity": last_activity(rows),
+            "learning": page["learning"]}
 
 
 async def objective_by_key(db, user_id: str, key: str) -> Optional[Dict[str, Any]]:
