@@ -268,6 +268,35 @@ def test_two_rows_for_one_player_each_keep_their_own_other_motifs(db):
     assert row(db, "p1b")["motif_profile"]["skewer"]["got"] == 1
 
 
+def test_a_variant_game_counts_for_nothing_and_is_named(db, capsys):
+    db.games.docs[0]["pgn"] = '[Variant "Chess960"]\n\n1. e4 *'
+    add_game(db, "u1", "g2", FORK)
+    assert job.main(["--apply"], db) == 0
+    got = {m: v["got"] for m, v in row(db)["motif_profile"].items()}
+    assert {m: got[m] for m in ("fork", "pin", "skewer")} == {"fork": 1, "pin": 0, "skewer": 0}
+    g1 = row(db)["motif_recognition"]["by_game"]["g1"]
+    assert all(g1[b][m] == 0 for b in ("av", "fo") for m in ("fork", "pin", "skewer"))
+    assert g1["av"]["loose"] == 4
+    assert "not standard chess: game=g1" in capsys.readouterr().out
+
+
+def test_an_illegal_answer_stops_the_run_and_is_named(db, capsys, monkeypatch):
+    real = job.compute_game_motifs
+
+    def broken(*a, **k):
+        out = real(*a, **k)
+        for p in out["fork"]["got_positions"]:
+            p["solution"] = "O-O-O"
+        return out
+
+    monkeypatch.setattr(job, "compute_game_motifs", broken)
+    assert job.main(["--apply"], db) == 1
+    out = capsys.readouterr().out
+    assert "ILLEGAL fork: game=g1 move=20" in out
+    assert FORK[0] in out and "STOP" in out
+    assert db.log == []
+
+
 def test_a_player_with_no_analysed_games_is_left_alone(db):
     db.player_profiles.docs.append(profile("p9", "nobody"))
     job.main(["--apply"], db)

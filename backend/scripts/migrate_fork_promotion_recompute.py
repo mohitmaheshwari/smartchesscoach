@@ -63,7 +63,6 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import chess  # noqa: E402
 from pymongo import MongoClient  # noqa: E402
 
 from services.motif_profile_service import (  # noqa: E402
@@ -78,11 +77,13 @@ from services.motif_profile_service import (  # noqa: E402
     compute_game_anticipation,
     compute_game_motifs,
     compute_game_recognition,
+    drill_row_problem,
     merge_anticipation,
     merge_motifs,
     merge_recognition,
     _tier_for,
 )
+from services.standard_chess import is_variant_game  # noqa: E402
 
 UNDO_PREFIX = "player_profiles_undo_motifrefit_"
 REFIT_MOTIFS = ("fork", "pin", "skewer")
@@ -122,12 +123,16 @@ def _sort_key(game_doc):
 
 def recompute_user(db, user_id):
     """Rebuild all three stores for one user from scratch. Returns
-    (motif_profile, motif_recognition, motif_anticipation, n_games)."""
+    (motif_profile, motif_recognition, motif_anticipation, n_games).
+
+    A variant game counts for nothing, and says so. It is merged as a game with
+    no moves, not passed over: the per-game stores keep every game a recompute
+    did not produce, so passing it over would keep its old counts."""
     games = sorted(
         db.games.find(
             {"user_id": user_id, "is_analyzed": True},
             {"_id": 0, "game_id": 1, "date_played": 1, "played_at_utc": 1,
-             "analyzed_at": 1, "user_color": 1},
+             "analyzed_at": 1, "user_color": 1, "pgn": 1, "opening": 1},
         ),
         key=_sort_key,
     )
@@ -142,7 +147,11 @@ def recompute_user(db, user_id):
         mevals = ((a or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
         if not mevals:
             continue
-        n += 1
+        if is_variant_game(g):
+            print(f"    left out, not standard chess: game={g['game_id']}", flush=True)
+            mevals = []
+        else:
+            n += 1
         colour = (g.get("user_color") or "white").lower()
         # game_id IS passed — that is what lets fresh drill rows carry
         # provenance "exact" (motif_profile_service stamps it when game_id
@@ -385,16 +394,23 @@ def legality(mp, only=None):
             if not isinstance(p, dict):
                 continue
             prov[p.get("provenance") or "unstamped"] += 1
-            fb, sol = p.get("fen_before"), p.get("solution")
-            if not fb or not sol:
+            if drill_row_problem(p.get("fen_before"), p.get("solution")):
                 bad += 1
-                continue
-            try:
-                chess.Board(fb).parse_san(sol)
+            else:
                 ok += 1
-            except Exception:
-                bad += 1
     return ok, bad, prov
+
+
+def print_illegal_rows(mp, motif):
+    """Name every row `legality` calls illegal, so it can be looked up."""
+    for p in ((mp or {}).get(motif) or {}).get("got_positions") or []:
+        if not isinstance(p, dict):
+            continue
+        problem = drill_row_problem(p.get("fen_before"), p.get("solution"))
+        if problem:
+            print(f"    ILLEGAL {motif}: game={p.get('game_id')} move={p.get('move_number')} "
+                  f"position={p.get('fen_before')!r} answer={p.get('solution')!r} ({problem})",
+                  flush=True)
 
 
 # ── main ─────────────────────────────────────────────────────────────────────
@@ -559,6 +575,7 @@ def main(argv=None, db=None):
             ok, bad, prov = legality(mp, only=m)
             tallies[m, "legal"] += ok
             tallies[m, "illegal"] += bad
+            print_illegal_rows(mp, m)
             prov_total += prov
 
     # ── report ──
@@ -591,6 +608,9 @@ def main(argv=None, db=None):
     print()
     changes = refresh(db, changes, motifs)
     if any(legality(c["after"]["motif_profile"], only=m)[1] for c in changes for m in motifs):
+        for c in changes:
+            for m in motifs:
+                print_illegal_rows(c["after"]["motif_profile"], m)
         print("  STOP: a recomputed drill answer is illegal in its own position. Nothing written.")
         return 1
     _undo_id, written, skipped = apply_changes(db, changes)
