@@ -23,8 +23,8 @@ export const SELF_LEVELS = Object.freeze([
 ]);
 
 // ── resume ──────────────────────────────────────────────────────────────
-// Kept in this browser only. On another device the account link itself is
-// the memory: the lesson reopens at "connect your games", already filled in.
+// Kept in this browser and, scene by scene, on the account
+// (/settings/profile -> /onboarding/status), so another device carries on too.
 
 const keyFor = (userId) => `chessguru:first-lesson:${userId}`;
 
@@ -47,6 +47,51 @@ export function saveLesson(userId, lesson) {
 export function clearLesson(userId) {
   if (!userId) return;
   try { window.localStorage.removeItem(keyFor(userId)); } catch { /* as above */ }
+}
+
+/** The lesson as the account remembers it, in this page's words. Nulls are
+ *  left out so they never wipe what this browser knows. */
+export function lessonFromAccount(place) {
+  if (!place) return null;
+  const all = {
+    scene: place.scene, gameId: place.game_id, wasLoss: place.was_loss,
+    found: place.found, readingSince: place.reading_since, at: place.at, motivation: place.motivation,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined && v !== null));
+}
+
+/** Where they got to last, on whichever device that was. */
+export function latestLesson(here, onAccount) {
+  if (!here || !onAccount) return here || onAccount;
+  return (here.at || 0) > (onAccount.at || 0) ? { ...onAccount, ...here } : { ...here, ...onAccount };
+}
+
+/** What to keep on the account at each scene. Never finishes onboarding. */
+export function lessonForAccount(lesson) {
+  return {
+    still_in_lesson: true,
+    player_motivation: lesson.motivation || null,
+    detected_rating: lesson.detected?.rating ?? null,
+    detected_platform: lesson.detected?.platform ?? null,
+    first_lesson: {
+      scene: lesson.scene, game_id: lesson.gameId ?? null, was_loss: lesson.wasLoss ?? null,
+      found: lesson.found ?? null, reading_since: lesson.readingSince ?? null, at: lesson.at ?? null,
+    },
+  };
+}
+
+/** True once per sitting. A reload, or a phone throwing the page away while
+ *  its screen is locked, is still the same sitting. */
+export function isNewSitting(userId) {
+  if (!userId) return false;
+  try {
+    const key = `${keyFor(userId)}:sitting`;
+    const isNew = !window.sessionStorage.getItem(key);
+    window.sessionStorage.setItem(key, "1");
+    return isNew;
+  } catch {
+    return false;
+  }
 }
 
 /** Which scene to open on. `null` means the lesson is over: go home. */
@@ -80,9 +125,14 @@ export function readingState(status) {
 
 // ── the server ──────────────────────────────────────────────────────────
 
-export async function callApi(path, body) {
+// An account is signed in on one device at a time, so picking up a laptop signs
+// the phone out. The lesson listens for this, whichever scene it is on.
+export const SIGNED_OUT = "first-lesson:signed-out";
+
+export async function callApi(path, body, { signal } = {}) {
   const res = await fetch(`${API}${path}`, {
     credentials: "include",
+    signal,
     ...(body === undefined ? {} : {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -90,7 +140,13 @@ export async function callApi(path, body) {
     }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "");
+  if (res.status === 401) {
+    window.dispatchEvent(new Event(SIGNED_OUT));
+    throw Object.assign(new Error("You’ve been signed out. Please sign in again."), { status: 401 });
+  }
+  if (!res.ok) {
+    throw Object.assign(new Error(typeof data.detail === "string" ? data.detail : ""), { status: res.status });
+  }
   return data;
 }
 
