@@ -465,7 +465,7 @@ const GuidedOpeningLesson = ({
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.72fr)] lg:gap-7">
       <div className="min-w-0 space-y-3">
         {/* Board */}
-        <Card className="experience-board-stage max-w-full overflow-hidden border-border/70 bg-card p-1.5 shadow-[0_24px_64px_hsl(var(--experience-shadow)/0.18)] sm:p-3">
+        <Card className="experience-board-stage [&_.board-stage-board]:!bg-transparent max-w-full overflow-hidden border-border/70 bg-card p-1.5 shadow-[0_24px_64px_hsl(var(--experience-shadow)/0.18)] sm:p-3">
           <CardContent className="p-0">
             <div className="relative overflow-hidden rounded-md sm:rounded-lg">
               <div className="aspect-square w-full max-w-full">

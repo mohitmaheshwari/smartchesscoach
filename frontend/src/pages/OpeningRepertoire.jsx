@@ -12,12 +12,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Eye } from "lucide-react";
 import Layout from "@/components/Layout";
+import LichessBoard from "@/components/LichessBoard";
 import ChessLoader from "@/components/ChessLoader";
 import CoachFileEmpty from "@/components/coach/CoachFileEmpty";
 import SessionBoard from "@/components/openings/SessionBoard";
 import OpeningFamilies from "@/components/openings/OpeningFamilies";
 import OpeningArchive from "@/components/openings/OpeningArchive";
-import { buildStory } from "@/components/openings/openingStory";
+import { START_FEN, buildStory } from "@/components/openings/openingStory";
 import { isNamedOpening, readsCleanly } from "@/components/openings/openingNames";
 import { API } from "@/App";
 import { ANALYTICS_EVENTS, trackCurriculum } from "@/lib/analytics";
@@ -262,7 +263,33 @@ function Recent({ items }) {
   );
 }
 
-const PAGE = "experience-page experience-learning-page experience-repertoire-page cg-page cg-page--wide";
+/* The read takes a few seconds. The board is already there, in its place, so
+   the page does not jump when the coach has something to say. */
+function Reading() {
+  return (
+    <div data-testid="opening-reading">
+      <p className="cg-eyebrow">Your openings</p>
+      <h1 className="cg-title">Reading your openings.</h1>
+      <p className="cg-lede">I am going through your games. This takes a few seconds.</p>
+      <div className="mt-8 grid items-center gap-x-12 gap-y-5 sm:mt-10 lg:grid-cols-[minmax(0,34.125rem)_minmax(0,1fr)]">
+        <div className="experience-board-stage opacity-40 [&_.board-stage-board]:!bg-transparent" aria-hidden="true">
+          <LichessBoard
+            fen={START_FEN}
+            viewOnly
+            interactive={false}
+            showDests={false}
+            showCoordinates={false}
+          />
+        </div>
+        <div className="flex justify-center">
+          <ChessLoader label="Looking for your next step" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const PAGE = "experience-page experience-repertoire-page cg-page cg-page--wide";
 
 export default function OpeningRepertoire({ user }) {
   const reduce = Boolean(useReducedMotion());
@@ -276,7 +303,7 @@ export default function OpeningRepertoire({ user }) {
     setState({ data: null, failed: false });
     fetch(`${API}/openings/coach`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((data) => live && setState({ data, failed: !data?.assessment }))
+      .then((data) => live && setState(data?.assessment ? { data, failed: false } : { data: null, failed: true }))
       .catch(() => live && setState({ data: null, failed: true }));
     return () => {
       live = false;
@@ -312,77 +339,76 @@ export default function OpeningRepertoire({ user }) {
 
   const openLibrary = params.get("view") === "library";
 
-  if (failed) {
-    return (
-      <Layout user={user}>
-        <main className={PAGE} data-testid="opening-repertoire-page">
-          <h1 className="cg-title">Your openings did not load.</h1>
-          <p className="cg-lede">Nothing is lost. Try once more.</p>
-          <button
-            type="button"
-            className="cg-primary-action mt-6"
-            onClick={() => setAttempt((n) => n + 1)}
-          >
-            Try again
-          </button>
-          <OpeningArchive hasGames={false} openLibrary={openLibrary} />
-        </main>
-      </Layout>
-    );
-  }
-
-  if (!data) {
-    return (
-      <Layout user={user}>
-        <div className="grid min-h-[60vh] place-items-center">
-          <ChessLoader label="Reading your openings" />
-        </div>
-      </Layout>
-    );
-  }
-
   const named = (families) => (families || []).filter((f) => isNamedOpening(f.name));
-  const white = named(data.repertoire?.white);
-  const black = named(data.repertoire?.black);
-  const recent = (data.recent_developments || []).filter((e) => readsCleanly(e.text));
-  const noGames = !data.assessment.games_read;
+  const white = named(data?.repertoire?.white);
+  const black = named(data?.repertoire?.black);
+  const recent = (data?.recent_developments || []).filter((e) => readsCleanly(e.text));
+  const noGames = Boolean(data) && !data.assessment?.games_read;
 
+  let top;
+  if (failed) {
+    top = (
+      <>
+        <h1 className="cg-title">Your openings did not load.</h1>
+        <p className="cg-lede">Nothing is lost. Try once more.</p>
+        <button
+          type="button"
+          className="cg-primary-action mt-6"
+          onClick={() => setAttempt((n) => n + 1)}
+        >
+          Try again
+        </button>
+      </>
+    );
+  } else if (!data) {
+    top = <Reading />;
+  } else if (noGames) {
+    top = (
+      <>
+        <p className="cg-eyebrow">Your openings</p>
+        <h1 className="cg-title">{data.assessment.headline}</h1>
+        <div className="mt-6 max-w-[46rem]">
+          <CoachFileEmpty what="I have no games of yours to read yet." testid="openings-empty" />
+        </div>
+      </>
+    );
+  } else {
+    top = (
+      <>
+        <Assessment assessment={data.assessment} session={rec} />
+        {rec ? <Session rec={rec} reduce={reduce} onStart={onStart} /> : <NoSession />}
+      </>
+    );
+  }
+
+  // The read can take a few seconds, so the folds at the bottom are one
+  // unchanging element: opened while the coach reads, they stay open.
   return (
     <Layout user={user}>
-      <motion.main
-        initial={reduce ? false : { opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className={PAGE}
-        data-testid="opening-repertoire-page"
-      >
-        {noGames ? (
-          <>
-            <p className="cg-eyebrow">Your openings</p>
-            <h1 className="cg-title">{data.assessment.headline}</h1>
-            <div className="mt-6 max-w-[46rem]">
-              <CoachFileEmpty what="I have no games of yours to read yet." testid="openings-empty" />
-            </div>
-          </>
-        ) : (
-          <>
-            <Assessment assessment={data.assessment} session={rec} />
-            {rec ? <Session rec={rec} reduce={reduce} onStart={onStart} /> : <NoSession />}
-          </>
-        )}
+      <main className={PAGE} data-testid="opening-repertoire-page" aria-busy={!data && !failed}>
+        <motion.div
+          key={failed ? "failed" : data ? "ready" : "reading"}
+          initial={reduce ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {top}
 
-        {data.continue && <ContinueLesson lesson={data.continue} />}
-        {recent.length > 0 && <Recent items={recent} />}
+          {data?.continue && <ContinueLesson lesson={data.continue} />}
+          {recent.length > 0 && <Recent items={recent} />}
 
-        {(white.length > 0 || black.length > 0) && (
-          <section className="mt-12 sm:mt-16" data-testid="opening-families">
-            <Heading note="Grouped by family. Open one to see how it starts.">Openings you play</Heading>
-            <OpeningFamilies white={white} black={black} reduce={reduce} />
-          </section>
-        )}
+          {(white.length > 0 || black.length > 0) && (
+            <section className="mt-12 sm:mt-16" data-testid="opening-families">
+              <Heading note="Grouped by family. Open one to see how it starts.">
+                Openings you play
+              </Heading>
+              <OpeningFamilies white={white} black={black} reduce={reduce} />
+            </section>
+          )}
+        </motion.div>
 
-        <OpeningArchive hasGames={!noGames} openLibrary={openLibrary} />
-      </motion.main>
+        <OpeningArchive hasGames={!failed && !noGames} openLibrary={openLibrary} />
+      </main>
     </Layout>
   );
 }

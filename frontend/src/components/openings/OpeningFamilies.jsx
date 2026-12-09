@@ -37,10 +37,14 @@ function studiedNote(studied = {}) {
   return "";
 }
 
-// "Italian Game: Giuoco Pianissimo" reads as "Giuoco Pianissimo" under its family.
-const shortVariation = (name) => {
-  const tail = String(name || "").split(":").slice(1).join(":").trim();
-  return tail || String(name || "");
+// "Italian Game: Giuoco Pianissimo 4.c3" reads as "Giuoco Pianissimo" under its
+// family: the imported names carry move lists, and the board shows the moves.
+const lineNames = (family) => {
+  const names = (family.variations || []).map((v) => {
+    const name = String(v.name || "").replace(/[\s.]*\d+\..*$/, "").trim();
+    return name.split(":").slice(1).join(":").trim() || name;
+  });
+  return [...new Set(names)].filter((n) => n && n !== family.name);
 };
 
 /** The family's first moves, developing on the board when the row opens. */
@@ -95,7 +99,9 @@ function FamilyRow({ family, side, open, onToggle, reduce }) {
               showCoordinates={false}
             />
           ) : (
-            <span className="block aspect-square w-full bg-muted/50" />
+            <span className="grid aspect-square w-full place-items-center bg-muted/50 font-heading text-lead font-semibold text-muted-foreground">
+              {family.name.charAt(0)}
+            </span>
           )}
         </span>
         <span className="min-w-0 flex-1">
@@ -134,12 +140,12 @@ function FamilyRow({ family, side, open, onToggle, reduce }) {
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                {family.variations?.length > 0 && (
+                {lineNames(family).length > 0 && (
                   <>
                     <p className="text-note font-semibold text-foreground">Lines you have met</p>
                     <ul className="mt-1.5 space-y-1 text-note text-muted-foreground">
-                      {family.variations.map((v) => (
-                        <li key={v.name}>{shortVariation(v.name)}</li>
+                      {lineNames(family).map((n) => (
+                        <li key={n}>{n}</li>
                       ))}
                     </ul>
                   </>

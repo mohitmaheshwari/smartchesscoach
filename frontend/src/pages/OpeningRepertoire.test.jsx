@@ -146,3 +146,22 @@ test("a failed read says so and can be tried again; view=library opens the libra
   await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again").click());
   expect(calls.filter((c) => c === "/api/openings/coach")).toHaveLength(2);
 });
+
+test("while the coach reads, the page stands and the library already works", async () => {
+  mockSearch = "view=library";
+  let answer;
+  global.fetch = jest.fn((url) => url === "/api/openings/coach"
+    ? new Promise((r) => { answer = () => r({ ok: true, json: async () => DATA }); })
+    : Promise.resolve({ ok: true, json: async () => ({ openings: [{ key: "a", name: "Alekhine", color: "black" }] }) }));
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root.render(<OpeningRepertoire user={{ user_id: "u" }} />));
+  await act(async () => {});
+  expect(q("opening-reading")).not.toBeNull();
+  const library = q("opening-library");
+  expect(library.textContent).toContain("Alekhine");
+  await act(async () => answer());
+  expect(q("opening-session")).not.toBeNull();
+  expect(q("opening-library")).toBe(library);
+});
