@@ -139,6 +139,12 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
                     detail=f"You can only import games from your linked Lichess account ({linked_lichess}). Unlink first to change accounts."
                 )
 
+    return await import_newest_games(user.user_id, platform, username)
+
+
+async def import_newest_games(user_id: str, platform: str, username: str) -> dict:
+    """Store a player's newest games and queue them, the first game they will
+    open going in first. Shared by POST /import-games and Lichess connect."""
     from services.standard_chess import without_variants
 
     games_to_import = []
@@ -208,17 +214,17 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
         # The same identity the background sync uses, so a game it already
         # imported is recognised here instead of being stored a second time.
         platform_game_id, game_url = platform_identity_from_pgn(game_data['pgn'], platform)
-        identity = [{"user_id": user.user_id, "pgn": game_data['pgn']}]
+        identity = [{"user_id": user_id, "pgn": game_data['pgn']}]
         if platform_game_id:
-            identity += [{"user_id": user.user_id, "platform": platform,
+            identity += [{"user_id": user_id, "platform": platform,
                           "platform_game_id": platform_game_id},
-                         {"user_id": user.user_id, "url": game_url}]
+                         {"user_id": user_id, "url": game_url}]
         existing = await db.games.find_one({"$or": identity})
         if existing:
             continue
 
         game = Game(
-            user_id=user.user_id,
+            user_id=user_id,
             **game_data
         )
         doc = game.model_dump()
@@ -244,7 +250,7 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
     from services.first_game import FIRST_GAME_PRIORITY, pick_first_game, queue_row
     first_id = None
     if imported_docs and not await db.games.find_one(
-            {"user_id": user.user_id, "is_analyzed": True}, {"_id": 1}):
+            {"user_id": user_id, "is_analyzed": True}, {"_id": 1}):
         first_id = pick_first_game(imported_docs)["game_id"]
         imported_docs.sort(key=lambda d: d["game_id"] != first_id)
     for doc in imported_docs:
@@ -253,7 +259,7 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
             # high priority so they jump ahead of bulk re-analysis
             # jobs (priority=0). Worker sorts priority DESC, queued_at ASC.
             await db.analysis_queue.insert_one(queue_row(
-                doc, user.user_id,
+                doc, user_id,
                 FIRST_GAME_PRIORITY if doc["game_id"] == first_id else 10))
         except Exception as q_err:
             logger.error(f"Failed to queue game {doc['game_id']} for analysis: {q_err}")
@@ -263,14 +269,14 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
         try:
             from gamification_service import add_xp, increment_stat, check_and_award_achievements, update_streak
             for _ in range(imported_count):
-                await add_xp(user.user_id, "game_imported")
-                await increment_stat(user.user_id, "games_imported")
+                await add_xp(user_id, "game_imported")
+                await increment_stat(user_id, "games_imported")
 
             # First game achievement
             if imported_count >= 1:
-                await check_and_award_achievements(user.user_id, "games_imported", imported_count)
+                await check_and_award_achievements(user_id, "games_imported", imported_count)
 
-            await update_streak(user.user_id)
+            await update_streak(user_id)
         except Exception as gam_err:
             logger.warning(f"Gamification update error (non-critical): {gam_err}")
 

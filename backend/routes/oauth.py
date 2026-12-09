@@ -24,7 +24,7 @@ import logging
 import os
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from routes.auth import get_current_user, User
 from services.player_country import country_from_lichess_profile, country_update_fields
@@ -111,8 +111,30 @@ async def lichess_connect(request: Request, user: User = Depends(get_current_use
     return RedirectResponse(url=auth_url)
 
 
+async def _import_lichess_games(user_id: str, username: str) -> None:
+    """Bring in the games of an account that was just connected.
+
+    The newest thirty first, as onboarding does it, so a student with no
+    reviewed game yet gets theirs analysed next; then the ordinary sync for
+    the months behind them. Each is tried on its own."""
+    from journey_service import sync_user_games
+    from routes.analysis import import_newest_games
+
+    try:
+        got = await import_newest_games(user_id, "lichess", username)
+        logger.info(f"[OAUTH] Imported {got['imported']} Lichess games for {user_id}")
+    except Exception as e:
+        logger.warning(f"[OAUTH] Lichess import failed for {user_id}: {e}")
+    try:
+        user_doc = await db.users.find_one({"user_id": user_id})
+        if user_doc:
+            await sync_user_games(db, user_id, user_doc)
+    except Exception as e:
+        logger.warning(f"[OAUTH] Lichess sync failed for {user_id}: {e}")
+
+
 @router.get("/lichess/callback")
-async def lichess_callback(code: str = None, state: str = None, error: str = None):
+async def lichess_callback(background_tasks: BackgroundTasks, code: str = None, state: str = None, error: str = None):
     """
     Lichess OAuth callback. Exchanges code for token, fetches profile, imports games.
     """
@@ -215,13 +237,8 @@ async def lichess_callback(code: str = None, state: str = None, error: str = Non
     # Clean up state
     await db.oauth_states.delete_one({"state": state})
 
-    # Auto-import recent games
-    try:
-        from journey_service import sync_user_games
-        await sync_user_games(db, user_id, platform="lichess")
-        logger.info(f"[OAUTH] Auto-imported Lichess games for {user_id}")
-    except Exception as e:
-        logger.warning(f"[OAUTH] Auto-import failed (non-fatal): {e}")
+    # After the redirect: the player should land back on the site at once.
+    background_tasks.add_task(_import_lichess_games, user_id, lichess_username)
 
     # Redirect to frontend
     frontend_url = os.environ.get("FRONTEND_URL", "")
