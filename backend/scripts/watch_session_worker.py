@@ -348,7 +348,9 @@ def openai_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
 # checker calls started together and one read it half-written ("JSON Parse error: Unexpected
 # EOF"); the CLI restored a backup itself, and the call waited 60 s to retry. So: at most
 # CLAUDE_LANES at once, starts spaced CLAUDE_START_GAP_S apart, and a config clash retries fast.
-CLAUDE_LANES = 2
+# 2026-12-09: with both sides' stops a game has twice the stops, and 2 lanes made a 16-stop game
+# spend 162 s writing. The clash came from simultaneous STARTS, which the gap below spaces out.
+CLAUDE_LANES = int(os.environ.get("WATCH_CLAUDE_LANES") or 2)
 CLAUDE_START_GAP_S = 1.5
 _claude_gate = threading.Semaphore(CLAUDE_LANES)
 _claude_start_lock = threading.Lock()

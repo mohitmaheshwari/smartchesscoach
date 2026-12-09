@@ -78,7 +78,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
       .catch(() => {});
     return () => { alive = false; };
   }, []);
-  const watchNav = watchOn ? [{ name: 'Watch with coach', href: '/watch', icon: PlayCircle }] : [];
+  const watchNav = watchOn ? [{ name: 'Watch with coach', href: '/watch', icon: PlayCircle, bar: 'Watch' }] : [];
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const prevUnreadCountRef = useRef(0);
