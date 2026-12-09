@@ -1789,8 +1789,8 @@ const CoachPlay = ({ user }) => {
     return null;
   }, []);
 
-  const startGame = async () => {
-    await actuallyStartGame();
+  const startGame = async (options) => {
+    await actuallyStartGame(options);
   };
 
   // Long-lived listeners and timers call only callbacks from the latest
@@ -1804,7 +1804,12 @@ const CoachPlay = ({ user }) => {
     pollCoachMessagesRef.current = pollCoachMessages;
   });
 
-  const actuallyStartGame = async () => {
+  const actuallyStartGame = async ({ gameMode: gameModeOverride } = {}) => {
+    // The setup screen may start a game in a mode it has only just chosen —
+    // when the coached game is gated but an uncoached one is not, it switches
+    // to "play" and starts in the same click. `setGameMode` is not visible in
+    // this closure on that tick, so the caller passes the mode as well.
+    const effectiveGameMode = gameModeOverride || gameMode;
     sessionLifecycleRequestRef.current += 1;
     const lifecycleRequest = sessionLifecycleRequestRef.current;
     startRequestRef.current += 1;
@@ -1817,6 +1822,9 @@ const CoachPlay = ({ user }) => {
     track(ANALYTICS_EVENTS.FUNNEL_PWC_STARTED);
     setShowPreGameStreakPopup(false);
     setLoading(true);
+    // An earlier refusal must not follow the student into a game he is
+    // allowed to play: the in-game upsell modal is keyed on this.
+    setUpgradeInfo(null);
     // Reset emotional state tracking for new game
     setBlundersThisGame(0);
 
@@ -1838,7 +1846,7 @@ const CoachPlay = ({ user }) => {
       const canonical = canonicalRes.ok ? await canonicalRes.json() : null;
       if (!ownsStart()) return;
       const context = canonical?.coaching_context;
-      const canonicalRule = coachPlayFocusRule(context, gameMode);
+      const canonicalRule = coachPlayFocusRule(context, effectiveGameMode);
       if (context) {
         trainingFocusCognitivGap = context.primary_focus?.topic_key || null;
         setFocusRule(canonicalRule);
@@ -1895,7 +1903,7 @@ const CoachPlay = ({ user }) => {
       const requestBody = {
         user_color: selectedColor,
         time_control: timeControl,
-        game_mode: gameMode, // "coach" (with captions) or "play" (no coaching)
+        game_mode: effectiveGameMode, // "coach" (with captions) or "play" (no coaching)
       };
       if (unifiedExperience) {
         requestBody.experience_version = "unified_v1";
@@ -1956,18 +1964,20 @@ const CoachPlay = ({ user }) => {
         // Surface as upsell modal, not an error toast.
         if (response.status === 402 && data.detail && typeof data.detail === "object") {
           setUpgradeInfo(data.detail);
-          if (unifiedExperience) {
-            setExperienceConfig((current) => ({
-              ...(current || {}),
-              access: {
-                ...(current?.access || {}),
-                coach: {
-                  ...data.detail,
-                  allowed: false,
-                },
+          // Both setup screens read this. Legacy used to be skipped here, and
+          // its only other answer -- the modal below -- is in the game
+          // screen's tree, which is not mounted yet: the student pressed
+          // Start and nothing happened at all.
+          setExperienceConfig((current) => ({
+            ...(current || {}),
+            access: {
+              ...(current?.access || {}),
+              coach: {
+                ...data.detail,
+                allowed: false,
               },
-            }));
-          }
+            },
+          }));
           setLoading(false);
           return;
         }
@@ -1989,16 +1999,16 @@ const CoachPlay = ({ user }) => {
       if (data.session?.experience_version === "unified_v1") {
         track(ANALYTICS_EVENTS.PWC_UNIFIED_SESSION_STARTED, {
           experience_version: "unified_v1",
-          game_mode: data.session?.game_mode || gameMode,
+          game_mode: data.session?.game_mode || effectiveGameMode,
           has_selected_opening: Boolean(selectedOpening),
           entry_source: requestBody.entry_source,
         });
       }
       if (data.coaching_context) {
-        const canonicalRule = coachPlayFocusRule(data.coaching_context, gameMode);
+        const canonicalRule = coachPlayFocusRule(data.coaching_context, effectiveGameMode);
         setFocusRule(canonicalRule);
         setShowFocusBanner(!unifiedExperience && Boolean(canonicalRule));
-      } else if (gameMode === "play") {
+      } else if (effectiveGameMode === "play") {
         setFocusRule(null);
         setShowFocusBanner(false);
       }
@@ -2022,10 +2032,10 @@ const CoachPlay = ({ user }) => {
       }
 
       // Add gameMode to URL so we can verify it without asking
-      console.log("[CoachPlay] URL update: gameMode=", gameMode, "sessionId=", data.session?.session_id);
-      const newUrl = `/play-with-coach?mode=${gameMode}&session=${data.session?.session_id || 'unknown'}`;
+      console.log("[CoachPlay] URL update: gameMode=", effectiveGameMode, "sessionId=", data.session?.session_id);
+      const newUrl = `/play-with-coach?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}`;
       console.log("[CoachPlay] Setting URL to:", newUrl);
-      window.history.replaceState({ gameMode, sessionId: data.session?.session_id }, '', newUrl);
+      window.history.replaceState({ gameMode: effectiveGameMode, sessionId: data.session?.session_id }, '', newUrl);
 
       // Clear all coaching state at game start (especially important for Play Mode)
       setCoachArrows([]);
@@ -2040,7 +2050,7 @@ const CoachPlay = ({ user }) => {
           console.log("[CoachPlay] Loaded", data.openingGuidance.all_ideas.length, "opening move ideas, branch:", data.openingGuidance.branch?.name || "default");
           setOpeningIdeas(data.openingGuidance.all_ideas);
           // PLAY MODE: Immediately clear any arrows that might get set from opening ideas
-          if (gameMode === "play") {
+          if (effectiveGameMode === "play") {
             setCoachArrows([]);
           }
         }
@@ -4028,7 +4038,11 @@ const CoachPlay = ({ user }) => {
     const timeSpent = moveStartTime ? (Date.now() - moveStartTime) / 1000 : 0;
 
     // GUARDIAN CHECK: Evaluate move before making it
-    // Skip if deviation check already evaluated this move via evaluate-pending
+    // Skip if deviation check already evaluated this move via evaluate-pending.
+    // Unified V1 is guarded too, but by the server inside evaluate-pending
+    // (unified_pwc_coaching._guardian_stop): handleFlowUserMove below gets the
+    // hold back and the coach panel shows the pause card. Calling /evaluate
+    // here as well would search the move twice and ask twice.
     const guardianResult = (
       unifiedExperience || deviationHandled
         ? null
@@ -4327,7 +4341,9 @@ const CoachPlay = ({ user }) => {
 
   // Pre-game setup screen
   // Trap deep-link: skip the setup form — auto-launch is in flight.
-  if (!gameStarted && trapFromUrl) {
+  // A refused start (402) is not in flight any more; show the setup screen,
+  // which can say so, instead of this line forever.
+  if (!gameStarted && trapFromUrl && !upgradeInfo) {
     return (
       <Layout user={user}>
         <div className="flex items-center justify-center h-[60vh] text-muted-foreground text-sm">

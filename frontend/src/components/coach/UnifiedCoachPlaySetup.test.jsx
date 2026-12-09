@@ -107,7 +107,12 @@ describe("UnifiedCoachPlaySetup", () => {
     );
   });
 
-  test("shows coaching access before start and routes to pricing", () => {
+  // Updated 2026-12-09. This test used to assert that a gated coach sent the
+  // student to /pricing, full stop. That was the defect: the same payload
+  // says `play.allowed: true`, so the product refused a game it allows, and a
+  // position chosen through "Play from here" went nowhere. The screen now
+  // follows the backend's two answers separately.
+  test("plays without coaching when the coach is gated but playing is not", () => {
     const startGame = jest.fn();
     const blocked = {
       ...allowedConfig,
@@ -123,6 +128,33 @@ describe("UnifiedCoachPlaySetup", () => {
     act(() => root.render(<Harness config={blocked} startGame={startGame} />));
 
     expect(container.textContent).toContain("Today’s free coached game has been used.");
+    expect(container.textContent).toContain("Play without coaching");
+    // The upgrade is still offered, just no longer as the only way out.
+    expect(container.textContent).toContain("See coaching access");
+
+    act(() => {
+      container.querySelector("[data-testid='unified-start-game']").click();
+    });
+
+    expect(startGame).toHaveBeenCalledWith({ gameMode: "play" });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  test("routes to pricing when the backend blocks playing as well", () => {
+    const startGame = jest.fn();
+    const blocked = {
+      ...allowedConfig,
+      access: {
+        coach: {
+          allowed: false,
+          message: "Today’s free coached game has been used.",
+          upgrade_url: "/pricing",
+        },
+        play: { allowed: false, reason: "blocked" },
+      },
+    };
+    act(() => root.render(<Harness config={blocked} startGame={startGame} />));
+
     expect(container.textContent).toContain("See coaching access");
 
     act(() => {
