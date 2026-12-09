@@ -120,15 +120,6 @@ export default function CoachLearn({ user }) {
                         {objective.what_to_do}
                       </p>
                     )}
-                    {watch && <WatchFor habit={watch} linkToLearn={false} />}
-                    {moments.length > 0 && (
-                      <div>
-                        <p className="text-body font-semibold text-foreground">Where it happened in your games</p>
-                        <div className="mt-4">
-                          <HabitMoments habit={habit} notation={notation} />
-                        </div>
-                      </div>
-                    )}
                     {!showExamples && !practice && (
                       <p className="text-body text-muted-foreground" data-testid="coach-learn-no-examples">
                         Your coach set this from your recent games.
@@ -151,11 +142,29 @@ export default function CoachLearn({ user }) {
                         <Swords className="h-4 w-4" /> Try it in a game
                       </Link>
                     )}
+                    {watch && <WatchFor habit={watch} linkToLearn={false} />}
+                    {moments.length > 0 && (
+                      <div>
+                        <p className="text-body font-semibold text-foreground">Where it happened in your games</p>
+                        <div className="mt-4">
+                          <HabitMoments habit={habit} notation={notation} />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <p className="text-body text-muted-foreground">
-                    None of the problems your coach can check showed up in your recent games.
-                  </p>
+                  <>
+                    <p className="text-body text-muted-foreground">
+                      None of the problems your coach can check showed up in your recent games.
+                    </p>
+                    <Link
+                      to="/play-with-coach"
+                      className="cg-primary-action mt-6 !px-5 !py-2.5 text-note"
+                      data-testid="coach-learn-play-game"
+                    >
+                      <Swords className="h-4 w-4" /> Play a game
+                    </Link>
+                  </>
                 )}
               </Section>
 
