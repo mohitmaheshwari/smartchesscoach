@@ -108,6 +108,7 @@ import OpeningGuide from "@/pages/OpeningGuide";
 
 // Prototype/demo pages — for design review, not feature surfaces
 import PrototypeInteractiveMoment from "@/pages/PrototypeInteractiveMoment";
+import NotFound from "@/pages/NotFound";
 
 // Components
 import { FloatingBoardSoundToggle } from "@/components/BoardSoundToggle";
@@ -918,6 +919,9 @@ function AppRouter() {
           {({ user }) => <ApplyMode user={user} />}
         </ProtectedRoute>
       } />
+
+      {/* Any address we do not know. Without it React Router draws nothing. */}
+      <Route path="*" element={<NotFound />} />
     </Routes>
     </ErrorBoundary>
     </div>
