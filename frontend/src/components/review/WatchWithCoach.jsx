@@ -64,12 +64,43 @@ const LINE_STYLE = {
   known_trap: line("The trap", "yellow"),
   looks_free: line("The capture", "red"),
   best: line("Best move", "green"),
+  // The viewer's own move at a stop, read by Stockfish (scope section 12).
+  yours: line("Your move", "blue"),
   // Your move was played, but the line after it did not happen: the punishment
   // the opponent missed (2026-12-08). Never labelled "In the game".
   missed: line("What they could have played", "red"),
   // Their mistake, and the punishment you missed (2026-12-09: stops on both sides).
   missed_you: line("What you could have played", "green"),
 };
+
+/**
+ * Arrows for the moves a beat talks about (Mohit, 2026-12-09: "c3 and d5 could have
+ * been with arrows ... this is all about making visualisation easier"). Every move the
+ * beat plays gets an arrow, numbered in order when there is more than one: the side that
+ * plays the line's first move in the line's colour, the other side in grey. When the
+ * position on the board is check (or mate), a red arrow from each checking piece to the king.
+ */
+export function beatArrows(frames, from, upto, step, brush) {
+  if (!frames) return [];
+  const last = Math.min(upto, frames.squares.length);
+  const out = [];
+  for (let k = from; k < last; k += 1) {
+    const [a, b] = frames.squares[k];
+    out.push([a, b, k % 2 === 0 ? brush : "paleGrey", last - from > 1 ? String(k - from + 1) : undefined]);
+  }
+  try {
+    const board = new Chess(frames.fens[Math.min(step, frames.fens.length - 1)]);
+    if (board.inCheck()) {
+      const side = board.turn();
+      const king = board.findPiece({ type: "k", color: side })[0];
+      const by = side === "w" ? "b" : "w";
+      for (const sq of board.attackers(king, by)) out.push([sq, king, "red"]);
+    }
+  } catch {
+    // a position chess.js refuses draws no check arrow
+  }
+  return out;
+}
 
 /** The style for a beat's board: the played line that did not happen is "missed". */
 function styleFor(stop, board) {
@@ -401,11 +432,14 @@ function WatchPlayer({ session, userColor, onClose }) {
   const [beatIdx, setBeatIdx] = useState(0);
   const [answering, setAnswering] = useState(false);
   const [answer, setAnswer] = useState(null); // {san, key}
+  // The coach's reading of the viewer's own move: {loading} | {say, line, tier, ...} | {failed}.
+  const [tried, setTried] = useState(null);
   const [paused, setPaused] = useState(false);
   const [voice, setVoice] = useState(false);
   const [lineStep, setLineStep] = useState(0);
   const [answerFen, setAnswerFen] = useState(null);
   const { speak, speakTimed } = useVoice(voice);
+  const stopIdxRef = useRef(0);
   // True while the voice is driving the board's moves for this beat (the timer waits).
   const [voiceLed, setVoiceLed] = useState(false);
   const reached = useRef(new Set());
@@ -423,9 +457,12 @@ function WatchPlayer({ session, userColor, onClose }) {
   const rememberRef = useRef(null);
 
   const stop = stops[stopIdx] || null;
+  stopIdxRef.current = stopIdx;
   const beats = stop?.beats || [];
   const beat = phase === "stop" ? beats[beatIdx] : null;
-  const shownLine = beat && beat.board !== "position" ? stop.lines[beat.board] : null;
+  const tryLine = phase === "stop" && beatIdx === 0 && tried?.line?.length ? { moves: tried.line } : null;
+  const shownLine = tryLine || (beat && beat.board !== "position" ? stop.lines[beat.board] : null);
+  const shownUpto = tryLine ? tryLine.moves.length : (beat?.upto || 0);
   const lineFrames = useMemo(() => (shownLine ? replaySan(stop.fen, shownLine.moves) : null), [shownLine, stop]);
 
   useEffect(() => {
@@ -453,6 +490,7 @@ function WatchPlayer({ session, userColor, onClose }) {
         setPhase("stop");
         setBeatIdx(0);
         setAnswer(null);
+        setTried(null);
         setAnswering(false);
         if (!reached.current.has(stopIdx)) {
           reached.current.add(stopIdx);
@@ -495,11 +533,24 @@ function WatchPlayer({ session, userColor, onClose }) {
 
   useEffect(() => {
     if (!beat || !lineFrames || voiceLed) return undefined;
-    const upto = Math.min(beat.upto, lineFrames.fens.length - 1);
+    const upto = Math.min(shownUpto, lineFrames.fens.length - 1);
     if (lineStep >= upto) return undefined;
     const t = setTimeout(() => setLineStep((s) => s + 1), LINE_STEP_MS);
     return () => clearTimeout(t);
-  }, [beat, lineFrames, lineStep, voiceLed]);
+  }, [beat, lineFrames, lineStep, voiceLed, shownUpto]);
+
+  // The viewer's move, read: the board plays its line as the voice says it.
+  useEffect(() => {
+    if (!tried?.say || !tried.line) return;
+    setLineStep(0);
+    const led = tried.line.length > 0 && speakTimed(
+      planSpokenBeat(tried.say, tried.line, 0, tried.line.length),
+      (step) => setLineStep((s) => Math.max(s, step)),
+      () => setVoiceLed(false),
+    );
+    setVoiceLed(Boolean(led));
+    if (!led) speak(tried.say);
+  }, [tried]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (phase === "end" && !finished.current) {
@@ -556,14 +607,14 @@ function WatchPlayer({ session, userColor, onClose }) {
     lastMove = null;
     if (answering && answerFen) fen = answerFen;
     if (shownLine && lineFrames) {
-      const style = styleFor(stop, beat.board) || LINE_STYLE.played;
+      const style = tryLine ? LINE_STYLE.yours : (styleFor(stop, beat.board) || LINE_STYLE.played);
       boardLabel = style;
       const step = Math.min(lineStep, lineFrames.fens.length - 1);
       fen = lineFrames.fens[step];
       if (step > 0) lastMove = lineFrames.squares[step - 1];
-      const next = lineFrames.squares[step] && step < beat.upto ? lineFrames.squares[step] : null;
-      if (step === 0 && lineFrames.squares[0]) arrows = [[...lineFrames.squares[0], style.brush]];
-      else if (next) arrows = [[...next, style.brush]];
+      const beatFrom = tryLine ? 0
+        : (prevBeat && prevBeat.board === beat.board ? Math.min(prevBeat.upto, beat.upto) : 0);
+      arrows = beatArrows(lineFrames, beatFrom, shownUpto, step, style.brush);
     }
   }
 
@@ -574,11 +625,30 @@ function WatchPlayer({ session, userColor, onClose }) {
     setAnswer({ san: m.san, key: key || null });
     setAnswerFen(m.fen);
     track(ANALYTICS_EVENTS.WATCH_STOP_ANSWERED, { stop_index: stopIdx + 1, action: "moved" });
-    setTimeout(() => {
-      setAnswering(false);
-      setAnswerFen(null);
-      setBeatIdx(1);
-    }, 900);
+    // Mohit, 2026-12-09: the viewer's own move is where the coach starts (scope section 12).
+    setTried({ loading: true });
+    const forStop = stopIdx;
+    fetch(`${API}/coach/watch/${session.game_id}/try`, {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ply: stop.ply, san: m.san }),
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+      .then((body) => {
+        if (stopIdxRef.current !== forStop) return;
+        setAnswering(false);
+        setAnswerFen(null);
+        setTried(body);
+      })
+      .catch(() => {
+        if (stopIdxRef.current !== forStop) return;
+        setTried({ failed: true });
+        setTimeout(() => {
+          setAnswering(false);
+          setAnswerFen(null);
+          setBeatIdx(1);
+        }, 900);
+      });
   };
 
   const showMe = () => {
@@ -637,7 +707,16 @@ function WatchPlayer({ session, userColor, onClose }) {
       </>
     );
   } else if (phase === "stop" && stop) {
-    if (beatIdx === 0 && !answering) {
+    if (beatIdx === 0 && tried?.loading) {
+      actions = null;
+    } else if (beatIdx === 0 && tried?.say) {
+      actions = (
+        <Button onClick={() => setBeatIdx(1)} className={`${PILL} flex-1 lg:flex-none`}
+                data-testid="watch-try-continue">
+          Now the coach's lines <ArrowRight className="w-4 h-4" />
+        </Button>
+      );
+    } else if (beatIdx === 0 && !answering) {
       actions = (
         <>
           <Button variant="outline" onClick={() => setAnswering(true)} className={`${PILL} flex-1 lg:flex-none`}
@@ -791,10 +870,17 @@ function WatchPlayer({ session, userColor, onClose }) {
                     Move a piece on the board.
                   </p>
                 )}
-                {answer && (
+                {answer && tried?.say && (
+                  <div className="rounded-card bg-muted px-4 py-3" data-testid="watch-answer">
+                    <Chip className={`${LINE_STYLE.yours.chip} mb-2`}>{LINE_STYLE.yours.label}</Chip>
+                    <p className="text-body leading-relaxed" data-testid="watch-try-say">{tried.say}</p>
+                  </div>
+                )}
+                {answer && !tried?.say && (
                   <p className="rounded-card bg-muted px-4 py-3 text-note" data-testid="watch-answer">
                     You chose <span className="font-semibold">{answer.san}</span>.{" "}
-                    {answer.key ? ANSWER_NOTE[answer.key] : "Let's see what the coach looked at."}
+                    {tried?.loading ? "Your coach is looking at it..."
+                      : (answer.key ? ANSWER_NOTE[answer.key] : "Let's see what the coach looked at.")}
                   </p>
                 )}
 

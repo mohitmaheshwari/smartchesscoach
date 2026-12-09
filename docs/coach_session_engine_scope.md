@@ -653,3 +653,41 @@ Now, with the voice on:
   board's line (another line, a square) move nothing.
 - If the voice does not start within 2.5 seconds (no voice on the device), the board falls
   back to the old clock. Voice off: the old clock, unchanged.
+
+## 12. The player's own move is where the coach starts (Mohit, 2026-12-09)
+
+Mohit: "it asks me what do you play here; when I play my move, it doesn't give me
+anything on that, that should be the starting point if I click that option."
+
+Was: after the player moved a piece, the coach said one line only if the move was one of
+its own lines ("That is what was played in the game"), else "Let's see what the coach
+looked at", and went straight on to its own lines.
+
+Now:
+
+- The move goes to Stockfish (`POST /api/coach/watch/{game_id}/try`, depth 16 on the
+  server, a few seconds). The coach answers first: how good the move is (the best move,
+  a good move, playable but the better move is named, or a mistake with the better move
+  named, or "still keeps you better"), whether it is one of the stop's lines, then the
+  line that follows it, one sentence per move, saying what each move takes, a fork, a
+  trapped piece or mate, and who is better at the end of the line.
+- The board plays that line as the voice says each move (section 11), labelled "Your
+  move". Then "Now the coach's lines" goes on to the stop as before.
+- The words are built from the engine's line and the board walker's facts only, no model,
+  so nothing in them can be made up. When the guess is the opponent's move, it says "for
+  them". If Stockfish cannot answer, the coach goes on to its lines as before.
+
+## 13. Arrows for every move the coach talks about (Mohit, 2026-12-09)
+
+Mohit: "c3 and d5 could have been with arrows ... this watch with coach is all about
+making visualisation easier and better for students"; and the mate in e61fceff move 13.
+
+Was: one arrow, for the next move of the line only.
+
+Now, on every line the board plays (the coach's beats and the player's own move):
+
+- Each move of the beat has an arrow, numbered 1, 2, 3 in order when there is more than
+  one. The side that plays the line's first move gets the line's colour; the other side's
+  replies are grey.
+- When the position on the board is check or mate, a red arrow runs from each checking
+  piece to the king.

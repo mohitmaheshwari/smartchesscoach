@@ -4,6 +4,7 @@ GET  /api/coach/watch/availability   is Watch on for this user (the per-user fla
 GET  /api/coach/watch/games          the player's recent games, each with its Watch state and ETA
 GET  /api/coach/watch/{game_id}      the session, or where it is: preparing / not_started / failed
 POST /api/coach/watch/{game_id}      ask for a session (queues the game; the worker builds it)
+POST /api/coach/watch/{game_id}/try  the viewer's own move at a stop: Stockfish reads it (scope section 12)
 
 Sessions are built off the request path by backend/scripts/watch_session_worker.py.
 These handlers only read watch_sessions and write one watch_queue row.
@@ -16,7 +17,10 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from routes.auth import User, get_current_user
 from services.access_scope import user_scope_filter
@@ -206,3 +210,45 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
          "attempts": {"$lt": MAX_PRESSED_RETRIES}},
         {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None}})
     return await _state(game_id)
+
+
+class TryMove(BaseModel):
+    ply: int
+    san: str
+
+
+TRY_TIMEOUT_S = 25
+
+
+def _judge_try_sync(fen: str, san: str, mover_is_user: bool, lines: Dict[str, Any]) -> Dict[str, Any]:
+    import chess.engine
+
+    from config import STOCKFISH_PATH
+    from services.watch_session.try_move import judge_try
+    with chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH) as eng:
+        eng.configure({"Threads": 1, "Hash": 64})
+        return judge_try(eng, fen, san, mover_is_user, lines)
+
+
+@router.post("/{game_id}/try")
+async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current_user)):
+    """The viewer moved a piece at a stop: how good the move is, and the line after it."""
+    if not await _enabled(user):
+        raise HTTPException(status_code=404, detail="Not available")
+    await _owned_game(game_id, user)
+    doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
+    stop = next((s for s in (doc or {}).get("stops") or []
+                 if s.get("ply") == body.ply and s.get("status") == "passed"), None)
+    if not stop:
+        raise HTTPException(status_code=404, detail="No stop at this move")
+    from services.watch_session.view import public_stop
+    lines = public_stop(stop)["lines"]
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_judge_try_sync, stop["fen"], body.san[:12], bool(stop.get("is_user")), lines),
+            timeout=TRY_TIMEOUT_S)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except asyncio.TimeoutError as exc:
+        logger.warning("watch try timed out for %s ply %s", game_id, body.ply)
+        raise HTTPException(status_code=504, detail="The coach took too long to read this move") from exc
