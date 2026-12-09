@@ -94,11 +94,33 @@ def _coaching_context_flag_enabled() -> bool:
     ).lower() == "true"
 
 
+COACHING_CONTEXT_ALL_ROLES = "all"
+
+
 def _coaching_context_rollout_roles() -> set[str]:
+    """The roles the Home coaching context is open to.
+
+    `all` is understood as every role, and exists because enumerating roles
+    silently excluded people. The list was `admin,super_admin`; extending it
+    to `admin,super_admin,user` still shut out the 2 accounts whose role is
+    literally `student` (measured against production 2026-12-09, over the 83
+    accounts with a coach file: 78 `user`, 2 `student`, 2 `super_admin`, 1
+    `admin`). A rollout that means "everyone" should not have to know the full
+    set of role names, and should not break when a new one is added.
+
+    The default is unchanged, so this on its own opens nothing.
+    """
     raw = os.environ.get(
         "COACHING_CONTEXT_V1_ROLES", "admin,super_admin"
     )
     return {role.strip().lower() for role in raw.split(",") if role.strip()}
+
+
+def _role_is_in_rollout(user_role: str) -> bool:
+    roles = _coaching_context_rollout_roles()
+    if COACHING_CONTEXT_ALL_ROLES in roles:
+        return True
+    return str(user_role or "").strip().lower() in roles
 
 
 def _pic_rollout_roles() -> set[str]:
@@ -140,7 +162,7 @@ def _instruction_fields_eligible(user_role: Optional[str]) -> bool:
     )
     context_eligible = (
         _coaching_context_flag_enabled()
-        and normalised in _coaching_context_rollout_roles()
+        and _role_is_in_rollout(normalised)
     )
     return pwc_eligible or _pic_fields_eligible(normalised) or context_eligible
 
@@ -1021,7 +1043,7 @@ async def build_coaching_context(
         db, user_id, user_doc=user_doc
     )
     user_role = str((user_doc or {}).get("role") or "").strip().lower() or "user"
-    legacy_eligible = user_role in _coaching_context_rollout_roles()
+    legacy_eligible = _role_is_in_rollout(user_role)
     if not (legacy_eligible or complete_access.enabled):
         return None
 
