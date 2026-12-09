@@ -852,7 +852,9 @@ _HABIT_RX = re.compile(
     r"\b(?:times|of your games)\b|\bworking on\b", re.I)
 _ABSOLUTE_RX = re.compile(
     r"\byou(?:'ve)? (?:always|never)\b|\bevery time you\b|"
-    r"\byou\b[^.]*\bevery (?:single )?game\b", re.I)
+    # "you can't win every game" is a comfort, not a claim about him
+    r"\byou\b(?!\s+(?:can't|cannot|won't|don't (?:have|need) to)\b)"
+    r"[^.]*\bevery (?:single )?game\b", re.I)
 _INVENTED_RX = re.compile(
     r"\b(?:[Yy]esterday|[Ll]ast (?:week|month|night)|[Tt]he other day|"
     r"[Ee]arlier today)\b|\bgame against [A-Z]\w+")
@@ -1126,6 +1128,14 @@ def student_briefing(student: StudentContext) -> str:
                 student.past_answers, student.known_difficulties,
                 student.practice_outcomes)):
         return ""
+    # He is working on one thing. His commonest mistake carries a rule of its
+    # own, and where the objective is something else the coach gave him both.
+    read = student.game_read or {}
+    habit = read.get("habit") or {}
+    objective = (student.current_objective or {}).get("what_to_do")
+    if objective and habit.get("rule") and habit["rule"] != objective:
+        student = replace(student, game_read={
+            **read, "habit": {k: v for k, v in habit.items() if k != "rule"}})
     return describe_student(student, GameConversationState())
 
 

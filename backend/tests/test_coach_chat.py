@@ -106,6 +106,17 @@ def test_two_students_are_coached_on_their_own_objective():
     assert MATE in two.state["prompts"][0] and SAFETY not in two.state["prompts"][0]
 
 
+def test_he_is_given_one_rule_to_work_on():
+    # his commonest mistake is one thing, the objective chosen for him another
+    both = StudentContext(**{**SAFE_STUDENT.__dict__,
+                             "current_objective": MATE_STUDENT.current_objective})
+    briefing = cc.student_briefing(both)
+    assert MATE in briefing and SAFETY not in briefing
+    assert "Leaving a piece where it can be taken" in briefing
+    assert both.game_read["habit"]["rule"] == SAFETY          # his file is untouched
+    assert SAFETY in cc.student_briefing(SAFE_STUDENT)
+
+
 def test_with_no_model_at_all_two_students_still_get_different_true_answers():
     down = says(TimeoutError())
     one = ask("What should I work on?", student=SAFE_STUDENT, llm=down)
@@ -425,6 +436,7 @@ def test_the_rule_is_taken_off_before_it_is_sent(monkeypatch, question, quoted):
 @pytest.mark.parametrize("text, check", [
     ("You always leave pieces hanging.", "absolute_claim_about_student"),
     ("You never look at checks.", "absolute_claim_about_student"),
+    ("You do this in every game.", "absolute_claim_about_student"),
     ("You've left a piece hanging 52 times.", "uncounted_number"),
     ("You've really improved at this.", "unmeasured_change"),
     ("You're impulsive.", "unmeasured_change"),
@@ -446,6 +458,7 @@ def test_an_invented_fact_about_him_is_refused(text, check):
     "You've left a piece where it can be taken 37 times in your last 30 games.",
     "I don't know yet whether you're good at endgames.",
     "I shouldn't have said you always lose on time.",
+    "You can't win every game.",
     "I shouldn\u2019t have said you always lose on time.",
     "In your last game, Kh8 was the move that cost you.",
     "I haven't seen you play the Sicilian, so I can't say.",
