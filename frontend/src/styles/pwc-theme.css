@@ -249,6 +249,25 @@
     padding-top: 0.45rem;
     padding-bottom: 0.45rem;
   }
+
+  /* What the coach just said is read without opening the sheet: the move list
+     waits behind the handle, and the card gives its padding to the words.
+     Before this one line showed of "dxc3 takes back: your knight is gone". */
+  .pwc-coach-col:not(.pwc-sheet-open) .pwc-peek-hide {
+    display: none;
+  }
+  .pwc-coach-col:not(.pwc-sheet-open) .pwc-coach-scroll {
+    padding: 0.5rem 0.75rem;
+  }
+  .pwc-coach-col:not(.pwc-sheet-open) .pwc-coach-said {
+    padding: 0.5rem 0.75rem;
+  }
+  .pwc-coach-col:not(.pwc-sheet-open) .pwc-coach-said > * + * {
+    margin-top: 0.25rem;
+  }
+  .pwc-coach-col:not(.pwc-sheet-open) .pwc-coach-said > p {
+    font-size: 15px;
+  }
 }
 
 /* ≥ 1024px — two-column, sheet styling off */

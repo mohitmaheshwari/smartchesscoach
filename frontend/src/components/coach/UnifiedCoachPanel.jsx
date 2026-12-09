@@ -176,7 +176,7 @@ const UnifiedCoachPanel = ({
           </Button>
         </div>
       ) : (
-        <div className="flex flex-1 items-center py-8">
+        <div className={openingVoice?.speaking ? "flex-1" : "flex flex-1 items-center py-8"}>
           <div className="w-full">
             {!openingVoice?.speaking && <><p className="font-serif text-xl text-foreground">
               {isCoachThinking
@@ -218,7 +218,7 @@ const UnifiedCoachPanel = ({
             ) : (
               <Button
                 variant="outline"
-                className="mt-5"
+                className={openingVoice?.speaking ? "" : "mt-5"}
                 onClick={() => setHelpOpen(true)}
                 data-testid="unified-ask-coach"
               >
