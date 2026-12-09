@@ -1505,6 +1505,185 @@ def student_read(doc: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+# --------------------------------------------------------------------------
+# How he decides: board facts about his own moves, over a bounded window
+# --------------------------------------------------------------------------
+# Measured on prod 2026-12-09 over all 827,259 `move_observations` rows. These
+# are what a typical move looks like in this corpus, kept as constants so one
+# student's read needs one query instead of two. Same pattern as PEER_RATES.
+TYPICAL = {
+    "forcing": 0.304,      # the move was a check, a capture or otherwise forcing
+    "capture": 0.240,
+    "check": 0.093,
+    "critical": 0.187,     # the position was a moment that decided something
+    "seconds": 7.9,
+}
+# Below this relative distance from typical, a rate is just ordinary and must
+# not be read as a preference. A rule of thumb for legibility, not a
+# significance test: the reviewer's instruction is that outperforming a group
+# is not a prerequisite for saying anything, and equally that an active move
+# is not by itself an attacking preference.
+STANDS_OUT = 0.25
+# Measured 2026-12-09, five students with 28,818 to 91,457 moves each:
+#   forcing  28.7 / 29.6 / 29.7 / 31.1 / 33.0 %   (typical 30.4)
+#   capture  22.0 / 24.1 / 24.3 / 24.8 / 24.8 %   (typical 24.0)
+#   check     8.1 /  8.5 /  9.1 /  9.3 / 11.3 %   (typical  9.3)
+#   seconds   5.3 /  5.4 /  7.6 /  7.7 /  9.9     (typical  7.9)
+# So forcing and capture rates DO NOT separate students -- everybody plays
+# about three forcing moves in ten. Checks and time per move do. The read
+# below reports all of them with `typical` beside each, and the prompt tells
+# the coach that a rate close to typical says nothing about this person.
+DECISION_WINDOW_ROWS = 2000     # about 25-30 recent games; bounds the query
+QUICK_MOVE_SECONDS = 3.0
+ERROR_CP = 100                  # the label this codebase already uses
+CLEARLY_AHEAD_CP = 200
+
+
+def _share(part: Any, whole: Any) -> Optional[float]:
+    try:
+        part, whole = int(part), int(whole)
+    except (TypeError, ValueError):
+        return None
+    return round(part / whole, 4) if whole else None
+
+
+def _reading(rate: Optional[float], typical: float) -> Dict[str, Any]:
+    """A rate, what typical looks like, and whether it is worth a word."""
+    out: Dict[str, Any] = {"rate": rate, "typical": typical}
+    if rate is None or not typical:
+        out["verdict"] = "unknown"
+        return out
+    gap = (rate - typical) / typical
+    out["verdict"] = ("higher" if gap >= STANDS_OUT
+                      else "lower" if gap <= -STANDS_OUT
+                      else "typical")
+    return out
+
+
+def _decision_pipeline(user_id: str) -> List[Dict[str, Any]]:
+    """One bounded pass over his recent moves.
+
+    `eval_before` is WHITE-relative, so it is flipped by the row's colour
+    before it can mean "he was ahead". Reading it as the student's made "he
+    was winning" backwards for every black game once already.
+    """
+    student_eval = {"$cond": [{"$eq": ["$color", "white"]},
+                              "$eval_before",
+                              {"$multiply": ["$eval_before", -1]}]}
+    is_error = {"$gte": [{"$ifNull": ["$cp_loss", 0]}, ERROR_CP]}
+    ahead = {"$gte": [student_eval, CLEARLY_AHEAD_CP]}
+    behind = {"$lte": [student_eval, -CLEARLY_AHEAD_CP]}
+    pressed = {"$ifNull": ["$time_flag", False]}
+    return [
+        {"$match": {"user_id": user_id}},
+        {"$sort": {"derived_at": -1}},
+        {"$limit": DECISION_WINDOW_ROWS},
+        {"$group": {
+            "_id": None,
+            "moves": {"$sum": 1},
+            "games": {"$addToSet": "$game_id"},
+            "forcing": {"$sum": {"$cond": ["$was_forcing", 1, 0]}},
+            "capture": {"$sum": {"$cond": ["$was_capture", 1, 0]}},
+            "check": {"$sum": {"$cond": ["$was_check", 1, 0]}},
+            "critical": {"$sum": {"$cond": ["$was_critical_moment", 1, 0]}},
+            "critical_best": {"$sum": {"$cond": ["$found_best_in_critical", 1, 0]}},
+            "seconds_total": {"$sum": {"$ifNull": ["$time_spent_seconds", 0]}},
+            "seconds_known": {"$sum": {"$cond": [
+                {"$gt": [{"$ifNull": ["$time_spent_seconds", 0]}, 0]}, 1, 0]}},
+            "quick": {"$sum": {"$cond": [{"$and": [
+                {"$gt": [{"$ifNull": ["$time_spent_seconds", 0]}, 0]},
+                {"$lt": ["$time_spent_seconds", QUICK_MOVE_SECONDS]}]}, 1, 0]}},
+            "errors": {"$sum": {"$cond": [is_error, 1, 0]}},
+            "pressed": {"$sum": {"$cond": [pressed, 1, 0]}},
+            "pressed_errors": {"$sum": {"$cond": [
+                {"$and": [pressed, is_error]}, 1, 0]}},
+            "ahead": {"$sum": {"$cond": [ahead, 1, 0]}},
+            "ahead_errors": {"$sum": {"$cond": [
+                {"$and": [ahead, is_error]}, 1, 0]}},
+            "behind": {"$sum": {"$cond": [behind, 1, 0]}},
+            "behind_errors": {"$sum": {"$cond": [
+                {"$and": [behind, is_error]}, 1, 0]}},
+            "threat_ignored": {"$sum": {"$cond": ["$ignored_opponent_threat", 1, 0]}},
+            "threat_answered": {"$sum": {"$cond": ["$responded_to_threat", 1, 0]}},
+        }},
+    ]
+
+
+async def recent_decision_profile(db, user_id: str) -> Dict[str, Any]:
+    """How he has been deciding lately, from board facts about his own moves.
+
+    Deliberately NOT a classifier and NOT a score. Every number here is a
+    count of something the board or the clock settles -- was the move a check,
+    did it capture, how long did it take, was he ahead -- divided by the moves
+    we looked at, with the corpus-typical rate beside it. The reasoning about
+    what any of it means belongs to the coach, not here.
+
+    Bounded to the most recent `DECISION_WINDOW_ROWS` observations so that a
+    student with 91,457 of them costs the same as one with 400.
+    """
+    try:
+        rows = await db.move_observations.aggregate(
+            _decision_pipeline(user_id)).to_list(length=1)
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("decision profile unavailable: %s", exc)
+        return {}
+    if not rows:
+        return {}
+    r = rows[0]
+    moves = r.get("moves") or 0
+    if moves < 100:
+        # Too little to say anything about how he decides. Saying it anyway is
+        # how "you are impulsive" gets written from four fast moves.
+        return {"moves_read": moves, "too_few": True}
+
+    seconds_known = r.get("seconds_known") or 0
+    average_seconds = (round((r.get("seconds_total") or 0) / seconds_known, 1)
+                       if seconds_known else None)
+
+    out: Dict[str, Any] = {
+        "moves_read": moves,
+        "games_read": len(r.get("games") or []),
+        "forcing": _reading(_share(r.get("forcing"), moves), TYPICAL["forcing"]),
+        "captures": _reading(_share(r.get("capture"), moves), TYPICAL["capture"]),
+        "checks": _reading(_share(r.get("check"), moves), TYPICAL["check"]),
+        "error_rate": _share(r.get("errors"), moves),
+    }
+    if average_seconds is not None:
+        out["seconds_per_move"] = _reading(average_seconds, TYPICAL["seconds"])
+        out["seconds_per_move"]["average"] = average_seconds
+        out["quick_moves"] = _share(r.get("quick"), seconds_known)
+
+    # Circumstances. Each is reported only when there were enough moves in it
+    # to divide by, and always beside his own overall rate, because "he errs
+    # 12% of the time when behind" means nothing without what he usually does.
+    circumstances: List[Dict[str, Any]] = []
+    for key, label, n_key, e_key in (
+            ("time_pressure", "when his clock was short", "pressed", "pressed_errors"),
+            ("ahead", "when he was clearly ahead", "ahead", "ahead_errors"),
+            ("behind", "when he was clearly behind", "behind", "behind_errors")):
+        n = r.get(n_key) or 0
+        if n >= 30:
+            circumstances.append({
+                "key": key, "label": label, "moves": n,
+                "error_rate": _share(r.get(e_key), n),
+                "his_usual": out["error_rate"]})
+    if circumstances:
+        out["circumstances"] = circumstances
+
+    chances = (r.get("threat_ignored") or 0) + (r.get("threat_answered") or 0)
+    if chances >= 20:
+        out["answering_threats"] = {
+            "chances": chances,
+            "missed_rate": _share(r.get("threat_ignored"), chances)}
+
+    critical = r.get("critical") or 0
+    if critical >= 30:
+        out["critical_moments"] = {
+            "moments": critical,
+            "found_best_rate": _share(r.get("critical_best"), critical)}
+    return out
+
+
 async def read_student(db, user_id: str) -> Dict[str, Any]:
     """`student_read` for one user, straight from the store."""
     doc = await db[COLLECTION].find_one({"user_id": user_id}, {"_id": 0})

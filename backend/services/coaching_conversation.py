@@ -126,6 +126,14 @@ class StudentContext:
     # students ever has -- so for almost everybody this is the only thing
     # that makes the coach someone who knows them.
     game_read: Optional[Dict[str, Any]] = None
+    # How he has been deciding lately, from
+    # player_coach_file.recent_decision_profile: checks/captures/forcing rates
+    # against the corpus-typical rate, time per move, error rate when his clock
+    # was short or he was clearly ahead or behind, and how often he answered a
+    # threat. Board and clock facts only -- no classifier, no score, and each
+    # rate arrives with "typical" beside it so an ordinary rate reads as
+    # ordinary instead of as a personality.
+    decisions: Optional[Dict[str, Any]] = None
     is_developer_testing: bool = False
 
 
@@ -443,13 +451,18 @@ def describe_game_read(read: Optional[Dict[str, Any]]) -> List[str]:
     for item in read.get("better_than_peers") or []:
         if item.get("title") is None:
             continue
+        # Supporting information, not the bar for calling something a strength.
+        # The reviewer's instruction, 2026-12-09: "outperforming peers or
+        # achieving statistical significance is not a prerequisite for
+        # recognising good chess." The board-checked strengths further down
+        # stand on their own; this line only adds that others at his level
+        # find this harder than he does.
         lines.append(
-            f"  - He is BETTER than players at his level at: {item['title']} "
-            f"(he goes wrong {_pct(item.get('rate'))} of the time against "
-            f"{_pct(item.get('peer_rate'))} for them, over {item.get('chances')} "
-            "chances). This is a real strength, measured against his own level. "
-            "Say so when the position shows it; it is the kind of thing nobody "
-            "ever tells a club player.")
+            f"  - He also does this better than most players at his level: "
+            f"{item['title']} (he goes wrong {_pct(item.get('rate'))} of the "
+            f"time against {_pct(item.get('peer_rate'))} for them, over "
+            f"{item.get('chances')} chances). Extra weight behind a compliment, "
+            "not the reason one is allowed.")
     for item in read.get("worse_than_peers") or []:
         if item.get("title") is None:
             continue
@@ -495,11 +508,114 @@ def _pct(value: Any) -> str:
         return "?"
 
 
+def describe_decisions(profile: Optional[Dict[str, Any]]) -> List[str]:
+    """How he has been deciding lately: board facts, with their limits.
+
+    The reviewer's instruction, 2026-12-09: "An active move does not
+    automatically establish an attacking preference. A quick move does not
+    automatically establish impulsiveness. Allow the AI to reason about
+    observations and their limitations."
+
+    So each rate arrives with the corpus-typical rate beside it and an
+    explicit verdict of higher / lower / typical, and the coach is told in
+    words that a typical rate is not a trait. Measured 2026-12-09: forcing-move
+    rates across five students ran 28.7% to 33.0% against a typical 30.4%, so
+    for most students most of these lines say "ordinary" -- which is the
+    honest thing for them to say.
+    """
+    if not profile or profile.get("too_few"):
+        return []
+    lines: List[str] = [
+        "HOW HE HAS BEEN DECIDING (counts of what the board and the clock "
+        "settle, over his last %s moves in %s games; each has the typical "
+        "rate for players in our corpus beside it):"
+        % (profile.get("moves_read"), profile.get("games_read"))]
+
+    named = (("checks", "moves that gave check"),
+             ("captures", "moves that captured"),
+             ("forcing", "forcing moves (checks, captures and the like)"))
+    for key, label in named:
+        item = profile.get(key) or {}
+        verdict = item.get("verdict")
+        if verdict in (None, "unknown"):
+            continue
+        if verdict == "typical":
+            # The two numbers stay, because hiding them would be hiding
+            # evidence -- but the sentence has to say outright that the gap is
+            # noise. "11% against a typical 9% -- ORDINARY" reads as a
+            # contradiction and invites exactly the inference it is meant to
+            # block.
+            lines.append(f"  - {label}: {_pct(item.get('rate'))} against a "
+                         f"typical {_pct(item.get('typical'))}. That gap is too "
+                         "small to mean anything and almost every student sits "
+                         "here, so it says nothing about him. Do not build a "
+                         "preference on it or mention it.")
+        else:
+            lines.append(f"  - {label}: {_pct(item.get('rate'))} against a typical "
+                         f"{_pct(item.get('typical'))} -- noticeably {verdict}. "
+                         "Worth noticing. It is a tendency in his moves, not a "
+                         "personality; check it against this position before "
+                         "saying it.")
+
+    secs = profile.get("seconds_per_move") or {}
+    if secs.get("verdict") and secs["verdict"] != "unknown":
+        quick = profile.get("quick_moves")
+        tail = (f" About {_pct(quick)} of his moves took under three seconds."
+                if quick is not None else "")
+        if secs["verdict"] == "typical":
+            lines.append(f"  - He takes about {secs.get('average')}s a move, and "
+                         f"typical is {secs.get('typical')}s -- ORDINARY.{tail}")
+        else:
+            lines.append(
+                f"  - He takes about {secs.get('average')}s a move against a "
+                f"typical {secs.get('typical')}s -- noticeably {secs['verdict']}."
+                f"{tail} Fast is not the same as careless and slow is not the "
+                "same as careful; if it matters here, ask him rather than "
+                "concluding.")
+
+    for c in profile.get("circumstances") or []:
+        rate, usual = c.get("error_rate"), c.get("his_usual")
+        bit = (f"  - {c.get('label')}: he went wrong on {_pct(rate)} of "
+               f"{c.get('moves')} moves, against {_pct(usual)} across all his "
+               "moves.")
+        try:
+            if rate is not None and usual:
+                bit += (" That is worse than usual for him."
+                        if float(rate) > float(usual) * 1.25
+                        else " That is better than usual for him."
+                        if float(rate) < float(usual) * 0.8
+                        else " About the same as usual for him.")
+        except (TypeError, ValueError):
+            pass
+        lines.append(bit)
+
+    threats = profile.get("answering_threats") or {}
+    if threats.get("chances"):
+        lines.append(f"  - When his opponent threatened something, he did not "
+                     f"answer it {_pct(threats.get('missed_rate'))} of the time, "
+                     f"over {threats['chances']} chances.")
+
+    crit = profile.get("critical_moments") or {}
+    if crit.get("moments"):
+        lines.append(f"  - In the {crit['moments']} positions that decided "
+                     f"something, he found the best move "
+                     f"{_pct(crit.get('found_best_rate'))} of the time. This is "
+                     "low for almost everyone, so it is not a fault of his "
+                     "unless it is far from the others.")
+
+    lines.append("  None of this is a trait, a type or a score. It is what his "
+                 "recent moves happened to be. Use a line only where this "
+                 "position gives it something to connect to, and prefer asking "
+                 "him over telling him what he was thinking.")
+    return lines
+
+
 def describe_student(student: StudentContext, state: GameConversationState) -> str:
     lines: List[str] = []
     if student.rating is not None:
         lines.append(f"Student's rating: about {student.rating}.")
     lines.extend(describe_game_read(student.game_read))
+    lines.extend(describe_decisions(student.decisions))
     if student.known_difficulties:
         # Provenance matters: these are HIS words about himself, picked from a
         # list we offered him. That is worth more than a detector fire in some
@@ -535,9 +651,10 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
                          "you a real reason not to -- changing the subject every "
                          "session is how a student ends up working on nothing.")
     if student.strengths:
-        lines.append("Things he has actually done well, each one a real move in a "
-                     "real game of his (these are board-checked, so you may say "
-                     "them as facts): "
+        lines.append("GOOD CHESS HE HAS ACTUALLY PLAYED, each one a real move in "
+                     "a real game of his (board-checked, so you may say them as "
+                     "facts). He does not have to beat anyone's average for these "
+                     "to count -- a good decision is a good decision: "
                      + " ".join(str(s.get("text") or "").strip()
                                 for s in student.strengths if s.get("text")))
         lines.append("Say so when this position shows one of these again. Do not "

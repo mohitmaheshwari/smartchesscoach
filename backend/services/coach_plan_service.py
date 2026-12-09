@@ -522,8 +522,10 @@ def cause_from(answers: Sequence[Mapping[str, Any]], qid: Optional[str] = None) 
 SIGNS = {
     "landing": ("The three looks",
                 "Before any piece lands, look from that square: pieces close by, knight jumps, and long lines to the edge."),
-    "king_attack": ("Who is near my king?",
-                    "When their pieces gather near your king, ask what they are threatening there, and answer it before your own plan."),
+    # Same correction as the rule below: "gather near" is the counting idea in
+    # softer words. What the student can look for is a forcing move.
+    "king_attack": ("Is anything hitting my king?",
+                    "When they aim at your king, find the check or the capture they have, and answer that before your own plan."),
     "fork": ("Two at once", "Before every move, look for a move that attacks two of their pieces at once."),
     "pin": ("Pieces on one line", "When two of their pieces stand on one line, look for a piece of yours that can hit that line."),
     "skewer": ("Pieces on one line", "When two of their pieces stand on one line, look for a piece of yours that can hit that line."),
@@ -535,7 +537,13 @@ RULES = {
     "landing": [("three_looks_every_move", "Do the three looks before every move that puts a piece on a new square."),
                 ("three_looks_big_pieces", "Do the three looks before every queen and rook move."),
                 ("ask_what_can_take", "Before you let go of a piece, ask: what can take it there?")],
-    "king_attack": [("count_near_king", "Every move, count their pieces near your king. Two or more: deal with them first."),
+    # How MANY pieces stand near a king does not decide whether the king is in
+    # danger: two pieces aiming at nothing is quiet, and one knight with a
+    # check can be the whole game. Counting also teaches a habit that cannot be
+    # acted on -- "deal with them first" has no object. Replaced 2026-12-09
+    # with the thing a player can actually look for, which is a forcing move:
+    # a check or a capture coming at the king.
+    "king_attack": [("ask_forcing_threat", "Before you get on with your own plan, look at whether they have a check or a capture that comes at your king."),
                     ("ask_threat", "Before your own plan, ask: what did their last move threaten?")],
     "fork": [("forks_first", "Before every move, look for a fork, for you and for them."),
              ("checks_captures_attacks", "Before every move: checks, captures, then attacks.")],

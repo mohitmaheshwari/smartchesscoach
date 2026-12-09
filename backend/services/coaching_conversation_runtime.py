@@ -249,6 +249,17 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
     except Exception as exc:                               # noqa: BLE001
         logger.debug("game read unavailable: %s", exc)
 
+    # How he has been deciding lately. One bounded aggregation over his most
+    # recent observations -- never a scan of every row he has, because a
+    # student with 91,457 of them must not cost more than one with 400.
+    decisions: Optional[Dict[str, Any]] = None
+    try:
+        from services.player_coach_file import recent_decision_profile
+
+        decisions = await recent_decision_profile(db, user_id) or None
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("decision profile unavailable: %s", exc)
+
     current_objective: Optional[Dict[str, Any]] = None
     try:
         from services.focus_bridge import get_active_focus_bundle
@@ -342,6 +353,7 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
         strengths=tuple(strengths),
         practice_outcomes=practice_outcomes,
         game_read=game_read,
+        decisions=decisions,
         is_developer_testing=not_a_real_student
         or (developer_testing and not interpretations),
     )

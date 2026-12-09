@@ -42,6 +42,7 @@ from services import player_behaviour_reading as pbr  # noqa: E402
 from services.coaching_conversation import (  # noqa: E402
     GameConversationState,
     StudentContext,
+    describe_decisions,
     describe_game_read,
     describe_student,
 )
@@ -357,11 +358,24 @@ def test_the_briefing_hands_over_his_own_rule_verbatim():
     assert "Use those words, not your own" in text
 
 
-def test_the_briefing_gives_the_strength_with_both_rates():
+def test_the_briefing_gives_the_peer_comparison_with_both_rates():
     text = "\n".join(describe_game_read(student_read(mate_file())))
-    assert "BETTER than players at his level" in text
+    assert "better than most players at his level" in text
     assert "Punishing their mistakes" in text
     assert "20%" in text and "41%" in text
+
+
+def test_beating_peers_is_not_presented_as_the_bar_for_a_compliment():
+    """Reviewer, 2026-12-09: outperforming peers is not a prerequisite for
+    recognising good chess."""
+    text = "\n".join(describe_game_read(student_read(mate_file())))
+    assert "not the reason one is allowed" in text
+    # And the board-checked strengths say so in their own words.
+    full = describe_student(
+        StudentContext(rating=1458,
+                       strengths=({"text": "You found Nxd5+ when it mattered."},)),
+        GameConversationState())
+    assert "does not have to beat anyone's average" in full
 
 
 def test_the_briefing_forbids_a_personality_label_or_a_score():
@@ -454,9 +468,9 @@ def test_the_two_briefings_differ_in_substance_not_only_wording():
 
     assert "Missing checkmates" in mate and "Missing checkmates" not in skewer
     assert "Missing skewers" in skewer and "Missing skewers" not in mate
-    # Only one of them has a measured strength, and only one has a repertoire.
-    assert "BETTER than players at his level" in mate
-    assert "BETTER than players at his level" not in skewer
+    # Only one of them has a measured peer edge, and only one has a repertoire.
+    assert "better than most players at his level" in mate
+    assert "better than most players at his level" not in skewer
     assert "e4 Nf3" in skewer and "e4 Nf3" not in mate
 
 
@@ -595,3 +609,102 @@ def test_a_real_focus_instruction_still_wins_over_the_habit_rule():
 
     assert captured.get("called")
     assert ctx.current_objective["what_to_do"] == "Count his checks before you move."
+
+
+# ------------------------------------------- how he decides (observations, not traits)
+
+def test_an_ordinary_rate_is_called_ordinary():
+    """Measured 2026-12-09: forcing-move rates across five students ran
+    28.7% to 33.0% against a typical 30.4%. So for most students this line
+    must say "this tells you nothing", or the coach will invent a preference
+    from the corpus average."""
+    from services.player_coach_file import TYPICAL
+
+    profile = {
+        "moves_read": 1800, "games_read": 26,
+        "forcing": {"rate": TYPICAL["forcing"], "typical": TYPICAL["forcing"],
+                    "verdict": "typical"},
+    }
+    text = "\n".join(describe_decisions(profile))
+    assert "too small to mean anything" in text
+    assert "almost every student sits here" in text
+    assert "says nothing about him" in text
+    # The old wording put "11% against a typical 9%" beside the word ORDINARY,
+    # which reads as a contradiction and invites the inference it should block.
+    assert "ORDINARY" not in text
+
+
+def test_a_rate_that_stands_out_is_offered_as_a_tendency_not_a_personality():
+    profile = {
+        "moves_read": 1800, "games_read": 26,
+        "checks": {"rate": 0.113, "typical": 0.093, "verdict": "higher"},
+    }
+    text = "\n".join(describe_decisions(profile))
+    assert "noticeably higher" in text
+    assert "not a personality" in text
+
+
+def test_fast_is_not_called_careless():
+    """Reviewer: a quick move does not automatically establish impulsiveness."""
+    profile = {"moves_read": 1800, "games_read": 26,
+               "seconds_per_move": {"average": 5.3, "typical": 7.9,
+                                    "verdict": "lower"},
+               "quick_moves": 0.41}
+    text = "\n".join(describe_decisions(profile))
+    assert "Fast is not the same as careless" in text
+    for word in ("impulsive", "rushed", "reckless"):
+        assert word not in text.lower()
+
+
+def test_too_few_moves_says_nothing_at_all():
+    assert describe_decisions({"moves_read": 40, "too_few": True}) == []
+    assert describe_decisions(None) == []
+
+
+def test_a_circumstance_is_given_against_his_own_usual_rate():
+    """"He errs 12% when behind" means nothing without what he usually does."""
+    profile = {"moves_read": 1800, "games_read": 26, "error_rate": 0.10,
+               "circumstances": [{"key": "behind", "label": "when he was clearly behind",
+                                  "moves": 120, "error_rate": 0.20,
+                                  "his_usual": 0.10}]}
+    text = "\n".join(describe_decisions(profile))
+    assert "when he was clearly behind" in text
+    assert "against 10% across all his moves" in text
+    assert "worse than usual for him" in text
+
+
+def test_the_closing_line_refuses_traits_types_and_scores():
+    profile = {"moves_read": 1800, "games_read": 26,
+               "checks": {"rate": 0.113, "typical": 0.093, "verdict": "higher"}}
+    text = "\n".join(describe_decisions(profile))
+    assert "None of this is a trait, a type or a score" in text
+
+
+def test_the_profile_reaches_the_full_briefing():
+    text = describe_student(
+        StudentContext(rating=1200, decisions={
+            "moves_read": 1800, "games_read": 26,
+            "checks": {"rate": 0.113, "typical": 0.093, "verdict": "higher"}}),
+        GameConversationState())
+    assert "HOW HE HAS BEEN DECIDING" in text
+
+
+def test_the_white_relative_eval_is_flipped_by_colour():
+    """`eval_before` is WHITE-relative. Reading it as the student's made
+    "he was winning" backwards for every black game once already."""
+    from services.player_coach_file import _decision_pipeline
+    import json
+
+    stage = json.dumps(_decision_pipeline("u"))
+    assert '"$multiply"' in stage
+    assert "eval_before" in stage and '"$eq": [\n' not in stage
+    # The flip must be conditioned on colour, not applied unconditionally.
+    assert "color" in stage
+
+
+def test_the_query_is_bounded_so_a_big_account_costs_the_same():
+    from services.player_coach_file import DECISION_WINDOW_ROWS, _decision_pipeline
+
+    stages = _decision_pipeline("u")
+    assert any(s.get("$limit") == DECISION_WINDOW_ROWS for s in stages)
+    assert stages[0]["$match"]["user_id"] == "u"
