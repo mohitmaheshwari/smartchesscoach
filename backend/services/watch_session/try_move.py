@@ -17,6 +17,7 @@ import chess.engine
 
 from services.watch_session.lines import (HYPO_PLAIN, LINE_PLIES, best, clip, end_cp, san_line, score_move,
                                           walk)
+from services.watch_session.purpose import line_purposes
 
 TRY_DEPTH = 16
 BEST_LOSS = 20         # within this of the best move, it is the best move in words
@@ -40,8 +41,10 @@ def _a(piece: str) -> str:
     return f"an {piece}" if piece[0] in "aeiou" else f"a {piece}"
 
 
-def _sentences(w: Dict[str, Any], sans: List[str], mover_is_user: bool) -> List[str]:
-    """One sentence per move of the shown line: who plays it, and what the board names."""
+def _sentences(w: Dict[str, Any], sans: List[str], mover_is_user: bool,
+               why: Optional[List[Optional[Dict[str, Any]]]] = None) -> List[str]:
+    """One sentence per move of the shown line: who plays it, what the board names, and
+    why it is played when the board proves a reason (scope section 15)."""
     caps = {c["i"]: c for c in w.get("captures") or []}
     events = {e["i"]: e for e in w.get("events") or []}
     out = []
@@ -59,6 +62,7 @@ def _sentences(w: Dict[str, Any], sans: List[str], mover_is_user: bool) -> List[
         if c:
             s += f", taking {'their' if by_user else 'your'} {c['took']}"
         e = events.get(i)
+        motifs = []
         if e:
             motifs = [m for m in e["motifs"] if m not in ("trapped piece", "free piece")]
             if "mate" in motifs:
@@ -67,6 +71,9 @@ def _sentences(w: Dict[str, Any], sans: List[str], mover_is_user: bool) -> List[
                 s += f", {_a(motifs[0])}"
             for t in e.get("trapped") or []:
                 s += f", and {'their' if by_user else 'your'} {t['piece']} is trapped"
+        reason = why[i] if why and i < len(why) else None
+        if reason and not motifs:
+            s += f", {reason['text']}"
         out.append(s + ".")
     return out
 
@@ -121,7 +128,9 @@ def judge_try(eng: chess.engine.SimpleEngine, fen: str, san: str, mover_is_user:
             "looks_free": "It is the capture the coach stops on here.",
             "best": None}.get(key) if key else None
 
-    say = [head] + ([note] if note else []) + _sentences(w, sans, mover_is_user)
+    user = board.turn if mover_is_user else not board.turn
+    why = line_purposes(board, list(pv)[:len(sans)], user)
+    say = [head] + ([note] if note else []) + _sentences(w, sans, mover_is_user, why)
     say.append(f"At the end of this line, {_verdict(after_cp, mover_is_user)}.")
     return {"san": move_san, "tier": tier, "best_san": best_san, "key": key,
             "line": sans, "say": " ".join(say)}
