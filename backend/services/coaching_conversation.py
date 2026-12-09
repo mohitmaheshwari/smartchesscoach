@@ -107,6 +107,10 @@ class StudentContext:
     # what he has actually said (player_accepted_causes), never guessed here.
     # Known tags: "misses_captures", "misses_checks", "leaves_pieces_takeable".
     difficulty_tags: Tuple[str, ...] = ()
+    # What he said he wants to change, in the words he tapped when he joined
+    # (users.player_motivation). His wish, not a finding about his chess. ""
+    # when he was not asked or did not say.
+    wants: str = ""
     # What this student is currently working on, from the one canonical reader
     # (services/focus_bridge). {"topic_key", "what_to_do", "since"} or None.
     # The coach should not change the subject every session.
@@ -658,6 +662,12 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
         lines.append(f"Student's rating: about {student.rating}.")
     lines.extend(describe_game_read(student.game_read))
     lines.extend(describe_decisions(student.decisions))
+    if student.wants:
+        lines.append("WHAT HE TOLD YOU HE WANTS, when he joined, in his own "
+                     f'words: "{student.wants}" He said it, so you may remind '
+                     "him that he said it. It is not evidence about his chess: "
+                     "never say his games show it unless something below does. "
+                     "Do not bring it up every time.")
     if student.known_difficulties:
         # Provenance matters: these are HIS words about himself, picked from a
         # list we offered him. That is worth more than a detector fire in some
@@ -1220,11 +1230,15 @@ async def decide_coaching_act(
     if llm is None:
         from llm_service import call_llm as llm  # imported late: tests inject a fake
 
+    # One objective, and what belongs to it: the same briefing Coach Chat uses.
+    from services.student_briefing import for_this_move, mixed_subjects, move_briefing
+
+    student = for_this_move(student)
     connection = _history_connection(facts, student)
     picked = describe_selection(why_here)
     prompt = (
         f"{describe_facts(facts)}\n\n"
-        f"--- what you know about this student ---\n{describe_student(student, state)}\n"
+        f"--- what you know about this student ---\n{move_briefing(student, state, facts)}\n"
         + (f"\n--- why this moment was put in front of you ---\n{picked}\n"
            if picked else "")
         + (f"\n--- why this moment may be worth a word ---\n{connection}\n"
@@ -1255,7 +1269,7 @@ async def decide_coaching_act(
         if str(payload.get("kind") or "").strip().lower() == "silent":
             return _coerce(payload, facts, attempts=attempts, violations=(), model=model)
 
-        violations = verify_act_text(payload, facts)
+        violations = verify_act_text(payload, facts) + mixed_subjects(payload, student)
         if not violations:
             return _coerce(payload, facts, attempts=attempts, violations=(), model=model)
 
@@ -1397,11 +1411,14 @@ async def respond_to_reply(
     """
     if llm is None:
         from llm_service import call_llm as llm
+    from services.student_briefing import for_this_move, mixed_subjects, move_briefing
+
+    student = for_this_move(student)
 
     prompt = (
         f"{describe_facts(facts)}\n\n"
         f"--- what you know about this student ---\n"
-        f"{describe_student(student, GameConversationState())}\n\n"
+        f"{move_briefing(student, GameConversationState(), facts)}\n\n"
         f"--- you asked him ---\n{asked.text}\n\n"
         f"--- he answered ---\n{reply.describe()}\n"
     )
@@ -1429,7 +1446,8 @@ async def respond_to_reply(
                                 "where": "payload"}]
             continue
 
-        violations = verify_act_text(payload, facts)
+        violations = verify_act_text(payload, facts) + mixed_subjects(
+            payload, student, asked=f"{asked.text} {reply.describe()}")
         if not violations:
             act = _coerce(payload, facts, attempts=attempts, violations=(), model=model)
             # The reply is kept verbatim alongside the coach's reading of it, so a

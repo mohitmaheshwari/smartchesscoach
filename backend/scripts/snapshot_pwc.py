@@ -159,7 +159,7 @@ PWC_CORPUS: List[Dict[str, Any]] = [
 PWC_COACH_CORPUS: List[Dict[str, Any]] = [
     {
         "scenario_id": "C01_capture_free_piece",
-        "comment": "Coach captures an undefended pawn — should fire coach_capture_free.",
+        "comment": "Coach captures an undefended pawn — should fire coach_capture.",
         "fen_before": "rnbqkbnr/ppp1pppp/8/3p4/8/2N5/PPPPPPPP/R1BQKBNR w KQkq - 0 1",
         "played_san": "Nxd5",
         "user_color": "black",

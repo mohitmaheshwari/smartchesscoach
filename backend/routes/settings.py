@@ -9,6 +9,8 @@ Endpoints:
 - PUT /settings/email-notifications - Update email notification preferences
 - POST /settings/test-email - Send test email
 - GET /onboarding/status - Check onboarding status
+- GET /onboarding/first-discovery/{game_id} - What the coach found in game one
+- POST /onboarding/first-discovery/{game_id}/answer - The student's answer to it
 - POST /settings/profile - Update profile settings
 - POST /settings/link-account - Link chess account
 """
@@ -70,6 +72,9 @@ class ProfileSettingsRequest(BaseModel):
     focus_intent: Optional[str] = None  # tactics, openings, endgames, stability
     player_motivation: Optional[str] = None  # compete, improve, learn, fun (self-declared "why are you here")
     self_assessed_level: Optional[str] = None  # one of SELF_ASSESSED_LEVELS
+    # The first lesson saves an answer as it is given. Until it ends, that
+    # must not mark onboarding finished.
+    still_in_lesson: bool = False
 
 
 class LinkAccountRequest(BaseModel):
@@ -229,6 +234,61 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     return {"needs_onboarding": True, "reason": "no_analyzed_games"}
 
 
+class FirstDiscoveryAnswer(BaseModel):
+    """A student's two taps on one moment from their own first game."""
+    idea: str                      # which of the moment's `ideas` they tapped
+    answer: str = ""               # their move on the board; "" = show me
+
+
+async def _first_discovery_game(game_id: str, user: User):
+    """The student's own game and its moment. Not a reviewer's view of it."""
+    from services.first_discovery import load_moment
+
+    game = await db.games.find_one(
+        {"game_id": game_id, "user_id": user.user_id},
+        {"_id": 0, "game_id": 1, "user_id": 1, "user_color": 1, "pgn": 1})
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return game, await load_moment(db, game)
+
+
+@router.get("/onboarding/first-discovery/{game_id}")
+async def get_first_discovery(game_id: str, user: User = Depends(get_current_user)):
+    """What the coach found in a new student's first game
+    (docs/meet_your_coach_scope.md, Scenes 6 and 7). Any part may be null."""
+    from services import first_discovery as fd
+
+    game, moment = await _first_discovery_game(game_id, user)
+    return {
+        "praise": await fd.praise_for(db, game),
+        "moment": fd.public_moment(game_id, moment) if moment else None,
+        "objective": await fd.objective_for(db, user.user_id, moment),
+    }
+
+
+@router.post("/onboarding/first-discovery/{game_id}/answer")
+async def answer_first_discovery(
+    game_id: str, data: FirstDiscoveryAnswer, user: User = Depends(get_current_user),
+):
+    from services import first_discovery as fd
+
+    _, moment = await _first_discovery_game(game_id, user)
+    if not moment:
+        raise HTTPException(status_code=404, detail="Moment not found")
+    idea = next((i for i in fd.ideas(moment["before"], moment["move"])
+                 if i["id"] == data.idea), None)
+    if idea is None:
+        raise HTTPException(status_code=422, detail="Unknown idea")
+    graded = fd.grade(moment, data.answer)
+    try:
+        await fd.remember(db, user_id=user.user_id, game_id=game_id, m=moment,
+                          idea=idea, graded=graded)
+    except Exception:
+        # They still get their answer; only the coach's memory of it is lost.
+        logger.exception("first discovery not stored for %s", user.user_id)
+    return graded
+
+
 @router.post("/settings/profile")
 async def update_profile_settings(req: ProfileSettingsRequest, user: User = Depends(get_current_user)):
     """
@@ -278,8 +338,11 @@ async def update_profile_settings(req: ProfileSettingsRequest, user: User = Depe
                 else "developing"
             )
 
-    update_data["onboarding_completed"] = True
-    update_data["onboarding_completed_at"] = datetime.now(timezone.utc).isoformat()
+    if not req.still_in_lesson:
+        update_data["onboarding_completed"] = True
+        update_data["onboarding_completed_at"] = datetime.now(timezone.utc).isoformat()
+    if not update_data:
+        return {"message": "Nothing to update"}
     
     await db.users.update_one(
         {"user_id": user.user_id},
@@ -296,7 +359,7 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     """
     global db
     from skill_calibration_service import classify_time_control
-    from journey_service import fetch_recent_chesscom_games, fetch_recent_lichess_games
+    from journey_service import fetch_newest_games
     
     platform = req.platform.lower()
     username = req.username.strip()
@@ -308,20 +371,17 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
         raise HTTPException(status_code=400, detail="Username is required")
     
     # Validate and fetch games
-    if platform == "chess.com":
-        games = await fetch_recent_chesscom_games(username)
-        if not games and games != []:
-            raise HTTPException(status_code=404, detail=f"Chess.com user '{username}' not found")
-        update_field = "chess_com_username"
-    else:
-        games = await fetch_recent_lichess_games(username)
-        update_field = "lichess_username"
+    # The newest games only: they are what the rating below is read from, and
+    # the student is watching this run. The sync fetchers return the OLDEST
+    # first, so the rating used to come from games months or years old.
+    games = await fetch_newest_games(username, platform, 20)
+    update_field = "chess_com_username" if platform == "chess.com" else "lichess_username"
     
     # Calculate performance rating from recent games
     assessed_rating = None
     if games:
         time_controls = {}
-        for g in games[:20]:
+        for g in games:
             tc = g.get("time_control") or g.get("time_class", "rapid")
             classified = classify_time_control(tc)
             if classified not in time_controls:

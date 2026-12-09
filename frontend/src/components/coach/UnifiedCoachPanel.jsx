@@ -25,12 +25,14 @@ const UnifiedCoachPanel = ({
   onPlayAnyway,
   onNewGame,
   onPostgameAction,
+  // While an opening is being practised its own card speaks, above this panel.
+  openingVoice,
 }) => {
   const navigate = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
   const primaryFocus = coachingContext?.primary_focus;
   const verdict = summary?.pattern_verdict;
-  const visibleMoment = activeMoment || stripMoment;
+  const visibleMoment = openingVoice?.speaking ? null : activeMoment || stripMoment;
 
   if (gameOver) {
     const unifiedSummary = summary?.unified_summary;
@@ -103,7 +105,7 @@ const UnifiedCoachPanel = ({
       data-testid="unified-coach-panel"
       aria-live="polite"
     >
-      <div className="pwc-hold-aside border-b border-border pb-4">
+      {!openingVoice?.practising && <div className="pwc-hold-aside border-b border-border pb-4">
         <div className="flex items-center gap-2">
           <Target className="h-4 w-4 text-emerald-700" />
           <p className="cg-eyebrow !mb-0">Today’s work</p>
@@ -116,7 +118,7 @@ const UnifiedCoachPanel = ({
             {primaryFocus.instruction_text}
           </p>
         )}
-      </div>
+      </div>}
 
       {activeMoment && pendingMove ? (
         <div className="rounded-2xl border border-red-300 lg:mt-5 bg-red-50/80 p-4 dark:bg-red-950/20">
@@ -174,9 +176,9 @@ const UnifiedCoachPanel = ({
           </Button>
         </div>
       ) : (
-        <div className="flex flex-1 items-center py-8">
+        <div className={openingVoice?.speaking ? "flex-1" : "flex flex-1 items-center py-8"}>
           <div className="w-full">
-            <p className="font-serif text-xl text-foreground">
+            {!openingVoice?.speaking && <><p className="font-serif text-xl text-foreground">
               {isCoachThinking
                 ? "I’m choosing my reply."
                 : isPlayerTurn
@@ -185,7 +187,7 @@ const UnifiedCoachPanel = ({
             </p>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               I’ll interrupt only when the position gives us something worth learning.
-            </p>
+            </p></>}
             {helpOpen ? (
               <div className="mt-5 grid gap-2" data-testid="unified-help-actions">
                 {canExplainLastMove && (
@@ -216,7 +218,7 @@ const UnifiedCoachPanel = ({
             ) : (
               <Button
                 variant="outline"
-                className="mt-5"
+                className={openingVoice?.speaking ? "" : "mt-5"}
                 onClick={() => setHelpOpen(true)}
                 data-testid="unified-ask-coach"
               >

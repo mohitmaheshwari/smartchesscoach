@@ -254,10 +254,31 @@ def _was_stopped(session: Mapping[str, Any]) -> bool:
                for d in session.get("coaching_decisions") or [])
 
 
+def _why_better(fen: str, played_san: str, better_san: str,
+                reply_line: Optional[List[str]]) -> tuple:
+    """(what the stronger move does, what the student's own move lets the
+    opponent do). Both are the opening coach's own checks of the board and the
+    engine's reply; a part they do not prove is None."""
+    from services.opening_coach import teaching_point, what_better_does, what_it_allows
+    reply = (reply_line or [None])[0]
+    good = bad = None
+    does = what_better_does(fen, played_san, better_san) or ""
+    # "Puts your knight on d4" only says the move over again.
+    if does and not does.startswith("The better move puts your "):  # allow-noncentral-caption: board fact
+        good = re.sub(r"(^|(?<=\. ))The better move ", "It ", does)  # allow-noncentral-caption: board fact
+    allows = what_it_allows(fen, played_san, better_san, reply)
+    if allows and allows.startswith("Then your opponent "):
+        bad = f"After {played_san}, {allows[len('Then '):]}"  # allow-noncentral-caption: board fact
+    elif allows and allows.startswith("Then the "):
+        bad = f"After {played_san} comes {reply}, and {allows[len('Then '):]}"  # allow-noncentral-caption: board fact
+    if not (good or bad):
+        good = (teaching_point(fen, played_san, better_san) or {}).get("why")
+    return good, bad
+
+
 async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
                  move: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """Judge the first move once, and write down what the student did."""
-    from services.opening_coach import teaching_point
     from services.opening_learning import (
         SOUND_CP, answer_was_just_shown, record_objective_evidence)
     from services.opening_practice_evidence import evaluate_practice_alternative
@@ -267,7 +288,7 @@ async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
     if done:
         return done
     snap = practice["objective"]
-    board = _board(practice["fen"])
+    board, allows = _board(practice["fen"]), None
     try:
         played = chess.Move.from_uci(move["uci"])
         better = board.parse_san(snap["better_san"])
@@ -287,14 +308,14 @@ async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
             text = "Good move. I had another one in mind, and yours is just as good."  # allow-noncentral-caption: engine fact
         else:
             verdict = "missed"
-            why = (teaching_point(practice["fen"], san, snap["better_san"]) or {}).get("why")
+            why, allows = _why_better(practice["fen"], san, board.san(better), checked.get("reply_line"))
             text = f"The stronger move was {board.san(better)}." + (f" {why}" if why else "")  # allow-noncentral-caption: engine fact
     lesson = snap.get("lesson_key") or practice.get("lesson_key")
     helped = bool(grades or practice.get("hint_used") or _was_stopped(session))
     mastery_key = (_lesson(lesson).get("canonical_key") or lesson) if lesson else None
     if mastery_key and not helped:
         helped = await answer_was_just_shown(db, session["user_id"], mastery_key, snap["key"])
-    grade = {"uci": move["uci"], "verdict": verdict, "text": text, "helped": helped}
+    grade = {"uci": move["uci"], "verdict": verdict, "text": text, "allows": allows, "helped": helped}
     # One writer: two requests can be looking at the same move.
     claimed = await db.coach_sessions.update_one(
         {"session_id": session["session_id"],
@@ -315,6 +336,26 @@ def _clean(text: Optional[str]) -> Optional[str]:
     return text if text and len(text) <= NOTE_MAX and not re.search(r"\d", bare) else None
 
 
+def _coach_words(last: Mapping[str, Any], user_color: str,
+                 history: List[Mapping[str, Any]]) -> Optional[str]:
+    """What the coach's card would say of the coach's last move, when that is a
+    capture or a threat to something of the student's."""
+    if _board(last.get("fen_before")) is None:
+        return None
+    try:
+        from services.live_v5_teaching import coach_move_narration_for_live_move
+        said = coach_move_narration_for_live_move(
+            fen_before=last["fen_before"], played_san=last["move"], user_color=user_color,
+            move_history_san=[m["move"] for m in history if m.get("move")],
+            full_move_number=chess.Board(last["fen_before"]).fullmove_number,
+            better_reply=bool(last.get("better_reply")))
+    except Exception:
+        logger.exception("opening practice: the coach's move was not described")
+        return None
+    words = (said or {}).get("explanation") or ""
+    return words if "x" in str(last["move"]) or "attacks your" in words else None
+
+
 def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
                   brief: bool = False) -> Optional[str]:
     """One short line about the opponent's last move, or None. `brief` when
@@ -329,10 +370,17 @@ def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
     step = (index.get(before) or {}).get(last.get("uci"))
     lesson = _lesson(practice.get("lesson_key"))
     own_side = str(lesson.get("color") or "").lower() == practice["user_color"]
+    # Something of the student's is gone: that comes before any lesson. The
+    # words are the coach's usual ones for a capture (R17, caption_pipeline).
+    said = _coach_words(last, practice["user_color"], history)
+    if history[-1] is not last:
+        said = None  # the student has already answered it
+    if "x" in str(last.get("move") or ""):
+        return said
     parts = []
-    if any(r.get("pos") == before and r.get("uci") == last.get("uci")
-           for r in practice.get("replies") or []):
-        parts.append("Players in your own games answered this way too.")
+    if not brief and any(r.get("pos") == before and r.get("uci") == last.get("uci")
+                         for r in practice.get("replies") or []):
+        parts.append("You have met this reply in your own games.")
     # The lesson speaks from its own side of the board, so its words about
     # the opponent are only right for a student on that side.
     if step and own_side:
@@ -346,8 +394,8 @@ def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
             idea = next((k for k in (_clean(x) for x in lesson.get("key_ideas") or [])
                          if k and own_side and not _OTHER_VOICE.search(k)), None)
             parts.append("We are past the lesson now."
-                         + (f" Keep this in mind: {idea}" if idea else " Trust what you learned."))
-    return " ".join(parts) or None
+                         + (f" {said}" if said else f" Keep this in mind: {idea}" if idea else " Trust what you learned."))
+    return " ".join(parts) or said
 
 
 async def card(db, session: Mapping[str, Any], want_hint: bool = False) -> Optional[Dict[str, Any]]:
@@ -371,13 +419,19 @@ async def card(db, session: Mapping[str, Any], want_hint: bool = False) -> Optio
     own = practice.get("objective")
     grade = await _grade(db, session, practice, move) if own and move else None
     own_moves = sum(1 for m in session.get("move_history") or [] if m.get("by") != "coach")
+    note = position_note(session, practice, brief=bool(grade and own_moves == 1))
+    told = None
+    if grade and own_moves == 1:
+        told = grade["text"]
+        # A capture on the board already shows what the move allowed.
+        if grade.get("allows") and not note:
+            told = f"{told} {grade['allows']}"
     return {
         "title": plain(lesson.get("name")) or "Your opening",
         "ask": None if (session.get("move_history") or []) else (ASK_OWN if own else ASK_OPENING),
         "can_hint": bool(own and practice.get("hint") and not move and not practice.get("hint_used")),
         "hint": practice.get("hint") if practice.get("hint_used") and not move else None,
         # It is about the first move, so it goes when the second one is made.
-        "verdict": ({"kind": grade["verdict"], "text": grade["text"]}
-                    if grade and own_moves == 1 else None),
-        "note": position_note(session, practice, brief=bool(grade and own_moves == 1)),
+        "verdict": {"kind": grade["verdict"], "text": told} if told else None,
+        "note": note,
     }

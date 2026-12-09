@@ -2,17 +2,17 @@
  * THE FIRST LESSON — /welcome (docs/meet_your_coach_scope.md).
  *
  * A new student meets their coach: hello → what would you change → up to
- * three positions → your real games → reading them. Every step can be
- * skipped, and leaving and coming back lands on the same step.
+ * three positions → your real games → reading them → one moment from the
+ * first game → one thing to work on. Every step can be skipped, and leaving
+ * and coming back lands on the same step.
  *
  * Rules that outlive this design:
  *  - Connecting an account is never a wall. 32% of sign-ups were lost when it
  *    was (docs/activation_hub_scope.md:9), so the first screen does not
  *    mention it and the step that does has an equal way past.
  *  - Never ask a student which part of chess to work on (Mohit, 2026-12-09).
- *  - /settings/profile marks onboarding finished on every call, so it is
- *    called only on the way out: opening the game, starting elsewhere, or
- *    skipping.
+ *  - /settings/profile marks onboarding finished unless it is told
+ *    still_in_lesson, so without that it is called only on the way out.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,6 +29,8 @@ import OpeningBoard from "@/components/firstLesson/OpeningBoard";
 import MomentsScene from "@/components/firstLesson/MomentsScene";
 import ConnectScene from "@/components/firstLesson/ConnectScene";
 import ReadingScene from "@/components/firstLesson/ReadingScene";
+import DiscoveryScene from "@/components/firstLesson/DiscoveryScene";
+import ObjectiveScene from "@/components/firstLesson/ObjectiveScene";
 import StartScene from "@/components/firstLesson/StartScene";
 
 export default function ActivationHub({ startAt = "welcome" }) {
@@ -98,6 +100,7 @@ export default function ActivationHub({ startAt = "welcome" }) {
     track(ANALYTICS_EVENTS.ONBOARDING_INTRO_COMPLETED, { next_action: nextAction });
     leave(path, extra);
   };
+  const openGame = () => finish(`/game/${lesson.gameId}`, "first_game");
   const skip = () => {
     track(ANALYTICS_EVENTS.ONBOARDING_INTRO_SKIPPED, { state: lesson.scene });
     leave("/home");
@@ -156,7 +159,15 @@ export default function ActivationHub({ startAt = "welcome" }) {
               type="button"
               className="fl-btn"
               data-testid="why-continue"
-              onClick={() => update({ scene: "moments" })}
+              onClick={() => {
+                // Kept now: a student who closes the tab here still said it.
+                if (lesson.motivation) {
+                  callApi("/settings/profile", {
+                    player_motivation: lesson.motivation, still_in_lesson: true,
+                  }).catch(() => {});
+                }
+                update({ scene: "moments" });
+              }}
             >
               {lesson.motivation ? "Show me a position" : "I’d rather not say"}
             </button>
@@ -192,8 +203,29 @@ export default function ActivationHub({ startAt = "welcome" }) {
           gameId={lesson.gameId}
           wasLoss={lesson.wasLoss}
           found={lesson.found}
-          onOpen={() => finish(`/game/${lesson.gameId}`, "first_game")}
+          onOpen={() => update({ scene: "discovery" })}
           onStart={() => update({ scene: "start" })}
+          onHome={() => finish("/home", "home")}
+        />
+      );
+
+    case "discovery":
+      return (
+        <DiscoveryScene
+          gameId={lesson.gameId}
+          onDone={(objective) => update({ scene: "objective", objective })}
+          // Their game is still there to look at, with or without this.
+          onUnavailable={openGame}
+        />
+      );
+
+    case "objective":
+      return (
+        <ObjectiveScene
+          objective={lesson.objective}
+          wanted={MOTIVATIONS.find((m) => m.value === lesson.motivation)?.label}
+          onPractise={(href) => finish(href, "practice")}
+          onOpen={openGame}
           onHome={() => finish("/home", "home")}
         />
       );

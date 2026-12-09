@@ -556,6 +556,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       // 2026-07-03 (Focus-area badges): fetch the per-move badge map
       // in parallel with the caption fetch. Non-blocking — silent if
       // it fails, review still renders without badges.
+      const perMoveRequest = fetch(
+        `${API}/coach/decryption/per-move/${gameId}`, { credentials: "include" });
+      perMoveRequest.catch(() => {}); // read, and reported, below
       let focusBadges = {};
       try {
         const bRes = await fetch(`${API}/games/${gameId}/focus-badges`, { credentials: "include" });
@@ -573,7 +576,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       // applied to EVERY move, not just critical moments.
       let perMoveData = data.decryption_data;
       try {
-        const pmRes = await fetch(`${API}/coach/decryption/per-move/${gameId}`, { credentials: "include" });
+        const pmRes = await perMoveRequest;
         if (pmRes.ok) {
           const pmJson = await pmRes.json();
           const captionByKey = new Map();

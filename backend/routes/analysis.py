@@ -110,6 +110,10 @@ async def connect_platform(req: ConnectPlatformRequest, user: User = Depends(get
     return {"message": f"Connected {platform} account: {username}"}
 
 
+# How many of a player's newest games one import brings in.
+GAMES_PER_IMPORT = 30
+
+
 @router.post("/import-games", tags=["Games"])
 async def import_games(req: ImportGamesRequest, user: User = Depends(get_current_user)):
     """Import games from Chess.com or Lichess"""
@@ -135,6 +139,14 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
                     detail=f"You can only import games from your linked Lichess account ({linked_lichess}). Unlink first to change accounts."
                 )
 
+    return await import_newest_games(user.user_id, platform, username)
+
+
+async def import_newest_games(user_id: str, platform: str, username: str) -> dict:
+    """Store a player's newest games and queue them, the first game they will
+    open going in first. Shared by POST /import-games and Lichess connect."""
+    from services.standard_chess import without_variants
+
     games_to_import = []
 
     if platform == "chess.com":
@@ -146,15 +158,20 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
                 raise HTTPException(status_code=400, detail="Could not fetch Chess.com archives")
 
             archives = archives_resp.json().get("archives", [])
-            recent_archives = archives[-3:] if len(archives) > 3 else archives
 
-            for archive_url in recent_archives:
+            # Newest month first, and stop once there is enough. Reading the
+            # oldest of the three first filled the list below with it, so a
+            # busy player's newest month -- the games they remember -- was
+            # the one that got cut off.
+            for archive_url in reversed(archives[-3:]):
+                if len(games_to_import) >= GAMES_PER_IMPORT:
+                    break
                 try:
                     pgn_url = archive_url + "/pgn"
                     pgn_resp = await client_http.get(pgn_url)
                     if pgn_resp.status_code == 200:
                         parsed = parse_pgn_games(pgn_resp.text, "chess.com", username)
-                        games_to_import.extend(parsed[:20])
+                        games_to_import.extend(without_variants(parsed))
                 except Exception as e:
                     logger.error(f"Error fetching archive: {e}")
                     continue
@@ -190,25 +207,24 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
 
     from journey_service import platform_identity_from_pgn
     from pymongo.errors import DuplicateKeyError
-    from services.standard_chess import without_variants
 
     games_to_import = without_variants(games_to_import)
-    imported_count = 0
-    for game_data in games_to_import[:30]:
+    imported_docs = []
+    for game_data in games_to_import[:GAMES_PER_IMPORT]:
         # The same identity the background sync uses, so a game it already
         # imported is recognised here instead of being stored a second time.
         platform_game_id, game_url = platform_identity_from_pgn(game_data['pgn'], platform)
-        identity = [{"user_id": user.user_id, "pgn": game_data['pgn']}]
+        identity = [{"user_id": user_id, "pgn": game_data['pgn']}]
         if platform_game_id:
-            identity += [{"user_id": user.user_id, "platform": platform,
+            identity += [{"user_id": user_id, "platform": platform,
                           "platform_game_id": platform_game_id},
-                         {"user_id": user.user_id, "url": game_url}]
+                         {"user_id": user_id, "url": game_url}]
         existing = await db.games.find_one({"$or": identity})
         if existing:
             continue
 
         game = Game(
-            user_id=user.user_id,
+            user_id=user_id,
             **game_data
         )
         doc = game.model_dump()
@@ -225,23 +241,26 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
             await db.games.insert_one(doc)
         except DuplicateKeyError:
             continue  # a concurrent sync stored it first
-        imported_count += 1
+        imported_docs.append(doc)
+    imported_count = len(imported_docs)
 
-        # Queue for Stockfish analysis
+    # Queue for Stockfish analysis, after every game is stored: the workers
+    # take a row the moment it lands, so for a student who has no reviewed
+    # game yet the one they will open has to go in first.
+    from services.first_game import FIRST_GAME_PRIORITY, pick_first_game, queue_row
+    first_id = None
+    if imported_docs and not await db.games.find_one(
+            {"user_id": user_id, "is_analyzed": True}, {"_id": 1}):
+        first_id = pick_first_game(imported_docs)["game_id"]
+        imported_docs.sort(key=lambda d: d["game_id"] != first_id)
+    for doc in imported_docs:
         try:
-            await db.analysis_queue.insert_one({
-                "game_id": doc["game_id"],
-                "user_id": user.user_id,
-                "pgn": doc.get("pgn", ""),
-                "user_color": doc.get("user_color", "white"),
-                "status": "pending",
-                "queued_at": datetime.now(timezone.utc).isoformat(),
-                "attempts": 0,
-                # 2026-06-06: live games (freshly imported/finished) get
-                # high priority so they jump ahead of bulk re-analysis
-                # jobs (priority=0). Worker sorts priority DESC, queued_at ASC.
-                "priority": 10,
-            })
+            # 2026-06-06: live games (freshly imported/finished) get
+            # high priority so they jump ahead of bulk re-analysis
+            # jobs (priority=0). Worker sorts priority DESC, queued_at ASC.
+            await db.analysis_queue.insert_one(queue_row(
+                doc, user_id,
+                FIRST_GAME_PRIORITY if doc["game_id"] == first_id else 10))
         except Exception as q_err:
             logger.error(f"Failed to queue game {doc['game_id']} for analysis: {q_err}")
 
@@ -250,14 +269,14 @@ async def import_games(req: ImportGamesRequest, user: User = Depends(get_current
         try:
             from gamification_service import add_xp, increment_stat, check_and_award_achievements, update_streak
             for _ in range(imported_count):
-                await add_xp(user.user_id, "game_imported")
-                await increment_stat(user.user_id, "games_imported")
+                await add_xp(user_id, "game_imported")
+                await increment_stat(user_id, "games_imported")
 
             # First game achievement
             if imported_count >= 1:
-                await check_and_award_achievements(user.user_id, "games_imported", imported_count)
+                await check_and_award_achievements(user_id, "games_imported", imported_count)
 
-            await update_streak(user.user_id)
+            await update_streak(user_id)
         except Exception as gam_err:
             logger.warning(f"Gamification update error (non-critical): {gam_err}")
 

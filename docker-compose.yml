@@ -454,11 +454,21 @@ services:
       - SYZYGY_MAX_MEN=${SYZYGY_MAX_MEN:-0}
       - OTTER_MODEL_PATH=/opt/chessguru/human_chess/models/otter-0.2.0-eb8dc98b.safetensors
       - MAIA2_MODEL_PATH=/opt/chessguru/human_chess/models/rapid_model.pt
+      # How many engines share out one game's positions. It must be the SAME on
+      # every worker, the PC's included: small grades (best / excellent / good /
+      # inaccuracy) depend on it and on nothing else, not on cores or speed, so
+      # a game gets the same grades whichever worker reads it. Measured
+      # 2026-12-10: 4 engines gave identical results at 1 core and at 4.
+      - STOCKFISH_PREFETCH_WORKERS=4
     volumes:
       - ${HUMAN_CHESS_RUNTIME_DIR:-./backend/data/human_chess_runtime}:/opt/chessguru/human_chess:ro
     depends_on:
       mongodb:
         condition: service_healthy
+    # The website always comes first. When the box is busy, a worker gets an
+    # eighth of the share the backend and the database get (default 1024);
+    # when it is idle this changes nothing.
+    cpu_shares: 128
     deploy:
       resources:
         limits:
@@ -471,6 +481,24 @@ services:
           memory: 2G
         reservations:
           memory: 256M
+
+  # ============================================
+  # Express worker: a new student's first game — 2026-12-10
+  # ============================================
+  # Takes only rows at priority 100 and up (services/first_game.py), so it is
+  # free when a student connects their games and sits watching the screen. Four
+  # cores for its four engines: one long game took 18.8s against 56.5s on one.
+  # Everything else, the CPU share included, is the ordinary worker's.
+  # Exactly one: deploy.sh scales analysis-worker, never this.
+  analysis-express:
+    extends:
+      service: analysis-worker
+    environment:
+      - ANALYSIS_MIN_PRIORITY=100
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
 
   # ============================================
   # Frontend Builder (builds React & deploys to host nginx dir)

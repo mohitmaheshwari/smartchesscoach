@@ -955,6 +955,9 @@ const CoachPlaySidebar = ({
   /* what this session is about and why, composed by the backend since the
      pilot shipped and rendered by nobody until now */
   sessionObjective,
+  // While an opening is being practised its own card speaks, above this
+  // panel, and the cards here wait: {practising, speaking, judging}.
+  openingVoice,
   sessionMoment,
   momentReplying = false,
   onAnswerSessionMoment,
@@ -1140,7 +1143,7 @@ const CoachPlaySidebar = ({
               be reordered (the goal card goes last on a phone once play has
               started) without the margin-collapsing surprises space-y gives
               when visual order and DOM order differ. */}
-          <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+          <div className="pwc-coach-scroll flex-1 overflow-y-auto p-4 flex flex-col gap-4">
 
             {/* ═══ The practice position, and the answer to it ═══
                 This leads the column and does not get `order-last`, unlike
@@ -1237,7 +1240,7 @@ const CoachPlaySidebar = ({
                 what today was about. Outside the pilot `sessionObjective` is
                 absent and the older focus text below is exactly what it has
                 always been. */}
-            {sessionObjective?.has_objective && !gameOver ? (
+            {openingVoice?.practising ? null : sessionObjective?.has_objective && !gameOver ? (
               <SessionObjectiveCard
                 objective={sessionObjective}
                 className={
@@ -1278,7 +1281,7 @@ const CoachPlaySidebar = ({
                 Deliberately not a restatement of the goal card above it: the
                 focus bundle already supplies that text, and saying it twice
                 is the duplication that removed the pre-game banner. */}
-            {shouldShowWaitingLine({
+            {!openingVoice?.speaking && shouldShowWaitingLine({
               gameOver,
               guardianIntervention,
               geometryMoment,
@@ -1308,6 +1311,7 @@ const CoachPlaySidebar = ({
                 new card that created the adjacency. */}
             {session?.session_greeting?.text &&
              !sessionObjective?.has_objective &&
+             !openingVoice?.practising &&
              (session?.move_history?.length ?? 0) < 3 &&
              !gameOver && (
               <div
@@ -1445,7 +1449,11 @@ const CoachPlaySidebar = ({
             />
 
             <AnimatePresence>
-            {!geometryMoment && interactiveCoaching?.coachMoveCoaching?.explanation && (() => {
+            {/* Quiet while the opening card is speaking, except when this
+                card holds a button the student needs. */}
+            {!geometryMoment && interactiveCoaching?.coachMoveCoaching?.explanation
+              && (!openingVoice?.speaking || coachingLocked
+                  || interactiveCoaching.coachMoveCoaching.trap_warning) && (() => {
               // Single flag context for the whole Teaching Moment card.
               // Every coach-generated text block inside gets an InlineFlag
               // for tester feedback (per "consistent flag everywhere" goal).
@@ -1465,7 +1473,8 @@ const CoachPlaySidebar = ({
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="rounded-2xl border border-violet-400/25 bg-gradient-to-b from-violet-500/[0.04] to-transparent p-5 space-y-3">
+                className="pwc-coach-said rounded-2xl border border-violet-400/25 bg-gradient-to-b from-violet-500/[0.04] to-transparent p-5 space-y-3"
+                data-testid="coach-said">
                 {/* Eyebrow: TEACHING MOMENT / COACH PLAYED + SAN + optional v2 label */}
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[10.5px] uppercase tracking-[0.22em] text-violet-500 dark:text-violet-300 font-semibold">
@@ -1670,7 +1679,8 @@ const CoachPlaySidebar = ({
 
             {/* ═══ User's Move Feedback — slides in from the right ═══ */}
             <AnimatePresence>
-            {v5Coaching && !geometryMoment && !session?.curriculum_active && (
+            {v5Coaching && !geometryMoment && !session?.curriculum_active
+              && (!openingVoice?.judging || coachingLocked) && (
               <motion.div
                 key={`v5-${v5Coaching.move_san || v5Coaching.concept_id || "card"}`}
                 variants={slideInRight}
@@ -1869,7 +1879,7 @@ const CoachPlaySidebar = ({
           </div>
 
           {/* Footer - Move History */}
-          <div className="p-4 border-t border-border">
+          <div className="pwc-peek-hide p-4 border-t border-border">
             <MoveHistorySection
               moves={session?.move_history?.map((m) => m.move) || []}
               currentMoveIndex={(session?.move_history?.length || 0) - 1}

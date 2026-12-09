@@ -1108,6 +1108,34 @@ def update_session_suppression(
 # ────────────────────────────────────────────────────────────────────
 
 
+# How much better another move has to be before the coach says taking back is
+# not the best thing here, and the score past which a lead is just a lead.
+BETTER_THAN_TAKING_BACK_CP = 150
+DECIDED_CP = 1000
+
+
+def better_than_taking_back(fen_after: str, coach_uci: str, top_moves) -> bool:
+    """Does the student have something much better than taking back?
+
+    `top_moves` is the analysis the coach's turn already ran on this position:
+    [(san, centipawns for the student)], best first. False whenever it does
+    not settle the question. No engine here."""
+    try:
+        board = chess.Board(fen_after)
+        square = chess.Move.from_uci(coach_uci).to_square
+        scored = [(board.parse_san(san).to_square, max(-DECIDED_CP, min(DECIDED_CP, int(cp))))
+                  for san, cp in top_moves]
+    except (ValueError, TypeError):
+        return False
+    if len(scored) < 2:
+        return False
+    best = max(cp for _, cp in scored)
+    takes = [cp for to, cp in scored if to == square]
+    # Not even listed: it is no better than the last move that was.
+    take_back = max(takes) if takes else min(cp for _, cp in scored)
+    return best - take_back >= BETTER_THAN_TAKING_BACK_CP
+
+
 def coach_move_narration_for_live_move(
     *,
     fen_before: str,
@@ -1121,6 +1149,7 @@ def coach_move_narration_for_live_move(
     eval_before_cp: Optional[int] = None,
     eval_after_cp: Optional[int] = None,
     best_move_san: Optional[str] = None,
+    better_reply: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Produce the structured coach_move_coaching payload deterministic-
     ally via the central caption pipeline. Replacement for
@@ -1161,6 +1190,8 @@ def coach_move_narration_for_live_move(
     # v2 metadata. R17 fires regardless; intent-specific variants apply
     # when v2:True is set, terminal variant otherwise.
     coach_ctx: Dict[str, Any] = dict(v2_context) if v2_context else {}
+    # better_than_taking_back() said so when the coach moved.
+    coach_ctx["better_reply"] = bool(better_reply)
 
     try:
         from services.caption_pipeline import (
@@ -1178,6 +1209,17 @@ def coach_move_narration_for_live_move(
     user_is_white = user_color_norm == "white"
     mover_is_white = not user_is_white  # coach is the opposite color
 
+    # The route's history already ends with the coach's own move, so its last
+    # entry is not the move this one answers.
+    history = list(move_history_san or [])
+    try:
+        board_plies = chess.Board(fen_before).ply()
+    except ValueError:
+        return None
+    if history and history[-1] == played_san and len(history) != board_plies:
+        history.pop()
+    prev_move_san = history[-1] if history else None
+
     try:
         inputs = MoveInputs(
             fen_before=fen_before,
@@ -1187,7 +1229,7 @@ def coach_move_narration_for_live_move(
             user_color=user_color_norm,
             full_move_number=int(full_move_number or 1),
             move_history_san=list(move_history_san or []),
-            prev_move_san=(move_history_san[-1] if move_history_san else None),
+            prev_move_san=prev_move_san,
             best_move_san=best_move_san,
             eval_before_cp=eval_before_cp,
             eval_after_cp=eval_after_cp,
