@@ -764,12 +764,52 @@ def _no_focus_surface_context(
     return None
 
 
+def _no_focus_message(analysed_games: Optional[int]) -> Dict[str, Any]:
+    """What to say, and where to send them, when there is no main focus.
+
+    The single message this used to carry was "I need enough verified games
+    before choosing your main focus", with a button to /import. Measured
+    against production on 2026-12-09: of the 21 students who land here, one has
+    118 analysed games and 13 focus documents, another 89, another 62. Telling
+    somebody with 118 analysed games that we need more games is false, and
+    sending them to /import is a dead end -- their games are already in. The
+    real cause in those cases is that no focus document passed authorization,
+    which is not something the student did or can fix by importing.
+
+    So the message no longer asserts a cause it has not checked. When we know
+    the student is genuinely new, we say the true thing and point at import;
+    otherwise we say we have not settled their focus yet and point them at
+    their games.
+    """
+    if analysed_games is not None and analysed_games < MIN_GAMES_FOR_A_FOCUS:
+        return {
+            "message": ("I need a few more analysed games before choosing "
+                        "your main focus."),
+            "next_action": {"type": "review", "href": "/import",
+                            "label": "Build my coaching evidence"},
+        }
+    return {
+        "message": ("I have not settled on your main focus yet. Your games "
+                    "are in, so this is on me, not on you."),
+        "next_action": {"type": "review", "href": "/lab",
+                        "label": "Look at my games"},
+    }
+
+
+# Below this, a student really is too new to have a focus chosen. At or above
+# it, saying "I need more games" is false, so the wording changes instead of
+# the student being blamed for our own missing assignment.
+MIN_GAMES_FOR_A_FOCUS = 5
+
+
 def _no_focus_context(
     surface: str,
     reason: str,
     *,
     game_id: Optional[str] = None,
+    analysed_games: Optional[int] = None,
 ) -> Dict[str, Any]:
+    wording = _no_focus_message(analysed_games)
     return validate_coaching_context({
         "schema_version": COACHING_CONTEXT_SCHEMA_VERSION,
         "context_id": f"ccv1:no-focus:{reason}",
@@ -781,16 +821,10 @@ def _no_focus_context(
         "evidence": {
             "eligibility": "insufficient",
             "verdict": "insufficient_evidence",
-            "message": (
-                "I need enough verified games before choosing your main focus."
-            ),
+            "message": wording["message"],
         },
         "learner_projection": None,
-        "next_action": {
-            "type": "review",
-            "href": "/import",
-            "label": "Build my coaching evidence",
-        },
+        "next_action": dict(wording["next_action"]),
         "rollout": {"eligible": True, "reason": reason},
         "surface_context": _no_focus_surface_context(surface, game_id),
     })
@@ -993,7 +1027,17 @@ async def build_coaching_context(
 
     focus = await get_active_focus_bundle(db, user_id)
     if not focus:
-        return _no_focus_context(surface, "enabled", game_id=game_id)
+        # One indexed count, so the no-focus wording can tell a genuinely new
+        # student apart from one whose games are already in. Without it we told
+        # a student with 118 analysed games that we needed more games.
+        analysed = None
+        try:
+            analysed = await db.games.count_documents(
+                {"user_id": user_id, "is_analyzed": True})
+        except Exception as exc:                               # noqa: BLE001
+            logger.debug("coaching context: game count failed: %s", exc)
+        return _no_focus_context(surface, "enabled", game_id=game_id,
+                                 analysed_games=analysed)
 
     from services.detector_quality import QualitySurface, is_authorized
     quality_id = focus.get("detector_quality_id")

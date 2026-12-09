@@ -34,9 +34,46 @@ composes, and no scoring, classification or inference about the student.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, Mapping, Optional
 
 logger = logging.getLogger(__name__)
+
+
+# The one sentence that may never reach a student again.
+#
+# The reviewer rejected it on 2026-12-09 as chess-incorrect: the number of
+# enemy pieces standing near a king does not determine whether that king is
+# threatened. `coach_plan_service.RULES`/`SIGNS` and
+# `session_goal_service._FOCUS_GOALS` were corrected, but the sentence was
+# already WRITTEN INTO stored coach files, and those are what this module
+# reads. Measured against production the same day: 24 of the 83
+# `player_coach_files` documents still carry it.
+#
+# Regenerating those documents is the durable fix and is a separate job. This
+# guard exists because a stale file will keep turning up until every one has
+# been rebuilt, and a known-wrong rule must not be the sentence a student is
+# handed in the meantime. It is deliberately one literal pattern, not a rule
+# validator -- the reviewer asked for no rule-validation project.
+_REJECTED_RULE_RX = re.compile(
+    r"count\s+(?:their|his|her|the\s+opponent's)\s+pieces", re.I)
+
+
+def _usable_habit_rule(rule: Optional[str]) -> Optional[str]:
+    """The habit's own words, unless they are the rejected sentence.
+
+    Returning None sends the caller to the focus topic's corrected goal, which
+    says the practical, board-checkable thing instead: look for the check or
+    the capture coming at your king before getting on with your own plan.
+    """
+    text = (rule or "").strip()
+    if not text:
+        return None
+    if _REJECTED_RULE_RX.search(text):
+        logger.info("objective: suppressed the rejected piece-counting rule; "
+                    "this coach file needs rebuilding")
+        return None
+    return text
 
 
 def _practisable(key: Optional[str]) -> bool:
@@ -104,7 +141,7 @@ def resolve_objective(
     from services.session_goal_service import _FOCUS_GOALS
 
     habit = dict((game_read or {}).get("habit") or {})
-    habit_rule = (habit.get("rule") or "").strip() or None
+    habit_rule = _usable_habit_rule(habit.get("rule"))
     habit_practice = (habit.get("practice_key") or habit.get("kind") or "")
 
     topic = (focus or {}).get("topic_key")
