@@ -381,6 +381,13 @@ def ensure_stockfish_installed():
         return False
 
 
+def _not_before(moment, start) -> bool:
+    """moment >= start, for times Mongo hands back without a zone."""
+    if not (isinstance(moment, datetime) and isinstance(start, datetime)):
+        return False
+    return moment.replace(tzinfo=None) >= start.replace(tzinfo=None)
+
+
 def cleanup_stuck_jobs(db):
     """
     Find and reset jobs that have been stuck in 'processing' state for too long.
@@ -418,7 +425,24 @@ def cleanup_stuck_jobs(db):
         worker_id = job.get("worker_id", "unknown")
         
         logger.warning(f"Found stuck job: {game_id} (worker: {worker_id}, started: {started_at}, retries: {retry_count})")
-        
+
+        # The worker died, but after it had published the review. Reading the
+        # game again would change grades under a student who may have the page
+        # open. Publication has to be THIS run's: a game sent back on purpose
+        # carries an older analysis and still needs its new one.
+        game = db.games.find_one(
+            {"game_id": game_id}, {"_id": 0, "is_analyzed": 1, "analyzed_at": 1}) or {}
+        if game.get("is_analyzed") and _not_before(game.get("analyzed_at"), started_at):
+            db.analysis_queue.update_one(job_selector, {"$set": {
+                "status": "completed",
+                "completed_at": game["analyzed_at"],
+                "retrying": False,
+                "reset_reason": "worker stopped after publishing; not read again",
+                "updated_at": datetime.now(timezone.utc),
+            }})
+            stuck_count += 1
+            continue
+
         if retry_count >= MAX_RETRIES:
             # Mark as permanently failed
             db.analysis_queue.update_one(
