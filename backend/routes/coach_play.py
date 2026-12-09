@@ -6147,7 +6147,7 @@ async def evaluate_pending_move(
              "opening_teaching_moves": 1, "opening_teaching_index": 1,
              "behavior_summary": 1, "experience_version": 1, "game_mode": 1,
              "coaching_context": 1, "user_rating": 1, "current_fen": 1,
-             "pwc_v2_shadow_enabled": 1,
+             "pwc_v2_shadow_enabled": 1, "remaining_interventions": 1,
              "v5_fired_principles": 1, "v5_fired_state_keys": 1}
         )
         if not session_doc:
