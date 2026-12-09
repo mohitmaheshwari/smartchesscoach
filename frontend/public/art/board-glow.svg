@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <!-- Original lighting element: the emerald pool that sits above the hero
+       board. An asset rather than a CSS gradient so it can be scaled and
+       lazy-loaded independently of the board itself. -->
+  <defs>
+    <radialGradient id="pool" cx="50%" cy="38%" r="52%">
+      <stop offset="0%"   stop-color="rgb(57,217,154)" stop-opacity="0.55"/>
+      <stop offset="42%"  stop-color="rgb(57,217,154)" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="rgb(57,217,154)" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#pool)"/>
+</svg>
