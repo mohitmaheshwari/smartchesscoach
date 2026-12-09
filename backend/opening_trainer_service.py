@@ -563,7 +563,8 @@ async def get_user_opening_stats(
     Maps ECO codes to proper opening names using eco_openings.json.
     """
     # Get all games for this user
-    games = await db.games.find({"user_id": user_id}).to_list(200)
+    from services.standard_chess import without_variants
+    games = without_variants(await db.games.find({"user_id": user_id}).to_list(200))
     
     # Build a map of game_id to accuracy from game_analyses collection
     game_ids = [g.get("game_id") for g in games if g.get("game_id")]

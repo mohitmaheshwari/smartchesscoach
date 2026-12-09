@@ -79,6 +79,18 @@ def test_standard_platform_games(platform, game):
     assert variant_in_platform_game(game, platform) is None
 
 
+@pytest.mark.parametrize("opening", [
+    "Racing Kings - None", "Chess960 - English Opening Symmetrical Variation", "Antichess - None",
+    "Three-check - None", "Crazyhouse - Sicilian Defense: Accelerated Dragon"])
+def test_a_stored_variant_is_known_by_its_opening_label_alone(opening):
+    assert without_variants([{"game_id": "g", "opening": opening}]) == []
+
+
+@pytest.mark.parametrize("opening", ["Ruy Lopez", "From Position - Benoni Defense", "Sicilian Defense - Horde", None, ""])
+def test_a_real_opening_is_kept(opening):
+    assert len(without_variants([{"game_id": "g", "opening": opening}])) == 1
+
+
 # ---- import ---------------------------------------------------------------------
 
 LICHESS = {"id": "abc", "rated": True, "speed": "rapid", "variant": "standard", "status": "mate",

@@ -487,6 +487,7 @@ async def get_opening_phase_accuracy(
     averages ~190KB and there is no reason to pull them.
     """
     from opening_trainer_service import get_opening_name_from_eco
+    from services.standard_chess import is_variant_game
 
     game_openings = {}
     async for game in db.games.find(
@@ -499,6 +500,8 @@ async def get_opening_phase_accuracy(
             "user_color": 1,
         },
     ):
+        if is_variant_game(game):
+            continue
         name = game.get("opening_name")
         opening = game.get("opening")
         if isinstance(opening, dict):

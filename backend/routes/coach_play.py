@@ -7963,6 +7963,8 @@ async def get_opening_suggestions(user: User = Depends(get_current_user)):
         ]},
         {"_id": 0, "game_id": 1, "opening_name": 1, "opening": 1, "result": 1, "user_color": 1}
     ).sort("imported_at", -1).limit(100).to_list(100)
+    from services.standard_chess import without_variants
+    games = without_variants(games)
 
     # Group by color and opening
     for color_label, color_list in [("white", white_openings), ("black", black_openings)]:

@@ -26,6 +26,14 @@ _HEADER = re.compile(r'^\s*\[\s*(\w+)\s+"(.*)"\s*\]\s*$')
 _HOME_RANK = "rnbqkbnr"
 
 
+# Until 2026-12-09 the import wrote a variant's name in front of its opening:
+# "Racing Kings - None", "Chess960 - English Opening". All 41 stored variant
+# games carry it, so a read without the PGN can still tell.
+_OPENING_LABEL = re.compile(
+    r"^\s*(chess\s?960|fischer ?random|racing kings|atomic|crazyhouse|antichess|three-check|king of the hill"
+    r"|horde|bughouse) - ", re.I)
+
+
 def is_standard_name(name: Any) -> bool:
     """True for the names the platforms give to standard chess."""
     return str(name or "").strip().lower() in _STANDARD
@@ -87,7 +95,10 @@ def variant_in_platform_game(game: Mapping[str, Any], platform: str) -> Optional
 
 
 def is_variant_game(game: Mapping[str, Any]) -> bool:
-    """A stored game. The caller must have read its `pgn`."""
+    """A stored game. The caller must have read its `pgn` or its `opening`."""
+    opening = game.get("opening")
+    if isinstance(opening, str) and _OPENING_LABEL.match(opening):
+        return True
     return variant_in_pgn(game.get("pgn")) is not None
 
 
