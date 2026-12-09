@@ -50,6 +50,7 @@ from services.user_opening_profile import (
 from services.opening_deviation import (
     detect_opening_deviation, OPENING_DEVIATION_VERSION,
 )
+from services.llm_caption import captions_wanted
 from services.rating_resolver import resolve_game_user_rating
 from config import STOCKFISH_DEPTH
 from analysis.intent_recognition_service import recognize_intent, get_game_phase
@@ -1448,8 +1449,10 @@ def _process_job(db, job):
         # Arrows are not involved: they are drawn from pv_after_played by the
         # caption layer and nothing here writes to it.
         # =========================================================================
-        if os.environ.get("LLM_CAPTIONS_ENABLED", "0") not in (
-                "0", "false", "False", ""):
+        #
+        # Only while the page shows them. It has not since 2026-11-13, so by
+        # default this step does not run.
+        if captions_wanted():
             try:
                 import asyncio as _aio
                 from services.llm_caption import build_facts, write_caption

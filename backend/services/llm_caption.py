@@ -48,6 +48,24 @@ logger = logging.getLogger(__name__)
 LLM_CAPTIONS_ENABLED = os.environ.get(
     "LLM_CAPTIONS_ENABLED", "0") not in ("0", "false", "False", "")
 
+
+def stored_captions_shown() -> bool:
+    """Does the review page show the sentences this module writes?
+
+    No, since 2026-11-13: 33 of 87 read against their boards were wrong."""
+    return os.environ.get("REVIEW_STORED_MODEL_CAPTIONS", "0").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def captions_wanted() -> bool:
+    """Should the analysis write them? Only when the page will show them.
+
+    For four weeks it wrote about eighteen a game, the slowest wait between
+    the engine and the review, and 0 of 721 checked reached a card
+    (2026-12-10). One switch answers both questions now."""
+    return LLM_CAPTIONS_ENABLED and stored_captions_shown()
+
+
 LLM_CAPTION_MODEL = os.environ.get("LLM_CAPTION_MODEL", "gpt-6-luna")
 
 # The repo's caption cap. caption_config.json sets 60; a teaching sentence
@@ -378,7 +396,7 @@ async def write_caption(
 
     out: Dict[str, Any] = {"caption": None, "refused": None,
                            "model": model or LLM_CAPTION_MODEL}
-    if not LLM_CAPTIONS_ENABLED:
+    if not captions_wanted():
         out["refused"] = "disabled"
         return out
     if not (facts.get("what_the_better_move_achieves")
