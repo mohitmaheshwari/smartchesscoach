@@ -350,6 +350,25 @@ const CoachPlay = ({ user }) => {
         if (!res.ok) return;
         const data = await res.json();
         if (currentSessionIdRef.current !== sessionId) return;
+        // The coach's own moment for this session's objective. It arrives on
+        // this read rather than a channel of its own, so watching the game
+        // costs no extra request. Never clears a moment the student is
+        // currently answering.
+        if (data.session_moment !== undefined) {
+          setSessionMoment((prev) => {
+            const incoming = data.session_moment;
+            if (!incoming) return prev && prev.answered ? prev : null;
+            if (prev && prev.decision_id === incoming.decision_id) return prev;
+            // A coach who speaks from behind a collapsed sheet is not
+            // speaking. On a phone the card sits in the peek strip and the
+            // reply was cut off mid-sentence with its button out of reach.
+            setCoachSheetOpen(true);
+            return incoming;
+          });
+        }
+        if (data.session_objective !== undefined) {
+          setSessionObjective(data.session_objective || null);
+        }
         const realMoveCount = data.session?.move_history?.length;
         // Self-heal the turn/position flags on every tick, not only when the
         // move count diverges.
@@ -421,6 +440,47 @@ const CoachPlay = ({ user }) => {
   // means no card is shown rather than a card with nothing behind it.
   const [practiceSuggestion, setPracticeSuggestion] = useState(null);
   const [practiceVerdict, setPracticeVerdict] = useState(null);
+  // What this game is about, and the coach's moment on it. Both arrive on
+  // the state poll the page already runs.
+  const [sessionObjective, setSessionObjective] = useState(null);
+  const [sessionMoment, setSessionMoment] = useState(null);
+  const [momentReplying, setMomentReplying] = useState(false);
+
+  // The student taps why they played what they played. The answer is both
+  // replied to now and kept, because the reason changes the next lesson.
+  const answerSessionMoment = useCallback(async (reasonKey) => {
+    const sessionId = session?.session_id;
+    if (!sessionId || !sessionMoment || momentReplying) return;
+    setMomentReplying(true);
+    try {
+      const res = await fetch(`${API}/coach/play/session-moment/respond`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sessionId,
+          decision_id: sessionMoment.decision_id,
+          reason_key: reasonKey,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSessionMoment((prev) => (prev ? {
+          ...prev,
+          answered: true,
+          chosen: reasonKey,
+          followUp: data.coach_said || "",
+          reveal: data.reveal || "",
+        } : prev));
+      }
+    } catch {
+      /* the student is mid-game; a failed reply must never block the board */
+    } finally {
+      setMomentReplying(false);
+    }
+  }, [session?.session_id, sessionMoment, momentReplying]);
+
+  const dismissSessionMoment = useCallback(() => setSessionMoment(null), []);
   const practiceGradedRef = useRef(false);
 
   // Chat state (replaces popup modal)
@@ -4479,6 +4539,10 @@ const CoachPlay = ({ user }) => {
           session={session}
           practiceVerdict={practiceVerdict}
           practiceObjective={practiceMode ? practicePosition : null}
+          sessionMoment={sessionMoment}
+          momentReplying={momentReplying}
+          onAnswerSessionMoment={answerSessionMoment}
+          onDismissSessionMoment={dismissSessionMoment}
           currentFen={currentFen}
           isPlayerTurn={isPlayerTurn}
           gameOver={gameOver}

@@ -69,10 +69,10 @@ async def build_session_greeting(db, user_id: str) -> Optional[Dict[str, Any]]:
     parts = []
     # Line 1: which day of the focus
     if days_in == 0:
-        parts.append(f"Day 1 of your focus on {topic_label.lower()}. Let's set a baseline today.")
+        parts.append(f"We are starting on {topic_label.lower()} today.")
     else:
         day_num = days_in + 1
-        parts.append(f"Welcome back — day {day_num} of your focus on {topic_label.lower()}.")
+        parts.append(f"Welcome back. We are still working on {topic_label.lower()}.")
 
     # Line 2: recall sentence — the "coach remembers" line
     if recall_sentence:

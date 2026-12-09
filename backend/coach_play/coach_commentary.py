@@ -32,7 +32,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-STOCKFISH_PATH = "/usr/games/stockfish"
+# Read from config so a non-Linux dev box, or a deployment that puts the
+# binary elsewhere, is not silently left with no engine. The old literal
+# stays as the fallback, which is what config resolves to on the server
+# anyway, so production behaviour is unchanged.
+from config import STOCKFISH_PATH as _CONFIGURED_STOCKFISH_PATH
+STOCKFISH_PATH = _CONFIGURED_STOCKFISH_PATH or "/usr/games/stockfish"
 
 # Lichess API endpoints
 LICHESS_OPENING_EXPLORER = "https://explorer.lichess.ovh/masters"

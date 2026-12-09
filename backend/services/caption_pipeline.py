@@ -11070,3 +11070,101 @@ def build_strength_note(kind: str,
     if violations:
         return {"text": "", "verified": False, "violations": violations}
     return {"text": candidate, "verified": True, "violations": []}
+
+
+# ---------------------------------------------------------------------------
+# in-game coaching moments (Play With Coach)
+#
+# The same rule as the practice recall above: the logic lives in the coaching
+# module, every sentence about the board is assembled HERE and verified before
+# it can reach a student. A sentence that will not verify is not softened and
+# not silenced -- it falls back to a line that makes no board claim.
+# ---------------------------------------------------------------------------
+IN_GAME_NEUTRAL_ASK = ("Hold on a second -- what were you looking at when you "
+                       "chose that move?")
+IN_GAME_NEUTRAL_NOTE = "Let's keep going."
+
+
+def _in_game_facts(fen_before: str, move_san: str, move_uci: str,
+                   cp_loss: Any = None,
+                   best_move_san: Optional[str] = None) -> Dict[str, Any]:
+    """The evidence packet the verifier needs, from the live move."""
+    import chess as _chess
+
+    fen_after = None
+    try:
+        board = _chess.Board(str(fen_before or ""))
+        if move_uci:
+            board.push(_chess.Move.from_uci(str(move_uci).lower()))
+            fen_after = board.fen()
+    except (ValueError, AssertionError, _chess.InvalidMoveError,
+            _chess.IllegalMoveError):
+        fen_after = None
+    try:
+        loss = abs(int(cp_loss or 0))
+    except (TypeError, ValueError):
+        loss = 0
+    return {
+        "move_san": move_san,
+        "fen_before": fen_before,
+        "fen_after": fen_after,
+        "is_user_move": True,
+        "cp_loss": loss,
+        "eval_before_cp": None,
+        "eval_after_cp": None,
+        "best_move_san": best_move_san,
+        "pv_after_played": [],
+        "pv_after_best": [],
+    }
+
+
+def _verified(candidate: str, facts: Mapping[str, Any],
+              fallback: str) -> Dict[str, Any]:
+    try:
+        from services.narrator_claim_verifier import verify_caption
+        violations = verify_caption(candidate, dict(facts), strict_v2=True)
+    except Exception as exc:  # pragma: no cover - verifier unavailable
+        return {"text": fallback, "verified": False,
+                "violations": [{"check": "verifier_error",
+                                "detail": f"{type(exc).__name__}: {exc}"[:160]}]}
+    if violations:
+        return {"text": fallback, "verified": False, "violations": violations}
+    return {"text": candidate, "verified": True, "violations": []}
+
+
+def build_missed_chance_ask(fen_before: str, move_san: str, move_uci: str,
+                            cp_loss: Any = None) -> Dict[str, Any]:
+    """The coach stops the student on the objective's own moment.
+
+    It names NO square and NO move: the whole point is that the student is
+    asked what they were looking at before anything is given away.
+    """
+    candidate = (f"Hold on a second. There was something to win in this "
+                 f"position and {move_san} let it go. Before I show you -- "
+                 f"what were you looking at when you played it?")
+    facts = _in_game_facts(fen_before, move_san, move_uci, cp_loss)
+    return _verified(candidate, facts, IN_GAME_NEUTRAL_ASK)
+
+
+def build_missed_chance_reveal(fen_before: str, move_san: str, move_uci: str,
+                               winning_san: str,
+                               cp_loss: Any = None) -> Dict[str, Any]:
+    """What was actually there, once the student has answered."""
+    # Says only what the prover proves: that this move wins material. It does
+    # NOT say it was the best move -- in the position this was first run on,
+    # the engine preferred something else again (Bxf7+ over Nxe4), and "that
+    # was the move" would have been a claim nothing here establishes.
+    candidate = (f"{winning_san} wins material straight away, and after "
+                 f"{move_san} the chance is gone.")
+    facts = _in_game_facts(fen_before, move_san, move_uci, cp_loss,
+                           best_move_san=winning_san)
+    return _verified(candidate, facts, IN_GAME_NEUTRAL_NOTE)
+
+
+def build_chance_taken_note(fen_before: str, move_san: str,
+                            move_uci: str) -> Dict[str, Any]:
+    """Appreciation, on the one thing the session is about, unprompted."""
+    candidate = (f"{move_san} -- that is exactly what the position was "
+                 f"offering, and you took it without being asked.")
+    facts = _in_game_facts(fen_before, move_san, move_uci, 0)
+    return _verified(candidate, facts, "Good -- that is the idea.")

@@ -1139,6 +1139,15 @@ async def get_coach_play_state(
     except Exception as _geometry_state_error:
         logger.warning(f"geometry state projection failed: {_geometry_state_error}")
 
+    # The session's own coaching moment rides along on the state read the
+    # client already makes, so watching for the objective costs no extra
+    # request and no second channel.
+    try:
+        state["session_moment"] = _pending_session_moment(session_doc)
+        state["session_objective"] = session_doc.get("session_objective")
+    except Exception as _moment_error:
+        logger.warning(f"session moment projection failed: {_moment_error}")
+
     return state
 
 
@@ -1290,7 +1299,242 @@ async def get_coach_play_move_feedback(
         except Exception as _rec_exc:
             logger.info(f"[pwc_caption_record] failed for {session_id}: {_rec_exc}")
 
-    return {"feedback": feedback}
+    # The session's own coaching moment rides along on the poll the client
+    # already makes, so watching for the objective costs no extra request.
+    return {"feedback": feedback,
+            "session_moment": _pending_session_moment(session_doc)}
+
+
+async def _observe_session_objective(*, session_id: str, move_san: str,
+                                     move_number: Any) -> None:
+    """Watch for the one thing this session is about, and decide what to do.
+
+    Everything is taken from a fresh read of the session rather than from
+    locals of the calling function: this runs inside the unified coach turn,
+    where the position and the engine's verdict are not in scope under
+    predictable names, and reaching for them by name silently disabled this
+    whole block on its first live run.
+
+    Silence is the normal outcome. Nothing is written unless the objective's
+    own moment occurred and the game's interruption budget allows it.
+    """
+    from coach_play.session_coaching import (
+        decide_response, decision_record, objective_moment, spoken_so_far,
+    )
+
+    session_doc = await db.coach_sessions.find_one({"session_id": session_id})
+    if not session_doc:
+        return
+    objective_key = (session_doc.get("session_objective") or {}).get("objective_key")
+    if not objective_key:
+        return
+
+    # The position the student moved FROM, rebuilt by replaying the stored
+    # moves from the session's own starting position. `fen_history` is not
+    # used: it holds a single entry on a practice session, which silently
+    # disabled this block on its first live run.
+    moves = [m.get("move") for m in (session_doc.get("move_history") or [])
+             if m.get("move")]
+    start_fen = (session_doc.get("starting_fen")
+                 or (session_doc.get("fen_history") or [None])[0]
+                 or chess.STARTING_FEN)
+    # Everything up to, but not including, the student's move being judged.
+    try:
+        index = len(moves) - 1 - moves[::-1].index(move_san)
+    except ValueError:
+        return
+    try:
+        board = chess.Board(start_fen)
+        for earlier in moves[:index]:
+            board.push_san(earlier)
+        fen_before = board.fen()
+        played = board.parse_san(move_san)
+    except Exception as exc:
+        logger.info("session objective: could not rebuild the position (%s)",
+                    str(exc)[:100])
+        return
+
+    # The engine's verdict on the move played, as already stored on the move
+    # history entry by the block above. No extra engine call.
+    entry = {}
+    for item in reversed(session_doc.get("move_history") or []):
+        if item.get("by") == "player":
+            entry = item
+            break
+    best_uci = None
+    best_san = entry.get("best_move")
+    if best_san:
+        try:
+            best_uci = board.parse_san(str(best_san)).uci()
+        except Exception:
+            best_uci = None
+
+    user_color = session_doc.get("user_color") or "white"
+    eval_before = entry.get("eval_before", 0) or 0
+    eval_after = entry.get("eval_after", 0) or 0
+    if user_color == "white":
+        cp_loss = max(0, int((eval_before - eval_after) * 100))
+    else:
+        cp_loss = max(0, int((eval_after - eval_before) * 100))
+    engine_witness = {
+        "best_move_uci": best_uci,
+        "evaluation": entry.get("evaluation"),
+        "cp_loss": cp_loss,
+    }
+
+    moment = objective_moment(objective_key, fen_before, played.uci(), engine_witness)
+    decision = decide_response(
+        moment, spoken_so_far(session_doc.get("coaching_decisions")))
+    if decision.get("action") == "silent":
+        return
+
+    # Every sentence about the board is built and verified in the caption
+    # layer, never here.
+    from services import caption_pipeline
+
+    if decision["action"] == "appreciate":
+        built = caption_pipeline.build_chance_taken_note(
+            fen_before, move_san, played.uci())
+    else:
+        built = caption_pipeline.build_missed_chance_ask(
+            fen_before, move_san, played.uci(), cp_loss)
+    if not built.get("text"):
+        return
+
+    record = decision_record(objective_key, move_number, decision, moment,
+                             built["text"], fen_before=fen_before,
+                             move_san=move_san)
+    record["caption_verified"] = bool(built.get("verified"))
+    await db.coach_sessions.update_one(
+        {"session_id": session_id},
+        {"$push": {"coaching_decisions": record}},
+    )
+
+
+def _pending_session_moment(session_doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The latest objective moment the student has not answered yet."""
+    from coach_play.session_coaching import ASK_OPTIONS, SCHEMA_VERSION
+
+    for decision in reversed(session_doc.get("coaching_decisions") or []):
+        if decision.get("schema_version") != SCHEMA_VERSION:
+            continue
+        if decision.get("action") not in ("ask", "appreciate"):
+            continue
+        if decision.get("outcome"):
+            return None          # already answered; nothing is pending
+        return {
+            "decision_id": decision.get("delivered_at"),
+            "action": decision.get("action"),
+            "objective_key": decision.get("objective_key"),
+            "motif": decision.get("motif"),
+            "move_number": decision.get("move_number"),
+            "text": decision.get("coach_said"),
+            "options": (ASK_OPTIONS if decision.get("action") == "ask" else []),
+        }
+    return None
+
+
+class SessionMomentReply(BaseModel):
+    session_id: str
+    decision_id: Optional[str] = None
+    reason_key: str
+
+
+@router.post("/session-moment/respond")
+async def respond_to_session_moment(
+    request: SessionMomentReply,
+    user: User = Depends(get_current_user),
+):
+    """The student taps why they played what they played, and is answered.
+
+    Two students miss the same chance for different reasons, and the reason
+    changes the teaching -- so the answer is both replied to now and kept for
+    the next session. It goes on the decision row's existing `outcome` field:
+    seven answer stores already exist and an eighth is not wanted.
+    """
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+
+    from coach_play.session_coaching import (
+        ASK_OPTION_KEYS, SCHEMA_VERSION, _reason_follow_up,
+    )
+
+    if request.reason_key not in ASK_OPTION_KEYS:
+        raise HTTPException(status_code=400,
+                            detail=f"Unknown reason {request.reason_key!r}")
+
+    session_doc = await db.coach_sessions.find_one(
+        {"session_id": request.session_id})
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session_doc.get("user_id") != user.user_id:
+        raise HTTPException(status_code=403, detail="Not your session")
+
+    decisions = session_doc.get("coaching_decisions") or []
+    index = None
+    for i in range(len(decisions) - 1, -1, -1):
+        d = decisions[i]
+        if d.get("schema_version") != SCHEMA_VERSION or d.get("action") != "ask":
+            continue
+        if request.decision_id and d.get("delivered_at") != request.decision_id:
+            continue
+        index = i
+        break
+    if index is None:
+        raise HTTPException(status_code=404, detail="No open question on this session")
+
+    decision = decisions[index]
+
+    # What was actually there. Built and verified in the caption layer; the
+    # student has now answered, so the move may be named.
+    reveal = ""
+    chances = decision.get("chances") or []
+    fen_before = decision.get("fen_before")
+    if chances and fen_before:
+        try:
+            from services import caption_pipeline
+            board = chess.Board(fen_before)
+            winning_san = board.san(chess.Move.from_uci(str(chances[0])))
+            played_uci = board.parse_san(str(decision.get("move_san"))).uci()
+            built = caption_pipeline.build_missed_chance_reveal(
+                fen_before, decision.get("move_san"), played_uci, winning_san)
+            reveal = built.get("text") or ""
+        except Exception as exc:
+            logger.warning("session-moment reveal failed: %s", str(exc)[:140])
+
+    from datetime import datetime, timezone
+    await db.coach_sessions.update_one(
+        {"session_id": request.session_id},
+        {"$set": {
+            f"coaching_decisions.{index}.outcome": request.reason_key,
+            f"coaching_decisions.{index}.answered_at":
+                datetime.now(timezone.utc).isoformat(),
+        }},
+    )
+
+    return {
+        "reason_key": request.reason_key,
+        "coach_said": _reason_follow_up(request.reason_key),
+        "reveal": reveal,
+    }
+
+
+@router.get("/session-objective/{session_id}")
+async def get_session_objective(
+    session_id: str,
+    user: User = Depends(get_current_user),
+):
+    """What this game is about, and the line the coach opened with."""
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+    session_doc = await db.coach_sessions.find_one({"session_id": session_id})
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session_doc.get("user_id") != user.user_id:
+        raise HTTPException(status_code=403, detail="Not your session")
+    return session_doc.get("session_objective") or {"has_objective": False}
 
 
 @router.post("/end")
@@ -5407,8 +5651,9 @@ async def explore_lines(
         board = chess_mod.Board(fen)
         best_move = board.parse_san(best_move_san)
 
-        STOCKFISH_PATH = "/usr/games/stockfish"
-        transport, engine = await chess.engine.popen_uci(STOCKFISH_PATH)
+        from config import STOCKFISH_PATH as _configured_sf
+        transport, engine = await chess.engine.popen_uci(
+            _configured_sf or "/usr/games/stockfish")
 
         try:
             PIECE_NAMES = {chess_mod.PAWN: "pawn", chess_mod.KNIGHT: "knight", chess_mod.BISHOP: "bishop",
@@ -7946,6 +8191,21 @@ async def start_play_with_coach(
                 {"$set": focus_update}
             )
 
+        # What this game is ABOUT. Read from the same understanding the
+        # practice loop reads -- the student's active focus and his history
+        # on it -- so the board and the practice positions cannot tell him
+        # two different stories. Stored on the session because every later
+        # decision in this game is judged against it.
+        try:
+            from coach_play.session_coaching import session_objective
+            _objective = await session_objective(db, user.user_id)
+            await db.coach_sessions.update_one(
+                {"session_id": session.session_id},
+                {"$set": {"session_objective": _objective}},
+            )
+        except Exception as _so_exc:
+            logger.warning("session objective not set: %s", str(_so_exc)[:160])
+
         # Clear conversation thread for new game
         try:
             from services.game_conversation_thread import clear_thread
@@ -9702,6 +9962,21 @@ async def _process_move_and_respond(
             move_number=move_number,
             opening_name=analysis.get("opening_name")
         )
+
+        # === THE SESSION'S OWN OBJECTIVE ===
+        # The trigger above decides on cost alone, so it cannot tell the one
+        # thing this session is about from anything else that happened. This
+        # block asks that second question, using the production prover on the
+        # board and the analysis already cached here -- no extra engine call.
+        try:
+            await _observe_session_objective(
+                session_id=session_id,
+                move_san=user_move,
+                move_number=move_number,
+            )
+        except Exception as _obj_exc:
+            logger.warning("session objective observation failed: %s",
+                           str(_obj_exc)[:160])
 
         # === FALLBACK DECISION: If evaluate-pending missed this move ===
         try:

@@ -24,7 +24,8 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 logger = logging.getLogger(__name__)
 
-STOCKFISH_PATH = "/usr/games/stockfish"
+from config import STOCKFISH_PATH as _CONFIGURED_STOCKFISH_PATH
+STOCKFISH_PATH = _CONFIGURED_STOCKFISH_PATH or "/usr/games/stockfish"
 
 
 def public_session_document(session_payload: Dict[str, Any]) -> Dict[str, Any]:

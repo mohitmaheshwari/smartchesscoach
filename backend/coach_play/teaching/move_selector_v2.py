@@ -44,7 +44,13 @@ class TeachingMoveSelectorV2:
         )
     """
 
-    def __init__(self, stockfish_path: str = "/usr/games/stockfish", user_rating: int = 1200):
+    def __init__(self, stockfish_path: str = None, user_rating: int = 1200):
+        # Resolved from config rather than hardcoded, so a box that keeps the
+        # binary somewhere other than /usr/games is not silently left with no
+        # engine at all. config resolves to that same path on the server.
+        if not stockfish_path:
+            from config import STOCKFISH_PATH as _configured
+            stockfish_path = _configured or "/usr/games/stockfish"
         self.stockfish_path = stockfish_path
         self.user_rating = user_rating
         self.engine = None

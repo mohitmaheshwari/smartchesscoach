@@ -29,7 +29,8 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 logger = logging.getLogger(__name__)
 from concurrent.futures import ThreadPoolExecutor
 
-STOCKFISH_PATH = "/usr/games/stockfish"
+from config import STOCKFISH_PATH as _CONFIGURED_STOCKFISH_PATH
+STOCKFISH_PATH = _CONFIGURED_STOCKFISH_PATH or "/usr/games/stockfish"
 
 # Mohit 2026-06-03 — UCI_Elo migration. Stockfish 16+ supports
 # UCI_LimitStrength + UCI_Elo for human-calibrated strength. UCI_Elo

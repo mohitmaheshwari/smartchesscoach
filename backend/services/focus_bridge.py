@@ -637,7 +637,9 @@ async def get_active_focus_bundle(db, user_id: str) -> Optional[Dict[str, Any]]:
     return {
         "focus_id": str(focus.get("_id")) if focus.get("_id") is not None else None,
         "topic_key": focus.get("topic_key"),
-        "topic_label": focus.get("coaching_label") or (focus.get("topic_key") or "").replace("_", " ").title(),
+        # Plain name only -- see routes/coach.py: `coaching_label` carries an
+        # unexplained percentage into student-facing text.
+        "topic_label": (focus.get("topic_key") or "").replace("_", " ").title(),
         "coaching_narrative": focus.get("coaching_narrative"),
         "subtype_histogram": focus.get("subtype_histogram") or {},
         "dominant_subtype": dominant_subtype,

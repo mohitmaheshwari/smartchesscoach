@@ -950,6 +950,10 @@ const CoachPlaySidebar = ({
      one move it was about (docs/objective_practice_connection_scope.md) */
   practiceObjective,
   practiceVerdict,
+  sessionMoment,
+  momentReplying = false,
+  onAnswerSessionMoment,
+  onDismissSessionMoment,
   currentFen,
   isPlayerTurn,
   gameOver,
@@ -1129,6 +1133,75 @@ const CoachPlaySidebar = ({
                 question is answered, and repeating it alongside the answer
                 reads like the coach did not notice.
                 docs/objective_practice_connection_scope.md */}
+
+            {/* The coach's own moment in a live game. It appears only when
+                the one thing this session is about actually happened, and
+                never blocks the board: the student may answer, or ignore it
+                and play on. docs/intelligent_play_with_coach_scope.md */}
+            {sessionMoment && !gameOver && (
+              <div
+                className={`rounded-lg border px-3.5 py-3 ${
+                  sessionMoment.action === "appreciate"
+                    ? "border-emerald-300 bg-emerald-500/10 dark:border-emerald-900/50"
+                    : "border-primary/30 bg-primary/5"
+                }`}
+                data-testid="session-moment-card"
+              >
+                <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-semibold mb-1.5">
+                  {sessionMoment.action === "appreciate" ? "Well spotted" : "Hold on a second"}
+                </p>
+                <p
+                  className="text-[13.5px] leading-relaxed text-foreground"
+                  data-testid="session-moment-text"
+                >
+                  {sessionMoment.text}
+                </p>
+
+                {sessionMoment.action === "ask" && !sessionMoment.answered && (
+                  <div className="mt-3 flex flex-col gap-1.5" data-testid="session-moment-options">
+                    {(sessionMoment.options || []).map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        disabled={momentReplying}
+                        onClick={() => onAnswerSessionMoment?.(opt.key)}
+                        className="w-full text-left rounded-md border border-border/70 bg-background/60 px-3 py-2 text-[13px] leading-snug text-foreground transition hover:border-primary/50 hover:bg-primary/5 disabled:opacity-50"
+                        data-testid={`session-moment-option-${opt.key}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {sessionMoment.answered && (
+                  <div className="mt-2.5 space-y-2" data-testid="session-moment-answered">
+                    {sessionMoment.followUp && (
+                      <p className="text-[13.5px] leading-relaxed text-foreground">
+                        {sessionMoment.followUp}
+                      </p>
+                    )}
+                    {sessionMoment.reveal && (
+                      <p
+                        className="text-[13.5px] leading-relaxed text-foreground pl-3 border-l-2 border-primary/40"
+                        data-testid="session-moment-reveal"
+                      >
+                        {sessionMoment.reveal}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDismissSessionMoment?.()}
+                      className="text-[12px] font-medium text-primary hover:underline"
+                      data-testid="session-moment-continue"
+                    >
+                      Keep playing
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {practiceObjective?.objectiveKey && !gameOver && (
               <div
                 className={`rounded-lg border px-3.5 py-3 ${

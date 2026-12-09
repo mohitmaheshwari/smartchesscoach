@@ -5434,7 +5434,10 @@ async def get_active_focus(user: User = Depends(get_current_user)):
 
         resp.update({
             "topic_key": focus.get("topic_key"),
-            "topic_label": focus.get("coaching_label") or LABELS.get(focus.get("topic_key"), focus.get("topic_key")),
+            # Plain name only. `coaching_label` carries strings like "Missed tactic
+            # (81% critical)", which is a number the student cannot act on and
+            # jargon they did not ask for.
+            "topic_label": LABELS.get(focus.get("topic_key"), focus.get("topic_key")),
             "coaching_narrative": focus.get("coaching_narrative"),
             "subtype_histogram": focus.get("subtype_histogram"),
             "days_remaining": days_remaining,
