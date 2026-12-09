@@ -450,8 +450,7 @@ _TOUCH_WORDS = {
     "kept": "This move is him DOING what he is working on. Tell him so.",
     "broke": "This move is the very thing he is working on, gone wrong. Make that "
              "connection for him.",
-    None: "This move has nothing to do with what he is working on. Do not bring "
-          "his rule into it.",
+    None: "",
 }
 
 
@@ -489,7 +488,7 @@ def describe_move(facts: MomentFacts, subject: Subject,
         lines.append("There is a stronger move, and you must not tell him what it "
                      "is or hint at the square: it is his game. Tell him what is "
                      "wrong with this one, if the line above shows it.")
-    lines.append(_TOUCH_WORDS[touches_objective(facts, student)])
+    lines += filter(None, [_TOUCH_WORDS[touches_objective(facts, student)]])
     lines.append("Name at most two moves, only from above, each given to the side "
                  "that plays it, and put the stronger move in a sentence of its "
                  "own. Do not name a tactic, and do not say a piece is attacked, "
@@ -942,6 +941,12 @@ _HIS_RECORD_RX = re.compile(
 _RIGHT_HERE_RX = re.compile(r"\b(?:here|right now|this (?:position|game|move))\b", re.I)
 
 
+# "right now we're working on keeping your pieces safe" is not about this board
+_WORKING_ON_RX = re.compile(
+    r"\bright now,? (?=(?:we|you)(?:'re| are) working on)|"
+    r"(?<=working on )(?:this|here)", re.I)
+
+
 def _board_claims(text: str, briefing: str) -> str:
     """The part of the answer that is about a board, for the chess check.
 
@@ -953,7 +958,8 @@ def _board_claims(text: str, briefing: str) -> str:
     known = {t.rstrip("+#") for t in _SAN_RX.findall(briefing)}
     out: List[str] = []
     for sentence in _sentences(text):
-        if _HIS_RECORD_RX.search(sentence) and not _RIGHT_HERE_RX.search(sentence):
+        here = _RIGHT_HERE_RX.search(_WORKING_ON_RX.sub("", sentence))
+        if _HIS_RECORD_RX.search(sentence) and not here:
             sentence = _SAN_RX.sub(
                 lambda m: "that move" if m.group(0).rstrip("+#") in known
                 else m.group(0), sentence)
@@ -972,37 +978,165 @@ def violations_in(text: str, *, question: str, briefing: str,
             + student_violations(text, briefing=briefing, question=question))
 
 
-def _without_his_rule(text: str, student: StudentContext) -> str:
-    """The answer with a stuck-on quote of his rule taken off.
+# ------------------------------------------------------- how it talks about his work
 
-    For a move the board says has nothing to do with his objective. Telling
-    the model so is not enough: it still hangs the rule on the end.
+# One objective, said like a person. The stored words are an instruction to us
+# ("Today, before you get on with your own plan, check whether..."), and read
+# out they sound like a recipe. The coach is given them as a note; these are
+# what is said when there is no coach to put it into words.
+_SPOKEN = {
+    "piece_safety": ("keeping your pieces safe",
+                     "Before you let go of one, see what could take it there."),
+    "king_safety": ("threats to your king",
+                    "When your opponent moves, see if a check or a capture is "
+                    "coming at it before you get on with your own idea."),
+    "missed_tactic": ("spotting what you can win",
+                      "Before you settle on a quiet move, see if there's "
+                      "something to win."),
+    "time_management": ("giving the hard moves more time",
+                        "When a move feels hard, stay with it a little longer."),
+}
+_SAME_TOPIC = {"opponent_threats": "king_safety", "fork": "missed_tactic",
+               "skewer": "missed_tactic", "pin": "missed_tactic",
+               "mate": "missed_tactic", "landing": "piece_safety",
+               "king_attack": "king_safety"}
+# How each one sounds when somebody is talking about it.
+_TOPIC_WORDS = {
+    "piece_safety": re.compile(
+        r"\b(?:hang(?:s|ing)?|piece safety|pieces? safe|unprotected|undefended|"
+        r"(?:can|could|might) (?:be taken|take (?:it|them))|let(?:ting)? go of|"
+        r"leav\w+ (?:a |your |the )?pieces?|three looks|safe squares?)\b", re.I),
+    "king_safety": re.compile(
+        r"\b(?:your king|king safety|(?:attack|threat|danger)\w* (?:on|to|against) "
+        r"(?:your|the) king)\b", re.I),
+    "missed_tactic": re.compile(
+        r"\b(?:tactic\w*|forks?|skewers?|checkmates?|(?:what|something) (?:you can|to) "
+        r"win|check that (?:gains|wins))\b", re.I),
+    "time_management": re.compile(
+        r"\b(?:clock|time trouble|rush\w*|too fast|slow(?:ing)? down)\b", re.I),
+}
+_MOST_OFTEN_RX = re.compile(
+    r"\b(?:most (?:often|common)|commonest|common mistakes?|mistakes? (?:do|am) i|"
+    r"keep (?:making|doing)|get wrong)\b", re.I)
+_DECIDING_RX = re.compile(
+    r"\b(?:fast|quick\w*|slow\w*|time|clock|rush\w*|ahead|behind|threat\w*|"
+    r"checks?|captures?|aggressive|style)\b", re.I)
+_GAMES_RX = re.compile(r"\b(?:games?|los\w+|lost|won|winning|wrong)\b", re.I)
+_PRAISE_RX = re.compile(r"\b(?:good|well|best|strengths?|strong|right|better)\b", re.I)
+
+
+def _topic(key: Any) -> str:
+    key = str(key or "")
+    return _SAME_TOPIC.get(key, key)
+
+
+def for_this_question(student: StudentContext, question: str = "",
+                      about_his_work: bool = True) -> StudentContext:
+    """The same StudentContext, down to one objective and what belongs to it.
+
+    The file holds a dozen true things. Given all of them, the coach pairs the
+    objective with whichever mistake comes to hand: a king-safety objective
+    "connects to" pieces left hanging. So he is given one thing to work on,
+    evidence only from that topic, and the rest only when he asks about it.
+
+    `about_his_work` is False for a move that has nothing to do with it.
     """
-    rules = {str(r) for r in (
-        (student.current_objective or {}).get("what_to_do"),
-        ((student.game_read or {}).get("habit") or {}).get("rule")) if r}
-    for rule in rules:
-        words = re.findall(r"[a-z']+", rule.lower())
-        if len(words) < 6:
-            continue
-        # the opening of the rule, however it is quoted, to the end of that thought
-        gap = r"[^a-z']+"
-        found = re.search(gap.join(map(re.escape, words[:5])) + r"[^.!?]*[.!?]*",
-                          text.replace("\u2019", "'"), re.I)
-        if not found:
-            continue
-        lead, rest = text[:found.start()], text[found.end():].lstrip(" \"'\u201d\u2019")
-        # "... Nc6. This connects to your rule: " goes with the rule;
-        # "... Nc6 was stronger: " stays.
-        cut = re.search(r"(?:^|[.;!?:,\u2014-])\s*[^.;!?:\u2014]*\b(?:rule|connects?|"
-                        r"working on|moment for|remember)\b[^.;!?]*$", lead, re.I)
-        if cut:
-            lead = lead[:cut.start() + 1] if cut.group(0)[0] in ".;!?:,\u2014-" else ""
-        lead = lead.rstrip(" \"'\u201c\u2018:;,\u2014-")
-        kept = " ".join(p for p in (_ended(lead), rest.strip()) if p)
-        if len(kept) >= 20:
-            text = kept
-    return text
+    from services.coaching_objective import habit_is_about
+
+    read = dict(student.game_read or {})
+    habit = dict(read.pop("habit", None) or {})
+    objective = student.current_objective if about_his_work else None
+    if objective and not habit_is_about(habit, objective.get("topic_key")):
+        if habit and _MOST_OFTEN_RX.search(question):
+            objective = None            # he asked about exactly this; it is the answer
+        else:
+            habit = {}
+    if not about_his_work:
+        habit = {}
+    if habit:
+        read["habit"] = {k: v for k, v in habit.items() if k != "rule"}
+    read.pop("worse_than_peers", None)                     # every one another topic
+    if not _GAMES_RX.search(question):
+        read.pop("last_game", None)
+    return replace(
+        student, game_read=read or None, current_objective=objective,
+        decisions=student.decisions if _DECIDING_RX.search(question) else None,
+        strengths=student.strengths if _PRAISE_RX.search(question) else (),
+        practice_outcomes=student.practice_outcomes if objective else None)
+
+
+def _objective_note(student: StudentContext) -> str:
+    objective = student.current_objective or {}
+    what = str(objective.get("what_to_do") or "").strip()
+    if not what:
+        return ""
+    from services.coaching_objective import objective_title
+
+    about = objective_title(objective.get("topic_key")) or _SPOKEN.get(
+        _topic(objective.get("topic_key")), ("",))[0]
+    note = ("THE ONE THING HE IS WORKING ON" + (f": {about}." if about else ".")
+            + f"\n  A note to you, in shorthand, not words to say: {what}")
+    habit = (student.game_read or {}).get("habit") or {}
+    if objective.get("from_game_read") and habit:
+        from services.coach_plan_service import SIGNS
+
+        sign = SIGNS.get(habit.get("pattern") or habit.get("kind") or "")
+        if sign:
+            note += f" ({sign[1]})"
+    if habit.get("label"):
+        note += "\n  The only evidence for it is the mistake listed above."
+    else:
+        note += ("\n  You have no count of how often it happens to him, so do not "
+                 "say it does, and do not tie it to anything else he does.")
+    return note
+
+
+_QUOTED_RX = re.compile(r"[\"\u201c][^\"\u201c\u201d]{12,}[\"\u201d]")
+_RECIPE_RX = re.compile(
+    r"\b(?:your|the|this|that) rule\b|\b(?:keep )?work(?:ing)? on this:|"
+    r"\bthe one thing (?:you|we)(?:'re| are) working on:", re.I)
+
+
+def _words(text: str) -> List[str]:
+    return re.findall(r"[a-z']+", text.replace("\u2019", "'").lower())
+
+
+def voice_violations(text: str, *, student: StudentContext, question: str = "",
+                     in_a_game: bool = False) -> List[Dict[str, str]]:
+    """One objective, in his coach's own words."""
+    out: List[Dict[str, str]] = []
+    objective = student.current_objective or {}
+    stored = [str(r) for r in (
+        objective.get("what_to_do"),
+        ((student.game_read or {}).get("habit") or {}).get("rule")) if r]
+    said = " ".join(_words(text))
+    run = 8                    # fewer is ordinary English about chess
+    read_out = any(
+        " ".join(w[i:i + run]) in said
+        for w in map(_words, stored) for i in range(max(0, len(w) - run + 1)))
+    if read_out or _QUOTED_RX.search(text) or (
+            _RECIPE_RX.search(text) and "rule" not in question.lower()):
+        out.append(_violation(
+            "reads_out_the_note",
+            "reads your note out, or quotes it, or calls it a rule. Say the idea "
+            "the way you would say it to him across the board: no quotation marks."))
+    own = _topic(objective.get("topic_key"))
+    if own in _TOPIC_WORDS:
+        for sentence in _sentences(text):
+            # In a game the board decides what comes up; only what is said
+            # about HIM has to stay with his objective.
+            if in_a_game and not _HABIT_RX.search(sentence):
+                continue
+            other = next((t for t, rx in _TOPIC_WORDS.items()
+                          if t != own and rx.search(sentence)
+                          and not rx.search(question)), None)
+            if other:
+                out.append(_violation(
+                    "second_objective",
+                    f"brings up {_SPOKEN[other][0]}, which is not what he is "
+                    f"working on. Stay with {_SPOKEN[own][0]} and nothing else."))
+                break
+    return out
 
 
 # ------------------------------------------------------------------ the fallback
@@ -1013,7 +1147,8 @@ def _ended(text: str) -> str:
 
 
 def plain_answer(*, student: StudentContext, subject: Subject,
-                 facts: Optional[MomentFacts], read: Optional[BoardRead]) -> str:
+                 facts: Optional[MomentFacts], read: Optional[BoardRead],
+                 question: str = "") -> str:
     """What can be said with no model at all. True, and still worth reading."""
     parts: List[str] = []
     if facts is not None:
@@ -1039,13 +1174,17 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     elif read is not None and read.mine_loose:
         piece, square = read.mine_loose[0]
         parts.append(f"Look at your {piece} on {square} first: it can be taken.")
-    if not parts:
+    objective = student.current_objective or {}
+    about, how = _SPOKEN.get(_topic(objective.get("topic_key")), ("", ""))
+    if not about and objective.get("title"):
+        about = str(objective["title"])[:1].lower() + str(objective["title"])[1:]
+    if not parts and not (about and _HIS_WORK_RX.search(question)):
         parts.append("I can't be sure about that one, so I won't guess."
                      + ("" if subject.kind == "none" else
                         " Ask me about a move and I'll check it."))
-    objective = _ended((student.current_objective or {}).get("what_to_do") or "")
-    if objective:
-        parts.append(f"The one thing we're working on: {objective}")
+    if about:
+        parts.append(" ".join(p for p in (
+            f"Right now we're working on {about.rstrip('.')}.", how) if p))
     elif student.game_read is None:
         parts.append("I haven't read enough of your games yet to say what you "
                      "should work on.")
@@ -1058,8 +1197,13 @@ CHAT_SYSTEM = """You are this student's chess coach. You review his games, you \
 set him the one thing he is working on, and now he has asked you something. \
 Answer him as the person who knows him.
 
-* Answer the question he asked, first. Then, only if it really connects, tie it \
-to the one thing he is working on. Use the words he was already given for it.
+* Answer the question he asked, first. If what he is working on is the answer, \
+or really helps with it, talk about that one thing. Never add a second thing to \
+work on, not even in passing, and back it only with evidence listed for it.
+* The note on what he is working on is yours. He has read those words before; \
+reading them out again sounds like a machine. Put the idea the way you would say \
+it to him across the board. Never quote, never use quotation marks, never call it \
+a rule, a pattern or a habit.
 * What you know about him is listed below. That list is everything. If he asks \
 about something that is not on it, say plainly that you do not know yet, and \
 say what you do know. Never guess, never round up, never tell him he has \
@@ -1072,8 +1216,7 @@ say so; he can ask you about a move and you will check it.
 the engine, no ratings, no percentages, no lists. Speak to him as "you"; the \
 other side is "your opponent".
 * Talk like a person. Do not mention engines, lists, or what was or was not \
-checked, except to say "I don't know that yet" when you don't. Repeat his rule \
-word for word at most once, and only when it is what he needs to hear.
+checked, except to say "I don't know that yet" when you don't.
 * Do not open with praise or with "great question".
 
 Reply with what you say to him, and nothing else."""
@@ -1128,15 +1271,10 @@ def student_briefing(student: StudentContext) -> str:
                 student.past_answers, student.known_difficulties,
                 student.practice_outcomes)):
         return ""
-    # He is working on one thing. His commonest mistake carries a rule of its
-    # own, and where the objective is something else the coach gave him both.
-    read = student.game_read or {}
-    habit = read.get("habit") or {}
-    objective = (student.current_objective or {}).get("what_to_do")
-    if objective and habit.get("rule") and habit["rule"] != objective:
-        student = replace(student, game_read={
-            **read, "habit": {k: v for k, v in habit.items() if k != "rule"}})
-    return describe_student(student, GameConversationState())
+    note = _objective_note(student)
+    told = describe_student(replace(student, current_objective=None),
+                            GameConversationState())
+    return "\n".join(part for part in (told, note) if part)
 
 
 async def answer_student(
@@ -1173,6 +1311,12 @@ async def answer_student(
     who, facts = await asyncio.gather(_student(), _facts())
     prepared = time.perf_counter()
     read = read_board(pos) if pos else None
+    # A move the board says has nothing to do with his objective is answered
+    # without it: a coach who has been handed it hangs it on the end.
+    who = for_this_question(
+        who, question,
+        about_his_work=bool(facts is None or touches_objective(facts, who)
+                            or _HIS_WORK_RX.search(question)))
     briefing = student_briefing(who)
 
     if facts is not None:
@@ -1229,11 +1373,10 @@ async def answer_student(
                 continue
             held = violations_in(said, question=question, briefing=briefing,
                                  facts=facts, read=read, pos=pos, reveal=reveal)
+            held += voice_violations(said, student=who, question=question,
+                                     in_a_game=pos is not None)
             if not held:
                 text = said
-                if (facts is not None and not touches_objective(facts, who)
-                        and not _HIS_WORK_RX.search(question)):
-                    text = _without_his_rule(said, who)
                 break
             correction = (
                 "\n--- you answered:\n" + said + "\nThat cannot be sent:\n"
@@ -1245,7 +1388,8 @@ async def answer_student(
 
     source = "coach" if text else "checked_facts"
     if not text:
-        text = plain_answer(student=who, subject=subject, facts=facts, read=read)
+        text = plain_answer(student=who, subject=subject, facts=facts, read=read,
+                            question=question)
     done = time.perf_counter()
     timing = {"context_ms": int((prepared - started) * 1000),
               "model_ms": int((done - prepared) * 1000),

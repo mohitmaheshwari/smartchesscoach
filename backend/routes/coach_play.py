@@ -2245,11 +2245,15 @@ async def coach_chat_message(
         session_doc = await db.coach_sessions.find_one(
             {"session_id": session_id},
             {"_id": 0, "user_id": 1, "status": 1, "current_fen": 1,
-             "user_color": 1, "move_history": 1})
+             "user_color": 1, "move_history": 1, "game_mode": 1})
         if not session_doc:
             raise HTTPException(status_code=404, detail="Session not found")
         if session_doc.get("user_id") != user.user_id:
             raise HTTPException(status_code=403, detail="Not your session")
+        # He chose to play without the coach. The page hides the chat; this is
+        # what makes it true. Same answer as _check_play_mode_gate.
+        if session_doc.get("game_mode") == "play":
+            raise HTTPException(status_code=403, detail="Play mode - no coaching")
 
     if coach_chat.too_many(user.user_id):
         return {"success": True, "source": "limit",
