@@ -19,7 +19,7 @@
  * track marking each stop; board and coach panel side by side on desktop,
  * stacked on a phone with the actions pinned to the bottom of the screen.
  *
- * It renders nothing unless the user has the watch_with_coach flag.
+ * It renders nothing if /coach/watch/availability says no (open to every student since 2026-12-09).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";

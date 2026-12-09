@@ -33,7 +33,6 @@ router = APIRouter(prefix="/coach/watch", tags=["watch"])
 
 db = None
 
-USER_FLAG = "watch_with_coach"
 MAX_PRESSED_RETRIES = 3
 GAMES_LIMIT = 30
 SAN_TOKEN = re.compile(r"(?<![.\w])(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?")
@@ -45,9 +44,12 @@ def set_db(database):
 
 
 async def _enabled(user: User) -> bool:
-    doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0, f"feature_flags.{USER_FLAG}": 1}) or {}
-    cfg = (doc.get("feature_flags") or {}).get(USER_FLAG) or {}
-    return isinstance(cfg, dict) and cfg.get("enabled") is True
+    """Watch is open to every signed-in student (Mohit, 2026-12-09: no per-user gates).
+
+    Was: only users with feature_flags.watch_with_coach.enabled. What each student costs is
+    bounded in the worker instead: automatic builds only for students active in the last
+    week, under a daily dollar cap; a game the student presses is always built."""
+    return user is not None
 
 
 async def _owned_game(game_id: str, user: User) -> Dict[str, Any]:
