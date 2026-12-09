@@ -59,6 +59,7 @@ import Settings from "@/pages/Settings";
 import AuthCallback from "@/pages/AuthCallback";
 import UnifiedProgress from "@/pages/UnifiedProgress";  // Merged progress + journey
 import WatchGames from "@/pages/WatchGames";  // Watch with coach: recent games with ETA (2026-12-09)
+import WatchModel from "@/pages/WatchModel";  // A master game for an opening objective (section 16)
 import SafetyLesson from "@/pages/SafetyLesson";  // show-don't-ask piece-safety lesson
 import Reflect from "@/pages/Reflect";
 import Onboarding from "@/pages/Onboarding";
@@ -436,6 +437,11 @@ function AppRouter() {
       <Route path="/progress" element={
         <ProtectedRoute>
           {({ user }) => <UnifiedProgress user={user} />}
+        </ProtectedRoute>
+      } />
+      <Route path="/watch/model" element={
+        <ProtectedRoute>
+          {() => <WatchModel />}
         </ProtectedRoute>
       } />
       <Route path="/watch" element={

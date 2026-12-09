@@ -798,8 +798,40 @@ student, from the objective's own words.
   castling sides), at most three stops. The writer tells them only from those facts.
 - Built once per (position, move) and shared by every student.
 
-### Open questions
-1. Is the Lichess masters database an "approved game source"? (Mohit)
-2. The launch contract with e9 (sent 2026-12-09).
-3. Where the build runs: the PC worker (as now) or the backend, since a model game needs
-   no Maia screen.
+### Decisions (2026-12-09)
+1. Source: the Lichess masters database is approved (Mohit, relayed by the coordinator).
+2. Launch contract with e9: agreed. e9 asks
+   `GET /api/coach/watch/model/availability?fen=&move=&color=` and gets `{available, reason}`;
+   when available, the lesson links to `/watch/model?fen=&move=&color=` (optional `back=`).
+3. Where it is built: in the backend, on the first ask, in seconds. No PC worker, no Maia,
+   no writer model: every sentence comes from the board (section 15 reasons), so a model
+   game costs nothing per student and is shared by all.
+
+### As built (branch claude/watch-model-games, not deployed)
+- `services/watch_session/model_game.py`: picks the game and builds the public session.
+  - Among the masters database's top games through the teaching position after the lesson
+    move: never one the learning side lost, never blitz or bullet; a classical win is
+    taken first. The game must play on at least 24 more plies.
+  - Stop 1 is the lesson move ("What would you play here?", then "Dubov played exd4,
+    taking White's pawn." and the next moves with their reasons).
+  - At most two more stops in the 40 plies after it, at least 6 plies apart: pawn breaks
+    and pawn storms toward the king's side, then trades or moves with a proved reason.
+  - The plan ("The plan in this game: after exd4, Black castled short, and then pushed
+    the kingside pawns to h5, h4 toward White's king, which had castled short.") is said
+    once, as the last stop's Remember, and again on the end card with who won.
+- Routes (`routes/coach_watch.py`), open to every signed-in student:
+  `GET /coach/watch/model/availability`, `GET /coach/watch/model`, and the try-a-move route
+  for `model:` ids. Cached in the `watch_model_sessions` collection; a position with no
+  fitting game is asked again after a week; a source failure caches nothing.
+- Page: `/watch/model` (`pages/WatchModel.jsx`) opens the same Watch player. The top bar
+  names the game ("Carlsen vs Dubov, Lindores Abbey Prelim 2020"), the line chip says
+  "In the master game", the stop chip says "A master game", the button says "Back to the
+  lesson".
+- Checked 2026-12-09 on a local build with the real Philidor session from the live
+  source, phone and desktop: all three stops, the end card, the no-game card; no sideways
+  scroll.
+
+### Not built yet
+- "Why this game" from the objective's own words (the mockup above): the page has no
+  objective text to show until e9 passes it.
+- The capture tray still says "You took / They took" in a master game.
