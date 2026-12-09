@@ -280,6 +280,73 @@ def test_in_a_live_game_the_better_move_is_his_to_find():
                                         facts=queen_facts(), read=None)
 
 
+@pytest.mark.parametrize("text", [
+    "Your last move, Qg4, was too early.",
+    "You played Bc4 and lost the queen.",                   # only on the engine's line
+    "Your opponent played g6.",
+])
+def test_a_move_nobody_played_is_not_history(text):
+    assert "move_not_played" in checks(text, session=LOST_QUEEN, facts=queen_facts()), text
+
+
+@pytest.mark.parametrize("text", [
+    "Your last move Qxf7+ gave up the queen.",
+    "You played Qxf7+ and your opponent took back with Kxf7.",
+    "If you had played Bc4, the queen was safe.",
+    "You could have played Bc4.",
+    "You haven't played Bc4 yet.",
+])
+def test_a_move_that_was_played_may_be_told(text):
+    assert "move_not_played" not in checks(text, session=LOST_QUEEN,
+                                           facts=queen_facts()), text
+
+
+# 1 e4 e5 2 d4 exd4: Qxd4 wins the pawn back, and Nxd4 Nxd4 is a straight trade.
+TRADE = session("e4", "e5", "d4", "exd4")
+TRADE_FEN = TRADE["current_fen"]
+
+
+def trade_facts():
+    line = ["Qxd4", "Nc6", "Qd1", "Nf6"]
+    return MomentFacts(
+        fen_before=TRADE_FEN, played_san="Qxd4", mover_is_white=True, move_number=3,
+        options=(option(TRADE_FEN, "Nf3", 10, ["Nf3", "Nc6", "Nxd4", "Nxd4", "Qxd4"],
+                        is_engine_best=True),
+                 option(TRADE_FEN, "Qxd4", -20, line, is_played=True)),
+        engine={"depth": 12}, stored={})
+
+
+def test_an_even_trade_is_not_told_as_a_loss():
+    told = "After Nf3 Nc6, Nxd4 lets them take your knight with Nxd4."
+    assert "trade_told_as_a_loss" in checks(told, facts=trade_facts(), session=TRADE)
+    fair = "After Nf3 Nc6, Nxd4 is a trade: they take your knight with Nxd4, you take back."
+    assert "trade_told_as_a_loss" not in checks(fair, facts=trade_facts(), session=TRADE)
+
+
+def test_who_came_out_ahead_is_said_only_when_the_line_settles_it():
+    # Qxd4 wins the pawn back: level, and the line ends on a quiet move
+    assert cc.settled_material(trade_facts()) == 0
+    assert "material_count_is_wrong" in checks(
+        "That left you behind on material.", facts=trade_facts(), session=TRADE)
+    # mid-exchange there is no result to tell
+    facts = queen_facts()
+    short = MomentFacts(**{**facts.__dict__, "options": (
+        facts.options[0], option(QUEEN_FEN, "Qxf7+", -850, ["Qxf7+", "Kxf7"],
+                                 is_played=True))})
+    assert cc.settled_material(short) is None
+
+
+def test_his_rule_is_tied_to_a_move_only_when_the_board_says_so():
+    subject = cc.Subject("played", QUEEN_FEN, "Qxf7+")
+    # he put the queen on a square where it is taken, and that is his objective
+    assert cc.touches_objective(queen_facts(), SAFE_STUDENT) == "broke"
+    assert "very thing he is working on" in cc.describe_move(
+        queen_facts(), subject, SAFE_STUDENT)
+    # for a student working on something else, the rule stays out of it
+    assert cc.touches_objective(queen_facts(), STRANGER) is None
+    assert "Do not bring" in cc.describe_move(queen_facts(), subject, STRANGER)
+
+
 # ------------------------------------------------- what it may not say about him
 
 @pytest.mark.parametrize("text, check", [
@@ -364,6 +431,25 @@ def test_a_missing_engine_is_not_a_crash(monkeypatch):
     monkeypatch.setattr(cc, "_move_facts", none)
     out = ask("is Ba4 good?", session=BISHOP_HIT, llm=says("Ba4 is strong."))
     assert out["source"] == "checked_facts"
+
+
+def test_a_slow_model_hands_over_to_a_quick_one(monkeypatch):
+    monkeypatch.setattr(cc, "FIRST_TRY_S", 0.05)
+    models = []
+
+    async def llm(system, user, *, model, max_tokens):
+        models.append(model)
+        if len(models) == 1:
+            await asyncio.sleep(5)
+        return "Look at the square it lands on."
+
+    out = ask("what should I do?", llm=llm)
+    assert out["source"] == "coach" and models == [cc.CHAT_MODEL, cc.FAST_MODEL]
+
+
+def test_quotes_are_stripped_only_as_a_pair():
+    assert ask("hi", llm=says('"Hello."'))["text"] == "Hello."
+    assert ask("hi", llm=says('He asks "what now?"'))["text"].endswith('"')
 
 
 def test_json_or_plain_words_are_both_an_answer():

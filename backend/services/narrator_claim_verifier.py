@@ -680,7 +680,7 @@ _SIDE_POSSESSIVE_RX = re.compile(
     r"(?P<you>\byour(?!\s+opponent)))"
     r"(?:\s+(?:own|last|next|best|strong|natural|move|reply|answer|response|"
     r"idea|threat|of)){0,3}"
-    rf"\s+(?P<sans>{_SIDE_SAN})(?![A-Za-z0-9])", re.I)
+    rf",?\s+(?P<sans>{_SIDE_SAN})(?![A-Za-z0-9])", re.I)
 _SIDE_BARE_SQUARE_RX = re.compile(r"^[a-h][1-8][+#]?$")
 # With these verbs a bare "e5" is a pawn move. With "have e5" it is a square.
 _SIDE_PAWN_VERB_RX = re.compile(r"^(?:play|push|repl|respond|answer)", re.I)
@@ -736,6 +736,14 @@ def _boards_by_side(facts: Dict[str, Any]) -> Dict[bool, List[chess.Board]]:
 
 # What really happened in the game is a fact in the past tense only: "your
 # opponent took with Bxf3" may be history while "can play Bxf3" is not.
+# "you could have played Bxf3", "had you played Bxf3", "if they had taken with
+# Bxf3" are in the past tense and say it did NOT happen.
+_SIDE_CONDITIONAL_RX = re.compile(
+    r"\b(?:could|would|should|might|may|had|if|instead|almost|nearly|never|not|"
+    r"\w+n't|wish|suppose|imagine|unless)\b", re.I)
+_SIDE_REALLY_PLAYED_RX = re.compile(
+    r"^(?:played|replied|responded|answered|took|recaptured|captured|pushed|chose)$",
+    re.I)
 _SIDE_PAST_RX = re.compile(
     r"^(?:played|replied|responded|answered|took|recaptured|captured|threatened|"
     r"pushed|chose|tried|found|had|missed|considered)$", re.I)
@@ -765,7 +773,8 @@ def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]
         side: {str(m).rstrip("+#") for m in (played.get(name) or [])}
         for side, name in ((chess.WHITE, "white"), (chess.BLACK, "black"))}
 
-    def judge(side: bool, san: str, sentence: str, start: int, past: bool) -> None:
+    def judge(side: bool, san: str, sentence: str, start: int, past: bool,
+              says_it_happened: bool) -> None:
         bare = san.rstrip("+#")
         key = (side, bare)
         if key in flagged:
@@ -773,6 +782,15 @@ def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]
         if past and bare in history[side]:
             return
         who = "your opponent" if side != student else "the student"
+        if says_it_happened and played and not _SIDE_CONDITIONAL_RX.search(sentence[:start]):
+            # The game is in evidence, so "your last move, Nc3" is settled by
+            # it. That Nc3 was on an engine's line is not having played it.
+            flagged.add(key)
+            out.append({
+                "check": "move_not_played",
+                "detail": (f"says {who} played {bare}, and {who} did not. "
+                           "Name only moves that were played.")})
+            return
         # "After Nf3 your opponent can play Bxf3" names the position itself.
         anchor = None
         for found in _SIDE_AFTER_RX.finditer(sentence[:start]):
@@ -824,7 +842,9 @@ def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]
                                          sentence[:m.start("sans")], re.I)):
                         continue
                     judge(side, san, sentence, m.start("sans"),
-                          not verb or bool(_SIDE_PAST_RX.match(verb)))
+                          not verb or bool(_SIDE_PAST_RX.match(verb)),
+                          bool(_SIDE_REALLY_PLAYED_RX.match(verb) if verb else
+                               re.search(r"\blast\b", m.group(0), re.I)))
     return out
 
 

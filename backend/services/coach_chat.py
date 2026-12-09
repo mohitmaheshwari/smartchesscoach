@@ -67,6 +67,10 @@ CHAT_DEPTH = int(os.environ.get("COACH_CHAT_DEPTH", "12"))
 ENGINE_TIMEOUT_S = float(os.environ.get("COACH_CHAT_ENGINE_TIMEOUT_S", "8"))
 CONTEXT_TTL_S = 300.0
 MAX_QUESTION = 500
+# The coach's own model, then a quicker one if it has not answered in time. He
+# is waiting mid-game, and one slow model must not cost him the answer.
+FAST_MODEL = os.environ.get("COACH_CHAT_FAST_MODEL", "gpt-4o-mini")
+FIRST_TRY_S = float(os.environ.get("COACH_CHAT_FIRST_TRY_S", "9"))
 # A runaway client is the only thing this stops; no student types this fast.
 MAX_PER_HOUR = int(os.environ.get("COACH_CHAT_PER_HOUR", "60"))
 # Two moves this close are the same move to a club player.
@@ -350,6 +354,24 @@ def _line_in_words(fen: str, line: Sequence[str], student_white: bool) -> str:
     return "; ".join(said)
 
 
+def settled_material(facts: MomentFacts) -> Optional[int]:
+    """His material, in pawns, once the line after his move has gone quiet.
+
+    None when it has not: mid-exchange, a count is not a result.
+    """
+    board, quiet = chess.Board(facts.fen_before), False
+    for step in facts.played.line_san:
+        try:
+            move = board.parse_san(str(step))
+        except Exception:                                  # noqa: BLE001
+            return None
+        quiet = not board.is_capture(move)
+        board.push(move)
+    if len(facts.played.line_san) < 2 or not quiet or board.is_check():
+        return None
+    return round(material_balance_cp(board, facts.mover_is_white) / 100)
+
+
 def move_verdict(facts: MomentFacts) -> str:
     """How the move he asked about did: near_best | a_bit_worse | much_worse."""
     best = max((o.eval_cp for o in facts.options if o.eval_cp is not None), default=None)
@@ -371,7 +393,44 @@ _VERDICT_WORDS = {
 }
 
 
-def describe_move(facts: MomentFacts, subject: Subject) -> str:
+# What he is working on, as something a board can show. The same join the
+# review's moment selector uses (coaching_conversation_runtime).
+_OBJECTIVE_KIND = {"piece_safety": "safety", "missed_tactic": "shot"}
+
+
+def touches_objective(facts: MomentFacts, student: StudentContext) -> Optional[str]:
+    """Did this move keep or break what he is working on? "kept" | "broke" | None.
+
+    Tying every question back to his rule is a tic, and a rule tied to a move
+    it has nothing to do with teaches him it means nothing. So the board
+    decides, with the two readers the product already has.
+    """
+    from services.player_coach_file import did_well_on, instance_kind
+
+    want = _OBJECTIVE_KIND.get((student.current_objective or {}).get("topic_key") or "")
+    if not want:
+        return None
+    san, verdict = facts.played.san, move_verdict(facts)
+    if verdict == "near_best":
+        return "kept" if did_well_on(facts.fen_before, san, want) else None
+    if verdict == "unknown":
+        return None
+    best = next((o.san for o in facts.options if o.is_engine_best), "")
+    kind = instance_kind(facts.fen_before, san, best if want == "shot" else "")
+    return "broke" if kind == want else None
+
+
+_TOUCH_WORDS = {
+    "kept": "This move is him DOING what he is working on. Tell him so.",
+    "broke": "This move is the very thing he is working on, gone wrong. Make that "
+             "connection for him.",
+    None: "This move has nothing to do with what he is working on. Do not bring "
+          "his rule into it.",
+}
+
+
+def describe_move(facts: MomentFacts, subject: Subject,
+                  student: StudentContext = StudentContext()) -> str:
     played = facts.played
     verdict = move_verdict(facts)
     considering = subject.kind == "considering"
@@ -389,23 +448,22 @@ def describe_move(facts: MomentFacts, subject: Subject) -> str:
         # look at again, not to be lectured on. The line belongs to the move
         # that went wrong, up to the point where he can see it.
         worth_showing = option.is_played and verdict != "near_best"
-        steps = option.line_san[:3 if worth_showing else 1] or (option.san,)
+        steps = option.line_san[:4 if worth_showing else 1] or (option.san,)
         lines.append(f"  {_line_in_words(facts.fen_before, steps, facts.mover_is_white)}.")
         if not worth_showing:
             continue
         if len(steps) < 2:
             lines.append(f"  What would follow {option.san} is not known; do not say.")
         else:
-            end = chess.Board(facts.fen_before)
-            for step in option.line_san:
-                end.push_san(step)
-            count = round(material_balance_cp(end, facts.mover_is_white) / 100)
-            lines.append("  When it settles he is "
-                         f"{_material_words(count)}.")
+            count = settled_material(facts)
+            lines.append("  Do not say who comes out ahead on material."
+                         if count is None else
+                         f"  When it settles he is {_material_words(count)}.")
     if considering and verdict != "near_best":
         lines.append("There is a stronger move, and you must not tell him what it "
                      "is or hint at the square: it is his game. Tell him what is "
                      "wrong with this one, if the line above shows it.")
+    lines.append(_TOUCH_WORDS[touches_objective(facts, student)])
     lines.append("Name at most two moves, only from above, each given to the side "
                  "that plays it, and put the stronger move in a sentence of its "
                  "own. Do not name a tactic, and do not say a piece is attacked, "
@@ -511,6 +569,13 @@ _TAKES_RX = re.compile(
     rf"(?P<san>{_SAN_RX.pattern})[^.;!?]{{0,24}}?\b(?:takes|taking|took|captures|"
     r"capturing|captured|grabs|wins|winning|picks up)\s+(?:your|their|the|his|a)?\s*"
     r"(?:\w+\s)?(?P<piece>pawn|knight|bishop|rook|queen)\b")
+_TAKES_WITH_RX = re.compile(
+    r"\b(?:takes?|taking|took|captures?|captured|wins?)\s+(?:your|their|the|his|a)\s+"
+    r"(?P<piece>pawn|knight|bishop|rook|queen)\b[^.;!?]{0,20}?\b(?:with|by)\s+"
+    rf"(?P<san>{_SAN_RX.pattern})")
+_TRADE_RX = re.compile(
+    r"\b(?:trad(?:e|es|ed|ing)|exchang\w+|swap\w*|tak(?:e|es|ing) back|took back|"
+    r"recaptur\w+)\b", re.I)
 _PUSH_RX = re.compile(r"\b(?:play|push|try|consider|go)\s+[a-h][1-8]\b", re.I)
 
 
@@ -551,6 +616,39 @@ def _material_claim_is_true(sentence: str, read: BoardRead) -> bool:
             read.material < 0 if behind else read.material == 0)
 
 
+def _material_words_are_true(sentence: str, pawns: Optional[int]) -> bool:
+    if pawns is None:
+        return False
+    return _material_claim_is_true(sentence, BoardRead(True, False, material=pawns))
+
+
+def _is_a_trade(san: str, facts: MomentFacts) -> bool:
+    """Is `san` a capture in evidence that is taken straight back, like for like?"""
+    for option in facts.options:
+        board = chess.Board(facts.fen_before)
+        line = list(option.line_san)
+        for i, step in enumerate(line):
+            try:
+                move = board.parse_san(str(step))
+            except Exception:                              # noqa: BLE001
+                break
+            here = str(step).rstrip("+#") == san.rstrip("+#") and board.is_capture(move)
+            victim = board.piece_at(move.to_square)
+            taker = board.piece_at(move.from_square)
+            board.push(move)
+            if here and victim and i + 1 < len(line):
+                try:
+                    back = board.parse_san(str(line[i + 1]))
+                except Exception:                          # noqa: BLE001
+                    break
+                value = {chess.KNIGHT: 3, chess.BISHOP: 3}.get
+                if (back.to_square == move.to_square
+                        and value(victim.piece_type, victim.piece_type)
+                        == value(taker.piece_type, taker.piece_type)):
+                    return True
+    return False
+
+
 def _loose_claim_is_true(sentence: str, read: BoardRead, happened: set) -> bool:
     """Is a "this can be taken" sentence what the board says?"""
     mine = set(read.mine_loose)
@@ -582,6 +680,26 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
                     "wrong_piece_taken",
                     f"says {m.group('san')} takes a {m.group('piece').lower()}, but "
                     f"it takes a {' or a '.join(sorted(taken))}."))
+        for m in _TAKES_RX.finditer(text):
+            san = m.group("san")
+            if _is_a_trade(san, facts) and not _TRADE_RX.search(text):
+                out.append(_violation(
+                    "trade_told_as_a_loss",
+                    f"tells {san} as if that piece was simply taken. It is a trade: "
+                    "the other side takes straight back. Say so."))
+        # "takes your queen with Qxd8+": the same claim, the other way round
+        for m in _TAKES_WITH_RX.finditer(text):
+            san = m.group("san")
+            taken = _captured_by(san, facts)
+            if taken and m.group("piece").lower() not in taken:
+                out.append(_violation(
+                    "wrong_piece_taken", f"says {san} takes a "
+                    f"{m.group('piece').lower()}, and it does not."))
+            elif _is_a_trade(san, facts) and not _TRADE_RX.search(text):
+                out.append(_violation(
+                    "trade_told_as_a_loss",
+                    f"tells {san} as if that piece was simply taken. It is a trade: "
+                    "the other side takes straight back. Say so."))
         if not reveal:
             named = {t.rstrip("+#") for t in _SAN_RX.findall(text)}
             allowed = {str(s).rstrip("+#") for s in facts.played.line_san}
@@ -625,6 +743,12 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
             continue
         if _NOT_JUDGED_RX.search(sentence) and not has_square:
             continue
+        if facts is not None and _MATERIAL_RX.search(sentence):
+            if not _material_words_are_true(sentence, settled_material(facts)):
+                out.append(_violation("material_count_is_wrong",
+                                      "says who comes out ahead on material, and the "
+                                      "line does not settle that."))
+                continue
         if facts is None and read is not None:
             if _MATERIAL_RX.search(sentence):
                 if not _material_claim_is_true(sentence, read):
@@ -640,6 +764,8 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
             if _LOOSE_WORD_RX.search(sentence) and _loose_claim_is_true(
                     sentence, read, happened):
                 continue
+        if pos is None:
+            continue              # no board, so no square: nothing to be wrong about
         hit = unproved.search(sentence)
         if hit and (has_square or _ABOUT_HERE_RX.search(sentence)):
             out.append(_violation(
@@ -760,15 +886,20 @@ def student_violations(text: str, *, briefing: str, question: str) -> List[Dict[
 
 _HIS_RECORD_RX = re.compile(
     r"\b(?:your (?:last )?games?|you (?:usually |often )?(?:open|start)|openings?|"
-    r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed))\b", re.I)
+    r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed)|"
+    r"(?:a number|many|most|several|some|a few) (?:of )?games|your rule|your habit|"
+    r"(?:has been|been|keeps?|has) cost(?:ing)? you|working on|your focus|"
+    r"you (?:already |usually |often )?play\b[^.]*\bas (?:white|black))\b", re.I)
 _RIGHT_HERE_RX = re.compile(r"\b(?:here|right now|this (?:position|game|move))\b", re.I)
 
 
-def _without_his_own_moves(text: str, briefing: str) -> str:
-    """The text with moves from his own record left out of the board check.
+def _board_claims(text: str, briefing: str) -> str:
+    """The part of the answer that is about a board, for the chess check.
 
-    "You open with e4 and Nf3" names moves of other games, not of this board.
-    Only in a sentence that says so, and only moves the briefing carries.
+    "You open with e4 and Nf3" and "leaving a piece where it can be taken is
+    what keeps costing you" are about his games, and `student_violations`
+    reads those. Only a sentence that says so, and only moves the briefing
+    carries; a sentence about here and now is never excused.
     """
     known = {t.rstrip("+#") for t in _SAN_RX.findall(briefing)}
     out: List[str] = []
@@ -786,7 +917,7 @@ def _without_his_own_moves(text: str, briefing: str) -> str:
 def violations_in(text: str, *, question: str, briefing: str,
                   facts: Optional[MomentFacts], read: Optional[BoardRead],
                   pos: Optional[ChatPosition], reveal: bool) -> List[Dict[str, str]]:
-    return (chess_violations(_without_his_own_moves(text, briefing), facts=facts,
+    return (chess_violations(_board_claims(text, briefing), facts=facts,
                              read=read, pos=pos, reveal=reveal)
             + student_violations(text, briefing=briefing, question=question))
 
@@ -954,7 +1085,7 @@ async def answer_student(
     briefing = student_briefing(who)
 
     if facts is not None:
-        chess_part = describe_move(facts, subject)
+        chess_part = describe_move(facts, subject, who)
     elif read is not None:
         chess_part = describe_board(read)
     else:
@@ -988,18 +1119,21 @@ async def answer_student(
             if left < 1.5:
                 break
             attempts += 1
+            bound = left if attempts > 1 else min(left, FIRST_TRY_S)
             try:
                 raw = await _call_within(llm, CHAT_SYSTEM, prompt + correction,
-                                         model=model, max_tokens=1200, timeout_s=left)
+                                         model=model, max_tokens=1200, timeout_s=bound)
             except Exception as exc:                       # noqa: BLE001
-                logger.warning("coach chat: model call failed: %s", type(exc).__name__)
-                break
+                logger.warning("coach chat: %s failed: %s", model, type(exc).__name__)
+                model = FAST_MODEL
+                continue
             # Plain words are what is asked for; a model that wraps them in
             # JSON anyway has still answered.
             payload = parse_act_payload(raw) if "{" in (raw or "") else None
             said = " ".join(str((payload or {}).get("text")
                                 or ("" if payload else raw) or "").split())
-            said = said.strip('"“” ')
+            if len(said) > 1 and said[0] in '"“' and said[-1] in '"”':
+                said = said[1:-1].strip()
             if not said:
                 continue
             held = violations_in(said, question=question, briefing=briefing,
