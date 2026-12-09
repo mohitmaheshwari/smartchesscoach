@@ -1311,7 +1311,7 @@ const LabV2 = ({ user }) => {
         {/* Top Bar */}
         <div className="experience-review-header shrink-0 border-b border-border">
           {/* Main header row */}
-          <div className="flex items-center justify-between px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-y-3 px-5 py-3">
             <div className="flex items-center gap-4">
               <Button
                 variant="ghost"
@@ -1354,7 +1354,7 @@ const LabV2 = ({ user }) => {
                   <button
                     key={key}
                     onClick={() => setViewMode(key)}
-                    className={`px-4 py-1.5 text-xs font-medium rounded-md transition-all duration-200 flex items-center gap-1.5 ${
+                    className={`px-3 sm:px-4 py-1.5 text-xs font-medium whitespace-nowrap rounded-md transition-all duration-200 flex items-center gap-1.5 ${
                       viewMode === key
                         ? "bg-background text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"

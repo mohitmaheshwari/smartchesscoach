@@ -109,6 +109,7 @@ import OpeningGuide from "@/pages/OpeningGuide";
 import PrototypeInteractiveMoment from "@/pages/PrototypeInteractiveMoment";
 
 // Components
+import { FloatingBoardSoundToggle } from "@/components/BoardSoundToggle";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { MotionConfig } from "framer-motion";
@@ -839,6 +840,7 @@ function App() {
           <BrowserRouter>
             <AppRouter />
           </BrowserRouter>
+          <FloatingBoardSoundToggle />
           <Toaster position="bottom-right" />
         </div>
       </MotionConfig>

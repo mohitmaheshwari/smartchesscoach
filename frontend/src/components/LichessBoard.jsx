@@ -7,6 +7,12 @@ import "chessground/assets/chessground.base.css";
 import "chessground/assets/chessground.brown.css";
 import "chessground/assets/chessground.cburnett.css";
 import BoardCoordinates from "./BoardCoordinates";
+import { useAudibleBoard } from "./BoardSoundToggle";
+import { playSound } from "@/lib/chessSounds";
+import { boardArrived, boardGone, kindOfMove, playOnBoard, samePlacement, soundStep } from "@/lib/boardSound";
+
+// A piece put back within this long of being played is a refused move.
+const REFUSED_MS = 4000;
 
 /**
  * Lichess Chessground Board Component
@@ -233,6 +239,8 @@ const LichessBoard = forwardRef(({
   // (geometry overlay, candidate-move overlay, chat suggestions, prediction
   // reveals, teaching arrows...) forgot to check the caller's own game mode.
   disableArrows = false,
+  sound = true,    // false: a decorative board, always silent
+  result = null,   // "correct" | "wrong": the page has judged the answer; heard when it changes
 }, ref) => {
   // Ensure fen is never null/undefined
   const fen = fenProp || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -253,10 +261,42 @@ const LichessBoard = forwardRef(({
     arrows,
   };
 
+  // ── Sound (lib/boardSound.js). soundedFenRef is the position last heard, so a
+  // move is heard once: at the drop, and not again when the page catches up.
+  const soundedFenRef = useRef(fen);
+  const ownMoveRef = useRef(null); // the player's last move here: { before, after, at }
+  const soundOnRef = useRef(sound);
+  soundOnRef.current = sound;
+  const hearPosition = (newFen) => {
+    const from = soundedFenRef.current;
+    soundedFenRef.current = newFen;
+    if (!soundOnRef.current || samePlacement(from, newFen)) return;
+    const own = ownMoveRef.current;
+    ownMoveRef.current = null;
+    if (own && Date.now() - own.at < REFUSED_MS
+        && samePlacement(from, own.after) && samePlacement(newFen, own.before)) {
+      playOnBoard("snapback", newFen);
+      return;
+    }
+    soundStep(from, newFen);
+  };
+  useAudibleBoard(sound);
+  useEffect(() => {
+    if (soundOnRef.current) boardArrived(soundedFenRef.current);
+    return () => { if (soundOnRef.current) boardGone(soundedFenRef.current); };
+  }, []);
+  const prevResultRef = useRef(result);
+  useEffect(() => {
+    if (prevResultRef.current === result) return;
+    prevResultRef.current = result;
+    if (sound && (result === "correct" || result === "wrong")) playSound(result);
+  }, [result, sound]);
+
   // Expose methods via ref
   useImperativeHandle(ref, () => ({
     setPosition: (newFen) => {
       if (groundRef.current) {
+        hearPosition(newFen);
         chessRef.current = chessFor(newFen);
         groundRef.current.set({
           fen: newFen,
@@ -320,7 +360,8 @@ const LichessBoard = forwardRef(({
           }
         }
         if (!moves.length || !groundRef.current) return;
-        // Snap to the start position
+        // Snap to the start position (a jump, so silent)
+        soundedFenRef.current = fens[0];
         chessRef.current = new Chess(fens[0]);
         groundRef.current.set({
           fen: fens[0],
@@ -333,6 +374,7 @@ const LichessBoard = forwardRef(({
           variationTimerRef.current = null;
           if (idx >= moves.length || !groundRef.current) return;
           chessRef.current = new Chess(fens[idx + 1]);
+          hearPosition(fens[idx + 1]);
           groundRef.current.set({
             fen: fens[idx + 1],
             turnColor: getTurnColor(fens[idx + 1]),
@@ -534,6 +576,7 @@ const LichessBoard = forwardRef(({
               const currentOnMove = onMoveRef.current;
               if (currentOnMove) {
                 const chess = chessRef.current;
+                const fenBefore = chess.fen();
                 let move = null;
                 
                 // Try to make the move normally
@@ -557,6 +600,10 @@ const LichessBoard = forwardRef(({
                 }
                 
                 if (move) {
+                  const fenAfter = chessRef.current.fen();
+                  ownMoveRef.current = { before: fenBefore, after: fenAfter, at: Date.now() };
+                  soundedFenRef.current = fenAfter;
+                  if (soundOnRef.current) playOnBoard(kindOfMove(move, chessRef.current), fenAfter);
                   currentOnMove({
                     from: orig,
                     to: dest,
@@ -582,6 +629,7 @@ const LichessBoard = forwardRef(({
                   });
                 } else {
                   // Invalid move - reset position
+                  if (soundOnRef.current) playOnBoard("snapback", chess.fen());
                   groundRef.current.set({ fen: chess.fen() });
                 }
               }
@@ -624,7 +672,22 @@ const LichessBoard = forwardRef(({
       });
     }
 
+    // A piece dragged to a square it cannot go to: chessground puts it back
+    // without an event, so look just before it lets go.
+    const onDrop = () => {
+      const drag = groundRef.current?.state?.draggable?.current;
+      if (!soundOnRef.current || !drag?.started || drag.newPiece) return;
+      const over = groundRef.current.getKeyAtDomPos?.(drag.pos);
+      const allowed = groundRef.current.state.movable?.dests?.get(drag.orig) || [];
+      if (over && over !== drag.orig && !allowed.includes(over)) {
+        playOnBoard("snapback", chessRef.current.fen());
+      }
+    };
+    const DROPS = ["mouseup", "touchend"];
+    DROPS.forEach((type) => document.addEventListener(type, onDrop, true));
+
     return () => {
+      DROPS.forEach((type) => document.removeEventListener(type, onDrop, true));
       if (groundRef.current) {
         groundRef.current.destroy();
         groundRef.current = null;
@@ -703,6 +766,7 @@ const LichessBoard = forwardRef(({
       
       // Set fen if it changed OR if interactivity changed (board may need FEN re-applied)
       if (fenChanged || interactivityChanged) {
+        hearPosition(fen);
         config.fen = fen;
         config.turnColor = getTurnColor(chessRef.current.fen());
       }

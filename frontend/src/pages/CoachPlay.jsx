@@ -31,7 +31,7 @@ import useTeachingMode from "@/hooks/useTeachingMode";
 import usePlayerData from "@/hooks/usePlayerData";
 import useGuardian from "@/hooks/useGuardian";
 import { isOnAuthoredLine } from "@/pages/openingLineGuard";
-import { playForSan, playBlunder } from "@/lib/chessSounds";
+import { playBlunder } from "@/lib/chessSounds";  // moves are heard by LichessBoard itself
 import useStockfishEval from "@/hooks/useStockfishEval";
 import { useCoachFlow, INTERACTION_STATES, CLOCK_STATES } from "@/coachFlow";
 import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
@@ -1733,9 +1733,6 @@ const CoachPlay = ({ user }) => {
           setCurrentFen(data.current_fen);
           setIsPlayerTurn(data.is_player_turn);
           
-          if (data.coach_move) {
-            playForSan(data.coach_move);
-          }
           if (data.coach_move && data.message) {
             toast.success(data.message || `Coach played ${data.coach_move}`);
             // Update last move highlight
@@ -3744,7 +3741,6 @@ const CoachPlay = ({ user }) => {
                                promotion: "q" });
       } catch { return false; }
       if (!moveObj) return false;
-      playForSan(moveObj.san);
       setMomentLine((prev) => (prev ? {
         ...prev,
         fen: probe.fen(),
@@ -3775,12 +3771,6 @@ const CoachPlay = ({ user }) => {
         });
       } catch { return false; }
       if (!moveObj) return false;
-
-      // The piece landed here too. This branch returns before the shared
-      // sound call below, so without this the board is silent for exactly
-      // the moves made while the coach is holding one for review -- which
-      // is when the player is most engaged. Reported 2026-10-08.
-      playForSan(moveObj.san);
 
       // Cancel current hold and re-evaluate with new move
       cancelFlowPendingMove();
@@ -3854,14 +3844,6 @@ const CoachPlay = ({ user }) => {
     }
 
     if (!moveObj) return false;
-
-    // The piece has landed locally, so the sound belongs to THIS moment in
-    // every mode. It used to sit inside the `gameMode === "play"` branch
-    // below, and gameMode defaults to "coach" -- so the mode almost everyone
-    // plays in had silent user moves while the coach's moves were audible.
-    // Reported 2026-10-08. Deriving from SAN keeps capture and check
-    // distinct without each caller re-deriving it.
-    playForSan(moveObj.san);
 
     // PLAY MODE: pure chess, no coaching — skip the entire evaluate-pending /
     // guardian / coaching-hold pipeline below and commit instantly. That

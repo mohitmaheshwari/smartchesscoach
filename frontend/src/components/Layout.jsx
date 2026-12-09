@@ -1,3 +1,4 @@
+import BoardSoundToggle from "@/components/BoardSoundToggle";
 import LiveGameBar from "@/components/LiveGameBar";
 import { readRefusal } from "@/lib/liveGameNotice";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -429,6 +430,9 @@ const Layout = ({ children, user, fullBleed = false }) => {
             {!sidebarCollapsed && <span className="text-[13px]">{theme === "dark" ? "Light" : "Dark"}</span>}
           </button>
 
+          <BoardSoundToggle label={!sidebarCollapsed} iconClass="w-[18px] h-[18px]" testId="sidebar-sound-toggle"
+            className={`w-full flex min-h-[44px] items-center gap-3 px-3 py-2 text-muted-foreground hover:text-foreground hover:bg-white/5 transition-all rounded-lg ${sidebarCollapsed ? 'justify-center px-2' : 'justify-start'}`} />
+
           <Link to="/settings">
             <div className={`w-full flex min-h-[44px] items-center gap-3 px-3 py-2 text-muted-foreground hover:text-foreground hover:bg-white/5 transition-all rounded-lg ${sidebarCollapsed ? 'justify-center px-2' : 'justify-start'}`} data-testid="nav-settings">
               <Settings className="w-[18px] h-[18px]" strokeWidth={1.5} />
@@ -482,6 +486,8 @@ const Layout = ({ children, user, fullBleed = false }) => {
             <span className="font-heading font-bold text-sm text-foreground">ChessGuru</span>
           </Link>
           <div className="flex items-center gap-2">
+            <BoardSoundToggle testId="mobile-sound-toggle"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-foreground hover:bg-accent" />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-11 w-11 relative" data-testid="notifications-bell">
