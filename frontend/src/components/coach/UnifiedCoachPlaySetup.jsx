@@ -5,6 +5,7 @@ import { ArrowLeft, Brain, Check, Lock, Play, Settings2, Target, Users } from "l
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { API } from "@/App";
+import { isOpeningPractice, OPENING_PRACTICE_LEDE } from "@/lib/openingPractice";
 
 
 const ModeChoice = ({
@@ -74,6 +75,7 @@ const UnifiedCoachPlaySetup = ({
   const [openingChoices, setOpeningChoices] = useState(null);
   const [choicesLoading, setChoicesLoading] = useState(false);
 
+  const openingPractice = practiceMode && isOpeningPractice(practicePosition);
   const context = experienceConfig?.coaching_context;
   const primaryFocus = context?.primary_focus;
   const access = experienceConfig?.access?.coach || {};
@@ -135,10 +137,14 @@ const UnifiedCoachPlaySetup = ({
         <section className="cg-hero mb-7">
           <p className="cg-eyebrow">Today with your coach</p>
           <h1 className="cg-title">
-            {practiceMode ? "Let’s replay this moment." : "Let’s play one thoughtful game."}
+            {openingPractice
+              ? "Let’s practise your opening."
+              : practiceMode ? "Let’s replay this moment." : "Let’s play one thoughtful game."}
           </h1>
           <p className="cg-lede">
-            {practiceMode && practicePosition
+            {openingPractice
+              ? OPENING_PRACTICE_LEDE
+              : practiceMode && practicePosition
               ? "Try a different plan from the position where your game changed."
               : "You play the game. I’ll decide when one quiet interruption can genuinely help."}
           </p>

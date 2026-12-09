@@ -36,6 +36,8 @@ import useStockfishEval from "@/hooks/useStockfishEval";
 import { useCoachFlow, INTERACTION_STATES, CLOCK_STATES } from "@/coachFlow";
 import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
+import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
+import { openingPracticeFromSearch } from "@/lib/openingPractice";
 import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
 import PredictMovePanel from "@/components/coach/PredictMovePanel";
@@ -1333,6 +1335,14 @@ const CoachPlay = ({ user }) => {
   // Check for practice mode from Lab alternate timeline
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
+    // "Practise this opening" carries its position in the link itself.
+    const openingPractice = openingPracticeFromSearch(window.location.search);
+    if (openingPractice) {
+      setPracticeMode(true);
+      setPracticePosition(openingPractice);
+      setSelectedColor(openingPractice.userColor);
+      return;
+    }
     if (urlParams.get('mode') === 'practice') {
       const practiceData = sessionStorage.getItem('practice_position');
       if (practiceData) {
@@ -1939,6 +1949,9 @@ const CoachPlay = ({ user }) => {
         requestBody.starting_fen = practicePosition.fen;
         requestBody.practice_mode = true;
         requestBody.source_game_id = practicePosition.gameId;
+        if (practicePosition.openingPractice) {
+          requestBody.opening_practice = practicePosition.openingPractice;
+        }
       }
       
       const response = await fetch(`${API}/coach/play/start`, {
@@ -4616,6 +4629,12 @@ const CoachPlay = ({ user }) => {
             aria-label={coachSheetOpen ? "Collapse coach panel" : "Expand coach panel"}
           />
           <div className="pwc-coach-body">
+        <OpeningPracticeCard
+          sessionId={session?.session_id}
+          currentFen={currentFen}
+          gameOver={gameOver}
+          silent={gameMode === "play"}
+        />
         {unifiedExperience ? (
           <UnifiedCoachPanel
             key={session?.session_id}

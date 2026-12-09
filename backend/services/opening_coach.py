@@ -1105,7 +1105,8 @@ def _because(learning, chosen_key: Optional[str]) -> Optional[str]:
 
 
 def _practice_links(fen, move, colour, href) -> Dict[str, Any]:
-    return {"play_with_coach": {"available": False, "reason": "not linked yet", "href": None},
+    from services.opening_practice_play import play_link
+    return {"play_with_coach": play_link(fen, colour, href),
             "watch_with_coach": watch_link(fen, move, colour, href)}
 
 
