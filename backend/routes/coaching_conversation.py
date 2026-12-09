@@ -15,6 +15,16 @@ the model is down or the flag is off.
 `/moments` is deliberately cheap: it reads the stored analysis and runs no engine
 and no model, so the review page can ask for it immediately. The engine and the
 model only run on `/open`, for the one moment the page asks about.
+
+Both model-calling endpoints label their spend with `usage_context`. Asked on
+2026-12-09 what this surface costs per reviewed game, the answer could not be
+measured: `llm_usage` holds 131,575 rows, and every call this file makes had
+landed in the shared `unattributed` bucket with no user and no game on it --
+104 rows mixing this surface with every other API-process caller, one of them
+with 1,458 output tokens, which no coaching act produces. The ceiling could be
+reasoned about from the constants, but the bill could not be read off the data.
+Labelling it here is the whole fix: the worker has done this for captions since
+the start, which is why that surface's $8.04 over 47 days IS answerable.
 """
 from __future__ import annotations
 
@@ -26,6 +36,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from llm_service import usage_context
 from routes.auth import User, get_current_user
 from services.coaching_conversation import StudentReply
 from services.coaching_conversation_runtime import (
@@ -197,9 +208,11 @@ async def conversation_open(body: OpenRequest, user: User = Depends(get_current_
         return {"enabled": True, **SILENT, "reason": "not a selected moment"}
 
     try:
-        result = await open_conversation(
-            db, user_id=user.user_id, game_id=body.game_id, moment=moment,
-            model=body.model or DEFAULT_MODEL)
+        with usage_context(surface="coaching_conversation",
+                           user_id=user.user_id, game_id=body.game_id):
+            result = await open_conversation(
+                db, user_id=user.user_id, game_id=body.game_id, moment=moment,
+                model=body.model or DEFAULT_MODEL)
     except Exception as exc:                               # noqa: BLE001
         # Ordinary review must survive anything that happens in here.
         logger.exception("conversation open error: %s", exc)
@@ -252,12 +265,14 @@ async def conversation_reply(body: ReplyRequest, user: User = Depends(get_curren
         skipped=bool(body.skipped),
     )
     try:
-        result = await continue_conversation(
-            db, user_id=user.user_id, game_id=body.game_id, moment=moment,
-            asked=body.asked, reply=reply,
-            student_disagreed=bool(body.student_disagreed),
-            reflection_id=body.reflection_id,
-            model=body.model or DEFAULT_MODEL)
+        with usage_context(surface="coaching_conversation",
+                           user_id=user.user_id, game_id=body.game_id):
+            result = await continue_conversation(
+                db, user_id=user.user_id, game_id=body.game_id, moment=moment,
+                asked=body.asked, reply=reply,
+                student_disagreed=bool(body.student_disagreed),
+                reflection_id=body.reflection_id,
+                model=body.model or DEFAULT_MODEL)
     except Exception as exc:                               # noqa: BLE001
         logger.exception("conversation reply error: %s", exc)
         return {"enabled": True, **SILENT, "reason": "coach unavailable"}
