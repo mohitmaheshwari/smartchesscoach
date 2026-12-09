@@ -7995,6 +7995,30 @@ async def get_opening_suggestions(user: User = Depends(get_current_user)):
     }
 
 
+@router.post("/opening-practice/card")
+async def opening_practice_card(
+    request: Dict = Body(...),
+    user: User = Depends(get_current_user),
+):
+    """The coach's words beside an opening practice (T1 section 7).
+
+    `card` is null for every game that is not one. `hint: true` asks for the
+    nudge, which is remembered: a move found after it was found with help.
+    """
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+    session_doc = await db.coach_sessions.find_one(
+        {"session_id": str(request.get("session_id") or ""), "user_id": user.user_id},
+        {"_id": 0, "session_id": 1, "user_id": 1, "opening_practice": 1,
+         "move_history": 1, "coaching_decisions.layer": 1,
+         "coaching_decisions.move_index": 1},
+    )
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+    from services.opening_practice_play import card
+    return {"card": await card(db, session_doc, want_hint=bool(request.get("hint")))}
+
+
 # ══════════════════════════════════════════════════════════════════════
 # MIGRATED FROM server.py — Start, Move, and Process Move
 # ══════════════════════════════════════════════════════════════════════
@@ -8141,6 +8165,16 @@ async def start_play_with_coach(
             experience_version=experience_version,
             pwc_v2_shadow_enabled=pwc_v2_shadow_enabled,
         )
+
+        # Practising an opening from one position (T1 section 7).
+        from services.opening_practice_play import session_fields
+        opening_practice = session_fields(
+            request.get("opening_practice"), starting_fen, user_color)
+        if opening_practice:
+            await db.coach_sessions.update_one(
+                {"session_id": session.session_id},
+                {"$set": {"opening_practice": opening_practice}},
+            )
 
         if experience_version == UNIFIED_V1_EXPERIENCE:
             allowed_entry_sources = {
@@ -8399,7 +8433,9 @@ async def start_play_with_coach(
         is_player_turn = (to_move == 'w' and user_color == 'white') or (to_move == 'b' and user_color == 'black')
         
         message = f"Game started! You are playing {user_color}."
-        if practice_mode:
+        if opening_practice:
+            message = "Let's practise your opening. Play the move you think is best."
+        elif practice_mode:
             message = f"Practice mode! Playing from a position in your game. You are {user_color}."
 
         # Add opening instruction if teaching is active
@@ -9741,7 +9777,11 @@ async def _play_mode_coach_move(session_id: str, fen_after_user: str, user_ratin
         move_history = session_doc.get("move_history", []) if session_doc else []
         coach = CoachOpponent(user_rating=user_rating)
         from coach_play.coach_opponent import session_history_to_uci
-        coach_move_san = await coach.get_move(
+        from services.opening_practice_play import realistic_reply
+        coach_move_san = realistic_reply(
+            (session_doc or {}).get("opening_practice"), fen_after_user,
+            len(move_history) // 2,
+        ) or await coach.get_move(
             fen_after_user,
             session_history_to_uci(move_history, fen_after_user),
         )
@@ -9882,6 +9922,7 @@ async def _unified_coach_turn(
             last_game_violations=[],
         )
         opponent.human_user_id = session_doc.get("user_id")  # scope 1c: human-move opponent when on
+        opponent.opening_practice = session_doc.get("opening_practice")
         coach_move_san = None
         teaching_moves = session_doc.get("opening_teaching_moves") or []
         expected_index = len(move_history)
@@ -11345,6 +11386,7 @@ async def _process_move_and_respond_inner(
                     last_game_violations=last_game_violations,
                 )
                 opponent.human_user_id = session_doc.get("user_id")  # scope 1c: human-move opponent when on
+                opponent.opening_practice = session_doc.get("opening_practice")
                 # If opening teaching is active, use the teaching moves
                 coach_move = None
                 if session_doc.get("opening_teaching_active"):

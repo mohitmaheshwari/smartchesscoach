@@ -15,6 +15,7 @@ import Layout from "@/components/Layout";
 import CurriculumStateStrip from "@/components/curriculum/CurriculumStateStrip";
 import { PreGameStreakPopup } from "@/components/streak";
 import { API } from "@/App";
+import { isOpeningPractice, OPENING_PRACTICE_LEDE } from "@/lib/openingPractice";
 import { readCoachAccess } from "@/lib/coachPlayAccess";
 import UnifiedCoachPlaySetup from "@/components/coach/UnifiedCoachPlaySetup";
 import {
@@ -149,6 +150,7 @@ const CoachPlaySetup = ({
   onPlayVsHuman,
 }) => {
   const navigate = useNavigate();
+  const openingPractice = practiceMode && isOpeningPractice(practicePosition);
 
   if (experienceLoading && !experienceConfig) {
     return (
@@ -333,10 +335,14 @@ const CoachPlaySetup = ({
         <div className="cg-hero mb-8">
           <p className="cg-eyebrow">At the board with your coach</p>
           <h1 className="cg-title">
-            {practiceMode ? "Let’s replay the moment." : "Let’s play one thoughtful game."}
+            {openingPractice
+              ? "Let’s practise your opening."
+              : practiceMode ? "Let’s replay the moment." : "Let’s play one thoughtful game."}
           </h1>
           <p className="cg-lede">
-            {practiceMode
+            {openingPractice
+              ? OPENING_PRACTICE_LEDE
+              : practiceMode
               ? "You know what happened before. This time, slow the position down and find a better story."
               : "Choose how you want me beside you. I’ll watch for the habits we’ve been working on."}
           </p>
@@ -366,7 +372,7 @@ const CoachPlaySetup = ({
                 <div className="flex items-center gap-2 mb-2">
                   <Target className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                   <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                    A position from your game
+                    {openingPractice ? "Your opening" : "A position from your game"}
                   </span>
                 </div>
                 {practicePosition.recall ? (
@@ -380,7 +386,9 @@ const CoachPlaySetup = ({
                   </>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Start where the game turned. I’ll stay with you while you try a different plan.
+                    {openingPractice
+                      ? "The board opens on your position. Take your time, then play the move you think is best."
+                      : "Start where the game turned. I’ll stay with you while you try a different plan."}
                   </p>
                 )}
               </motion.div>
@@ -415,7 +423,9 @@ const CoachPlaySetup = ({
               </div>
               {practiceMode && (
                 <p className="text-xs text-muted-foreground mt-2">
-                  Color is set based on your original game position.
+                  {openingPractice
+                    ? "Your side is set by the position."
+                    : "Color is set based on your original game position."}
                 </p>
               )}
             </motion.div>
@@ -564,7 +574,7 @@ const CoachPlaySetup = ({
               ) : practiceMode ? (
                 <>
                   <Target className="w-5 h-5 mr-2" />
-                  Replay this position
+                  {openingPractice ? "Start from this position" : "Replay this position"}
                 </>
               ) : (
                 <>

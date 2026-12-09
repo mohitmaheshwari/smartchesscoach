@@ -222,6 +222,9 @@ class CoachOpponent:
         # Set by the coach-mode routes when the human-move opponent is on for
         # this player (coach_play/human_opponent.py, scope 1c).
         self.human_user_id: Optional[str] = None
+        # Set when the student is practising an opening from a position
+        # (services/opening_practice_play.py).
+        self.opening_practice: Optional[dict] = None
     
     async def get_move(
         self, fen: str, history_uci: Sequence[str] = ()
@@ -767,6 +770,15 @@ class PedagogicalOpponent(CoachOpponent):
         Returns:
             Move in SAN notation
         """
+        if self.opening_practice:
+            from services.opening_practice_play import realistic_reply
+            reply = realistic_reply(self.opening_practice, fen, len(self.move_history) // 2)
+            if reply:
+                self.last_teaching_context = {
+                    "teaching_goal": "natural_play", "move_type": "opening_practice",
+                    "is_best_move": None, "v2": False, "why_instructive": "",
+                }
+                return reply
         # HUMAN-MOVE OPPONENT (docs/coaching_intelligence_scope.md, 1c): a move
         # a person at the player's rating would play, sampled from Maia-2. Off
         # unless the player is in PWC_HUMAN_OPPONENT_USERS; any failure falls
@@ -786,7 +798,9 @@ class PedagogicalOpponent(CoachOpponent):
                     return choice["san"]
         try:
             # OPENING GUIDE: In early game, prefer moves that lead to known openings
-            guided_move = self._get_opening_guided_move(fen)
+            # Scripted from move one, so it means nothing in a game that
+            # began in the middle of an opening.
+            guided_move = None if self.opening_practice else self._get_opening_guided_move(fen)
             if guided_move:
                 self.last_teaching_context = {
                     "teaching_goal": "opening_guidance",
