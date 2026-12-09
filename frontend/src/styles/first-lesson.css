@@ -45,6 +45,9 @@
   justify-content: space-between;
   min-height: 72px;
 }
+.fl-top-right { display: flex; align-items: center; gap: 8px; }
+.fl .fl-sound { width: 44px; height: 44px; margin-right: -13px; display: grid; place-items: center; border: 0; background: none; color: var(--fl-muted); }
+.fl .fl-sound:hover { color: var(--fl-ink); }
 .fl-wordmark { font-weight: 700; font-size: 1.125rem; letter-spacing: -0.02em; }
 
 .fl-main {
@@ -109,6 +112,14 @@
   line-height: 1.35;
   animation: fl-in 420ms var(--fl-ease) both;
 }
+.fl p.fl-praise {
+  margin-top: 18px;
+  padding-left: 18px;
+  border-left: 3px solid var(--fl-positive);
+  color: var(--fl-ink);
+}
+.fl-goal { margin-top: 24px; padding: 22px 24px; border: 1px solid var(--fl-border); border-radius: 12px; background: rgb(255 255 255); }
+.fl .fl-goal p { font-size: 1.125rem; color: var(--fl-ink); }
 .fl p.fl-problem { margin-top: 14px; color: var(--fl-problem); font-weight: 600; }
 .fl p.fl-count {
   margin-top: 18px;
@@ -215,10 +226,11 @@
 .fl .cg-wrap coords.files coord { flex: 1 1 0; padding-right: 3px; }
 .fl .cg-wrap coords.ranks { left: 3px; top: 0; }
 .fl .cg-wrap coords.ranks coord { flex: 1 1 0; padding-top: 3px; transform: none; }
+/* a1 is dark and h8 is dark, but the labels are always written a to h. */
 .fl .cg-wrap.orientation-white coords :nth-child(odd),
-.fl .cg-wrap.orientation-black coords :nth-child(odd) { color: var(--cg-sq-light); }
+.fl .cg-wrap.orientation-black coords :nth-child(even) { color: var(--cg-sq-light); }
 .fl .cg-wrap.orientation-white coords :nth-child(even),
-.fl .cg-wrap.orientation-black coords :nth-child(even) { color: rgb(110 86 63); }
+.fl .cg-wrap.orientation-black coords :nth-child(odd) { color: rgb(110 86 63); }
 
 .fl-said {
   margin-top: 18px;

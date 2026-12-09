@@ -955,6 +955,9 @@ const CoachPlaySidebar = ({
   /* what this session is about and why, composed by the backend since the
      pilot shipped and rendered by nobody until now */
   sessionObjective,
+  // While an opening is being practised its own card speaks, above this
+  // panel, and the cards here wait: {practising, speaking, judging}.
+  openingVoice,
   sessionMoment,
   momentReplying = false,
   onAnswerSessionMoment,
@@ -1237,7 +1240,7 @@ const CoachPlaySidebar = ({
                 what today was about. Outside the pilot `sessionObjective` is
                 absent and the older focus text below is exactly what it has
                 always been. */}
-            {sessionObjective?.has_objective && !gameOver ? (
+            {openingVoice?.practising ? null : sessionObjective?.has_objective && !gameOver ? (
               <SessionObjectiveCard
                 objective={sessionObjective}
                 className={
@@ -1278,7 +1281,7 @@ const CoachPlaySidebar = ({
                 Deliberately not a restatement of the goal card above it: the
                 focus bundle already supplies that text, and saying it twice
                 is the duplication that removed the pre-game banner. */}
-            {shouldShowWaitingLine({
+            {!openingVoice?.speaking && shouldShowWaitingLine({
               gameOver,
               guardianIntervention,
               geometryMoment,
@@ -1308,6 +1311,7 @@ const CoachPlaySidebar = ({
                 new card that created the adjacency. */}
             {session?.session_greeting?.text &&
              !sessionObjective?.has_objective &&
+             !openingVoice?.practising &&
              (session?.move_history?.length ?? 0) < 3 &&
              !gameOver && (
               <div
@@ -1445,7 +1449,11 @@ const CoachPlaySidebar = ({
             />
 
             <AnimatePresence>
-            {!geometryMoment && interactiveCoaching?.coachMoveCoaching?.explanation && (() => {
+            {/* Quiet while the opening card is speaking, except when this
+                card holds a button the student needs. */}
+            {!geometryMoment && interactiveCoaching?.coachMoveCoaching?.explanation
+              && (!openingVoice?.speaking || coachingLocked
+                  || interactiveCoaching.coachMoveCoaching.trap_warning) && (() => {
               // Single flag context for the whole Teaching Moment card.
               // Every coach-generated text block inside gets an InlineFlag
               // for tester feedback (per "consistent flag everywhere" goal).
@@ -1670,7 +1678,8 @@ const CoachPlaySidebar = ({
 
             {/* ═══ User's Move Feedback — slides in from the right ═══ */}
             <AnimatePresence>
-            {v5Coaching && !geometryMoment && !session?.curriculum_active && (
+            {v5Coaching && !geometryMoment && !session?.curriculum_active
+              && (!openingVoice?.judging || coachingLocked) && (
               <motion.div
                 key={`v5-${v5Coaching.move_san || v5Coaching.concept_id || "card"}`}
                 variants={slideInRight}

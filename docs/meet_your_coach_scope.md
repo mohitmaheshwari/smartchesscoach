@@ -255,11 +255,19 @@ Two levels, as the brief asks. **Sample size limits what can be claimed.** There
 
 ## 8. Built so far
 
-**Slice 1 (2026-12-09): Scenes 1 to 5**, at `/welcome` and `/onboarding`. Not deployed.
+**Slice 1 (2026-12-09): Scenes 1 to 5**, at `/welcome` and `/onboarding`. Live since Release 6.
 
 - 68 of the bank's 180 positions have an explanation proved on the board (45 notice, 10 move, 13 reply). Only those are served. `backend/scripts/build_onboarding_moments.py` rebuilds and re-proves the list.
 - The first position is the one closest to the student's own rating, else the level they told us, else 1000. Each answer moves the next one by 200. Both numbers are chosen, not measured.
 - No coach character yet. `data-slot="coach-mark"` in `components/firstLesson/Stage.jsx` is where it goes.
-- Scene 2's answer is saved but still read by no coaching code, so no sentence on the page says otherwise.
 - Resume lives in the browser. On another device a linked account reopens at Scene 4.
-- Known gap for slice 2: once a game is analysed, a student returning on another device goes to Home and would miss Scene 6.
+- Known gap: once a game is analysed, a student returning on another device goes to Home and would miss Scene 6.
+
+**Slice 2 (2026-12-09): Scenes 6 and 7, and Scene 2's answer reaches the coach.**
+
+- Scene 2's answer is `StudentContext.wants`: the student's own words, handed over as a wish and not as evidence about their chess.
+- Scene 6 (`services/first_discovery.py`) shows one moment only when the board proves it: they were checkmated next move, something was really taken and won, or a move whose gain can be proved was missed. On the latest lost game of 72 students, 42 had one. The rest are told that the coach only shows what it is sure of.
+- What they say they were going for goes into `reflection_sessions`, where every coach already reads it. It does not use up Game Review's one conversation about the game.
+- Scene 7 shows `coaching_objective.active_objective` when there is one, else a first guess from the moment, and says which of the two it is.
+- The existing tap reflection was not reused: it fits 5 of those 72 games.
+- Known gap: a student who leaves during Scene 5 for Home never sees Scenes 6 and 7.

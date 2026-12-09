@@ -30,6 +30,19 @@ const MOVE = { item_id: "m1", task: "board_move", moment: "move", fen: "m-fen",
 const REPLY = { item_id: "r1", task: "opponent_reply", moment: "reply", fen: "r-fen",
   side_to_move: "black", prompt: "You played Nxc6. What is the opponent's strongest reply?", context_move: "b4c6" };
 
+const GUESS = { topic_key: "piece_safety", title: "Keeping your pieces safe", what_to_do: "Ask whether they can take it.", first_guess: true, practice: null };
+const DISCOVERY = {
+  praise: null,
+  moment: {
+    item_id: "fd1", moment: "reply", you_are: "white", move_number: 4, san: "Ng5",
+    played: { fen: "after-fen", uci: "f3g5" },
+    ideas: [{ id: "attack:f7", label: "Attack the pawn on f7", reply: "Right, it does." },
+      { id: "forgot", label: "I don’t remember", reply: "That’s fine." }],
+    prompt: "What can they play?", fen: "after-fen", side_to_move: "black", context_move: "f3g5",
+  },
+  objective: GUESS,
+};
+
 describe("the first lesson", () => {
   let container;
   let root;
@@ -50,6 +63,8 @@ describe("the first lesson", () => {
       "/journey/first-aha": { game_id: "game_123", was_loss: true },
       "/games/game_123/analysis-status": { status: "pending" },
       "/settings/profile": { message: "saved" },
+      "/onboarding/first-discovery/game_123": DISCOVERY,
+      "/onboarding/first-discovery/game_123/answer": { verdict: "correct", explanation: "PROVED MOMENT.", answer_move: "e7g5" },
     };
     global.fetch = jest.fn((url, options = {}) => {
       const path = String(url).replace("https://api.test/api", "").split("?")[0];
@@ -92,6 +107,9 @@ describe("the first lesson", () => {
   });
   const calls = (path) => global.fetch.mock.calls.filter(([url]) => String(url).includes(path));
   const bodies = (path) => calls(path).map(([, o]) => JSON.parse(o.body));
+  // The save on the way out, which is the one that finishes onboarding.
+  const finished = () => calls("/settings/profile").filter(([, o]) => !JSON.parse(o.body).still_in_lesson);
+  const finishedWith = () => JSON.parse(finished()[0][1].body);
   const text = () => container.textContent;
 
   const toMoments = async () => {
@@ -162,6 +180,12 @@ describe("the first lesson", () => {
     expect(bodies("/probe/answer").map((b) => b.answer)).toEqual(["yes", "exf4", "exf4"]);
   });
 
+  test("the mute button is in the page, so the floating one cannot cover Skip", async () => {
+    await toMoments();
+    expect(el("sound-toggle")).not.toBeNull();
+    expect(el("hub-skip")).not.toBeNull();
+  });
+
   test("no arrow gives a position away", async () => {
     await toMoments();
     expect(el("board").dataset.arrows).toBe("[]");
@@ -228,7 +252,7 @@ describe("the first lesson", () => {
     expect(text()).toContain("I have 12 of your recent games.");
     expect(text()).toContain("your most recent loss");
     // Still reading, so not finished.
-    expect(calls("/settings/profile")).toHaveLength(0);
+    expect(finished()).toHaveLength(0);
   });
 
   test("both accounts are imported when both are given", async () => {
@@ -259,7 +283,7 @@ describe("the first lesson", () => {
     expect(el("connect-problem").textContent).toBe(
       "I couldn’t get any games for “exampleplayer” on Chess.com. Check the spelling, then try again.");
     expect(mockTrack).not.toHaveBeenCalledWith("funnel_import_done", expect.anything());
-    expect(calls("/settings/profile")).toHaveLength(0);
+    expect(finished()).toHaveLength(0);
     server["/import-games"] = { imported: 1, total_found: 1 };
     await click("connect-submit");
     expect(el("scene-reading")).not.toBeNull();
@@ -307,7 +331,7 @@ describe("the first lesson", () => {
     await click("hub-self-level-plays_regularly");
     await click("hub-diagnostic");
     expect(mockNavigate).toHaveBeenCalledWith("/diagnostic", { state: { fromActivationHub: true } });
-    expect(bodies("/settings/profile")[0]).toEqual(expect.objectContaining({
+    expect(finishedWith()).toEqual(expect.objectContaining({
       player_motivation: "get_stronger", self_assessed_level: "plays_regularly",
     }));
     expect(calls("/import-games")).toHaveLength(0);
@@ -319,15 +343,15 @@ describe("the first lesson", () => {
     await click("hub-no-account");
     await click("hub-play");
     expect(mockNavigate).toHaveBeenCalledWith("/play-with-coach", { state: { fromActivationHub: true } });
-    expect(bodies("/settings/profile")[0].self_assessed_level).toBeNull();
-    expect(calls("/settings/profile")[0][1].keepalive).toBe(true);
+    expect(finishedWith().self_assessed_level).toBeNull();
+    expect(finished()[0][1].keepalive).toBe(true);
   });
 
   test("skipping goes home and is not asked again", async () => {
     await open();
     await click("hub-skip");
     expect(mockNavigate).toHaveBeenCalledWith("/home", { state: { fromActivationHub: true } });
-    expect(calls("/settings/profile")).toHaveLength(1);
+    expect(finished()).toHaveLength(1);
     expect(mockTrack).toHaveBeenCalledWith("onboarding_intro_skipped", { state: "meet" });
   });
 
@@ -344,8 +368,13 @@ describe("the first lesson", () => {
     await reopen(<ActivationHub />);
     expect(text()).toContain("I’ve read your first game.");
     await click("open-first-game");
+    await click("idea-forgot");
+    await click("idea-next");
+    await click("board");
+    await click("discovery-next");
+    await click("objective-game");
     expect(mockNavigate).toHaveBeenCalledWith("/game/game_123", { state: { fromActivationHub: true } });
-    expect(bodies("/settings/profile")[0]).toEqual(expect.objectContaining({
+    expect(finishedWith()).toEqual(expect.objectContaining({
       player_motivation: "get_stronger", detected_rating: 1210, detected_platform: "chess.com",
     }));
   });
@@ -359,6 +388,133 @@ describe("the first lesson", () => {
     expect(el("scene-start")).not.toBeNull();
   });
 
+  // ── the first discovery ───────────────────────────────────────────────
+
+  const toDiscovery = async () => {
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await toConnect();
+    await connect();
+    await click("open-first-game");
+  };
+  const toLookAgain = async (idea = "idea-attack:f7") => {
+    await toDiscovery();
+    await click(idea);
+    await click("idea-next");
+  };
+
+  test("asks what they meant before showing anything", async () => {
+    await toDiscovery();
+    expect(text()).toContain("What were you going for?");
+    expect(text()).toContain("On move 4, you played Ng5.");
+    expect(el("idea-next")).toBeNull();
+    expect(text()).not.toContain("PROVED MOMENT");
+    await click("idea-attack:f7");
+    expect(el("idea-reply").textContent).toBe("Right, it does.");
+  });
+
+  test("then they look again, and are told only after they answer", async () => {
+    await toLookAgain();
+    expect(el("board").dataset.side).toBe("white");            // still their side of the board
+    expect(el("board").dataset.arrows).toBe('[["f3","g5","blue"]]');
+    expect(text()).not.toContain("PROVED MOMENT");
+    await click("board");
+    expect(text()).toContain("PROVED MOMENT.");
+    expect(bodies("/answer").pop()).toEqual({ idea: "attack:f7", answer: "exf4" });
+  });
+
+  test("not knowing is an answer", async () => {
+    await toLookAgain("idea-forgot");
+    await click("moment-unsure");
+    expect(bodies("/answer").pop()).toEqual({ idea: "forgot", answer: "" });
+    expect(el("discovery-next")).not.toBeNull();
+  });
+
+  test("an answer that is lost can be given again", async () => {
+    await toLookAgain();
+    const good = server["/onboarding/first-discovery/game_123/answer"];
+    server["/onboarding/first-discovery/game_123/answer"] = { detail: "down" };
+    await click("board");
+    expect(text()).toContain("I didn’t catch that");
+    server["/onboarding/first-discovery/game_123/answer"] = good;
+    await click("board");
+    expect(text()).toContain("PROVED MOMENT.");
+  });
+
+  test("praise is shown only when there is some", async () => {
+    await toDiscovery();
+    expect(el("discovery-praise")).toBeNull();
+    server["/onboarding/first-discovery/game_123"] = { ...DISCOVERY, praise: "You found Qe2." };
+    await reopen(<ActivationHub />);
+    expect(el("discovery-praise").textContent).toContain("You found Qe2.");
+  });
+
+  test("a game with nothing proved says so, and never that it was clean", async () => {
+    server["/onboarding/first-discovery/game_123"] = { praise: null, moment: null, objective: null };
+    await toDiscovery();
+    expect(text()).toContain("I only show you what I’m sure of");
+    expect(text()).not.toMatch(/no mistake|well played|clean|perfect/i);
+    await click("discovery-next");
+    expect(text()).toContain("One game isn’t enough for me to say");
+    expect(el("objective-card")).toBeNull();
+  });
+
+  test("if it cannot be loaded, they still get their game", async () => {
+    server["/onboarding/first-discovery/game_123"] = { detail: "down" };
+    await toDiscovery();
+    expect(mockNavigate).toHaveBeenCalledWith("/game/game_123", { state: { fromActivationHub: true } });
+  });
+
+  // ── the first objective ───────────────────────────────────────────────
+
+  const toObjective = async () => {
+    await toLookAgain();
+    await click("board");
+    await click("discovery-next");
+  };
+
+  test("one thing, called a guess, with what they said they want", async () => {
+    await toObjective();
+    expect(el("objective-card").textContent).toContain("Keeping your pieces safe");
+    expect(el("objective-why").textContent).toContain("my first guess, not a verdict");
+    expect(el("objective-wanted").textContent).toContain("I want to become a stronger player.");
+    expect(el("objective-practise")).toBeNull();               // nothing to practise, no button
+  });
+
+  test("an objective from their games is not called a guess", async () => {
+    server["/onboarding/first-discovery/game_123"] = { ...DISCOVERY, objective: { ...GUESS, first_guess: false } };
+    await toObjective();
+    expect(el("objective-why").textContent).not.toContain("guess");
+  });
+
+  test("practice opens the practice for that objective", async () => {
+    server["/onboarding/first-discovery/game_123"] = {
+      ...DISCOVERY, objective: { ...GUESS, practice: { href: "/training/pattern/piece_safety", label: "Practise this" } },
+    };
+    await toObjective();
+    await click("objective-practise");
+    expect(mockNavigate).toHaveBeenCalledWith("/training/pattern/piece_safety", { state: { fromActivationHub: true } });
+    expect(finished()).toHaveLength(1);
+  });
+
+  test("a student who said nothing is not told they did", async () => {
+    await open();
+    await click("meet-games");
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await reopen(<ActivationHub />);
+    await click("open-first-game");
+    await click("idea-forgot");
+    await click("idea-next");
+    await click("board");
+    await click("discovery-next");
+    expect(el("objective-wanted")).toBeNull();
+  });
+
+  test("what they want is kept at once, without finishing onboarding", async () => {
+    await toMoments();
+    expect(bodies("/settings/profile")).toEqual([{ player_motivation: "get_stronger", still_in_lesson: true }]);
+  });
+
   // ── leaving and coming back ───────────────────────────────────────────
 
   test("comes back to the same scene with the same answer", async () => {
@@ -368,13 +524,22 @@ describe("the first lesson", () => {
     expect(mockTrack).toHaveBeenCalledWith("onboarding_started", { source: "welcome", resumed: true });
   });
 
-  test("coming back after the game was read shows the game, once", async () => {
+  test("coming back after the game was read carries on, and ends once", async () => {
     await toConnect();
     await connect();
     server["/onboarding/status"] = { needs_onboarding: false };   // a game is analysed now
     server["/games/game_123/analysis-status"] = { status: "analyzed" };
     await reopen(<ActivationHub />);
     await click("open-first-game");
+    await reopen(<ActivationHub />);
+    expect(el("scene-discovery")).not.toBeNull();
+    await click("idea-forgot");
+    await click("idea-next");
+    await click("moment-unsure");
+    await click("discovery-next");
+    await reopen(<ActivationHub />);
+    expect(el("scene-objective")).not.toBeNull();
+    await click("objective-home");
     mockNavigate.mockReset();
     await reopen(<ActivationHub />);
     expect(mockNavigate).toHaveBeenCalledWith("/home", { replace: true });
