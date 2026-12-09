@@ -41,6 +41,7 @@ def set_llm(llm_func):
 
 # Import User model and get_current_user from auth routes
 from routes.auth import User, get_current_user
+from routes.admin import require_admin
 
 
 # ==================== MODELS ====================
@@ -582,9 +583,11 @@ async def _compute_opening_mistakes(
 @router.post("/openings/corrections")
 async def submit_opening_correction(
     correction: OpeningCorrectionRequest,
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_admin)
 ):
-    """Save an opening/trap correction and apply it immediately as a live override."""
+    """Save an opening/trap correction and apply it immediately as a live override.
+
+    Admins only: the override is served to every student, not just this one."""
     from services.opening_correction_service import save_opening_correction
 
     if not correction.corrected_pgn and not correction.corrected_san_text and not correction.corrected_name and not correction.corrected_explanation:

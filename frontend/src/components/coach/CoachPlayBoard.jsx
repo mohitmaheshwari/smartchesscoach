@@ -35,6 +35,7 @@ import {
 
 const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   {
+    user,
     /* game state */
     session,
     currentFen,
@@ -308,7 +309,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <OpeningCorrectionDialog
+                  {/* Rewrites the line for every student: admins only. */}
+                  {["super_admin", "admin"].includes(user?.role) && <OpeningCorrectionDialog
                     sourceContext="play_with_coach"
                     openingKey={
                       session?.teaching_opening ||
@@ -339,7 +341,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                     onSubmitted={() =>
                       setOpeningCorrectionCount((c) => c + 1)
                     }
-                  />
+                  />}
                   <Button
                     size="sm"
                     variant="ghost"
