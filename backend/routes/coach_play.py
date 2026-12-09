@@ -1426,9 +1426,29 @@ async def _observe_session_objective(*, session_id: str, move_san: str,
                     act.get("rationale") or result.get("reason"))
         return
 
+    # Did the game move on while the coach was thinking? A turn can take tens
+    # of seconds, and "Hold on a second -- what did you expect after Kxf1?"
+    # shown over a position three moves later is the coach talking about a
+    # board the student is no longer looking at. The moment is still kept, it
+    # is simply not put in front of him mid-game; the review is where a stale
+    # one belongs.
+    fresh = await db.coach_sessions.find_one(
+        {"session_id": session_id}, {"_id": 0, "move_history": 1})
+    played_since = [m for m in ((fresh or {}).get("move_history") or [])
+                    if m.get("by") == "player"]
+    still_the_latest = bool(played_since) and played_since[-1].get("move") == move_san
+    if not still_the_latest:
+        logger.info("session objective: answer arrived late, keeping it for the "
+                    "review rather than showing it against a changed position")
+
     record = decision_record(objective_key, move_number, moment, act,
                              fen_before=fen_before, move_san=move_san,
                              reflection_id=result.get("reflection_id"))
+    # Deliberately a separate field from `outcome`: he did not answer this, and
+    # recording a non-answer as one would corrupt what he has actually said.
+    record["surfaced"] = still_the_latest
+    if not still_the_latest:
+        record["not_surfaced_reason"] = "position_moved_on_while_the_coach_thought"
     await db.coach_sessions.update_one(
         {"session_id": session_id},
         {"$push": {"coaching_decisions": record}},
@@ -1452,6 +1472,10 @@ def _pending_session_moment(session_doc: Dict[str, Any]) -> Optional[Dict[str, A
             continue
         if decision.get("action") not in ("ask", "explain", "demonstrate",
                                           "appreciate"):
+            continue
+        if decision.get("surfaced") is False:
+            # The coach's answer arrived after the position had changed. It is
+            # kept for the review and never shown mid-game.
             continue
         if decision.get("outcome"):
             return None          # already dealt with; nothing is pending
@@ -1538,6 +1562,7 @@ async def respond_to_session_moment(
     reply_text = ""
     remember: Dict[str, Any] = {}
     act: Dict[str, Any] = {}
+    assisted = False
     try:
         result = await coach_reply(
             db, user_id=user.user_id, session_id=request.session_id,
@@ -1554,6 +1579,7 @@ async def respond_to_session_moment(
         act = (result or {}).get("act") or {}
         reply_text = act.get("text") or ""
         remember = dict(act.get("remember") or {})
+        assisted = bool((result or {}).get("assisted"))
     except Exception as exc:
         logger.warning("session-moment reply failed: %s", str(exc)[:200])
 
@@ -1580,6 +1606,8 @@ async def respond_to_session_moment(
                 remember.get("observation") or "",
             f"coaching_decisions.{index}.alternatives_open":
                 list(remember.get("alternatives_open") or []),
+            # Shown, not found. Kept apart from the answer itself.
+            f"coaching_decisions.{index}.assisted": bool(assisted),
             f"coaching_decisions.{index}.answered_at":
                 datetime.now(timezone.utc).isoformat(),
         }},
@@ -1592,6 +1620,7 @@ async def respond_to_session_moment(
         "input_mode": act.get("input_mode") or "none",
         "options": list(act.get("options") or []),
         "demonstrated": remember.get("observation") or "",
+        "assisted": assisted,
         "tentative_reading": remember.get("interpretation") or "",
         "alternatives_open": list(remember.get("alternatives_open") or []),
     }

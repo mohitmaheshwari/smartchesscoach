@@ -74,6 +74,15 @@ SUPPORTED_OBJECTIVES = ("missed_tactic",)
 # var, and hence no research to justify the number. The owner will judge it by
 # playing.
 SPEAKING_BUDGET_PER_GAME = max(1, int(os.environ.get("PWC_COACHING_BUDGET", "3")))
+
+# A bound on one coaching turn, mid-game. Measured 2026-12-09: a stalled
+# upstream request made the model client retry twice and time out after more
+# than a minute. A coach that goes quiet for a minute while the student waits
+# is worse than a coach that says nothing at all, so the live surface fails
+# fast and gracefully instead: an unanswered ask simply never appears, and a
+# reply falls back to the takeaway the coach already wrote for the skip case.
+# Game Review passes no bound and is unchanged.
+COACH_TURN_TIMEOUT_S = float(os.environ.get("PWC_COACHING_TIMEOUT_S", "25"))
 MAX_ASKS_PER_GAME = max(1, int(os.environ.get("PWC_COACHING_ASKS", "1")))
 
 # A motif is only worth stopping a game for if the student can see it. These
@@ -263,7 +272,7 @@ async def coach_turn(db, *, user_id: str, session_id: str,
     return await open_conversation(
         db, user_id=user_id, game_id=session_id, moment=moment,
         budget=SPEAKING_BUDGET_PER_GAME, surface=SURFACE,
-        situation="live_game",
+        situation="live_game", timeout_s=COACH_TURN_TIMEOUT_S,
     )
 
 
@@ -299,7 +308,7 @@ async def coach_reply(db, *, user_id: str, session_id: str,
     return await continue_conversation(
         db, user_id=user_id, game_id=session_id, moment=moment,
         asked=asked, reply=reply, reflection_id=reflection_id,
-        surface=SURFACE,
+        surface=SURFACE, timeout_s=COACH_TURN_TIMEOUT_S,
     )
 
 
@@ -404,6 +413,9 @@ async def carry_from_last_session(db, user_id: str) -> Dict[str, Any]:
             "student_said": said,
             "student_moves": moves,
             "student_option": option,
+            # He played back a move the coach had already named. Not a
+            # discovery, and the next session must not read it as one.
+            "assisted": bool(coaching.get("assisted")),
             "demonstrated": str(remember.get("observation") or "").strip(),
             # what the coach made of it -- tentative, and labelled as such
             "tentative_reading": str(remember.get("interpretation") or "").strip(),

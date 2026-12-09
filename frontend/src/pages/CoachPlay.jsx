@@ -472,6 +472,11 @@ const CoachPlay = ({ user }) => {
     const sessionId = session?.session_id;
     if (!sessionId || !sessionMoment || momentReplying) return;
     setMomentReplying(true);
+    // Give the board back the moment he has answered, not when the coach
+    // finishes. A reply can take tens of seconds and he must never be held at
+    // a demonstration position waiting for it -- it is his game, and the
+    // answer lands in the card whenever it arrives.
+    setMomentLine(null);
     try {
       const res = await fetch(`${API}/coach/play/session-moment/respond`, {
         method: "POST",

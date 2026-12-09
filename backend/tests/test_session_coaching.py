@@ -424,6 +424,64 @@ async def test_what_he_showed_is_kept_apart_from_what_the_coach_thinks():
     assert carry["tentative_reading"] != carry["demonstrated"]
 
 
+def test_playing_back_a_move_the_coach_named_is_not_finding_it():
+    """Reviewer, 2026-12-09: a demonstration is not an independent discovery."""
+    from services.coaching_conversation_runtime import was_shown_the_move
+
+    asked = CoachAct(kind=ActKind.ASK, focus_san="Kh3",
+                     text="What did you expect after Kxf1? Play the line you "
+                          "had in mind on the board.")
+    # the coach named Kxf1, he played Kxf1 -> shown, not found
+    assert was_shown_the_move(asked, StudentReply(moves_played=("Kxf1",))) is True
+    # a different move is his own
+    assert was_shown_the_move(asked, StudentReply(moves_played=("Kg2",))) is False
+    # words are not a demonstration either way
+    assert was_shown_the_move(asked, StudentReply(text="I saw Kxf1")) is False
+
+
+def test_a_move_the_coach_never_named_stays_his_own():
+    from services.coaching_conversation_runtime import was_shown_the_move
+
+    asked = CoachAct(kind=ActKind.ASK, focus_san="",
+                     text="What were you looking at here?")
+    assert was_shown_the_move(asked, StudentReply(moves_played=("Kxf1",))) is False
+
+
+@pytest.mark.asyncio
+async def test_a_slow_coach_gives_up_rather_than_holding_the_student():
+    """A bounded turn fails gracefully instead of standing there silent.
+
+    Measured 2026-12-09: a stalled upstream request retried twice and took over
+    a minute. Mid-game that is worse than saying nothing.
+    """
+    import asyncio
+
+    async def _never_answers(system, prompt, **kwargs):
+        await asyncio.sleep(5)
+        return '{"kind":"explain","text":"too late"}'
+
+    act = await decide_coaching_act(_facts(), student=StudentContext(rating=1200),
+                                    llm=_never_answers, timeout_s=0.2)
+    assert act.kind is ActKind.SILENT
+    assert "model unavailable" in act.rationale
+
+
+@pytest.mark.asyncio
+async def test_a_slow_reply_still_leaves_him_the_lesson():
+    import asyncio
+
+    async def _never_answers(system, prompt, **kwargs):
+        await asyncio.sleep(5)
+        return "{}"
+
+    asked = CoachAct(kind=ActKind.ASK, text="What did you see?",
+                     focus_san="Nxf7", if_skipped="Nxe4 was there.")
+    act = await respond_to_reply(_facts(), asked, StudentReply(text="not sure"),
+                                 student=StudentContext(rating=1200),
+                                 llm=_never_answers, timeout_s=0.2)
+    assert act.speaks, "a timed-out reply must not leave him with nothing"
+
+
 @pytest.mark.asyncio
 async def test_an_answer_shown_on_the_board_is_remembered_as_an_answer():
     """A student who shows rather than tells must not be forgotten.
@@ -523,3 +581,133 @@ async def test_the_provers_nomination_never_becomes_the_coachs_claim(monkeypatch
     flat = repr(passed)
     assert "chances" not in passed
     assert "g5e4" not in flat, "the prover's nomination must not reach the coach"
+
+
+def _measured_facts() -> MomentFacts:
+    """The free-knight position with the evals Stockfish actually gives.
+
+    `_facts()` above is a synthetic fixture in which the free capture is the
+    engine's choice, which is what the old scripted layer believed. This one
+    carries the numbers measured on 2026-12-09 with Stockfish 17.1 at depth 18:
+    Bxf7+ +168, Nxf7 -60 (played), Nxe4 -138. Nxe4 is the worst of the three.
+    """
+    board = chess.Board(FREE_KNIGHT_FEN)
+    return MomentFacts(
+        fen_before=FREE_KNIGHT_FEN,
+        played_san="Nxf7",
+        mover_is_white=True,
+        move_number=5,
+        options=(
+            MoveOption(san="Bxf7+", eval_cp=168, line_san=("Bxf7+", "Kxf7"),
+                       legal_replies=legal_replies_after(board, "Bxf7+"),
+                       is_engine_best=True),
+            MoveOption(san="Nxf7", eval_cp=-60, line_san=("Nxf7", "Kxf7"),
+                       legal_replies=legal_replies_after(board, "Nxf7"),
+                       is_played=True),
+            MoveOption(san="Nxe4", eval_cp=-138, line_san=("Nxe4", "d5"),
+                       legal_replies=legal_replies_after(board, "Nxe4")),
+        ),
+        engine={"depth": 18},
+        stored={"cp_loss": 228, "evaluation": "blunder"},
+    )
+
+
+def test_the_sentence_i_shipped_is_now_refused():
+    """"Nxe4 wins material straight away" -- the false claim of 2026-12-09.
+
+    It passed every check that existed: Nxe4 was a real option, so the move
+    vocabulary was satisfied, and narrator_claim_verifier has no "wins
+    material" vocabulary at all. The claim is false because Nxe4 is 306cp below
+    the best move here -- it captures a knight and is then forked by d5.
+    """
+    facts = _measured_facts()
+    violations = verify_act_text(
+        {"kind": "explain", "text": "Nxe4 wins material straight away."}, facts)
+    checks = [v["check"] for v in violations]
+    assert "move_is_refuted_not_winning" in checks, violations
+    # And the coach is told WHY, not just refused.
+    detail = next(v["detail"] for v in violations
+                  if v["check"] == "move_is_refuted_not_winning")
+    assert "Nxe4" in detail and "refuted" in detail
+
+
+def test_a_true_material_claim_is_left_alone():
+    """The check only ever refuses; it must not refuse the move that is good.
+
+    Bxf7+ is the engine's choice at +168 and really does win a pawn with
+    check. A guard that cannot tell this from the sentence above is a guard
+    that silences the coach, which is the failure mode Mohit's rule names:
+    fix it, never silence it.
+    """
+    facts = _measured_facts()
+    violations = verify_act_text(
+        {"kind": "explain", "text": "Bxf7+ picks up a pawn and hits the king."},
+        facts)
+    assert not [v for v in violations if "material" in v["check"]
+                or "refuted" in v["check"]], violations
+
+
+def test_a_material_claim_about_his_own_move_is_not_refused():
+    """He did capture a pawn. Saying so is fair even though Bxf7+ was better.
+
+    Both eval arms skip the played move on purpose: the dangerous direction is
+    pointing him AT an alternative and calling it winning.
+    """
+    facts = _measured_facts()
+    violations = verify_act_text(
+        {"kind": "explain", "text": "Your Nxf7 wins a pawn, but Bxf7+ was the "
+                                    "move."}, facts)
+    assert not [v for v in violations if "refuted" in v["check"]
+                or v["check"] == "eval_contradicts_material_claim"], violations
+
+
+def test_the_coach_is_told_what_the_material_does():
+    """Point 1 is about the EVIDENCE, not only about catching the sentence.
+
+    Measured honestly: on this position the material replay returns +300 after
+    `Nxe4 d5`, because the fork is two plies further on. So this line of
+    evidence does not by itself refute the sentence -- it is supplied so the
+    coach stops inferring material from "it captures something", and the
+    report says as much.
+    """
+    from services.coaching_conversation import describe_facts
+    text = describe_facts(_measured_facts())
+    assert "material counted at the end of that short line" in text
+    # It must never tell the coach a material claim is "supported":
+    # measured, that count reads +300 for the move whose claim was false.
+    assert "is supported" not in text
+    assert "A score and a legal capture do NOT add up to a tactical claim" in text
+
+
+def test_a_line_that_ends_down_material_refuses_the_claim():
+    """The arm the eval arms cannot cover: no eval gap, but the line loses.
+
+    `Nxh7 Rxh7 Bxf7+ Kxf7` is a real line from this position and it ends 400cp
+    of material down, verified on the board below. Nxh7 is priced close enough
+    to the move he played that neither eval arm looks at it, so replaying the
+    line is all that is left.
+    """
+    board = chess.Board(FREE_KNIGHT_FEN)
+    losing_line = ("Nxh7", "Rxh7", "Bxf7+", "Kxf7")
+    facts = MomentFacts(
+        fen_before=FREE_KNIGHT_FEN,
+        played_san="Nxf7",
+        mover_is_white=True,
+        move_number=5,
+        options=(
+            MoveOption(san="Nxf7", eval_cp=-60, line_san=("Nxf7",),
+                       legal_replies=legal_replies_after(board, "Nxf7"),
+                       is_played=True),
+            MoveOption(san="Nxh7", eval_cp=-100, line_san=losing_line,
+                       legal_replies=legal_replies_after(board, "Nxh7")),
+        ),
+        engine={"depth": 18},
+        stored={},
+    )
+    from services.coaching_moment_facts import material_by_the_end_of
+    net = material_by_the_end_of(FREE_KNIGHT_FEN, losing_line)
+    assert net is not None and net <= -100, f"fixture must really lose: {net}"
+    violations = verify_act_text(
+        {"kind": "explain", "text": "Nxh7 wins a pawn for nothing."}, facts)
+    assert "line_contradicts_material_claim" in [v["check"] for v in violations], \
+        violations

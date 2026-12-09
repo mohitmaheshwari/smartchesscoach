@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -174,9 +175,14 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
                     shown = [str(m) for m in (coaching.get("student_moves") or [])]
                     chose = str(coaching.get("student_option") or "").strip()
                     if shown:
+                        # Say plainly when the coach had already named the
+                        # move. "He played Kxf1" and "he played Kxf1 after I
+                        # showed him Kxf1" are different facts about him.
+                        how = ("played back the move you had already named"
+                               if coaching.get("assisted")
+                               else "played it out on the board")
                         past.append({
-                            "said": f"(played it out on the board: "
-                                    f"{' '.join(shown)})",
+                            "said": f"({how}: {' '.join(shown)})",
                             "about": coaching.get("about") or "an earlier move"})
                     elif chose:
                         past.append({
@@ -550,6 +556,7 @@ async def record_turn(
     student_disagreed: bool = False,
     reflection_id: Optional[str] = None,
     surface: str = "game_review",
+    assisted: bool = False,
 ) -> str:
     """Write the turn into `reflection_sessions`. No new collection.
 
@@ -609,6 +616,9 @@ async def record_turn(
             "student_option": (reply.option_chosen if reply else "") or "",
             "student_skipped": bool(reply.skipped) if reply else False,
             "student_disagreed": bool(student_disagreed),
+            # He played back a move the coach had already named. Kept so the
+            # next conversation does not read a demonstration as a discovery.
+            "assisted": bool(assisted),
             "verified": act.verified,
             "held": act.held,
             "attempts": act.attempts,
@@ -636,6 +646,7 @@ async def open_conversation(
     budget: Optional[int] = None,
     surface: str = "game_review",
     situation: str = "review",
+    timeout_s: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Decide what the coach does at one moment, and say why if it says nothing."""
     facts = await moment_facts(moment)
@@ -662,7 +673,8 @@ async def open_conversation(
                        for row in prior),
     )
 
-    act = await decide_coaching_act(facts, student=student, state=state, model=model)
+    act = await decide_coaching_act(facts, student=student, state=state,
+                                    model=model, timeout_s=timeout_s)
     reflection_id = None
     if persist and act.speaks:
         reflection_id = await record_turn(
@@ -694,6 +706,7 @@ async def continue_conversation(
     model: str = DEFAULT_MODEL,
     persist: bool = True,
     surface: str = "game_review",
+    timeout_s: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Answer what the student said. This is the stage that did not exist."""
     facts = await moment_facts(moment)
@@ -708,7 +721,10 @@ async def continue_conversation(
         focus_san=str(asked.get("focus_san") or facts.played_san),
         if_skipped=str(asked.get("if_skipped") or ""),
     )
-    act = await respond_to_reply(facts, asked_act, reply, student=student, model=model)
+    act = await respond_to_reply(facts, asked_act, reply, student=student,
+                                 model=model, timeout_s=timeout_s)
+
+    assisted = was_shown_the_move(asked_act, reply)
 
     if persist:
         await record_turn(
@@ -716,14 +732,46 @@ async def continue_conversation(
             move_number=int(moment.get("move_number") or 0),
             facts=facts, act=act, reply=reply,
             student_disagreed=student_disagreed, reflection_id=reflection_id,
-            surface=surface)
+            surface=surface, assisted=assisted)
 
     return {
         "available": True,
         "reflection_id": reflection_id,
         "move_number": int(moment.get("move_number") or 0),
         "act": act.as_dict(),
+        "assisted": assisted,
     }
+
+
+_SAN_IN_TEXT = re.compile(r"\b((?:[KQRBN][a-h1-8]?x?[a-h][1-8]|[a-h]x?[a-h][1-8]|"
+                          r"O-O-O|O-O)[+#]?)")
+
+
+def was_shown_the_move(asked: CoachAct, reply: StudentReply) -> bool:
+    """Did the coach name the move before the student 'found' it?
+
+    Playing back a move the coach has just put in front of you is not finding
+    it. The distinction matters because this turn becomes the evidence the next
+    conversation reads, and a demonstration filed as a discovery would tell the
+    coach the student can do something he has not yet been shown to do.
+
+    Reuses the same shape of answer the practice loop already draws between an
+    unaided success and one that needed a nudge; it adds no new store and no
+    new judgement about the student.
+    """
+    if not reply.moves_played and not reply.option_chosen:
+        return False
+    named = set(_SAN_IN_TEXT.findall(asked.text or ""))
+    if asked.focus_san:
+        named.add(str(asked.focus_san))
+    if not named:
+        return False
+    bare = {n.rstrip("+#") for n in named}
+    shown = [str(m).rstrip("+#") for m in reply.moves_played]
+    if shown and shown[0] in bare:
+        return True
+    chosen = str(reply.option_chosen or "")
+    return any(b and b in chosen for b in bare)
 
 
 def legal_demonstration_moves(fen_before: str, played: Sequence[str]) -> Dict[str, Any]:

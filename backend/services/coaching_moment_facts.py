@@ -47,6 +47,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import chess
 
+from services.stored_line_verifier import replay_stored_line
+
 MAX_ALTERNATIVES = 3
 # Deep enough that two candidates are not a coin flip. stockfish_service's own
 # note on get_top_replies (2026-09-24) measured two moves 14cp apart at depth 12
@@ -242,6 +244,44 @@ def _captures_of_the_moved_piece(
         if recaptures:
             losing.append(reply_san)
     return tuple(sorted(set(cheap))), tuple(sorted(set(losing)))
+
+
+def material_by_the_end_of(fen_before: str, line_san: Sequence[str]) -> Optional[int]:
+    """Net material, mover-relative, by the end of an engine line. No engine call.
+
+    Why this is handed to the coach
+    -------------------------------
+    On 2026-12-09 I shipped the sentence "Nxe4 wins material straight away" to
+    the student. On
+    `r1bqkb1r/pppp1ppp/2n5/4p1N1/2B1n3/8/PPPP1PPP/RNBQK2R w KQkq - 0 5`
+    Nxe4 really does capture a knight that nothing defends -- I checked the
+    recapturers, found none, and presented that as proof. Stockfish 17.1 at
+    depth 18 scores Nxe4 at -138 against the -60 of the move he actually
+    played, because the engine's own line continues d5, forking the bishop on
+    c4 and the knight on e4. The immediate capture was true and the material
+    claim was false.
+
+    So "the move is legal" and "nothing recaptures on that square" do not
+    support a claim about winning material, and neither does the eval on its
+    own. What does is where the line ENDS, which the coach was never told.
+    This reuses `replay_stored_line` -- the same primitive the production
+    material-loss check runs on (narrator_claim_verifier line 615) -- rather
+    than counting pieces again here.
+
+    Returns None when the line is empty or does not replay cleanly; a caller
+    must treat None as "unknown", never as zero.
+    """
+    moves = [str(san).strip() for san in (line_san or []) if str(san).strip()]
+    if not moves:
+        return None
+    try:
+        board = chess.Board(fen_before)
+    except ValueError:
+        return None
+    replay = replay_stored_line(board, moves[0], moves[1:])
+    if not replay.complete:
+        return None
+    return int(replay.net_material_gain_cp)
 
 
 @dataclass(frozen=True)

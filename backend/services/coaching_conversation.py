@@ -54,7 +54,11 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
-from services.coaching_moment_facts import MomentFacts, derive_story
+from services.coaching_moment_facts import (
+    MomentFacts,
+    derive_story,
+    material_by_the_end_of,
+)
 from services.narrator_claim_verifier import verify_caption
 
 logger = logging.getLogger(__name__)
@@ -186,6 +190,32 @@ class CoachAct:
         }
 
 
+async def _call_within(llm, system: str, prompt: str, *, model: str,
+                       max_tokens: int, timeout_s: Optional[float]):
+    """One model call, optionally bounded.
+
+    Measured 2026-12-09 in the live log: a stalled upstream request made the
+    OpenAI client retry twice and then time out, so one coaching turn took over
+    a minute --
+
+        07:32:56 Retrying request to /chat/completions in 0.486s
+        07:33:27 Retrying request to /chat/completions in 0.979s
+        07:33:58 coaching reply: model call failed: Request timed out.
+
+    In a review that is merely slow. Mid-game it is the coach standing over the
+    student saying nothing, so the live caller passes a bound and takes the
+    graceful failure instead: no interruption at all for an unanswered ask, and
+    the pre-written takeaway for a reply. Game Review passes nothing and keeps
+    exactly the behaviour it has today.
+    """
+    import asyncio
+
+    call = llm(system, prompt, model=model, max_tokens=max_tokens)
+    if not timeout_s:
+        return await call
+    return await asyncio.wait_for(call, timeout=timeout_s)
+
+
 def silent(reason: str, *, held: bool = False,
            violations: Sequence[Dict[str, str]] = (),
            attempts: int = 0) -> CoachAct:
@@ -237,6 +267,12 @@ def describe_facts(facts: MomentFacts) -> str:
         "Every move below was evaluated by the same engine at the same depth, so "
         "they are comparable with each other. A positive score is good for the "
         "student. These are the ONLY moves and lines you may name.",
+        "",
+        "A score and a legal capture do NOT add up to a tactical claim. If you "
+        "want to say a move wins material, the material line under that move has "
+        "to say so, and the move cannot be scoring worse than the one he played. "
+        "A move that captures something and still scores worse is a move that "
+        "gets refuted -- say that instead.",
     ]
     for option in facts.options:
         tags = []
@@ -251,6 +287,29 @@ def describe_facts(facts: MomentFacts) -> str:
         )
         if option.line_san:
             lines.append(f"      line: {' '.join(option.line_san)}")
+            net = material_by_the_end_of(facts.fen_before, option.line_san)
+            if net is None:
+                lines.append("      material by the end of that line: not known. "
+                             "Do not say this move wins or loses material.")
+            elif net >= 100:
+                # Never the word "supported". Measured 2026-12-09 on the
+                # position in the defect note at the top of
+                # coaching_moment_facts.material_by_the_end_of: this count
+                # reads +300 after `Nxe4 d5` and the move is still 306cp below
+                # the best move, because the fork lands two plies later. A
+                # material count over a short line cannot promote a claim; it
+                # can only refuse one.
+                lines.append(f"      material counted at the end of that short "
+                             f"line: {net}cp UP. That is a count, not a proof "
+                             f"he KEEPS it -- the score above is what says "
+                             f"whether the material survives.")
+            elif net <= -100:
+                lines.append(f"      material by the end of that line: he is "
+                             f"{abs(net)}cp DOWN. Do not say {option.san} wins "
+                             f"material.")
+            else:
+                lines.append("      material by the end of that line: level. "
+                             "Nothing is won or lost in material here.")
         replies = option.legal_replies
         if len(replies) == 1:
             lines.append(
@@ -561,6 +620,130 @@ def _unverified_move_names(body: str, facts: MomentFacts) -> List[str]:
     return unknown
 
 
+_MATERIAL_GAIN_RX = re.compile(
+    r"\bwins?\s+(?:back\s+)?(?:a|the|an)?\s*"
+    r"(?:material|piece|pawn|knight|bishop|rook|queen|exchange)\b"
+    r"|\bwinning\s+(?:material|(?:a|the|an)\s+"
+    r"(?:piece|pawn|knight|bishop|rook|queen|exchange))\b"
+    r"|\bgain(?:s|ing)?\s+material\b"
+    r"|\bpicks?\s+up\s+(?:a|the|an)\s+"
+    r"(?:piece|pawn|knight|bishop|rook|queen)\b"
+    r"|\bfor\s+(?:free|nothing)\b"
+    r"|\bup\s+(?:a|an)\s+(?:piece|pawn|knight|bishop|rook|queen)\b",
+    re.I,
+)
+
+_SENTENCE_RX = re.compile(r"[^.!?]+[.!?]?")
+
+
+def _check_material_claim(body: str, facts: MomentFacts) -> List[Dict[str, str]]:
+    """A "this wins material" sentence, checked against the evidence supplied.
+
+    This exists because of a false sentence I shipped to the student on
+    2026-12-09: "Nxe4 wins material straight away". It passed every check in
+    place. `_unverified_move_names` was satisfied -- Nxe4 was a real option.
+    narrator_claim_verifier was silent: its `_check_free` fires on "free",
+    "hanging" or "wins the pawn" and its `_check_unsupported_material_loss`
+    fires on "loses material", and "wins material" is in neither vocabulary. My
+    own hand-check -- nothing recaptures on e4 -- was TRUE and did not support
+    the claim, because the engine's line answers with d5, forking the bishop
+    and the knight. Nxe4 scores -138 where the move he actually played scores
+    -60, so I pointed him at a move 78cp worse than his own and called it
+    winning material.
+
+    An equal-depth eval cannot PROVE a tactical claim -- the reviewer is right
+    about that. It can disprove one. These are three bounds over evidence the
+    coach was already handed, and they only ever refuse; nothing here promotes
+    a claim to proved.
+
+    `move_is_refuted_not_winning` (the arm that catches the sentence above)
+        The named alternative scores at least 300cp below the best move
+        available at this moment. On the position above Nxe4 is 306cp below
+        Bxf7+. A swing that large is worth more than a whole piece, so it
+        cannot be a move that wins a pawn or a piece: it is a move that gets
+        refuted. 300cp is a bound, not a tuned threshold -- it is set above
+        anything a "wins material" sentence can be asserting.
+
+    `eval_contradicts_material_claim`
+        The named alternative is at least a pawn worse than the move he
+        actually played. Weaker than the arm above and kept because it catches
+        the ordinary case where there is no strong best move to compare to.
+
+    `line_contradicts_material_claim`
+        Replaying the named move's own engine line leaves him at least a pawn
+        of material DOWN (services.coaching_moment_facts.material_by_the_end_of,
+        which reuses `replay_stored_line`, the primitive the production
+        material-loss check already runs on).
+
+    What these do NOT cover, measured rather than assumed: on the position
+    above the material replay returns +300 after `Nxe4 d5` and +100 four plies
+    in, so the material arm SUPPORTS the false sentence. The fork is two plies
+    past the stored line. A material count over a short PV is not a refutation
+    engine and is not being used as one. The structural guard for that defect
+    is that the prover's nomination never becomes the coach's claim
+    (tests/test_session_coaching.py::
+    test_the_provers_nomination_never_becomes_the_coachs_claim); these bounds
+    are the second line, not the first.
+
+    Both eval arms skip the move he played. "Your Nxf7 won a pawn" is a fair
+    thing to say about a move that captured a pawn even when a much better
+    move existed, and the dangerous direction is the other one: pointing him
+    at an alternative and calling it winning.
+    """
+    violations: List[Dict[str, str]] = []
+    played_cp = facts.played.eval_cp
+    scored = [o.eval_cp for o in facts.options if o.eval_cp is not None]
+    top_cp = max(scored) if scored else None
+    by_san = {option.san.rstrip("+#"): option for option in facts.options}
+    flagged: set = set()
+    for sentence in _SENTENCE_RX.findall(body):
+        if not _MATERIAL_GAIN_RX.search(sentence):
+            continue
+        for token in _SAN_RX.findall(sentence):
+            bare = token.rstrip("+#")
+            option = by_san.get(bare)
+            if option is None or bare in flagged or _NOT_A_MOVE.match(bare):
+                continue
+            alternative = not option.is_played and option.eval_cp is not None
+            if (alternative and top_cp is not None
+                    and (top_cp - option.eval_cp) >= 300):
+                flagged.add(bare)
+                violations.append({
+                    "check": "move_is_refuted_not_winning",
+                    "detail": (
+                        f"says {bare} wins material, but on the same engine run "
+                        f"{bare} comes out far below the best move here -- a "
+                        f"swing bigger than the material you are claiming. "
+                        f"{bare} captures something and then gets refuted. "
+                        f"Either say what happens to it afterwards, or talk "
+                        f"about a move the evidence supports."),
+                })
+                continue
+            if (alternative and played_cp is not None
+                    and (played_cp - option.eval_cp) >= 100):
+                flagged.add(bare)
+                violations.append({
+                    "check": "eval_contradicts_material_claim",
+                    "detail": (
+                        f"says {bare} wins material, but on the same engine run "
+                        f"{bare} comes out clearly WORSE than the move he "
+                        f"actually played. A move that loses ground is not "
+                        f"winning material, whatever it captures on the way."),
+                })
+                continue
+            net = material_by_the_end_of(facts.fen_before, option.line_san)
+            if net is not None and net <= -100:
+                flagged.add(bare)
+                violations.append({
+                    "check": "line_contradicts_material_claim",
+                    "detail": (
+                        f"says {bare} wins material, but replaying {bare}'s own "
+                        f"engine line to the end leaves him a pawn or more of "
+                        f"material DOWN. Say what the line really does."),
+                })
+    return violations
+
+
 def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts) -> List[Dict[str, str]]:
     """Check every sentence the student would see. Questions are not exempt."""
     packet = _verifier_facts(facts)
@@ -583,6 +766,8 @@ def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts) -> List[Dic
                            f"'winning', 'losing', 'about equal' or 'you end up a rook "
                            f"down' instead of a centipawn figure."),
             })
+        for item in _check_material_claim(body, facts):
+            violations.append({**item, "where": where})
         unknown = _unverified_move_names(body, facts)
         if unknown:
             allowed = sorted(verified_move_vocabulary(facts))
@@ -665,6 +850,8 @@ async def decide_coaching_act(
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = COACH_MODEL,
     max_self_corrections: int = MAX_SELF_CORRECTIONS,
+    # None keeps today's behaviour (Game Review). A live game passes a bound.
+    timeout_s: Optional[float] = None,
 ) -> CoachAct:
     """Let the coach decide what to do here, then police the chess in its words.
 
@@ -692,8 +879,9 @@ async def decide_coaching_act(
     while attempts <= max_self_corrections:
         attempts += 1
         try:
-            raw = await llm(COACH_SYSTEM, prompt + correction, model=model,
-                            max_tokens=2600)
+            raw = await _call_within(
+                llm, COACH_SYSTEM, prompt + correction, model=model,
+                max_tokens=2600, timeout_s=timeout_s)
         except Exception as exc:                       # noqa: BLE001
             logger.warning("coaching act: model call failed: %s", exc)
             return silent(f"model unavailable: {type(exc).__name__}", attempts=attempts)
@@ -840,6 +1028,8 @@ async def respond_to_reply(
     llm: Optional[Callable[..., Awaitable[str]]] = None,
     model: str = COACH_MODEL,
     max_self_corrections: int = MAX_SELF_CORRECTIONS,
+    # None keeps today's behaviour (Game Review). A live game passes a bound.
+    timeout_s: Optional[float] = None,
 ) -> CoachAct:
     """Answer what the student said. Same verification; his words are not a claim.
 
@@ -864,8 +1054,9 @@ async def respond_to_reply(
     while attempts <= max_self_corrections:
         attempts += 1
         try:
-            raw = await llm(REPLY_SYSTEM, prompt + correction, model=model,
-                            max_tokens=2600)
+            raw = await _call_within(
+                llm, REPLY_SYSTEM, prompt + correction, model=model,
+                max_tokens=2600, timeout_s=timeout_s)
         except Exception as exc:                       # noqa: BLE001
             logger.warning("coaching reply: model call failed: %s", exc)
             return _never_walk_away(
