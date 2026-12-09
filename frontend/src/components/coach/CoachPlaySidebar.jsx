@@ -1050,6 +1050,7 @@ const CoachPlaySidebar = ({
   isInHold,
   clockState,
   onClockTap,
+  onAskCoach,
 }) => {
   const [showLessonPicker, setShowLessonPicker] = useState(false);
 
@@ -1103,6 +1104,20 @@ const CoachPlaySidebar = ({
                   <span className="text-[11px] text-muted-foreground/70 font-mono tabular-nums capitalize">
                     {openingGuidance.opening_key.replace(/_/g, " ")}
                   </span>
+                )}
+                {/* On a phone the bar at the foot of the sheet is out of
+                    sight until the sheet is opened; this is not. */}
+                {onAskCoach && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-meta lg:hidden"
+                    onClick={onAskCoach}
+                    data-testid="ask-coach-btn"
+                  >
+                    <MessageCircle className="w-3 h-3 mr-1" />
+                    Ask
+                  </Button>
                 )}
                 {!isInTeachingMode && (
                   <Button

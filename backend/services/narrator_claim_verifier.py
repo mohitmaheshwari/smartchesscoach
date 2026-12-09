@@ -638,6 +638,233 @@ def _check_unsupported_material_loss(
     return []
 
 
+# ---------------------------------------------------------------------------
+# Whose move is it?
+#
+# 2026-12-09: a real reply told a student "your opponent can play Bxf3" where
+# Bxf3 was the STUDENT's own move. The conversation's move whitelist passed it,
+# because the name was legal in the evidence -- for the other side, one ply
+# earlier. A move name is not a fact; a move by a SIDE in a POSITION is.
+#
+# So a sentence that gives a move to somebody is checked against what that
+# somebody could play: a subject, a verb of playing, then the move. A move
+# named without an owner ("Bxf3 was stronger") is not attributed, and stays
+# with the whitelist.
+# ---------------------------------------------------------------------------
+_SIDE_SAN = (r"(?:O-O-O|O-O|[KQRBN][a-h1-8]{0,2}x?[a-h][1-8]|[a-h]x[a-h][1-8]"
+             r"(?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?")
+_SIDE_SUBJECT = (r"(?P<opp>\b(?:your|the)\s+opponent(?:'s)?\b|\bopponent(?:'s)?\b|"
+                 r"\bthey\b|\btheir\b|\bhe\b|\bshe\b|\bhis\b|\bher\b)|"
+                 r"(?P<white>\bWhite(?:'s)?\b)|(?P<black>\bBlack(?:'s)?\b)|"
+                 r"(?P<you>\byou\b(?:'(?:ve|re|d|ll))?|\byour\b(?!\s+opponent))")
+_SIDE_VERB = (r"(?:play(?:s|ed|ing)?|repl(?:y|ies|ied)|respond(?:s|ed)?|"
+              r"answer(?:s|ed)?|tak(?:e|es|ing)|took|recaptur(?:e|es|ed)|"
+              r"captur(?:e|es|ed)|threaten(?:s|ed|ing)?|push(?:es|ed)?|"
+              r"choos(?:e|es)|chose|tr(?:y|ies|ied)|find(?:s)?|found|"
+              r"ha(?:s|ve|d)|get(?:s)?|miss(?:ed|es)?|consider(?:ed)?)")
+_SIDE_CLAIM_RX = re.compile(
+    rf"(?:{_SIDE_SUBJECT})"
+    # "can", "could have", "now", "is going to" ... but never another subject,
+    # and never across punctuation: past that it is a different clause.
+    r"(?:\s+(?!(?:you|your|they|their|opponent|opponent's|white|black|he|she|"
+    r"his|her|if|so|because|when|but)\b)[A-Za-z']+){0,5}?"
+    rf"\s+(?P<verb>{_SIDE_VERB})"
+    r"(?:\s+(?:with|by|to|play|playing|the|move|reply|back|a|check|"
+    r"simply|just|now|again))*"
+    rf"\s+(?P<sans>{_SIDE_SAN}(?:\s*(?:,|or|and|,\s*or)\s+{_SIDE_SAN})*)"
+    r"(?![A-Za-z0-9])", re.I)
+# "your opponent's Bxf3", "your move Nxe4", "their reply Qh4"
+_SIDE_POSSESSIVE_RX = re.compile(
+    r"(?:(?P<opp>\b(?:your|the)\s+opponent's|\btheir|\bhis|\bher)|"
+    r"(?P<white>\bWhite's)|(?P<black>\bBlack's)|"
+    r"(?P<you>\byour(?!\s+opponent)))"
+    r"(?:\s+(?:own|last|next|best|strong|natural|move|reply|answer|response|"
+    r"idea|threat|of)){0,3}"
+    rf",?\s+(?P<sans>{_SIDE_SAN})(?![A-Za-z0-9])", re.I)
+_SIDE_BARE_SQUARE_RX = re.compile(r"^[a-h][1-8][+#]?$")
+# With these verbs a bare "e5" is a pawn move. With "have e5" it is a square.
+_SIDE_PAWN_VERB_RX = re.compile(r"^(?:play|push|repl|respond|answer)", re.I)
+_SIDE_AFTER_RX = re.compile(
+    rf"\bafter\s+(?:your\s+|you\s+play(?:ed)?\s+|playing\s+|the\s+move\s+)?"
+    rf"(?P<san>{_SIDE_SAN})(?![A-Za-z0-9])", re.I)
+_SIDE_SAN_RX = re.compile(_SIDE_SAN)
+
+
+def _parse_for_side(board: chess.Board, san: str):
+    """The legal move `san` names for the side to move on `board`, or None.
+
+    python-chess treats the "x" as decoration and accepts Bxf3 for a quiet
+    Bf3. A sentence that says takes must be a capture.
+    """
+    try:
+        move = board.parse_san(re.sub(r"[+#]+$", "", san))
+    except Exception:
+        return None
+    if "x" in san and not board.is_capture(move):
+        return None
+    return move
+
+
+def _boards_by_side(facts: Dict[str, Any]) -> Dict[bool, List[chess.Board]]:
+    """Every position in evidence, grouped by whose turn it is in it.
+
+    From `fen_before`: the decision itself, the position after each line's
+    first move, and every later position those lines reach. Legality is read
+    off the board, so nothing has to be listed to be true.
+    """
+    out: Dict[bool, List[chess.Board]] = {chess.WHITE: [], chess.BLACK: []}
+    root = chess.Board(facts["fen_before"])
+    out[root.turn].append(root)
+    lines = [list(line) for line in (facts.get("evidence_lines") or []) if line]
+    for first, rest in (("move_san", "pv_after_played"),
+                        ("best_move_san", "pv_after_best")):
+        if facts.get(first):
+            lines.append([facts[first]] + list(facts.get(rest) or []))
+    seen = {root.fen()}
+    for line in lines:
+        board = root.copy(stack=False)
+        for san in line:
+            try:
+                board.push_san(str(san))
+            except Exception:
+                break
+            if board.fen() not in seen:
+                seen.add(board.fen())
+                out[board.turn].append(board.copy(stack=False))
+    return out
+
+
+# What really happened in the game is a fact in the past tense only: "your
+# opponent took with Bxf3" may be history while "can play Bxf3" is not.
+# "you could have played Bxf3", "had you played Bxf3", "if they had taken with
+# Bxf3" are in the past tense and say it did NOT happen.
+_SIDE_CONDITIONAL_RX = re.compile(
+    r"\b(?:could|would|should|might|may|had|if|instead|almost|nearly|never|not|"
+    r"\w+n't|wish|suppose|imagine|unless)\b", re.I)
+_SIDE_REALLY_PLAYED_RX = re.compile(
+    r"^(?:played|replied|responded|answered|took|recaptured|captured|pushed|chose)$",
+    re.I)
+_SIDE_PAST_RX = re.compile(
+    r"^(?:played|replied|responded|answered|took|recaptured|captured|threatened|"
+    r"pushed|chose|tried|found|had|missed|considered)$", re.I)
+
+
+def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]]:
+    """A move given to a player must be a move that player could make.
+
+    `facts["moves_played"]` may carry {"white": [...], "black": [...]}: what
+    was really played, which a past-tense sentence may say.
+
+    Runs only for a caller that says what its evidence is (`evidence_lines`)
+    and which side the student has (`user_color`). It fails closed on a claim
+    and stays out of the way of everything else.
+    """
+    user = str(facts.get("user_color") or "").lower()
+    if user not in ("white", "black") or "evidence_lines" not in facts:
+        return []
+    student = chess.WHITE if user == "white" else chess.BLACK
+    boards = _boards_by_side(facts)
+    root = chess.Board(facts["fen_before"])
+    out: List[Dict[str, str]] = []
+    flagged: set = set()
+
+    played = facts.get("moves_played") or {}
+    history = {
+        side: {str(m).rstrip("+#") for m in (played.get(name) or [])}
+        for side, name in ((chess.WHITE, "white"), (chess.BLACK, "black"))}
+
+    def judge(side: bool, san: str, sentence: str, start: int, past: bool,
+              says_it_happened: bool) -> None:
+        bare = san.rstrip("+#")
+        key = (side, bare)
+        if key in flagged:
+            return
+        if past and bare in history[side]:
+            return
+        who = "your opponent" if side != student else "the student"
+        if says_it_happened and played and not _SIDE_CONDITIONAL_RX.search(sentence[:start]):
+            # The game is in evidence, so "your last move, Nc3" is settled by
+            # it. That Nc3 was on an engine's line is not having played it.
+            flagged.add(key)
+            out.append({
+                "check": "move_not_played",
+                "detail": (f"says {who} played {bare}, and {who} did not. "
+                           "Name only moves that were played.")})
+            return
+        # "After Nf3 your opponent can play Bxf3" names the position itself.
+        anchor = None
+        for found in _SIDE_AFTER_RX.finditer(sentence[:start]):
+            anchor = found.group("san")
+        if anchor:
+            first = _parse_for_side(root, anchor)
+            if first is not None:
+                after = root.copy(stack=False)
+                after.push(first)
+                if after.turn == side:
+                    if _parse_for_side(after, san) is None:
+                        flagged.add(key)
+                        out.append({
+                            "check": "move_wrong_side",
+                            "detail": (
+                                f"says {who} can play {bare} after {anchor}, but "
+                                f"on that board {bare} is not a legal move for "
+                                f"{who}. Do not say it.")})
+                    return
+        if any(_parse_for_side(b, san) is not None for b in boards[side]):
+            return
+        flagged.add(key)
+        other = any(_parse_for_side(b, san) is not None for b in boards[not side])
+        theirs = "the student's" if side != student else "the opponent's"
+        out.append({
+            "check": "move_wrong_side",
+            "detail": (f"gives {bare} to {who}, but {who} cannot play {bare} in "
+                       f"any position you were given"
+                       + (f" -- {bare} is {theirs} move" if other else "")
+                       + ". Say whose move it really is, or leave it out.")})
+
+    for sentence in re.findall(r"[^.!?;:\n]+", caption):
+        for rx in (_SIDE_CLAIM_RX, _SIDE_POSSESSIVE_RX):
+            pos = 0
+            while True:
+                m = rx.search(sentence, pos)
+                if not m:
+                    break
+                pos = m.start() + 1
+                g = m.groupdict()
+                side = (chess.WHITE if g.get("white") else
+                        chess.BLACK if g.get("black") else
+                        (not student) if g.get("opp") else student)
+                verb = g.get("verb") or ""
+                for san in _SIDE_SAN_RX.findall(g["sans"]):
+                    if _SIDE_BARE_SQUARE_RX.match(san) and (
+                            not _SIDE_PAWN_VERB_RX.match(verb)
+                            or re.search(r"\b(?:to|on)\s*$",
+                                         sentence[:m.start("sans")], re.I)):
+                        continue
+                    judge(side, san, sentence, m.start("sans"),
+                          not verb or bool(_SIDE_PAST_RX.match(verb)),
+                          bool(_SIDE_REALLY_PLAYED_RX.match(verb) if verb else
+                               re.search(r"\blast\b", m.group(0), re.I)))
+    return out
+
+
+def verify_position_text(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]]:
+    """The checks that need a position and no played move.
+
+    `facts["fen_before"]` is the board the student is looking at now. Used by
+    Coach Chat, where he may ask before anything has been played.
+    """
+    if not (caption or "").strip():
+        return []
+    try:
+        board = chess.Board(facts["fen_before"])
+    except Exception as exc:
+        return [{"check": "unverified_board",
+                 "detail": f"the position could not be read: {type(exc).__name__}"}]
+    return (_check_piece_on_square(caption, board, facts)
+            + _check_move_side(caption, facts))
+
+
 _ATTACK_COUNT_RX = re.compile(
     r"\b(\d+)\s+opponent pieces are aimed at your king on\s+([a-h][1-8])\b",
     re.I,
@@ -1439,4 +1666,5 @@ def verify_caption(
             + _check_false_sacrifice(caption, facts)
             + _check_exchange_sequence(caption, facts)
             + _check_unsupported_material_loss(caption, facts)
-            + _check_attack_count(caption, post))
+            + _check_attack_count(caption, post)
+            + _check_move_side(caption, facts))

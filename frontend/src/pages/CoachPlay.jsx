@@ -27,6 +27,7 @@ import PlayVsHuman from "@/components/coach/PlayVsHuman";
 import CoachPlayBoard from "@/components/coach/CoachPlayBoard";
 import CoachPlaySidebar from "@/components/coach/CoachPlaySidebar";
 import UnifiedCoachPanel from "@/components/coach/UnifiedCoachPanel";
+import CoachChat from "@/components/coach-play/CoachChat";
 import useTeachingMode from "@/hooks/useTeachingMode";
 import usePlayerData from "@/hooks/usePlayerData";
 import useGuardian from "@/hooks/useGuardian";
@@ -543,6 +544,7 @@ const CoachPlay = ({ user }) => {
   // Chat state (replaces popup modal)
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
+  const [chatOpen, setChatOpen] = useState(false);
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState(null);
   const [feedbackType, setFeedbackType] = useState("");
@@ -3389,6 +3391,12 @@ const CoachPlay = ({ user }) => {
     }
   };
   
+  // On a phone the chat lives in the sheet, so opening one opens the other.
+  const openChat = () => {
+    setChatOpen(true);
+    setCoachSheetOpen(true);
+  };
+
   // Send chat message to coach
   const sendChatMessage = async (directMessage = null) => {
     const messageToSend = directMessage || chatInput.trim();
@@ -4616,7 +4624,10 @@ const CoachPlay = ({ user }) => {
         {coachSheetOpen && !unifiedHold && (
           <div
             className="pwc-sheet-scrim lg:hidden"
-            onClick={() => setCoachSheetOpen(false)}
+            onClick={() => {
+              setChatOpen(false);
+              setCoachSheetOpen(false);
+            }}
           />
         )}
 
@@ -4625,10 +4636,13 @@ const CoachPlay = ({ user }) => {
           <button
             type="button"
             className="pwc-sheet-handle lg:hidden"
-            onClick={() => setCoachSheetOpen((o) => !o)}
+            onClick={() => {
+              if (coachSheetOpen) setChatOpen(false);
+              setCoachSheetOpen((o) => !o);
+            }}
             aria-label={coachSheetOpen ? "Collapse coach panel" : "Expand coach panel"}
           />
-          <div className="pwc-coach-body">
+          <div className={`pwc-coach-body${chatOpen ? " pwc-chat-open" : ""}`}>
         {unifiedExperience ? (
           <UnifiedCoachPanel
             key={session?.session_id}
@@ -4761,8 +4775,19 @@ const CoachPlay = ({ user }) => {
               if (success) setIsPlayerTurn(false);
             });
           }}
+          onAskCoach={gameMode === "play" ? undefined : openChat}
         />
         )}
+          {/* Not in a plain game: he chose to play without the coach. */}
+          {session?.session_id && gameMode !== "play" && (
+            <CoachChat
+              sessionId={session.session_id}
+              open={chatOpen}
+              onOpenChange={(next) => (next ? openChat() : setChatOpen(false))}
+              gameOver={Boolean(gameOver)}
+              fen={currentFen}
+            />
+          )}
           </div>
         </div>
       </motion.div>

@@ -838,6 +838,11 @@ def _verifier_facts(facts: MomentFacts) -> Dict[str, Any]:
         "is_user_move": True,
         "pv_after_played": list(played.line_san[1:]) if played.line_san else [],
         "pv_after_best": list(best.line_san[1:]) if best and best.line_san else [],
+        # Whose move each named move is. The whitelist below knows which names
+        # are in evidence and not whose they are, which is how "your opponent
+        # can play Bxf3" was said of the student's own move on 2026-12-09.
+        "user_color": "white" if facts.mover_is_white else "black",
+        "evidence_lines": [list(o.line_san) or [o.san] for o in facts.options],
     }
 
 
@@ -1076,9 +1081,19 @@ def _check_material_claim(body: str, facts: MomentFacts) -> List[Dict[str, str]]
     return violations
 
 
-def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts) -> List[Dict[str, str]]:
-    """Check every sentence the student would see. Questions are not exempt."""
+def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
+                    moves_played: Optional[Dict[str, Sequence[str]]] = None,
+                    ) -> List[Dict[str, str]]:
+    """Check every sentence the student would see. Questions are not exempt.
+
+    `moves_played` is what really happened in the game, {"white": [...],
+    "black": [...]}. Coach Chat passes it because he may ask about any of it.
+    """
     packet = _verifier_facts(facts)
+    happened = {str(m).rstrip("+#")
+                for side in (moves_played or {}).values() for m in side}
+    if moves_played:
+        packet["moves_played"] = dict(moves_played)
     violations: List[Dict[str, str]] = []
     bodies = [(key, str(act_payload.get(key) or "").strip())
               for key in ("text", "if_skipped")]
@@ -1100,7 +1115,8 @@ def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts) -> List[Dic
             })
         for item in _check_material_claim(body, facts):
             violations.append({**item, "where": where})
-        unknown = _unverified_move_names(body, facts)
+        unknown = [m for m in _unverified_move_names(body, facts)
+                   if m not in happened]
         if unknown:
             allowed = sorted(verified_move_vocabulary(facts))
             violations.append({

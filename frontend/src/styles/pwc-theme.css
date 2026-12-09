@@ -196,6 +196,31 @@
   overflow: hidden;
 }
 
+/* The coach panel and the chat share this column. The panel gives up height
+   and scrolls; without this a tall panel pushes the chat out of the sheet. */
+.pwc-coach-col > .pwc-coach-body > :first-child {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 1023px) {
+  /* Collapsed, the peek belongs to the coaching: see the note on --pwc-sheet-peek. */
+  .pwc-coach-col:not(.pwc-sheet-open) [data-testid="coach-chat-toggle"] {
+    display: none;
+  }
+  /* Open, the conversation takes the sheet. Hidden, not unmounted: the panel
+     holds live coaching. */
+  .pwc-coach-body.pwc-chat-open > :first-child {
+    display: none;
+  }
+  /* The page theme makes this column see-through, which is fine beside a board
+     and unreadable on top of one. */
+  .experience-v1 .experience-pwc-page .pwc-coach-col.pwc-sheet-open {
+    background: hsl(var(--card));
+  }
+}
+
 /* keep board content clear of the collapsed sheet on mobile */
 .pwc-board-col {
   padding-bottom: calc(
