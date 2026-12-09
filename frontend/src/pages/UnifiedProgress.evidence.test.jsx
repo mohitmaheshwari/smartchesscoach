@@ -160,6 +160,33 @@ test("only the kinds of learning that happened are listed, and none is called th
   expect(container.textContent).not.toMatch(/getting better|not yet/i);
 });
 
+test("the coach's own list of evidence is drawn, without what has not happened", async () => {
+  const kind = (key, state, text, steps = []) => ({ key, title: `Title ${key}`, state, text, steps });
+  await showStudent({
+    development: {
+      objectives: [
+        { key: "piece_safety", title: "Keeping your pieces safe", state: "current", since: "1 December", since_text: "We started on this on 1 December.", why_chosen: "Why.", evidence: [
+          kind("explored", "shown", "You looked at it twice.", [{ text: "You opened the lesson.", when: "2 December" }, { text: "You opened the lesson.", when: "2 December" }]),
+          kind("alone", "nothing_yet", "We have not set you one yet."),
+          kind("in_games", "unknown", "I go by what we see together."),
+        ] },
+        { key: "fork", title: "Spotting forks", state: "resting", state_text: "Set aside for now", evidence: [kind("in_games", "unknown", "I am not following this.")] },
+      ],
+      surfaces: [
+        { key: "review", title: "Going through your games", state: "used", text: "We went through two games.", href: "/lab" },
+        { key: "chat", title: "Talking it over", state: "nothing_yet", text: "We have not talked yet.", href: "/lab" },
+      ],
+      timeline: [{ when: "2 December", text: "You found the right move." }, { when: "2 December", text: "You found the right move." }],
+    },
+  });
+  expect(el("journey-kind-explored").querySelectorAll("li")).toHaveLength(1);
+  expect(el("journey-kind-alone")).toBeNull();
+  expect(el("journey-kind-in_games").textContent).toContain("I go by what we see together.");
+  expect(el("journey-timeline").querySelectorAll("li")).toHaveLength(1);
+  expect(el("journey-together").textContent).toContain("We went through two games.");
+  expect(container.textContent).not.toMatch(/We have not talked yet|I am not following this|not set you one/);
+});
+
 test("an insight opens onto the real position and says what could happen", async () => {
   await showStudent();
   const player = el("journey-player");

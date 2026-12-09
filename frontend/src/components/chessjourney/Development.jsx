@@ -18,17 +18,38 @@ const KINDS = [
 ];
 const STATE = { current: "We’re on this now", resting: "Resting for now", earlier: "Worked on before" };
 
+/** The same thing said twice on the same day is one line. */
+const once = (lines) => (lines || []).filter((l, i, all) =>
+  l?.text && all.findIndex((x) => x?.text === l.text && x?.when === l.when) === i);
+
+/**
+ * The kinds of evidence that exist for one objective. The server sends them
+ * either as `evidence` (a list with its own titles) or as one list per kind.
+ * A kind with nothing in it yet is left out, not shown as a failure.
+ */
+export function evidenceOf(objective) {
+  if (Array.isArray(objective.evidence)) {
+    const past = objective.state !== "current";
+    return objective.evidence
+      .filter((k) => k.state !== "nothing_yet" && !(past && k.state === "unknown"))
+      .map((k) => ({ key: k.key, title: k.title, text: k.text, lines: once(k.steps) }))
+      .filter((k) => k.text || k.lines.length);
+  }
+  return KINDS.map(([key, title]) => ({ key, title, lines: once(objective[key]) })).filter((k) => k.lines.length);
+}
+
 function Evidence({ objective }) {
-  const kinds = KINDS.filter(([k]) => objective[k]?.length);
+  const kinds = evidenceOf(objective);
   if (!kinds.length) return null;
   return (
     <div className="jy-kinds">
-      {kinds.map(([k, label]) => (
-        <div key={k} data-testid={`journey-kind-${k}`}>
-          <h4>{label}</h4>
+      {kinds.map(({ key, title, text, lines }) => (
+        <div key={key} data-testid={`journey-kind-${key}`}>
+          <h4>{title}</h4>
+          {text && <p>{text}</p>}
           <ul>
-            {objective[k].map((l) => (
-              <li key={l.text}>
+            {lines.map((l) => (
+              <li key={`${l.when}-${l.text}`}>
                 {l.href ? <Link to={l.href}>{l.text}</Link> : l.text}
                 {l.when && <span className="jy-quiet">{l.when}</span>}
               </li>
@@ -86,12 +107,15 @@ function Objective({ objective, charts = [], titled = true }) {
           {titled && (
             <>
               <p className="jy-quiet">
-                {[STATE[objective.state], objective.since && `since ${objective.since}`].filter(Boolean).join(", ")}
+                {objective.since_text
+                  || [STATE[objective.state], objective.since && `since ${objective.since}`].filter(Boolean).join(", ")}
               </p>
               <h3>{objective.title}</h3>
             </>
           )}
+          {!titled && objective.since_text && <p className="jy-why">{objective.since_text}</p>}
           {objective.why_chosen && <p className="jy-why" data-testid="progress-why">{objective.why_chosen}</p>}
+          {objective.revisited && <p className="jy-why">{objective.revisited}</p>}
         </div>
         {charts.length > 0 && <div>{charts.map((c) => <Chart key={c.key} chart={c} />)}</div>}
       </div>
@@ -114,6 +138,23 @@ function Objective({ objective, charts = [], titled = true }) {
 }
 
 const ROAD = 5;
+
+/** Where the two of them have actually worked. Places not used yet stay out. */
+function Together({ items }) {
+  return (
+    <div className="jy-together" data-testid="journey-together">
+      <h3>What we have done together</h3>
+      <ul>
+        {items.map((s) => (
+          <li key={s.key}>
+            {s.href ? <Link to={s.href}>{s.title}</Link> : <p className="jy-strong">{s.title}</p>}
+            <p>{s.text}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function Timeline({ items }) {
   const [all, setAll] = useState(false);
@@ -156,35 +197,44 @@ export default function Development({ data }) {
   const dev = sent?.objectives?.length || sent?.timeline?.length ? sent : fromV1(data);
   const charts = data.charts || [];
   const objectives = dev?.objectives || [];
-  const timeline = dev?.timeline || [];
+  const timeline = once(dev?.timeline);
+  const together = (dev?.surfaces || []).filter((s) => s.state === "used" && s.text);
   if (!objectives.length && !charts.length && !timeline.length) return null;
 
   const now = objectives.filter((o) => o.state === "current");
   const past = objectives.filter((o) => o.state !== "current");
-  // His own chart first, then the others beside it. With nothing to sit
-  // beside, they get their own row.
-  const beside = (o, i) => charts.filter((c) => c.key === o.key || (i === 0 && !now.some((x) => x.key === c.key)))
-    .sort((a, b) => (b.key === o.key) - (a.key === o.key));
-  const loose = now.length ? [] : charts;
+  // A chart sits beside its own objective. The others get their own row, so
+  // none is read as being about the wrong thing.
+  const loose = charts.filter((c) => !now.some((o) => o.key === c.key));
 
   return (
     <section className="jy-section jy-band" data-testid="journey-development" aria-labelledby="jy-dev-title">
       <div className="jy-wrap">
         <h2 id="jy-dev-title">How you are developing</h2>
-        {now.map((o, i) => <Objective key={o.key} objective={o} charts={beside(o, i)} />)}
-        {loose.length > 0 && <div className="jy-loose">{loose.map((c) => <Chart key={c.key} chart={c} />)}</div>}
-        {(past.length > 0 || timeline.length > 0) && (
-          <div className={`jy-dev-foot ${past.length && timeline.length ? "two" : ""}`}>
+        {now.map((o) => <Objective key={o.key} objective={o} charts={charts.filter((c) => c.key === o.key)} />)}
+        {loose.length > 0 && (
+          <div className="jy-lately">
+            <h3>{now.length ? "Also in your games" : "In your games"}</h3>
+            <div className="jy-loose">{loose.map((c) => <Chart key={c.key} chart={c} />)}</div>
+          </div>
+        )}
+        {(past.length > 0 || timeline.length > 0 || together.length > 0) && (
+          <div className={`jy-dev-foot ${(past.length || together.length) && timeline.length ? "two" : ""}`}>
             {timeline.length > 0 && <Timeline items={timeline} />}
-            {past.length > 0 && (
-              <div className="jy-past">
-                <h3>Other things we have worked on</h3>
-                {past.map((o) => (
-                  <details key={o.key}>
-                    <summary><span>{o.title}</span><span className="jy-quiet">{STATE[o.state]}</span></summary>
-                    <Objective objective={o} titled={false} />
-                  </details>
-                ))}
+            {(past.length > 0 || together.length > 0) && (
+              <div className="jy-side">
+                {together.length > 0 && <Together items={together} />}
+                {past.length > 0 && (
+                  <div className="jy-past">
+                    <h3>Other things we have worked on</h3>
+                    {past.map((o) => (
+                      <details key={o.key}>
+                        <summary><span>{o.title}</span><span className="jy-quiet">{o.state_text || STATE[o.state]}</span></summary>
+                        <Objective objective={o} titled={false} />
+                      </details>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

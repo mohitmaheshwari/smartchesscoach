@@ -304,6 +304,7 @@
 .jy-chart .jy-fracs { margin-top: 6px; }
 .jy-kinds { margin-top: 36px; display: grid; gap: 26px 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); }
 .jy-kinds > div { border-top: 2px solid var(--jy-ink); padding-top: 14px; }
+.jy-kinds > div > p { margin-top: 6px; color: var(--jy-body); }
 .jy-kinds ul { margin-top: 8px; display: grid; gap: 10px; color: var(--jy-body); }
 .jy-kinds li .jy-quiet { display: block; font-size: 0.875rem; }
 .jy-obj-next { margin-top: 36px; padding: clamp(20px, 2.4vw, 32px); border-radius: 12px; background: var(--jy-raised); display: grid; gap: 22px 48px; color: var(--jy-body); }
@@ -312,7 +313,9 @@
 .jy .jy-then-text { font-family: var(--jy-serif); font-size: clamp(1.375rem, 2vw, 1.625rem); line-height: 1.25; max-width: 30em; }
 .jy-then-boards { margin-top: 24px; display: grid; gap: 40px clamp(32px, 5vw, 80px); }
 .jy-then-boards figure { max-width: 420px; }
-.jy-loose { margin-top: clamp(28px, 3.5vw, 48px); display: grid; gap: 36px 64px; }
+.jy-lately { margin-top: clamp(44px, 5vw, 76px); }
+.jy .jy-lately h3 { font-size: 1.5rem; }
+.jy-loose { margin-top: 20px; display: grid; gap: 36px 64px; }
 .jy-loose .jy-chart + .jy-chart { margin-top: 0; }
 .jy-dev-foot { margin-top: clamp(44px, 5vw, 76px); display: grid; gap: 44px 80px; }
 .jy .jy-dev-foot h3 { font-size: 1.5rem; }
@@ -323,6 +326,9 @@
 .jy-time li:last-child::after { display: none; }
 .jy .jy-time a, .jy .jy-kinds a { color: inherit; text-decoration: underline; text-decoration-color: var(--jy-link); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .jy .jy-time a:hover, .jy .jy-kinds a:hover { color: var(--jy-link); }
+.jy-side { display: grid; gap: 44px; align-content: start; }
+.jy-together ul { margin-top: 18px; display: grid; gap: 18px; color: var(--jy-body); }
+.jy .jy-together a, .jy .jy-strong { color: var(--jy-ink); font-weight: 650; text-underline-offset: 4px; }
 .jy-past details { border-bottom: 1px solid var(--jy-line); }
 .jy-past summary { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; font-weight: 600; list-style: none; }
 .jy-past summary::-webkit-details-marker { display: none; }
