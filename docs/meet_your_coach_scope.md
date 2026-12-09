@@ -252,3 +252,14 @@ Two levels, as the brief asks. **Sample size limits what can be claimed.** There
 - [ ] **Every Scene 3 probe item gets a board-proved explanation.** Items without one are not served. The list is reviewed before release.
 - [ ] `review_tap_reflection`'s gating is read, and confirmed usable for public students.
 - [ ] `/audit-pre-code` run before the first file.
+
+## 8. Built so far
+
+**Slice 1 (2026-12-09): Scenes 1 to 5**, at `/welcome` and `/onboarding`. Not deployed.
+
+- 68 of the bank's 180 positions have an explanation proved on the board (45 notice, 10 move, 13 reply). Only those are served. `backend/scripts/build_onboarding_moments.py` rebuilds and re-proves the list.
+- The first position is the one closest to the student's own rating, else the level they told us, else 1000. Each answer moves the next one by 200. Both numbers are chosen, not measured.
+- No coach character yet. `data-slot="coach-mark"` in `components/firstLesson/Stage.jsx` is where it goes.
+- Scene 2's answer is saved but still read by no coaching code, so no sentence on the page says otherwise.
+- Resume lives in the browser. On another device a linked account reopens at Scene 4.
+- Known gap for slice 2: once a game is analysed, a student returning on another device goes to Home and would miss Scene 6.

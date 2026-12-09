@@ -5,8 +5,7 @@
 // the like. The coach finds that from their games. We ask what they want to
 // change, in their own words.
 //
-// Asked on the first-run hub (ActivationHub) and the account-connection
-// screen (Onboarding). components/MotivationPrompt.jsx reads it too, but as
+// Asked in the first lesson (pages/ActivationHub). components/MotivationPrompt.jsx reads it too, but as
 // of 2026-12-09 nothing renders that component. Saved as
 // `player_motivation` through POST /settings/profile. Accounts that answered
 // before 2026-12-09 keep the old values (compete / improve / learn / fun).

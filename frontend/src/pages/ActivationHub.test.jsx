@@ -1,41 +1,66 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import ActivationHub from "./ActivationHub";
-
+import Onboarding from "./Onboarding";
 
 const mockNavigate = jest.fn();
+const mockTrack = jest.fn();
 
-jest.mock("react-router-dom", () => ({
-  useNavigate: () => mockNavigate,
-}), { virtual: true });
+jest.mock("react-router-dom", () => ({ useNavigate: () => mockNavigate }), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test/api" }), { virtual: true });
 jest.mock("@/lib/analytics", () => ({
-  ANALYTICS_EVENTS: { FUNNEL_ACTIVATION_CTA: "funnel_activation_cta" },
-  track: jest.fn(),
+  ANALYTICS_EVENTS: new Proxy({}, { get: (_, name) => String(name).toLowerCase() }),
+  track: (...args) => mockTrack(...args),
 }), { virtual: true });
+// The real board needs a layout engine. This one plays a move when pressed.
+jest.mock("@/components/LichessBoard", () => (props) => (
+  <button
+    data-testid="board"
+    data-fen={props.fen}
+    data-side={props.orientation}
+    data-arrows={JSON.stringify(props.arrows || [])}
+    onClick={() => props.onMove && props.onMove({ san: "exf4", from: "e3", to: "f4" })}
+  />
+), { virtual: true });
 
+const NOTICE = { item_id: "n1", task: "concept_discrimination", moment: "notice", fen: "n-fen",
+  side_to_move: "white", prompt: "Can you win material with a knight fork here?", context_move: "" };
+const MOVE = { item_id: "m1", task: "board_move", moment: "move", fen: "m-fen",
+  side_to_move: "white", prompt: "Your move.", context_move: "" };
+const REPLY = { item_id: "r1", task: "opponent_reply", moment: "reply", fen: "r-fen",
+  side_to_move: "black", prompt: "You played Nxc6. What is the opponent's strongest reply?", context_move: "b4c6" };
 
-describe("ActivationHub", () => {
+describe("the first lesson", () => {
   let container;
   let root;
+  let server;
 
   beforeEach(() => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     mockNavigate.mockReset();
-    // Two different requests leave this page, and they are not the same story.
-    // /onboarding/status decides whether the hub renders at all (an activated
-    // user is redirected instead, so it deliberately renders nothing until the
-    // answer arrives). The profile save is the one that must NEVER block a
-    // button. Resolve the first, leave the second pending -- which is exactly
-    // what these tests are about.
-    global.fetch = jest.fn((url) => {
-      if (String(url).includes("/onboarding/status")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ needs_onboarding: true }),
-        });
+    mockTrack.mockReset();
+    window.localStorage.clear();
+    server = {
+      "/onboarding/status": { needs_onboarding: true },
+      "/auth/me": { user_id: "u1" },
+      "/diagnostic/probe/next": [{ item: NOTICE }, { item: MOVE }, { item: REPLY }, { item: null }],
+      "/diagnostic/probe/answer": { verdict: "correct", explanation: "PROVED REASON.", answer_move: "e3f4" },
+      "/settings/link-account": { assessed_rating: 1210 },
+      "/import-games": { imported: 12, total_found: 12 },
+      "/journey/first-aha": { game_id: "game_123", was_loss: true },
+      "/games/game_123/analysis-status": { status: "pending" },
+      "/settings/profile": { message: "saved" },
+    };
+    global.fetch = jest.fn((url, options = {}) => {
+      const path = String(url).replace("https://api.test/api", "").split("?")[0];
+      let body = server[path];
+      if (Array.isArray(body)) body = body.length > 1 ? body.shift() : body[0];
+      if (typeof body === "function") body = body(options);
+      if (body === undefined || body.detail) {
+        return Promise.resolve({ ok: false, json: () => Promise.resolve(body || {}) });
       }
-      return new Promise(() => {});
+      if (body.hang) return new Promise(() => {});
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
     });
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -47,273 +72,333 @@ describe("ActivationHub", () => {
     container.remove();
   });
 
-  // async act so the status check settles and the hub actually renders.
-  const renderHub = () => act(async () => { root.render(<ActivationHub />); });
-  const el = (testId) => container.querySelector(`[data-testid="${testId}"]`);
-  const click = (testId) => act(() => {
-    el(testId).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  const flush = () => act(async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
   });
-  const savedProfileCalls = () => global.fetch.mock.calls.filter(
-    ([url]) => String(url).includes("/settings/profile")
-  );
-
-  // The flow is: why you came -> do you play online -> where we start.
-  const toAccountStep = async () => { await renderHub(); click("hub-motivation-get_stronger"); };
-  const toStartStep = async () => { await toAccountStep(); click("hub-no-account"); };
-
-  // --- the order Mohit asked for, 2026-11-26 ------------------------------
-  //
-  // "We should first pull up user reason for joining, once they join us, if
-  // they have an online account, and then the third section."
-
-  test("asks why you came first, and nothing else", async () => {
-    await renderHub();
-
-    expect(el("hub-step").textContent).toBe("Step 1 of 3");
-    expect(el("hub-motivation-get_stronger")).not.toBeNull();
-    // Not the account, and not the doors -- one question at a time.
-    expect(el("hub-connect")).toBeNull();
-    expect(el("hub-diagnostic")).toBeNull();
-    expect(el("hub-play")).toBeNull();
+  const open = async (page = <ActivationHub />) => { act(() => root.render(page)); await flush(); };
+  const reopen = async (page) => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    await open(page);
+  };
+  const el = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const click = async (id) => {
+    act(() => { el(id).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await flush();
+  };
+  const type = (id, value) => act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(el(id), value);
+    el(id).dispatchEvent(new Event("input", { bubbles: true }));
   });
+  const calls = (path) => global.fetch.mock.calls.filter(([url]) => String(url).includes(path));
+  const bodies = (path) => calls(path).map(([, o]) => JSON.parse(o.body));
+  const text = () => container.textContent;
 
-  test("asks about an online account second, after the reason", async () => {
-    await toAccountStep();
+  const toMoments = async () => {
+    await open();
+    await click("meet-start");
+    await click("hub-motivation-get_stronger");
+    await click("why-continue");
+  };
+  const toConnect = async () => { await toMoments(); await click("moment-enough"); };
+  const connect = async () => { type("chesscom-input", "ExamplePlayer"); await click("connect-submit"); };
 
-    expect(el("hub-step").textContent).toBe("Step 2 of 3");
-    expect(el("hub-connect")).not.toBeNull();
-    expect(el("hub-diagnostic")).toBeNull();
-  });
+  // ── the order ─────────────────────────────────────────────────────────
 
-  test("offers the two ways to start third", async () => {
-    await toStartStep();
-
-    expect(el("hub-step").textContent).toBe("Step 3 of 3");
-    expect(el("hub-diagnostic")).not.toBeNull();
-    expect(el("hub-play")).not.toBeNull();
+  test("opens on the coach, and does not ask for an account there", async () => {
+    await open();
+    expect(text()).toContain("I’m your new chess coach");
+    expect(text()).not.toMatch(/Chess\.com|Lichess|connect/i);
   });
 
-  test("keeps the reason the player gave", async () => {
-    await toStartStep();
-
-    click("hub-diagnostic");
-
-    expect(JSON.parse(savedProfileCalls()[0][1].body)).toEqual(
-      expect.objectContaining({ player_motivation: "get_stronger" })
-    );
+  test("asks what they would change, and never which part of chess", async () => {
+    await open();
+    await click("meet-start");
+    expect(text()).toContain("What would you most like to change about your chess?");
+    expect(text()).not.toMatch(/tactic|opening|endgame/i);
   });
 
-  test("you can decline to give a reason and still go on", async () => {
-    await renderHub();
-
-    click("hub-skip-motivation");
-
-    expect(el("hub-step").textContent).toBe("Step 2 of 3");
+  test("the reply to their answer does not promise it changes the coaching", async () => {
+    await open();
+    await click("meet-start");
+    await click("hub-motivation-lose_winning_games");
+    expect(el("motivation-reply").textContent).toContain("Show me how you think");
+    expect(el("motivation-reply").textContent).not.toMatch(/i’ll|i will|focus|work on|plan/i);
   });
 
-  test("you can go back and change an answer", async () => {
-    await toAccountStep();
-
-    click("hub-back");
-
-    expect(el("hub-step").textContent).toBe("Step 1 of 3");
-    expect(el("hub-motivation-get_stronger")).not.toBeNull();
+  test("they can say nothing and still go on", async () => {
+    await open();
+    await click("meet-start");
+    await click("why-continue");
+    expect(el("scene-moments")).not.toBeNull();
   });
 
-  // --- the account ask must never become a wall again ---------------------
-  //
-  // docs/activation_hub_scope.md:9 -- 32% of signups were dead on arrival
-  // because onboarding demanded a chess account BEFORE delivering any value.
-  // Step 2 asks; it must never require. These two are that guarantee, and
-  // they replace the old "keep both doors above the connect card", which
-  // said the same thing back when everything shared one screen.
-
-  test("the account step can always be passed in one tap", async () => {
-    await toAccountStep();
-
-    const skip = el("hub-no-account");
-    expect(skip).not.toBeNull();
-    // Equally weighted, not a hidden escape: same card shape as the connect
-    // option, and it says what happens instead.
-    expect(skip.className).toMatch(/w-full/);
-    expect(skip.textContent).toMatch(/Not yet/);
+  test("they can go back and change an answer", async () => {
+    await toConnect();
+    await click("hub-back");
+    expect(el("hub-motivation-get_stronger").getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("both doors are reachable without ever connecting an account", async () => {
-    await toStartStep();
+  // ── the positions ─────────────────────────────────────────────────────
 
-    click("hub-diagnostic");
+  test("three positions, each explained only after it is answered", async () => {
+    await toMoments();
+    expect(text()).toContain("What do you notice?");
+    expect(text()).not.toContain("PROVED REASON");
+    await click("moment-yes");
+    expect(text()).toContain("PROVED REASON.");
+    await click("moment-next");
+    expect(text()).toContain("What would you play?");
+    await click("board");
+    expect(text()).toContain("PROVED REASON.");
+    await click("moment-next");
+    expect(text()).toContain("What will they play back?");
+    await click("board");
+    expect(el("moment-next").textContent).toBe("Continue");
+    await click("moment-next");
+    expect(el("scene-connect")).not.toBeNull();
 
-    expect(mockNavigate).toHaveBeenCalledWith("/diagnostic", {
-      state: { fromActivationHub: true },
+    expect(bodies("/probe/answer").map((b) => b.context)).toEqual(Array(3).fill("first_lesson"));
+    expect(bodies("/probe/answer").map((b) => b.answer)).toEqual(["yes", "exf4", "exf4"]);
+  });
+
+  test("no arrow gives a position away", async () => {
+    await toMoments();
+    expect(el("board").dataset.arrows).toBe("[]");
+    await click("moment-yes");
+    expect(el("board").dataset.arrows).toContain('"e3","f4","green"');
+    await click("moment-next");
+    expect(el("board").dataset.arrows).toBe("[]");
+    await click("board");
+    await click("moment-next");
+    // "You played Nxc6" — the arrow is the move the question already names.
+    expect(el("board").dataset.arrows).toBe('[["b4","c6","blue"]]');
+  });
+
+  test("the student sits at the bottom, even when the opponent is to move", async () => {
+    server["/diagnostic/probe/next"] = [{ item: REPLY }];
+    await toMoments();
+    expect(el("board").dataset.side).toBe("white");
+    expect(text()).toContain("You played Nxc6");
+  });
+
+  test("a wrong answer is never called a mistake, and not sure is fine", async () => {
+    server["/diagnostic/probe/answer"] = [
+      { verdict: "incorrect", explanation: "X." }, { verdict: "skipped", explanation: "Y." },
+    ];
+    await toMoments();
+    await click("moment-no");
+    expect(text()).toContain("Not quite. Here’s what I see.");
+    expect(text()).not.toMatch(/wrong|mistake|incorrect|failed/i);
+    await click("moment-next");
+    await click("moment-unsure");
+    expect(text()).toContain("That’s fine.");
+  });
+
+  test("positions that cannot be loaded never stop the lesson", async () => {
+    server["/diagnostic/probe/next"] = undefined;
+    await toMoments();
+    expect(el("scene-connect")).not.toBeNull();
+  });
+
+  test("an answer that could not be sent can be given again", async () => {
+    const good = server["/diagnostic/probe/answer"];
+    server["/diagnostic/probe/answer"] = { detail: "down" };
+    await toMoments();
+    await click("moment-yes");
+    expect(text()).toContain("I didn’t catch that");
+    server["/diagnostic/probe/answer"] = good;
+    await click("moment-yes");
+    expect(text()).toContain("PROVED REASON.");
+  });
+
+  // ── their games ───────────────────────────────────────────────────────
+
+  test("one name is enough: checked by our server, then imported, then read", async () => {
+    await toConnect();
+    expect(el("connect-submit").disabled).toBe(true);
+    await connect();
+
+    expect(bodies("/settings/link-account")).toEqual([{ platform: "chess.com", username: "exampleplayer" }]);
+    expect(bodies("/import-games")).toEqual([{ platform: "chess.com", username: "exampleplayer" }]);
+    expect(global.fetch.mock.calls.some(([url]) => /api\.chess\.com|lichess\.org/.test(url))).toBe(false);
+    expect(mockTrack).toHaveBeenCalledWith("funnel_import_done", {
+      source: "onboarding", status: "new_games", total_items: 12,
     });
-    // Nothing on the way here demanded an account.
-    expect(mockNavigate).not.toHaveBeenCalledWith("/onboarding");
+    expect(text()).toContain("I have 12 of your recent games.");
+    expect(text()).toContain("your most recent loss");
+    // Still reading, so not finished.
+    expect(calls("/settings/profile")).toHaveLength(0);
   });
 
-  test("the first screen never mentions linking an account", async () => {
-    // The wall was not only a required field -- it was the first thing a new
-    // player saw. Asking on screen one, even softly, rebuilds the impression.
-    await renderHub();
-
-    expect(container.textContent).not.toMatch(/Chess\.com|Lichess|connect/i);
+  test("both accounts are imported when both are given", async () => {
+    server["/import-games"] = (o) => ({ imported: 2, total_found: JSON.parse(o.body).platform === "lichess" ? 5 : 3 });
+    await toConnect();
+    type("lichess-input", "LichessPlayer");
+    await connect();
+    expect(bodies("/import-games")).toEqual([
+      { platform: "chess.com", username: "exampleplayer" },
+      { platform: "lichess", username: "lichessplayer" },
+    ]);
+    expect(text()).toContain("I have 8 of your recent games.");
   });
 
-  // --- the doors still work the moment they are pressed -------------------
+  test("a name the server rejects says so and goes nowhere", async () => {
+    server["/settings/link-account"] = { detail: "Chess.com username not found" };
+    await toConnect();
+    await connect();
+    expect(el("connect-problem").textContent).toBe("Chess.com username not found");
+    expect(calls("/import-games")).toHaveLength(0);
+    expect(el("chesscom-input").disabled).toBe(false);
+  });
 
-  test("opens diagnostic immediately even while profile save is pending", async () => {
-    await toStartStep();
+  test("a failed import is shown, can be retried, and finishes nothing", async () => {
+    server["/import-games"] = { detail: "Chess.com is temporarily unavailable" };
+    await toConnect();
+    await connect();
+    expect(text()).toContain("Chess.com is temporarily unavailable");
+    expect(mockTrack).not.toHaveBeenCalledWith("funnel_import_done", expect.anything());
+    expect(calls("/settings/profile")).toHaveLength(0);
+    server["/import-games"] = { imported: 1, total_found: 1 };
+    await click("connect-submit");
+    expect(el("scene-reading")).not.toBeNull();
+  });
 
-    click("hub-diagnostic");
-
-    expect(mockNavigate).toHaveBeenCalledWith("/diagnostic", {
-      state: { fromActivationHub: true },
+  test("games already here count as a successful import", async () => {
+    server["/import-games"] = { imported: 0, total_found: 20 };
+    await toConnect();
+    await connect();
+    expect(mockTrack).toHaveBeenCalledWith("funnel_import_done", {
+      source: "onboarding", status: "already_current", total_items: 0,
     });
-    expect(global.fetch).toHaveBeenCalledWith(
-      "https://api.test/api/settings/profile",
-      expect.objectContaining({ method: "POST", keepalive: true })
-    );
+    expect(el("scene-reading")).not.toBeNull();
   });
 
-  test("opens Coach Play immediately even while profile save is pending", async () => {
-    await toStartStep();
-
-    click("hub-play");
-
-    expect(mockNavigate).toHaveBeenCalledWith("/play-with-coach", {
-      state: { fromActivationHub: true },
-    });
-    expect(global.fetch).toHaveBeenCalledWith(
-      "https://api.test/api/settings/profile",
-      expect.objectContaining({ method: "POST", keepalive: true })
-    );
+  test("an account with no games says so instead of pretending to read", async () => {
+    server["/import-games"] = { imported: 0, total_found: 0 };
+    await toConnect();
+    await connect();
+    expect(el("connect-problem").textContent).toMatch(/no games/);
+    expect(el("scene-reading")).toBeNull();
   });
 
-  // --- the level question has to be ON the screen the player actually sees -
-  //
-  // It was built for players with no chess.com or Lichess account, and it was
-  // put on /onboarding -- reachable only through the "Already play on
-  // Chess.com or Lichess?" link. So the one question written for people
-  // without an account was shown only to people who had one. It now sits on
-  // step 3, which is reached precisely by saying you have no account.
-
-  test("asks where the player is with chess, before either door", async () => {
-    await toStartStep();
-
-    for (const value of ["learning_moves", "know_rules", "plays_regularly",
-                         "experienced"]) {
-      expect(el(`hub-self-level-${value}`)).not.toBeNull();
-    }
-
-    // Order matters: clicking a door navigates away immediately, so an answer
-    // rendered below the doors would arrive too late to pick the tier.
-    const html = container.innerHTML;
-    expect(html.indexOf('hub-self-level-learning_moves'))
-      .toBeLessThan(html.indexOf('hub-diagnostic'));
+  test("a saved account comes back filled in and is not checked again", async () => {
+    server["/auth/me"] = { user_id: "u1", chess_com_username: "SavedPlayer" };
+    await open(<Onboarding />);
+    expect(el("chesscom-input").value).toBe("SavedPlayer");
+    await click("connect-submit");
+    expect(calls("/settings/link-account")).toHaveLength(0);
+    expect(bodies("/import-games")).toEqual([{ platform: "chess.com", username: "savedplayer" }]);
   });
 
-  test("sends the chosen level with the profile save", async () => {
-    await toStartStep();
+  // ── connecting is never a wall ────────────────────────────────────────
 
-    click("hub-self-level-plays_regularly");
-    click("hub-diagnostic");
-
-    expect(JSON.parse(savedProfileCalls()[0][1].body)).toEqual(
-      expect.objectContaining({ self_assessed_level: "plays_regularly" })
-    );
+  test("the account step can always be passed, and both doors open without one", async () => {
+    await toConnect();
+    await click("hub-no-account");
+    await click("hub-self-level-plays_regularly");
+    await click("hub-diagnostic");
+    expect(mockNavigate).toHaveBeenCalledWith("/diagnostic", { state: { fromActivationHub: true } });
+    expect(bodies("/settings/profile")[0]).toEqual(expect.objectContaining({
+      player_motivation: "get_stronger", self_assessed_level: "plays_regularly",
+    }));
+    expect(calls("/import-games")).toHaveLength(0);
   });
 
-  test("neither door is gated on answering it", async () => {
-    // Optional by design. A question that blocks the value action would cost
-    // more than the tier it buys -- the hub exists because 32% of arrivals
-    // were dead on arrival.
-    await toStartStep();
-
-    click("hub-diagnostic");
-
-    expect(mockNavigate).toHaveBeenCalledWith("/diagnostic", {
-      state: { fromActivationHub: true },
-    });
-    expect(JSON.parse(savedProfileCalls()[0][1].body).self_assessed_level).toBeNull();
+  test("the level question is optional, and no door waits for the save", async () => {
+    server["/settings/profile"] = { hang: true };
+    await toConnect();
+    await click("hub-no-account");
+    await click("hub-play");
+    expect(mockNavigate).toHaveBeenCalledWith("/play-with-coach", { state: { fromActivationHub: true } });
+    expect(bodies("/settings/profile")[0].self_assessed_level).toBeNull();
+    expect(calls("/settings/profile")[0][1].keepalive).toBe(true);
   });
 
-  // --- the connect option is offered well -------------------------------
-
-  test("offers connecting real games as a card, not a bare link", async () => {
-    await toAccountStep();
-
-    const connect = el("hub-connect");
-    expect(connect).not.toBeNull();
-    expect(connect.textContent).toMatch(/Chess\.com or Lichess/);
-    // A card states the benefit; a link just points somewhere.
-    expect(connect.textContent).toMatch(/games you already played/);
+  test("skipping goes home and is not asked again", async () => {
+    await open();
+    await click("hub-skip");
+    expect(mockNavigate).toHaveBeenCalledWith("/home", { state: { fromActivationHub: true } });
+    expect(calls("/settings/profile")).toHaveLength(1);
+    expect(mockTrack).toHaveBeenCalledWith("onboarding_intro_skipped", { state: "meet" });
   });
 
-  test("connecting does not mark the user activated on the way out", async () => {
-    // Activation is finished in Onboarding, once an account is verified and
-    // its games import. Someone who opens this and backs out is not activated,
-    // so the hub must not complete onboarding for them.
-    await toAccountStep();
+  // ── reading, in the queue's own words ─────────────────────────────────
 
-    click("hub-connect");
+  test("never shows a percentage, and offers the game only once it is read", async () => {
+    await toConnect();
+    await connect();
+    expect(text()).toContain("It’s waiting its turn.");
+    expect(text()).not.toMatch(/%/);
+    expect(el("open-first-game")).toBeNull();
 
-    expect(mockNavigate).toHaveBeenCalledWith("/onboarding");
-    expect(savedProfileCalls()).toHaveLength(0);
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await reopen(<ActivationHub />);
+    expect(text()).toContain("I’ve read your first game.");
+    await click("open-first-game");
+    expect(mockNavigate).toHaveBeenCalledWith("/game/game_123", { state: { fromActivationHub: true } });
+    expect(bodies("/settings/profile")[0]).toEqual(expect.objectContaining({
+      player_motivation: "get_stronger", detected_rating: 1210, detected_platform: "chess.com",
+    }));
   });
 
-  // --- the hierarchy has to be visible, not just ordered ------------------
-  //
-  // Codex built an elevated card -- gradient, lifted shadow, lime arrow --
-  // and put it on "connect your account", which would have inverted the
-  // hub's whole reason for existing. The craft was right and the placement
-  // was wrong, so the treatment moved to the action that IS primary.
-
-  test("the primary action carries the elevated treatment", async () => {
-    await toStartStep();
-
-    const primary = el("hub-diagnostic");
-    expect(primary.className).toMatch(/rounded-2xl/);
-    expect(primary.className).toMatch(/border-2/);
+  test("a game that could not be read says so and offers another way", async () => {
+    server["/games/game_123/analysis-status"] = { status: "failed" };
+    await toConnect();
+    await connect();
+    expect(text()).toContain("I couldn’t read that game.");
+    await click("reading-start");
+    expect(el("scene-start")).not.toBeNull();
   });
 
-  test("the connect card is not dressed as THE action", async () => {
-    // Now on its own step, so it cannot be compared in one DOM with the
-    // primary. The rule it has to keep is the same: connecting is an offer,
-    // never the headline.
-    await toAccountStep();
+  // ── leaving and coming back ───────────────────────────────────────────
 
-    const connect = el("hub-connect");
-    expect(connect.className).not.toMatch(/border-2/);
-    expect(connect.textContent).not.toMatch(/recommended/i);
+  test("comes back to the same scene with the same answer", async () => {
+    await toConnect();
+    await reopen(<ActivationHub />);
+    expect(el("scene-connect")).not.toBeNull();
+    expect(mockTrack).toHaveBeenCalledWith("onboarding_started", { source: "welcome", resumed: true });
   });
 
-  test("every action is reachable and visible without a mouse", async () => {
-    // An arrow that only appears on hover does not exist for keyboard or
-    // touch users, and a control with no focus ring cannot be tabbed to
-    // visibly.
-    await toAccountStep();
-    for (const id of ["hub-connect", "hub-no-account"]) {
-      expect(el(id).className).toMatch(/focus-visible:ring-2/);
-    }
-    expect(container.innerHTML).not.toMatch(/opacity-0 group-hover:opacity-100/);
-
-    click("hub-no-account");
-    for (const id of ["hub-diagnostic", "hub-play"]) {
-      expect(el(id).className).toMatch(/focus-visible:ring-2/);
-    }
-    expect(container.innerHTML).not.toMatch(/opacity-0 group-hover:opacity-100/);
+  test("coming back after the game was read shows the game, once", async () => {
+    await toConnect();
+    await connect();
+    server["/onboarding/status"] = { needs_onboarding: false };   // a game is analysed now
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await reopen(<ActivationHub />);
+    await click("open-first-game");
+    mockNavigate.mockReset();
+    await reopen(<ActivationHub />);
+    expect(mockNavigate).toHaveBeenCalledWith("/home", { replace: true });
   });
 
-  test("every tappable thing clears the 44px floor", async () => {
-    // Phone first. These were 34-38px tall on one screen before the split.
-    await renderHub();
-    expect(el("hub-motivation-get_stronger").className).toMatch(/min-h-\[44px\]/);
-    expect(el("hub-skip-motivation").className).toMatch(/min-h-\[44px\]/);
+  test("a student who has finished is sent home and shown nothing", async () => {
+    server["/onboarding/status"] = { needs_onboarding: false };
+    await open();
+    expect(mockNavigate).toHaveBeenCalledWith("/home", { replace: true });
+    expect(text()).toBe("");
+  });
 
-    click("hub-motivation-get_stronger");
-    expect(el("hub-back").className).toMatch(/min-h-\[44px\]/);
+  test("another student on the same computer starts from the beginning", async () => {
+    await toConnect();
+    server["/auth/me"] = { user_id: "u2" };
+    await reopen(<ActivationHub />);
+    expect(el("scene-meet")).not.toBeNull();
+  });
 
-    click("hub-no-account");
-    expect(el("hub-self-level-know_rules").className).toMatch(/min-h-\[44px\]/);
+  test("a failed status check never leaves a blank page", async () => {
+    server["/onboarding/status"] = undefined;
+    server["/auth/me"] = undefined;
+    await open();
+    expect(el("scene-meet")).not.toBeNull();
+  });
+
+  // ── /onboarding ───────────────────────────────────────────────────────
+
+  test("/onboarding opens on the games, even for a student who has finished", async () => {
+    server["/onboarding/status"] = { needs_onboarding: false };
+    await open(<Onboarding />);
+    expect(el("scene-connect")).not.toBeNull();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
