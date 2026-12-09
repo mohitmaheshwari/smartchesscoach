@@ -14,9 +14,12 @@ The bundle shape is deliberately rich so consumers don't need to reach
 back into MongoDB — session goal derivation, coach greetings, and mission
 scoreboards all read the same struct.
 """
+import logging
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 from services.destination_safety_detector import (
     FACT_VERSION as DESTINATION_SAFETY_FACT_VERSION,
@@ -91,18 +94,66 @@ def _coaching_context_flag_enabled() -> bool:
     ).lower() == "true"
 
 
+ALL_ROLES = "all"
+
+
+def _role_matches(user_role: Optional[str], roles: set[str]) -> bool:
+    """Is this role inside a rollout list?
+
+    Shared by both rollouts on purpose. They were separate checks, and the
+    `all` sentinel had been added to only one of them -- so "open it to
+    everyone" could be set on Home's coaching context and still exclude the
+    same 2 `student` accounts from the improvement cycle, on the same page,
+    for the same student.
+    """
+    if ALL_ROLES in roles:
+        return True
+    return str(user_role or "").strip().lower() in roles
+
+
 def _coaching_context_rollout_roles() -> set[str]:
+    """The roles the Home coaching context is open to.
+
+    `all` is understood as every role, and exists because enumerating roles
+    silently excluded people. The list was `admin,super_admin`; extending it
+    to `admin,super_admin,user` still shut out the 2 accounts whose role is
+    literally `student` (measured against production 2026-12-09, over the 83
+    accounts with a coach file: 78 `user`, 2 `student`, 2 `super_admin`, 1
+    `admin`). A rollout that means "everyone" should not have to know the full
+    set of role names, and should not break when a new one is added.
+
+    The default is unchanged, so this on its own opens nothing.
+    """
     raw = os.environ.get(
         "COACHING_CONTEXT_V1_ROLES", "admin,super_admin"
     )
     return {role.strip().lower() for role in raw.split(",") if role.strip()}
 
 
+def _role_is_in_rollout(user_role: str) -> bool:
+    return _role_matches(user_role, _coaching_context_rollout_roles())
+
+
 def _pic_rollout_roles() -> set[str]:
+    """The roles the personal improvement cycle is open to.
+
+    Two things were wrong here and both failed silently against the student.
+
+    `all` was not understood, so the one phrase that means "everyone" worked
+    on the Home coaching context and did nothing here.
+
+    The entries were not lower-cased, unlike every other rollout list in this
+    module, so `PERSONAL_IMPROVEMENT_CYCLE_ROLES=Admin,User` would have been
+    set, read back, logged as set -- and matched nobody, because the role is
+    normalised to lower case before the comparison. Nothing would have said
+    so.
+
+    The default is unchanged, so this on its own opens nothing.
+    """
     raw = os.environ.get(
         "PERSONAL_IMPROVEMENT_CYCLE_ROLES", "admin,super_admin"
     )
-    return {role.strip() for role in raw.split(",") if role.strip()}
+    return {role.strip().lower() for role in raw.split(",") if role.strip()}
 
 
 def _pic_fields_eligible(user_role: Optional[str]) -> bool:
@@ -126,7 +177,8 @@ def _pic_fields_eligible(user_role: Optional[str]) -> bool:
     # and match nothing; there that fails safe (excluded), here it would fail
     # closed against the player.
     normalised = str(user_role or "").strip().lower() or "user"
-    return _pic_flag_enabled() and normalised in _pic_rollout_roles()
+    return _pic_flag_enabled() and _role_matches(
+        normalised, _pic_rollout_roles())
 
 
 def _instruction_fields_eligible(user_role: Optional[str]) -> bool:
@@ -137,7 +189,7 @@ def _instruction_fields_eligible(user_role: Optional[str]) -> bool:
     )
     context_eligible = (
         _coaching_context_flag_enabled()
-        and normalised in _coaching_context_rollout_roles()
+        and _role_is_in_rollout(normalised)
     )
     return pwc_eligible or _pic_fields_eligible(normalised) or context_eligible
 
@@ -761,12 +813,52 @@ def _no_focus_surface_context(
     return None
 
 
+def _no_focus_message(analysed_games: Optional[int]) -> Dict[str, Any]:
+    """What to say, and where to send them, when there is no main focus.
+
+    The single message this used to carry was "I need enough verified games
+    before choosing your main focus", with a button to /import. Measured
+    against production on 2026-12-09: of the 21 students who land here, one has
+    118 analysed games and 13 focus documents, another 89, another 62. Telling
+    somebody with 118 analysed games that we need more games is false, and
+    sending them to /import is a dead end -- their games are already in. The
+    real cause in those cases is that no focus document passed authorization,
+    which is not something the student did or can fix by importing.
+
+    So the message no longer asserts a cause it has not checked. When we know
+    the student is genuinely new, we say the true thing and point at import;
+    otherwise we say we have not settled their focus yet and point them at
+    their games.
+    """
+    if analysed_games is not None and analysed_games < MIN_GAMES_FOR_A_FOCUS:
+        return {
+            "message": ("I need a few more analysed games before choosing "
+                        "your main focus."),
+            "next_action": {"type": "review", "href": "/import",
+                            "label": "Build my coaching evidence"},
+        }
+    return {
+        "message": ("I have not settled on your main focus yet. Your games "
+                    "are in, so this is on me, not on you."),
+        "next_action": {"type": "review", "href": "/lab",
+                        "label": "Look at my games"},
+    }
+
+
+# Below this, a student really is too new to have a focus chosen. At or above
+# it, saying "I need more games" is false, so the wording changes instead of
+# the student being blamed for our own missing assignment.
+MIN_GAMES_FOR_A_FOCUS = 5
+
+
 def _no_focus_context(
     surface: str,
     reason: str,
     *,
     game_id: Optional[str] = None,
+    analysed_games: Optional[int] = None,
 ) -> Dict[str, Any]:
+    wording = _no_focus_message(analysed_games)
     return validate_coaching_context({
         "schema_version": COACHING_CONTEXT_SCHEMA_VERSION,
         "context_id": f"ccv1:no-focus:{reason}",
@@ -778,16 +870,10 @@ def _no_focus_context(
         "evidence": {
             "eligibility": "insufficient",
             "verdict": "insufficient_evidence",
-            "message": (
-                "I need enough verified games before choosing your main focus."
-            ),
+            "message": wording["message"],
         },
         "learner_projection": None,
-        "next_action": {
-            "type": "review",
-            "href": "/import",
-            "label": "Build my coaching evidence",
-        },
+        "next_action": dict(wording["next_action"]),
         "rollout": {"eligible": True, "reason": reason},
         "surface_context": _no_focus_surface_context(surface, game_id),
     })
@@ -984,13 +1070,23 @@ async def build_coaching_context(
         db, user_id, user_doc=user_doc
     )
     user_role = str((user_doc or {}).get("role") or "").strip().lower() or "user"
-    legacy_eligible = user_role in _coaching_context_rollout_roles()
+    legacy_eligible = _role_is_in_rollout(user_role)
     if not (legacy_eligible or complete_access.enabled):
         return None
 
     focus = await get_active_focus_bundle(db, user_id)
     if not focus:
-        return _no_focus_context(surface, "enabled", game_id=game_id)
+        # One indexed count, so the no-focus wording can tell a genuinely new
+        # student apart from one whose games are already in. Without it we told
+        # a student with 118 analysed games that we needed more games.
+        analysed = None
+        try:
+            analysed = await db.games.count_documents(
+                {"user_id": user_id, "is_analyzed": True})
+        except Exception as exc:                               # noqa: BLE001
+            logger.debug("coaching context: game count failed: %s", exc)
+        return _no_focus_context(surface, "enabled", game_id=game_id,
+                                 analysed_games=analysed)
 
     from services.detector_quality import QualitySurface, is_authorized
     quality_id = focus.get("detector_quality_id")
@@ -1017,7 +1113,16 @@ async def build_coaching_context(
         focus=focus,
     )
 
-    if not primary["instruction_id"] or not primary["instruction_text"]:
+    # The state is decided on the VERIFIED instruction only, and is read off
+    # the raw focus before anything below fills a display sentence. Filling
+    # `instruction_text` first would move 59 of the 61 students who have a
+    # focus out of `evidence_pending` and imply they hold a verified
+    # instruction they do not have. The guard stays exactly where it was.
+    has_verified_instruction = bool(
+        primary["instruction_id"] and primary["instruction_text"]
+    )
+
+    if not has_verified_instruction:
         state = "evidence_pending"
         evidence = {
             "eligibility": "verified_focus_missing_instruction",
@@ -1027,11 +1132,56 @@ async def build_coaching_context(
                 "instruction. No teaching claim has been invented."
             ),
         }
-        next_action = {
-            "type": "review",
-            "href": "/lab",
-            "label": "Review the evidence",
-        }
+        # Measured in a sandbox against production on 2026-12-09: of the 61
+        # students with an authorized focus, only 2 carry an
+        # `instruction_text`. `CanonicalFocusRail` renders that field as the
+        # one sentence telling a student what to do, so for the other 59 the
+        # rail showed a topic label, "no teaching claim has been invented" and
+        # a link to /lab -- it never said what to work on. Home is supposed to
+        # answer exactly that.
+        #
+        # So give them the objective the coach itself teaches and practice
+        # itself serves, from the one shared reader. These words are not an
+        # invented teaching claim: they are either the focus topic's own
+        # generic thinking goal or the student's measured habit rule, and
+        # neither asserts that anything has improved. The evidence message
+        # above is left untouched, so no improvement is claimed.
+        goal = None
+        try:
+            from services.coaching_objective import active_objective
+            goal = await active_objective(db, user_id)
+        except Exception as exc:                               # noqa: BLE001
+            logger.debug("coaching context: objective read failed: %s", exc)
+
+        what_to_do = ((goal or {}).get("what_to_do") or "").strip()
+        if what_to_do:
+            primary["instruction_text"] = what_to_do
+            # Provenance travels with the sentence, so no later reader can
+            # mistake it for the verified instruction it is standing in for.
+            primary["instruction_is_verified"] = False
+            primary["instruction_source"] = (goal or {}).get("chosen_from")
+
+        practice_key = (goal or {}).get("topic_key")
+        practisable = False
+        if practice_key:
+            try:
+                from services.objective_practice import practice_objective_for
+                practisable = practice_objective_for(practice_key) is not None
+            except Exception:                                  # noqa: BLE001
+                practisable = False
+
+        if practisable:
+            next_action = {
+                "type": "practice",
+                "href": f"/training/pattern/{practice_key}",
+                "label": "Practise this",
+            }
+        else:
+            next_action = {
+                "type": "review",
+                "href": "/lab",
+                "label": "Review the evidence",
+            }
     else:
         pic_evidence = (pic or {}).get("evidence") or {}
         evidence = {

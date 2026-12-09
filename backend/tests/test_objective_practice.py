@@ -43,18 +43,40 @@ QXF3_FEN = "r3kb1r/pp3ppp/2p1pq2/8/1P6/P4Q1P/2PP1PP1/R1B1R1K1 b kq - 0 15"
 # ---------------------------------------------------------------------------
 # the map itself
 # ---------------------------------------------------------------------------
-def test_two_objectives_are_connected_not_one():
-    """A map with a single entry is not a map (directive section 6)."""
-    assert set(OBJECTIVES) == {"piece_safety", "missed_tactic"}
+def test_the_objectives_are_connected_not_one():
+    """A map with a single entry is not a map (directive section 6).
+
+    `opponent_threats` joined on 2026-12-09, because the owner's own focus is
+    king_safety and he was being handed a coaching objective with no practice
+    at all. Measured on prod that day: 19,810 observation rows pass its gates
+    across 70 users, and of 300 sampled rows per student 182 to 207 produce a
+    position it can actually serve.
+    """
+    assert set(OBJECTIVES) == {"piece_safety", "missed_tactic",
+                               "opponent_threats"}
 
 
 def test_the_unservable_objectives_are_named_with_a_reason():
-    """king_safety and time_management must refuse, not improvise."""
-    assert set(NO_BOARD_SOURCE) == {"king_safety", "time_management"}
+    """What still has no board source must refuse, not improvise.
+
+    king_safety left this list on 2026-12-09: it now resolves to
+    `opponent_threats`, which is named after the primitive that proves it
+    (`ignored_opponent_threat`) rather than after counting attackers near a
+    king. time_management stays -- how long a move took is not a decision a
+    position can put back in front of the student.
+    """
+    assert set(NO_BOARD_SOURCE) == {"time_management"}
     for topic, (reason, detail) in NO_BOARD_SOURCE.items():
         assert reason and detail
         assert practice_objective_for(topic) is None, (
             f"{topic} must not be servable while it has no board source")
+
+
+def test_king_safety_now_resolves_to_threat_practice():
+    """The gap this closed: his objective had no practice behind it."""
+    objective = practice_objective_for("king_safety")
+    assert objective is not None
+    assert objective.topic_key == "opponent_threats"
 
 
 def test_position_reference_never_double_prefixes():
@@ -375,7 +397,9 @@ async def test_the_board_is_set_from_the_fen_not_the_stored_colour():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("topic,reason", [
-    ("king_safety", "no_detector_source"),
+    # king_safety was here until 2026-12-09, when it gained practice via
+    # `opponent_threats`. It is covered by
+    # test_king_safety_now_resolves_to_threat_practice instead.
     ("time_management", "not_a_board_objective"),
 ])
 async def test_an_objective_with_no_board_source_refuses_honestly(topic, reason):

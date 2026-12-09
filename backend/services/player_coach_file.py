@@ -271,6 +271,52 @@ def instance_kind(fen: str, san: str, best: str) -> Optional[str]:
     return "choice"
 
 
+def did_well_on(fen: str, san: str, want: str) -> bool:
+    """Is this move him DOING the thing he is working on, rather than failing it?
+
+    `instance_kind` above answers "what kind of moment is this", and its
+    "safety" means his move LEFT a piece takeable -- it labels the mistake.
+    Asking it whether he got something right returns the wrong answer, which
+    is how the first version of this read every quiet move as a success.
+
+    So the test here is the inverse, and it has to be non-trivial: "nothing of
+    mine is hanging" is true of most moves ever played and is not an
+    achievement. What counts:
+
+      safety  something of his WAS takeable before he moved, and after his
+              move nothing of his is -- he saw it and dealt with it.
+      shot    his move was itself a capture or a check -- he took the thing
+              that was there. The caller checks it was also the best move.
+
+    Board facts only, using the same `is_hanging` the rest of this module
+    uses. No detector, no engine.
+    """
+    from services.first_steps import is_hanging
+
+    try:
+        board = chess.Board(fen)
+        move = board.parse_san(san)
+    except (ValueError, AssertionError):
+        return False
+
+    if want == "shot":
+        return bool(board.is_capture(move) or board.gives_check(move))
+
+    if want == "safety":
+        me = board.turn
+        before = {sq for sq, p in board.piece_map().items()
+                  if p.color == me and is_hanging(board, sq)}
+        if not before:
+            return False            # nothing was in danger: nothing to praise
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        after = {sq for sq, p in after_board.piece_map().items()
+                 if p.color == me and is_hanging(after_board, sq)}
+        return not after
+
+    return False
+
+
 # --------------------------------------------------------------------------
 # Openings
 # --------------------------------------------------------------------------
@@ -1734,9 +1780,25 @@ def payload(doc: Optional[Mapping[str, Any]], recent: Sequence[Mapping[str, Any]
     if not doc:
         return {"enabled": True, "state": "building"}
     band = doc.get("band")
+    source = doc.get("source") if isinstance(doc.get("source"), Mapping) else {}
     return {
         "enabled": True,
         "state": "ready",
+        # There is nothing for the coach to read yet.
+        #
+        # Measured 2026-12-09: 63 of 146 accounts have no analysed game at
+        # all. `build_and_store` has no minimum, so each of them gets a
+        # perfectly current file in which every section is empty -- an empty
+        # page wearing a fresh version number. A surface could only tell "the
+        # coach found nothing to say about you" apart from "the coach has not
+        # read anything about you" by inspecting several empty lists, and none
+        # of the five did, so all five showed empty sections.
+        #
+        # Said once here so every surface branches on one field and they
+        # cannot disagree. `state` deliberately stays "ready": the file IS
+        # built, and a new state value would blank the pages that wait for
+        # exactly that one.
+        "no_games": not source.get("analysed_games_read"),
         "schema_version": doc.get("schema_version"),
         "built_at": doc.get("built_at"),
         "band": band,

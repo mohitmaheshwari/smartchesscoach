@@ -33,7 +33,6 @@ router = APIRouter(prefix="/coach/watch", tags=["watch"])
 
 db = None
 
-USER_FLAG = "watch_with_coach"
 MAX_PRESSED_RETRIES = 3
 GAMES_LIMIT = 30
 SAN_TOKEN = re.compile(r"(?<![.\w])(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?")
@@ -45,9 +44,12 @@ def set_db(database):
 
 
 async def _enabled(user: User) -> bool:
-    doc = await db.users.find_one({"user_id": user.user_id}, {"_id": 0, f"feature_flags.{USER_FLAG}": 1}) or {}
-    cfg = (doc.get("feature_flags") or {}).get(USER_FLAG) or {}
-    return isinstance(cfg, dict) and cfg.get("enabled") is True
+    """Watch is open to every signed-in student (Mohit, 2026-12-09: no per-user gates).
+
+    Was: only users with feature_flags.watch_with_coach.enabled. What each student costs is
+    bounded in the worker instead: automatic builds only for students active in the last
+    week, under a daily dollar cap; a game the student presses is always built."""
+    return user is not None
 
 
 async def _owned_game(game_id: str, user: User) -> Dict[str, Any]:
@@ -175,6 +177,85 @@ async def watch_games(user: User = Depends(get_current_user)):
     return {"games": out}
 
 
+# ---- Model games for an opening objective (scope section 16, T1 section 8) -----------------
+# A master game from the Lichess masters database (approved 2026-12-09 through the coordinator)
+# that reached the lesson's teaching position, told with board-proved words only, so it is built
+# on the request in seconds and shared by every student. Open to every signed-in student.
+# Cached in watch_model_sessions; a position with no fitting game is remembered for a week.
+
+MODEL_BUILD_TIMEOUT_S = 40
+MODEL_NONE_RETRY_S = 7 * 24 * 3600
+
+
+def _masters_fetch(url: str, params: Dict[str, Any]) -> Any:
+    import httpx
+    from services.lichess_openings_local import explorer_headers
+    headers = explorer_headers()
+    if "/pgn/" in url:
+        headers = {**headers, "Accept": "application/x-chess-pgn"}
+    r = httpx.get(url, params=params or None, headers=headers, timeout=15)
+    r.raise_for_status()
+    return r.text if "/pgn/" in url else r.json()
+
+
+def _model_args(fen: str, move: str | None, color: str) -> tuple:
+    import chess
+    color = (color or "").lower()
+    if color not in ("white", "black"):
+        raise HTTPException(status_code=400, detail="color must be white or black")
+    try:
+        board = chess.Board(fen)
+        if move:
+            board.parse_san(move)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="not a legal position or move") from exc
+    return fen, (move or None), color
+
+
+async def _model_session(fen: str, move: str | None, color: str, build: bool) -> Dict[str, Any] | None:
+    """The cached model session row; built (or retried after a week) when build is True."""
+    from services.watch_session.model_game import build_model_session, model_id
+    mid = model_id(fen, move, color)
+    doc = await db.watch_model_sessions.find_one({"game_id": mid}, {"_id": 0})
+    fresh_none = doc and doc.get("status") == "none" and time.time() - doc.get("checked_at", 0) < MODEL_NONE_RETRY_S
+    if (doc and doc.get("status") == "ready") or fresh_none or not build:
+        return doc
+    try:
+        session = await asyncio.wait_for(
+            asyncio.to_thread(build_model_session, fen, move, color, _masters_fetch), timeout=MODEL_BUILD_TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001 - the source is down or slow: say so, cache nothing
+        logger.warning("model game build failed for %s: %s", mid, str(exc)[:200])
+        raise HTTPException(status_code=503, detail="The model games are not reachable right now") from exc
+    row = ({"game_id": mid, "status": "ready", "session": session, "built_at": time.time()} if session
+           else {"game_id": mid, "status": "none", "checked_at": time.time()})
+    await db.watch_model_sessions.update_one({"game_id": mid}, {"$set": row}, upsert=True)
+    return row
+
+
+@router.get("/model/availability")
+async def model_availability(fen: str, color: str, move: str | None = None,
+                             user: User = Depends(get_current_user)):
+    """Is there a model game for this teaching position? Builds it on first ask (seconds)."""
+    fen, move, color = _model_args(fen, move, color)
+    try:
+        row = await _model_session(fen, move, color, build=True)
+    except HTTPException:
+        return {"available": False, "reason": "The model games are not reachable right now"}
+    if row and row.get("status") == "ready":
+        return {"available": True, "reason": None}
+    return {"available": False, "reason": "No master game reached this position"}
+
+
+@router.get("/model")
+async def get_model(fen: str, color: str, move: str | None = None, user: User = Depends(get_current_user)):
+    """The model-game session in the public Watch shape, plus who played it and the plan."""
+    fen, move, color = _model_args(fen, move, color)
+    row = await _model_session(fen, move, color, build=True)
+    if not row or row.get("status") != "ready":
+        raise HTTPException(status_code=404, detail="No master game reached this position")
+    return {"state": "ready", "session": row["session"]}
+
+
 @router.get("/{game_id}")
 async def get_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
@@ -233,16 +314,24 @@ def _judge_try_sync(fen: str, san: str, mover_is_user: bool, lines: Dict[str, An
 @router.post("/{game_id}/try")
 async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current_user)):
     """The viewer moved a piece at a stop: how good the move is, and the line after it."""
-    if not await _enabled(user):
-        raise HTTPException(status_code=404, detail="Not available")
-    await _owned_game(game_id, user)
-    doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
-    stop = next((s for s in (doc or {}).get("stops") or []
-                 if s.get("ply") == body.ply and s.get("status") == "passed"), None)
-    if not stop:
-        raise HTTPException(status_code=404, detail="No stop at this move")
-    from services.watch_session.view import public_stop
-    lines = public_stop(stop)["lines"]
+    if game_id.startswith("model:"):
+        # A model game's stops are already public-shaped, and open to every student (section 16).
+        doc = await db.watch_model_sessions.find_one({"game_id": game_id, "status": "ready"}, {"_id": 0, "session": 1})
+        stop = next((s for s in ((doc or {}).get("session") or {}).get("stops") or [] if s.get("ply") == body.ply), None)
+        if not stop:
+            raise HTTPException(status_code=404, detail="No stop at this move")
+        lines = stop["lines"]
+    else:
+        if not await _enabled(user):
+            raise HTTPException(status_code=404, detail="Not available")
+        await _owned_game(game_id, user)
+        doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
+        stop = next((s for s in (doc or {}).get("stops") or []
+                     if s.get("ply") == body.ply and s.get("status") == "passed"), None)
+        if not stop:
+            raise HTTPException(status_code=404, detail="No stop at this move")
+        from services.watch_session.view import public_stop
+        lines = public_stop(stop)["lines"]
     try:
         return await asyncio.wait_for(
             asyncio.to_thread(_judge_try_sync, stop["fen"], body.san[:12], bool(stop.get("is_user")), lines),

@@ -457,7 +457,31 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
         return {"enabled": True, "state": "building"}
     recent = await pcf.recent_starts(db, user_id)
     week = await pcf.week_activity(db, user_id)
-    return pcf.payload(doc, recent, week=week)
+    out = pcf.payload(doc, recent, week=week)
+    # One objective across every surface.
+    #
+    # Learn rendered this file's own `habit` under the heading "the habit
+    # you're training", while Home resolved the objective through
+    # services.coaching_objective, which prefers an active focus over the game
+    # read. Measured 2026-12-09 over the 36 students on the current schema,
+    # the two named DIFFERENT objectives for 34 of them -- 10 of those the
+    # king_attack/king_safety pair, the rename corrected earlier the same day.
+    # A student reading both pages was told two different things to work on.
+    #
+    # The file keeps its habit, because that is what carries the examples from
+    # his own games. The objective is served beside it so the page can lead
+    # with the one answer and show the examples only when they are examples OF
+    # it.
+    try:
+        from services.coaching_objective import active_objective
+
+        out["objective"] = await active_objective(db, user_id)
+    except Exception as exc:                               # noqa: BLE001
+        # active_objective is documented never to raise. If that ever changes,
+        # the coach pages show the rest of themselves rather than failing.
+        logger.debug("objective unavailable for %s: %s", user_id, exc)
+        out["objective"] = None
+    return out
 
 
 @router.get("/coach-file")

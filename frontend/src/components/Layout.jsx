@@ -68,7 +68,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
   const { theme, toggleTheme } = useTheme();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  // Watch with coach page (2026-12-09): linked only for accounts with Watch switched on.
+  // Watch with coach page (2026-12-09): linked when /coach/watch/availability says yes (every student now).
   const [watchOn, setWatchOn] = useState(false);
   useEffect(() => {
     let alive = true;

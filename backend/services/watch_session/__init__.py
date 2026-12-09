@@ -33,12 +33,18 @@ SCHEMA_VERSION = 7      # 2: the opening name, one opening or known-trap stop, a
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
                   eng: Optional[chess.engine.SimpleEngine], ask: Ask,
-                  on_stage: Optional[Callable[..., None]] = None, pool=None) -> Dict[str, Any]:
+                  on_stage: Optional[Callable[..., None]] = None, pool=None, *,
+                  student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """game: a `games` row with game_id, pgn and user_color. Returns the watch_sessions row.
 
     on_stage(stage, **counts) is told when the engine part ends and the writing starts,
     so the waiting card can say which step the game is on. With pool (an EnginePool) the
-    engine work runs on all its engines at once and eng is not needed."""
+    engine work runs on all its engines at once and eng is not needed.
+
+    student is what the coach already understands about this player
+    (player_coach_file.student_read), read once for the game and given to every stop,
+    so the words can put the difficulty he is working on first where a stop shows it.
+    With None, every stop is written exactly as it was before."""
     t0 = time.time()
     user_color = (game.get("user_color") or "white").lower()
     moves = game_moves(game.get("pgn") or "")
@@ -60,8 +66,11 @@ def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
     t1 = time.time()
     if on_stage:
         on_stage("writing", stops=len(stops))
+    # Passed only when there is something to pass: with no student the call is the
+    # one that shipped, argument for argument.
+    kw = {"student": student} if student else {}
     with ThreadPoolExecutor(max(1, min(WRITE_LANES, len(stops))), thread_name_prefix="watch-write") as ex:
-        words = list(ex.map(lambda s: write_stop(s, user_color, ask), stops))
+        words = list(ex.map(lambda s: write_stop(s, user_color, ask, **kw), stops))
     written = [{**s, **w} for s, w in zip(stops, words)]
     shown = [s for s in written if s["status"] == "passed"]
     return {
