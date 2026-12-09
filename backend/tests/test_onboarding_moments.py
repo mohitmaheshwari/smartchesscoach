@@ -1,0 +1,113 @@
+"""The first lesson's positions: every sentence proved, every pick sensible."""
+
+import json
+import os
+import sys
+
+import chess
+import pytest
+
+_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from scripts.build_onboarding_moments import (                  # noqa: E402
+    BANK, build, explain_best_move, explain_reply, is_proved_fork)
+from services.onboarding_moments import (                       # noqa: E402
+    MOMENT_ORDER, START_RATING, choose_moment, load_moments)
+
+
+@pytest.fixture(scope="module")
+def rows():
+    with open(BANK, encoding="utf-8") as fh:
+        return {r["item_id"]: r for r in json.load(fh)["items"]}
+
+
+def test_the_shipped_file_is_exactly_what_the_prover_produces():
+    """Re-proves every sentence. Fails if the bank, the prover or the file
+    is edited without the other two."""
+    assert load_moments() == build()["items"]
+
+
+def test_the_lesson_has_every_kind_of_moment():
+    kinds = {m["moment"] for m in load_moments().values()}
+    assert kinds == set(MOMENT_ORDER)
+
+
+def test_the_answer_shown_is_one_the_bank_accepts(rows):
+    for item_id, m in load_moments().items():
+        row = rows[item_id]
+        if row["task"] == "concept_discrimination":
+            assert (m["move"] != "") == (row["accept"] == ["yes"]), item_id
+        else:
+            assert m["move"] == row["accept"][0], item_id
+        if m["move"]:
+            assert chess.Move.from_uci(m["move"]) in chess.Board(row["fen"]).legal_moves
+
+
+def test_no_sentence_carries_a_number_grade_or_verdict_on_the_student():
+    for m in load_moments().values():
+        assert not any(w in m["why"].lower() for w in
+                       ("centipawn", "blunder", "mistake", "rating", "obvious", "natural"))
+
+
+def test_a_fork_that_can_be_taken_is_not_called_a_fork():
+    move = chess.Move.from_uci("d5c7")       # hits the king and the rook
+    assert is_proved_fork(chess.Board("r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1"), move)
+    # The same jump, but their queen guards c7.
+    assert not is_proved_fork(chess.Board("r2qk3/8/8/3N4/8/8/8/4K3 w - - 0 1"), move)
+
+
+def test_a_piece_that_can_be_taken_back_is_not_called_won():
+    # A rook for a guarded knight is not a win; for a loose one it is.
+    move = chess.Move.from_uci("d2d5")
+    assert explain_best_move(chess.Board("4k3/8/4p3/3n4/8/8/3R4/4K3 w - - 0 1"), move) is None
+    assert "nothing can take it back" in explain_best_move(
+        chess.Board("4k3/8/8/3n4/8/8/3R4/4K3 w - - 0 1"), move)
+
+
+def test_a_mate_is_only_taught_where_it_is_the_only_mate():
+    two = chess.Board("k7/8/1K6/8/8/8/8/Q6R w - - 0 1")
+    assert explain_best_move(two, chess.Move.from_uci("h1h8")) is None
+
+
+def test_a_reply_is_only_explained_when_it_is_the_only_one_of_its_kind():
+    # Two black pawns can take on d5.
+    board = chess.Board("4k3/8/2p1p3/3N4/8/8/8/4K3 b - - 0 1")
+    assert explain_reply(board, chess.Move.from_uci("e6d5"),
+                         chess.Move.from_uci("c3d5")) is None
+
+
+M = {"n1": {"moment": "notice", "rating": 700}, "n2": {"moment": "notice", "rating": 1050},
+     "m1": {"moment": "move", "rating": 1200}, "r1": {"moment": "reply", "rating": 1300}}
+
+
+def _done(*verdicts):
+    return [{"context": "first_lesson", "verdict": v, "created_at": str(i)}
+            for i, v in enumerate(verdicts)]
+
+
+def test_the_three_moments_come_in_order():
+    assert choose_moment(M, [], None, M) == "n2"          # closest to START_RATING
+    assert choose_moment(M, _done("correct"), None, M) == "m1"
+    assert choose_moment(M, _done("correct", "skipped"), None, M) == "r1"
+
+
+def test_a_known_rating_moves_the_first_position():
+    assert START_RATING == 1000
+    assert choose_moment(M, [], 600, M) == "n1"
+
+
+def test_wrong_answers_make_the_next_ones_easier():
+    left = ["n1", "n2"]
+    assert choose_moment(left, _done("incorrect", "incorrect", "skipped"), None, M) == "n1"
+
+
+def test_answers_given_elsewhere_do_not_advance_the_lesson():
+    other = [{"verdict": "correct", "created_at": "0"}]
+    assert choose_moment(M, other, None, M) == "n2"
+
+
+def test_it_ends_cleanly():
+    assert choose_moment([], [], None, M) is None
+    assert choose_moment(["unexplained"], [], None, M) is None

@@ -618,3 +618,56 @@ def test_the_shipped_bank_still_has_a_usable_number_of_positions():
     # The exclusion above caps a session at one item per position, so
     # the number of POSITIONS is the real bank size.
     assert len(keys) >= 100, len(keys)
+
+
+# =====================================================================
+# THE FIRST LESSON (docs/meet_your_coach_scope.md, Scene 3)
+# =====================================================================
+
+LESSON = {
+    "real1": {"moment": "move", "rating": 1200, "why": "Your knight takes the pawn.",
+              "move": "d5c7"},
+    "ctrl1": {"moment": "notice", "rating": 1000, "why": "None of them do.", "move": ""},
+}
+
+
+@pytest.fixture
+def _lesson(monkeypatch):
+    import services.onboarding_moments as om
+    monkeypatch.setattr(om, "load_moments", lambda: LESSON)
+
+
+def _lesson_next(u):
+    return _run(routes.next_probe_item(context="first_lesson", user=u))["item"]
+
+
+def test_the_first_lesson_serves_only_positions_it_can_explain(_lesson, monkeypatch):
+    """real2 has no explanation, so the first lesson never shows it, even
+    when it is all that is left."""
+    monkeypatch.setattr(routes, "_probe_bank", lambda: {"real2": BANK["real2"]})
+    assert _run(routes.next_probe_item(user=_user("fl1")))["item"]["item_id"] == "real2"
+    assert _lesson_next(_user("fl1")) is None
+
+
+def test_the_first_lesson_gives_nothing_away_before_the_answer(_lesson):
+    item = _lesson_next(_user("fl2"))
+    for hidden in ("why", "move", "explanation", "answer_move", "accept", "rating"):
+        assert hidden not in item
+
+
+def test_the_first_lesson_explains_after_the_answer(_lesson, _db):
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7",
+                                  context="first_lesson"), user=_user("fl3")))
+    assert res["explanation"] == "Your knight takes the pawn."
+    assert res["answer_move"] == "d5c7"
+    assert _db[routes.PROBE_ATTEMPTS].rows[0]["context"] == "first_lesson"
+
+
+def test_the_ordinary_probe_is_unchanged_by_the_first_lesson(_lesson, _db):
+    u = _user("fl4")
+    assert "moment" not in _run(routes.next_probe_item(user=u))["item"]
+    res = _run(routes.answer_probe_item(
+        routes.ProbeAnswerRequest(item_id="real1", answer="d5c7"), user=u))
+    assert "explanation" not in res and "answer_move" not in res
+    assert "context" not in _db[routes.PROBE_ATTEMPTS].rows[0]

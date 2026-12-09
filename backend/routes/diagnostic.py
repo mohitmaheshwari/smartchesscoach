@@ -1022,6 +1022,9 @@ class ProbeAnswerRequest(BaseModel):
     # client-supplied "before_feedback" flag would be the client vouching
     # for itself.
     confidence: Optional[float] = None
+    # "first_lesson" when the position was served by the new student's first
+    # lesson. Stored with the attempt; it also asks for the explanation back.
+    context: Optional[str] = None
 
 
 def _probe_bank():
@@ -1058,6 +1061,27 @@ def _as_probe_attempt(doc: Dict[str, Any]):
     )
 
 
+async def _first_lesson_rating(user_id: str) -> Optional[int]:
+    """What we already know about this student's level, or None.
+
+    Their own games first, then what they told us. A failure here costs a
+    less well matched position, so it never costs the lesson.
+    """
+    try:
+        if await db.games.find_one({"user_id": user_id}, {"_id": 1}):
+            from services.rating_resolver import resolve_coaching_rating
+            found = await resolve_coaching_rating(db, user_id)
+            if found.get("source") == "recent_game_median":
+                return int(found["rating"])
+        from routes.settings import SELF_ASSESSED_LEVELS
+        doc = await db.users.find_one(
+            {"user_id": user_id}, {"_id": 0, "self_assessed_level": 1}) or {}
+        return SELF_ASSESSED_LEVELS.get(doc.get("self_assessed_level"))
+    except Exception as exc:
+        logger.warning("[first lesson] no rating for %s: %s", user_id, exc)
+        return None
+
+
 @router.get("/probe/next")
 async def next_probe_item(
     # Plain `None`, not Query(None). FastAPI infers a query parameter
@@ -1067,6 +1091,8 @@ async def next_probe_item(
     # item out and served nothing. The tests caught it; nothing in the
     # HTTP path would have.
     row_id: Optional[str] = None,
+    # "first_lesson": only positions we can explain, matched to the student.
+    context: Optional[str] = None,
     user: User = Depends(get_current_user),
 ):
     """Serve one unanswered item, with the answer removed.
@@ -1100,6 +1126,19 @@ async def next_probe_item(
         return {"item": None,
                 "remaining": 0,
                 "message": "nothing left to ask"}
+
+    from services.onboarding_moments import CONTEXT, choose_moment, load_moments
+    if context == CONTEXT:
+        moments = load_moments()
+        item_id = choose_moment(
+            [i.item_id for i in remaining],
+            await _probe_attempts_for(user.user_id),
+            await _first_lesson_rating(user.user_id), moments)
+        if item_id is None:
+            return {"item": None, "remaining": 0, "message": "nothing left to ask"}
+        return {"item": {**public_item(bank[item_id]),
+                         "moment": moments[item_id]["moment"]},
+                "remaining": len([i for i in remaining if i.item_id in moments])}
 
     # Serve the item belonging to the row we know LEAST about.
     #
@@ -1186,6 +1225,8 @@ async def answer_probe_item(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "item_bank_truth_source": item.truth_source,
     }
+    if request.context:
+        doc["context"] = request.context
 
     try:
         outcome = grade_attempt(item, _as_probe_attempt(doc))
@@ -1208,7 +1249,7 @@ async def answer_probe_item(
 
     remaining = len([k for k in bank
                      if k not in await _answered_item_ids(user.user_id)])
-    return {
+    out = {
         "verdict": outcome.verdict,
         "counted": outcome.counts_toward_numerator,
         "why_not_counted": outcome.reason,
@@ -1218,6 +1259,12 @@ async def answer_probe_item(
         "was_a_control": item.is_control(),
         "remaining": remaining,
     }
+    from services.onboarding_moments import CONTEXT, load_moments
+    if request.context == CONTEXT and item.item_id in load_moments():
+        moment = load_moments()[item.item_id]
+        out["explanation"] = moment["why"]
+        out["answer_move"] = moment["move"]
+    return out
 
 
 @router.get("/probe/observations")
