@@ -202,6 +202,11 @@
   .pwc-coach-body.pwc-chat-open > :first-child {
     display: none;
   }
+  /* The page theme makes this column see-through, which is fine beside a board
+     and unreadable on top of one. */
+  .experience-v1 .experience-pwc-page .pwc-coach-col.pwc-sheet-open {
+    background: hsl(var(--card));
+  }
 }
 
 /* keep board content clear of the collapsed sheet on mobile */
