@@ -107,7 +107,19 @@ async def _moments_for(user: User, game_id: str) -> List[Dict[str, Any]]:
     # "he was winning" is backwards for every black game.
     colour = str(game.get("user_color") or "").strip().lower()
     user_is_white = True if colour == "white" else (False if colour == "black" else None)
-    return select_moments(analysis, user_is_white=user_is_white)
+    # What he is working on, so a good move that is an instance of it can
+    # become a moment too. A coach that only ever stops at mistakes teaches a
+    # student that attention is something you get for getting things wrong.
+    objective_kind: Optional[str] = None
+    try:
+        from services.player_coach_file import read_student
+
+        objective_kind = ((await read_student(db, user.user_id))
+                          .get("habit") or {}).get("kind")
+    except Exception:                                      # noqa: BLE001
+        objective_kind = None
+    return select_moments(analysis, user_is_white=user_is_white,
+                          objective_kind=objective_kind)
 
 
 class OpenRequest(BaseModel):

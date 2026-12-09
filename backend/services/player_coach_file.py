@@ -271,6 +271,52 @@ def instance_kind(fen: str, san: str, best: str) -> Optional[str]:
     return "choice"
 
 
+def did_well_on(fen: str, san: str, want: str) -> bool:
+    """Is this move him DOING the thing he is working on, rather than failing it?
+
+    `instance_kind` above answers "what kind of moment is this", and its
+    "safety" means his move LEFT a piece takeable -- it labels the mistake.
+    Asking it whether he got something right returns the wrong answer, which
+    is how the first version of this read every quiet move as a success.
+
+    So the test here is the inverse, and it has to be non-trivial: "nothing of
+    mine is hanging" is true of most moves ever played and is not an
+    achievement. What counts:
+
+      safety  something of his WAS takeable before he moved, and after his
+              move nothing of his is -- he saw it and dealt with it.
+      shot    his move was itself a capture or a check -- he took the thing
+              that was there. The caller checks it was also the best move.
+
+    Board facts only, using the same `is_hanging` the rest of this module
+    uses. No detector, no engine.
+    """
+    from services.first_steps import is_hanging
+
+    try:
+        board = chess.Board(fen)
+        move = board.parse_san(san)
+    except (ValueError, AssertionError):
+        return False
+
+    if want == "shot":
+        return bool(board.is_capture(move) or board.gives_check(move))
+
+    if want == "safety":
+        me = board.turn
+        before = {sq for sq, p in board.piece_map().items()
+                  if p.color == me and is_hanging(board, sq)}
+        if not before:
+            return False            # nothing was in danger: nothing to praise
+        after_board = board.copy(stack=False)
+        after_board.push(move)
+        after = {sq for sq, p in after_board.piece_map().items()
+                 if p.color == me and is_hanging(after_board, sq)}
+        return not after
+
+    return False
+
+
 # --------------------------------------------------------------------------
 # Openings
 # --------------------------------------------------------------------------

@@ -261,133 +261,17 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
     except Exception as exc:                               # noqa: BLE001
         logger.debug("decision profile unavailable: %s", exc)
 
+    # The objective is resolved in one place for every surface, so Game
+    # Review, Play With Coach and Home cannot tell the student three
+    # different things to work on. The precedence and the measurement
+    # behind it live in services.coaching_objective.
     current_objective: Optional[Dict[str, Any]] = None
     try:
+        from services.coaching_objective import resolve_objective
         from services.focus_bridge import get_active_focus_bundle
-        from services.session_goal_service import _FOCUS_GOALS
 
-        # His habit already carries a rule written for him, and it is specific
-        # to the habit rather than to the gap category: the student who misses
-        # mates gets "look at every check you can give", the one who misses
-        # skewers gets "look along the lines their king and queen stand on".
-        # `_FOCUS_GOALS` has four entries for the whole catalogue, so both of
-        # those students were being told the same sentence.
-        habit = (game_read or {}).get("habit") or {}
-        habit_rule = (habit.get("rule") or "").strip() or None
-
-        focus = await get_active_focus_bundle(db, user_id)
-        topic = (focus or {}).get("topic_key")
-        instruction = ((focus or {}).get("instruction_text") or "").strip()
-        habit_practice = (habit.get("practice_key") or habit.get("kind") or "")
-
-        # Can practice actually be served for a topic? `practice_objective_for`
-        # resolves the aliases (king_safety -> opponent_threats) and returns
-        # None for a topic with no board source. This is the test that keeps
-        # the objective the coach TEACHES and the objective the student
-        # PRACTISES the same one, because select_practice_situation reads the
-        # focus bundle, not this context.
-        def _practisable(key: Optional[str]) -> bool:
-            if not key:
-                return False
-            try:
-                from services.objective_practice import practice_objective_for
-                return practice_objective_for(key) is not None
-            except Exception:                              # noqa: BLE001
-                return False
-
-        if topic and instruction:
-            # A real instruction written for this focus. Nothing beats it.
-            current_objective = {"topic_key": topic, "what_to_do": instruction,
-                                 "since": focus.get("started_at")}
-        elif topic and _practisable(topic):
-            # The canonical focus wins whenever practice exists for it.
-            #
-            # Measured in the sandbox on 2026-12-09 across the 82 students who
-            # have a coach file: 61 have an authorized focus but only 2 carry
-            # an instruction_text, so the habit branch below was overriding the
-            # canonical focus for the other 59. Where both a focus and a habit
-            # existed (60 students) they named the SAME objective for 26 and a
-            # DIFFERENT one for 34. Those 34 would have been taught one
-            # objective and served practice for another, because
-            # services.objective_practice.select_practice_situation reads
-            # services.focus_bridge -- the locked assignment with a lifecycle
-            # and five other consumers -- and never reads this context.
-            #
-            # So the focus decides WHICH objective; the habit still decides the
-            # WORDS when it is about the same objective, which is where the
-            # per-student specificity belongs. A habit rule filed under an
-            # unrelated topic is exactly the incoherence described below, so it
-            # is not used for the words unless the topics resolve to the same
-            # practice objective.
-            same_topic = False
-            try:
-                from services.objective_practice import practice_objective_for
-                focus_po = practice_objective_for(topic)
-                habit_po = practice_objective_for(habit_practice)
-                same_topic = bool(focus_po and habit_po
-                                  and focus_po.topic_key == habit_po.topic_key)
-            except Exception:                              # noqa: BLE001
-                same_topic = False
-            current_objective = {
-                "topic_key": topic,
-                "what_to_do": (habit_rule if (same_topic and habit_rule)
-                               else (_FOCUS_GOALS.get(topic) or "")),
-                "since": focus.get("started_at"),
-                "from_game_read": bool(same_topic and habit_rule),
-                "habit_label": habit.get("label") if same_topic else None,
-            }
-        elif habit_rule and _practisable(habit_practice):
-            # Reached when there is no focus at all, or when the focus topic
-            # has no board source. `time_management` is the focus for 11 of
-            # the 82 and is the one entry in NO_BOARD_SOURCE, so without this
-            # branch those students would have an objective nothing can
-            # practise.
-            #
-            # His habit carries a rule written for HIS mistake, which is
-            # specific where `_FOCUS_GOALS` has four entries for the whole
-            # catalogue: the student who misses mates gets "look at every
-            # check you can give", the one who misses skewers gets "look along
-            # the lines their king and queen stand on".
-            #
-            # The objective takes its practice key from the habit too. Keeping
-            # a focus topic while using the habit's words produced an objective
-            # that said "look at every check you can give" and was filed under
-            # king_safety -- text and practice pulling apart, which is exactly
-            # the incoherence a student feels as a coach not paying attention.
-            current_objective = {
-                "topic_key": habit_practice or topic or "habit",
-                "what_to_do": habit_rule,
-                "since": habit.get("since") or (focus or {}).get("started_at"),
-                "from_game_read": True,
-                "habit_label": habit.get("label"),
-            }
-        elif topic:
-            # A focus with no board source and no habit to fall back on. The
-            # student still has something to work on and should be told it;
-            # there is simply no position to practise it on, and
-            # select_practice_situation refuses by name rather than inventing
-            # one.
-            current_objective = {
-                "topic_key": topic,
-                # What to DO, not the internal label: `coaching_label` reads
-                # "Missed tactic (81% critical)", which is a fact about our
-                # taxonomy and not something a student can act on.
-                "what_to_do": _FOCUS_GOALS.get(topic) or "",
-                "since": focus.get("started_at"),
-            }
-        elif habit_rule:
-            # A habit with no board source either (`fork` and `skewer` are the
-            # habit keys with no practice objective, 4 of the 82). Still worth
-            # saying; still nothing to practise on.
-            current_objective = {
-                "topic_key": habit_practice or "habit",
-                "what_to_do": habit_rule,
-                "since": habit.get("since"),
-                "from_game_read": True,
-                "habit_label": habit.get("label"),
-            }
-        # No focus and no habit means no objective, which is honest: there is
-        # nothing yet to work on, and inventing one would be worse.
+        current_objective = resolve_objective(
+            await get_active_focus_bundle(db, user_id), game_read)
     except Exception as exc:                               # noqa: BLE001
         logger.debug("active objective unavailable: %s", exc)
 
