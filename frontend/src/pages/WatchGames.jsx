@@ -28,6 +28,12 @@ export function readyIn(seconds) {
   return m <= 1 ? "Ready in about a minute" : `Ready in about ${m} minutes`;
 }
 
+/** "New version in under a minute" / "New version in about 3 minutes". */
+export function newIn(seconds) {
+  const r = readyIn(seconds);
+  return r ? r.replace(/^Ready in/, "New version in") : "";
+}
+
 function playedOn(value) {
   if (!value) return "";
   const d = new Date(String(value).replace(/\./g, "-"));
@@ -47,14 +53,14 @@ function describe(g) {
   switch (g.state) {
     case "ready":
       if (g.old_rules) {
-        return { line: `Made with the old rules. ${readyIn(g.predicted?.eta_seconds)} with the new ones.`,
+        return { line: "Made with the old rules", sub: newIn(g.predicted?.eta_seconds),
                  button: "Remake and watch", icon: RefreshCw, primary: true, offline };
       }
       return { line: g.stops === 1 ? "1 moment to watch" : `${g.stops} moments to watch`,
                button: "Watch", icon: Play, primary: true };
     case "no_moment":
       if (g.old_rules) {
-        return { line: `Made with the old rules. ${readyIn(g.predicted?.eta_seconds)} with the new ones.`,
+        return { line: "Made with the old rules", sub: newIn(g.predicted?.eta_seconds),
                  button: "Remake and watch", icon: RefreshCw, primary: true, offline };
       }
       return { line: "No mistakes to stop for", button: "Watch", icon: Play, primary: false };
@@ -96,6 +102,7 @@ function GameRow({ game, onOpen }) {
                data-testid="watch-game-status">
             {d.line}
           </div>
+          {d.sub && <div className="mt-0.5 text-meta text-muted-foreground">{d.sub}</div>}
           {d.fraction != null && (
             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border/70" aria-hidden="true">
               <div className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out"
