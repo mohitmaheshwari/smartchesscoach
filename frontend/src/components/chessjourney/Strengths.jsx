@@ -29,7 +29,6 @@ export default function Strengths({ items }) {
         <h2 id="jy-well-title">What you do well</h2>
         {lead && (
           <div className="jy-well-lead">
-            <div className="jy-well-board"><Replay key={which} example={example} /></div>
             <div className="jy-well-words">
               <Words item={lead} />
               {examples.length > 1 && (
@@ -42,6 +41,7 @@ export default function Strengths({ items }) {
                 </div>
               )}
             </div>
+            <div className="jy-well-board"><Replay key={which} example={example} /></div>
           </div>
         )}
         {others.length > 0 && (

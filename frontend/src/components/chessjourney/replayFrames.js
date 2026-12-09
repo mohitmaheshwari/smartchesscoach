@@ -54,7 +54,7 @@ export function replayFrames(example) {
     say: `You played ${example.played.san || played.san}.`,
   });
   const rest = frames.length - 1;
-  const stages = [{ id: "moment", label: good ? "Your move" : "What happened", from: 0, to: rest }];
+  const stages = [{ id: "moment", label: good ? "Your move" : "The move", from: 0, to: rest }];
 
   if (reply) {
     frames.push({
@@ -73,7 +73,7 @@ export function replayFrames(example) {
       stage: "better", fen: better.fen, lastMove: better.lastMove, arrows: [],
       say: `A stronger move was ${example.better.san || better.san}.`,
     });
-    stages.push({ id: "better", label: "A stronger move", from, to: from + 1 });
+    stages.push({ id: "better", label: "Stronger move", from, to: from + 1 });
   }
   return { frames, stages, rest };
 }

@@ -3,6 +3,7 @@
  * the different kinds of evidence side by side. None of them is a step towards
  * another, and none is called the only one that matters.
  */
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import Fraction from "./Fraction";
@@ -112,6 +113,28 @@ function Objective({ objective, charts = [], titled = true }) {
   );
 }
 
+const ROAD = 5;
+
+function Timeline({ items }) {
+  const [all, setAll] = useState(false);
+  return (
+    <div className="jy-time" data-testid="journey-timeline">
+      <h3>The road so far</h3>
+      <ol>
+        {(all ? items : items.slice(0, ROAD)).map((t, i) => (
+          <li key={`${t.when}-${t.text}-${i}`}>
+            <span className="jy-quiet">{t.when}</span>
+            {t.href ? <Link to={t.href}>{t.text}</Link> : <p>{t.text}</p>}
+          </li>
+        ))}
+      </ol>
+      {!all && items.length > ROAD && (
+        <button type="button" className="jy-more" onClick={() => setAll(true)}>Show the whole road</button>
+      )}
+    </div>
+  );
+}
+
 /** Until the server sends `development`, the fields it already had say the same. */
 const V1_KIND = { studied: "explored", with_help: "with_help", alone: "alone", in_games: "in_games" };
 export function fromV1(data) {
@@ -138,29 +161,21 @@ export default function Development({ data }) {
 
   const now = objectives.filter((o) => o.state === "current");
   const past = objectives.filter((o) => o.state !== "current");
-  const loose = charts.filter((c) => !now.some((o) => o.key === c.key));
+  // His own chart first, then the others beside it. With nothing to sit
+  // beside, they get their own row.
+  const beside = (o, i) => charts.filter((c) => c.key === o.key || (i === 0 && !now.some((x) => x.key === c.key)))
+    .sort((a, b) => (b.key === o.key) - (a.key === o.key));
+  const loose = now.length ? [] : charts;
 
   return (
     <section className="jy-section jy-band" data-testid="journey-development" aria-labelledby="jy-dev-title">
       <div className="jy-wrap">
         <h2 id="jy-dev-title">How you are developing</h2>
-        {now.map((o) => <Objective key={o.key} objective={o} charts={charts.filter((c) => c.key === o.key)} />)}
+        {now.map((o, i) => <Objective key={o.key} objective={o} charts={beside(o, i)} />)}
         {loose.length > 0 && <div className="jy-loose">{loose.map((c) => <Chart key={c.key} chart={c} />)}</div>}
         {(past.length > 0 || timeline.length > 0) && (
           <div className={`jy-dev-foot ${past.length && timeline.length ? "two" : ""}`}>
-            {timeline.length > 0 && (
-              <div className="jy-time" data-testid="journey-timeline">
-                <h3>The road so far</h3>
-                <ol>
-                  {timeline.map((t, i) => (
-                    <li key={`${t.when}-${t.text}-${i}`} data-kind={t.kind}>
-                      <span className="jy-quiet">{t.when}</span>
-                      {t.href ? <Link to={t.href}>{t.text}</Link> : <p>{t.text}</p>}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
+            {timeline.length > 0 && <Timeline items={timeline} />}
             {past.length > 0 && (
               <div className="jy-past">
                 <h3>Other things we have worked on</h3>

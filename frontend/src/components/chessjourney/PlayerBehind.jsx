@@ -72,6 +72,10 @@ function Insight({ insight }) {
   const example = examples[which];
   return (
     <div className={`jy-insight ${example ? "has-board" : ""}`}>
+      <div className="jy-insight-lead">
+        <p className="jy-see">{insight.what_i_see}</p>
+        {insight.sure_text && <p className="jy-sure" data-sure={insight.sure}>{insight.sure_text}</p>}
+      </div>
       {example && (
         <div className="jy-insight-board">
           {examples.length > 1 && (
@@ -87,8 +91,6 @@ function Insight({ insight }) {
         </div>
       )}
       <div className="jy-insight-words">
-        <p className="jy-see">{insight.what_i_see}</p>
-        {insight.sure_text && <p className="jy-sure" data-sure={insight.sure}>{insight.sure_text}</p>}
         {insight.counts?.length > 0 && (
           <div className="jy-fracs">
             {insight.counts.map((c) => (
