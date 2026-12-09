@@ -1,18 +1,24 @@
 /**
- * Progress no longer owns pattern-practice routing. Learn owns the lesson;
- * Progress consumes its canonical destination and owns transfer evidence.
+ * Progress does not choose the lesson. It names what the coach is working on
+ * and sends the student to Learn, which owns the route to it.
  */
 const fs = require("fs");
 const path = require("path");
 
-const source = fs.readFileSync(
-  path.join(__dirname, "UnifiedProgress.jsx"),
-  "utf8"
-);
+const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
+const source = [
+  "UnifiedProgress.jsx",
+  "../components/progress/StudentProgress.jsx",
+  "../components/progress/ProgressDetails.jsx",
+].map(read).join("\n");
 
 test("Progress does not reconstruct a pattern-training route from weakness fields", () => {
   expect(source).not.toContain("trained_pattern");
   expect(source).not.toContain("/training/pattern/");
-  expect(source).toContain("primary?.destination?.href");
-  expect(source).toContain("/progress/complete-coaching");
+  expect(source).toContain("/progress/student");
+  expect(source).toContain('to="/learn"');
+});
+
+test("Progress is behind no flag", () => {
+  expect(read("UnifiedProgress.jsx")).not.toContain("coach_pages");
 });
