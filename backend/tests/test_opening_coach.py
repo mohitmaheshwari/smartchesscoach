@@ -251,3 +251,45 @@ def test_the_home_hook_reports_activity_without_claiming_improvement():
     hook = asyncio.run(oc.opening_hook(_student(), "u1"))
     assert hook["candidate"]["topic_key"] == "opening:white:e4 Nf3:Ng5"
     assert hook["last_activity"] is None
+
+
+SCOTCH_PGN = '[Event "x"]\n\n1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Ng5 *\n'
+
+
+def _lesson_student():
+    db = _student()
+    for g in db.games.rows:
+        if g["game_id"] == "g1":
+            g["pgn"] = SCOTCH_PGN
+    return db
+
+
+def test_the_lesson_opens_on_the_students_own_position():
+    from services.opening_lesson_plan import build_lesson_plan
+    key = "opening:white:e4 Nf3:Ng5"
+    plan = asyncio.run(build_lesson_plan(_lesson_student(), "u1", "scotch-game",
+                                         player_color="white", objective=key))
+    first = plan["chapters"][0]
+    assert first["key"] == "your_game" and first["objective_key"] == key
+    board = chess.Board()
+    for step in first["play"]:
+        board.push_san(step["move"])  # every move legal from the start
+    assert first["play"][-1]["move"] == "Bc4"
+    assert first["play"][-1]["ask"]
+    assert plan["personalised"] is True
+
+
+def test_a_forged_or_mismatched_objective_never_reaches_the_board():
+    from services.opening_lesson_plan import build_lesson_plan
+    for key, colour in (("opening:white:e4 Nf3:Qh5", "white"),
+                        ("opening:white:e4 Nf3:Ng5", "black")):
+        plan = asyncio.run(build_lesson_plan(_lesson_student(), "u1", "scotch-game",
+                                             player_color=colour, objective=key))
+        assert all(c.get("objective_key") is None for c in plan["chapters"])
+
+
+def test_the_recommendation_links_the_lesson_to_the_objective():
+    out = asyncio.run(oc.build_opening_coach(_lesson_student(), "u1"))
+    href = out["recommendation"]["cta"]["href"]
+    assert href.startswith("/openings/") and "objective=opening%3Awhite%3Ae4%20Nf3%3ANg5" in href
+    assert out["recommendation"]["board"]["line_san"] == ["e4", "e5", "Nf3", "Nc6", "d4", "exd4"]

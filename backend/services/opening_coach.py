@@ -600,7 +600,9 @@ def _recommend(objectives, families, mastery_by_key, game_date, OPENING_DATABASE
         idea = authored_idea_at(lesson.get("canonical_key"), obj["fen"], obj["better_san"]) if lesson else None
         text = _objective_text(obj, (fam or {}).get("name"), idea)
         if lesson_key and lesson:
-            href = f"/openings/{lesson_key}?player_color={obj['player_color']}"
+            from urllib.parse import quote
+            href = (f"/openings/{lesson_key}?player_color={obj['player_color']}"
+                    f"&objective={quote(obj['key'], safe='')}")
             label = {"still_recurring": "Practise it again", "practised_assisted": "Try it without help",
                      "studied": "Practise it"}.get(status, "Start the session")
         else:
@@ -814,3 +816,25 @@ async def opening_hook(db, user_id: str) -> Dict[str, Any]:
     if last:
         last = {**last, "when": last["when"].isoformat()}
     return {"candidate": candidate, "last_activity": last}
+
+
+async def objective_by_key(db, user_id: str, key: str) -> Optional[Dict[str, Any]]:
+    """The student's own objective, rebuilt from the coach file, for the lesson.
+
+    Returns None unless the key names a habit that still passes
+    habit_objective -- a stale or forged key never reaches the board.
+    """
+    if not key or not str(key).startswith("opening:"):
+        return None
+    doc = await db.player_coach_files.find_one({"user_id": user_id}, {"_id": 0, "openings": 1}) or {}
+    for habit in doc.get("openings") or []:
+        if not isinstance(habit, Mapping):
+            continue
+        obj = habit_objective(habit)
+        if obj is None or obj["key"] != key:
+            continue
+        g = await db.games.find_one({"user_id": user_id, "game_id": obj["example_game_id"]},
+                                    {"_id": 0, "pgn": 1})
+        obj["line_san"] = line_to_position((g or {}).get("pgn"), obj["fen"])
+        return obj
+    return None

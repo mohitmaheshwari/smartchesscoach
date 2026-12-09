@@ -44,6 +44,12 @@ const OpeningLesson = () => {
   const playerColorQuery = requestedPlayerColor
     ? `?player_color=${requestedPlayerColor}`
     : "";
+  // The coach's objective (from /openings/coach) makes the lesson open on
+  // the student's own position. Only the lesson plan reads it.
+  const requestedObjective = new URLSearchParams(location.search).get("objective");
+  const lessonPlanQuery = requestedObjective
+    ? `${playerColorQuery ? `${playerColorQuery}&` : "?"}objective=${encodeURIComponent(requestedObjective)}`
+    : playerColorQuery;
   const boardRef = useRef(null);
   const groundRef = useRef(null);
   const chessRef = useRef(new Chess());
@@ -111,7 +117,7 @@ const OpeningLesson = () => {
     (async () => {
       try {
         const res = await fetch(
-          `${API}/openings/${openingKey}/lesson-plan${playerColorQuery}`,
+          `${API}/openings/${openingKey}/lesson-plan${lessonPlanQuery}`,
           {
           credentials: "include",
           }
@@ -127,7 +133,7 @@ const OpeningLesson = () => {
     return () => {
       cancelled = true;
     };
-  }, [openingKey, playerColorQuery]);
+  }, [openingKey, lessonPlanQuery]);
 
   // Ping Engine 2 once per page visit to register "seen" on the matching
   // opening skill (if the tree has one). Fire-and-forget — don't block UI.
