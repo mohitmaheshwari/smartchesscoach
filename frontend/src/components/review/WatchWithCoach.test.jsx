@@ -7,7 +7,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
 import WatchWithCoach from "./WatchWithCoach";
-import spokenChess from "./spokenChess";
+import spokenChess, { planSpokenBeat } from "./spokenChess";
 import FIXTURE from "./watchSession.fixture.json";
 
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
@@ -170,6 +170,48 @@ describe("WatchWithCoach", () => {
     expect(events).toContain("watch_finished");
   });
 
+  // Mohit, 2026-12-09: "when coach says Bxe6, the move is already done way back".
+  it("with the voice on, each move lands when the voice names it", async () => {
+    jest.useFakeTimers();
+    const said = [];
+    window.SpeechSynthesisUtterance = function Utterance(text) { this.text = text; };
+    window.speechSynthesis = { speak: (u) => said.push(u), cancel: () => {} };
+    try {
+      mockApi({ available: true, watch: FIXTURE });
+      const stop = FIXTURE.session.stops[0];
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+      await click("watch-voice");
+      await click("watch-skip");
+      await click("watch-show-me");
+      const fen = () => q("board").getAttribute("data-fen");
+      await act(async () => { jest.advanceTimersByTime(2000); });
+      expect(fen()).toBe(stop.fen);                       // nothing moves before the voice says it
+      const pieces = said.slice(-5);
+      expect(pieces.map((u) => u.text)).toEqual([
+        "In the game you played ", "pawn to e5, and they took it with ", "pawn takes on e5. After ",
+        "knight to c3 and ", "bishop to d6 you are a pawn down, and your opponent is better.",
+      ]);
+      await act(async () => { pieces[0].onstart(); pieces[1].onstart(); });
+      expect(fen()).not.toBe(stop.fen);                   // e5 lands as "pawn to e5" starts
+      const afterE5 = fen();
+      await act(async () => { jest.advanceTimersByTime(3000); });
+      expect(fen()).toBe(afterE5);                        // and waits for the voice again
+      await act(async () => { pieces[2].onstart(); pieces[3].onstart(); });
+      const afterNc3 = fen();
+      expect(afterNc3).not.toBe(afterE5);                 // dxe5 and Nc3 landed with their words
+      await act(async () => { pieces[4].onstart(); });
+      expect(fen()).not.toBe(afterNc3);                   // Bd6 lands as "bishop to d6" starts
+      await act(async () => { pieces[4].onend(); });
+    } finally {
+      delete window.speechSynthesis;
+      delete window.SpeechSynthesisUtterance;
+      jest.useRealTimers();
+    }
+  });
+
   it("never labels a punishment the opponent missed as what happened in the game", async () => {
     // 2026-12-08: a costly move the opponent did not punish is now a stop; its
     // played line is the punishment that was there, and it did not happen.
@@ -273,6 +315,24 @@ describe("spokenChess", () => {
   ];
   it.each(cases)("%s", (text, spoken) => {
     expect(spokenChess(text)).toBe(spoken);
+  });
+  it("splits a beat at the moves the board plays", () => {
+    const line = ["d4", "Nxe4", "Re1", "Be7", "Rxe4", "Nf6"];
+    expect(planSpokenBeat("Then you play Re1, and after Be7 you take with Rxe4, a free piece.", line, 2, 6)).toEqual([
+      { text: "Then you play ", step: null },
+      { text: "rook to e1, and after ", step: 3 },
+      { text: "bishop to e7 you take with ", step: 4 },
+      { text: "rook takes on e4, a free piece.", step: 5 },
+    ]);
+  });
+  it("plays a move the words skip with the next one they name, and ignores moves off the line", () => {
+    const line = ["e5", "dxe5", "Nc3", "Bd6"];
+    expect(planSpokenBeat("Instead of Qh5, you played e5 and later Nc3.", line, 0, 4)).toEqual([
+      { text: "Instead of queen to h5, you played ", step: null },
+      { text: "pawn to e5 and later ", step: 1 },
+      { text: "knight to c3.", step: 3 },
+    ]);
+    expect(planSpokenBeat("Nothing named here.", line, 0, 4)).toEqual([{ text: "Nothing named here.", step: null }]);
   });
   it("leaves words that look like squares alone", () => {
     expect(spokenChess("Before you take, look at a8 from the side.")).toBe("Before you take, look at a8 from the side.");

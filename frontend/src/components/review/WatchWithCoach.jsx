@@ -35,7 +35,7 @@ import { Button } from "@/components/ui/button";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { EXPERIENCE_V1_ENABLED } from "@/lib/experience";
 
-import spokenChess from "./spokenChess";
+import spokenChess, { planSpokenBeat } from "./spokenChess";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 
@@ -138,14 +138,54 @@ function replaySan(startFen, sans) {
   return { fens, squares };
 }
 
+/** If the voice has not started this long after a beat begins, the board stops waiting for it. */
+const VOICE_START_MS = 2500;
+
+/**
+ * speak(text) says a line. speakTimed(chunks, onStep, onDone) says a beat in pieces and
+ * calls onStep(step) as each piece starts, so a move lands when the voice names it, and
+ * onDone() when the voice ends (or never starts). It returns false when there is no voice.
+ */
 function useVoice(on) {
+  const token = useRef(0);
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
-  return useCallback((text) => {
+  const speak = useCallback((text) => {
     const synth = window.speechSynthesis;
+    token.current += 1;
     if (!on || !synth || !text) return;
     synth.cancel();
     synth.speak(new SpeechSynthesisUtterance(spokenChess(text)));
   }, [on]);
+  const speakTimed = useCallback((chunks, onStep, onDone) => {
+    const synth = window.speechSynthesis;
+    if (!on || !synth || !chunks.length || typeof window.SpeechSynthesisUtterance === "undefined") return false;
+    synth.cancel();
+    token.current += 1;
+    const mine = token.current;
+    const live = () => token.current === mine;
+    let started = false;
+    let done = false;
+    const finish = () => {
+      if (done || !live()) return;
+      done = true;
+      onDone();
+    };
+    const watchdog = setTimeout(() => { if (!started) finish(); }, VOICE_START_MS);
+    chunks.forEach((c, k) => {
+      const u = new window.SpeechSynthesisUtterance(c.text);
+      u.onstart = () => {
+        started = true;
+        if (live() && !done && c.step !== null) onStep(c.step);
+      };
+      if (k === chunks.length - 1) {
+        u.onend = () => { clearTimeout(watchdog); finish(); };
+      }
+      u.onerror = () => { clearTimeout(watchdog); finish(); };
+      synth.speak(u);
+    });
+    return true;
+  }, [on]);
+  return { speak, speakTimed };
 }
 
 /** The opening note, from the server's facts only. */
@@ -365,7 +405,9 @@ function WatchPlayer({ session, userColor, onClose }) {
   const [voice, setVoice] = useState(false);
   const [lineStep, setLineStep] = useState(0);
   const [answerFen, setAnswerFen] = useState(null);
-  const speak = useVoice(voice);
+  const { speak, speakTimed } = useVoice(voice);
+  // True while the voice is driving the board's moves for this beat (the timer waits).
+  const [voiceLed, setVoiceLed] = useState(false);
   const reached = useRef(new Set());
   const finished = useRef(false);
   const note = session.opening_note || null;
@@ -439,16 +481,25 @@ function WatchPlayer({ session, userColor, onClose }) {
     if (!beat) return;
     const from = prevBeat && prevBeat.board === beat.board ? Math.min(prevBeat.upto, beat.upto) : 0;
     setLineStep(from);
-    speak(beat.say);
-  }, [stopIdx, beatIdx, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+    // With the voice on, each move plays as the voice names it (Mohit, 2026-12-09);
+    // moves it never names play on the timer once it ends. Voice off: the timer alone.
+    const upto = lineFrames ? Math.min(beat.upto, lineFrames.fens.length - 1) : 0;
+    const led = upto > from && speakTimed(
+      planSpokenBeat(beat.say, shownLine.moves, from, upto),
+      (step) => setLineStep((s) => Math.max(s, step)),
+      () => setVoiceLed(false),
+    );
+    setVoiceLed(Boolean(led));
+    if (!led) speak(beat.say);
+  }, [stopIdx, beatIdx, phase, voice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!beat || !lineFrames) return undefined;
+    if (!beat || !lineFrames || voiceLed) return undefined;
     const upto = Math.min(beat.upto, lineFrames.fens.length - 1);
     if (lineStep >= upto) return undefined;
     const t = setTimeout(() => setLineStep((s) => s + 1), LINE_STEP_MS);
     return () => clearTimeout(t);
-  }, [beat, lineFrames, lineStep]);
+  }, [beat, lineFrames, lineStep, voiceLed]);
 
   useEffect(() => {
     if (phase === "end" && !finished.current) {

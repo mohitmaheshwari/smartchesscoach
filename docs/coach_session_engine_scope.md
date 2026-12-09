@@ -633,3 +633,23 @@ showed only after pressing.
   current one shows as "Made with the old rules"; pressing it queues a rebuild, and the
   old one stays watchable until the new one lands.
 - The button opens the same Watch screen as the review page.
+
+## 11. The board moves when the voice names the move (Mohit, 2026-12-09)
+
+Mohit: "the coach voice and the moves on the board are not going in sync ... when coach
+says Bxe6, the move is already done way back, because of animation speed. I want it to be
+put exact timed."
+
+Was: the voice read the whole beat while the board played the beat's moves on its own
+clock, one every 0.75 s, so the board finished long before the voice reached the moves.
+
+Now, with the voice on:
+
+- Each beat is spoken in pieces cut just before every move the board plays, and a move
+  lands the moment the voice starts saying it ("knight takes on d5"). Nothing moves before
+  the voice names it.
+- A move the words skip lands together with the next move they name; moves after the last
+  one named play on the old clock once the voice finishes. Moves named that are not on the
+  board's line (another line, a square) move nothing.
+- If the voice does not start within 2.5 seconds (no voice on the device), the board falls
+  back to the old clock. Voice off: the old clock, unchanged.
