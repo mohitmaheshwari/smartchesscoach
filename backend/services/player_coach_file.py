@@ -1360,6 +1360,158 @@ def _public_habit(habit: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]
 
 
 # --------------------------------------------------------------------------
+# What the COACH receives: the same file, read as understanding of a person
+# --------------------------------------------------------------------------
+def student_read(doc: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """What this file says about the student, for the coach to coach from.
+
+    `payload` above is for the pages, which render cards. This is for the AI
+    coach, which needs to know who it is talking to.
+
+    Why it exists: measured on production 2026-12-09, the coach's own
+    understanding store (StudentContext) has nine fields, and eight of them
+    are fed only by things the student said or did inside our product -- a
+    form, a conversation, a practice attempt. Exactly **1 of 60** accounts
+    with 20 or more analysed games had any of them. All **60 of 60** had one
+    of these files, built from their games, and the coach read none of it.
+    So for 59 of 60 students the coach knew a rating and nothing else, while
+    the evidence sat here. See [[project_eight_understanding_stores_measured]].
+
+    Everything returned is already-computed and carries where it came from.
+    Nothing is inferred here: this function reads, it does not decide.
+    """
+    if not doc:
+        return {}
+
+    out: Dict[str, Any] = {}
+
+    # What he opens with, and -- in that same line -- a move of his that the
+    # engine improved on. Both halves matter: the line is his repertoire, the
+    # slip is why the coach is looking at it.
+    # One entry per line he plays, not one per slip in it. The store holds a
+    # row per moment, so a student who plays e4 Nf3 and slipped three times
+    # in it appeared three times -- and the briefing read "e4 Nf3 as white;
+    # e4 Nf3 as white; e4 Nf3 as white", which tells the coach nothing it did
+    # not already know and reads like a stutter.
+    plays: List[Dict[str, Any]] = []
+    seen: set = set()
+    for o in (doc.get("openings") or []):
+        if not isinstance(o, Mapping):
+            continue
+        line = str(o.get("line") or "").strip()
+        if not line:
+            continue
+        key = (str(o.get("side") or ""), line)
+        if key in seen:
+            continue
+        seen.add(key)
+        plays.append({"side": o.get("side"), "line": line,
+                      "his_move": o.get("san"), "better": o.get("better_san"),
+                      "fen": o.get("fen")})
+        if len(plays) >= 4:
+            break
+    if plays:
+        out["plays"] = plays
+
+    # The one habit this file is tracking, with its own rule. The rule is
+    # already written for the student (services/coach_plan_service) and is
+    # specific to the habit, not to the gap category -- so the student who
+    # misses mates and the student who misses skewers are told different
+    # things. Measured 2026-12-09 across 70 files: 5 distinct habits, 6
+    # distinct rules, and 62 of 70 in two of them. Real separation, but
+    # modest, which is why the coach gets the openings and the peer
+    # comparison too and does not lean on the habit alone.
+    habit = doc.get("habit") or {}
+    if habit.get("label"):
+        moments = [m for m in (habit.get("moments") or []) if isinstance(m, Mapping)]
+        example = None
+        for m in moments:
+            if m.get("san") and m.get("fen_before"):
+                example = {"san": m.get("san"), "date": m.get("date"),
+                           "colour": m.get("color"), "fen": m.get("fen_before")}
+                break
+        out["habit"] = {
+            "label": habit.get("label"),
+            "rule": (habit.get("rule") or "").strip() or None,
+            "pattern": habit.get("pattern"),
+            "kind": habit.get("kind"),
+            # Which practice this habit's positions come from. Carried so that
+            # an objective taking its WORDS from the habit also takes its
+            # PRACTICE from the habit: an objective that says "look at every
+            # check" while serving king-safety positions is one the student
+            # would feel as incoherent.
+            "practice_key": habit.get("practice_key"),
+            # How often, over WHAT. The `moments` array is a short list of
+            # examples, not a tally: it held 2 entries for a student whose
+            # measured count was 6, and reading its length as the count --
+            # against the file's 600-game read rather than the habit's own
+            # 30-game window -- told the coach "2 times in the games we read"
+            # about something that happened 6 times in his last 30. Caught by
+            # reading the rendered briefing against the store, 2026-12-09.
+            "times": (habit.get("measured") or {}).get("moments") or len(moments),
+            "in_games": (habit.get("measured") or {}).get("games"),
+            "of_games": (habit.get("measured") or {}).get("window_games"),
+            "examples": len(moments),
+            "example": example,
+            "since": habit.get("started_at"),
+        }
+
+    # How he compares with players at his own level, on the axes that have a
+    # measured peer rate. Both directions: a coach that can only find fault
+    # is not a coach.
+    from services import player_behaviour_reading as pbr
+
+    better: List[Dict[str, Any]] = []
+    worse: List[Dict[str, Any]] = []
+    for key, row in (doc.get("behaviour_axes") or {}).items():
+        if not isinstance(row, Mapping):
+            continue
+        wrong, chances = row.get("wrong"), row.get("chances")
+        if not isinstance(wrong, int) or not isinstance(chances, int):
+            continue
+        peer_key = (pbr.AXES.get(key) or {}).get("peer_key") or key
+        band = row.get("band")
+        entry = {"title": row.get("title"), "rate": row.get("rate"),
+                 "peer_rate": row.get("peer_rate"), "chances": chances}
+        if pbr.better_than_peers(peer_key, wrong, chances, band):
+            better.append(entry)
+        elif pbr.worse_than_peers(peer_key, wrong, chances, band):
+            worse.append(entry)
+    if better:
+        out["better_than_peers"] = better
+    if worse:
+        out["worse_than_peers"] = worse
+
+    last = doc.get("last_game") or {}
+    if last.get("game_id"):
+        out["last_game"] = {
+            "result": last.get("result"), "colour": last.get("user_color"),
+            "clean": last.get("clean"), "played_at": last.get("played_at"),
+            "headline": last.get("headline"), "detail": last.get("detail"),
+            "his_move": last.get("san"), "better": last.get("better_san"),
+            "fen": last.get("fen"),
+        }
+
+    if out:
+        out["built_at"] = doc.get("built_at")
+        # `source.games` is a flat cap -- 600 for every user, so it says
+        # nothing about this one. `analysed_games_read` is what was actually
+        # read: 60 for a student with 2,552 analysed games, because of the
+        # OPENING_GAMES cap. The coach is told the true figure; a coach that
+        # believes it has seen 600 games when it has seen 60 will overstate
+        # what it knows. See [[project_coach_file_capped_at_60_games]].
+        source = doc.get("source") if isinstance(doc.get("source"), Mapping) else {}
+        out["games_read"] = source.get("analysed_games_read")
+    return out
+
+
+async def read_student(db, user_id: str) -> Dict[str, Any]:
+    """`student_read` for one user, straight from the store."""
+    doc = await db[COLLECTION].find_one({"user_id": user_id}, {"_id": 0})
+    return student_read(doc)
+
+
+# --------------------------------------------------------------------------
 # Adherence: the plan work he does, per week (the one source of "did he do it")
 # --------------------------------------------------------------------------
 ACTIVITY = "plan_activity"

@@ -119,6 +119,13 @@ class StudentContext:
     # decided to do differently because of it. {"attempts", "met", "missed",
     # "last_verdict", "carry": {...}} or None when nothing has been tried.
     practice_outcomes: Optional[Dict[str, Any]] = None
+    # What his GAMES show, from services/player_coach_file.student_read:
+    # {"plays", "habit", "better_than_peers", "worse_than_peers",
+    #  "last_game", "games_read"}. Every other field above needs him to have
+    # answered something first, and measured 2026-12-09 only 1 of 60 real
+    # students ever has -- so for almost everybody this is the only thing
+    # that makes the coach someone who knows them.
+    game_read: Optional[Dict[str, Any]] = None
     is_developer_testing: bool = False
 
 
@@ -386,12 +393,120 @@ def describe_facts(facts: MomentFacts) -> str:
     return "\n".join(lines)
 
 
+def describe_game_read(read: Optional[Dict[str, Any]]) -> List[str]:
+    """What his games show, each line saying plainly that it was OBSERVED.
+
+    The coach has three kinds of knowledge about a student and must never
+    blur them: what we watched him do, what he told us, and what we are
+    guessing. These lines are the first kind, so they are introduced as
+    seen rather than as concluded. A rate here is a rate of going WRONG, so
+    a lower number is better -- stated in the prompt because getting that
+    backwards would have the coach congratulate a student on his worst axis.
+    """
+    if not read:
+        return []
+    lines: List[str] = ["WHAT HIS GAMES SHOW (observed by us, not reported by "
+                        "him -- you may treat these as facts):"]
+
+    habit = read.get("habit") or {}
+    if habit.get("label"):
+        bit = f"  - The mistake that keeps costing him: {habit['label']}"
+        # Over its own window, which is what makes the number mean something.
+        # "6 times" alone could be six years of chess.
+        if habit.get("times") and habit.get("in_games") and habit.get("of_games"):
+            bit += (f" -- {habit['times']} times, in {habit['in_games']} of his "
+                    f"last {habit['of_games']} games")
+        elif habit.get("times"):
+            bit += f" -- {habit['times']} times in the games we read"
+        lines.append(bit + ".")
+        if habit.get("rule"):
+            lines.append(f"    His coach has already given him this rule for it: "
+                         f"\"{habit['rule']}\" Use those words, not your own, when "
+                         "this position is an instance of it -- a student who hears "
+                         "the same rule twice starts to use it.")
+        ex = habit.get("example")
+        if ex and ex.get("san"):
+            when = f" on {ex['date']}" if ex.get("date") else ""
+            lines.append(f"    A real instance from his own game{when}: he played "
+                         f"{ex['san']} as {ex.get('colour') or 'that colour'}.")
+
+    plays = read.get("plays") or []
+    if plays:
+        shown = []
+        for p in plays:
+            side = p.get("side") or "?"
+            shown.append(f"{p['line']} as {side}")
+        lines.append("  - What he actually plays: " + "; ".join(shown) + ".")
+        lines.append("    This is his repertoire, so an opening point lands here. "
+                     "Do not teach him a line he does not play.")
+
+    for item in read.get("better_than_peers") or []:
+        if item.get("title") is None:
+            continue
+        lines.append(
+            f"  - He is BETTER than players at his level at: {item['title']} "
+            f"(he goes wrong {_pct(item.get('rate'))} of the time against "
+            f"{_pct(item.get('peer_rate'))} for them, over {item.get('chances')} "
+            "chances). This is a real strength, measured against his own level. "
+            "Say so when the position shows it; it is the kind of thing nobody "
+            "ever tells a club player.")
+    for item in read.get("worse_than_peers") or []:
+        if item.get("title") is None:
+            continue
+        lines.append(
+            f"  - He is worse than players at his level at: {item['title']} "
+            f"(he goes wrong {_pct(item.get('rate'))} of the time against "
+            f"{_pct(item.get('peer_rate'))} for them, over {item.get('chances')} "
+            "chances).")
+
+    # The move first, the headline only as a fallback. "One move decided your
+    # last game" is written for a card, where the board is next to it; handed
+    # to the coach on its own it says nothing it can coach from, and the move
+    # that the same record already holds says everything.
+    last = read.get("last_game") or {}
+    outcome = ("a win" if last.get("result") == 1.0
+               else "a loss" if last.get("result") == 0.0
+               else "a draw" if last.get("result") == 0.5 else None)
+    if last.get("his_move") and last.get("better"):
+        was = f" was {outcome};" if outcome else ":"
+        lines.append(f"  - His last game{was} the move that decided it was "
+                     f"{last['his_move']}, where {last['better']} was better.")
+    elif last.get("clean") and outcome:
+        lines.append(f"  - His last game was {outcome}, with no single move "
+                     "worth going back to.")
+    elif last.get("headline"):
+        lines.append(f"  - Last game: {last['headline']}")
+
+    if read.get("games_read"):
+        lines.append(f"  (All of the above was read from {read['games_read']} of "
+                     "his analysed games, which may be far fewer than he has "
+                     "played. It is what we have looked at, not everything he "
+                     "has done.)")
+    lines.append("  These are observations, not a personality. Do not turn them "
+                 "into a label like \"you are impulsive\" or a score out of ten, "
+                 "and do not say he 'always' does any of them.")
+    return lines
+
+
+def _pct(value: Any) -> str:
+    try:
+        return f"{round(float(value) * 100)}%"
+    except (TypeError, ValueError):
+        return "?"
+
+
 def describe_student(student: StudentContext, state: GameConversationState) -> str:
     lines: List[str] = []
     if student.rating is not None:
         lines.append(f"Student's rating: about {student.rating}.")
+    lines.extend(describe_game_read(student.game_read))
     if student.known_difficulties:
-        lines.append("Things he has struggled with before: "
+        # Provenance matters: these are HIS words about himself, picked from a
+        # list we offered him. That is worth more than a detector fire in some
+        # ways and less in others, and the coach can only weigh it if it knows
+        # which it is reading.
+        lines.append("WHAT HE HAS TOLD US about his own difficulties (reported "
+                     "by him, not measured by us): "
                      + "; ".join(student.known_difficulties))
     for item in student.open_interpretations:
         claim = str(item.get("claim") or "").strip()

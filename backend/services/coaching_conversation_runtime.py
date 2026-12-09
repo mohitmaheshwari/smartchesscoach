@@ -219,23 +219,78 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
     # defensively: a store that cannot answer leaves the field empty rather
     # than failing the conversation, because a coach that knows less is still
     # a coach and a coach that crashes is not.
+    # What his GAMES show. This is read first because it is the only part of
+    # the coach's understanding that does not require the student to have
+    # answered anything, and because the objective below falls back to it.
+    # Measured on production 2026-12-09: 60 of 60 accounts with 20+ analysed
+    # games have one of these files; 1 of 60 has ever answered a question.
+    game_read: Optional[Dict[str, Any]] = None
+    try:
+        from services.player_coach_file import read_student
+
+        game_read = await read_student(db, user_id) or None
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("game read unavailable: %s", exc)
+
     current_objective: Optional[Dict[str, Any]] = None
     try:
         from services.focus_bridge import get_active_focus_bundle
         from services.session_goal_service import _FOCUS_GOALS
 
+        # His habit already carries a rule written for him, and it is specific
+        # to the habit rather than to the gap category: the student who misses
+        # mates gets "look at every check you can give", the one who misses
+        # skewers gets "look along the lines their king and queen stand on".
+        # `_FOCUS_GOALS` has four entries for the whole catalogue, so both of
+        # those students were being told the same sentence.
+        habit = (game_read or {}).get("habit") or {}
+        habit_rule = (habit.get("rule") or "").strip() or None
+
         focus = await get_active_focus_bundle(db, user_id)
         topic = (focus or {}).get("topic_key")
-        if topic:
+        instruction = ((focus or {}).get("instruction_text") or "").strip()
+        habit_practice = (habit.get("practice_key") or habit.get("kind") or "")
+
+        if topic and instruction:
+            # A real instruction written for this focus. Nothing beats it.
+            current_objective = {"topic_key": topic, "what_to_do": instruction,
+                                 "since": focus.get("started_at")}
+        elif habit_rule:
+            # No instruction for the focus, so the four-bucket default is all
+            # the focus can offer -- and `_FOCUS_GOALS` has four entries for
+            # the whole catalogue, so two students with different mistakes get
+            # the same sentence. His habit has a rule written for HIS mistake.
+            #
+            # Measured 2026-12-09 on production: user_b189135388c9 (missing
+            # checkmates) and user_76ee10b87522 (leaving pieces takeable) were
+            # BOTH on focus topic `king_safety` with no instruction text, so
+            # both were handed "keep an eye on your king". Their habits differ
+            # and their rules differ.
+            #
+            # The objective then takes its practice key from the habit too.
+            # Keeping the focus topic while using the habit's words produced an
+            # objective that said "look at every check you can give" and was
+            # filed under king_safety -- text and practice pulling apart, which
+            # is exactly the incoherence a student feels as a coach not paying
+            # attention.
+            current_objective = {
+                "topic_key": habit_practice or topic or "habit",
+                "what_to_do": habit_rule,
+                "since": habit.get("since") or (focus or {}).get("started_at"),
+                "from_game_read": True,
+                "habit_label": habit.get("label"),
+            }
+        elif topic:
             current_objective = {
                 "topic_key": topic,
                 # What to DO, not the internal label: `coaching_label` reads
                 # "Missed tactic (81% critical)", which is a fact about our
                 # taxonomy and not something a student can act on.
-                "what_to_do": ((focus.get("instruction_text") or "").strip()
-                               or _FOCUS_GOALS.get(topic) or ""),
+                "what_to_do": _FOCUS_GOALS.get(topic) or "",
                 "since": focus.get("started_at"),
             }
+        # No focus and no habit means no objective, which is honest: there is
+        # nothing yet to work on, and inventing one would be worse.
     except Exception as exc:                               # noqa: BLE001
         logger.debug("active objective unavailable: %s", exc)
 
@@ -269,6 +324,7 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
         current_objective=current_objective,
         strengths=tuple(strengths),
         practice_outcomes=practice_outcomes,
+        game_read=game_read,
         is_developer_testing=not_a_real_student
         or (developer_testing and not interpretations),
     )

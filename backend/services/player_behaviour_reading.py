@@ -437,6 +437,53 @@ def worse_than_peers(key: str, wrong: int, chances: int,
             "rate": round(wrong / chances, 4), "basis": "worse_than_level"}
 
 
+def binom_cdf(k: int, n: int, p: float) -> float:
+    """P(X <= k) for X ~ Bin(n, p): the other tail of `binom_sf`.
+
+    Exact, for the same reason binom_sf is exact.
+    """
+    if n <= 0:
+        return 1.0
+    if k < 0:
+        return 0.0
+    if k >= n:
+        return 1.0
+    return 1.0 - binom_sf(k + 1, n, p)
+
+
+def better_than_peers(key: str, wrong: int, chances: int,
+                      band: Optional[str] = None,
+                      alpha: float = PEER_ALPHA) -> Optional[Dict[str, Any]]:
+    """Is he going wrong on this axis LESS often than players at his level?
+
+    The exact mirror of `worse_than_peers`: same measured peer rates, same
+    minimum chances, same alpha, the other tail. Nothing new is calibrated
+    here.
+
+    It exists because a coach that can only find fault is not a coach. Until
+    now the only strengths the coach could name came from our own practice
+    attempts, which 59 of 60 real students have never taken -- so the coach
+    had nothing good to say about almost anybody, while their games held the
+    evidence. Measured 2026-12-09: user_b189135388c9 goes wrong on punishing
+    his opponent's mistakes 20.0% of the time against a peer rate of 41.0%.
+
+    None when there is no calibration, too few chances, or he is simply in
+    line with his level -- being ordinary is not a strength, and saying it is
+    would make every other strength worth less.
+    """
+    spec = PEER_RATES.get(key)
+    if not spec or chances < MIN_CHANCES:
+        return None
+    peer = peer_rate(key, band)
+    if peer is None:
+        return None
+    p = binom_cdf(wrong, chances, peer)
+    if p > alpha:
+        return None
+    return {"peer_rate": round(peer, 4), "band": band, "p_value": p,
+            "rate": round(wrong / chances, 4), "basis": "better_than_level"}
+
+
 def needs_drill(key: str, wrong: int, chances: int,
                 band: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Mohit's rule, calibrated: his absolute bar OR worse than his level.
