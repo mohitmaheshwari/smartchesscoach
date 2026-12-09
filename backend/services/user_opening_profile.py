@@ -271,7 +271,10 @@ async def compute_opening_profile(db, user_id: str) -> Dict[str, Any]:
     )
 
     total_games = 0
+    from services.standard_chess import is_variant_game
     async for g in cursor:
+        if is_variant_game(g):
+            continue
         color = (g.get("user_color") or "").lower()
         if color not in ("white", "black"):
             continue

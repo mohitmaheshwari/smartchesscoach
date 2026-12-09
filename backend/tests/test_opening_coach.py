@@ -195,6 +195,14 @@ def test_the_page_read_is_honest_and_serialisable():
     assert "assessment" in out and "uncertainty" in out["assessment"]
 
 
+def test_a_chess_variant_is_never_one_of_the_students_openings():
+    games = [_game(i, name) for i, name in enumerate(
+        ["Racing Kings - None", "Chess960 - None", "Atomic - None", "Antichess - None"] * 2)]
+    text = json.dumps(asyncio.run(oc.build_opening_coach(_DB(games=games), "u1")))
+    for name in ("Racing", "960", "Atomic", "Antichess"):
+        assert name not in text
+
+
 def test_no_games_means_no_recommendation_and_says_so():
     out = asyncio.run(oc.build_opening_coach(_DB(), "u1"))
     assert out["recommendation"] is None

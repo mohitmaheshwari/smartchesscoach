@@ -17,6 +17,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 from services.concept_contract_registry import complete_coaching_system_enabled
 from services.focus_bridge import DESTINATION_SAFETY_FACT_VERSION
 from services.focus_game_service import summarize_pic_observations
+from services.standard_chess import is_variant_game
 from services.personal_curriculum import AssistanceKind, EvidenceSourceType
 from services.review_learning_adapter import (
     application_results_from_observations,
@@ -137,6 +138,9 @@ def _prepare(
     user_color = str(game.get("user_color") or "")
     if not user_id or not game_id or user_color not in {"white", "black"}:
         raise ValueError("analysis completion requires user, game and user color")
+    # Habits, concepts and mastery are all counted from these observations.
+    if is_variant_game(game):
+        raise ValueError("a chess variant is not evidence about a student's chess")
     stockfish_analysis = analysis.get("stockfish_analysis") or {}
     observations = derive_observations_for_game(
         stockfish_analysis=stockfish_analysis,
