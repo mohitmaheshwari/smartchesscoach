@@ -1780,9 +1780,25 @@ def payload(doc: Optional[Mapping[str, Any]], recent: Sequence[Mapping[str, Any]
     if not doc:
         return {"enabled": True, "state": "building"}
     band = doc.get("band")
+    source = doc.get("source") if isinstance(doc.get("source"), Mapping) else {}
     return {
         "enabled": True,
         "state": "ready",
+        # There is nothing for the coach to read yet.
+        #
+        # Measured 2026-12-09: 63 of 146 accounts have no analysed game at
+        # all. `build_and_store` has no minimum, so each of them gets a
+        # perfectly current file in which every section is empty -- an empty
+        # page wearing a fresh version number. A surface could only tell "the
+        # coach found nothing to say about you" apart from "the coach has not
+        # read anything about you" by inspecting several empty lists, and none
+        # of the five did, so all five showed empty sections.
+        #
+        # Said once here so every surface branches on one field and they
+        # cannot disagree. `state` deliberately stays "ready": the file IS
+        # built, and a new state value would blank the pages that wait for
+        # exactly that one.
+        "no_games": not source.get("analysed_games_read"),
         "schema_version": doc.get("schema_version"),
         "built_at": doc.get("built_at"),
         "band": band,
