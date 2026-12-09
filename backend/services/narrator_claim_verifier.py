@@ -828,6 +828,23 @@ def _check_move_side(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]
     return out
 
 
+def verify_position_text(caption: str, facts: Dict[str, Any]) -> List[Dict[str, str]]:
+    """The checks that need a position and no played move.
+
+    `facts["fen_before"]` is the board the student is looking at now. Used by
+    Coach Chat, where he may ask before anything has been played.
+    """
+    if not (caption or "").strip():
+        return []
+    try:
+        board = chess.Board(facts["fen_before"])
+    except Exception as exc:
+        return [{"check": "unverified_board",
+                 "detail": f"the position could not be read: {type(exc).__name__}"}]
+    return (_check_piece_on_square(caption, board, facts)
+            + _check_move_side(caption, facts))
+
+
 _ATTACK_COUNT_RX = re.compile(
     r"\b(\d+)\s+opponent pieces are aimed at your king on\s+([a-h][1-8])\b",
     re.I,

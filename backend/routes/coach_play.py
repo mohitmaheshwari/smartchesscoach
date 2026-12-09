@@ -2220,98 +2220,50 @@ async def coach_chat_message(
     request: Dict = Body(...),
     user: User = Depends(get_current_user)
 ):
-    """
-    Send a message to the coach and get a PERSONALIZED response.
-    
-    Our coach knows your past games and mistakes.
+    """The student asks the coach something. services/coach_chat.py answers.
+
+    `session_id` is optional: with one, the answer knows the board he is
+    looking at; without one it is the same coach and no board. `history` is
+    this conversation so far, [{"role": "user"|"coach", "content": "..."}].
     """
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
-    
-    from coach_play.coach_commentary import generate_response_to_user, CoachCommentary
-    from coach_play.personalized_coach import get_personalized_coaching
-    
+
+    from services import coach_chat
+
     session_id = request.get("session_id")
-    message = request.get("message", "").strip()
-    
-    if not session_id:
-        raise HTTPException(status_code=400, detail="session_id is required")
+    message = str(request.get("message") or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="message is required")
-    
-    session_doc = await db.coach_sessions.find_one({"session_id": session_id})
-    if not session_doc:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if session_doc.get("user_id") != user.user_id:
-        raise HTTPException(status_code=403, detail="Not your session")
-    
+    history = request.get("history")
+    if not isinstance(history, list):
+        history = []
+
+    session_doc = None
+    if session_id:
+        session_doc = await db.coach_sessions.find_one(
+            {"session_id": session_id},
+            {"_id": 0, "user_id": 1, "status": 1, "current_fen": 1,
+             "user_color": 1, "move_history": 1})
+        if not session_doc:
+            raise HTTPException(status_code=404, detail="Session not found")
+        if session_doc.get("user_id") != user.user_id:
+            raise HTTPException(status_code=403, detail="Not your session")
+
+    if coach_chat.too_many(user.user_id):
+        return {"success": True, "source": "limit",
+                "response": "That's a lot of questions for one hour. Play a few "
+                            "moves and come back to me."}
     try:
-        current_fen = session_doc.get("current_fen")
-        move_history = session_doc.get("move_history", [])
-        user_color = session_doc.get("user_color", "white")
-        user_rating = session_doc.get("user_rating", 1200)
-        
-        user_moves = [m for m in move_history if m.get("by") == "player"]
-        last_user_move = user_moves[-1] if user_moves else None
-        last_move = last_user_move.get("move", "") if last_user_move else ""
-        
-        move_analysis = None
-        if last_user_move and last_user_move.get("fen_before"):
-            coach = CoachCommentary()
-            try:
-                analysis = await coach.analyze_move(
-                    last_user_move.get("fen_before"),
-                    last_user_move.get("move"),
-                    last_user_move.get("fen_after", current_fen)
-                )
-                move_analysis = {
-                    "cp_loss": int(analysis.eval_loss * 100),
-                    "best_move": analysis.best_move_san,
-                    "quality": analysis.quality.value
-                }
-            except Exception:
-                pass
-        
-        coach = CoachCommentary()
-        position = await coach.analyze_position(current_fen)
-        phase = position.phase
-        
-        personal_data = await get_personalized_coaching(
-            db=db,
-            user_id=user.user_id,
-            current_fen=current_fen,
-            last_move=last_move,
-            phase=phase,
-            user_color=user_color,
-            move_analysis=move_analysis
-        )
-        
-        result = await generate_response_to_user(
-            user_message=message,
-            current_fen=current_fen,
-            move_history=move_history,
-            user_color=user_color,
-            user_rating=user_rating,
-            personal_context=personal_data.get("personal_context"),
-            position_plan=personal_data.get("position_plan")
-        )
-        
-        return {
-            "success": True,
-            "response": result.get("response", ""),
-            "suggestion_arrow": result.get("suggestion_arrow"),
-            "move_quality": result.get("move_quality"),
-            "best_move": result.get("best_move"),
-            "missed_tactic": result.get("missed_tactic"),
-            "position_plan": personal_data.get("position_plan"),
-            "personal_insight": personal_data.get("personal_context", {}).get("similar_mistake"),
-            "pattern_match": personal_data.get("pattern_match")
-        }
-        
+        answer = await coach_chat.answer_student(
+            db, user_id=user.user_id, question=message,
+            session=session_doc, history=history)
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="The coach could not answer.")
+    return {"success": True, "response": answer["text"],
+            "source": answer["source"], "subject": answer["subject"]}
 
 
 async def _append_move_atomically(

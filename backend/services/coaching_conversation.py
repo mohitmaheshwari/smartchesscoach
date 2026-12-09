@@ -1081,9 +1081,19 @@ def _check_material_claim(body: str, facts: MomentFacts) -> List[Dict[str, str]]
     return violations
 
 
-def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts) -> List[Dict[str, str]]:
-    """Check every sentence the student would see. Questions are not exempt."""
+def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts, *,
+                    moves_played: Optional[Dict[str, Sequence[str]]] = None,
+                    ) -> List[Dict[str, str]]:
+    """Check every sentence the student would see. Questions are not exempt.
+
+    `moves_played` is what really happened in the game, {"white": [...],
+    "black": [...]}. Coach Chat passes it because he may ask about any of it.
+    """
     packet = _verifier_facts(facts)
+    happened = {str(m).rstrip("+#")
+                for side in (moves_played or {}).values() for m in side}
+    if moves_played:
+        packet["moves_played"] = dict(moves_played)
     violations: List[Dict[str, str]] = []
     bodies = [(key, str(act_payload.get(key) or "").strip())
               for key in ("text", "if_skipped")]
@@ -1105,7 +1115,8 @@ def verify_act_text(act_payload: Dict[str, Any], facts: MomentFacts) -> List[Dic
             })
         for item in _check_material_claim(body, facts):
             violations.append({**item, "where": where})
-        unknown = _unverified_move_names(body, facts)
+        unknown = [m for m in _unverified_move_names(body, facts)
+                   if m not in happened]
         if unknown:
             allowed = sorted(verified_move_vocabulary(facts))
             violations.append({
