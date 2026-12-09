@@ -875,11 +875,15 @@ async def record_practice_attempt(
 
     targets = list(request.target_moves or [])
     accepted: list = []
+    ranking: list = []
     if request.objective_key == "missed_tactic" and targets:
         verdict = await _asyncio.to_thread(endorse_target, request.fen, targets)
         if verdict["status"] == "endorsed":
             targets = [e["uci"] for e in verdict["endorsed"]]
             accepted = verdict["accepted"]
+            # What the engine scored, so the grader can tell a measured-worse
+            # move from one it never looked at. Same search, no second cost.
+            ranking = verdict["ranking"]
         elif verdict["status"] == "rejected":
             # The position was only served after an endorsement passed, so a
             # rejection here means the client sent a move list this position
@@ -899,6 +903,7 @@ async def record_practice_attempt(
         "position_id": request.position_id,
         "target_moves": targets,
         "accepted_moves": accepted,
+        "ranking": ranking,
         "source": {},
     }
     graded = grade_attempt(situation, request.move)

@@ -139,7 +139,11 @@ def test_another_move_is_not_claimed_to_be_bad():
     graded = grade_attempt(_tactic_situation(), "Kh8")
     assert graded["verdict"] == "not_met"
     assert "Nxe7" in graded["coaching"]
-    assert "may well be playable" in graded["coaching"]
+    # Reworded 2026-12-09, same intent: this situation carries no engine
+    # ranking, so nothing here has measured Kh8 and the coach says exactly
+    # that rather than the old vague "yours may well be playable too".
+    assert graded["evidence"]["measured"] is False
+    assert "not measured your move" in graded["coaching"]
     for forbidden in ("blunder", "mistake", "wrong", "bad", "instead"):
         assert forbidden not in graded["coaching"].lower()
 

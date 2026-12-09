@@ -267,6 +267,12 @@ def endorse_target(fen: Optional[str], nominations: Sequence[str],
                   which is what makes "a different good move" gradeable as
                   right instead of wrong
         best      the engine's first choice
+        ranking   every move the search scored, each with the comparable
+                  `order` the margin test itself uses. This exists so the
+                  grader can be truthful about the move the STUDENT played
+                  without spending a second search: inside the margin, below
+                  it, or never scored at all are three different things to
+                  say, and the last one is not evidence of a bad move.
         detail    plain words naming what happened, for the evidence trail
 
     "unavailable" is NOT a pass. A target that cannot be checked does not get
@@ -275,8 +281,8 @@ def endorse_target(fen: Optional[str], nominations: Sequence[str],
     """
     out: Dict[str, Any] = {
         "status": "unavailable", "endorsed": [], "accepted": [],
-        "best": None, "depth": depth, "margin_cp": COMPARATIVE_CP_FLOOR,
-        "detail": "",
+        "best": None, "ranking": [], "depth": depth,
+        "margin_cp": COMPARATIVE_CP_FLOOR, "detail": "",
     }
     if not fen or not nominations:
         out["detail"] = "nothing to check"
@@ -317,6 +323,13 @@ def endorse_target(fen: Optional[str], nominations: Sequence[str],
     out["depth"] = quality.depth or depth
     out["best"] = {"uci": best.uci, "san": best.san}
     bar = best.order_key() - COMPARATIVE_CP_FLOOR
+    # `order` is `Candidate.order_key()` -- mates beyond any centipawn value,
+    # bigger is better for the mover. Carried out of here so that nothing
+    # downstream has to reimplement the mate-safe comparison.
+    out["ranking"] = [{"uci": c.uci, "san": c.san, "cp": c.cp,
+                       "mate_in": c.mate_in, "rank": c.rank,
+                       "order": c.order_key()}
+                      for c in quality.candidates]
     out["accepted"] = [{"uci": c.uci, "san": c.san}
                        for c in quality.candidates if c.order_key() >= bar]
 
@@ -587,7 +600,12 @@ def position_is_resting(entry: Optional[Mapping[str, Any]],
         days = (REST_AFTER_ASSISTED_MET_DAYS
                 if entry.get("assistance") == ASSIST_HINT
                 else REST_AFTER_MET_DAYS)
-    elif verdict == "not_met":
+    elif verdict in ("not_met", "sound_alternative"):
+        # A sound alternative rests like a miss, NOT like a met. The student
+        # played good chess and still has not shown they found what this
+        # position is about, so the position comes back soon rather than
+        # going away for a month on the strength of a move that answered a
+        # different question.
         days = REST_AFTER_MISSED_DAYS
     else:
         days = REST_AFTER_UNMEASURED_DAYS
@@ -827,9 +845,14 @@ def _situation(objective: PracticeObjective, row: Mapping[str, Any], ref: str,
         "played_before": row.get("move_san"),
         "played_before_uci": row.get("move_uci"),
         "target_moves": list(targets or []),
-        # Other moves the engine rates alongside its best. A student who finds
-        # one of these has done the thing that was asked, and is told so.
+        # Other moves the engine rates alongside its best. A student who
+        # finds one of these is told it is a good move -- and not told they
+        # have shown the objective, which is a different claim.
         "accepted_moves": accepted,
+        # Every move the search scored, with the comparable `order`. The
+        # grader reads it to tell "measured and behind" from "never scored",
+        # instead of calling an unscored move bad.
+        "ranking": list((endorsement or {}).get("ranking") or []),
         "relevance": why,
         "engine_check": endorsement or None,
         "source": {
@@ -848,10 +871,23 @@ def _situation(objective: PracticeObjective, row: Mapping[str, Any], ref: str,
 def grade_attempt(situation: Mapping[str, Any], move: str) -> Dict[str, Any]:
     """Judge the student's move against the objective, and say it in two lines.
 
-    The verdict is "met", "not_met" or "unmeasured". "unmeasured" is a real
-    answer: for piece safety the prover declines a pawn or king move, because
-    the concept is about a knight, bishop, rook or queen walking onto a square
-    that can take it. Saying nothing is better than grading on something else.
+    Four verdicts, and the distinction between the first two is the whole
+    point of the third reviewer correction:
+
+      "met"                the student did the thing the objective is about
+      "sound_alternative"  they played a good move, and it is NOT evidence
+                           that they found what this position was about.
+                           Appreciated, recorded, and never counted as the
+                           concept having been shown: `attempt_record` leaves
+                           `solved` False and `position_is_resting` brings the
+                           position back on the shorter interval.
+      "not_met"            the objective was not shown here
+      "unmeasured"         nothing here can grade this move. A real answer:
+                           for piece safety the prover declines a pawn or king
+                           move, because the concept is about a knight,
+                           bishop, rook or queen walking onto a square that
+                           can take it. Saying nothing beats grading on
+                           something else.
     """
     topic_key = situation.get("topic_key")
     fen = situation.get("fen")
@@ -902,37 +938,67 @@ def grade_attempt(situation: Mapping[str, Any], move: str) -> Dict[str, Any]:
                     "coaching": ("That is the one. You found what the position "
                                  "was offering."),
                     "evidence": {"matched": normalised, "targets": targets}}
-        # A different good move is a right answer, not a wrong one. These are
-        # the moves the engine rated alongside its best when the position was
-        # chosen, so accepting them costs no second search -- and marking a
-        # student wrong for finding one would teach them to distrust their own
-        # judgement.
+        shown = _as_san(fen, targets[0]) or targets[0]
+        ranking = {str(m.get("uci") or "").lower(): m
+                   for m in (situation.get("ranking") or [])
+                   if isinstance(m, Mapping)}
+        mine = ranking.get((normalised or "").lower())
+        target_entry = ranking.get(targets[0])
+        # A different good move is good chess, and it is NOT a demonstration
+        # that the student found what this position was about. Appreciated
+        # without claiming the concept landed -- the reviewer's distinction,
+        # 2026-12-09. "Among the best" is what the margin actually licenses;
+        # two moves inside a 100cp band are NOT thereby equally good, so
+        # nothing here says they are.
         accepted = {str(m.get("uci") or "").lower(): m.get("san")
                     for m in (situation.get("accepted_moves") or [])
                     if isinstance(m, Mapping)}
         if normalised and normalised.lower() in accepted:
-            return {"verdict": "met",
-                    "coaching": ("That works too. The engine likes it as much "
-                                 "as the move I had in mind."),
+            return {"verdict": "sound_alternative",
+                    "coaching": (f"Good move — the engine has it among the "
+                                 f"best here. What I was watching for was "
+                                 f"{shown}, so let us come back to that one."),
                     "evidence": {"matched": normalised,
                                  "matched_as": "accepted_alternative",
+                                 "objective_demonstrated": False,
                                  "targets": targets,
                                  "accepted": sorted(accepted)}}
-        shown = _as_san(fen, targets[0]) or targets[0]
-        # NOT "the move I can prove wins material here". That sentence shipped
-        # on 2026-12-09 and was false: the nomination it named was the worst of
-        # the position's three captures. Neither board prover rejects that
-        # nomination (both score it +300; the refutation is a ply past their
-        # horizon), which is why the claim stopped being made -- and why the
-        # move itself now has to clear `endorse_target` before a student is
-        # ever asked for it. `shown` is therefore a move the engine rates with
-        # its own best; this sentence still does not claim anything about what
-        # the student played instead, because nothing here measured that.
+
+        # Three different states, and they must not be collapsed into one
+        # sentence. The old wording said "yours may well be playable too"
+        # whatever the student played -- misleading when the engine HAS
+        # measured their move and put it behind, and the only honest thing to
+        # say when it has not measured it at all. A move the search never
+        # scored is not evidence of a bad move.
+        evidence = {"played": normalised or played, "targets": targets}
+        if mine is not None and target_entry is not None:
+            behind = int(target_entry.get("order") or 0) - int(mine.get("order") or 0)
+            evidence["cp_behind_target"] = behind
+            evidence["measured"] = True
+            if behind >= COMPARATIVE_CP_FLOOR:
+                return {"verdict": "not_met",
+                        "coaching": (f"{shown} was the move to find here, and "
+                                     f"the engine puts yours behind it. That "
+                                     f"one gives something away."),
+                        "evidence": evidence}
+            # Scored, close to the target, but outside the accepted band --
+            # which can only happen when the TARGET itself is not the engine's
+            # first choice. Playable, not the lesson, and not called a mistake.
+            return {"verdict": "not_met",
+                    "coaching": (f"Yours is playable here — this one was about "
+                                 f"spotting {shown}. Have another look at what "
+                                 f"{shown} does."),
+                    "evidence": evidence}
+        evidence["measured"] = False
+        # No judgement of their move, in either direction. The word "mistake"
+        # is deliberately absent even in a denial: a sibling test forbids that
+        # vocabulary by substring, and a guard that has to understand negation
+        # is a weaker guard than one that does not.
         return {"verdict": "not_met",
-                "coaching": (f"The move this position was about is {shown}. "
-                             f"Yours may well be playable too — this one was "
-                             f"about spotting that."),
-                "evidence": {"played": normalised or played, "targets": targets}}
+                "coaching": (f"This position was about spotting {shown}. I "
+                             f"have not measured your move, so I am not "
+                             f"scoring it either way."),
+                "evidence": evidence}
 
     return {"verdict": "unmeasured",
             "coaching": "",
@@ -996,6 +1062,11 @@ def attempt_record(user_id: str, situation: Mapping[str, Any], move: str,
         "position_id": situation.get("position_id"),
         "user_move": str(move or ""),
         "user_move_uci": _as_uci(situation.get("fen"), move) or str(move or ""),
+        # ONLY "met" is solved. A sound alternative is good chess and is not
+        # the targeted concept being demonstrated, so it must not land in this
+        # field -- `solved` is what the rest of the product counts as "they
+        # can do this now" (routes/home.py, routes/player.py). The verdict
+        # itself is stored below, so the appreciation is not lost.
         "solved": verdict == "met",
         "time_taken_seconds": seconds if seconds is not None else 0,
         "pattern_type": situation.get("topic_key"),
@@ -1153,6 +1224,11 @@ async def practice_history(db, user_id: str,
         "met_assisted": met_assisted,
         "last_was_assisted": last_was_assisted,
         "missed": missed,
+        # Good chess that was not this objective. Counted apart from both met
+        # and missed on purpose: adding it to `met` would claim the concept
+        # landed, and adding it to `missed` would call a good move a failure.
+        "sound_alternatives": sum(1 for r in window
+                                  if r.get("verdict") == "sound_alternative"),
         "last_verdict": window[0].get("verdict") if window else None,
         "last_position_id": window[0].get("position_id") if window else None,
         "consecutive_missed": streak_missed,
@@ -1196,6 +1272,17 @@ def coaching_carry(history: Mapping[str, Any]) -> Dict[str, Any]:
             "opening_line": ("Last time a position like this caught you. Take "
                              "your time with this one."),
             "offer_hint": False, "tone": "support", "reason": "last_missed",
+        }
+    # Good chess, and the objective still has not been shown. Both halves of
+    # that belong in the opening line: praise alone would imply the concept
+    # landed, and "it caught you" would be false about a good move.
+    if last == "sound_alternative":
+        return {
+            "opening_line": ("Last time you found a good move, just not the "
+                             "one I was watching for. Let's look for that one "
+                             "today."),
+            "offer_hint": False, "tone": "encouragement",
+            "reason": "last_was_a_sound_alternative",
         }
     # A success that followed a nudge does not yet show the student can find
     # this alone, so it neither earns harder ground nor the same praise. The

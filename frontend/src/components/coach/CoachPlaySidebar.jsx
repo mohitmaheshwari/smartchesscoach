@@ -1161,9 +1161,14 @@ const CoachPlaySidebar = ({
                 className={`rounded-lg border px-3.5 py-3 ${
                   practiceVerdict?.verdict === "met"
                     ? "border-emerald-300 bg-emerald-500/10 dark:border-emerald-900/50"
-                    : practiceVerdict?.verdict === "not_met"
-                      ? "border-amber-300 bg-amber-500/10 dark:border-amber-900/50"
-                      : "border-primary/20 bg-primary/5"
+                    : /* A good move that was not this objective gets its own
+                         colour. Green would say the concept landed and amber
+                         would call a good move a miss; neither is true. */
+                      practiceVerdict?.verdict === "sound_alternative"
+                      ? "border-sky-500/30 bg-sky-50 dark:border-sky-500/40 dark:bg-sky-950/30"
+                      : practiceVerdict?.verdict === "not_met"
+                        ? "border-amber-300 bg-amber-500/10 dark:border-amber-900/50"
+                        : "border-primary/20 bg-primary/5"
                 }`}
                 data-testid="practice-objective-card"
               >

@@ -431,6 +431,13 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
         po = student.practice_outcomes
         last_line = ("found." if po.get("last_verdict") == "met"
                      else "missed." if po.get("last_verdict") == "not_met"
+                     # Good chess is worth saying, and it is not evidence the
+                     # objective landed. The AI gets both halves so it can
+                     # appreciate the move without crediting the concept.
+                     else ("played a good move, but not the one the position "
+                           "was about -- so it is not evidence he can find "
+                           "this yet.")
+                     if po.get("last_verdict") == "sound_alternative"
                      else "did not settle either way.")
         if po.get("last_verdict") == "met" and po.get("last_was_assisted"):
             last_line = ("found, but only after the coach pointed at the "

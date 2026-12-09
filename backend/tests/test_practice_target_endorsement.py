@@ -37,6 +37,7 @@ import pytest
 
 from services.objective_practice import (
     COMPARATIVE_CP_FLOOR,
+    attempt_record,
     endorse_target,
     grade_attempt,
     select_practice_situation,
@@ -343,33 +344,151 @@ async def test_piece_safety_still_needs_no_engine(monkeypatch):
 # ---------------------------------------------------------------------------
 # grading
 # ---------------------------------------------------------------------------
-def test_a_different_good_move_is_marked_right_not_wrong():
-    situation = {"topic_key": "missed_tactic", "fen": FEN,
-                 "target_moves": [BEST],
-                 "accepted_moves": [{"uci": BEST, "san": "Bxf7+"},
-                                    {"uci": "g5f3", "san": "Nf3"}]}
+def _graded_situation():
+    """A served position, as the selection or the route would build it."""
+    return {
+        "topic_key": "missed_tactic", "fen": FEN,
+        "target_moves": [BEST],
+        "accepted_moves": [{"uci": BEST, "san": "Bxf7+"},
+                           {"uci": "g5f3", "san": "Nf3"}],
+        # measured-worse and never-scored have to be tellable apart, so the
+        # ranking travels with the situation. `order` is the engine's own
+        # comparable score; Nf3 here is inside the margin, Nxe4 is not.
+        "ranking": [{"uci": BEST, "san": "Bxf7+", "cp": 233, "mate_in": None,
+                     "rank": 1, "order": 233},
+                    {"uci": "g5f3", "san": "Nf3", "cp": 190, "mate_in": None,
+                     "rank": 2, "order": 190},
+                    {"uci": PLAYED, "san": "Nxf7", "cp": 0, "mate_in": None,
+                     "rank": 3, "order": 0},
+                    {"uci": NOMINATED, "san": "Nxe4", "cp": -121,
+                     "mate_in": None, "rank": 4, "order": -121}],
+    }
+
+
+def test_a_sound_alternative_is_appreciated_without_claiming_the_objective():
+    """
+    Reviewer: "Appreciate good chess without automatically claiming that the
+    student has learned the targeted concept."
+    """
+    graded = grade_attempt(_graded_situation(), "Nf3")
+    assert graded["verdict"] == "sound_alternative", graded
+    assert graded["verdict"] != "met"
+    assert graded["evidence"]["objective_demonstrated"] is False
+    assert "Good move" in graded["coaching"]
+    assert "Bxf7+" in graded["coaching"]
+
+
+def test_a_sound_alternative_is_not_recorded_as_solved():
+    """`solved` is what the rest of the product counts as "they can do this"."""
+    situation = _graded_situation()
     graded = grade_attempt(situation, "Nf3")
-    assert graded["verdict"] == "met", graded
-    assert graded["evidence"]["matched_as"] == "accepted_alternative"
-    assert graded["coaching"] == ("That works too. The engine likes it as "
-                                 "much as the move I had in mind.")
+    record = attempt_record("user_x", situation, "Nf3", graded)
+    assert record["solved"] is False, record
+    assert record["verdict"] == "sound_alternative"
+
+
+def test_a_sound_alternative_brings_the_position_back_like_a_miss():
+    """
+    Resting it for a month on the strength of a move that answered a
+    different question would quietly drop the objective.
+    """
+    from datetime import datetime, timedelta, timezone
+    from services.objective_practice import (
+        REST_AFTER_MET_DAYS, REST_AFTER_MISSED_DAYS, position_is_resting,
+    )
+    assert REST_AFTER_MISSED_DAYS < REST_AFTER_MET_DAYS
+    just_after = (datetime.now(timezone.utc)
+                  - timedelta(days=REST_AFTER_MISSED_DAYS + 1))
+    entry = {"at": just_after, "verdict": "sound_alternative"}
+    assert position_is_resting(entry) is False
+    assert position_is_resting({"at": just_after, "verdict": "met"}) is True
+
+
+def test_nothing_claims_two_moves_are_equally_good():
+    """
+    Reviewer: "Do not say that two moves are equally good merely because both
+    fall within the existing acceptance margin." Nf3 is 43cp behind the target
+    here and inside the margin; that makes it good, not equal.
+    """
+    text = grade_attempt(_graded_situation(), "Nf3")["coaching"].lower()
+    for banned in ("as much as", "as good as", "just as good", "equally",
+                   "the same as"):
+        assert banned not in text, text
+
+
+def test_a_move_the_engine_measured_behind_the_target_is_said_plainly():
+    """Reviewer: "Correct the misleading feedback when the student's move is
+    known to be inferior." Nxe4 is 354cp behind the target and measured."""
+    graded = grade_attempt(_graded_situation(), "Nxe4")
+    assert graded["verdict"] == "not_met"
+    assert graded["evidence"]["measured"] is True
+    assert graded["evidence"]["cp_behind_target"] == 354
+    assert "puts yours behind it" in graded["coaching"]
+    assert "may well be playable" not in graded["coaching"]
+
+
+def test_a_move_the_engine_never_scored_is_not_called_a_mistake():
+    """
+    Reviewer: "Ensure that a move outside the returned candidate list is not
+    automatically treated as a bad move without supporting evaluation." h4 is
+    not in the ranking, so there is no evidence about it either way.
+    """
+    graded = grade_attempt(_graded_situation(), "h4")
+    assert graded["verdict"] == "not_met"
+    assert graded["evidence"]["measured"] is False
+    assert "not measured your move" in graded["coaching"]
+    assert "not scoring it either way" in graded["coaching"]
+
+
+def test_with_no_ranking_at_all_no_claim_is_made_about_the_students_move():
+    """The route falls back to this when the engine cannot be reached."""
+    situation = {"topic_key": "missed_tactic", "fen": FEN,
+                 "target_moves": [BEST], "accepted_moves": [], "ranking": []}
+    graded = grade_attempt(situation, "Nxe4")
+    assert graded["verdict"] == "not_met"
+    assert graded["evidence"]["measured"] is False
+    assert "not scoring it either way" in graded["coaching"]
 
 
 def test_the_nominated_move_is_still_the_one_the_coach_names():
-    situation = {"topic_key": "missed_tactic", "fen": FEN,
-                 "target_moves": [BEST], "accepted_moves": []}
-    graded = grade_attempt(situation, "Nxe4")
-    assert graded["verdict"] == "not_met"
-    assert "Bxf7+" in graded["coaching"]
+    for move in ("Nxe4", "h4", "Nf3"):
+        graded = grade_attempt(_graded_situation(), move)
+        assert "Bxf7+" in graded["coaching"], (move, graded)
+
+
+def test_the_coach_carries_a_sound_alternative_into_the_next_session():
+    """Praise alone would imply the concept landed; "it caught you" is false."""
+    from services.objective_practice import coaching_carry
+    carry = coaching_carry({"attempts": 1, "last_verdict": "sound_alternative",
+                            "consecutive_missed": 0, "met": 0,
+                            "met_unaided": 0, "missed": 0})
+    assert carry["reason"] == "last_was_a_sound_alternative"
+    assert "good move" in carry["opening_line"]
+    assert "not the one" in carry["opening_line"]
+    assert carry["offer_hint"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_sound_alternative_counts_as_neither_met_nor_missed():
+    """
+    Adding it to `met` would claim the concept landed; adding it to `missed`
+    would call a good move a failure. It is counted on its own.
+    """
+    from services.objective_practice import practice_history
+
+    db = _Db([], attempts=[{"verdict": "sound_alternative",
+                            "attempted_at": "2026-12-09T00:00:00+00:00",
+                            "position_id": "game_g1_m5"}])
+    out = await practice_history(db, "user_x", "missed_tactic")
+    assert out["met"] == 0, out
+    assert out["missed"] == 0, out
+    assert out["sound_alternatives"] == 1, out
 
 
 def test_no_wording_anywhere_claims_the_target_wins_material():
     """The sentence that shipped on 2026-12-09 must not come back."""
-    situation = {"topic_key": "missed_tactic", "fen": FEN,
-                 "target_moves": [BEST],
-                 "accepted_moves": [{"uci": BEST, "san": "Bxf7+"}]}
     for move in ("Nxe4", "Bxf7+", "Nf3", "h4"):
-        text = grade_attempt(situation, move)["coaching"].lower()
+        text = grade_attempt(_graded_situation(), move)["coaching"].lower()
         for banned in ("wins material", "win material", "prove wins",
                        "winning material"):
             assert banned not in text, (move, text)
