@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260" viewBox="0 0 260 260">
+  <!-- Original material: wood grain for the board frame. Anisotropic noise
+       (low frequency across the grain, high along it) streaks into something
+       that reads as sawn timber. Filter output only, ~0.5 KB, resolution free. -->
+  <filter id="w" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.004 0.19" numOctaves="5" seed="12" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.9"/></feComponentTransfer>
+  </filter>
+  <rect width="260" height="260" filter="url(#w)"/>
+</svg>

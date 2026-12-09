@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="700" viewBox="0 0 900 700" preserveAspectRatio="none">
+  <!-- Original lighting element: shafts of light falling across a dark room,
+       used behind the cinematic sections. Soft-edged, so it reads as air
+       rather than as geometry. -->
+  <defs>
+    <linearGradient id="shaft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"  stop-color="rgb(255,248,226)" stop-opacity="0.5"/>
+      <stop offset="60%" stop-color="rgb(255,248,226)" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="rgb(255,248,226)" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="26"/></filter>
+  </defs>
+  <g filter="url(#soft)" fill="url(#shaft)">
+    <polygon points="180,-60 300,-60 150,700 -60,700"/>
+    <polygon points="420,-60 486,-60 420,700 250,700"/>
+    <polygon points="640,-60 800,-60 760,700 540,700"/>
+  </g>
+</svg>
