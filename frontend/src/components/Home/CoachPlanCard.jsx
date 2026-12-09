@@ -13,6 +13,7 @@ import { Check, CheckCircle2, Circle, Clock, Minus, Play, Target, TrendingDown, 
 import { API } from "@/App";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { playFrom, useCoachFile } from "@/lib/coachFile";
+import CoachFileEmpty from "@/components/coach/CoachFileEmpty";
 import { BETTER, Board, PLAYED } from "@/components/coachfile/CoachFileBlocks";
 
 /** "Who is near my king?" + "." would print "?." */
@@ -232,6 +233,25 @@ export default function CoachPlanCard({ flush = false }) {
       <section className="mb-10 rounded-panel border border-border/70 bg-card p-6 md:p-8" data-testid="coach-plan-building">
         <p className="cg-eyebrow">Your coach's plan</p>
         <p className="mt-3 text-body text-muted-foreground">Your coach is reading your games. This takes a moment the first time.</p>
+      </section>
+    );
+  }
+  // Nothing has been read yet, so there is no plan and there will not be one
+  // until a game arrives. Returning null here left the top of Home blank for
+  // the 63 of 146 accounts with no analysed game (measured 2026-12-09), which
+  // reads as a page that failed rather than as a coach waiting for a game.
+  // Only this card says it: it is the top of Home, so the student is not told
+  // the same thing twice by the panels below.
+  if (file.no_games) {
+    return (
+      <section className={flush ? "" : "mb-10"} data-testid="coach-plan-no-games">
+        <p className="cg-eyebrow">Your coach's plan</p>
+        <div className="mt-3">
+          <CoachFileEmpty
+            what="Your coach needs a game before he can make you a plan."
+            testid="coach-plan-empty"
+          />
+        </div>
       </section>
     );
   }
