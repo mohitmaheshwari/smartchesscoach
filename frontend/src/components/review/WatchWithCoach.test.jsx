@@ -6,14 +6,15 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import WatchWithCoach from "./WatchWithCoach";
+import WatchWithCoach, { beatArrows } from "./WatchWithCoach";
 import spokenChess, { planSpokenBeat } from "./spokenChess";
 import FIXTURE from "./watchSession.fixture.json";
 
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
-jest.mock("@/components/LichessBoard", () => (props) => (
-  <div data-testid="board" data-fen={props.fen} data-interactive={String(Boolean(props.interactive))} />
-), { virtual: true });
+jest.mock("@/components/LichessBoard", () => (props) => {
+  global.mockBoardProps = props;
+  return <div data-testid="board" data-fen={props.fen} data-interactive={String(Boolean(props.interactive))} />;
+}, { virtual: true });
 jest.mock("@/components/ui/button", () => ({
   Button: ({ children, variant, size, ...rest }) => <button {...rest}>{children}</button>,
 }), { virtual: true });
@@ -295,6 +296,58 @@ describe("WatchWithCoach", () => {
     await click("watch-answer-move");
     expect(q("board").getAttribute("data-interactive")).toBe("true");
   });
+
+  // Mohit, 2026-12-09: "when I play my move, it doesn't give me anything on that, that
+  // should be the starting point" (scope section 12).
+  it("reads the player's own move first and plays its line, then the coach's lines", async () => {
+    const stop = FIXTURE.session.stops[0];
+    const reading = { san: "Bb3", tier: "mistake", best_san: "d4", key: null, line: ["Bb3", "Nxe4", "Re1"],
+                      say: "Bb3 is a mistake. d4 is much better. You play Bb3. Your opponent answers Nxe4, taking your pawn. Then you play Re1. At the end of this line, your opponent is better." };
+    const tries = [];
+    global.fetch = jest.fn((url, opts) => {
+      let body = FIXTURE;
+      if (url.endsWith("/availability")) body = { available: true };
+      if (url.endsWith("/try")) { tries.push(JSON.parse(opts.body)); body = reading; }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    await click("watch-answer-move");
+    await act(async () => { global.mockBoardProps.onMove({ san: "Bb3", fen: stop.fen }); });
+    await flush();
+    expect(tries).toEqual([{ ply: stop.ply, san: "Bb3" }]);
+    expect(q("watch-try-say").textContent).toBe(reading.say);
+    expect(q("watch-next-beat")).toBeNull();               // the coach's lines wait
+    await click("watch-try-continue");
+    expect(q("watch-stop").textContent).toContain(stop.beats[1].say);
+  });
+
+  it("falls back to the coach's lines when the move cannot be read", async () => {
+    jest.useFakeTimers();
+    try {
+      const stop = FIXTURE.session.stops[0];
+      global.fetch = jest.fn((url) => {
+        if (url.endsWith("/try")) return Promise.resolve({ ok: false, status: 504, json: () => Promise.resolve({}) });
+        const body = url.endsWith("/availability") ? { available: true } : FIXTURE;
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+      });
+      await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+      await flush();
+      await click("watch-open");
+      await flush();
+      await click("watch-skip");
+      await click("watch-answer-move");
+      await act(async () => { global.mockBoardProps.onMove({ san: "d4", fen: stop.fen }); });
+      await flush();
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      expect(q("watch-stop").textContent).toContain(stop.beats[1].say);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 // Mohit, 2026-12-04: the voice says "bishop to g4", never "B g 4".
@@ -358,5 +411,29 @@ describe("CaptureTray", () => {
     expect([...rows[1].querySelectorAll("piece")].map((p) => p.className)).toEqual(["rook white", "pawn white"]);
     act(() => root.unmount());
     el.remove();
+  });
+});
+
+// Mohit, 2026-12-09: "c3 and d5 could have been with arrows"; mate gets an arrow too.
+describe("beatArrows", () => {
+  const frames = (fen, moves) => {
+    // eslint-disable-next-line global-require
+    const { Chess } = require("chess.js");
+    const c = new Chess(fen);
+    const out = { fens: [c.fen()], squares: [] };
+    for (const m of moves) { const mv = c.move(m); out.fens.push(c.fen()); out.squares.push([mv.from, mv.to]); }
+    return out;
+  };
+  it("numbers every move of the beat, the reply side in grey", () => {
+    const f = frames("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", ["e4", "e5", "Nf3"]);
+    expect(beatArrows(f, 0, 3, 0, "green")).toEqual([
+      ["e2", "e4", "green", "1"], ["e7", "e5", "paleGrey", "2"], ["g1", "f3", "green", "3"]]);
+    expect(beatArrows(f, 2, 3, 2, "blue")).toEqual([["g1", "f3", "blue", undefined]]);
+  });
+  it("adds a red arrow from the checking piece to the king on check and mate", () => {
+    const f = frames("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", ["f3", "e5", "g4", "Qh4#"]);
+    const arrows = beatArrows(f, 0, 4, 4, "red");
+    expect(arrows[arrows.length - 1]).toEqual(["h4", "e1", "red"]);
+    expect(beatArrows(f, 0, 4, 3, "red").some((a) => a[1] === "e1")).toBe(false);   // not yet check
   });
 });
