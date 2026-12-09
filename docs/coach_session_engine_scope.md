@@ -691,3 +691,16 @@ Now, on every line the board plays (the coach's beats and the player's own move)
   replies are grey.
 - When the position on the board is check or mate, a red arrow runs from each checking
   piece to the king.
+
+## 14. A Stockfish evaluation bar beside the board (Mohit, 2026-12-09)
+
+Mohit: "I would want a Stockfish evaluation bar at the side too."
+
+- The review page's evaluation bar (`components/EvalBar.jsx`) stands to the left of the
+  Watch board, flipped with the board so the player's side is at the bottom.
+- It reads whatever the board shows: the game as it plays, each line the coach plays,
+  and the player's own move and its line. Stockfish 17.1 runs in the browser (the line
+  board's engine, `hooks/useBrowserEngine.js`), about 0.4 s per position; only the
+  newest position is searched, so the bar keeps up with the game playing.
+- Checkmate on the board fills the bar for the side that mated and reads "#". Where the
+  browser cannot run the engine, the bar is not shown.
