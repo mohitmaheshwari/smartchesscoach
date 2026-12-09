@@ -110,12 +110,17 @@ export default function HomeV2() {
                 }
               />
             ) : (
-              <div
-                className="aspect-square w-full rounded-[18px]"
-                style={{
-                  background: "linear-gradient(165deg, rgb(120 92 62), rgb(72 54 36))",
-                  opacity: ready ? 0.35 : 0.6,
-                }}
+              // No game read yet. An empty brown square reads as a broken
+              // board, so show a real one in the starting position -- it is
+              // honest (nothing has happened yet) and the page still looks
+              // like a chess product to a brand-new account.
+              <HeroBoard
+                fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+                from={null}
+                to={null}
+                moveLabel="Not started"
+                caption="Your first read will appear here."
+                line="Connect Chess.com or Lichess and the coach begins on your next game."
               />
             )}
           </div>
