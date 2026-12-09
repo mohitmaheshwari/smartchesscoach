@@ -1349,8 +1349,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     <div ref={containerRef} className="flex flex-col lg:flex-row gap-4 p-4" data-testid="game-decryption-v5">
       {/* LEFT: Board + Controls */}
       <div className="lg:w-1/2 space-y-4">
-        {/* Watch with coach (docs/coach_session_engine_scope.md): renders
-            nothing unless the user has the watch_with_coach flag. */}
+        {/* Watch with coach (docs/coach_session_engine_scope.md): open to every
+            student since 2026-12-09; renders nothing if availability says no. */}
         <WatchWithCoach gameId={gameId} userColor={userColor} />
         {/* Board + vertical eval bar (2026-06-06). Bar reads the current
             move's white-POV eval; flips with orientation. */}

@@ -835,3 +835,20 @@ student, from the objective's own words.
 - "Why this game" from the objective's own words (the mockup above): the page has no
   objective text to show until e9 passes it.
 - The capture tray still says "You took / They took" in a master game.
+
+## 17. Watch open to every student (2026-12-09)
+
+Mohit, 2026-12-09: no per-user gates. The coordinator set the bounds on what it costs.
+
+- Every signed-in student has Watch: the menu link, the button on a game's review, the
+  /watch page and a press. The `watch_with_coach` flag is no longer read.
+- The worker builds a student's latest five analysed games by itself only if the student
+  was active in the last 7 days: a game of theirs was imported, or they logged in. On prod
+  on 2026-12-09 that was 31 of 146 students (30 by an imported game, 2 by a login).
+- Those automatic builds stop for the day once they have cost $40 (`WATCH_DAILY_CAP_USD`;
+  about $0.23-0.62 a game, so roughly 65-170 games a day). The rest wait for the next day.
+- A game a student presses is always built, first, and never counts against the cap.
+- The spend log: `watch_spend`, one row per day (UTC), with `latest_usd`, `latest_games`,
+  `pressed_usd`, `pressed_games`. A game is counted once, when its queue row is finished.
+- The worker log says, at each pass that queues or claims, how many students are active
+  and what automatic builds have cost today against the cap.
