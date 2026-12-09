@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+  <filter id="w">
+    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.16" numOctaves="6" seed="41" result="n"/>
+    <feColorMatrix in="n" type="saturate" values="0"/>
+    <feComponentTransfer><feFuncA type="gamma" exponent="1.7" amplitude="1.1"/></feComponentTransfer>
+  </filter>
+  <rect width="320" height="320" filter="url(#w)" opacity="0.62"/>
+</svg>

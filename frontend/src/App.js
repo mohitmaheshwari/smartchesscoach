@@ -10,6 +10,7 @@ import "@/App.css";
 // Pages
 import Landing from "@/pages/Landing";
 import LandingV2 from "@/pages/LandingV2";
+import LandingV3 from "@/pages/LandingV3";
 import HomeV2 from "@/pages/HomeV2";
 import Login from "@/pages/Login";
 import ResetPassword from "@/pages/ResetPassword";
@@ -355,6 +356,7 @@ function AppRouter() {
       <Route path="/" element={<Landing />} />
       {/* design preview routes - not linked from anywhere */}
       <Route path="/v2" element={<LandingV2 />} />
+      <Route path="/v3" element={<LandingV3 />} />
       <Route path="/home-v2" element={<HomeV2 />} />
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />

@@ -45,6 +45,12 @@
         <link rel="apple-touch-icon" href="%PUBLIC_URL%/chessguru-logo.svg" />
         <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
 
+        <!-- Fonts: self-hosted WOFF2 for the landing display/UI pair (SIL OFL).
+             Preloaded because the hero headline is the largest paint on the page
+             and a swap on it is the most visible layout shift we can cause. -->
+        <link rel="preload" as="font" type="font/woff2" href="/fonts/newsreader-latin.woff2" crossorigin />
+        <link rel="preload" as="font" type="font/woff2" href="/fonts/manrope-latin.woff2" crossorigin />
+        <link rel="stylesheet" href="%PUBLIC_URL%/fonts/fonts.css" />
         <!-- Fonts -->
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
