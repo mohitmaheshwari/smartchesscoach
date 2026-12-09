@@ -97,3 +97,30 @@ def test_the_knowledge_state_is_a_count_comparison_not_a_rate():
     rec = ik.record([{"tactic_tags": [{"motif": "fork", "kind": "missed"}]}], [])
     assert set(rec["fork"]) == {"found", "missed", "allowed", "puzzles", "solved", "state"}
     assert not hasattr(ik, "rate")
+
+
+def test_every_move_of_the_idea_is_named_and_explained_from_the_board():
+    # Lichess puzzle 05rVv, the fork Mohit saw end on "That is the idea at work."
+    fen = "r1b1k2r/pp2qppp/2nppn2/3p4/3P1B2/3BPN2/PPP2PPP/R2QK2R b KQkq - 2 8"
+    steps, outcome = tg.explain_line(fen, ["e5", "Bg5", "e4", "Be2", "exf3"])
+    notes = [s["note"] for s in steps]
+    assert notes[0] == "The pawn on e5 attacks the bishop on f4."
+    assert notes[1] == "White saves the bishop. It goes to g5."
+    assert notes[2] == "The pawn on e4 attacks the bishop on d3 and the knight on f3 at once."
+    assert notes[3] == "White saves the bishop. It goes to e2. The knight on f3 is still attacked."
+    assert notes[4] == "Black takes the knight on f3."
+    assert steps[4]["arrows"] == []
+    assert sorted(steps[2]["arrows"]) == [["e4", "d3"], ["e4", "f3"]]
+    assert steps[1]["arrows"] == []
+    assert outcome == "Black wins the knight on f3, and gives nothing back."
+
+
+def test_a_mating_line_ends_on_mate():
+    fen = "r1b1kbnr/pppp1Npp/8/6q1/2BnP3/8/PPPP1PPP/RNBQK2R b KQkq - 0 5"
+    steps, outcome = tg.explain_line(fen, ["Qxg2", "Rf1", "Qxe4+", "Be2", "Nf3#"])
+    assert steps[2]["note"] == "Black takes the pawn on e4. Now the queen gives check."
+    assert steps[3]["note"] == "White has to answer the check."
+    assert steps[4]["note"] == "Checkmate."
+    assert outcome == "Black gives checkmate."
+    # The check is the only thing drawn: no other white piece is a target.
+    assert steps[2]["arrows"] == [["e4", "e1"]]

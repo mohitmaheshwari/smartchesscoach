@@ -32,9 +32,18 @@ import chess
 
 from services.narrator_claim_verifier import verify_caption
 
-WRITER_MODEL = "claude-opus-5-5"
+# 2026-12-09 Mohit chose gpt-6-luna after a five-round trial on 22 stops (8 games): with STYLE below
+# it passed 22/22 on the same code checks and checker, at about a twentieth of Opus's cost. Opus
+# stays usable by passing model= (it gets SYSTEM alone, as before).
+WRITER_MODEL = "gpt-6-luna"
 CHECKER_MODEL = "claude-sonnet-5-5"     # a different model from the writer: no shared blind spots
 BETTER = 150                            # same bar as the picker's "clearly better"
+# Within LEVEL the line is "about level"; between LEVEL and BETTER one side is "a
+# little better". 2026-12-08, Mohit on 227b774d move 21: Qf6's line ends about a
+# pawn down (-0.93) and was told as "about level" while Nc5's ends near +2. Every
+# line within 1.5 pawns was "level": 7 of that game's 12 lines. Half a pawn is the
+# usual "equal" band; not yet locked on data.
+LEVEL = 50
 
 # (system_prompt, user_text, json_schema, model) -> (answer_dict, cost_usd)
 Ask = Callable[[str, str, Dict[str, Any], str], Tuple[Dict[str, Any], Optional[float]]]
@@ -58,7 +67,7 @@ Hard rules:
 - At most 6 beats in total. Do not read lines out move by move: name only the moves that matter (the first move, the key reply, the pattern move) and let the board play the rest.
 - The line marked "this is what was played in the game" happened. Every other line did not happen and is told with "if" or "suppose".
 - "you" is the viewer (the player whose game this is). Their opponent is "they" / "your opponent". Check who plays each move before you write about it: the side to move plays the first move of every line.
-- Say a line is good or bad only as the facts say: "who is better at the end of this line". Never call a move that leaves the other side better a good try.
+- Say a line is good or bad only as the facts say: "who is better at the end of this line". Use its words: "about level", "a little better" or "better". Never call "a little better" level, and never drop "a little". Never call a move that leaves the other side better a good try.
 - Never deny a pattern the facts name. If the facts say a move is a free piece or a fork, never say it is not.
 - "remember" is one short rule about the pattern in this position that the viewer can use in other games. In it too, a move that did not happen in the game is told with "would", "if" or "can", never as if it was played. Tie it to what happened here. It may only use the pattern names, pieces, squares and moves in the facts. Never explain why a file, diagonal or square matters unless a fact says so.
 - A line that is cut short is only told as far as it goes. Do not guess what happens after it.
@@ -68,10 +77,61 @@ Hard rules:
 - OPENING stops (the facts have "opening at this position" and a line marked as a main move): name the opening exactly as the facts write it, then show the main move and what was played, and where each line leads, as the facts say. Call it "a main move", never "the usual move" or "the most common move". Never explain an opening's plans, ideas or history: say only what the facts say.
 - KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
 - Never name an opening or a trap that is not written in the facts.
+- MISSED PUNISHMENT (the played line says it did NOT happen and how the other side could have punished it): say the viewer's move was a mistake, show what the opponent could have played, told with "could" or "if", and say they played the move the facts give instead and missed it. Then show the better move. Never tell the punishment as if it happened.
+- NO PATTERN NAMED (every line says "none proved"): say only which move was better and who is better at the end of each line, as the facts say. Do not give a reason, a plan or a threat: there is none in the facts.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
 - LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
+
+# Added to SYSTEM for a non-Claude writer. Built over five rounds on gpt-6-luna (2026-12-08/09).
+# Every rule is tied to what the facts say: rules that were not ("say what a fork attacks", "call
+# a mistake plainly") made it invent a queen and call a level line a mistake.
+STYLE = """
+
+STYLE RULES. These are as strict as the hard rules above. Read every beat against them before you answer.
+
+1. You are teaching one idea, not reporting a game. Each stop has ONE lesson: the thing the viewer should look for next time. Decide that lesson first, from the facts, before you write anything. Every beat must lead to it.
+
+2. Full, natural sentences, the way a coach talks. Every sentence has a person doing something.
+   Write: "You played Qf6." "Your opponent answered Ng3." "Your knight takes their pawn."
+   Never: "Qf6 was played." "If Nc5, then..." "bxc3 by you." "Then X." (no subject)
+   Never start a sentence with a move name followed by a colon.
+
+3. At most TWO moves named in one sentence. Never chain captures like "X takes, Y takes, Z takes". When a line has more moves, name the first move and the one that matters, then sum up the rest in plain words: "the knights come off", "after the trades", "a little later Nxe4 takes your pawn".
+
+4. When you name a pattern, show it, but ONLY with pieces the facts name. If the facts say which pieces a fork attacks, say them: "Nd6+ is check, and it is a fork: your knight attacks their king and their rook at the same time." If the facts only say "fork" without the pieces, write "it is a fork" and say nothing more about what it hits. Never guess the pieces. If the facts say a piece is free, say which piece is free, as the facts name it.
+
+5. Only when ONE line both shows a side losing more material AND ends with that same side better, add "Even so, at the end of this line ..." to that line's beat. Never use "even so" to join two different lines. Never say one side is better and then, in the same beat, that the other side is better.
+
+6. "remember" is a HABIT for the VIEWER, not a summary. It must have this shape:
+   "Before you <kind of move>, <check this>: here <what happened, in a few words>."
+   or, when the move in question was the OPPONENT'S:
+   "When they <kind of move>, look for <what you can do>: here <what happened, in a few words>."
+   Example shapes: "Before you put a piece in front of their pawns, check if a pawn can just take it: here exd5 could have taken your bishop." / "When their rook leaves the back row, look for your checks: here Rd8+ would have won."
+   <check this> must name ONE concrete thing the viewer can look at on the board, and it must come from the facts: a piece that can take (as in "if a pawn can just take it"), a piece left without a guard, a check, or the pieces each side gives up. Never write a check that points at nothing, such as "check who is better after the reply", "think about the position", "be careful", "look at the whole board" or "calculate first". If the lesson is about trades, the check is counting them: "Before you start a trade, count the pieces each side gives up: here you gave a rook for a bishop and a pawn."
+   Never write "Before you ..." about a move the opponent would play. It must NOT replay the line move by move. It must not start with "Remember". It names at most two moves.
+
+7. Call the played move a mistake ONLY when the played line ends with the viewer worse, or the facts call it a mistake. When the played line ends about level or better for the viewer, never call it a mistake or bad: say the other move was stronger, using the facts' words for who is better at the end.
+
+8. The stronger move gets its own beat that says what it DOES (takes a piece, gives check, forks, keeps a piece safe), as the facts say, and then who is better at the end.
+
+9. Simple words only. No semicolons. No "this punishment", "the listed moves", "the facts", "the line shows". Never mention the facts, the lines or the board data. Talk about the game.
+
+10. Before you answer, read each sentence aloud in your head as if to a ten-year-old. If it sounds like a list of moves or like a report, rewrite it.
+
+11. A line that did NOT happen in the game ALWAYS opens with "Suppose" or "If", and every later sentence about that line keeps "would" or "then": "Suppose you play Rxb7. Then Qe8# would be checkmate." This rule beats rule 2. Never tell a line that did not happen in the plain past or present as if it was played. Only the line marked as played in the game is told as what happened.
+
+12. Every line that has captures gets one sentence that says what each side gives up, taken ONLY from that line's lists of pieces each side loses. Write it as a trade: "You give a rook, and you get a bishop and a pawn back." When both lists hold the same pieces, say "the trades come out even". When one list is empty, say only what the other side loses: "Your opponent loses a rook and gets nothing back." Never count pieces that are not in those lists, and never add up pawn values or points. A line with no captures gets no such sentence. A line that ends in checkmate gets no such sentence: the mate is the story. When a line gives up more pieces than it gets back and still ends better for that side, the trade sentence is followed by rule 5's "Even so, at the end of this line ...". This sentence is the summing-up rule 3 asks for, so the captures themselves need not be named one by one.
+
+13. Mate that is ALLOWED. When the facts say a move allows mate, every beat that names the mating move, and the remember line if it names it, must say in that SAME beat that the first move allows mate: "Suppose you play Kh1. Then Rf1# would be checkmate, so Kh1 allows mate." Never put the checkmate move in a beat of its own without the words "allows mate". Keep a mate line to at most two beats.
+"""
+
+
+def writer_system(model: str) -> str:
+    """The writer's system prompt: Claude writers keep SYSTEM alone; others get STYLE on top."""
+    return SYSTEM if model.startswith("claude") else SYSTEM + STYLE
+
 
 SCHEMA = {
     "type": "object",
@@ -110,12 +170,17 @@ def _who(side_is_user: bool) -> str:
 
 
 def _verdict(line: Dict[str, Any], mover_is_user: bool) -> str:
-    """'you', 'opponent' or 'level': who is better at the end of this line, for the viewer."""
+    """Who is better at the end of this line, for the viewer: 'level', 'you' or
+    'opponent', with '_slight' when the edge is between LEVEL and BETTER."""
     cp = line["cp_at_end_for_mover"]
-    if abs(cp) <= BETTER:
+    if abs(cp) <= LEVEL:
         return "level"
-    mover_better = cp > 0
-    return "you" if mover_better == mover_is_user else "opponent"
+    side = "you" if (cp > 0) == mover_is_user else "opponent"
+    return side + "_slight" if abs(cp) <= BETTER else side
+
+
+VERDICT_WORDS = {"level": "about level", "you": "you are better", "opponent": "your opponent is better",
+                 "you_slight": "you are a little better", "opponent_slight": "your opponent is a little better"}
 
 
 def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
@@ -133,7 +198,7 @@ def _describe(line: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
             f"{c['san']} by {mover if c['by'] == 'mover' else other} takes {'their' if (c['by'] == 'mover') == mover_is_user else 'your'} {c['took']}"
             for c in line.get("captures", [])] or ["none"],
         "ends_in_checkmate": line["ends_in_mate"],
-        "who is better at the end of this line": {"you": "you", "opponent": "your opponent"}.get(v, "about level"),
+        "who is better at the end of this line": VERDICT_WORDS[v],
     }
 
 
@@ -145,7 +210,16 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
     for b in stop["branches"]:
         d = _describe(b, mover_is_user)
         tags = [b["label"]] + b.get("also", [])
-        if "played" in tags:
+        if b.get("takes_back_on"):
+            d[f"{b['san']} takes back on {b['takes_back_on']}: {_who(not mover_is_user)} had just taken a piece "
+              f"there, so it is a trade, not a piece won. Never call it free or say a piece was won"] = True
+        if "played" in tags and b.get("missed"):
+            d[f"{b['san']} was played in the game, but the rest of this line did NOT happen: it is how "
+              f"{_who(not mover_is_user)} could have punished it. Tell it with 'could' or 'if'"] = True
+            if b.get("game_reply_san"):
+                d[f"what {_who(not mover_is_user)} really played next in the game"] = (
+                    f"{b['game_reply_san']}, which missed this")
+        elif "played" in tags:
             d["this is what was played in the game, and the line is the real game"] = True
         if "your_level" in tags or "your_level_2" in tags:
             d["a natural move here for a player at the viewer's level"] = True
@@ -205,6 +279,8 @@ def _moves_in_packet(stop: Dict[str, Any]) -> set:
     ms = set()
     for b in stop["branches"] + ([stop["trap"]] if stop.get("trap") else []):
         ms.update(b["line_san"])
+        if b.get("game_reply_san"):
+            ms.add(b["game_reply_san"])
     return {m.rstrip("+#") for m in ms}
 
 
@@ -263,12 +339,13 @@ def mate_transition(fen: str, line: List[str], best_line: List[str]) -> Optional
 
 
 _YOU_BETTER = re.compile(r"\byou(?:'re| are| were| come out| came out| end up| ended up| stay| stayed| keep| kept"
-                         r"| remain| remained| stand)(?: \w+)? better\b|\b(?:left|leaves|keeps|kept) you better\b"
+                         r"| remain| remained| stand)(?: \w+){0,2} better\b|\b(?:left|leaves|keeps|kept) you better\b"
                          r"|\b(?:they|your opponent)(?: \w+)? (?:end up|ended up|are|were|is|was) worse\b", re.I)
 _OPP_BETTER = re.compile(r"\b(?:they|your opponent)(?:'re| are| is| were| was| come out| comes out| came out"
-                         r"| end up| ends up| ended up| stay| stays| stayed| remain| remains)(?: \w+)? better\b"
+                         r"| end up| ends up| ended up| stay| stays| stayed| remain| remains)(?: \w+){0,2} better\b"
                          r"|\b(?:left|leaves|keeps|kept) (?:them|your opponent) better\b"
                          r"|\byou(?: \w+)? (?:end up|ended up|are|were) worse\b", re.I)
+_SLIGHT = re.compile(r"\b(?:a little|slightly|a bit|a small edge)\b", re.I)
 _LEVEL = re.compile(r"\babout level\b|\b(?:stays|stayed|is|was|ends|ended|game is|it's) level\b|\bequal\b", re.I)
 _DENIAL = re.compile(r"\b(?:not|isn't|wasn't|is not|was not)(?: really| quite| actually)? (?:a )?"
                      r"(free|fork|skewer|mate)\b", re.I)
@@ -283,13 +360,17 @@ def framing_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str
         text = beat["say"]
         if line is not None:
             truth = _verdict(line, stop["is_user"])
+            side, slight = truth.replace("_slight", ""), truth.endswith("_slight")
             said = {k for k, rx in (("you", _YOU_BETTER), ("opponent", _OPP_BETTER), ("level", _LEVEL))
                     if rx.search(text)}
-            wrong = sorted(said - {truth})
+            wrong = sorted(said - {side})
+            # The size of the edge too: "a little better" only for a small edge, and a
+            # small edge is never told as plain "better".
+            if said & {"you", "opponent"} and not wrong and bool(_SLIGHT.search(text)) != slight:
+                wrong = ["how much"]
             if wrong:
                 problems.append({"beat": i, "check": "verdict_mismatch",
-                                 "detail": f"says {', '.join(wrong)} better/level; the facts say "
-                                           f"{ {'you': 'you are better', 'opponent': 'your opponent is better', 'level': 'about level'}[truth]}"})
+                                 "detail": f"says {', '.join(wrong)} better/level; the facts say {VERDICT_WORDS[truth]}"})
         for m in _DENIAL.finditer(text):
             if "looks_free" in stop.get("kinds", []) and m.group(1).lower() == "free":
                 continue          # a looks-free stop exists to say the capture is not free
@@ -298,6 +379,15 @@ def framing_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str
 
 
 _SQUARE_WORD = re.compile(r"\b(?:on|to|at|from|onto)\s+$", re.I)
+# "your d5 pawn": a square used to name the piece on it (2026-12-08, 227b774d
+# 15...Qxe7 was held for "d5" while Nxd5, in the facts, lands there).
+_PIECE_AFTER = re.compile(r"^\s+(?:pawn|knight|bishop|rook|queen|king)s?\b", re.I)
+
+
+def _names_a_square(text: str, m: "re.Match", landed: set) -> bool:
+    """The token is a square a move in the facts lands on, used as a square: "the pawn on h2", "your h2 pawn"."""
+    return m.group(0) in landed and bool(_SQUARE_WORD.search(text[:m.start()]) or _PIECE_AFTER.search(text[m.end():]))
+
 
 _NAME_RE = re.compile(r"\b((?:[A-Z][\w'\-]*\s+){0,4}(?:Defen[cs]e|Opening|Gambit|Game|Attack|Trap|System|Variation"
                       r"|Countergambit|Mate))\b")
@@ -345,8 +435,8 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
             tok = m.group(0)
             if tok.rstrip("+#") in allowed:
                 continue
-            if tok in landed and _SQUARE_WORD.search(beat["say"][:m.start()]):
-                continue          # "the pawn on h2": a square a move in the facts lands on
+            if _names_a_square(beat["say"], m, landed):
+                continue          # "the pawn on h2" / "your h2 pawn": a square a move in the facts lands on
             problems.append({"beat": i, "check": "move_not_in_facts", "detail": tok})
         if beat["board"] != "position":
             try:
@@ -366,8 +456,9 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
             problems.append({"beat": 0, "check": "wrong_side_question",
                              "detail": "It is your opponent's move here: ask what you would expect them to play."})
     rem = ans.get("remember", "")
-    for tok in SAN_RE.findall(rem):
-        if tok.rstrip("+#") not in allowed:
+    for m in SAN_RE.finditer(rem):
+        tok = m.group(0)
+        if tok.rstrip("+#") not in allowed and not _names_a_square(rem, m, landed):
             problems.append({"beat": "remember", "check": "move_not_in_facts", "detail": tok})
     if re.search(r"\d", SAN_RE.sub("", rem)):
         problems.append({"beat": "remember", "check": "number", "detail": rem})
@@ -404,7 +495,7 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
 
     def run(prompt: str) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         nonlocal cost
-        ans, c = ask(SYSTEM, prompt, SCHEMA, model)
+        ans, c = ask(writer_system(model), prompt, SCHEMA, model)
         ans = _settle(ans)
         cost += c or 0
         probs = code_checks(ans, stop, user_color)

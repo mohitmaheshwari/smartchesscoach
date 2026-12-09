@@ -170,6 +170,25 @@ describe("WatchWithCoach", () => {
     expect(events).toContain("watch_finished");
   });
 
+  it("never labels a punishment the opponent missed as what happened in the game", async () => {
+    // 2026-12-08: a costly move the opponent did not punish is now a stop; its
+    // played line is the punishment that was there, and it did not happen.
+    const stop = { ...FIXTURE.session.stops[0] };
+    stop.lines = { ...stop.lines, played: { ...stop.lines.played, happened: false } };
+    mockApi({ available: true, watch: { ...FIXTURE, session: { ...FIXTURE.session, stops: [stop] } } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    await click("watch-show-me");
+    // The labels (chips), not the fixture's sentences, which were written for a line that happened.
+    const labels = Array.from(q("watch-stop").querySelectorAll("*"))
+      .filter((el) => el.children.length <= 1).map((el) => el.textContent.trim());
+    expect(labels).toContain("What they could have played");
+    expect(labels).not.toContain("In the game");
+  });
+
   // Section 8: the opening name, the opening note and the closing card's trap to know.
   const OPENING_SESSION = {
     state: "ready",

@@ -9,8 +9,8 @@ from services.watch_session.lines import loss_shows_early, walk
 from services.watch_session.opening import departures, opening_name, trap_encounters, trap_to_know
 from services.watch_session.picker import UnsupportedGame, _candidates, game_moves, looks_free
 from services.watch_session.view import public_session
-from services.watch_session.writer import (_facts_for, code_checks, framing_problems, mate_transition,
-                                           name_problems, packet)
+from services.watch_session.writer import (_facts_for, _moves_in_packet, code_checks, framing_problems,
+                                           mate_transition, name_problems, packet)
 
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
 
@@ -81,7 +81,7 @@ def test_moves_and_numbers_are_checked():
 def test_packet_says_who_is_better_for_the_viewer():
     p = packet(_stop(played_cp=-300))
     played = next(v for k, v in p.items() if k.startswith("line starting Nc3"))
-    assert played["who is better at the end of this line"] == "your opponent"
+    assert played["who is better at the end of this line"] == "your opponent is better"
     assert played["this is what was played in the game, and the line is the real game"] is True
 
 
@@ -305,21 +305,63 @@ def test_a_looks_free_stop_may_say_not_free_and_name_the_square():
     assert "denied_pattern" not in checks and "move_not_in_facts" not in checks
 
 
-def test_a_costly_move_the_opponent_gave_back_is_not_a_stop(monkeypatch):
-    # 8d8b53b1 move 18: Rf1 cost at depth, but f5 gave a rook back (Bxg8), so the
-    # game's line ended far better than the "good" line.
+def test_a_costly_move_the_opponent_did_not_punish_shows_the_punishment(monkeypatch):
+    # 8d8b53b1 move 18 (Rf1) and 227b774d 15...Qxe7: the move cost at depth, but the
+    # game's line did not show it. Mohit 2026-12-08: teach every mistake. The stop
+    # stays, and its played line is the punishment that was there, not the game.
     from services.watch_session import picker
 
-    def fake_branch(eng, board, move, label, depth, game_line=None):
-        cp, end = {"played": (300, 587), "stronger": (500, -62)}[label]
+    calls = []
+
+    def fake_branch(eng, board, move, label, depth, game_line=None, took_on=None):
+        calls.append((label, game_line is not None))
+        if label == "played" and game_line is not None:
+            cp, end = 300, 587          # the game: the opponent gave it back
+        elif label == "played":
+            cp, end = 300, -300         # the punishment that was there
+        else:
+            cp, end = 500, -62
         return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[],
+                     happened=game_line is not None,
                      events=[{"i": 0, "san": "x", "by": "mover", "motifs": ["free piece"]}])
 
     monkeypatch.setattr(picker, "branch", fake_branch)
     monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
-    row = _row(34, True, "d2d4", {"f1c4": 0, "d2d4": 200})
-    stops, dropped = picker.pick_stops([row], [], None)
-    assert stops == [] and dropped[0]["why"] == "the game's line does not show the cost"
+    row = _row(0, True, "d2d4", {"f1c4": 0, "d2d4": 200})
+    game = [chess.Move.from_uci("d2d4"), chess.Move.from_uci("d7d5")]
+    stops, dropped = picker.pick_stops([row], game, None)
+    assert dropped == [] and len(stops) == 1
+    played = stops[0]["branches"][0]
+    assert played["missed"] is True and played["happened"] is False
+    assert ("played", False) in calls
+
+
+def test_every_costly_move_is_a_stop_with_no_cap_and_no_gap(monkeypatch):
+    from services.watch_session import picker
+
+    def fake_branch(eng, board, move, label, depth, game_line=None, took_on=None):
+        cp, end = (300, -400) if label == "played" else (500, 100)
+        return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[], events=[])
+
+    monkeypatch.setattr(picker, "branch", fake_branch)
+    monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
+    rows = [_row(p, True, "d2d4", {"f1c4": 0, "d2d4": 200 + p}) for p in (20, 22, 24, 30, 40)]
+    stops, dropped = picker.pick_stops(rows, [], None)
+    # Five costly moves, two of them two plies apart, and quiet lines: all five stay.
+    assert [s["ply"] for s in stops] == [20, 22, 24, 30, 40] and dropped == []
+
+
+def test_a_missed_punishment_is_told_as_not_happened_and_its_reply_is_allowed():
+    stop = _looks_free_stop()
+    stop["kinds"] = ["played_vs_stronger"]
+    stop["is_user"] = True
+    stop["branches"][0]["missed"] = True
+    stop["branches"][0]["game_reply_san"] = "Kh1"
+    p = packet(stop)
+    played = next(v for k, v in p.items() if k.startswith("line starting Nf6"))
+    assert not any("the line is the real game" in k for k in played)
+    assert any("did NOT happen" in k for k in played)
+    assert "Kh1" in _moves_in_packet(stop)
 
 
 def test_a_looks_free_remember_line_is_checked_on_the_capture_line():
@@ -336,3 +378,60 @@ def test_a_beat_with_no_moves_shown_is_the_stop_position():
     from services.watch_session.writer import _settle
     ans = _settle({"beats": [{"say": "Why didn't you play Rxa5?", "board": "looks_free", "upto": 0}]})
     assert ans["beats"][0]["board"] == "position"
+
+
+def test_a_square_naming_the_piece_on_it_is_not_a_move():
+    # 227b774d 15...Qxe7 was held for "your d5 pawn" while Nxd5 was in the facts.
+    stop = _stop()                                  # lines: Nc3 Nf6 / Bc4 Bc5
+    ok = {"beats": [{"say": "What would you play here?", "board": "position", "upto": 0},
+                    {"say": "Then they hit your f6 knight.", "board": "position", "upto": 0}],
+          "remember": "Watch your c5 bishop."}
+    bad = {"beats": [{"say": "What would you play here?", "board": "position", "upto": 0},
+                     {"say": "Then they hit your d4 pawn.", "board": "position", "upto": 0}],
+           "remember": "Watch your d4 pawn."}
+    assert not [c for c in code_checks(ok, stop, "white") if c["check"] == "move_not_in_facts"]
+    assert len([c for c in code_checks(bad, stop, "white") if c["check"] == "move_not_in_facts"]) == 2
+
+
+def test_taking_back_after_the_game_s_capture_is_a_trade_not_a_free_piece():
+    # 227b774d: 15.Bxe7, then 15...Nxe7 was told as "takes the bishop as a free piece".
+    board = chess.Board("r2q1rk1/3nBppp/p1n1p1b1/1p1p4/3P2P1/1BN2N1P/PPP2P2/R2QR1K1 b - - 0 15")
+    line = [board.parse_san("Nxe7")]
+    alone = walk(board, line, chess.BLACK)
+    after_capture = walk(board, line, chess.BLACK, took_on=chess.E7)
+    assert any("free piece" in e["motifs"] for e in alone["events"])       # what the stop used to say
+    assert not any("free piece" in e["motifs"] for e in after_capture["events"])
+    assert after_capture["other_lost"] == ["bishop"]                       # the capture is still counted
+
+
+def test_the_packet_says_a_take_back_is_a_trade():
+    stop = _stop()
+    stop["branches"][1]["takes_back_on"] = "c4"
+    p = packet(stop)
+    line = next(v for k, v in p.items() if k.startswith("line starting Bc4"))
+    assert any("it is a trade, not a piece won" in k for k in line)
+
+
+def test_a_pawn_down_is_a_little_worse_not_about_level():
+    # 227b774d move 21: Qf6's line ends -93 for the viewer and was told "about level".
+    level = _ans(("What would you play here?", "position", 0),
+                 ("After Nc3 the game is about level.", "played", 2))
+    plain = _ans(("What would you play here?", "position", 0),
+                 ("After Nc3 your opponent is better.", "played", 2))
+    right = _ans(("What would you play here?", "position", 0),
+                 ("After Nc3 your opponent is a little better.", "played", 2))
+    stop = _stop(played_cp=-93)
+    assert [p["check"] for p in framing_problems(level, stop)] == ["verdict_mismatch"]
+    assert [p["check"] for p in framing_problems(plain, stop)] == ["verdict_mismatch"]
+    assert framing_problems(right, stop) == []
+    p = packet(stop)
+    played = next(v for k, v in p.items() if k.startswith("line starting Nc3"))
+    assert played["who is better at the end of this line"] == "your opponent is a little better"
+
+
+def test_within_half_a_pawn_is_about_level_and_a_big_edge_is_not_a_little():
+    assert framing_problems(_ans(("What would you play here?", "position", 0),
+                                 ("It stays about level.", "played", 2)), _stop(played_cp=-40)) == []
+    big = _ans(("What would you play here?", "position", 0),
+               ("After Nc3 your opponent is a little better.", "played", 2))
+    assert [p["check"] for p in framing_problems(big, _stop(played_cp=-300))] == ["verdict_mismatch"]
