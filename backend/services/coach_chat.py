@@ -417,6 +417,8 @@ _VERDICT_WORDS = {
 }
 
 
+_HIS_WORK_RX = re.compile(
+    r"\b(?:work\w*|focus|rule|improve|practi[cs]e|goal|weakness\w*)\b", re.I)
 # What he is working on, as something a board can show. The same join the
 # review's moment selector uses (coaching_conversation_runtime).
 _OBJECTIVE_KIND = {"piece_safety": "safety", "missed_tactic": "shot"}
@@ -637,6 +639,9 @@ def _captured_by(san: str, facts: MomentFacts) -> set:
 
 
 def _material_claim_is_true(sentence: str, read: BoardRead) -> bool:
+    # "ended up behind", "even after": neither is about the count
+    sentence = re.sub(r"\bend(?:s|ed|ing)? up\b|\beven (?:after|though|if|when|with)\b",
+                      "", sentence, flags=re.I)
     ahead = re.search(r"\b(?:ahead|up|more|extra|winning)\b", sentence, re.I)
     behind = re.search(r"\b(?:behind|down|less|losing|short)\b", sentence, re.I)
     level = re.search(r"\b(?:level|equal|even|same)\b", sentence, re.I)
@@ -835,6 +840,9 @@ _TOPICS = tuple((re.compile(a, re.I), re.compile(b, re.I)) for a, b in (
     (r"\bsacrific\w*", r"\bsacrific"),
 ))
 _HABIT_RX = re.compile(
+    r"\byou (?:don't|do not|rarely|hardly(?: ever)?)\s+(?:really\s+)?(?:look|check|see|"
+    r"notice|calculate|think|ask|castle|develop|spot)\b|"
+    r"\byou (?:miss|rush|forget|hang|overlook|ignore)\b|"
     r"\byou(?:'ve| have)? (?:often|usually|keep|kept|tend|sometimes|frequently|"
     r"repeatedly|regularly|struggle|like to|prefer|love|been)\b|"
     r"\byour (?:habit|pattern|games|recent games|record|main|biggest|usual|"
@@ -856,9 +864,12 @@ _GROWTH_RX = re.compile(
 _MEMORY_RX = re.compile(r"\b(?:you (?:told|mentioned)|you(?:'ve| have) (?:told|"
                         r"said|mentioned)|you said|last time we)\b", re.I)
 _LAST_GAME_RX = re.compile(r"\byour last game\b", re.I)
+# The coach's own "I don't know", never the student's "you don't look".
 _NOT_KNOWN_RX = re.compile(
-    r"\b(?:don't|do not|haven't|have not|not yet|can't|cannot|not enough|"
-    r"(?:didn't|did not|shouldn't have|should not have) sa(?:y|id))\b", re.I)
+    r"\b(?:I|we)\s+(?:really\s+|honestly\s+)?(?:don't|do not|haven't|have not|"
+    r"can't|cannot|won't|couldn't|"
+    r"(?:didn't|did not|shouldn't have|should not have) sa(?:y|id))\b|"
+    r"\bnot (?:yet|enough)\b", re.I)
 _NUMBER_WORDS = {w: str(i) for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve".split())}
 _COUNT_RX = re.compile(
@@ -953,9 +964,43 @@ def _board_claims(text: str, briefing: str) -> str:
 def violations_in(text: str, *, question: str, briefing: str,
                   facts: Optional[MomentFacts], read: Optional[BoardRead],
                   pos: Optional[ChatPosition], reveal: bool) -> List[Dict[str, str]]:
+    text = text.replace("\u2019", "'")        # a model's apostrophe, for the patterns
     return (chess_violations(_board_claims(text, briefing), facts=facts,
                              read=read, pos=pos, reveal=reveal)
             + student_violations(text, briefing=briefing, question=question))
+
+
+def _without_his_rule(text: str, student: StudentContext) -> str:
+    """The answer with a stuck-on quote of his rule taken off.
+
+    For a move the board says has nothing to do with his objective. Telling
+    the model so is not enough: it still hangs the rule on the end.
+    """
+    rules = {str(r) for r in (
+        (student.current_objective or {}).get("what_to_do"),
+        ((student.game_read or {}).get("habit") or {}).get("rule")) if r}
+    for rule in rules:
+        words = re.findall(r"[a-z']+", rule.lower())
+        if len(words) < 6:
+            continue
+        # the opening of the rule, however it is quoted, to the end of that thought
+        gap = r"[^a-z']+"
+        found = re.search(gap.join(map(re.escape, words[:5])) + r"[^.!?]*[.!?]*",
+                          text.replace("\u2019", "'"), re.I)
+        if not found:
+            continue
+        lead, rest = text[:found.start()], text[found.end():].lstrip(" \"'\u201d\u2019")
+        # "... Nc6. This connects to your rule: " goes with the rule;
+        # "... Nc6 was stronger: " stays.
+        cut = re.search(r"(?:^|[.;!?:,\u2014-])\s*[^.;!?:\u2014]*\b(?:rule|connects?|"
+                        r"working on|moment for|remember)\b[^.;!?]*$", lead, re.I)
+        if cut:
+            lead = lead[:cut.start() + 1] if cut.group(0)[0] in ".;!?:,\u2014-" else ""
+        lead = lead.rstrip(" \"'\u201c\u2018:;,\u2014-")
+        kept = " ".join(p for p in (_ended(lead), rest.strip()) if p)
+        if len(kept) >= 20:
+            text = kept
+    return text
 
 
 # ------------------------------------------------------------------ the fallback
@@ -1176,6 +1221,9 @@ async def answer_student(
                                  facts=facts, read=read, pos=pos, reveal=reveal)
             if not held:
                 text = said
+                if (facts is not None and not touches_objective(facts, who)
+                        and not _HIS_WORK_RX.search(question)):
+                    text = _without_his_rule(said, who)
                 break
             correction = (
                 "\n--- you answered:\n" + said + "\nThat cannot be sent:\n"

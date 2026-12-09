@@ -337,6 +337,8 @@ def test_who_came_out_ahead_is_said_only_when_the_line_settles_it():
     assert cc.settled_material(short) == -8
     assert checks("Kxf7 takes your queen, leaving you far behind on material.",
                   facts=short, session=LOST_QUEEN) == []
+    assert checks("You ended up far behind on material.", facts=short,
+                  session=LOST_QUEEN) == []
     open_ = MomentFacts(**{**trade_facts().__dict__, "options": (
         trade_facts().options[0],
         option(TRADE_FEN, "Nf3", 0, ["Nf3", "Nc6", "Nxd4", "Nxd4"], is_played=True))})
@@ -388,6 +390,36 @@ def test_his_rule_is_tied_to_a_move_only_when_the_board_says_so():
     assert "Do not bring" in cc.describe_move(queen_facts(), subject, STRANGER)
 
 
+@pytest.mark.parametrize("said, kept", [
+    ("dxe5 loses a pawn. Nc6 was better. This connects to your rule: \u201c" + SAFETY
+     + "\u201d", "dxe5 loses a pawn. Nc6 was better."),
+    ("dxe5 loses a pawn. Nc6 was better: before you let go of a piece, look at the "
+     "square it lands on.", "dxe5 loses a pawn. Nc6 was better."),
+    ("dxe5 loses a pawn; " + SAFETY[0].lower() + SAFETY[1:] + " Nc6 was better.",
+     "dxe5 loses a pawn. Nc6 was better."),
+    ("dxe5 loses a pawn.", "dxe5 loses a pawn."),
+    (SAFETY, SAFETY),                                # nothing else to say: kept
+])
+def test_his_rule_is_taken_off_a_move_it_has_nothing_to_do_with(said, kept):
+    assert cc._without_his_rule(said, SAFE_STUDENT) == kept
+
+
+@pytest.mark.parametrize("question, quoted", [
+    ("why was dxe5 bad?", False),
+    ("why was dxe5 bad, is it what I'm working on?", True),
+])
+def test_the_rule_is_taken_off_before_it_is_sent(monkeypatch, question, quoted):
+    async def facts(subject):
+        return pawn_facts()
+
+    monkeypatch.setattr(cc, "_move_facts", facts)
+    assert cc.touches_objective(pawn_facts(), SAFE_STUDENT) is None
+    out = ask(question, session=PAWN, llm=says(
+        "dxe5 was a mistake. Bxf3 was better. Remember your rule: " + SAFETY))
+    assert out["source"] == "coach"
+    assert (SAFETY in out["text"]) is quoted and "Bxf3 was better." in out["text"]
+
+
 # ------------------------------------------------- what it may not say about him
 
 @pytest.mark.parametrize("text, check", [
@@ -401,6 +433,9 @@ def test_his_rule_is_tied_to_a_move_only_when_the_board_says_so():
     ("Your biggest weakness is the endgame.", "ungrounded_student_claim"),
     ("You often run short on the clock.", "ungrounded_student_claim"),
     ("Yesterday you played well.", "invented_event"),
+    # "don't" is only modesty when it is the coach's own
+    ("You don't look at the clock.", "ungrounded_student_claim"),
+    ("You don't know this, but you always rush.", "absolute_claim_about_student"),
 ])
 def test_an_invented_fact_about_him_is_refused(text, check):
     assert check in checks(text), text
@@ -411,11 +446,20 @@ def test_an_invented_fact_about_him_is_refused(text, check):
     "You've left a piece where it can be taken 37 times in your last 30 games.",
     "I don't know yet whether you're good at endgames.",
     "I shouldn't have said you always lose on time.",
+    "I shouldn\u2019t have said you always lose on time.",
     "In your last game, Kh8 was the move that cost you.",
     "I haven't seen you play the Sicilian, so I can't say.",
 ])
 def test_what_is_in_his_file_may_be_said(text):
     assert checks(text) == [], text
+
+
+@pytest.mark.parametrize("text", [
+    "I don\u2019t know that yet; I haven\u2019t read any of your games.",
+    "I don\u2019t know your style yet, so I can\u2019t say which opening suits you.",
+])
+def test_saying_he_does_not_know_is_never_refused(text):
+    assert checks(text, student=STRANGER) == [], text
 
 
 def test_a_stranger_is_told_we_do_not_know_yet():
