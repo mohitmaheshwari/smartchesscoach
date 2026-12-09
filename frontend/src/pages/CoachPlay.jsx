@@ -359,10 +359,23 @@ const CoachPlay = ({ user }) => {
             const incoming = data.session_moment;
             if (!incoming) return prev && prev.answered ? prev : null;
             if (prev && prev.decision_id === incoming.decision_id) return prev;
+            // The coach may ask him to show the line instead of describing
+            // it. Hand him the board from the position he moved from.
+            if (incoming.input_mode === "board" && incoming.fen_before) {
+              setMomentLine({ startFen: incoming.fen_before,
+                              fen: incoming.fen_before, moves: [] });
+            }
             // A coach who speaks from behind a collapsed sheet is not
             // speaking. On a phone the card sits in the peek strip and the
             // reply was cut off mid-sentence with its button out of reach.
-            setCoachSheetOpen(true);
+            //
+            // EXCEPT when the coach asked him to play the line: on a phone the
+            // open sheet covers the board, so opening it would hide the very
+            // thing he was just asked to use. Measured 2026-12-09 at 390x844 --
+            // the drag landed on the card and the line stayed empty.
+            if (incoming.input_mode !== "board") {
+              setCoachSheetOpen(true);
+            }
             return incoming;
           });
         }
@@ -445,10 +458,17 @@ const CoachPlay = ({ user }) => {
   const [sessionObjective, setSessionObjective] = useState(null);
   const [sessionMoment, setSessionMoment] = useState(null);
   const [momentReplying, setMomentReplying] = useState(false);
+  // When the coach asks him to PLAY the line he had in mind, the board becomes
+  // his line rather than the game for a moment. Nothing answers back: both
+  // sides are his, because what we are trying to learn is the reply HE
+  // expected. The real game position is untouched and is restored after.
+  const [momentLine, setMomentLine] = useState(null);
 
-  // The student taps why they played what they played. The answer is both
-  // replied to now and kept, because the reason changes the next lesson.
-  const answerSessionMoment = useCallback(async (reasonKey) => {
+  // The student answers the coach, in whatever form the coach offered: his own
+  // words, a line played out, one of the choices the coach wrote for THIS
+  // position, or nothing at all. All four go to the same reader, which is why
+  // there is one function and not four.
+  const answerSessionMoment = useCallback(async (answer) => {
     const sessionId = session?.session_id;
     if (!sessionId || !sessionMoment || momentReplying) return;
     setMomentReplying(true);
@@ -460,7 +480,10 @@ const CoachPlay = ({ user }) => {
         body: JSON.stringify({
           session_id: sessionId,
           decision_id: sessionMoment.decision_id,
-          reason_key: reasonKey,
+          text: answer?.text || "",
+          moves: answer?.moves || [],
+          option: answer?.option || "",
+          skipped: !!answer?.skipped,
         }),
       });
       if (res.ok) {
@@ -468,10 +491,19 @@ const CoachPlay = ({ user }) => {
         setSessionMoment((prev) => (prev ? {
           ...prev,
           answered: true,
-          chosen: reasonKey,
+          answeredWith: data.answered_with,
           followUp: data.coach_said || "",
-          reveal: data.reveal || "",
+          // The coach may keep the conversation going rather than close it.
+          followUpMode: data.input_mode || "none",
+          followUpOptions: data.options || [],
         } : prev));
+        // Give him the real game position back.
+        setMomentLine(null);
+        // He has finished with the board, so the sheet may have it now. During
+        // a board question it is deliberately left closed (the open sheet
+        // covers the board on a phone); once he has answered, the reply is the
+        // thing to show, and a half-open sheet clips it mid-sentence.
+        setCoachSheetOpen(true);
       }
     } catch {
       /* the student is mid-game; a failed reply must never block the board */
@@ -480,7 +512,23 @@ const CoachPlay = ({ user }) => {
     }
   }, [session?.session_id, sessionMoment, momentReplying]);
 
-  const dismissSessionMoment = useCallback(() => setSessionMoment(null), []);
+  const dismissSessionMoment = useCallback(() => {
+    setSessionMoment(null);
+    setMomentLine(null);
+  }, []);
+
+  // Take back the last move of the line he is showing.
+  const undoMomentLineMove = useCallback(() => {
+    setMomentLine((prev) => {
+      if (!prev || !prev.moves.length) return prev;
+      const moves = prev.moves.slice(0, -1);
+      const replay = new Chess(prev.startFen);
+      moves.forEach((san) => {
+        try { replay.move(san); } catch { /* the line was already legal */ }
+      });
+      return { ...prev, fen: replay.fen(), moves };
+    });
+  }, []);
   const practiceGradedRef = useRef(false);
 
   // Chat state (replaces popup modal)
@@ -3646,6 +3694,27 @@ const CoachPlay = ({ user }) => {
   };
 
   const makeMove = useCallback(async (sourceSquare, targetSquare, piece) => {
+    // He is showing the coach the line he had in mind. The moves go into that
+    // line, not into the game, and the engine does not answer -- he plays both
+    // sides exactly as he saw it. Checked first so a demonstration can never
+    // be posted as a real move.
+    if (momentLine && !sessionMoment?.answered) {
+      const probe = new Chess(momentLine.fen);
+      let moveObj;
+      try {
+        moveObj = probe.move({ from: sourceSquare, to: targetSquare,
+                               promotion: "q" });
+      } catch { return false; }
+      if (!moveObj) return false;
+      playForSan(moveObj.san);
+      setMomentLine((prev) => (prev ? {
+        ...prev,
+        fen: probe.fen(),
+        moves: [...prev.moves, moveObj.san],
+      } : prev));
+      return true;
+    }
+
     // If in teaching mode, use teaching move handler
     if (isInTeachingMode && activeLesson) {
       return await handleTeachingMove(sourceSquare, targetSquare);
@@ -4013,6 +4082,8 @@ const CoachPlay = ({ user }) => {
     isPlayerTurn,
     gameOver,
     moveStartTime,
+    momentLine,
+    sessionMoment,
     isInTeachingMode,
     activeLesson,
     openingIdeas,
@@ -4430,7 +4501,7 @@ const CoachPlay = ({ user }) => {
         <CoachPlayBoard
           ref={boardRef}
           session={session}
-          currentFen={currentFen}
+          currentFen={momentLine ? momentLine.fen : currentFen}
           boardOrientation={
             isInTeachingMode && activeLesson?.user_color
               ? activeLesson.user_color
@@ -4543,6 +4614,8 @@ const CoachPlay = ({ user }) => {
           momentReplying={momentReplying}
           onAnswerSessionMoment={answerSessionMoment}
           onDismissSessionMoment={dismissSessionMoment}
+          momentLine={momentLine}
+          onUndoMomentLineMove={undoMomentLineMove}
           currentFen={currentFen}
           isPlayerTurn={isPlayerTurn}
           gameOver={gameOver}

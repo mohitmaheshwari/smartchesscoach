@@ -164,6 +164,24 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
                 if said:
                     past.append({"said": said,
                                  "about": coaching.get("about") or "an earlier move"})
+                else:
+                    # He may have answered on the board or by choosing, not in
+                    # words. Those are answers too, and a coach that only
+                    # remembers typed sentences forgets the student who shows
+                    # rather than tells. Measured 2026-12-09: a line played in
+                    # Play With Coach reached the store but never reached the
+                    # next conversation.
+                    shown = [str(m) for m in (coaching.get("student_moves") or [])]
+                    chose = str(coaching.get("student_option") or "").strip()
+                    if shown:
+                        past.append({
+                            "said": f"(played it out on the board: "
+                                    f"{' '.join(shown)})",
+                            "about": coaching.get("about") or "an earlier move"})
+                    elif chose:
+                        past.append({
+                            "said": chose,
+                            "about": coaching.get("about") or "an earlier move"})
                 remembered = coaching.get("remember") or {}
                 claim = str(remembered.get("interpretation") or "").strip()
                 if claim:
@@ -531,6 +549,7 @@ async def record_turn(
     reply: Optional[StudentReply] = None,
     student_disagreed: bool = False,
     reflection_id: Optional[str] = None,
+    surface: str = "game_review",
 ) -> str:
     """Write the turn into `reflection_sessions`. No new collection.
 
@@ -567,6 +586,12 @@ async def record_turn(
         "created_at": now,
         "updated_at": now,
         "evidence_class": await _evidence_class(db, user_id),
+        # Which surface the conversation happened on. Both read the same store
+        # on purpose -- what he told the coach over the board should be known to
+        # the coach reviewing the game, and the other way round -- but a turn
+        # taken mid-game is a different situation from one taken at leisure in a
+        # review, and the coach is allowed to know which it was.
+        "surface": surface,
         "coaching": {
             "move_number": move_number,
             "about": (f"move {move_number} {facts.played_san}" if facts
@@ -608,6 +633,9 @@ async def open_conversation(
     moment: Mapping[str, Any],
     model: str = DEFAULT_MODEL,
     persist: bool = True,
+    budget: Optional[int] = None,
+    surface: str = "game_review",
+    situation: str = "review",
 ) -> Dict[str, Any]:
     """Decide what the coach does at one moment, and say why if it says nothing."""
     facts = await moment_facts(moment)
@@ -622,8 +650,16 @@ async def open_conversation(
                  if (row.get("coaching") or {}).get("act") not in (None, "silent"))
     state = GameConversationState(
         conversations_so_far=spoken,
+        # A review is read at leisure; a game is interrupted. The caller that
+        # knows which it is passes the number, and the env default stands when
+        # nobody does. The reviewer approved this as a configurable initial
+        # default, explicitly not a product rule, so it stays one argument.
+        budget=int(budget) if budget else DEFAULT_GAME_BUDGET,
         asked_plies=tuple(int((row.get("coaching") or {}).get("move_number") or 0)
                           for row in prior),
+        situation=situation,
+        asks_spent=any((row.get("coaching") or {}).get("act") == "ask"
+                       for row in prior),
     )
 
     act = await decide_coaching_act(facts, student=student, state=state, model=model)
@@ -632,7 +668,7 @@ async def open_conversation(
         reflection_id = await record_turn(
             db, user_id=user_id, game_id=game_id,
             move_number=int(moment.get("move_number") or 0),
-            facts=facts, act=act)
+            facts=facts, act=act, surface=surface)
 
     return {
         "available": True,
@@ -657,6 +693,7 @@ async def continue_conversation(
     reflection_id: Optional[str] = None,
     model: str = DEFAULT_MODEL,
     persist: bool = True,
+    surface: str = "game_review",
 ) -> Dict[str, Any]:
     """Answer what the student said. This is the stage that did not exist."""
     facts = await moment_facts(moment)
@@ -678,7 +715,8 @@ async def continue_conversation(
             db, user_id=user_id, game_id=game_id,
             move_number=int(moment.get("move_number") or 0),
             facts=facts, act=act, reply=reply,
-            student_disagreed=student_disagreed, reflection_id=reflection_id)
+            student_disagreed=student_disagreed, reflection_id=reflection_id,
+            surface=surface)
 
     return {
         "available": True,

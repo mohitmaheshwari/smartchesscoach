@@ -1319,7 +1319,8 @@ async def _observe_session_objective(*, session_id: str, move_san: str,
     own moment occurred and the game's interruption budget allows it.
     """
     from coach_play.session_coaching import (
-        decide_response, decision_record, objective_moment, spoken_so_far,
+        coach_turn, decision_record, objective_moment, spoken_so_far,
+        worth_a_coaching_turn,
     )
 
     session_doc = await db.coach_sessions.find_one({"session_id": session_id})
@@ -1327,6 +1328,21 @@ async def _observe_session_objective(*, session_id: str, move_san: str,
         return
     objective_key = (session_doc.get("session_objective") or {}).get("objective_key")
     if not objective_key:
+        return
+
+    # Restricted pilot. The same two-switch gate the Game Review conversation
+    # uses, read fresh on every move so the owner can close it without a
+    # deploy -- not a second flag invented for this surface.
+    user_id = session_doc.get("user_id")
+    try:
+        from services.game_review_contracts import coaching_conversation_enabled
+
+        account = await db.users.find_one(
+            {"user_id": user_id}, {"_id": 0, "feature_flags": 1})
+        if not coaching_conversation_enabled(account or {}):
+            return
+    except Exception as exc:
+        logger.info("session objective: gate unavailable (%s)", str(exc)[:100])
         return
 
     # The position the student moved FROM, rebuilt by replaying the stored
@@ -1382,29 +1398,37 @@ async def _observe_session_objective(*, session_id: str, move_san: str,
         "cp_loss": cp_loss,
     }
 
+    # --- the deterministic half: was there really something here, and may the
+    # --- coach interrupt the game for it? Both answered without a model call,
+    # --- which is why an ordinary move costs nothing.
     moment = objective_moment(objective_key, fen_before, played.uci(), engine_witness)
-    decision = decide_response(
-        moment, spoken_so_far(session_doc.get("coaching_decisions")))
-    if decision.get("action") == "silent":
+    spoken = await spoken_so_far(db, user_id, session_id)
+    gate = worth_a_coaching_turn(moment, spoken)
+    if not gate.get("proceed"):
         return
 
-    # Every sentence about the board is built and verified in the caption
-    # layer, never here.
-    from services import caption_pipeline
-
-    if decision["action"] == "appreciate":
-        built = caption_pipeline.build_chance_taken_note(
-            fen_before, move_san, played.uci())
-    else:
-        built = caption_pipeline.build_missed_chance_ask(
-            fen_before, move_san, played.uci(), cp_loss)
-    if not built.get("text"):
+    # --- the AI half: what, if anything, to do about it. The coach gets the
+    # --- position, the ranked alternatives, what he has said before and what
+    # --- he is working on, and chooses the act and how he may answer. Its own
+    # --- board verifier polices every move it names; silence is a valid
+    # --- outcome and a common one.
+    result = await coach_turn(
+        db, user_id=user_id, session_id=session_id,
+        fen_before=fen_before, played_san=move_san, move_number=move_number,
+        stored={"best_move": entry.get("best_move"),
+                "cp_loss": cp_loss,
+                "evaluation": entry.get("evaluation")},
+        asks_spent=bool(gate.get("asks_spent")),
+    )
+    act = (result or {}).get("act") or {}
+    if not result.get("available") or act.get("kind") in (None, "silent"):
+        logger.info("session objective: coach stayed quiet (%s)",
+                    act.get("rationale") or result.get("reason"))
         return
 
-    record = decision_record(objective_key, move_number, decision, moment,
-                             built["text"], fen_before=fen_before,
-                             move_san=move_san)
-    record["caption_verified"] = bool(built.get("verified"))
+    record = decision_record(objective_key, move_number, moment, act,
+                             fen_before=fen_before, move_san=move_san,
+                             reflection_id=result.get("reflection_id"))
     await db.coach_sessions.update_one(
         {"session_id": session_id},
         {"$push": {"coaching_decisions": record}},
@@ -1412,16 +1436,25 @@ async def _observe_session_objective(*, session_id: str, move_san: str,
 
 
 def _pending_session_moment(session_doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The latest objective moment the student has not answered yet."""
-    from coach_play.session_coaching import ASK_OPTIONS, SCHEMA_VERSION
+    """The latest thing the coach said that the student has not dealt with yet.
+
+    `input_mode` and `options` are the COACH's choice for this position, passed
+    through untouched. They are not a fixed vocabulary: there may be no options
+    at all, or options written for this board, and the answer may be free text
+    or moves played out instead. The frontend must branch on `input_mode`
+    rather than always drawing a row of buttons -- doing that unconditionally
+    is exactly what turned the Game Review moment into a form.
+    """
+    from coach_play.session_coaching import READ_VERSIONS
 
     for decision in reversed(session_doc.get("coaching_decisions") or []):
-        if decision.get("schema_version") != SCHEMA_VERSION:
+        if decision.get("schema_version") not in READ_VERSIONS:
             continue
-        if decision.get("action") not in ("ask", "appreciate"):
+        if decision.get("action") not in ("ask", "explain", "demonstrate",
+                                          "appreciate"):
             continue
         if decision.get("outcome"):
-            return None          # already answered; nothing is pending
+            return None          # already dealt with; nothing is pending
         return {
             "decision_id": decision.get("delivered_at"),
             "action": decision.get("action"),
@@ -1429,15 +1462,28 @@ def _pending_session_moment(session_doc: Dict[str, Any]) -> Optional[Dict[str, A
             "motif": decision.get("motif"),
             "move_number": decision.get("move_number"),
             "text": decision.get("coach_said"),
-            "options": (ASK_OPTIONS if decision.get("action") == "ask" else []),
+            "input_mode": decision.get("input_mode") or "none",
+            "options": list(decision.get("options") or []),
+            "if_skipped": decision.get("if_skipped") or "",
+            "fen_before": decision.get("fen_before"),
+            "move_san": decision.get("move_san"),
         }
     return None
 
 
 class SessionMomentReply(BaseModel):
+    """However the student chose to answer. All four forms are accepted.
+
+    No `reason_key` and no closed vocabulary: the previous version took one of
+    four fixed keys, which is what made the interaction a questionnaire.
+    """
+
     session_id: str
     decision_id: Optional[str] = None
-    reason_key: str
+    text: Optional[str] = None
+    moves: Optional[List[str]] = None
+    option: Optional[str] = None
+    skipped: bool = False
 
 
 @router.post("/session-moment/respond")
@@ -1445,24 +1491,18 @@ async def respond_to_session_moment(
     request: SessionMomentReply,
     user: User = Depends(get_current_user),
 ):
-    """The student taps why they played what they played, and is answered.
+    """The student answers the coach, and the coach answers him back.
 
-    Two students miss the same chance for different reasons, and the reason
-    changes the teaching -- so the answer is both replied to now and kept for
-    the next session. It goes on the decision row's existing `outcome` field:
-    seven answer stores already exist and an eighth is not wanted.
+    The answer is read by the same AI that asked, with the position and the
+    verified alternatives in front of it. What he said is kept as evidence;
+    what the coach makes of it is kept separately and marked tentative, because
+    "I saw it but it looked bad" reports an evaluation, not a reason.
     """
     global db
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
 
-    from coach_play.session_coaching import (
-        ASK_OPTION_KEYS, SCHEMA_VERSION, _reason_follow_up,
-    )
-
-    if request.reason_key not in ASK_OPTION_KEYS:
-        raise HTTPException(status_code=400,
-                            detail=f"Unknown reason {request.reason_key!r}")
+    from coach_play.session_coaching import READ_VERSIONS, coach_reply
 
     session_doc = await db.coach_sessions.find_one(
         {"session_id": request.session_id})
@@ -1475,49 +1515,120 @@ async def respond_to_session_moment(
     index = None
     for i in range(len(decisions) - 1, -1, -1):
         d = decisions[i]
-        if d.get("schema_version") != SCHEMA_VERSION or d.get("action") != "ask":
+        if d.get("schema_version") not in READ_VERSIONS:
+            continue
+        if d.get("action") not in ("ask", "explain", "demonstrate", "appreciate"):
             continue
         if request.decision_id and d.get("delivered_at") != request.decision_id:
             continue
         index = i
         break
     if index is None:
-        raise HTTPException(status_code=404, detail="No open question on this session")
+        raise HTTPException(status_code=404,
+                            detail="No open coaching moment on this session")
 
     decision = decisions[index]
+    answered_with = {
+        "text": (request.text or "").strip(),
+        "moves": [str(m) for m in (request.moves or []) if str(m).strip()],
+        "option": (request.option or "").strip(),
+        "skipped": bool(request.skipped),
+    }
 
-    # What was actually there. Built and verified in the caption layer; the
-    # student has now answered, so the move may be named.
-    reveal = ""
-    chances = decision.get("chances") or []
-    fen_before = decision.get("fen_before")
-    if chances and fen_before:
-        try:
-            from services import caption_pipeline
-            board = chess.Board(fen_before)
-            winning_san = board.san(chess.Move.from_uci(str(chances[0])))
-            played_uci = board.parse_san(str(decision.get("move_san"))).uci()
-            built = caption_pipeline.build_missed_chance_reveal(
-                fen_before, decision.get("move_san"), played_uci, winning_san)
-            reveal = built.get("text") or ""
-        except Exception as exc:
-            logger.warning("session-moment reveal failed: %s", str(exc)[:140])
+    reply_text = ""
+    remember: Dict[str, Any] = {}
+    act: Dict[str, Any] = {}
+    try:
+        result = await coach_reply(
+            db, user_id=user.user_id, session_id=request.session_id,
+            fen_before=decision.get("fen_before") or "",
+            played_san=decision.get("move_san") or "",
+            move_number=decision.get("move_number"),
+            asked={"kind": decision.get("action") or "ask",
+                   "text": decision.get("coach_said") or "",
+                   "focus_san": decision.get("move_san") or "",
+                   "if_skipped": decision.get("if_skipped") or ""},
+            reflection_id=decision.get("reflection_id"),
+            **answered_with,
+        )
+        act = (result or {}).get("act") or {}
+        reply_text = act.get("text") or ""
+        remember = dict(act.get("remember") or {})
+    except Exception as exc:
+        logger.warning("session-moment reply failed: %s", str(exc)[:200])
+
+    # Fall back to the lesson the coach already prepared for the case where he
+    # says nothing: §4 of the scope -- skipping must not cost him the lesson.
+    if not reply_text:
+        reply_text = decision.get("if_skipped") or ""
 
     from datetime import datetime, timezone
     await db.coach_sessions.update_one(
         {"session_id": request.session_id},
         {"$set": {
-            f"coaching_decisions.{index}.outcome": request.reason_key,
+            # The evidence: what he actually did. Not a diagnosis.
+            f"coaching_decisions.{index}.outcome": (
+                answered_with["text"] or answered_with["option"]
+                or (" ".join(answered_with["moves"]) if answered_with["moves"]
+                    else "skipped")),
+            f"coaching_decisions.{index}.answered_with": answered_with,
+            f"coaching_decisions.{index}.coach_replied": reply_text,
+            # The reading, kept apart from the evidence and labelled.
+            f"coaching_decisions.{index}.tentative_reading":
+                remember.get("interpretation") or "",
+            f"coaching_decisions.{index}.demonstrated":
+                remember.get("observation") or "",
+            f"coaching_decisions.{index}.alternatives_open":
+                list(remember.get("alternatives_open") or []),
             f"coaching_decisions.{index}.answered_at":
                 datetime.now(timezone.utc).isoformat(),
         }},
     )
 
     return {
-        "reason_key": request.reason_key,
-        "coach_said": _reason_follow_up(request.reason_key),
-        "reveal": reveal,
+        "answered_with": answered_with,
+        "coach_said": reply_text,
+        "action": act.get("kind") or "",
+        "input_mode": act.get("input_mode") or "none",
+        "options": list(act.get("options") or []),
+        "demonstrated": remember.get("observation") or "",
+        "tentative_reading": remember.get("interpretation") or "",
+        "alternatives_open": list(remember.get("alternatives_open") or []),
     }
+
+
+class SessionLineRequest(BaseModel):
+    """The student plays out the line he had in mind. The engine does not reply."""
+
+    session_id: str
+    fen_before: str
+    moves: List[str] = []
+
+
+@router.post("/session-moment/line")
+async def play_session_moment_line(
+    request: SessionLineRequest,
+    user: User = Depends(get_current_user),
+):
+    """Validate a line the student is showing, without the engine answering it.
+
+    Straight passthrough to the validator the Game Review conversation already
+    uses: when he is demonstrating what he intended, both sides of the line are
+    his, because what we are trying to learn is the reply HE expected.
+    """
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+    session_doc = await db.coach_sessions.find_one(
+        {"session_id": request.session_id}, {"_id": 0, "user_id": 1})
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session_doc.get("user_id") != user.user_id:
+        raise HTTPException(status_code=403, detail="Not your session")
+
+    from coach_play.session_coaching import demonstration_line
+
+    return demonstration_line(request.fen_before, request.moves)
 
 
 @router.get("/session-objective/{session_id}")

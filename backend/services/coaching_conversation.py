@@ -125,6 +125,14 @@ class GameConversationState:
     conversations_so_far: int = 0
     budget: int = DEFAULT_GAME_BUDGET
     asked_plies: Tuple[int, ...] = ()
+    # Where this is happening. A review is read at leisure and the student has
+    # all the time he wants; a live game is interrupted mid-think and he has to
+    # go back to playing. That changes what is worth saying, so the coach is
+    # told which it is instead of the caller trying to script around it.
+    situation: str = "review"
+    # Whether the one question this game allows has already been used. The
+    # product owns the interruption budget; the coach owns what to do inside it.
+    asks_spent: bool = False
 
     @property
     def budget_spent(self) -> bool:
@@ -383,9 +391,23 @@ def describe_student(student: StudentContext, state: GameConversationState) -> s
                      "student playing for real. Answer them and build on them in "
                      "this conversation, but do not conclude a lasting trait from "
                      "them and do not say he 'often' or 'usually' does anything.")
+    if state.situation == "live_game":
+        lines.append(
+            "WHERE YOU ARE: this is not a review. The game is still going and he "
+            "is sitting at the board about to move again. So: keep it to two "
+            "sentences; do not ask him to work through a long line now; and "
+            "remember that silence is usually right -- you are allowed to let a "
+            "moment go by and keep it for afterwards. Speak here only if it is "
+            "worth stopping his game for.")
+        if state.asks_spent:
+            lines.append(
+                "You have already asked him something this game. Do not ask "
+                "again -- if this moment is worth a word, say the thing or let "
+                "it go.")
     if state.conversations_so_far:
+        where = "this game" if state.situation == "live_game" else "this review"
         lines.append(f"You have already had {state.conversations_so_far} conversation(s) "
-                     f"in this review; the budget is {state.budget}.")
+                     f"in {where}; the budget is {state.budget}.")
     if not lines:
         lines.append("This is the first time you are speaking to this student. You know "
                      "nothing about him yet beyond this position.")
