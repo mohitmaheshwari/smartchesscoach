@@ -60,7 +60,12 @@ const OpeningLesson = () => {
   
   const [lesson, setLesson] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [practiceOpen, setPracticeOpen] = useState(false);
+  // The coach's "Practise it" link lands on the board, not on the lesson again.
+  const practiceRequested = new URLSearchParams(location.search).get("practice") === "1";
+  const [practiceOpen, setPracticeOpen] = useState(practiceRequested);
+  const [practiceDone, setPracticeDone] = useState(false);
+  const practiceRef = useRef(null);
+  const lessonRecordedRef = useRef(null);
   
   // Learning state
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
@@ -291,11 +296,44 @@ const OpeningLesson = () => {
     toast.success(`Practised: ${selectedTrap?.name}.`);
   }, [selectedTrap]);
 
+  // The coach only knows a lesson was done if the page says so, once a visit.
+  const recordLesson = useCallback((objectiveKey) => {
+    if (lessonRecordedRef.current === openingKey) return;
+    lessonRecordedRef.current = openingKey;
+    fetch(`${API}/openings/${openingKey}/progress`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ objective: objectiveKey || null }),
+    }).catch(() => {
+      // Not worth interrupting the student; let the next finish try again.
+      lessonRecordedRef.current = null;
+    });
+  }, [openingKey]);
+
+  // The chapter built from the student's own games is the lesson the coach
+  // recommended. The rest of the thread is the opening around it.
+  const onChapterComplete = useCallback((chapter) => {
+    if (chapter?.objective_key) recordLesson(chapter.objective_key);
+  }, [recordLesson]);
+
+  const openPractice = useCallback(() => {
+    setPracticeOpen(true);
+    setTimeout(() => {
+      practiceRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }, 80);
+  }, []);
+
+  useEffect(() => {
+    if (!loading && lesson && practiceRequested) openPractice();
+  }, [loading, lesson, practiceRequested, openPractice]);
+
   // Finishing the thread hands the student straight to practice instead of
   // leaving them to find a tab.
   const onGuidedComplete = useCallback(() => {
+    recordLesson(null);
     setPracticeOpen(true);
-  }, []);
+  }, [recordLesson]);
 
   const startGuidedPractice = useCallback(() => {
     trackCurriculum(ANALYTICS_EVENTS.EXPLANATION_COMPLETED, {
@@ -305,8 +343,8 @@ const OpeningLesson = () => {
       origin: "lesson_route",
       is_recommended: false,
     });
-    setPracticeOpen(true);
-  }, [openingKey]);
+    openPractice();
+  }, [openingKey, openPractice]);
   
   if (loading) {
     return (
@@ -388,17 +426,29 @@ const OpeningLesson = () => {
             opening={opening}
             plan={plan}
             onComplete={onGuidedComplete}
+            onChapterComplete={onChapterComplete}
             onStartPractice={startGuidedPractice}
           />
 
           {/* Practice is where the thread ends, not somewhere to go looking. */}
           {practiceOpen && (
-            <div data-testid="lesson-practice">
+            <div data-testid="lesson-practice" ref={practiceRef} className="scroll-mt-24">
               <InteractivePractice
                 openingKey={openingKey}
                 openingName={opening.name}
                 userColor={opening.player_color || requestedPlayerColor || opening.color}
+                objective={requestedObjective}
+                onFinished={() => setPracticeDone(true)}
               />
+              {practiceDone && (
+                <Button
+                  className="experience-primary mt-4 w-full sm:w-auto"
+                  onClick={() => navigate("/openings")}
+                  data-testid="lesson-see-next"
+                >
+                  See what comes next
+                </Button>
+              )}
             </div>
           )}
         </div>

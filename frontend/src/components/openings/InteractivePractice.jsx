@@ -80,7 +80,9 @@ const MoveIndicator = ({ type, square, orientation, boardSize }) => {
   );
 };
 
-const InteractivePractice = ({ openingKey, openingName, userColor, onClose }) => {
+// `objective` is the coach's key for one decision from the student's own games:
+// the session then starts on that position and asks for that one move.
+const InteractivePractice = ({ openingKey, openingName, userColor, objective, onClose, onFinished }) => {
   const boardRef = useRef(null);
   const boardContainerRef = useRef(null);
   const groundRef = useRef(null);
@@ -317,6 +319,7 @@ const InteractivePractice = ({ openingKey, openingName, userColor, onClose }) =>
         if (data.complete) {
           // Practice completed!
           setCompleted(true);
+          onFinished?.(data);
           setFen(data.fen);
           setMoveIndicator({ type: "book", square: dest });
           groundRef.current?.set({
@@ -458,8 +461,11 @@ const InteractivePractice = ({ openingKey, openingName, userColor, onClose }) =>
         userColor === "white" || userColor === "black"
           ? `?player_color=${userColor}`
           : "";
+      const objectiveQuery = objective
+        ? `${colorQuery ? "&" : "?"}objective=${encodeURIComponent(objective)}`
+        : "";
       const res = await fetch(
-        `${API}/openings/${openingKey}/practice/start${colorQuery}`,
+        `${API}/openings/${openingKey}/practice/start${colorQuery}${objectiveQuery}`,
         {
         method: "POST",
         credentials: "include"
@@ -503,7 +509,11 @@ const InteractivePractice = ({ openingKey, openingName, userColor, onClose }) =>
         if (data.hint) {
           setHint(data.hint);
         }
-        
+
+        if (data.prompt) {
+          setFeedback({ type: "prompt", message: data.prompt });
+        }
+
         // Set up board for user's move after a brief delay
         schedule(() => {
           setupUserMove(data.fen);
@@ -519,7 +529,7 @@ const InteractivePractice = ({ openingKey, openingName, userColor, onClose }) =>
     } finally {
       if (ownsRequest()) setLoading(false);
     }
-  }, [openingKey, userColor, setupUserMove, invalidateAsyncWork, schedule]);
+  }, [openingKey, userColor, objective, setupUserMove, invalidateAsyncWork, schedule]);
   
   // Get hint
   const getHint = useCallback(async () => {
@@ -632,7 +642,7 @@ const InteractivePractice = ({ openingKey, openingName, userColor, onClose }) =>
                 exit={{ opacity: 0 }}
                 className={`mt-4 p-3 rounded-lg ${
                   feedback.type === "correct" ? "bg-green-500/10 border border-green-500/30" :
-                  feedback.type === "success" ? "bg-primary/10 border border-primary/30" :
+                  feedback.type === "success" || feedback.type === "prompt" ? "bg-primary/10 border border-primary/30" :
                   "bg-red-500/10 border border-red-500/30"
                 }`}
               >
