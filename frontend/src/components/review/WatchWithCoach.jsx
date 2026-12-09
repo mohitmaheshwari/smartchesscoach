@@ -62,7 +62,7 @@ const LINE_STYLE = {
   trap: line("Trap", "yellow"),
   book: line("Main move", "green"),
   known_trap: line("The trap", "yellow"),
-  looks_free: line("Looks free", "red"),
+  looks_free: line("The capture", "red"),
   best: line("Best move", "green"),
   // Your move was played, but the line after it did not happen: the punishment
   // the opponent missed (2026-12-08). Never labelled "In the game".
@@ -80,7 +80,7 @@ function styleFor(stop, board) {
   return LINE_STYLE[board] || null;
 }
 
-const STOP_KIND = { opening: "The opening", known_trap: "A known trap", looks_free: "Looks free" };
+const STOP_KIND = { opening: "The opening", known_trap: "A known trap", looks_free: "Why not take?" };
 
 /** [from, to] of a SAN move in a position, or null. */
 function squaresOf(fen, san) {
@@ -98,7 +98,7 @@ const ANSWER_NOTE = {
   your_level_2: "That is another natural move at your level.",
   stronger: "That is the move stronger players look at.",
   book: "That is a main move here.",
-  looks_free: "That capture looks free.",
+  looks_free: "That is the capture nobody played.",
   best: "That is the best move here.",
 };
 

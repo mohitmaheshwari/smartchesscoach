@@ -584,6 +584,33 @@ Measured on 10 of the test user's games (picker only, 2026-12-09): 83 stops, 43 
 on the opponent's moves; 3e443f97 and 5ae61126 go from 0 stops to 2 each. Dry run with
 the writer on e61fceff: 9 stops (was 4), all 9 pass every check. Session schema 5.
 
+### 9.10 Any capture whose line is bad for the taker (Mohit, 2026-12-09)
+
+Mohit: "trapped piece, it should actually teach the line where there is a capture from
+any Stockfish point of view but the line is bad for who captures."
+
+This replaces which captures 9.9 tries. Was: only a capture Maia gave at least 10% at the
+player's rating, and only one that won at least a pawn on the exchange. Now:
+
+- **Every capture on the board is tried**, natural to Maia or not, as long as it does not
+  lose material on the exchange (a capture that loses material at once, such as a queen
+  taking a defended pawn, shows its loss on the board already and is left out).
+- **Stockfish decides** whether it is bad for the taker, by the rules 9.9 kept: it costs
+  at least 150 and the taker is no longer clearly better, the loss (material, mate or a
+  trapped piece) shows within the opponent's first three replies, the game's move was
+  good, and the capture's line ends clearly worse than the game's. Both sides. One
+  capture per position: the most natural, then the costliest.
+- **Words:** a capture that wins material at once is told as looking free; an even trade
+  is told as looking like a fair trade, never as free. The stop is labelled "Why not
+  take?" and its line "The capture".
+
+Measured on the 9 test games (picker only, 2026-12-09): 34 captures cost the taker at the
+screen; 12 become stops (was 3), 9 of them new. 21 are dropped because the loss does not
+show within the opponent's first three replies (the "next 2 to 3 moves" of 9.9); 1 because
+the verdict did not survive the deeper check. Dry run with the writer on 5ae61126: 4 stops,
+all pass every check; the new one is 11...Nxd5, an even trade that loses the queen to
+Bxd8. Session schema 6.
+
 ## 10. The Watch page: every game, with its time (Mohit, 2026-12-09)
 
 Mohit: "i need an option to see games watch with coach directly on site with ETA".

@@ -19,11 +19,11 @@ Numbers are the probe's. Where they came from:
   MIN_PLY 12      Maia has no move history, so its opening picks are weak (Round 1).
   60 / 150       "good" <= 60 cp lost; "fails" >= 150 lost AND the mover is no
                   longer clearly better (> 150) after it.
-  looks free      a capture Maia gives at least LOOKS_FREE_P at the player's
-                  rating that wins at least LOOKS_FREE_SEE on the exchange. Measured
-                  2026-12-04 on the 50 Round 2 games: 31 such captures were avoided
-                  with a good move; 16 show the loss within the opponent's first
-                  three moves of Stockfish's line (lines.loss_shows_early).
+  looks free      any capture that does not lose material on the exchange
+                  (see_gain >= CAPTURE_SEE_MIN), whether or not Maia finds it natural:
+                  Stockfish decides whether its line is bad for the taker (9.10, Mohit
+                  2026-12-09). Was: a capture Maia gave at least 10% that won at least a
+                  pawn on the exchange. On the 9 test games: 12 capture stops, was 3.
 """
 from __future__ import annotations
 
@@ -43,8 +43,12 @@ STRONG = 400
 STRONG_CAP = 2100
 MIN_PLY = 12
 NAT_P = 0.10
-LOOKS_FREE_P = 0.10    # 0.15 would lose the trapped-queen example (Qxb2 at 10%)
-LOOKS_FREE_SEE = 100
+# Any capture that does not lose material on the exchange (Mohit, 2026-12-09: "teach the
+# line where there is a capture from any Stockfish point of view but the line is bad for
+# who captures"). Was LOOKS_FREE_P = 0.10 (Maia must find it natural) and
+# LOOKS_FREE_SEE = 100 (it must win a pawn on the exchange). A capture that loses
+# material on the exchange is left out: its loss is on the board already.
+CAPTURE_SEE_MIN = 0
 GOOD = 60
 FAIL = 150
 CLEARLY_BETTER = 150
@@ -75,15 +79,11 @@ def maia_natural_moves(provider) -> NaturalMoves:
 
 
 def looks_free(board: chess.Board, natural_top: Sequence[Tuple[str, float]]) -> List[Tuple[str, float]]:
-    """Natural captures that win material on the spot: the "looks free" part, board only."""
-    out = []
-    for u, p in natural_top:
-        if p < LOOKS_FREE_P:
-            continue
-        mv = chess.Move.from_uci(u)
-        if mv in board.legal_moves and board.is_capture(mv) and see_gain(board, mv) >= LOOKS_FREE_SEE:
-            out.append((u, p))
-    return out
+    """Every capture that does not lose material on the exchange, with Maia's probability
+    at the player's rating (0 when Maia does not list it). Board only; Stockfish judges later."""
+    p = {u: q for u, q in natural_top}
+    return [(mv.uci(), p.get(mv.uci(), 0.0)) for mv in board.legal_moves
+            if board.is_capture(mv) and see_gain(board, mv) >= CAPTURE_SEE_MIN]
 
 
 def _screen_one(eng: chess.engine.SimpleEngine, board: chess.Board, mv: chess.Move,
@@ -151,7 +151,8 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         fails = [(u, p) for u, p in r.get("looks_free") or []
                  if L.get(u, 0) >= FAIL and not still_fine(u)]
         if fails and lm <= GOOD:
-            u, p = max(fails, key=lambda x: x[1])
+            # One capture per position: the most natural, then the costliest.
+            u, p = max(fails, key=lambda x: (x[1], L.get(x[0], 0)))
             free_rows.append({**r, "kinds": ["looks_free"], "free_move": u, "weight": p})
         # The good move to show: the stronger players' move when it is good, else the
         # best move. 2026-12-04, game 70d16650: Ne4 threw away +3, but stronger
@@ -242,6 +243,9 @@ def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[che
         "is_user": r["is_user"], "kinds": [kind], "weight": r["weight"], "levels": r["levels"],
         "best_san": board.san(chess.Move.from_uci(r["B"])) if r["B"] else None,
         "branches": [played, alt], "trap": None,
+        # What the capture wins on the exchange, so the words say "wins material at
+        # once" only when it does (an even trade is told as a trade).
+        "capture_gain": (see_gain(board, chess.Move.from_uci(other[0])) if kind == "looks_free" else None),
     }
 
 
