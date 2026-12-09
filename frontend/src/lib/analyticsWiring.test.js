@@ -21,7 +21,7 @@ describe("analytics identity lifecycle wiring", () => {
     }
   );
 
-  test.each(["pages/Onboarding.jsx", "pages/ImportGames.jsx"])(
+  test.each(["pages/ActivationHub.jsx", "pages/ImportGames.jsx"])(
     "%s emits import completion through the canonical registry",
     (relativePath) => {
       const file = source(relativePath);
