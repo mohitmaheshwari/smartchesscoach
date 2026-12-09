@@ -65,7 +65,9 @@ _FAMILY_END = re.compile(
 # ── naming and grouping ─────────────────────────────────────────────────────
 
 def is_unnamed(name: Optional[str]) -> bool:
-    return bool(_UNNAMED.match(str(name or "")))
+    text = str(name or "")
+    # chess.com names a game from a set-up position "From Position - None".
+    return bool(_UNNAMED.match(text)) or text.lower().startswith("from position")
 
 
 def _strip_variation(name: str) -> str:
@@ -108,6 +110,36 @@ def family_of(opening_name: Optional[str]) -> Optional[Dict[str, Optional[str]]]
             "lesson_key": None}
 
 
+NAMING_PLIES = 24
+
+
+def name_from_pgn(pgn: Optional[str]) -> Optional[str]:
+    """The Lichess name of the deepest named position in the game's first
+    moves. Lichess imports store no opening name at all (0 of 2,013 measured
+    2026-11-25), so without this those games fell out of every family."""
+    if not pgn:
+        return None
+    import io
+    import chess.pgn
+    from services.lichess_openings_local import name_for_fen
+    try:
+        game = chess.pgn.read_game(io.StringIO(pgn))
+    except Exception:
+        return None
+    if game is None or game.headers.get("FEN"):
+        return None
+    board = game.board()
+    named = None
+    for i, move in enumerate(game.mainline_moves()):
+        if i >= NAMING_PLIES:
+            break
+        board.push(move)
+        hit = name_for_fen(board.fen())
+        if hit:
+            named = hit[0]
+    return named
+
+
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower().replace("'", "")).strip("_")
 
@@ -126,8 +158,17 @@ def _colour(value: Any) -> Optional[str]:
 
 
 def _game_date(game: Mapping[str, Any]) -> str:
-    return str(game.get("date_played_iso") or game.get("played_at_utc")
-               or game.get("imported_at") or "")
+    # played_at_utc is on every game; date_played_iso is missing on every
+    # Lichess import (651 of 1,068 on one account, 2026-12-09), so sorting
+    # on it dropped the student's newest games out of the window.
+    for field in ("played_at_utc", "date_played_iso", "imported_at"):
+        value = game.get(field)
+        if isinstance(value, datetime):
+            value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            return value.isoformat()
+        if value:
+            return str(value)
+    return ""
 
 
 def group_games(games: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -148,6 +189,7 @@ def group_games(games: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
             "family_key": fam["family_key"], "name": fam["name"],
             "player_color": colour, "lesson_key": fam["lesson_key"],
             "game_ids": [], "variations": Counter(), "last_played": "",
+            "lessons": Counter(),
         })
         gid = g.get("game_id")
         if gid in game_family:
@@ -156,10 +198,13 @@ def group_games(games: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
         entry["game_ids"].append(gid)
         entry["variations"][str(g.get("opening")).strip()] += 1
         entry["last_played"] = max(entry["last_played"], _game_date(g))
-        # A family's lesson is the one its games resolve to most; a lesson
-        # found for any one variation is better than none.
-        if not entry["lesson_key"] and fam["lesson_key"]:
-            entry["lesson_key"] = fam["lesson_key"]
+        entry["lessons"][fam["lesson_key"]] += 1
+    # A family links to a lesson only when most of its games resolve to that
+    # lesson: "Queens Pawn Opening" games that are mostly Blackmar-Diemer
+    # must not be sent to the Chigorin lesson because one of them was.
+    for entry in families.values():
+        lesson, n = entry["lessons"].most_common(1)[0]
+        entry["lesson_key"] = lesson if lesson and n * 2 > len(entry["game_ids"]) else None
     return {"families": families, "unnamed_games": unnamed,
             "game_family": game_family}
 
@@ -204,7 +249,17 @@ def habit_objective(habit: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     side = _colour(habit.get("side"))
     move_number = int(fen.split()[5]) if len(fen.split()) >= 6 else None
-    same_position = int(measured.get("positions") or 0) == 1
+    # "Again" is only true of the same position. A habit groups positions
+    # that share a better move's squares, which measured 2026-12-09 put a
+    # move-9 middlegame beside a move-5 opening position; those are not the
+    # same decision, so only the instances at the shown position count.
+    target = " ".join(fen.split()[:4])
+    instances = [i for i in (measured.get("instances") or [])
+                 if " ".join(str(i.get("fen") or "").split()[:4]) == target]
+    games = len({i.get("game_id") for i in instances})
+    if games < MIN_GAMES_FOR_AGAIN:
+        return None
+    same_position = True
     return {
         "key": f"opening:{side}:{habit.get('line')}:{habit.get('idea')}",
         "player_color": side,
@@ -216,24 +271,53 @@ def habit_objective(habit: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "better": [chess.square_name(better_mv.from_square), chess.square_name(better_mv.to_square)],
         "games": games,
         "same_position": same_position,
-        "game_ids": list(measured.get("game_ids") or []),
-        "instances": list(measured.get("instances") or []),
+        "game_ids": [i.get("game_id") for i in instances],
+        "instances": instances,
         "example_game_id": habit.get("game_id"),
         "review_url": habit.get("review_url"),
     }
 
 
+def authored_idea_at(lesson_key: Optional[str], fen: str, move_san: str) -> Optional[str]:
+    """The lesson's own explanation of `move_san`, only when the lesson
+    reaches this exact position. Matching on the move alone put the idea for
+    a d4 from another position under a student's d4 (seen 2026-12-09)."""
+    if not lesson_key or not fen or not move_san:
+        return None
+    from services.opening_theory_json_service import get_all_lesson_move_paths
+    target = " ".join(fen.split()[:4])
+    want = _legal_san(fen, move_san)
+    if want is None:
+        return None
+    try:
+        paths = get_all_lesson_move_paths(lesson_key)
+    except Exception:
+        return None
+    for path in paths:
+        board = chess.Board()
+        for step in path:
+            try:
+                mv = board.parse_san(str(step.get("move") or ""))
+            except ValueError:
+                break
+            if " ".join(board.fen().split()[:4]) == target and mv == want:
+                idea = str(step.get("explanation") or "").strip()
+                return idea or None
+            board.push(mv)
+    return None
+
+
 def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
                     idea: Optional[str]) -> Dict[str, str]:
     side = "White" if obj["player_color"] == "white" else "Black"
-    where = f"your {family_name}" if family_name else "your opening"
+    where = f"the {family_name} as {side}" if family_name else f"your games as {side}"
     if obj["same_position"]:
         why = (f"The same position came up in {obj['games']} of your games as {side}. "
-               f"Each time you played {obj['played_san']}; {obj['better_san']} was the stronger choice.")
+               f"Each time you played {obj['played_san']}; {obj['better_san']} was the stronger choice.")  # allow-noncentral-caption: a count and two moves, no chess explanation
     else:
-        why = (f"In {obj['games']} of your games as {side}, at a similar point, you played "
-               f"a move like {obj['played_san']} when {obj['better_san']} was the stronger choice.")
-    title = idea or f"Find the stronger move at move {obj['move_number']} of {where}"
+        why = (f"In {obj['games']} of your games as {side}, at a similar point, you played "  # allow-noncentral-caption: a count and two moves, no chess explanation
+               f"a move like {obj['played_san']} when {obj['better_san']} was the stronger choice.")  # allow-noncentral-caption: a count and two moves, no chess explanation
+    title = idea or f"Find the stronger move at move {obj['move_number']} of {where}"  # allow-noncentral-caption: a count and two moves, no chess explanation
     return {"title": title, "why": why}
 
 
@@ -286,6 +370,21 @@ def recommendation_status(studied: Mapping[str, Any], instance_dates: List[datet
 
 # ── assembly ────────────────────────────────────────────────────────────────
 
+async def _name_unnamed(db, user_id: str, games: List[Dict[str, Any]]) -> None:
+    """Fill `opening` from the moves for games stored without a name."""
+    ids = [g["game_id"] for g in games if is_unnamed(g.get("opening")) and g.get("game_id")]
+    if not ids:
+        return
+    pgns = {}
+    async for g in db.games.find({"user_id": user_id, "game_id": {"$in": ids}},
+                                 {"_id": 0, "game_id": 1, "pgn": 1}):
+        pgns[g["game_id"]] = g.get("pgn")
+    for g in games:
+        if g.get("game_id") in pgns:
+            g["opening"] = name_from_pgn(pgns[g["game_id"]]) or g.get("opening")
+            g["opening_named_from_moves"] = True
+
+
 async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
     from services.opening_library_service import (
         OPENING_DATABASE,
@@ -294,10 +393,13 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
     )
 
     games = await db.games.find(
-        {"user_id": user_id},
+        # Games against the coach are practice, often from a set position;
+        # the repertoire is what the student plays in real games.
+        {"user_id": user_id, "platform": {"$ne": "coach"}},
         {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1,
          "date_played_iso": 1, "played_at_utc": 1, "imported_at": 1},
-    ).sort("date_played_iso", -1).limit(GAMES_READ).to_list(GAMES_READ)
+    ).sort("played_at_utc", -1).limit(GAMES_READ).to_list(GAMES_READ)
+    await _name_unnamed(db, user_id, games)
     grouped = group_games(games)
     families = grouped["families"]
     game_family = grouped["game_family"]
@@ -315,6 +417,32 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
         res = resolve_teachable_opening(key) if key else None
         mastery_by_key[(res or {}).get("public_lesson_key") or key] = row
 
+    # The habits were measured over the coach file's own window, which can
+    # reach games older than this page's; read those games directly so each
+    # habit still has a family and dated evidence.
+    habit_ids = {g for h in habits for g in (((h.get("measured") or {}).get("game_ids")) or [])}
+    missing = [g for g in habit_ids if g not in game_date]
+    outside_window: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    if missing:
+        extra = await db.games.find(
+            {"user_id": user_id, "game_id": {"$in": missing}},
+            {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1,
+             "date_played_iso": 1, "played_at_utc": 1, "imported_at": 1},
+        ).to_list(len(missing))
+        await _name_unnamed(db, user_id, extra)
+        for g in extra:
+            game_date[g.get("game_id")] = _as_dt(_game_date(g))
+            fam = family_of(g.get("opening"))
+            colour = _colour(g.get("user_color"))
+            if fam and colour:
+                key = (colour, fam["family_key"])
+                game_family.setdefault(g.get("game_id"), key)
+                if key not in families:
+                    # Named for the objective only; not counted in the
+                    # repertoire, which describes this page's window.
+                    outside_window.setdefault(key, {**fam, "player_color": colour,
+                                                    "game_ids": []})
+
     # Objectives, most expensive habit first (the coach file's own order).
     objectives = []
     habits_by_family: Dict[Tuple[str, str], int] = defaultdict(int)
@@ -323,7 +451,7 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
         if obj is None:
             continue
         fam_key = _habit_family(habit, game_family)
-        fam = families.get(fam_key) if fam_key else None
+        fam = (families.get(fam_key) or outside_window.get(fam_key)) if fam_key else None
         if fam_key:
             habits_by_family[fam_key] += 1
         obj["family"] = fam
@@ -357,6 +485,7 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
         repertoire[colour].append({
             "family_key": fam["family_key"],
             "name": fam["name"],
+            "player_color": colour,
             "games": n,
             "variations": [{"name": v, "games": c} for v, c in
                            fam["variations"].most_common(FAMILY_VARIATIONS_SHOWN)
@@ -468,7 +597,7 @@ def _recommend(objectives, families, mastery_by_key, game_date, OPENING_DATABASE
         if lesson_key:
             res = resolve_teachable(lesson_key)
             lesson = OPENING_DATABASE.get((res or {}).get("public_lesson_key") or lesson_key)
-        idea = authored_idea(lesson.get("canonical_key"), obj["better_san"]) if lesson else None
+        idea = authored_idea_at(lesson.get("canonical_key"), obj["fen"], obj["better_san"]) if lesson else None
         text = _objective_text(obj, (fam or {}).get("name"), idea)
         if lesson_key and lesson:
             href = f"/openings/{lesson_key}?player_color={obj['player_color']}"
@@ -560,10 +689,11 @@ def _assessment(games, families, unnamed, objectives, rec) -> Dict[str, Any]:
         head = (f"One early decision keeps costing you in your {fam_name}."
                 if fam_name else "One early decision keeps costing you.")
         body.append(f"At move {o['move_number']} you have chosen {o['played_san']} in "
-                    f"{o['games']} games; {o['better_san']} was stronger.")
+                    f"{o['games']} games; {o['better_san']} was stronger.")  # allow-noncentral-caption: a count and two moves, no chess explanation
         if len(objectives) > 1:
-            body.append(f"There are {len(objectives) - 1} more repeated early decisions on file; "
-                        "we take them one at a time.")
+            more = len(objectives) - 1
+            body.append(f"There {'is' if more == 1 else 'are'} {more} more repeated early "
+                        f"decision{'' if more == 1 else 's'} on file; we take them one at a time.")
     else:
         head = "No early decision has repeatedly cost you so far."
         body.append("That is a reading of your games, not a verdict: it can change as more games arrive.")
@@ -625,8 +755,12 @@ def _recent(games, families, game_family, objectives, mastery_by_key, game_date)
                             "fen": inst.get("fen"), "line_san": [],
                             "text": f"The position from your lesson came up again and you chose "
                                     f"{obj['played_san']} again."})
-    # A family met for the first time in the window.
+    # A family met once in the whole window. Said as what it is -- the first
+    # in these games -- since older games may hold more of it. One at most,
+    # so a student who tries many lines does not get a list of novelties.
     for g in games[:20]:
+        if any(e["event"] == "new_opening" for e in out):
+            break
         key = game_family.get(g.get("game_id"))
         fam = families.get(key) if key else None
         if fam and len(fam["game_ids"]) == 1:
@@ -634,6 +768,7 @@ def _recent(games, families, game_family, objectives, mastery_by_key, game_date)
             out.append({"game_id": g.get("game_id"), "date": d.date().isoformat() if d else None,
                         "family_key": fam["family_key"], "player_color": fam["player_color"],
                         "event": "new_opening", "move_number": None, "fen": None, "line_san": [],
-                        "text": f"A new opening for you: the {fam['name']} as {fam['player_color'].title()}."})
+                        "text": f"Your only {fam['name']} as {fam['player_color'].title()} "
+                                f"in your last {len(games)} games."})
     out.sort(key=lambda e: e["date"] or "", reverse=True)
     return out[:RECENT_DEVELOPMENTS_SHOWN]

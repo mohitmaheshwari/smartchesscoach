@@ -1,0 +1,237 @@
+"""The personal opening coach (T1): claims it must and must not make.
+
+Each test pins one rule from the brief's section 3 or a defect measured on
+real accounts on 2026-12-09.
+"""
+import asyncio
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+
+import chess
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from services import opening_coach as oc  # noqa: E402
+
+
+# ── a tiny in-memory stand-in for the motor collections this reads ──────────
+
+class _Cursor:
+    def __init__(self, rows):
+        self.rows = list(rows)
+
+    def sort(self, field, direction):
+        def key(r):
+            v = r.get(field)
+            return (v is not None, v if v is not None else datetime.min.replace(tzinfo=timezone.utc))
+        self.rows.sort(key=key, reverse=direction < 0)
+        return self
+
+    def limit(self, n):
+        self.rows = self.rows[:n]
+        return self
+
+    async def to_list(self, n):
+        return self.rows[:n] if n else self.rows
+
+    def __aiter__(self):
+        self._it = iter(self.rows)
+        return self
+
+    async def __anext__(self):
+        try:
+            return next(self._it)
+        except StopIteration:
+            raise StopAsyncIteration
+
+
+def _match(row, query):
+    for k, v in query.items():
+        if isinstance(v, dict):
+            if "$in" in v and row.get(k) not in v["$in"]:
+                return False
+            if "$ne" in v and row.get(k) == v["$ne"]:
+                return False
+        elif row.get(k) != v:
+            return False
+    return True
+
+
+class _Coll:
+    def __init__(self, rows=()):
+        self.rows = [dict(r) for r in rows]
+
+    def find(self, query, projection=None):
+        return _Cursor(dict(r) for r in self.rows if _match(r, query))
+
+    async def find_one(self, query, projection=None):
+        for r in self.rows:
+            if _match(r, query):
+                return dict(r)
+        return None
+
+
+class _DB:
+    def __init__(self, games=(), coach_files=(), mastery=()):
+        self.games = _Coll(games)
+        self.player_coach_files = _Coll(coach_files)
+        self.user_opening_mastery = _Coll(mastery)
+
+
+NOW = datetime(2026, 12, 9, tzinfo=timezone.utc)
+
+
+def _game(i, opening, colour="white", days_ago=None, platform="chess.com", pgn=None):
+    return {"user_id": "u1", "game_id": f"g{i}", "opening": opening, "user_color": colour,
+            "platform": platform, "pgn": pgn,
+            "played_at_utc": NOW - timedelta(days=days_ago if days_ago is not None else i)}
+
+
+# After 1.e4 e5 2.Nf3 Nc6 3.d4 exd4 -- white to play move 4.
+SCOTCH_FEN = "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4"
+
+
+def _habit(instances, san="Ng5", better="Bc4", fen=SCOTCH_FEN):
+    return {"side": "white", "line": "e4 Nf3", "idea": "Ng5", "san": san, "fen": fen,
+            "better_san": better, "game_id": instances[0]["game_id"],
+            "review_url": f"/game/{instances[0]['game_id']}?move=4",
+            "measured": {"games": len(instances), "positions": len({i['fen'] for i in instances}),
+                         "game_ids": [i["game_id"] for i in instances], "instances": instances}}
+
+
+# ── naming and grouping ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("name", [None, "", "Undefined", "unknown", "?", "From Position - None"])
+def test_internal_labels_are_never_a_family(name):
+    assert oc.is_unnamed(name)
+    assert oc.family_of(name) is None
+
+
+def test_variations_of_one_opening_are_one_family():
+    a = oc.family_of("Philidor Defense 3.Bc4")
+    b = oc.family_of("Philidor Defense")
+    assert a and b and a["family_key"] == b["family_key"]
+
+
+def test_a_game_counts_once_and_unnamed_games_are_counted_not_shown():
+    games = [_game(1, "Scotch Game"), _game(2, "Scotch Game 3...exd4"),
+             _game(2, "Scotch Game 3...exd4"),  # the same game twice
+             _game(3, "Undefined")]
+    grouped = oc.group_games(games)
+    fams = grouped["families"]
+    assert len(fams) == 1
+    (fam,) = fams.values()
+    assert len(fam["game_ids"]) == 2
+    assert grouped["unnamed_games"] == 1
+
+
+def test_familiarity_is_a_count_not_a_verdict():
+    assert [oc.familiarity(n) for n in (1, 3, 4, 9, 10)] == [
+        "rare", "rare", "occasional", "occasional", "regular"]
+
+
+# ── objectives ──────────────────────────────────────────────────────────────
+
+def test_one_game_is_never_an_objective():
+    habit = _habit([{"game_id": "g1", "move_number": 4, "fen": SCOTCH_FEN}])
+    assert oc.habit_objective(habit) is None
+
+
+def test_only_the_same_position_counts_as_again():
+    # Measured 2026-12-09: a habit grouped a move-5 opening position with a
+    # move-9 middlegame because their better moves shared squares.
+    other = "rnb1k1nr/pp2q1bp/4p1p1/3p1p2/3P1B2/2NB1N2/PPP1QPPP/R3K2R w KQkq - 2 9"
+    habit = _habit([{"game_id": "g1", "move_number": 4, "fen": SCOTCH_FEN},
+                    {"game_id": "g2", "move_number": 9, "fen": other}])
+    assert oc.habit_objective(habit) is None
+    habit = _habit([{"game_id": "g1", "move_number": 4, "fen": SCOTCH_FEN},
+                    {"game_id": "g2", "move_number": 9, "fen": other},
+                    {"game_id": "g3", "move_number": 4, "fen": SCOTCH_FEN}])
+    obj = oc.habit_objective(habit)
+    assert obj["games"] == 2 and obj["game_ids"] == ["g1", "g3"]
+
+
+def test_an_illegal_move_is_never_drawn():
+    habit = _habit([{"game_id": "g1", "move_number": 4, "fen": SCOTCH_FEN},
+                    {"game_id": "g2", "move_number": 4, "fen": SCOTCH_FEN}], better="Qxh7")
+    assert oc.habit_objective(habit) is None
+
+
+def test_the_lesson_idea_must_be_for_this_position():
+    # Bc4 is taught in the Italian, but from the start position it is not
+    # even legal; the idea must not be borrowed.
+    assert oc.authored_idea_at("italian-game", chess.STARTING_FEN, "Bc4") is None
+
+
+def test_status_never_claims_improvement():
+    studied = {"lesson_views": 1, "assisted": 0, "independent": 1,
+               "last_studied": NOW - timedelta(days=5), "last_practised": NOW - timedelta(days=4)}
+    assert oc.recommendation_status(studied, [NOW - timedelta(days=10)]) == "practised_independently"
+    assert oc.recommendation_status(studied, [NOW - timedelta(days=1)]) == "still_recurring"
+    assert oc.recommendation_status({}, []) == "new"
+
+
+# ── the whole read ──────────────────────────────────────────────────────────
+
+def _student(mastery=()):
+    games = [_game(i, "Scotch Game 3...exd4") for i in range(1, 7)]
+    games += [_game(10, "Undefined"), _game(11, "Caro-Kann Defense", "black"),
+              _game(12, "Scotch Game", platform="coach")]
+    inst = [{"game_id": f"g{i}", "move_number": 4, "fen": SCOTCH_FEN} for i in (1, 2, 3)]
+    return _DB(games=games, coach_files=[{"user_id": "u1", "openings": [_habit(inst)]}],
+               mastery=mastery)
+
+
+def test_the_page_read_is_honest_and_serialisable():
+    out = asyncio.run(oc.build_opening_coach(_student(), "u1"))
+    text = json.dumps(out)  # must not raise: no datetimes leak
+    lower = text.lower()
+    for banned in ("you know", "don't know", "don’t know", "win rate", "undefined"):
+        assert banned not in lower, banned
+    assert out["schema"] == oc.SCHEMA
+    assert out["assessment"]["games_read"] == 8  # the coach game is excluded
+    rec = out["recommendation"]
+    assert rec["objective"]["kind"] == "early_decision"
+    assert len(rec["evidence"]) >= oc.MIN_GAMES_FOR_AGAIN
+    assert {a["kind"] for a in rec["board"]["arrows"]} <= set(oc.ARROW_KINDS)
+    assert rec["status"] == "new"
+    families = out["repertoire"]["white"] + out["repertoire"]["black"]
+    assert sum(f["games"] for f in families) == 7  # unnamed game not in a family
+    assert "assessment" in out and "uncertainty" in out["assessment"]
+
+
+def test_practising_it_alone_moves_the_coach_on():
+    mastery = [{"user_id": "u1", "opening_key": "scotch-game", "lesson_views": 2,
+                "last_viewed": NOW - timedelta(hours=2),
+                "white_independent_practice_completions": 1,
+                "last_practice_evidence": {"player_color": "white", "status": "independent",
+                                           "recorded_at": NOW - timedelta(hours=1)}}]
+    out = asyncio.run(oc.build_opening_coach(_student(mastery), "u1"))
+    rec = out["recommendation"]
+    # The Ng5 objective is put to rest; the next recommendation is different.
+    assert rec is None or rec["objective"]["key"] != "opening:white:e4 Nf3:Ng5"
+
+
+def test_repeating_it_after_the_lesson_is_reported_not_hidden():
+    mastery = [{"user_id": "u1", "opening_key": "scotch-game", "lesson_views": 1,
+                "last_viewed": NOW - timedelta(days=4, hours=12)}]
+    out = asyncio.run(oc.build_opening_coach(_student(mastery), "u1"))
+    assert out["recommendation"]["status"] == "still_recurring"
+    events = [d["event"] for d in out["recent_developments"]]
+    assert "same_decision_again" in events
+
+
+def test_no_games_means_no_recommendation_and_says_so():
+    out = asyncio.run(oc.build_opening_coach(_DB(), "u1"))
+    assert out["recommendation"] is None
+    assert out["assessment"]["games_read"] == 0
+    assert out["assessment"]["uncertainty"]
+
+
+def test_coach_route_is_declared_before_the_opening_key_route():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "routes", "openings.py"), encoding="utf-8").read()
+    assert src.index('"/openings/coach"') < src.index('"/openings/{opening_key}"')

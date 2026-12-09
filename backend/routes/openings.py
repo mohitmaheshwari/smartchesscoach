@@ -92,6 +92,18 @@ async def get_opening_repertoire(user: User = Depends(get_current_user)):
     return repertoire
 
 
+@router.get("/openings/coach")
+async def get_opening_coach(user: User = Depends(get_current_user)):
+    """The personal opening coach: one read for the /openings landing page.
+
+    Declared before /openings/{opening_key}, which would otherwise take
+    "coach" as an opening key. Shape: services/opening_coach.py.
+    """
+    from services.opening_coach import build_opening_coach
+
+    return await build_opening_coach(db, user.user_id)
+
+
 @router.get("/openings/profile")
 async def get_user_opening_profile(user: User = Depends(get_current_user)):
     """Return the calling user's per-opening identity profile.
