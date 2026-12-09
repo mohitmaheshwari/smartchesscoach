@@ -704,3 +704,49 @@ Mohit: "I would want a Stockfish evaluation bar at the side too."
   newest position is searched, so the bar keeps up with the game playing.
 - Checkmate on the board fills the bar for the side that mated and reads "#". Where the
   browser cannot run the engine, the bar is not shown.
+
+## 15. Why each move of a line is played (Mohit, 2026-12-09)
+
+Mohit, on 48317aec move 12: "it just tells the line, but coach commentary should also tell
+why the line suggests something ... c3, it suggests a6, their best move, but what a6
+achieves for them, that kind of relative why in commentary would make it really exclusive."
+
+Was: a line was read as its moves, plus what they took and any named tactic.
+
+Now every move of a line can carry one reason, proved on the board before and after the
+move (`services/watch_session/purpose.py`). In order, the first that holds:
+
+1. It threatens mate: the moved piece mates next move, or the move opened the mating line.
+2. It attacks a piece that cannot just stay (attacked by something cheaper, or unguarded),
+   while the moved piece is safe. When another piece does the attacking, it says the piece
+   "can now be taken".
+3. It gives check.
+4. It pins a piece to the king, or to a bigger or unguarded piece behind it.
+5. It moves a piece away before a next move the other side got ready can hit it, or out
+   of an attack.
+6. It protects, blocks the attack on, or frees from attack one of its own pieces.
+7. It gets ready for a next move that would hit a piece that cannot stay, and that next
+   move was not already safe. Said only when the line answers it: the piece is moved away
+   later, or the next move is played.
+8. Castling (king safe), a rook to an open file, a knight or bishop's first move.
+
+A move with none of these gets no reason. Nothing is guessed.
+
+The example, as the player's own move card now reads it: "You play c3, blocking the attack
+on your pawn on b2. Your opponent answers a6, getting ready to push the pawn to b5, where
+it would attack your bishop on c4. Then you play Qd2. Then your opponent plays Bg4,
+bringing their bishop into the game. Then you play Be2, moving your bishop away before the
+pawn comes to b5 and hits it. Then your opponent plays Re8."
+
+- The move card (section 12) adds the reason after each move it names, unless a tactic
+  is already named there.
+- The coach's lines get the reasons as facts ("why moves in this line are played") and
+  say a move's reason with the move. The checker counts a reason written there as a fact.
+- A next move a reason looks ahead to is said as a piece going to a square ("push the
+  pawn to b5"), never as a move name, so the voice never moves the board early
+  (section 11). Squares named in the reasons are allowed in the words.
+- In the coach's lines a piece keeps its square only when it stands there at the stop
+  ("your bishop"), because the square checks read the stop position.
+- Known gap: a mate threat is said on the move card only. The coach's lines leave it out,
+  because the mate check holds any mate word a line's own mate does not back.
+- Sessions are rebuilt at schema 7.

@@ -36,7 +36,7 @@ def test_the_best_move_is_called_the_best_move_and_its_line_is_told_move_by_move
     r = judge_try(eng, START, "e4", mover_is_user=True)
     assert r["tier"] == "best" and r["line"] == ["e4", "e5", "Nf3"]
     assert r["say"] == ("e4 is the best move here. You play e4. Your opponent answers e5. "
-                        "Then you play Nf3. At the end of this line, you are about level.")
+                        "Then you play Nf3, attacking their pawn on e5. At the end of this line, you are about level.")
 
 
 def test_a_costly_move_is_a_mistake_and_names_the_better_move_and_what_is_taken():
