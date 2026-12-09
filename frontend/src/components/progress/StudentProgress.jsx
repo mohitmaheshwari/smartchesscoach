@@ -206,7 +206,7 @@ export function Strengths({ items }) {
         {items.map((item) => (
           <li
             key={item.text}
-            className="flex flex-wrap items-start justify-between gap-x-5 gap-y-1 py-3.5 first:pt-0 last:pb-0"
+            className="flex flex-wrap items-center justify-between gap-x-5 py-2 first:pt-0 last:pb-0"
           >
             <span className="flex min-w-0 flex-1 basis-[230px] items-start gap-3">
               <Star className="mt-1 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
@@ -215,7 +215,7 @@ export function Strengths({ items }) {
             {item.href && (
               <Link
                 to={item.href}
-                className="cg-link min-h-11 items-center pl-7 text-note sm:min-h-0 sm:pl-0 sm:pt-1"
+                className="cg-link min-h-11 items-center pl-7 text-note sm:pl-0"
               >
                 See the move <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>

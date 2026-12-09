@@ -84,7 +84,7 @@ export default function UnifiedProgress({ user }) {
         <header>
           <p className="cg-eyebrow">Progress</p>
           <h1 className="cg-title">
-            {nothingYet || failed ? "Your progress" : "What we are working on, and what is changing"}
+            {nothingYet || failed ? "Your progress" : "What your coach sees"}
           </h1>
           {readingMore > 0 && (
             <p className="mt-2 text-note text-muted-foreground" data-testid="progress-reading-more">
@@ -103,7 +103,7 @@ export default function UnifiedProgress({ user }) {
           <>
             <WorkingOn data={data.working_on} gamesRead={data.games?.read} onRetry={retry} />
             {data.change && (
-              <div className="grid items-start gap-5 md:gap-6 lg:grid-cols-2">
+              <div className="grid gap-5 md:gap-6 lg:grid-cols-2">
                 <WhatChanged data={data.change} since={data.working_on?.since} />
                 <Steps steps={data.steps} />
               </div>

@@ -92,7 +92,7 @@ function Loaded({ habits }) {
     <div className="space-y-5 pt-5" data-testid="progress-details-body">
       {habits?.length > 0 && (
         <section className="cg-panel p-5 md:p-6" data-testid="progress-habits">
-          <h3 className="font-heading text-lead text-foreground">What has been costing you</h3>
+          <h3 className="font-heading text-lead text-foreground">Other things I watch for</h3>
           <ul className="mt-3 divide-y divide-border/60">
             {habits.map((h) => (
               <li key={h.label} className="flex flex-wrap justify-between gap-x-5 gap-y-0.5 py-3">

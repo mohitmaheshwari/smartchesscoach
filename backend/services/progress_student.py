@@ -41,6 +41,8 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from db_filters import ACTIVE_GAMES_FILTER
+
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "progress_student.v1"
@@ -116,6 +118,8 @@ def _day(when: Optional[datetime]) -> Optional[str]:
 
 
 def _n(count: int, one: str) -> str:
+    if one == "time" and count in (1, 2):
+        return "once" if count == 1 else "twice"
     return f"{count} {one if count == 1 else one + 's'}"
 
 
@@ -244,8 +248,8 @@ def count_sentence(topic: str, where: str, games: Sequence[Mapping[str, Any]]) -
 # --------------------------------------------------------------------------
 async def _games_count(db, user_id: str) -> Dict[str, int]:
     total, read = await asyncio.gather(
-        db.games.count_documents({"user_id": user_id}),
-        db.games.count_documents({"user_id": user_id, "is_analyzed": True}),
+        db.games.count_documents({"user_id": user_id, **ACTIVE_GAMES_FILTER}),
+        db.games.count_documents({"user_id": user_id, **ACTIVE_GAMES_FILTER, "is_analyzed": True}),
     )
     being_read = 0
     if total > read:
@@ -260,7 +264,7 @@ _GAME = {"_id": 0, "game_id": 1, "played_at_utc": 1, "termination": 1, "result":
          "user_color": 1}
 # Games against the coach are played with the coach talking, so they can never
 # count as doing it alone. They carry platform "coach" (routes/coach_play.py).
-_OWN_GAMES = {"is_analyzed": True, "platform": {"$ne": "coach"}}
+_OWN_GAMES = {**ACTIVE_GAMES_FILTER, "is_analyzed": True, "platform": {"$ne": "coach"}}
 
 
 async def _own_games(db, user_id: str, since: Optional[datetime]) -> Dict[str, List[Dict[str, Any]]]:
@@ -368,16 +372,24 @@ def strengths_for(topic: Optional[str], moments: Sequence[Mapping[str, Any]],
     return out
 
 
-def other_habits(doc: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
-    """Every habit the coach file counted, as counts.
+def other_habits(doc: Optional[Mapping[str, Any]], topic: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Every habit the coach file counted besides the one above, as counts.
 
     The file also stores "Getting better" / "Showing up more" for each. Those
     come from several tests per student at one in ten, so one of them fires by
     luck routinely; they are not repeated here.
     """
+    from services.objective_practice import OBJECTIVE_ALIASES
+    from services.player_coach_habit import PRACTICE_KEY
+
+    # The same mistake is counted differently up the page (by the move there,
+    # by the game here), and two numbers for one thing read as a mistake.
+    shown = {topic, *(k for k, v in OBJECTIVE_ALIASES.items() if v == topic)}
     progress = (doc or {}).get("progress") or {}
     out = []
     for row in list(progress.get("habits") or []) + list(progress.get("kept") or []):
+        if topic and PRACTICE_KEY.get(row.get("pattern") or row.get("kind")) in shown:
+            continue
         measured = row.get("measured") or {}
         games, hit = measured.get("now_games"), measured.get("now_hit_games")
         if row.get("label") and isinstance(games, int) and isinstance(hit, int) and games:
@@ -467,8 +479,9 @@ def change_section(objective: Optional[Mapping[str, Any]],
     miss = next((g for g in rows if g["missed"]), None)
     game = ({"href": _game_link(miss["game_id"], miss.get("first_miss")),
              "label": "See the latest one"} if miss else None)
-    too_few = (f"You have played {_n(played, 'game')} since {day}. "
-               "That is too few to say whether it is changing.")
+    too_few = "That is too few to say whether it is changing."
+    if not fact or seen != played:
+        too_few = f"You have played {_n(played, 'game')} since {day}. {too_few}"
 
     if topic not in VERDICT_ALLOWED:
         if seen < ENOUGH_GAMES:
@@ -487,7 +500,8 @@ def change_section(objective: Optional[Mapping[str, Any]],
         return say(status, "About the same as before.",
                    "There are enough games to see a big change, and I do not see one yet.", fact, game)
     if seen >= ENOUGH_GAMES:
-        too_few = "The games so far could go either way, so I will not call it yet."
+        return say("too_close", "Too early to call.",
+                   "Your games so far could go either way.", fact, game)
     return say("not_enough", "Not enough games yet.", too_few, fact, game)
 
 
@@ -497,6 +511,7 @@ _IN_GAMES = {
     "no_clear_change": ("not_yet", "Not yet. About the same as before."),
     "counted": ("unknown", "I can count it, but not call it yet."),
     "not_enough": ("unknown", "Not enough games yet."),
+    "too_close": ("unknown", "Too early to call."),
     "no_games_since": ("unknown", "No new games to look at yet."),
     "not_measured": ("unknown", "I cannot measure this one from your games."),
     "unavailable": ("unknown", "I could not check this just now."),
@@ -573,5 +588,5 @@ async def build(db, user_id: str) -> Dict[str, Any]:
         "change": change,
         "steps": steps_section(practice, change),
         "strengths": strengths_for(topic or None, moments, game_read),
-        "other_habits": other_habits(doc),
+        "other_habits": other_habits(doc, topic or None),
     }

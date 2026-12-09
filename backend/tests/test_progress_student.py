@@ -83,9 +83,15 @@ def test_too_few_games_says_so_and_still_reports_what_was_counted():
     out = change(since=7)
     assert out["status"] == "not_enough"
     assert out["headline"] == "Not enough games yet."
-    assert "7 games since 1 November" in out["detail"]
+    assert out["detail"] == "That is too few to say whether it is changing."
     assert out["fact"] == "In 7 games since 1 November, you put a piece where it could be taken 7 times."
     assert out["game"]["href"] == "/game/g0?move=12"
+
+
+def test_plenty_of_games_that_prove_nothing_is_not_called_too_few():
+    out = change(since=30, counts={"since": noisy(30, 0.01, 1), "before": noisy(60, 0.01, 2)})
+    assert out["status"] == "too_close"
+    assert out["headline"] == "Too early to call."
 
 
 @pytest.mark.parametrize("topic", ["king_safety", "opponent_threats", "missed_tactic", "fork", "time_management"])
@@ -204,6 +210,14 @@ def test_other_habits_are_counts_and_carry_no_verdict():
         {"label": "Missing forks", "text": "In 3 of your last 20 games."},
         {"label": "Missing pins", "text": "Not in your last 20 games."}]
     assert ps.other_habits(None) == []
+
+
+def test_the_thing_we_work_on_is_not_counted_twice_under_two_names():
+    row = {"label": "Leaving a piece where it can be taken", "kind": "landing", "pattern": None,
+           "measured": {"now_games": 20, "now_hit_games": 9}}
+    doc = {"progress": {"habits": [row]}}
+    assert ps.other_habits(doc, "piece_safety") == []
+    assert len(ps.other_habits(doc, "king_safety")) == 1
 
 
 # -- the whole thing ----------------------------------------------------------
