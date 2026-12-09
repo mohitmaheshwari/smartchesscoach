@@ -34,10 +34,12 @@ function evalLabel(evalCp, mateIn) {
   return `${sign}${pawns.toFixed(1)}`;
 }
 
-export default function EvalBar({ evalCp = null, mateIn = null, orientation = "white" }) {
-  const wf = whiteFraction(evalCp, mateIn);          // 0..1 white share
+// `matedSide` ("white" | "black"): the position on the board is checkmate; the bar is
+// full for the other side and reads "#" (Watch with coach, 2026-12-09).
+export default function EvalBar({ evalCp = null, mateIn = null, orientation = "white", matedSide = null }) {
+  const wf = matedSide ? (matedSide === "black" ? 1 : 0) : whiteFraction(evalCp, mateIn);   // 0..1 white share
   const whitePct = Math.round(wf * 100);
-  const label = evalLabel(evalCp, mateIn);
+  const label = matedSide ? "#" : evalLabel(evalCp, mateIn);
 
   // When the board is oriented for black, the bottom of the board is black's
   // side — so the white fill should come from the TOP instead of the bottom.

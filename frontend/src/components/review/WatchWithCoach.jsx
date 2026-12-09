@@ -36,6 +36,8 @@ import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { EXPERIENCE_V1_ENABLED } from "@/lib/experience";
 
 import spokenChess, { planSpokenBeat } from "./spokenChess";
+import EvalBar from "@/components/EvalBar";
+import useBrowserEngine from "@/hooks/useBrowserEngine";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
 
@@ -100,6 +102,62 @@ export function beatArrows(frames, from, upto, step, brush) {
     // a position chess.js refuses draws no check arrow
   }
   return out;
+}
+
+const EVAL_MOVETIME_MS = 400;   // under the game's 420 ms per move, so the bar keeps up
+
+/** Stockfish's view of `fen` for the bar, white's point of view. */
+async function evalOf(analyse, fen) {
+  let board;
+  try {
+    board = new Chess(fen);
+  } catch {
+    return null;
+  }
+  if (board.isCheckmate()) return { cp: null, mate: null, mated: board.turn() === "w" ? "white" : "black" };
+  if (board.isGameOver()) return { cp: 0, mate: null, mated: null };
+  const res = await analyse(fen, { movetime: EVAL_MOVETIME_MS });
+  const s = res?.lines?.[1]?.score;
+  if (s == null) return null;
+  const white = board.turn() === "w" ? s : -s;
+  if (Math.abs(white) >= 9000) {
+    const n = 10000 - Math.abs(white);
+    return { cp: null, mate: white > 0 ? n : -n, mated: null };
+  }
+  return { cp: white, mate: null, mated: null };
+}
+
+/**
+ * The evaluation bar beside the board (Mohit, 2026-12-09: "a Stockfish evaluation bar at
+ * the side"). Stockfish in the browser reads whatever the board shows: the game, a line,
+ * the player's own move. Only the newest position is searched; positions passed by
+ * while a search runs are skipped.
+ */
+function useLiveEval(fen) {
+  const { state, analyse } = useBrowserEngine();
+  const [ev, setEv] = useState(null);
+  const latest = useRef(fen);
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    latest.current = fen;
+    const t = setTimeout(async () => {
+      if (busy.current) return;      // the running search picks up the newest position
+      busy.current = true;
+      let target;
+      do {
+        target = latest.current;
+        // eslint-disable-next-line no-await-in-loop
+        const res = await evalOf(analyse, target);
+        if (!mounted.current) return;
+        if (res) setEv(res);
+      } while (latest.current !== target);
+      busy.current = false;
+    }, 120);
+    return () => clearTimeout(t);
+  }, [fen, analyse]);
+  return { ev, available: state !== "failed" };
 }
 
 /** The style for a beat's board: the played line that did not happen is "missed". */
@@ -618,6 +676,8 @@ function WatchPlayer({ session, userColor, onClose }) {
     }
   }
 
+  const liveEval = useLiveEval(answering && answerFen ? answerFen : fen);
+
   const onAnswer = (m) => {
     const key = Object.keys(stop.lines).find(
       (k) => k !== "trap" && k !== "known_trap" && bare(stop.lines[k].san) === bare(m.san),
@@ -779,6 +839,12 @@ function WatchPlayer({ session, userColor, onClose }) {
           <div className="sticky top-0 z-[5] -mx-4 bg-background px-4 pb-1 pt-4 lg:top-8 lg:mx-0 lg:bg-transparent lg:p-0">
           <div className="relative isolate mx-auto w-full max-w-[min(640px,calc(100dvh_-_26rem))] lg:mr-0 lg:max-w-[min(640px,calc(100dvh_-_11rem))]">
             <LineGlow tone={boardLabel?.brush || (phase === "stop" ? "yellow" : "primary")} />
+            <div className="flex items-stretch gap-2">
+            {liveEval.available && (
+              <EvalBar evalCp={liveEval.ev?.cp ?? null} mateIn={liveEval.ev?.mate ?? null}
+                       matedSide={liveEval.ev?.mated ?? null} orientation={orientation} />
+            )}
+            <div className="min-w-0 flex-1">
             <motion.div
               key={phase === "stop" ? `stop-${stopIdx}` : "board"}
               className="relative aspect-square w-full rounded-card shadow-[0_24px_60px_-24px_rgba(0,0,0,0.6)] ring-1 ring-border"
@@ -802,6 +868,8 @@ function WatchPlayer({ session, userColor, onClose }) {
               <StopFlash id={stopIdx} title={`Stop ${stopIdx + 1}`} subtitle={`Move ${stop.move_number}`} />
             )}
             </motion.div>
+            </div>
+            </div>
             <div className="mt-2 flex min-h-7 items-center justify-between gap-3 lg:mt-3">
               <span className="text-note tabular-nums text-muted-foreground">
                 {phase === "stop" && stop ? `Move ${stop.move_number}` : `Move ${moveNumberAt(Math.min(ply, lastPly))}`}
