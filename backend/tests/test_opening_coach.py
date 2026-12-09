@@ -235,3 +235,19 @@ def test_coach_route_is_declared_before_the_opening_key_route():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             "routes", "openings.py"), encoding="utf-8").read()
     assert src.index('"/openings/coach"') < src.index('"/openings/{opening_key}"')
+
+
+def test_the_home_hook_reports_activity_without_claiming_improvement():
+    mastery = [{"user_id": "u1", "opening_key": "scotch-game", "lesson_views": 1,
+                "last_viewed": NOW - timedelta(hours=3),
+                "white_independent_practice_completions": 1,
+                # the status value opening_mastery_tracker writes
+                "last_practice_evidence": {"player_color": "white", "status": "independent_practice",
+                                           "recorded_at": NOW - timedelta(hours=2)}}]
+    hook = asyncio.run(oc.opening_hook(_student(mastery), "u1"))
+    json.dumps(hook)
+    assert hook["last_activity"]["kind"] == "practised_alone"
+    assert "improv" not in json.dumps(hook).lower()
+    hook = asyncio.run(oc.opening_hook(_student(), "u1"))
+    assert hook["candidate"]["topic_key"] == "opening:white:e4 Nf3:Ng5"
+    assert hook["last_activity"] is None

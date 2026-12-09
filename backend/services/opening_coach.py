@@ -772,3 +772,45 @@ def _recent(games, families, game_family, objectives, mastery_by_key, game_date)
                                 f"in your last {len(games)} games."})
     out.sort(key=lambda e: e["date"] or "", reverse=True)
     return out[:RECENT_DEVELOPMENTS_SHOWN]
+
+
+# ── the hook Home and the objective resolver read (owned by 2e) ─────────────
+
+async def opening_hook(db, user_id: str) -> Dict[str, Any]:
+    """What Home and services/coaching_objective need from the opening coach.
+
+    It decides nothing about precedence -- coaching_objective.py is the one
+    place that does. It reports:
+
+      candidate      an opening objective that could be worked on, only when
+                     it rests on the same position in 2+ real games, else None
+      last_activity  the most recent opening study or practice, said as what
+                     it was (seen / practised with help / practised alone),
+                     never as improvement
+    """
+    page = await build_opening_coach(db, user_id)
+    rec = page.get("recommendation") or {}
+    candidate = None
+    if (rec.get("objective") or {}).get("kind") == "early_decision":
+        candidate = {
+            "topic_key": rec["objective"]["key"],
+            "what_to_do": rec["objective"]["title"],
+            "why": rec["objective"]["why"],
+            "status": rec.get("status"),
+            "games": len(rec.get("evidence") or []),
+            "href": (rec.get("cta") or {}).get("href"),
+        }
+    rows = await db.user_opening_mastery.find({"user_id": user_id}, {"_id": 0}).to_list(200)
+    last = None
+    for row in rows:
+        practice = row.get("last_practice_evidence") or {}
+        when = _as_dt(practice.get("recorded_at")) or _as_dt(row.get("last_viewed"))
+        if not when:
+            continue
+        kind = ("practised_alone" if str(practice.get("status")) == "independent_practice"
+                else "practised_with_help" if practice else "studied")
+        if last is None or when > last["when"]:
+            last = {"when": when, "lesson_key": row.get("opening_key"), "kind": kind}
+    if last:
+        last = {**last, "when": last["when"].isoformat()}
+    return {"candidate": candidate, "last_activity": last}
