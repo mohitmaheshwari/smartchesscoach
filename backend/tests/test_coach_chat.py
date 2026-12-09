@@ -204,9 +204,13 @@ def test_a_slip_does_not_decide_a_game_he_won():
     assert "decided" in " ".join(describe_game_read(lost))
 
 
-def test_what_he_does_is_said_only_with_something_to_show_for_it():
-    says_so = ("In the games we've looked at, pieces sometimes land where your opponent "
-               "can simply take them.")
+@pytest.mark.parametrize("says_so", [
+    "In the games we've looked at, pieces sometimes land where your opponent can "
+    "simply take them.",
+    "I don\u2019t know the full reason yet, but one thing I\u2019ve noticed is that "
+    "sometimes a piece lands where your opponent can take it.",
+])
+def test_what_he_does_is_said_only_with_something_to_show_for_it(says_so):
     other = StudentContext(**{**MATE_STUDENT.__dict__,
                               "current_objective": SAFE_STUDENT.current_objective})
     assert "no_evidence_for_it" in voice(says_so, student=other)
@@ -227,6 +231,21 @@ def test_read_but_nothing_picked_out_is_said_as_it_is():
     out = ask("What should I work on?", student=read, llm=says(TimeoutError()))
     assert "isn't one thing I'd pick out" in out["text"]
     assert checks(out["text"], student=read) == []
+
+
+def test_a_mistake_is_not_called_a_lost_game():
+    assert "mistake_called_a_lost_game" in voice(
+        "Leaving a piece where it can be taken has cost you games.")
+    assert voice("That\u2019s where you\u2019ve lost games recently.")
+    assert voice("Ng3 was one time that cost you a piece.")
+    assert voice("Leaving a piece where it can be taken has cost you in some games.") == []
+
+
+def test_a_king_objective_does_not_invent_a_threat_to_the_king():
+    told = "Look at your captures, then decide how to answer the threat to your king."
+    assert "king_is_not_attacked" in checks(told, session=BISHOP_HIT)
+    asked = "Then see whether anything is aimed at your king."
+    assert checks(asked, session=BISHOP_HIT) == []
 
 
 def test_he_may_ask_about_something_else():

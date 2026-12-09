@@ -777,6 +777,15 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
                 out.append(_violation("no_board", "talks about a square, but there is "
                                       "no game on the board."))
                 continue
+        # Before the instructions are let through: "start by answering the threat
+        # to your king" is one, and says there is a threat.
+        if read is not None and not read.in_check and _KING_HIT_RX.search(
+                sentence.replace("\u2019", "'")) and not re.search(
+                r"\b(?:if|when|whether|any)\b", sentence, re.I):
+            out.append(_violation("king_is_not_attacked",
+                                  "says his king is under threat here. It is not in "
+                                  "check, and nobody has looked further."))
+            continue
         if _INSTRUCTION_RX.search(sentence) and not has_square:
             continue
         if _NOT_JUDGED_RX.search(sentence) and not has_square:
@@ -935,7 +944,7 @@ def student_violations(text: str, *, briefing: str, question: str) -> List[Dict[
 
 
 _HIS_RECORD_RX = re.compile(
-    r"\b(?:your (?:last |recent )?games?|in (?:that|the last|the) (?:game|one)|you (?:usually |often )?(?:open|start)|openings?|"
+    r"\b(?:your (?:last |recent )?games?|in (?:that|the last|the|one|a) (?:recent )?(?:game|one)|you (?:usually |often )?(?:open|start)|openings?|"
     r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed)|"
     r"(?:a number|many|most|several|some|a few) (?:of )?games|your rule|your habit|"
     r"(?:has been|been|keeps?|has) cost(?:ing)? you|working on|your focus|"
@@ -1014,15 +1023,15 @@ _SPOKEN = {
                         "When a move feels hard, stay with it a little longer."),
 }
 # What the model is given instead: the idea, not the instruction. Whatever
-# sentence it is handed comes back, so it is handed none that is an answer.
+# sentence it is handed comes back, so it is handed none that is an answer -- and
+# none that describes him, which comes back as something seen in his games.
 _IDEA = {
-    "piece_safety": "a piece gets let go on a square where it can simply be taken; "
-                    "one look at that square first is all it takes",
-    "king_safety": "it is easy to be busy with a plan of your own and miss that the "
-                   "other side is coming for the king with a check or a capture",
-    "missed_tactic": "there is often something there to win, and it goes by because "
-                     "an ordinary move came to mind first",
-    "time_management": "the hard moves get played as fast as the easy ones",
+    "piece_safety": "one look at the square a piece is going to, to see if it can "
+                    "simply be taken there",
+    "king_safety": "seeing what the other side is aiming at the king, a check or a "
+                   "capture, before getting busy with a plan",
+    "missed_tactic": "looking for something to win before an ordinary move",
+    "time_management": "staying longer with a move that is hard",
 }
 _SAME_TOPIC = {"opponent_threats": "king_safety", "fork": "missed_tactic",
                "skewer": "missed_tactic", "pin": "missed_tactic",
@@ -1058,7 +1067,8 @@ _OPENING_ASKED_RX = re.compile(
 _HE_DOES_RX = re.compile(
     r"\bin (?:your|those|these|some|several|the) (?:\w+ ){0,2}games\b|\bin those\b|"
     r"\b(?:sometimes|often|usually|several times|repeatedly)\b|\bcost(?:ing)? you\b|"
-    r"\byou(?:'ve| have) (?:missed|left|lost|been)\b", re.I)
+    r"\byou(?:'ve| have) (?:missed|left|lost|been)\b|"
+    r"\b(?:I|we)(?:'ve| have) (?:seen|noticed|found)\b", re.I)
 _RATING_ASKED_RX = re.compile(r"\b(?:rating|rated|elo|level|how good)\b", re.I)
 _PRAISE_RX = re.compile(r"\b(?:good|well|best|strengths?|strong|right|better)\b", re.I)
 
@@ -1094,6 +1104,8 @@ def for_this_question(student: StudentContext, question: str = "",
     if habit:
         read["habit"] = {k: v for k, v in habit.items() if k != "rule"}
     read.pop("worse_than_peers", None)                     # every one another topic
+    if not _PRAISE_RX.search(question):
+        read.pop("better_than_peers", None)
     if not _OPENING_ASKED_RX.search(question):
         read.pop("plays", None)
     # One game decided by one move is not evidence for the objective, and put
@@ -1118,8 +1130,10 @@ def _objective_note(student: StudentContext) -> str:
         if not student.game_read or student.game_read.get("habit") or \
                 student.game_read.get("last_game"):
             return ""
-        return ("YOU HAVE NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell "
-                "him so. Do not pick one, and do not say when there will be one.")
+        n = student.game_read.get("games_read")
+        return ((f"YOU HAVE READ {n} OF HIS GAMES AND HAVE" if n else "YOU HAVE")
+                + " NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell him "
+                  "so. Do not pick one, and do not say when or how there will be one.")
     from services.coaching_objective import objective_title
 
     key = objective.get("topic_key")
@@ -1135,12 +1149,24 @@ def _objective_note(student: StudentContext) -> str:
     if habit.get("label"):
         note += "\n  The only evidence for it is the mistake listed above."
     else:
-        note += ("\n  Say what to do about it. Nothing about how often it happens to "
-                 "him, or whether you know.")
+        note += ("\n  Say what to do, not what he does. You have not seen it in his "
+                 "games, so do not say you have, and do not give it as a reason he "
+                 "loses.")
     return note
 
 
 _QUOTED_RX = re.compile(r"[\"\u201c][^\"\u201c\u201d]{12,}[\"\u201d]")
+_COST_GAMES_RX = re.compile(
+    r"\b(?:cost(?:s|ing)?|los(?:t|es|ing)) you (?:the |some |a |several |many )?games?\b|"
+    r"\byou(?:'ve| have)? (?:lost|been losing) (?:\w+ )?games\b", re.I)
+_COST_A_PIECE_RX = re.compile(
+    r"\bcost(?:s|ing)? you (?:a|the|your) (?:piece|queen|rook|bishop|knight|pawn)\b|"
+    r"\byou(?:'ve| have) lost (?:\w+ )?pieces?\b", re.I)
+# "the threat to your king" says there is one. Looking for one does not.
+_KING_HIT_RX = re.compile(
+    r"\b(?:the|this|that|their|opponent's) (?:\w+ )?(?:threat|attack|check|danger)\w* "
+    r"(?:to|on|against|at) your king\b|\byour king(?:'s| is) (?:\w+ )?(?:attacked|"
+    r"threatened|under|in danger|in check)\b", re.I)
 _RECIPE_RX = re.compile(
     r"\b(?:your|the|this|that) rule\b|\b(?:keep )?work(?:ing)? on this:|"
     r"\bthe one thing (?:you|we)(?:'re| are) working on:", re.I)
@@ -1169,9 +1195,24 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
             "reads_out_the_note",
             "reads your note out, or quotes it, or calls it a rule. Say the idea "
             "the way you would say it to him across the board: no quotation marks."))
+    plain = text.replace("\u2019", "'")
+    if not in_a_game and _COST_A_PIECE_RX.search(plain):
+        out.append(_violation("mistake_called_a_lost_piece",
+                              "says it cost him a piece. What is known is that the "
+                              "piece could be taken, not that it was."))
+    if _COST_GAMES_RX.search(plain):
+        out.append(_violation("mistake_called_a_lost_game",
+                              "says the mistake lost him games. It cost him in them; "
+                              "nobody has worked out which games it lost."))
     own = _topic(objective.get("topic_key"))
     if own in _TOPIC_WORDS and not (student.game_read or {}).get("habit"):
-        for sentence in _sentences(text.replace("\u2019", "'")):
+        # "I don't know why, but one thing I've seen is ..." is two statements
+        parts = [p for s in _sentences(text.replace("\u2019", "'"))
+                 for p in re.split(r"\bbut\b|;", s)]
+        for sentence in parts:
+            if in_a_game and not re.search(r"\bgames\b|\bsometimes\b|\boften\b",
+                                           sentence, re.I):
+                continue                               # about this board, not about him
             if (_HE_DOES_RX.search(sentence) and _TOPIC_WORDS[own].search(sentence)
                     and not _NOT_KNOWN_RX.search(sentence)):
                 out.append(_violation(
@@ -1280,6 +1321,8 @@ the engine, no ratings, no percentages, no lists. Speak to him as "you"; the \
 other side is "your opponent".
 * Talk like a person. Do not mention engines, lists, or what was or was not \
 checked, except to say "I don't know that yet" when you don't.
+* When you have answered, stop. Do not add what you don't know to what you do, and \
+never say you have not seen enough of his games.
 * Do not open with praise or with "great question".
 
 Reply with what you say to him, and nothing else."""
