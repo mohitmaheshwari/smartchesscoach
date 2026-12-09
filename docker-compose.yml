@@ -147,6 +147,9 @@ services:
       # ALSO needs users.feature_flags.micro_assessment.enabled per
       # player, so a pilot cohort is a flag grant and never a deploy.
       - MICRO_ASSESSMENT_ENABLED=${MICRO_ASSESSMENT_ENABLED:-false}
+      # Opening practice accepts a sound move that is not the book move. Listed
+      # here because a value set only in .env never reaches the container.
+      - PERSONALIZED_OPENING_COACH_V1_ENABLED=${PERSONALIZED_OPENING_COACH_V1_ENABLED:-false}
       - CAUSAL_PERSONAL_CAPTIONS_ENABLED=${CAUSAL_PERSONAL_CAPTIONS_ENABLED:-0}
       # The Game Review coaching conversation. Default OFF, and ON here is
       # still not enough: every endpoint also needs

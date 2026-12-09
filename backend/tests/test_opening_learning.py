@@ -232,6 +232,26 @@ def test_reciting_the_main_line_does_not_settle_a_decision_outside_it():
     assert "opening:white:e4 Nf3:Qh5" in queue
 
 
+def test_a_decision_that_only_follows_the_mistake_is_not_taught():
+    # Measured on a real account: the next objective sat eight moves down the
+    # very line the first lesson had just taught the student out of.
+    db = _student()
+    line = SCOTCH_PGN.replace("4. Ng5 *", "4. Ng5 Be7 5. Nxf7 Kxf7 6. Bc4+ Kf8 7. Qh5 *")
+    for g in db.games.rows:
+        if g["game_id"] == "g4":
+            g["pgn"] = line
+    _move(db, _start(db), "f1c4")
+    rec = _rec(db)
+    assert rec["objective"]["key"] not in (KEY, "opening:white:e4 Nf3:Qh5")
+    assert rec["objective"]["kind"] == "plans"
+    # Practising one decision is not practising the opening's plans.
+    assert rec["status"] == "new" and rec["opening"]["name"] == "Scotch Game"
+    out = _run(oc.build_opening_coach(db, "u1"))
+    assert "No early move" not in json.dumps(out)  # worked on is not fixed
+    for text in (out["assessment"]["headline"], *out["assessment"]["body"]):
+        _assert_plain(text, ["Scotch Game"])
+
+
 # ── new games ───────────────────────────────────────────────────────────────
 
 def _after(db, pgn, gid=90, hours=1, analysis=None):
@@ -362,6 +382,16 @@ def test_the_teaching_follows_the_students_own_mistake(fen, played, better, titl
     assert point["title"] == title
     _assert_plain(point["title"])
     _assert_plain(point["why"])
+
+
+def test_the_lesson_never_calls_the_students_move_theirs():
+    assert oc.authored_idea_at("kings_pawn_opening", QUEEN_OUT, "Nc6") is None or \
+        "they" not in oc.authored_idea_at("kings_pawn_opening", QUEEN_OUT, "Nc6").lower()
+    fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
+    text = oc._objective_text({"player_color": "black", "games": 4, "fen": fen,
+                               "played_san": "f6", "better_san": "Nc6"}, "King's Pawn Opening",
+                              oc.authored_idea_at("kings_pawn_opening", fen, "Nc6"))
+    assert text["title"] == "Bring out a piece, not a pawn"
 
 
 def test_a_point_is_only_made_when_the_board_shows_it():
