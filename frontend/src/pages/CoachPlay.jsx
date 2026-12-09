@@ -106,6 +106,10 @@ const CoachPlay = ({ user }) => {
   // his own games. Read from the URL rather than from practiceMode state,
   // because the active-session check below runs before that state is set.
   const practiceFromUrl = searchParams.get("mode") === "practice";
+  // The game this URL names. `actuallyStartGame` stamps ?session=<id> into the
+  // address bar the moment a game starts, so a reload, a bookmark or a link
+  // the student sends himself names one specific game. Honoured below.
+  const sessionFromUrl = searchParams.get("session");
 
   // Session state
   const [session, setSession] = useState(null);
@@ -1518,7 +1522,22 @@ const CoachPlay = ({ user }) => {
           // so startGame never runs and the chosen position is never sent.
           // Measured the same day: 0 of 516 coach sessions have ever carried
           // practice_mode.
-          const activeSession = data.active_sessions[0];
+          // When the URL names a game, that is the game to open. The list is
+          // sorted newest-first, so resuming `[0]` put the student in a
+          // DIFFERENT game than the one the link named -- measured on live
+          // prod 2026-12-09: opening ?session=<a practice position, black to
+          // move> loaded a newer unrelated session's starting position with
+          // white at the bottom. "Play from here" stamps this parameter
+          // itself, so every reload of a practice game was exposed to it.
+          //
+          // A named game that is no longer active means the link has expired.
+          // Show the setup screen: dropping the student into some other game
+          // is the failure this guard exists to prevent, not a fallback.
+          const namedSession = sessionFromUrl
+            ? data.active_sessions.find((s) => s.session_id === sessionFromUrl)
+            : null;
+          if (sessionFromUrl && !namedSession) return;
+          const activeSession = namedSession || data.active_sessions[0];
           // The one genuine resume: the student arrived and an older game
           // was waiting. Every other caller of this is a silent resync.
           await resumeSessionRef.current?.(activeSession.session_id,
