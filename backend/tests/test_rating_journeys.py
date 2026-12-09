@@ -1,7 +1,8 @@
 """Real rating curves since a player joined.
 
-The two rules worth a test: the strip always carries its denominator, and
-it never leaks who the players are.
+The rules worth a test: the strip always carries its denominator, it never
+leaks who the players are, and a gain is measured on one rating that the
+player actually earned.
 """
 
 import asyncio
@@ -58,8 +59,20 @@ class _DB:
         self.games = _Games(games)
 
 
-def _ratings(values):
-    return [{"user_rating": v} for v in values]
+def _ratings(values, platform="chess.com", time_control="rapid", **extra):
+    return [
+        {"user_rating": v, "platform": platform, "time_control": time_control, **extra}
+        for v in values
+    ]
+
+
+def _one(games):
+    """The strip for a single player with these games."""
+    return asyncio.run(
+        rj.build_rating_journeys(
+            _DB([{"user_id": "u0", "created_at": "2026-01-01T00:00:00+00:00"}], {"u0": games})
+        )
+    )
 
 
 def test_parses_a_string_created_at():
@@ -79,8 +92,8 @@ def test_counts_the_fallers_as_well_as_the_risers():
         users=[{"user_id": f"u{i}", "created_at": "2026-01-01T00:00:00+00:00"} for i in range(3)],
         games={
             "u0": _ratings(list(range(1000, 1030))),   # up
-            "u1": _ratings(list(range(1200, 1170, -1))),  # down
-            "u2": _ratings([1100] * 30),               # flat
+            "u1": _ratings(list(range(1190, 1160, -1))),  # down
+            "u2": _ratings([1101] * 30),               # flat
         },
     )
     out = asyncio.run(rj.build_rating_journeys(db))
@@ -123,15 +136,15 @@ def test_it_returns_nothing_that_identifies_anybody():
 def test_the_curve_is_sampled_but_keeps_both_ends():
     db = _DB(
         users=[{"user_id": "u0", "created_at": "2026-01-01T00:00:00+00:00"}],
-        games={"u0": _ratings(list(range(800, 1600)))},
+        games={"u0": _ratings(list(range(801, 1600)))},
     )
     out = asyncio.run(rj.build_rating_journeys(db))
     curve = out["journeys"][0]["curve"]
 
     assert len(curve) == rj.CURVE_POINTS
-    assert curve[0] == 800
+    assert curve[0] == 801
     assert curve[-1] == 1599
-    assert out["journeys"][0]["delta"] == 799
+    assert out["journeys"][0]["delta"] == 798
 
 
 def test_the_strip_is_capped_but_the_counts_are_not():
@@ -146,3 +159,87 @@ def test_the_strip_is_capped_but_the_counts_are_not():
     # biggest gain first
     deltas = [j["delta"] for j in out["journeys"]]
     assert deltas == sorted(deltas, reverse=True)
+
+
+def test_two_sites_are_never_joined_into_one_gain():
+    """The live page read +855 for a curve that swung 1271, 1658, 1311, 1734:
+    two ratings on two scales, drawn as one line."""
+    mixed = []
+    for i in range(30):
+        mixed += _ratings([1300 + i], platform="chess.com", time_control="rapid")
+        mixed += _ratings([1700 + i], platform="lichess", time_control="rapid")
+    mixed += _ratings([1730], platform="lichess", time_control="rapid")
+    out = _one(mixed)
+
+    j = out["journeys"][0]
+    assert (j["site"], j["speed"]) == ("lichess", "rapid")      # most games
+    assert (j["start"], j["end"], j["games"]) == (1700, 1730, 31)
+    assert min(j["curve"]) >= 1700
+
+
+def test_two_time_controls_are_never_joined_into_one_gain():
+    out = _one(_ratings([114] * 12, time_control="blitz")
+               + _ratings(range(713, 743), time_control="1800"))
+
+    j = out["journeys"][0]
+    assert (j["speed"], j["start"], j["end"]) == ("classical", 713, 742)
+
+
+def test_two_usernames_are_never_joined_into_one_gain():
+    out = _one(_ratings([901] * 12, username="first")
+               + _ratings(range(1450, 1480), username="Second"))
+
+    assert out["journeys"][0]["start"] == 1450
+
+
+def test_the_pool_is_the_one_played_most_not_the_one_that_gained_most():
+    out = _one(_ratings(range(1300, 1270, -1), time_control="rapid")
+               + _ratings(range(1010, 1030), time_control="blitz"))
+
+    assert out["journeys"] == []              # they went down where they play
+    assert out["counts"]["down"] == 1
+
+
+def test_a_start_the_site_assigned_is_not_a_start():
+    """The +1215: Chess.com's 800 for a new account, then 1939."""
+    out = _one(_ratings([800, 1939, 1976] + [1980] * 20))
+
+    assert out["journeys"] == []
+    assert out["counts"]["placeholder_start"] == 1
+    assert out["counts"]["measurable"] == 0
+    assert _one(_ratings([1500] + [1510] * 20, platform="lichess"))["journeys"] == []
+
+
+def test_a_rating_still_settling_is_not_a_start_either():
+    """Chess.com reports the rating AFTER the game, so the placeholder itself
+    may never be seen. The hundred-point steps that follow it are."""
+    out = _one(_ratings([963, 1104, 1190, 1260] + [1300 + i for i in range(30)]))
+
+    assert out["journeys"] == []
+    assert out["counts"]["placeholder_start"] == 1
+
+
+def test_a_settled_player_is_kept():
+    out = _one(_ratings([1004, 1012, 1003, 1030, 1021, 1060, 1052, 1070, 1061, 1080, 1290]))
+
+    assert out["counts"]["placeholder_start"] == 0
+    assert out["journeys"][0]["delta"] == 286
+
+
+def test_a_game_whose_scale_is_unknown_is_never_used():
+    out = _one(_ratings(range(1000, 1030), platform="coach", time_control="untimed")
+               + _ratings(range(1000, 1030), time_control=""))
+
+    assert out["journeys"] == []
+    assert out["counts"]["too_few_games"] == 1
+
+
+def test_only_gains_are_called_gains():
+    """The page introduces these cards as the biggest gains."""
+    assert _one(_ratings([1101] * 30))["journeys"] == []
+
+
+def test_the_number_we_withdrew_is_not_served_from_the_cache():
+    """A stale value is served before it is replaced, so the old one has to
+    be stored somewhere this build does not look."""
+    assert rj.CACHE_ID != "rating_journeys.v1"
