@@ -37,7 +37,6 @@ class ValidationResult:
     
     # Confidence and approval
     confidence_score: float = 0.0
-    auto_approved: bool = False
     needs_human_review: bool = False
     
     # Details
@@ -58,21 +57,19 @@ class RuleValidator:
     1. Stockfish verification
     2. Regression testing
     3. Conflict detection
-    4. Confidence thresholding
+    4. Review by an admin: no rule goes live on its own
     """
     
-    def __init__(self, db, stockfish_service=None, auto_approve_threshold: float = 0.85):
+    def __init__(self, db, stockfish_service=None):
         """
         Initialize validator.
         
         Args:
             db: LearningDB instance
             stockfish_service: Optional Stockfish service for verification
-            auto_approve_threshold: Confidence threshold for auto-approval
         """
         self.db = db
         self.stockfish = stockfish_service
-        self.auto_approve_threshold = auto_approve_threshold
     
     async def validate_rule(self, rule: Dict, test_positions: List[Dict] = None) -> ValidationResult:
         """
@@ -126,15 +123,10 @@ class RuleValidator:
         confidence = rule.get("confidence", 0.5)
         result.confidence_score = confidence
         
-        if confidence >= self.auto_approve_threshold and result.no_conflicts:
-            result.auto_approved = True
-            result.recommendation = "approve"
-        elif confidence >= 0.7:
-            result.needs_human_review = True
-            result.recommendation = "review"
-        else:
-            result.needs_human_review = True
-            result.recommendation = "review"
+        # The confidence is the model's own opinion of a rule it wrote from one
+        # student's note, so it never puts a rule live: an admin does.
+        result.needs_human_review = True
+        result.recommendation = "review"
         
         # Final verdict
         result.is_valid = (
@@ -276,7 +268,7 @@ class RuleValidator:
         
         return overlap > min_signals * 0.5
     
-    async def approve_rule(self, rule_id: str, approved_by: str = "auto"):
+    async def approve_rule(self, rule_id: str, approved_by: str):
         """Approve a rule and activate it"""
         await self.db.update_rule_status(
             rule_id, 
