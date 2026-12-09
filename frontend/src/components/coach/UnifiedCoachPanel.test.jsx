@@ -80,6 +80,17 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).not.toMatch(/tap clock/i);
   });
 
+  test("waits while the opening card is speaking, but still stops a blunder", () => {
+    const openingVoice = { practising: true, speaking: true, judging: false };
+    renderPanel({ openingVoice, stripMoment: { text: "A second voice." } });
+    expect(container.textContent).not.toMatch(/Today.s work|A second voice|I.ll interrupt/);
+    expect(container.querySelector('[data-testid="unified-ask-coach"]')).not.toBeNull();
+    renderPanel({ openingVoice, activeMoment: { text: "Your queen is open." }, pendingMove: { san: "Qh5" } });
+    expect(container.textContent).toContain("Pause before Qh5");
+    renderPanel({ openingVoice: { practising: true, speaking: false } });
+    expect(container.textContent).toContain("Your turn.");
+  });
+
   test("play mode stays explicitly silent even if a moment is supplied", () => {
     renderPanel({
       gameMode: "play",

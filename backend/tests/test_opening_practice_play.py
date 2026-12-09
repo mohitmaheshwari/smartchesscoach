@@ -288,20 +288,26 @@ def test_a_capture_comes_before_any_lesson():
     assert op.position_note(doc, doc["opening_practice"]) is None
 
 
+def test_a_threat_is_not_lost_behind_the_opening_card():
+    fen = fen_after("e4", "e5", "Nf3", "Nc6", "d4", "exd4")
+    doc, _ = game(fen, "Nxd4", "Bc5", lesson_key="scotch-game")
+    assert "Bc5 attacks your knight on d4." in op.position_note(doc, doc["opening_practice"])
+
+
 def test_the_miss_says_what_the_better_move_does_and_what_yours_allows():
     # Scotch Game: Black has just taken on d4.
     fen = fen_after("e4", "e5", "Nf3", "Nc6", "d4", "exd4")
-    assert op._why_better(fen, "h3", "Nxd4", []) == "It takes a pawn."
+    assert op._why_better(fen, "h3", "Nxd4", []) == ("It takes a pawn.", None)
     # A queen left where a pawn can take it.
     fen = fen_after("e4", "e5")
     said = op._why_better(fen, "Qg4", "Nf3", ["Nf6"])
-    assert said == ("It brings out your knight. "
+    assert said == ("It brings out your knight.",
                     "After Qg4 comes Nf6, and the knight on f6 hits your queen.")
 
 
 def test_the_better_move_is_not_just_said_twice():
     fen = fen_after("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "Nc3", "Nf6", "d3", "d6")
-    assert "puts your" not in (op._why_better(fen, "a3", "Nd5", []) or "")
+    assert "puts your" not in (op._why_better(fen, "a3", "Nd5", [])[0] or "")
 
 
 def test_leaving_the_lesson_is_said_once():
