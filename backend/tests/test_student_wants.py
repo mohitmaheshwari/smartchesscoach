@@ -67,3 +67,11 @@ def test_nothing_is_put_in_the_mouth_of_a_student_who_did_not_say_it(account):
 def test_a_student_we_know_nothing_about_is_unchanged():
     assert "first time you are speaking" in describe_student(
         StudentContext(), GameConversationState())
+
+
+def test_chat_is_told_even_when_it_is_all_we_know():
+    """A student's first chat can come before any game has been read."""
+    from services.coach_chat import student_briefing
+
+    assert "stuck at the same rating" in student_briefing(student(player_motivation="stuck_rating"))
+    assert student_briefing(student()) == ""
