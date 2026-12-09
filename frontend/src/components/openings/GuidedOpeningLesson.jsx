@@ -8,6 +8,8 @@
  * - Auto-play mode with move-by-move narration
  * - Coach voice explains each move naturally
  * - "Why?" button for deeper explanations
+ * - Stops and asks: where the lesson has a question for the student's own
+ *   move, the board waits and the student plays it
  * - Position-aware context from our coaching engine
  */
 
@@ -34,6 +36,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import LichessBoard from "@/components/LichessBoard";
+import { pawnShape } from "@/components/openings/pawnShape";
+import { walk, START_FEN } from "@/components/openings/openingStory";
 import { API } from "@/App";
 
 // Coach personality messages for different situations
@@ -59,19 +63,47 @@ const COACH_TRANSITIONS = [
   "The reason for this move..."
 ];
 
+// A student who asked their device for less motion steps through the line by
+// hand; the lesson does not play itself.
+const prefersStill = () =>
+  typeof window !== "undefined" &&
+  Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+
+// A move with nothing to say is on the way to one that has: do not dwell on it.
+const QUIET_MOVE_MS = 900;
+const WRONG_MOVE_MS = 900;
+const NO_MARKS = [];
+
+/* Every chapter carries a move list from the first move. The chapter built
+   from the student's own mistakes is the exception: it carries the mistakes,
+   and the board has to be led to the first one that can be played. */
+const movesOf = (chapter) => {
+  if (chapter.play?.length) return chapter.play;
+  const spot = (chapter.mistakes || []).find((m) => m.moves_before?.length && m.best_move);
+  if (!spot) return [];
+  const line = [...spot.moves_before, spot.best_move];
+  if (walk(START_FEN, line).length !== line.length) return [];
+  return [
+    ...spot.moves_before.map((move) => ({ move, say: "" })),
+    { move: spot.best_move, say: "", ask: chapter.ask },
+  ];
+};
+
 const GuidedOpeningLesson = ({
   openingKey,
   opening,
   plan,
   onComplete,
+  onChapterComplete,
   onStartPractice
 }) => {
   const boardRef = useRef(null);
   const chessRef = useRef(new Chess());
-  const autoPlayRef = useRef(null);
   const completionTimerRef = useRef(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const onChapterCompleteRef = useRef(onChapterComplete);
+  onChapterCompleteRef.current = onChapterComplete;
   
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -83,6 +115,13 @@ const GuidedOpeningLesson = ({
   const [lastMoveSquares, setLastMoveSquares] = useState(null);
   const [showIntro, setShowIntro] = useState(true);
   const [currentFen, setCurrentFen] = useState("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  // Questions: which moves of this chapter were found or shown, the one the
+  // student has just found, and the try that was not it.
+  const [answered, setAnswered] = useState(() => new Set());
+  const [foundIndex, setFoundIndex] = useState(null);
+  const [wrongTry, setWrongTry] = useState(null); // { fen | null }
+  const wrongTimerRef = useRef(null);
+  const [showPawns, setShowPawns] = useState(false);
   
   // The coach's running order. Each chapter carries a move list that starts
   // from the initial position, because a trap or a variation begins part-way
@@ -93,7 +132,7 @@ const GuidedOpeningLesson = ({
 
   const mainLine = useMemo(() => {
     if (chapter) {
-      return (chapter.play || []).map((m) => ({
+      return movesOf(chapter).map((m) => ({
         move: m.move,
         explanation: m.say || "",
         ask: m.ask || null,
@@ -136,7 +175,9 @@ const GuidedOpeningLesson = ({
     : "";
 
   const keyIdeas = opening?.key_ideas || [];
-  const userColor = opening?.color || "white";
+  // The side the student plays, which is not always the side the opening is
+  // named for: a Black player studies the Italian Game from Black's side.
+  const userColor = plan?.player_color || opening?.player_color || opening?.color || "white";
   const introMessage = useMemo(() => {
     const messages = COACH_INTROS[userColor] || COACH_INTROS.white;
     return messages[Math.floor(Math.random() * messages.length)];
@@ -168,7 +209,7 @@ const GuidedOpeningLesson = ({
         move: moveData.move,
         moveNumber: moveNum,
         isWhite,
-        explanation: moveData.explanation || "A key move in this opening.",
+        explanation: moveData.explanation || "",
         transition: COACH_TRANSITIONS[Math.floor(Math.random() * COACH_TRANSITIONS.length)]
       });
     } else {
@@ -177,7 +218,46 @@ const GuidedOpeningLesson = ({
     
     setDeeperExplanation(null);
     setShowingWhy(false);
+    if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+    setWrongTry(null);
   }, [mainLine]);
+
+  // Every chapter starts from its own beginning.
+  useEffect(() => {
+    setCurrentMoveIndex(-1);
+    setShowIntro(true);
+    setIsPlaying(false);
+    setAnswered(new Set());
+    setFoundIndex(null);
+    setShowPawns(false);
+    updateBoard(-1);
+  }, [mainLine, updateBoard]);
+
+  // Ask only for a move the student's own side makes. The line starts from the
+  // first move of the game, so an even index is White's.
+  const asksAt = (index) =>
+    Boolean(mainLine[index]?.ask) &&
+    (index % 2 === 0 ? "white" : "black") === userColor &&
+    !answered.has(index);
+  const nextIndex = currentMoveIndex + 1;
+  const asking = !showIntro && asksAt(nextIndex);
+  const nextMove = mainLine[nextIndex];
+
+  // A chapter with no moves is the closing word.
+  const closing = Boolean(chapter) && mainLine.length === 0;
+  const closingFen = useMemo(() => {
+    if (!closing) return null;
+    const line = chapters.find((c) => c.key === "main_line")?.play || [];
+    const played = walk(START_FEN, line.map((m) => m.move));
+    return played.length ? played[played.length - 1].fen : null;
+  }, [closing, chapters]);
+  const closingShape = useMemo(
+    () => (closingFen ? pawnShape(closingFen, userColor) : null),
+    [closingFen, userColor]
+  );
+  useEffect(() => {
+    if (closing && isLastChapter) onCompleteRef.current?.();
+  }, [closing, isLastChapter]);
   
   // Go to specific move
   const goToMove = useCallback((index) => {
@@ -189,6 +269,7 @@ const GuidedOpeningLesson = ({
     // Reaching the end of a chapter is not the end of the lesson. Only the
     // last one finishes; the rest hand over to the next.
     if (newIndex === mainLine.length - 1 && mainLine.length > 0) {
+      if (chapter) onChapterCompleteRef.current?.(chapter);
       if (completionTimerRef.current) clearTimeout(completionTimerRef.current);
       completionTimerRef.current = setTimeout(() => {
         setIsPlaying(false);
@@ -198,49 +279,63 @@ const GuidedOpeningLesson = ({
         }
       }, 1000);
     }
-  }, [mainLine.length, updateBoard, isLastChapter]);
+  }, [mainLine.length, updateBoard, isLastChapter, chapter]);
   
+  const answer = useCallback((index, found) => {
+    setAnswered((prev) => new Set(prev).add(index));
+    setFoundIndex(found ? index : null);
+    goToMove(index);
+  }, [goToMove]);
+
+  const handleAnswer = useCallback((tried) => {
+    if (wrongTry?.fen || !nextMove) return;
+    const expected = walk(currentFen, [nextMove.move])[0];
+    if (expected && expected.lastMove[0] === tried.from && expected.lastMove[1] === tried.to) {
+      answer(nextIndex, true);
+      return;
+    }
+    // Let the student see their move land, then give the position back.
+    setIsPlaying(true);
+    setWrongTry({ fen: tried.fen });
+    if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+    wrongTimerRef.current = setTimeout(() => setWrongTry({ fen: null }), WRONG_MOVE_MS);
+  }, [answer, currentFen, nextIndex, nextMove, wrongTry]);
+
+  useEffect(() => () => {
+    clearTimeout(wrongTimerRef.current);
+    clearTimeout(completionTimerRef.current);
+  }, []);
+
   // Auto-play logic
   useEffect(() => {
-    if (isPlaying) {
-      autoPlayRef.current = setInterval(() => {
-        setCurrentMoveIndex(prev => {
-          const next = prev + 1;
-          if (next >= mainLine.length) {
-            setIsPlaying(false);
-            return prev;
-          }
-          goToMove(next);
-          return next;
-        });
-      }, playSpeed);
-    } else {
-      if (autoPlayRef.current) {
-        clearInterval(autoPlayRef.current);
-      }
+    if (!isPlaying || showIntro || asking) return undefined;
+    if (currentMoveIndex >= mainLine.length - 1) {
+      setIsPlaying(false);
+      return undefined;
     }
-    
-    return () => {
-      if (autoPlayRef.current) {
-        clearInterval(autoPlayRef.current);
-      }
-      if (completionTimerRef.current) {
-        clearTimeout(completionTimerRef.current);
-        completionTimerRef.current = null;
-      }
-    };
-  }, [isPlaying, playSpeed, mainLine.length, goToMove]);
-  
+    const quiet = !mainLine[currentMoveIndex]?.explanation;
+    const timer = setTimeout(
+      () => goToMove(currentMoveIndex + 1),
+      quiet ? Math.min(QUIET_MOVE_MS, playSpeed) : playSpeed
+    );
+    return () => clearTimeout(timer);
+  }, [isPlaying, showIntro, asking, currentMoveIndex, mainLine, playSpeed, goToMove]);
+
   // Start lesson
   const startLesson = () => {
     setShowIntro(false);
-    goToMove(0);
-    setIsPlaying(true);
+    if (!asksAt(0)) goToMove(0);
+    setIsPlaying(!prefersStill());
   };
   
+  const isComplete = currentMoveIndex === mainLine.length - 1;
+
   // Toggle play/pause
   const togglePlay = () => {
     if (currentMoveIndex === -1) {
+      startLesson();
+    } else if (isComplete) {
+      reset();
       startLesson();
     } else {
       setIsPlaying(!isPlaying);
@@ -306,12 +401,29 @@ const GuidedOpeningLesson = ({
     setCoachMessage(null);
     setDeeperExplanation(null);
     setShowingWhy(false);
-    chessRef.current.reset();
-    setCurrentFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
-    setLastMoveSquares(null);
+    setAnswered(new Set());
+    setFoundIndex(null);
+    updateBoard(-1);
   };
   
-  const isComplete = currentMoveIndex === mainLine.length - 1;
+  const questionCard = asking ? (
+    <div className="rounded-xl border border-primary/40 bg-primary/10 p-4" data-testid="lesson-question">
+      <p className="text-sm font-semibold text-foreground">Your move</p>
+      <p className="mt-1 text-base leading-relaxed text-foreground" data-testid="lesson-ask">{nextMove.ask}</p>
+      {wrongTry && (
+        <p className="mt-3 text-sm leading-relaxed text-foreground/90" role="status" data-testid="lesson-wrong">
+          {nextMove.ifWrong || "That is not the move I had in mind. Try once more, or let me show you."}
+        </p>
+      )}
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">Play it on the board.</p>
+        <Button variant="ghost" size="sm" className="h-11" onClick={() => answer(nextIndex, false)} data-testid="lesson-show-me">
+          Show me
+        </Button>
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div className="guided-opening-lesson space-y-4">
       {/* The spine. It shows where the student is and what is coming, and it
@@ -350,49 +462,35 @@ const GuidedOpeningLesson = ({
         </div>
       )}
 
-      {chapter?.coach_intro && (
-        <p className="text-sm text-muted-foreground" data-testid="chapter-intro">
-          {chapter.coach_intro}
-        </p>
-      )}
-
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(340px,0.72fr)] lg:gap-7">
       <div className="min-w-0 space-y-3">
         {/* Board */}
-        <Card className="experience-board-stage max-w-full overflow-hidden border-border/70 bg-card p-1.5 shadow-[0_24px_64px_hsl(var(--experience-shadow)/0.18)] sm:p-3">
+        <Card className="experience-board-stage [&_.board-stage-board]:!bg-transparent max-w-full overflow-hidden border-border/70 bg-card p-1.5 shadow-[0_24px_64px_hsl(var(--experience-shadow)/0.18)] sm:p-3">
           <CardContent className="p-0">
             <div className="relative overflow-hidden rounded-md sm:rounded-lg">
               <div className="aspect-square w-full max-w-full">
                 <LichessBoard
                   ref={boardRef}
-                  fen={currentFen}
+                  fen={
+                    closing && closingFen
+                      ? showPawns && closingShape ? closingShape.fen : closingFen
+                      : wrongTry?.fen || currentFen
+                  }
                   orientation={userColor}
-                  lastMove={lastMoveSquares}
-                  viewOnly={true}
-                  interactive={false}
+                  lastMove={closing ? NO_MARKS : lastMoveSquares}
+                  highlights={closing && showPawns && closingShape ? closingShape.marks : NO_MARKS}
+                  viewOnly={!asking}
+                  interactive={asking}
+                  movableColor={asking ? userColor : null}
+                  onMove={handleAnswer}
                 />
               </div>
-
-              {/* Move badge overlay */}
-              {currentMoveIndex >= 0 && coachMessage && (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.8 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="absolute left-2 top-2"
-                >
-                  <Badge className="bg-black/70 px-2 py-1 text-[11px] text-white backdrop-blur sm:px-3 sm:text-xs">
-                    {coachMessage.moveNumber}.
-                    {coachMessage.isWhite ? "" : "..."}
-                    <span className="ml-1 font-mono font-bold">{coachMessage.move}</span>
-                  </Badge>
-                </motion.div>
-              )}
             </div>
           </CardContent>
         </Card>
 
         {/* Progress bar */}
-        <div className="flex items-center gap-3 px-1">
+        {!closing && <div className="flex items-center gap-3 px-1">
           <span className="text-xs font-medium tabular-nums text-muted-foreground">
             {currentMoveIndex + 1} / {mainLine.length}
           </span>
@@ -406,7 +504,7 @@ const GuidedOpeningLesson = ({
               transition={{ duration: 0.3 }}
             />
           </div>
-        </div>
+        </div>}
       </div>
 
       <div className="min-w-0 space-y-4 lg:sticky lg:top-6">
@@ -417,7 +515,60 @@ const GuidedOpeningLesson = ({
         </div>
         <CardContent className="p-4 sm:p-6">
           <AnimatePresence mode="wait">
-            {showIntro ? (
+            {closing ? (
+              <motion.div
+                key="closing"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                className="space-y-5"
+                data-testid="lesson-closing"
+              >
+                <div>
+                  <h2 className="font-heading text-lead font-semibold">{chapter.title}</h2>
+                  {chapter.coach_intro && (
+                    <p className="mt-1 text-body text-muted-foreground">{chapter.coach_intro}</p>
+                  )}
+                </div>
+                {chapter.remember?.length > 0 && (
+                  <ul className="space-y-3">
+                    {chapter.remember.map((idea) => (
+                      <li key={idea} className="flex gap-3 text-body text-foreground">
+                        <Target className="mt-1 h-4 w-4 shrink-0 text-primary" />
+                        {idea}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {closingShape && (
+                  <div className="border-t border-border/60 pt-4">
+                    <p className="text-body text-foreground">
+                      {showPawns
+                        ? closingShape.lines.join(" ")
+                        : "This is where the middlegame starts. The pawns show you where to play."}
+                    </p>
+                    <Button
+                      variant="outline"
+                      className="mt-3 h-11"
+                      aria-pressed={showPawns}
+                      onClick={() => setShowPawns((v) => !v)}
+                      data-testid="lesson-pawn-shape"
+                    >
+                      {showPawns ? "Put the pieces back" : "Show me the pawns"}
+                    </Button>
+                  </div>
+                )}
+                {isLastChapter && onStartPractice ? (
+                  <Button onClick={onStartPractice} className="experience-primary h-11 w-full">
+                    <Play className="mr-2 h-4 w-4" /> Practice Now
+                  </Button>
+                ) : !isLastChapter ? (
+                  <Button onClick={goToNextChapter} className="experience-primary h-11 w-full" data-testid="lesson-next-chapter">
+                    <Play className="mr-2 h-4 w-4" /> Next: {nextChapterTitle || "keep going"}
+                  </Button>
+                ) : null}
+              </motion.div>
+            ) : showIntro ? (
               <motion.div
                 key="intro"
                 initial={{ opacity: 0, y: 10 }}
@@ -430,12 +581,20 @@ const GuidedOpeningLesson = ({
                     <MessageCircle className="h-5 w-5 text-primary" />
                   </div>
                   <div className="min-w-0">
-                    <p className="mb-1 text-sm font-semibold text-foreground">Ready when you are</p>
-                    <p className="experience-coach-copy text-base leading-relaxed text-foreground sm:text-lg">{introMessage}</p>
+                    <p className="mb-1 text-sm font-semibold text-foreground">{chapter?.title || "Ready when you are"}</p>
+                    <p className="experience-coach-copy text-base leading-relaxed text-foreground sm:text-lg" data-testid="chapter-intro">
+                      {chapter?.coach_intro || introMessage}
+                    </p>
+                    {chapter?.plan && (
+                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">The plan: {chapter.plan}</p>
+                    )}
+                    {chapter?.warning && (
+                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Watch out: {chapter.warning}</p>
+                    )}
                   </div>
                 </div>
                 
-                {keyIdeas.length > 0 && (
+                {keyIdeas.length > 0 && (!chapter || chapter.key === "main_line") && (
                   <div className="mt-4 sm:pl-13">
                     <p className="mb-2 text-xs font-medium text-muted-foreground">Key ideas to watch for</p>
                     <div className="flex flex-wrap gap-2">
@@ -461,6 +620,10 @@ const GuidedOpeningLesson = ({
                   Start Lesson
                 </Button>
               </motion.div>
+            ) : asking && !coachMessage ? (
+              <motion.div key="ask-first" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                {questionCard}
+              </motion.div>
             ) : coachMessage ? (
               <motion.div
                 key={`move-${currentMoveIndex}`}
@@ -474,15 +637,23 @@ const GuidedOpeningLesson = ({
                     <MessageCircle className="h-5 w-5 text-primary" />
                   </div>
                   <div className="flex-1">
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-primary">{coachMessage.transition}</p>
+                    {foundIndex === currentMoveIndex ? (
+                      <p className="mb-1 text-sm font-semibold text-primary" data-testid="lesson-found">You found it.</p>
+                    ) : coachMessage.explanation ? (
+                      <p className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-primary">{coachMessage.transition}</p>
+                    ) : null}
                     <p className="text-lg text-foreground">
                       <span className="font-mono font-bold text-primary">
                         {coachMessage.moveNumber}.{coachMessage.isWhite ? "" : ".."}{coachMessage.move}
                       </span>
                     </p>
-                    <p className="experience-coach-copy mt-2 leading-relaxed text-foreground">{coachMessage.explanation}</p>
+                    {coachMessage.explanation && (
+                      <p className="experience-coach-copy mt-2 leading-relaxed text-foreground">{coachMessage.explanation}</p>
+                    )}
                   </div>
                 </div>
+
+                {asking && questionCard}
                 
                 {/* Deeper explanation */}
                 <AnimatePresence>
@@ -532,7 +703,7 @@ const GuidedOpeningLesson = ({
                     card and a Replay button, which is why both "Practice Now"
                     and any next-chapter action were invisible. */}
                 <div className="flex flex-wrap items-center gap-2">
-                  {!showingWhy && (
+                  {!showingWhy && !asking && coachMessage.explanation && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -544,11 +715,24 @@ const GuidedOpeningLesson = ({
                     </Button>
                   )}
 
+                  {isComplete && !isLastChapter && chapter?.objective_key && onStartPractice && (
+                    <Button
+                      size="sm"
+                      onClick={onStartPractice}
+                      className="experience-primary"
+                      data-testid="lesson-try-own-position"
+                    >
+                      <Target className="mr-1 h-4 w-4" />
+                      Try it yourself
+                    </Button>
+                  )}
+
                   {isComplete && !isLastChapter && (
                     <Button
                       size="sm"
                       onClick={goToNextChapter}
-                      className="experience-primary"
+                      variant={chapter?.objective_key && onStartPractice ? "outline" : "default"}
+                      className={chapter?.objective_key && onStartPractice ? "border-border" : "experience-primary"}
                       data-testid="lesson-next-chapter"
                     >
                       <Play className="mr-1 h-4 w-4" />
@@ -618,7 +802,7 @@ const GuidedOpeningLesson = ({
       </Card>
       
       {/* Controls */}
-      {!showIntro && (
+      {!showIntro && !closing && (
         <div className="space-y-3">
           <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-2">
             <Button
@@ -642,9 +826,12 @@ const GuidedOpeningLesson = ({
 
             <Button
               onClick={togglePlay}
-              className={`min-w-0 px-2 sm:px-4 ${isPlaying ? "bg-secondary text-secondary-foreground hover:bg-secondary/90" : "experience-primary"}`}
+              disabled={asking}
+              className={`min-w-0 px-2 sm:px-4 ${isPlaying || isComplete ? "bg-secondary text-secondary-foreground hover:bg-secondary/90" : "experience-primary"}`}
             >
-              {isPlaying ? (
+              {asking ? (
+                "Your move"
+              ) : isPlaying ? (
                 <>
                   <Pause className="mr-1.5 h-4 w-4 sm:mr-2" />
                   Pause
@@ -660,7 +847,7 @@ const GuidedOpeningLesson = ({
             <Button
               variant="outline"
               size="icon"
-              onClick={() => goToMove(currentMoveIndex + 1)}
+              onClick={() => (asking ? answer(nextIndex, false) : goToMove(currentMoveIndex + 1))}
               disabled={currentMoveIndex >= mainLine.length - 1}
               className="border-border"
             >

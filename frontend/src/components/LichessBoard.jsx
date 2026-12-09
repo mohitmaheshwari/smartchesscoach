@@ -525,9 +525,10 @@ const LichessBoard = forwardRef(({
     if (boardRef.current) {
       chessRef.current = chessFor(fen);
       
-      // Calculate movable destinations based on mode
+      // Calculate movable destinations based on mode. showDests hides only the
+      // dots: without dests chessground refuses every move.
       let dests = new Map();
-      if (shouldBeInteractive && showDests) {
+      if (shouldBeInteractive) {
         if (movableColor) {
           // Only show moves for the specified color
           dests = getMovesForColor(chessRef.current, movableColor);
@@ -753,7 +754,7 @@ const LichessBoard = forwardRef(({
       
       // For plan mode, get moves for BOTH colors
       // For normal mode, only get moves for current turn
-      const dests = shouldBeInteractive && showDests && !selectionOnly
+      const dests = shouldBeInteractive && !selectionOnly
         ? (movableColor
           ? getMovesForColor(chessRef.current, movableColor)
           : planMode

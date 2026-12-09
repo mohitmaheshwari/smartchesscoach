@@ -74,7 +74,48 @@ describe("LichessBoard dynamic controls", () => {
     expect(mockedChessground).not.toHaveBeenCalled();
     const update = mockGround.set.mock.calls.at(-1)[0];
     expect(update.movable.showDests).toBe(false);
-    expect(update.movable.dests.size).toBe(0);
+    expect(update.movable.dests.size).toBe(10);
+  });
+
+  // "Just play" hides the dots; until 2026-12-09 it also emptied the legal
+  // moves, so every piece snapped back.
+  test("hiding the dots still lets the player move", async () => {
+    await act(async () => root.render(
+      <LichessBoard fen={START} interactive viewOnly={false} showDests={false} />
+    ));
+    const start = mockedChessground.mock.calls.at(-1)[1];
+    expect(start.movable.showDests).toBe(false);
+    expect(start.movable.dests.get("e2")).toEqual(expect.arrayContaining(["e3", "e4"]));
+
+    await act(async () => root.render(
+      <LichessBoard fen={AFTER_E4} interactive viewOnly={false} showDests={false} />
+    ));
+    const update = mockGround.set.mock.calls.at(-1)[0];
+    expect(update.movable.showDests).toBe(false);
+    expect(update.movable.dests.get("e7")).toEqual(expect.arrayContaining(["e6", "e5"]));
+  });
+
+  // Every read-only board in the app passes one of these sets of props.
+  test.each([
+    ["a picture of a position", { viewOnly: true, interactive: false }],
+    ["a locked board", { viewOnly: false, interactive: false }],
+    ["a tap-only board", { selectionOnly: true }],
+  ])("%s stays unmovable", async (_, props) => {
+    await act(async () => root.render(
+      <LichessBoard fen={START} showDests={false} {...props} />
+    ));
+    await act(async () => root.render(
+      <LichessBoard fen={AFTER_E4} showDests={false} {...props} />
+    ));
+    const configs = [
+      ...mockedChessground.mock.calls.map((call) => call[1]),
+      ...mockGround.set.mock.calls.map((call) => call[0]),
+    ].filter((config) => config.movable);
+    expect(configs.length).toBeGreaterThan(0);
+    configs.forEach((config) => {
+      expect(config.movable.color).toBeUndefined();
+      expect(config.movable.dests.size).toBe(0);
+    });
   });
 
   test("variation playback reports completion after its final legal move", async () => {

@@ -44,6 +44,12 @@ const OpeningLesson = () => {
   const playerColorQuery = requestedPlayerColor
     ? `?player_color=${requestedPlayerColor}`
     : "";
+  // The coach's objective (from /openings/coach) makes the lesson open on
+  // the student's own position. Only the lesson plan reads it.
+  const requestedObjective = new URLSearchParams(location.search).get("objective");
+  const lessonPlanQuery = requestedObjective
+    ? `${playerColorQuery ? `${playerColorQuery}&` : "?"}objective=${encodeURIComponent(requestedObjective)}`
+    : playerColorQuery;
   const boardRef = useRef(null);
   const groundRef = useRef(null);
   const chessRef = useRef(new Chess());
@@ -54,7 +60,12 @@ const OpeningLesson = () => {
   
   const [lesson, setLesson] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [practiceOpen, setPracticeOpen] = useState(false);
+  // The coach's "Practise it" link lands on the board, not on the lesson again.
+  const practiceRequested = new URLSearchParams(location.search).get("practice") === "1";
+  const [practiceOpen, setPracticeOpen] = useState(practiceRequested);
+  const [practiceDone, setPracticeDone] = useState(false);
+  const practiceRef = useRef(null);
+  const lessonRecordedRef = useRef(null);
   
   // Learning state
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
@@ -111,7 +122,7 @@ const OpeningLesson = () => {
     (async () => {
       try {
         const res = await fetch(
-          `${API}/openings/${openingKey}/lesson-plan${playerColorQuery}`,
+          `${API}/openings/${openingKey}/lesson-plan${lessonPlanQuery}`,
           {
           credentials: "include",
           }
@@ -127,7 +138,7 @@ const OpeningLesson = () => {
     return () => {
       cancelled = true;
     };
-  }, [openingKey, playerColorQuery]);
+  }, [openingKey, lessonPlanQuery]);
 
   // Ping Engine 2 once per page visit to register "seen" on the matching
   // opening skill (if the tree has one). Fire-and-forget — don't block UI.
@@ -285,11 +296,44 @@ const OpeningLesson = () => {
     toast.success(`Practised: ${selectedTrap?.name}.`);
   }, [selectedTrap]);
 
+  // The coach only knows a lesson was done if the page says so, once a visit.
+  const recordLesson = useCallback((objectiveKey) => {
+    if (lessonRecordedRef.current === openingKey) return;
+    lessonRecordedRef.current = openingKey;
+    fetch(`${API}/openings/${openingKey}/progress`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ objective: objectiveKey || null }),
+    }).catch(() => {
+      // Not worth interrupting the student; let the next finish try again.
+      lessonRecordedRef.current = null;
+    });
+  }, [openingKey]);
+
+  // The chapter built from the student's own games is the lesson the coach
+  // recommended. The rest of the thread is the opening around it.
+  const onChapterComplete = useCallback((chapter) => {
+    if (chapter?.objective_key) recordLesson(chapter.objective_key);
+  }, [recordLesson]);
+
+  const openPractice = useCallback(() => {
+    setPracticeOpen(true);
+    setTimeout(() => {
+      practiceRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }, 80);
+  }, []);
+
+  useEffect(() => {
+    if (!loading && lesson && practiceRequested) openPractice();
+  }, [loading, lesson, practiceRequested, openPractice]);
+
   // Finishing the thread hands the student straight to practice instead of
   // leaving them to find a tab.
   const onGuidedComplete = useCallback(() => {
+    recordLesson(null);
     setPracticeOpen(true);
-  }, []);
+  }, [recordLesson]);
 
   const startGuidedPractice = useCallback(() => {
     trackCurriculum(ANALYTICS_EVENTS.EXPLANATION_COMPLETED, {
@@ -299,8 +343,8 @@ const OpeningLesson = () => {
       origin: "lesson_route",
       is_recommended: false,
     });
-    setPracticeOpen(true);
-  }, [openingKey]);
+    openPractice();
+  }, [openingKey, openPractice]);
   
   if (loading) {
     return (
@@ -324,7 +368,7 @@ const OpeningLesson = () => {
             className="-ml-3 mb-2 h-8 text-muted-foreground hover:text-foreground sm:mb-3"
           >
             <ChevronLeft className="w-4 h-4 mr-1" />
-            Back to Repertoire
+            Back to your openings
           </Button>
           
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -336,7 +380,7 @@ const OpeningLesson = () => {
                 <p className="experience-eyebrow mb-1 text-[10px] font-bold uppercase">Opening lesson</p>
                 <h1 className="truncate font-heading text-xl font-bold tracking-tight sm:text-3xl">{opening.name}</h1>
                 <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                  {opening.eco} • {opening.color === "white" ? "White Opening" : "Black Defense"}
+                  You play {resolvedOrientation === "black" ? "Black" : "White"}
                 </p>
               </div>
             </div>
@@ -382,17 +426,29 @@ const OpeningLesson = () => {
             opening={opening}
             plan={plan}
             onComplete={onGuidedComplete}
+            onChapterComplete={onChapterComplete}
             onStartPractice={startGuidedPractice}
           />
 
           {/* Practice is where the thread ends, not somewhere to go looking. */}
           {practiceOpen && (
-            <div data-testid="lesson-practice">
+            <div data-testid="lesson-practice" ref={practiceRef} className="scroll-mt-24">
               <InteractivePractice
                 openingKey={openingKey}
                 openingName={opening.name}
                 userColor={opening.player_color || requestedPlayerColor || opening.color}
+                objective={requestedObjective}
+                onFinished={() => setPracticeDone(true)}
               />
+              {practiceDone && (
+                <Button
+                  className="experience-primary mt-4 w-full sm:w-auto"
+                  onClick={() => navigate("/openings")}
+                  data-testid="lesson-see-next"
+                >
+                  See what comes next
+                </Button>
+              )}
             </div>
           )}
         </div>
