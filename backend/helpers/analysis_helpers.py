@@ -287,7 +287,11 @@ def parse_pgn_games(pgn_text: str, platform: str, user_username: str) -> List[Di
         full_pgn = ""
         for key, value in g.items():
             if key != 'pgn_moves':
-                full_pgn += f'[{key.capitalize()} "{value}"]\n'
+                # python-chess only reads the start position from [FEN] and
+                # [SetUp]; as [Fen] a game from a set position replayed from
+                # the usual start, where its moves are illegal.
+                name = {'fen': 'FEN', 'setup': 'SetUp'}.get(key, key.capitalize())
+                full_pgn += f'[{name} "{value}"]\n'
         full_pgn += f'\n{g.get("pgn_moves", "")}'
 
         opening_name = g.get('opening', '')

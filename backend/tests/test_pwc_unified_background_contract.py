@@ -29,7 +29,16 @@ def test_shared_coach_move_writer_is_quiet_before_any_legacy_narration():
 
 
 def test_unified_background_exits_before_legacy_analysis_and_message_paths():
-    source = _function_source("_process_move_and_respond")
+    # The pipeline was renamed to `_process_move_and_respond_inner` when a
+    # latency-timing wrapper took the original name (2026-12-09, Release 1a).
+    # From then until this was repaired the test read the wrapper and died on
+    # `substring not found` -- loudly rather than vacuously, but the contract
+    # it guards went unchecked meanwhile. Assert the delegation too, so the
+    # next rename cannot move the body out from under these assertions.
+    wrapper = _function_source("_process_move_and_respond")
+    assert "_process_move_and_respond_inner(" in wrapper
+
+    source = _function_source("_process_move_and_respond_inner")
     unified_branch = source.index(
         'session_doc_check.get("experience_version") == "unified_v1"'
     )

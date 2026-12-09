@@ -30,6 +30,7 @@ import chess
 import chess.pgn
 from motor.motor_asyncio import AsyncIOMotorClient
 
+from services.standard_chess import is_variant_game  # noqa: E402
 from services.onboarding_puzzle_builder import build_puzzle, families
 
 COLLECTION = "onboarding_puzzles"
@@ -76,6 +77,8 @@ async def main(argv=None) -> int:
                            {"game_id": 1, "pgn": 1}).limit(args.games)
     async for game in cursor:
         scanned += 1
+        if is_variant_game(game):
+            continue
         for ply, fen in _positions(game.get("pgn") or ""):
             positions += 1
             for family in families():

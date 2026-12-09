@@ -6,6 +6,7 @@ import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
 import { API } from "@/App";
 import { isOpeningPractice, OPENING_PRACTICE_LEDE } from "@/lib/openingPractice";
+import { readCoachAccess } from "@/lib/coachPlayAccess";
 
 
 const ModeChoice = ({
@@ -78,8 +79,10 @@ const UnifiedCoachPlaySetup = ({
   const openingPractice = practiceMode && isOpeningPractice(practicePosition);
   const context = experienceConfig?.coaching_context;
   const primaryFocus = context?.primary_focus;
-  const access = experienceConfig?.access?.coach || {};
-  const coachAllowed = access.allowed !== false && !upgradeInfo;
+  const {
+    access, coachAllowed, playAllowed, coachGatedButPlayable, upgradeHref,
+    gatedMessage,
+  } = readCoachAccess({ experienceConfig, upgradeInfo, gameMode });
   const focusLabel = selectedOpening || primaryFocus?.label || "One useful idea from this game";
   const focusInstruction = selectedOpening
     ? `I’ll connect ${selectedOpening} to the position without choosing your moves for you.`
@@ -94,7 +97,16 @@ const UnifiedCoachPlaySetup = ({
 
   const begin = () => {
     if (gameMode === "coach" && !coachAllowed) {
-      navigate(upgradeInfo?.upgrade_url || access.upgrade_url || "/pricing");
+      if (playAllowed) {
+        // Play the position without the coach rather than sending him away.
+        // The mode is passed to startGame as well: setGameMode is not visible
+        // to that closure on this tick.
+        setGameMode("play");
+        onModeSelected?.("play");
+        startGame({ gameMode: "play" });
+        return;
+      }
+      navigate(upgradeHref);
       return;
     }
     startGame();
@@ -309,14 +321,37 @@ const UnifiedCoachPlaySetup = ({
         >
           {loading || experienceLoading
             ? "Preparing your game…"
-            : gameMode === "coach" && !coachAllowed
-              ? "See coaching access"
-              : practiceMode
-                ? "Replay this position"
-                : gameMode === "coach"
-                  ? "Start with Coach"
-                  : "Start the Game"}
+            : coachGatedButPlayable
+              ? practiceMode
+                ? "Replay this position without coaching"
+                : "Play without coaching"
+              : gameMode === "coach" && !coachAllowed
+                ? "See coaching access"
+                : practiceMode
+                  ? "Replay this position"
+                  : gameMode === "coach"
+                    ? "Start with Coach"
+                    : "Start the Game"}
         </Button>
+
+        {coachGatedButPlayable && !loading && !experienceLoading && (
+          <p
+            className="mt-3 text-center text-sm leading-relaxed text-muted-foreground"
+            data-testid="unified-coach-gated-note"
+          >
+            {gatedMessage}{" "}
+            You can still play{practiceMode ? " this position" : ""}; I just
+            won’t talk while you do.{" "}
+            <button
+              type="button"
+              className="font-medium text-emerald-800 underline underline-offset-4 dark:text-emerald-300"
+              onClick={() => navigate(upgradeHref)}
+              data-testid="unified-coach-gated-upgrade"
+            >
+              See coaching access
+            </button>
+          </p>
+        )}
       </main>
     </Layout>
   );

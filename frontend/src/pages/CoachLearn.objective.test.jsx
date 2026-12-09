@@ -87,57 +87,65 @@ afterEach(() => {
 const text = () => container.textContent;
 const find = (id) => container.querySelector(`[data-testid="${id}"]`);
 
+const objective = (over = {}) => ({
+  topic_key: "king_safety",
+  title: "Answering threats to your king",
+  what_to_do: "Before your own plan, check for a check or a capture.",
+  chosen_from: "focus",
+  examples_match: false,
+  practice: { href: "/training/theme/king_safety", label: "Practise this" },
+  ...over,
+});
+
 describe("Learn names one objective", () => {
   test("the heading is the objective Home resolved, not the file's habit", () => {
-    render(file({
-      objective: {
-        topic_key: "king_safety",
-        habit_label: "Answering threats to your king",
-        what_to_do: "Before your own plan, check for a check or a capture.",
-        chosen_from: "focus",
-      },
-    }));
-    expect(text()).toContain("Answering threats to your king");
+    render(file({ objective: objective() }));
+    expect(find("coach-learn-habit").querySelector("h2").textContent)
+      .toBe("Answering threats to your king");
     expect(text()).not.toContain("Not answering an attack on the king");
   });
 
   test("the instruction behind it is shown", () => {
-    render(file({
-      objective: {
-        topic_key: "king_safety",
-        habit_label: "Answering threats to your king",
-        what_to_do: "Before your own plan, check for a check or a capture.",
-      },
-    }));
-    expect(find("coach-learn-instruction").textContent)
-      .toContain("check for a check or a capture");
+    render(file({ objective: objective() }));
+    expect(find("coach-learn-instruction").textContent).toContain("check for a check or a capture");
   });
 
-  test("a disagreeing objective hides the examples AND the practise button", () => {
-    render(file({
-      objective: { topic_key: "king_safety", habit_label: "Answering threats to your king" },
-    }));
-    expect(find("coach-learn-no-examples")).not.toBeNull();
+  test("a habit about something else shows no examples but keeps the practice", () => {
+    render(file({ objective: objective() }));
     expect(find("habit-moments")).toBeNull();
-    expect(find("coach-learn-practise")).toBeNull();
+    expect(find("watch-for")).toBeNull();
+    expect(find("coach-learn-practise").getAttribute("href")).toBe("/training/theme/king_safety");
   });
 
-  test("when they agree, the examples and the button come back", () => {
-    render(file({
-      objective: { topic_key: "king_attack", habit_label: "Not answering an attack on the king" },
-    }));
+  test("practice points where the server says, NEVER at the file's habit", () => {
+    render(file({ objective: objective({
+      practice: { href: "/training/find/pin", label: "Practise pins" },
+    }) }));
+    expect(find("coach-learn-practise").getAttribute("href")).toBe("/training/find/pin");
+    expect(find("coach-learn-practise").textContent).toContain("Practise pins");
+  });
+
+  test("when the habit is the objective, its examples show", () => {
+    render(file({ objective: objective({ examples_match: true }) }));
     expect(find("habit-moments")).not.toBeNull();
     expect(find("watch-for")).not.toBeNull();
-    expect(find("coach-learn-practise").getAttribute("href"))
-      .toBe("/training/pattern/king_attack");
   });
 
-  test("the practise link never points at a topic the heading does not name", () => {
-    render(file({
-      objective: { topic_key: "piece_safety", habit_label: "Keeping your pieces safe" },
-    }));
-    const practise = find("coach-learn-practise");
-    expect(practise).toBeNull();
+  test("a habit with no moments shows no empty 'where it happened' heading", () => {
+    render(file({ habit: { ...HABIT, moments: [] }, objective: objective({ examples_match: true }) }));
+    expect(text()).not.toContain("Where it happened");
+  });
+
+  test("an objective with no practice offers a game, not a dead drill", () => {
+    render(file({ objective: objective({
+      topic_key: "time_management", title: "Giving the hard moves more time", practice: null,
+    }) }));
+    expect(find("coach-learn-practise")).toBeNull();
+    expect(find("coach-learn-play-game").getAttribute("href")).toBe("/play-with-coach");
+    expect(find("coach-learn-no-examples").textContent)
+      .toBe("Your coach set this from your recent games.");
+    // Hundreds of games may already be read: never say they are still being read.
+    expect(text()).not.toMatch(/more of your games are read/);
   });
 
   test("with no objective at all the page still shows the habit it has", () => {
@@ -161,13 +169,19 @@ describe("Learn when the coach has read nothing", () => {
     expect(find("coach-learn-empty-play").getAttribute("href")).toBe("/play-with-coach");
   });
 
+  test("games in but not read yet: he is not told to import them", () => {
+    render(file({ no_games: true, games_waiting: true, habit: null, objective: null }));
+    expect(find("coach-learn-empty-import")).toBeNull();
+    expect(find("coach-learn-empty").textContent).toContain("waiting to be read");
+  });
+
   test("it carries no numbers", () => {
     render(file({ no_games: true, habit: null, objective: null }));
     expect(find("coach-learn-empty").textContent).not.toMatch(/\d/);
   });
 
   test("a file with games read does not show the empty state", () => {
-    render(file({ objective: { topic_key: "king_attack", habit_label: HABIT.label } }));
+    render(file({ objective: objective() }));
     expect(find("coach-learn-empty")).toBeNull();
     expect(find("coach-learn-habit")).not.toBeNull();
   });

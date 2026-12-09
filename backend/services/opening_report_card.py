@@ -74,6 +74,8 @@ async def get_user_opening_report(db, user_id: str) -> Dict:
         {"user_id": user_id, "is_analyzed": True},
         {"_id": 0, "game_id": 1, "opening": 1, "result": 1, "user_color": 1},
     ).to_list(1000)
+    from services.standard_chess import without_variants
+    games = without_variants(games)
     if not games:
         return empty
 

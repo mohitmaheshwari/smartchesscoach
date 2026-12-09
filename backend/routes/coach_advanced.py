@@ -1137,6 +1137,8 @@ async def get_coach_today(user: User = Depends(get_current_user)):
             {"user_id": user.user_id, "is_analyzed": True},
             {"_id": 0, "game_id": 1, "user_color": 1, "result": 1, "pgn": 1}
         ).to_list(100)
+        from services.standard_chess import without_variants
+        games_with_openings = without_variants(games_with_openings)
 
         if games_with_openings and len(games_with_openings) >= 3:
             import re

@@ -99,11 +99,11 @@ const UnifiedCoachPanel = ({
 
   return (
     <section
-      className="flex min-h-[280px] flex-col p-5"
+      className="flex flex-col p-5 lg:min-h-[280px]"
       data-testid="unified-coach-panel"
       aria-live="polite"
     >
-      <div className="border-b border-border pb-4">
+      <div className="pwc-hold-aside border-b border-border pb-4">
         <div className="flex items-center gap-2">
           <Target className="h-4 w-4 text-emerald-700" />
           <p className="cg-eyebrow !mb-0">Today’s work</p>
@@ -119,7 +119,7 @@ const UnifiedCoachPanel = ({
       </div>
 
       {activeMoment && pendingMove ? (
-        <div className="mt-5 rounded-2xl border border-red-300 bg-red-50/80 p-4 dark:bg-red-950/20">
+        <div className="rounded-2xl border border-red-300 lg:mt-5 bg-red-50/80 p-4 dark:bg-red-950/20">
           <div className="flex items-center gap-2 text-red-700 dark:text-red-300">
             <AlertTriangle className="h-4 w-4" />
             <p className="text-xs font-semibold uppercase tracking-wider">

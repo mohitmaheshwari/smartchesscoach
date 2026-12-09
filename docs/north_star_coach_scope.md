@@ -238,7 +238,10 @@ built. Nothing here is marked done because a backend exists or a test passes
 - [x] Game Review and Play With Coach share one `StudentContext`.
 - [x] Watch With Coach consumes a student slice — two already-student-facing
   strings only, never a chess claim, never in beat 1.
-- [ ] Coach Chat reads it.
+- [x] Coach Chat reads it. Built on `coach-chat-student-context`, **not deployed**.
+  The panel had been mounted nowhere; it now sits under the Play With Coach
+  column for every student. Every answer is checked before it is sent
+  (`services/coach_chat.py`), and a refused one falls back to checked facts.
 - [ ] Learn / practice recommendations driven by it.
 
 ## Milestone E — make the relationship visible
@@ -253,7 +256,10 @@ built. Nothing here is marked done because a backend exists or a test passes
    the third verifier arm in two days and the reviewer asked for no further
    tactical-verification refinement without a concrete defect. The defect is
    concrete; the decision to build it is the owner's.
-2. Four surfaces unconnected: Coach Chat, Learn, Home, Progress. The largest
+   **Built 2026-12-09** (approved by the coordinator), on the same branch:
+   `narrator_claim_verifier._check_move_side`, pinned by
+   `tests/test_move_side_claim.py`. Not deployed.
+2. Surfaces unconnected: Learn, Home, Progress (Coach Chat: see above). The largest
    remaining work and the schedule risk for December 11.
 3. Stored coach files still carry the superseded king-safety rule; the
    corrected text reaches a student only after a rebuild (`routes/home.py:450`

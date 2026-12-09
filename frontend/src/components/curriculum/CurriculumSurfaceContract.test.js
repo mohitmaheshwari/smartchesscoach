@@ -20,8 +20,11 @@ test("Lab, Progress, Game Review, and Play with Coach use one curriculum state p
   });
 
   const progress = source("pages/UnifiedProgress.jsx");
-  expect(progress).toContain("loadPersonalCurriculum");
-  expect(progress).toContain('user?.user_id, "progress"');
+  // CHANGED 2026-12-09. Progress names what the coach is working on from
+  // services.coaching_objective (through /progress/student), the same answer
+  // Home and Learn show, so it no longer asks the curriculum for a second one.
+  expect(progress).toContain("/progress/student");
+  expect(progress).not.toContain("loadPersonalCurriculum");
   expect(progress).not.toContain("CurriculumStateStrip");
 });
 

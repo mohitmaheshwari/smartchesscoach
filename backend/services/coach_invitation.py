@@ -9,16 +9,23 @@ imitating him: always there, never tired, sees every move.
 
 EVERY SENTENCE HERE IS A PROMISE AND HAS BEEN CHECKED AGAINST THE CODE.
 
-"I will stop you before the mistake" -- the pre-move guardian. Verified
-2026-10-07: the call in CoachPlay.jsx is skipped when `unifiedExperience` is on,
-and prod has PWC_UNIFIED_EXPERIENCE_V1_ENABLED=false with the rollout limited to
-admin roles, so the guardian runs for every real player. It also demonstrably
+"I will stop you before the mistake" -- the pre-move guardian. It demonstrably
 fires: 22 sessions carry a move the player pushed through a warning, and there
 are 45 critical_interrupt messages. Mohit's own sessions are among them.
 
-If that flag is ever turned on for real users, this promise stops being true for
-them and `invitation()` has to take the flag into account. That is why the check
-is written down here instead of being a thing somebody has to remember.
+It holds in both Play with Coach experiences (2026-12-09):
+
+- Legacy: CoachPlay.jsx asks /coach/play/evaluate before each move.
+- Unified V1: that call is skipped, and evaluate_unified_pending runs the same
+  PreMoveGuardian on the evaluation it already has, holding the move on the
+  pause card ("Try another" / "Play it anyway"). Before this, unified held a
+  move only when a verified caption could explain it, so the promise would have
+  broken the day the rollout list admitted ordinary students. The contract is
+  tests/test_unified_guardian.py; do not open the rollout if it is red.
+
+Correction to what this file said on 2026-10-07: prod does NOT have the unified
+flag off. Re-read from the live container on 2026-12-09 it is `true`, limited by
+PWC_UNIFIED_EXPERIENCE_V1_ROLES to the admin roles.
 """
 from __future__ import annotations
 

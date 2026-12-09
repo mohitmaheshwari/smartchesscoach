@@ -191,6 +191,18 @@ async def get_progress_chances(user: User = Depends(get_current_user)):
     return await build_progress_chances(db, user.user_id)
 
 
+@router.get("/progress/student")
+async def get_student_progress(user: User = Depends(get_current_user)):
+    """What the coach knows about this student and what is changing.
+
+    Behind no flag. Every source inside it fails and empties on its own
+    (services/progress_student.py).
+    """
+    from services.progress_student import build
+
+    return await build(db, user.user_id)
+
+
 @router.get("/progress/real")
 async def get_real_progress(user: User = Depends(get_current_user)):
     """
