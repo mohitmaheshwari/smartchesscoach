@@ -202,6 +202,7 @@ def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: S
                     "square": chess.square_name(m.to_square)}
 
     # A piece of the other side that this move leaves in danger, while the moved piece is safe.
+    exposes = None
     if not in_danger(after, mv.to_square):
         hit = [sq for sq, q in after.piece_map().items()
                if q.color != side and q.piece_type != chess.KING and in_danger(after, sq)
@@ -213,8 +214,9 @@ def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: S
                 text = "attacking " + " and ".join(_piece_on(after, s, user) for s in direct[:2])
                 return {"kind": "attacks", "text": text, "squares": [chess.square_name(s) for s in direct[:2]]}
             # The danger comes from another piece: the move opened its line, or cut a guard.
-            return {"kind": "exposes", "text": f"so {_piece_on(after, hit[0], user)} can now be taken",
-                    "squares": [chess.square_name(hit[0])]}
+            # Said after a piece's own escape (below): a retreat is first a retreat.
+            exposes = {"kind": "exposes", "text": f"so {_piece_on(after, hit[0], user)} can now be taken",
+                       "squares": [chess.square_name(hit[0])]}
         if after.is_check():
             return {"kind": "check", "text": "giving check"}
         pins = _pins(after, mv.to_square)
@@ -232,6 +234,8 @@ def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: S
                                                   f"{prev_prep['go_short']} and hits it"}
         if in_danger(before, mv.from_square) and moved.piece_type != chess.KING:
             return {"kind": "escapes", "text": f"moving {me} {NAME[moved.piece_type]} out of attack"}
+    if exposes:
+        return exposes
 
     # Protecting another piece that was in danger.
     for sq, q in sorted(after.piece_map().items(), key=lambda kv: -VALUE[kv[1].piece_type]):
@@ -263,7 +267,8 @@ def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: S
         f = chess.square_file(mv.to_square)
         if not any(after.piece_type_at(chess.square(f, r)) == chess.PAWN for r in range(8)):
             return {"kind": "open_file", "text": f"putting {me} rook on the open {chess.FILE_NAMES[f]}-file"}
-    if moved is not None and moved.piece_type in (chess.KNIGHT, chess.BISHOP) and mv.from_square in HOME[side]:
+    if (moved is not None and moved.piece_type in (chess.KNIGHT, chess.BISHOP) and mv.from_square in HOME[side]
+            and not before.is_capture(mv)):
         return {"kind": "develops", "text": f"bringing {me} {NAME[moved.piece_type]} into the game"}
     return None
 

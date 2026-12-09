@@ -73,6 +73,8 @@ const LINE_STYLE = {
   missed: line("What they could have played", "red"),
   // Their mistake, and the punishment you missed (2026-12-09: stops on both sides).
   missed_you: line("What you could have played", "green"),
+  // A master game for an opening objective (scope section 16): its moves are the lesson.
+  master: line("In the master game", "blue"),
 };
 
 /**
@@ -161,15 +163,33 @@ function useLiveEval(fen) {
 }
 
 /** The style for a beat's board: the played line that did not happen is "missed". */
-function styleFor(stop, board) {
+function styleFor(stop, board, isModel = false) {
   if (board === "position") return null;
+  if (isModel && board === "played") return LINE_STYLE.master;
   if (board === "played" && stop?.lines?.played && stop.lines.played.happened === false) {
     return stop.is_user === false ? LINE_STYLE.missed_you : LINE_STYLE.missed;
   }
   return LINE_STYLE[board] || null;
 }
 
-const STOP_KIND = { opening: "The opening", known_trap: "A known trap", looks_free: "Why not take?" };
+const STOP_KIND = {
+  opening: "The opening", known_trap: "A known trap", looks_free: "Why not take?", model: "A master game",
+};
+
+/** "Carlsen vs Dubov, Lindores Abbey 2020" from the model game's facts. */
+const surname = (name) => (name || "").split(",")[0].trim();
+function modelTitle(model) {
+  const who = `${surname(model.white)} vs ${surname(model.black)}`;
+  const where = [model.event, model.year].filter(Boolean).join(" ");
+  return where ? `${who}, ${where}` : who;
+}
+
+/** "Dubov won with Black." / "The game was drawn." from the model game's result. */
+function modelResult(model) {
+  if (model.result === "1-0") return `${surname(model.white)} won with White.`;
+  if (model.result === "0-1") return `${surname(model.black)} won with Black.`;
+  return model.result === "1/2-1/2" ? "The game was drawn." : "";
+}
 
 /** [from, to] of a SAN move in a position, or null. */
 function squaresOf(fen, san) {
@@ -393,7 +413,7 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
          role="dialog" aria-modal="true" aria-label="Watch with coach" data-testid="watch-overlay">
       <MotionConfig reducedMotion="user">
       {ready ? (
-        <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} />
+        <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} backLabel={backLabel} />
       ) : (
         <>
           <TopBar onClose={onClose} />
@@ -410,6 +430,65 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
                     : "Your coach could not prepare this game. Please try again later."}
                 </p>
               )}
+              <Button variant="outline" onClick={onClose} className={`${PILL} mt-6`}>
+                {backLabel}
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+      </MotionConfig>
+    </div>
+  );
+}
+
+/**
+ * A master game for an opening objective (scope section 16): the game that reached the
+ * lesson's position, watched with the same player. Open to every student; the server finds
+ * and builds it on the first ask, in seconds.
+ */
+export function ModelWatchOverlay({ fen, move, color, onClose, backLabel = "Back to the lesson" }) {
+  const [data, setData] = useState(null); // {state, session} | {failed: 404|503|...}
+  useScrollLock();
+
+  useEffect(() => {
+    let alive = true;
+    const qs = new URLSearchParams({ fen, color });
+    if (move) qs.set("move", move);
+    fetch(`${API}/coach/watch/model?${qs}`, { credentials: "include" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+      .then((body) => alive && setData(body))
+      .catch((status) => alive && setData({ failed: typeof status === "number" ? status : 0 }));
+    return () => { alive = false; };
+  }, [fen, move, color]);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const ready = data?.state === "ready" && data.session;
+  return (
+    <div className={`fixed inset-0 z-[100] flex flex-col bg-background text-foreground ${EXPERIENCE_V1_ENABLED ? "experience-v1" : ""}`}
+         role="dialog" aria-modal="true" aria-label="Watch a master game" data-testid="watch-model-overlay">
+      <MotionConfig reducedMotion="user">
+      {ready ? (
+        <WatchPlayer session={data.session} userColor={color} onClose={onClose} backLabel={backLabel} />
+      ) : (
+        <>
+          <TopBar onClose={onClose} />
+          <div className="flex flex-1 items-center justify-center px-4 py-10">
+            <div className="w-full max-w-md rounded-panel border border-border bg-card p-6 shadow-xl shadow-black/5 md:p-8">
+              <Eyebrow className="text-primary">A master game</Eyebrow>
+              <p className="mt-3 font-serif text-title text-foreground" style={{ textWrap: "balance" }}
+                 data-testid="watch-status">
+                {!data
+                  ? "Finding a master game that reached this position..."
+                  : data.failed === 404
+                    ? "No master game reached this position yet."
+                    : "The master games could not be reached. Please try again later."}
+              </p>
               <Button variant="outline" onClick={onClose} className={`${PILL} mt-6`}>
                 {backLabel}
               </Button>
@@ -479,8 +558,9 @@ function ProgressTrack({ ply, lastPly, stops, stopIdx, phase }) {
   );
 }
 
-function WatchPlayer({ session, userColor, onClose }) {
+function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review" }) {
   const stops = session.stops || [];
+  const model = session.model || null;
   const game = useMemo(() => replayUci(null, session.moves || []), [session.moves]);
   const lastPly = game.fens.length - 1;
 
@@ -665,7 +745,7 @@ function WatchPlayer({ session, userColor, onClose }) {
     lastMove = null;
     if (answering && answerFen) fen = answerFen;
     if (shownLine && lineFrames) {
-      const style = tryLine ? LINE_STYLE.yours : (styleFor(stop, beat.board) || LINE_STYLE.played);
+      const style = tryLine ? LINE_STYLE.yours : (styleFor(stop, beat.board, Boolean(model)) || LINE_STYLE.played);
       boardLabel = style;
       const step = Math.min(lineStep, lineFrames.fens.length - 1);
       fen = lineFrames.fens[step];
@@ -817,7 +897,7 @@ function WatchPlayer({ session, userColor, onClose }) {
   } else if (phase === "end") {
     actions = (
       <Button onClick={close} className={`${PILL} flex-1 lg:flex-none`} data-testid="watch-back">
-        Back to the review
+        {backLabel}
       </Button>
     );
   }
@@ -828,7 +908,7 @@ function WatchPlayer({ session, userColor, onClose }) {
         onClose={close}
         voice={voice}
         onVoice={toggleVoice}
-        opening={session.opening}
+        opening={model ? modelTitle(model) : session.opening}
         progress={<ProgressTrack ply={phase === "end" ? lastPly : ply} lastPly={lastPly} stops={stops}
                                  stopIdx={stopIdx} phase={phase} />}
       />
@@ -948,14 +1028,15 @@ function WatchPlayer({ session, userColor, onClose }) {
                   <p className="rounded-card bg-muted px-4 py-3 text-note" data-testid="watch-answer">
                     You chose <span className="font-semibold">{answer.san}</span>.{" "}
                     {tried?.loading ? "Your coach is looking at it..."
-                      : (answer.key ? ANSWER_NOTE[answer.key] : "Let's see what the coach looked at.")}
+                      : (answer.key === "played" && model ? "That is what the master played."
+                        : answer.key ? ANSWER_NOTE[answer.key] : "Let's see what the coach looked at.")}
                   </p>
                 )}
 
                 {beatIdx > 0 && (
                   <ol className="relative space-y-5 border-l border-border pl-5">
                     {beats.slice(1, beatIdx + 1).map((b, i) => {
-                      const style = styleFor(stop, b.board);
+                      const style = styleFor(stop, b.board, Boolean(model));
                       const current = i + 1 === beatIdx;
                       const newLabel = style && (i === 0 || beats[i].board !== b.board);
                       return (
@@ -994,6 +1075,9 @@ function WatchPlayer({ session, userColor, onClose }) {
                     ? "What to remember from this game"
                     : "This game had no moment worth stopping for. You played what stronger players play."}
                 </p>
+                {model && modelResult(model) && (
+                  <p className="text-body text-muted-foreground" data-testid="watch-model-result">{modelResult(model)}</p>
+                )}
                 {stops.some((s) => s.remember) && (
                   <ul className="space-y-3">
                     {stops.filter((s) => s.remember).map((s, i) => (
@@ -1002,7 +1086,7 @@ function WatchPlayer({ session, userColor, onClose }) {
                           <Lightbulb className="mt-1 h-4 w-4 shrink-0 text-primary" />
                           <div className="min-w-0">
                             <div className="mb-1 text-meta font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                              Move {s.move_number}
+                              {model ? "The plan" : `Move ${s.move_number}`}
                             </div>
                             <p className="text-body">{s.remember}</p>
                           </div>
