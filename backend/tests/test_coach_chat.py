@@ -333,7 +333,48 @@ def test_who_came_out_ahead_is_said_only_when_the_line_settles_it():
     short = MomentFacts(**{**facts.__dict__, "options": (
         facts.options[0], option(QUEEN_FEN, "Qxf7+", -850, ["Qxf7+", "Kxf7"],
                                  is_played=True))})
-    assert cc.settled_material(short) is None
+    # ... unless the last capture cannot be taken back: the queen is simply gone
+    assert cc.settled_material(short) == -8
+    assert checks("Kxf7 takes your queen, leaving you far behind on material.",
+                  facts=short, session=LOST_QUEEN) == []
+    open_ = MomentFacts(**{**trade_facts().__dict__, "options": (
+        trade_facts().options[0],
+        option(TRADE_FEN, "Nf3", 0, ["Nf3", "Nc6", "Nxd4", "Nxd4"], is_played=True))})
+    assert cc.settled_material(open_) is None
+
+
+# 1 e4 e5 2 Nf3 d6 3 d4 Bg4 4 dxe5, and Black took back. Queens come off level;
+# the pawn only falls on the move after.
+PAWN = session("e4", "e5", "Nf3", "d6", "d4", "Bg4", "dxe5", "dxe5", "Qxd8+", "Kxd8",
+               color="black")
+PAWN_FEN = PAWN["move_history"][7]["fen_before"]
+
+
+def pawn_facts():
+    return MomentFacts(
+        fen_before=PAWN_FEN, played_san="dxe5", mover_is_white=False, move_number=4,
+        options=(option(PAWN_FEN, "Bxf3", -40, ["Bxf3", "Qxf3", "dxe5"],
+                        is_engine_best=True),
+                 option(PAWN_FEN, "dxe5", -170, ["dxe5", "Qxd8+", "Kxd8", "Nxe5"],
+                        is_played=True)),
+        engine={"depth": 12}, stored={})
+
+
+@pytest.mark.parametrize("text, refused", [
+    ("After dxe5 they can trade queens with Qxd8+ Kxd8 and then take the pawn with "
+     "Nxe5, leaving you a pawn down.", False),
+    ("Your opponent can trade queens with Qxd8+ and Kxd8 and then takes that pawn "
+     "with Nxe5.", False),
+    ("After Qxd8+ and Kxd8 you were a pawn behind.", True),
+    ("After dxe5 your opponent simply takes your queen with Qxd8+.", True),
+])
+def test_the_pawn_is_lost_when_it_is_lost(text, refused):
+    assert bool(checks(text, facts=pawn_facts(), session=PAWN)) is refused, text
+
+
+def test_one_move_stopping_another_is_a_claim():
+    assert "unproved_link" in checks("Bxf3 doesn't stop Qxf3.", facts=pawn_facts(),
+                                     session=PAWN)
 
 
 def test_his_rule_is_tied_to_a_move_only_when_the_board_says_so():
@@ -369,6 +410,7 @@ def test_an_invented_fact_about_him_is_refused(text, check):
     "The one thing we're working on: " + SAFETY,
     "You've left a piece where it can be taken 37 times in your last 30 games.",
     "I don't know yet whether you're good at endgames.",
+    "I shouldn't have said you always lose on time.",
     "In your last game, Kh8 was the move that cost you.",
     "I haven't seen you play the Sicilian, so I can't say.",
 ])

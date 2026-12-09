@@ -365,11 +365,35 @@ def settled_material(facts: MomentFacts) -> Optional[int]:
             move = board.parse_san(str(step))
         except Exception:                                  # noqa: BLE001
             return None
-        quiet = not board.is_capture(move)
+        # A capture nobody can take back has settled too.
+        capture = board.is_capture(move)
         board.push(move)
+        quiet = not capture or not any(
+            reply.to_square == move.to_square for reply in board.legal_moves)
     if len(facts.played.line_san) < 2 or not quiet or board.is_check():
         return None
     return round(material_balance_cp(board, facts.mover_is_white) / 100)
+
+
+def _material_when_told(sentence: str, facts: MomentFacts) -> Optional[int]:
+    """The count at the point the sentence has reached: the last move it names.
+
+    "After Kxd8 you're a pawn down" is wrong when the pawn goes a move later.
+    """
+    settled = settled_material(facts)
+    if settled is None:
+        return None
+    claim = _MATERIAL_RX.search(sentence)
+    named = {m.group(0).rstrip("+#")
+             for m in _SAN_RX.finditer(sentence[:claim.start()] if claim else "")}
+    board, count = chess.Board(facts.fen_before), settled
+    last = facts.played.san.rstrip("+#")
+    for step in facts.played.line_san:
+        board.push_san(str(step))
+        bare = str(step).rstrip("+#")
+        if bare in named and bare != last:
+            count = round(material_balance_cp(board, facts.mover_is_white) / 100)
+    return count if (count > 0) - (count < 0) == (settled > 0) - (settled < 0) else None
 
 
 def move_verdict(facts: MomentFacts) -> str:
@@ -566,9 +590,15 @@ _NOTHING_LOOSE_RX = re.compile(
     r"\b(?:nothing|none|no pieces?)\b.{0,40}\b(?:taken|hanging|loose|danger)\b", re.I)
 _PIECE_WORD_RX = re.compile(r"\b(pawn|knight|bishop|rook|queen|king)s?\b", re.I)
 _TAKES_RX = re.compile(
-    rf"(?P<san>{_SAN_RX.pattern})[^.;!?]{{0,24}}?\b(?:takes|taking|took|captures|"
+    rf"(?P<san>{_SAN_RX.pattern})[^,.;!?]{{0,24}}?\b(?:takes|taking|took|captures|"
     r"capturing|captured|grabs|wins|winning|picks up)\s+(?:your|their|the|his|a)?\s*"
-    r"(?:\w+\s)?(?P<piece>pawn|knight|bishop|rook|queen)\b")
+    r"(?:\w+\s)?(?P<piece>pawn|knight|bishop|rook|queen)\b"
+    # "Kxd8 and takes that pawn with Nxe5": Nxe5 is doing the taking
+    rf"(?![^,.;!?]{{0,12}}\b(?:with|by)\s+{_SAN_RX.pattern})")
+# One move stopping or allowing another is a chess claim nobody worked out.
+_STOPS_RX = re.compile(
+    r"\b(?:prevents?|preventing|stops?|stopping)\s+(?:your opponent(?:'s)?\s+|your\s+|"
+    rf"their\s+)?(?:\w+ing\s+)?{_SAN_RX.pattern}")
 _TAKES_WITH_RX = re.compile(
     r"\b(?:takes?|taking|took|captures?|captured|wins?)\s+(?:your|their|the|his|a)\s+"
     r"(?P<piece>pawn|knight|bishop|rook|queen)\b[^.;!?]{0,20}?\b(?:with|by)\s+"
@@ -687,6 +717,10 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
                     "trade_told_as_a_loss",
                     f"tells {san} as if that piece was simply taken. It is a trade: "
                     "the other side takes straight back. Say so."))
+        if _STOPS_RX.search(text):
+            out.append(_violation("unproved_link",
+                                  "says one move stops another, and nobody has "
+                                  "worked that out."))
         # "takes your queen with Qxd8+": the same claim, the other way round
         for m in _TAKES_WITH_RX.finditer(text):
             san = m.group("san")
@@ -744,10 +778,11 @@ def chess_violations(text: str, *, facts: Optional[MomentFacts],
         if _NOT_JUDGED_RX.search(sentence) and not has_square:
             continue
         if facts is not None and _MATERIAL_RX.search(sentence):
-            if not _material_words_are_true(sentence, settled_material(facts)):
+            if not _material_words_are_true(sentence,
+                                            _material_when_told(sentence, facts)):
                 out.append(_violation("material_count_is_wrong",
-                                      "says who comes out ahead on material, and the "
-                                      "line does not settle that."))
+                                      "says who comes out ahead on material, and that "
+                                      "is not so after the moves it names."))
                 continue
         if facts is None and read is not None:
             if _MATERIAL_RX.search(sentence):
@@ -822,7 +857,8 @@ _MEMORY_RX = re.compile(r"\b(?:you (?:told|mentioned)|you(?:'ve| have) (?:told|"
                         r"said|mentioned)|you said|last time we)\b", re.I)
 _LAST_GAME_RX = re.compile(r"\byour last game\b", re.I)
 _NOT_KNOWN_RX = re.compile(
-    r"\b(?:don't|do not|haven't|have not|not yet|can't|cannot|not enough)\b", re.I)
+    r"\b(?:don't|do not|haven't|have not|not yet|can't|cannot|not enough|"
+    r"(?:didn't|did not|shouldn't have|should not have) sa(?:y|id))\b", re.I)
 _NUMBER_WORDS = {w: str(i) for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve".split())}
 _COUNT_RX = re.compile(
