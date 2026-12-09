@@ -486,7 +486,11 @@ def describe_game_read(read: Optional[Dict[str, Any]]) -> List[str]:
                else "a draw" if last.get("result") == 0.5 else None)
     if last.get("his_move") and last.get("better"):
         was = f" was {outcome};" if outcome else ":"
-        lines.append(f"  - His last game{was} the move that decided it was "
+        # A slip decides a game he lost. In one he won it did not, and the
+        # coach said "you won, and Rxh2 decided it, though Rdxd2 was better".
+        what = ("the move most worth another look was"
+                if last.get("result") in (1.0, 0.5) else "the move that decided it was")
+        lines.append(f"  - His last game{was} {what} "
                      f"{last['his_move']}, where {last['better']} was better.")
     elif last.get("clean") and outcome:
         lines.append(f"  - His last game was {outcome}, with no single move "

@@ -25,6 +25,13 @@
  * moved, and most of these accounts predate the coaching features. "Since
  * they joined" states when the clock started, not what moved the needle.
  *
+ * 3. ONE RATING PER CARD (2026-12-09). The top card said +1215 because it ran
+ *    a brand-new account's 800 into that player's real 1939, on a line that
+ *    joined every site and time control together. The server now measures one
+ *    rating on one site and drops anyone whose first number was assigned
+ *    rather than earned; the card says which rating it is, so a reader can
+ *    see that it is a like-for-like pair.
+ *
  * THE CAROUSEL. Until 2026-11-30 this was a bare overflow-x-auto row: 1,876
  * pixels of cards in a 976-pixel box, with no arrows, no dots and no snap.
  * On a desktop with a mouse there is no gesture for that — a vertical wheel
@@ -98,6 +105,12 @@ function Spark({ curve, draw, width = 196, height = 56 }) {
 
 /* ------------------------------------------------------------------ card */
 
+const SITE = { "chess.com": "Chess.com", lichess: "Lichess" };
+
+/** "Chess.com rapid". Plain "rating" when the server did not say. */
+const ratingName = ({ site, speed }) =>
+  SITE[site] && speed ? `${SITE[site]} ${speed}` : "rating";
+
 function JourneyCard({ journey }) {
   const ref = useRef(null);
   const seen = useInView(ref);
@@ -118,7 +131,9 @@ function JourneyCard({ journey }) {
           {up ? "+" : ""}
           {shown}
         </span>
-        <span className="text-meta uppercase text-muted-foreground">rating</span>
+        <span className="whitespace-nowrap text-meta uppercase text-muted-foreground" data-testid="journey-rating-name">
+          {ratingName(journey)}
+        </span>
       </div>
 
       <div className={tone}>
@@ -331,7 +346,9 @@ function Carousel({ children, count }) {
       <style>{STYLES}</style>
 
       {/* The edge fade says "there is more" without a scrollbar. It sits
-          over the track, so it must never eat a drag or a click. */}
+          over the track, so it must never eat a drag or a click, and over
+          the track ONLY: spanning the controls too, it hid half the arrow. */}
+      <div className="relative">
       {scrollable && !state.atStart && (
         <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-background to-transparent" />
       )}
@@ -353,6 +370,7 @@ function Carousel({ children, count }) {
       >
         {children}
       </ul>
+      </div>
 
       {scrollable && (
         <div className="mt-5 flex items-center justify-between gap-4">
@@ -394,7 +412,13 @@ export default function SinceTheyJoined({ data }) {
   const c = data.counts;
 
   return (
-    <section className="mt-20" data-testid="since-they-joined">
+    // `dark` because /pricing is a dark page whatever the visitor's theme is.
+    // Without it, light-theme visitors got near-black words on near-black.
+    <section
+      className="dark mt-20"
+      style={{ "--muted-foreground": "212 9% 64%" }}
+      data-testid="since-they-joined"
+    >
       <h2 className="text-title font-semibold text-foreground sm:text-4xl">
         Since they joined
       </h2>
@@ -402,12 +426,14 @@ export default function SinceTheyJoined({ data }) {
       {/* The denominator, in the same breath as the curves. */}
       <p className="mt-3 max-w-2xl text-body text-muted-foreground">
         Real ratings from ChessGuru players, counted from the day they signed
-        up.{" "}
+        up. Each card is one rating on one site.{" "}
         {c ? (
           <span data-testid="journey-denominator">
-            Of the {c.measurable} who have played enough games to measure,{" "}
-            {c.up} went up and {c.down} went down. These are the{" "}
-            {data.journeys.length} biggest gains.
+            Of the {c.measurable} we can measure fairly, {c.up} went up and{" "}
+            {c.down} went down.{" "}
+            {data.journeys.length === 1
+              ? "This is the biggest gain."
+              : `These are the ${data.journeys.length} biggest gains.`}
           </span>
         ) : null}
       </p>
@@ -419,7 +445,9 @@ export default function SinceTheyJoined({ data }) {
       </Carousel>
 
       <p className="mt-5 max-w-2xl text-note text-muted-foreground">
-        A rating moves for many reasons. We are not claiming we caused these.
+        We leave out players with too few games, and new accounts whose site was
+        still working out their rating. A rating moves for many reasons. We are
+        not claiming we caused these.
       </p>
     </section>
   );

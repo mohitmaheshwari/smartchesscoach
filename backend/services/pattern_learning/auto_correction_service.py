@@ -5,7 +5,7 @@ The main orchestrator for the self-learning pattern recognition system.
 This service:
 1. Receives user feedback on wrong explanations
 2. Triggers the pattern learner AI
-3. Validates and stores new rules
+3. Stores suggested rules and corrections for an admin to approve
 4. Provides real-time corrected explanations
 5. Enables cross-user learning
 
@@ -26,7 +26,7 @@ Usage:
     
     # result contains:
     # - corrected_explanation (immediate fix)
-    # - learning_status (whether a rule was generated)
+    # - learning_status ("pending_review" until an admin approves)
     # - pattern_id (for tracking)
 """
 
@@ -34,7 +34,7 @@ import logging
 import uuid
 from typing import Dict, List, Optional
 
-from .learning_db import LearningDB
+from .learning_db import LIVE_CORRECTION, LearningDB
 from .feedback_collector import FeedbackCollector
 from .pattern_learner import PatternLearner
 from .rule_validator import RuleValidator
@@ -53,18 +53,17 @@ class AutoCorrectionService:
     3. Cross-user propagation of corrections
     """
     
-    def __init__(self, api_key: str = None, auto_approve_threshold: float = 0.85):
+    def __init__(self, api_key: str = None):
         """
         Initialize the auto-correction service.
         
         Args:
             api_key: OpenAI API key (optional, reads from env if not provided)
-            auto_approve_threshold: Confidence threshold for auto-approving rules
         """
         self.db = LearningDB()
         self.collector = FeedbackCollector(self.db)
         self.learner = PatternLearner(api_key)
-        self.validator = RuleValidator(self.db, auto_approve_threshold=auto_approve_threshold)
+        self.validator = RuleValidator(self.db)
         self.executor = RuleExecutor(self.db)
         
         self._initialized = False
@@ -99,9 +98,9 @@ class AutoCorrectionService:
         
         This is the main entry point. It:
         1. Stores the feedback
-        2. Checks for existing corrections
-        3. Generates a corrected explanation immediately
-        4. Queues rule learning in background
+        2. Writes a corrected explanation for this student only
+        3. Suggests a rule
+        Nothing reaches another student until an admin approves it.
         
         Returns:
             {
@@ -109,7 +108,7 @@ class AutoCorrectionService:
                 "feedback_id": "fb_xxx",
                 "corrected_explanation": "The actual explanation...",
                 "pattern": "WALKED_INTO_FORK",
-                "learning_status": "queued" | "correction_exists" | "rule_generated",
+                "learning_status": "pending_review",
                 "rule_id": "lr_xxx" (if rule was generated)
             }
         """
@@ -145,25 +144,10 @@ class AutoCorrectionService:
         # Store feedback
         feedback_id = await self.collector.submit(feedback)
         
-        # Check for existing correction
-        signature = self.collector.extract_tactical_signature(feedback)
-        existing_correction = await self.db.find_correction(signature)
-        
-        if existing_correction:
-            # Use existing correction
-            return {
-                "success": True,
-                "feedback_id": feedback_id,
-                "corrected_explanation": existing_correction.get("corrected_explanation", ""),
-                "pattern": correct_classification,
-                "learning_status": "correction_exists",
-                "correction_use_count": existing_correction.get("use_count", 0) + 1
-            }
-        
         # Generate immediate correction using AI
         corrected = await self._generate_immediate_correction(feedback.to_dict())
         
-        # Store the correction for future use
+        # Other students do not see this until an admin approves it
         correction_data = {
             "correction_id": f"corr_{uuid.uuid4().hex[:12]}",
             "tactical_motif": correct_classification,
@@ -171,11 +155,11 @@ class AutoCorrectionService:
             "is_sequential": len(pv_after_played or []) > 1,
             "corrected_explanation": corrected.get("explanation", ""),
             "source_feedback_id": feedback_id,
-            "stockfish_validated": True  # We trust PV data
+            "stockfish_validated": False  # the line came from the browser; nobody checked it
         }
         await self.db.store_correction(correction_data)
         
-        # Try to generate and validate a rule
+        # Suggest a rule for an admin to look at
         rule_result = await self._try_generate_rule(feedback.to_dict())
         
         result = {
@@ -183,11 +167,10 @@ class AutoCorrectionService:
             "feedback_id": feedback_id,
             "corrected_explanation": corrected.get("explanation", ""),
             "pattern": correct_classification,
-            "learning_status": "queued"
+            "learning_status": "pending_review"
         }
         
         if rule_result and rule_result.get("rule_id"):
-            result["learning_status"] = "rule_generated"
             result["rule_id"] = rule_result["rule_id"]
             result["rule_status"] = rule_result.get("status", "pending_review")
         
@@ -210,19 +193,8 @@ class AutoCorrectionService:
         }
     
     async def _try_generate_rule(self, feedback: Dict) -> Optional[Dict]:
-        """Try to generate and validate a new rule from feedback"""
+        """Suggest a new rule from feedback. It is stored waiting for an admin."""
         try:
-            # ============================================
-            # STEP 1: Extract a GENERALIZABLE pattern rule
-            # This goes to the pattern_rules collection and is
-            # used by cognitive_gap_service.py for future positions
-            # ============================================
-            await self._extract_and_store_pattern_rule(feedback)
-            
-            # ============================================
-            # STEP 2: Generate AI-powered classification rule
-            # This goes to learned_rules collection
-            # ============================================
             analysis = await self.learner.analyze_feedback(feedback)
             if "error" in analysis:
                 logger.debug(f"Analysis failed: {analysis['error']}")
@@ -239,16 +211,7 @@ class AutoCorrectionService:
             # Validate the rule
             validation = await self.validator.validate_rule(rule.to_dict())
             
-            if validation.auto_approved:
-                # Auto-approve and activate
-                await self.validator.approve_rule(rule.rule_id, "auto")
-                await self.executor.reload_rules()
-                return {
-                    "rule_id": rule.rule_id,
-                    "status": "active",
-                    "auto_approved": True
-                }
-            elif validation.is_valid:
+            if validation.is_valid:
                 # Flag for review
                 await self.validator.flag_for_review(
                     rule.rule_id, 
@@ -274,75 +237,6 @@ class AutoCorrectionService:
         except Exception as e:
             logger.error(f"Error generating rule: {e}")
             return None
-    
-    async def _extract_and_store_pattern_rule(self, feedback: Dict):
-        """
-        Extract an INTELLIGENT pattern rule from feedback using deep position analysis.
-        
-        THIS IS THE REAL AUTO-CORRECTION SYSTEM.
-        
-        When user says "knight forks my king and queen", this:
-        1. Analyzes the ACTUAL position with chess engine
-        2. Finds WHERE the knight, king, queen are
-        3. Understands the GEOMETRY of the fork
-        4. Creates a rule that matches ANY similar fork pattern
-        
-        When user says "king has no breathing space", this:
-        1. Analyzes king position on the board
-        2. Checks WHICH pieces (own/enemy) block each escape square
-        3. Counts ACTUAL escape squares
-        4. Creates a rule matching similar trapped king patterns
-        """
-        try:
-            from .deep_position_analyzer import SmartPatternExtractor
-            
-            user_insight = feedback.get("user_explanation", "")
-            if not user_insight:
-                logger.debug("No user explanation provided, skipping pattern extraction")
-                return
-            
-            # Use the SMART extractor that does real chess analysis
-            extractor = SmartPatternExtractor()
-            
-            # Prepare feedback
-            extractor_feedback = {
-                "feedback_id": feedback.get("feedback_id", f"fb_{uuid.uuid4().hex[:8]}"),
-                "position_fen": feedback.get("position_fen", ""),
-                "move_played": feedback.get("move_played", ""),
-                "move_san": feedback.get("move_san", ""),
-                "best_move": feedback.get("best_move", ""),
-                "user_explanation": user_insight,
-                "correct_classification": feedback.get("correct_classification", ""),
-            }
-            
-            # Extract intelligent pattern
-            rule = await extractor.extract_pattern(extractor_feedback)
-            
-            if rule:
-                # Store in database
-                await self.db.db.smart_patterns.update_one(
-                    {"rule_id": rule["rule_id"]},
-                    {"$set": rule},
-                    upsert=True
-                )
-                
-                logger.info(f"SMART PATTERN RULE CREATED: {rule.get('pattern_type')}")
-                logger.info(f"  - Match criteria: {rule.get('match_criteria')}")
-                logger.info(f"  - Geometry: {rule.get('geometry', 'N/A')}")
-                logger.info(f"  - Explanation: {rule.get('explanation_template', '')[:80]}...")
-            else:
-                logger.debug("Could not extract smart pattern rule from feedback")
-            
-            # Also store in concrete_patterns for backward compatibility
-            try:
-                from .concrete_feature_extractor import ConcretePatternStore
-                store = ConcretePatternStore(self.db.db)
-                await store.extract_and_store_from_feedback(extractor_feedback)
-            except Exception as e:
-                logger.debug(f"Concrete pattern extraction skipped: {e}")
-                
-        except Exception as e:
-            logger.error(f"Error extracting smart pattern rule: {e}")
     
     def _extract_attacker_piece(self, pv: List[str], fen: str) -> str:
         """Extract the attacking piece from PV"""
@@ -420,7 +314,8 @@ class AutoCorrectionService:
         # We search by attacker_piece and is_sequential, not by tactical_motif
         query = {
             "attacker_piece": attacker_piece,
-            "is_sequential": is_sequential
+            "is_sequential": is_sequential,
+            **LIVE_CORRECTION,
         }
         
         correction = await self.db.db.verified_corrections.find_one(query, {"_id": 0})
@@ -435,18 +330,29 @@ class AutoCorrectionService:
         return correction
     
     async def approve_rule(self, rule_id: str, approved_by: str = "admin"):
-        """Manually approve a rule pending review"""
+        """Put a rule or a correction live. Only an admin route calls this."""
+        if rule_id.startswith("corr_"):
+            await self.db.update_correction_status(
+                rule_id, "active", f"Approved by {approved_by}")
+            return
         await self.validator.approve_rule(rule_id, approved_by)
         await self.executor.reload_rules()
     
     async def reject_rule(self, rule_id: str, reason: str):
-        """Manually reject a rule"""
+        """Turn down a rule or a correction"""
+        if rule_id.startswith("corr_"):
+            await self.db.update_correction_status(rule_id, "rejected", reason)
+            return
         await self.validator.reject_rule(rule_id, reason)
     
     async def get_pending_rules(self) -> List[Dict]:
         """Get rules pending human review"""
         return await self.validator.get_rules_pending_review()
     
+    async def get_pending_corrections(self) -> List[Dict]:
+        """Get corrections pending human review"""
+        return await self.db.get_pending_corrections()
+
     async def get_system_stats(self) -> Dict:
         """Get overall system statistics"""
         feedback_stats = await self.db.get_feedback_stats()

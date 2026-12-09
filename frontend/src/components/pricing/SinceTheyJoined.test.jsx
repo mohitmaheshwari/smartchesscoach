@@ -28,13 +28,12 @@ const render = (data) => act(async () => { root.render(<SinceTheyJoined data={da
 const curve = (from, to) =>
   Array.from({ length: 24 }, (_, i) => Math.round(from + ((to - from) * i) / 23));
 
-// The real production numbers, 2026-11-27.
 const DATA = {
-  schema_version: "rating_journeys.v1",
-  counts: { measurable: 55, up: 32, flat: 2, down: 21, no_games_since_joining: 76, too_few_games: 7 },
+  schema_version: "rating_journeys.v2",
+  counts: { measurable: 55, up: 32, flat: 2, down: 21, no_games_since_joining: 76, too_few_games: 7, placeholder_start: 4 },
   journeys: [
-    { delta: 1115, start: 800, end: 1915, games: 718, curve: curve(800, 1915) },
-    { delta: 899, start: 1079, end: 1978, games: 686, curve: curve(1079, 1978) },
+    { site: "chess.com", speed: "rapid", delta: 311, start: 1004, end: 1315, games: 718, curve: curve(1004, 1315) },
+    { site: "lichess", speed: "blitz", delta: 199, start: 1579, end: 1778, games: 686, curve: curve(1579, 1778) },
   ],
 };
 
@@ -42,10 +41,22 @@ test("shows the curves it was given", async () => {
   await render(DATA);
 
   expect(container.querySelectorAll('[data-testid="journey-card"]')).toHaveLength(2);
-  expect(container.textContent).toContain("+1115");
-  expect(container.textContent).toContain("800");
-  expect(container.textContent).toContain("1915");
+  expect(container.textContent).toContain("+311");
+  expect(container.textContent).toContain("1004");
+  expect(container.textContent).toContain("1315");
   expect(container.querySelectorAll("polyline")).toHaveLength(2);
+});
+
+test("says which rating each card is, so the pair is like for like", async () => {
+  await render(DATA);
+
+  const names = [...container.querySelectorAll('[data-testid="journey-rating-name"]')];
+  expect(names.map((n) => n.textContent)).toEqual(["Chess.com rapid", "Lichess blitz"]);
+});
+
+test("one gain is not called gains", async () => {
+  await render({ ...DATA, journeys: DATA.journeys.slice(0, 1) });
+  expect(container.textContent).toContain("This is the biggest gain.");
 });
 
 test("prints its own denominator beside the winners", async () => {
