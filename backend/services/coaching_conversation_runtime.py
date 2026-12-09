@@ -212,6 +212,23 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
     except Exception as exc:                               # noqa: BLE001
         logger.debug("reflection history unavailable: %s", exc)
 
+    # Picking the same cause from the same list in two reviews produced two
+    # identical lines, and "an earlier game review" does not say which review,
+    # so the repeat carries no information the coach does not already get from
+    # `known_difficulties`. Seen live on the pilot account 2026-12-09:
+    # "attacking instead of dealing with a threat" twice, spending two of the
+    # six answer slots and inviting the coach to weigh it double. Deduped on
+    # the pair, so the same words about a DIFFERENT position still count twice.
+    deduped: List[Dict[str, Any]] = []
+    seen_said: set = set()
+    for item in past:
+        key = (str(item.get("said") or ""), str(item.get("about") or ""))
+        if key in seen_said:
+            continue
+        seen_said.add(key)
+        deduped.append(item)
+    past = deduped
+
     # What the student is working on, what they do well, and how the practice
     # has gone. All three come from stores that already exist -- the canonical
     # focus reader, the observation corpus and the attempt store -- so this

@@ -45,7 +45,10 @@ from services.coaching_conversation import (  # noqa: E402
     describe_game_read,
     describe_student,
 )
-from services.coaching_conversation_runtime import build_student_context  # noqa: E402
+from services.coaching_conversation_runtime import (  # noqa: E402
+    REFLECTION_KIND,
+    build_student_context,
+)
 from services.player_coach_file import student_read  # noqa: E402
 
 
@@ -532,6 +535,41 @@ def test_no_focus_and_no_habit_means_no_invented_objective():
     db = FakeDB(users=FakeCollection([{"user_id": "u_new", "rating": 900}]))
     ctx = asyncio.run(build_student_context(db, "u_new"))
     assert ctx.current_objective is None
+
+
+def test_the_same_answer_about_the_same_thing_is_not_counted_twice():
+    """Seen live on the pilot account: "attacking instead of dealing with a
+    threat" appeared twice, spending two of the six answer slots on one fact
+    and inviting the coach to weigh it double."""
+    rows = [
+        {"user_id": "u", "created_at": 3, "reflection_kind": "other",
+         "response": {"selected_option_id": "attacking_instead_of_defending"}},
+        {"user_id": "u", "created_at": 2, "reflection_kind": "other",
+         "response": {"selected_option_id": "attacking_instead_of_defending"}},
+        {"user_id": "u", "created_at": 1, "reflection_kind": "other",
+         "response": {"selected_option_id": "missed_check"}},
+    ]
+    db = FakeDB(users=FakeCollection([{"user_id": "u", "rating": 1400}]),
+                reflection_sessions=FakeCollection(rows))
+    ctx = asyncio.run(build_student_context(db, "u"))
+    saids = [a["said"] for a in ctx.past_answers]
+    assert len(saids) == len(set(saids)), saids
+
+
+def test_the_same_words_about_a_different_position_still_count_twice():
+    """Deduping on the words alone would erase a real repetition."""
+    said = "i was trying to attack"
+    rows = [
+        {"user_id": "u", "created_at": 2, "reflection_kind": REFLECTION_KIND,
+         "coaching": {"student_said": said, "about": "move 15 Ng3"}},
+        {"user_id": "u", "created_at": 1, "reflection_kind": REFLECTION_KIND,
+         "coaching": {"student_said": said, "about": "move 22 Qb6"}},
+    ]
+    db = FakeDB(users=FakeCollection([{"user_id": "u", "rating": 1400}]),
+                reflection_sessions=FakeCollection(rows))
+    ctx = asyncio.run(build_student_context(db, "u"))
+    assert len(ctx.past_answers) == 2
+    assert {a["about"] for a in ctx.past_answers} == {"move 15 Ng3", "move 22 Qb6"}
 
 
 def test_a_real_focus_instruction_still_wins_over_the_habit_rule():
