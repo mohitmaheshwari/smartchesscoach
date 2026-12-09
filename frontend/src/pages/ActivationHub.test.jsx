@@ -58,7 +58,7 @@ describe("ActivationHub", () => {
   );
 
   // The flow is: why you came -> do you play online -> where we start.
-  const toAccountStep = async () => { await renderHub(); click("hub-motivation-improve"); };
+  const toAccountStep = async () => { await renderHub(); click("hub-motivation-get_stronger"); };
   const toStartStep = async () => { await toAccountStep(); click("hub-no-account"); };
 
   // --- the order Mohit asked for, 2026-11-26 ------------------------------
@@ -70,7 +70,7 @@ describe("ActivationHub", () => {
     await renderHub();
 
     expect(el("hub-step").textContent).toBe("Step 1 of 3");
-    expect(el("hub-motivation-improve")).not.toBeNull();
+    expect(el("hub-motivation-get_stronger")).not.toBeNull();
     // Not the account, and not the doors -- one question at a time.
     expect(el("hub-connect")).toBeNull();
     expect(el("hub-diagnostic")).toBeNull();
@@ -99,7 +99,7 @@ describe("ActivationHub", () => {
     click("hub-diagnostic");
 
     expect(JSON.parse(savedProfileCalls()[0][1].body)).toEqual(
-      expect.objectContaining({ player_motivation: "improve" })
+      expect.objectContaining({ player_motivation: "get_stronger" })
     );
   });
 
@@ -117,7 +117,7 @@ describe("ActivationHub", () => {
     click("hub-back");
 
     expect(el("hub-step").textContent).toBe("Step 1 of 3");
-    expect(el("hub-motivation-improve")).not.toBeNull();
+    expect(el("hub-motivation-get_stronger")).not.toBeNull();
   });
 
   // --- the account ask must never become a wall again ---------------------
@@ -307,10 +307,10 @@ describe("ActivationHub", () => {
   test("every tappable thing clears the 44px floor", async () => {
     // Phone first. These were 34-38px tall on one screen before the split.
     await renderHub();
-    expect(el("hub-motivation-improve").className).toMatch(/min-h-\[44px\]/);
+    expect(el("hub-motivation-get_stronger").className).toMatch(/min-h-\[44px\]/);
     expect(el("hub-skip-motivation").className).toMatch(/min-h-\[44px\]/);
 
-    click("hub-motivation-improve");
+    click("hub-motivation-get_stronger");
     expect(el("hub-back").className).toMatch(/min-h-\[44px\]/);
 
     click("hub-no-account");

@@ -96,11 +96,20 @@ describe("Onboarding", () => {
 
     click("step1-continue-btn");
     expect(container.textContent).toContain("What do you want from your chess?");
+    // Mohit, 2026-12-09: never ask the student which chess area to work on.
+    expect(container.querySelector('[data-testid^="focus-"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/Tactical awareness|Opening discipline|Endgame precision|Decision stability/);
+    expect(container.textContent).toContain("What would you most like to change about your chess?");
 
-    click("focus-tactics");
-    click("motivation-improve");
+    click("motivation-get_stronger");
     click("complete-onboarding-btn");
     await flush();
+
+    const savedProfile = JSON.parse(
+      global.fetch.mock.calls.find(([url]) => url.endsWith("/settings/profile"))[1].body
+    );
+    expect(savedProfile.player_motivation).toBe("get_stronger");
+    expect(savedProfile).not.toHaveProperty("focus_intent");
 
     expect(global.fetch).toHaveBeenCalledWith(
       "https://api.test/api/import-games",
@@ -157,8 +166,7 @@ describe("Onboarding", () => {
     click("verify-chesscom-btn");
     await flush();
     click("step1-continue-btn");
-    click("focus-tactics");
-    click("motivation-improve");
+    click("motivation-get_stronger");
     click("complete-onboarding-btn");
     await flush();
 
@@ -222,8 +230,7 @@ describe("Onboarding", () => {
     click("verify-chesscom-btn");
     await flush();
     click("step1-continue-btn");
-    click("focus-tactics");
-    click("motivation-improve");
+    click("motivation-get_stronger");
     click("complete-onboarding-btn");
     await flush();
 
@@ -260,8 +267,7 @@ describe("Onboarding", () => {
     click("verify-lichess-btn");
     await flush();
     click("step1-continue-btn");
-    click("focus-tactics");
-    click("motivation-improve");
+    click("motivation-get_stronger");
     click("complete-onboarding-btn");
     await flush();
 

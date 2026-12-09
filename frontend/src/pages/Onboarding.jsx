@@ -13,9 +13,10 @@ import { useNavigate } from "react-router-dom";
 import { API } from "@/App";
 import {
   Loader2, CheckCircle2, AlertCircle, ArrowRight, ArrowLeft,
-  Link as LinkIcon, Target, Brain, Zap, BookOpen,
+  Link as LinkIcon, Target,
 } from "lucide-react";
 import InstantDNA from "@/components/InstantDNA";
+import { MOTIVATIONS, MOTIVATION_QUESTION } from "@/lib/coachingMotivations";
 
 const BRAND = "#0F5B47";
 const BRAND_TEXT = "#28745D";
@@ -66,7 +67,9 @@ const Onboarding = () => {
 
   // Step 2
   const [fideRating, setFideRating] = useState("");
-  const [focusIntent, setFocusIntent] = useState("");
+  // No "which area do you want to work on" question here (Mohit, 2026-12-09):
+  // the coach finds that from the games. focus_intent was also read by
+  // nothing after it was saved.
   const [playerMotivation, setPlayerMotivation] = useState("");
 
   // Analysis
@@ -192,7 +195,7 @@ const Onboarding = () => {
       // import becomes impossible to retry after a reload.
       const profileRes = await fetch(`${API}/settings/profile`, {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
-        body: JSON.stringify({ fide_rating: fideRating ? parseInt(fideRating) : null, detected_rating: detectedRating, detected_platform: detectedPlatform, focus_intent: focusIntent || null, player_motivation: playerMotivation || null, self_assessed_level: selfAssessedLevel || null }),
+        body: JSON.stringify({ fide_rating: fideRating ? parseInt(fideRating) : null, detected_rating: detectedRating, detected_platform: detectedPlatform, player_motivation: playerMotivation || null, self_assessed_level: selfAssessedLevel || null }),
       });
       const profileData = await profileRes.json().catch(() => ({}));
       if (!profileRes.ok) {
@@ -482,47 +485,13 @@ const Onboarding = () => {
             <p className="text-[10px] text-muted-foreground/60 mt-1 font-light">Only if you have an official FIDE rating</p>
           </div>
 
-          {/* Focus Intent */}
+          {/* What they want to change — in their words, never a chess area */}
           <div>
             <label className="text-xs font-mono uppercase tracking-wider block mb-2.5" style={{ color: BRAND_TEXT }}>
-              What would you most like to understand better?
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { value: "tactics", label: "Tactical awareness", icon: <Zap className="w-4 h-4" style={{ color: BRAND }} /> },
-                { value: "openings", label: "Opening discipline", icon: <BookOpen className="w-4 h-4" style={{ color: BRAND_TEXT }} /> },
-                { value: "endgames", label: "Endgame precision", icon: <Target className="w-4 h-4 text-emerald-600" /> },
-                { value: "stability", label: "Decision stability", icon: <Brain className="w-4 h-4" style={{ color: BRAND }} /> },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  className="flex items-center gap-2.5 p-3 rounded-sm border text-left transition-all text-sm font-light"
-                  style={{
-                    borderColor: focusIntent === opt.value ? BRAND : BORDER,
-                    background: focusIntent === opt.value ? "#EAF6F0" : "white",
-                  }}
-                  onClick={() => setFocusIntent(opt.value)}
-                  data-testid={`focus-${opt.value}`}
-                >
-                  {opt.icon}
-                  <span className="text-foreground">{opt.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Player Motivation — self-declared "why are you here" (segments the user base) */}
-          <div>
-            <label className="text-xs font-mono uppercase tracking-wider block mb-2.5" style={{ color: BRAND_TEXT }}>
-              What brings you to ChessGuru?
+              {MOTIVATION_QUESTION}
             </label>
             <div className="grid grid-cols-1 gap-2">
-              {[
-                { value: "compete", label: "Prepare for serious games" },
-                { value: "improve", label: "Get steadily better" },
-                { value: "learn", label: "Learn and enjoy the game" },
-                { value: "fun", label: "Just play for fun" },
-              ].map((opt) => (
+              {MOTIVATIONS.map((opt) => (
                 <button
                   key={opt.value}
                   className="flex items-center gap-2.5 p-3 rounded-sm border text-left transition-all text-sm font-light"
@@ -537,7 +506,7 @@ const Onboarding = () => {
                 </button>
               ))}
             </div>
-            <p className="text-[10px] text-muted-foreground/60 mt-1 font-light">Optional — helps your coach meet you where you are.</p>
+            <p className="text-[10px] text-muted-foreground/60 mt-1 font-light">Optional.</p>
           </div>
 
           {/* Actions */}

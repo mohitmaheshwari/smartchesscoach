@@ -37,6 +37,7 @@ import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { useNavigate } from "react-router-dom";
 import { API } from "@/App";
 import { Sparkles, Swords, ArrowRight, ArrowLeft, Link2, CircleSlash } from "lucide-react";
+import { MOTIVATIONS, MOTIVATION_QUESTION } from "@/lib/coachingMotivations";
 
 const WINE = "#0F5B47";
 const GOLD_TEXT = "#28745D";
@@ -63,21 +64,17 @@ const SELF_LEVELS = [
   { value: "experienced", label: "I’m experienced — I know my theory" },
 ];
 
-const MOTIVATIONS = [
-  { value: "compete", label: "Prepare for serious games" },
-  { value: "improve", label: "Get steadily better" },
-  { value: "learn", label: "Learn and enjoy the game" },
-  { value: "fun", label: "Just play for fun" },
-];
-
 const STEP_TITLE = {
-  1: "What brings you here?",
+  1: MOTIVATION_QUESTION,
   2: "Do you already play online?",
   3: "Where shall we start?",
 };
 
 const STEP_LEDE = {
-  1: "It changes what I work on with you. There is no wrong answer.",
+  // Was "It changes what I work on with you." -- not true: no coaching code
+  // reads player_motivation yet (docs/meet_your_coach_scope.md §0). Restore
+  // a sentence like it only once the coach actually uses the answer.
+  1: "There is no wrong answer.",
   2: "If you do, I’ll read the games you have already played instead of starting you from nothing.",
   3: "Either one tells me something. Pick whichever you feel like right now.",
 };
