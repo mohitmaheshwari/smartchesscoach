@@ -188,56 +188,46 @@ async def get_weakness_trends(user: User = Depends(get_current_user)):
 
 
 @router.post("/journey/first-aha")
-async def first_aha(user: User = Depends(get_current_user)):
-    """90-second aha (docs/activation_scope.md, 2026-07-14): sync the user's
-    games, pick their MOST RECENT LOSS (fallback: most recent game), bump its
-    analysis to the front of the queue (priority 100 — worker claims priority-
-    first), and return its game_id. The frontend navigates straight to
+async def first_aha(background_tasks: BackgroundTasks, user: User = Depends(get_current_user)):
+    """90-second aha (docs/activation_scope.md, 2026-07-14): pick the user's
+    MOST RECENT LOSS (fallback: most recent game), put it at the front of the
+    analysis queue, and return its game_id. The frontend navigates straight to
     /game/:id, where LabV2 already shows analyze-in-progress and renders the
-    decoded game when ready — the new user's first session opens on THEIR game."""
+    decoded game when ready — the new user's first session opens on THEIR game.
+
+    The full three-month sync runs after the answer, not before it: the import
+    that precedes this call has already stored the newest games, and the
+    student was left waiting on a sync whose games they do not see yet. Only a
+    user with no games at all waits for it."""
     global db
-    try:
-        from journey_service import sync_user_games
-        user_doc = await db.users.find_one({"user_id": user.user_id})
-        if user_doc:
-            try:
+    from journey_service import sync_user_games
+    from services.first_game import choose_stored_first_game, put_at_front
+    from services.game_outcome import user_lost
+
+    async def sync():
+        try:
+            user_doc = await db.users.find_one({"user_id": user.user_id})
+            if user_doc:
                 await sync_user_games(db, user.user_id, user_doc)
-            except Exception as sync_err:
-                logger.warning(f"first-aha sync failed (using existing games): {sync_err}")
+        except Exception as sync_err:
+            logger.warning(f"first-aha sync failed (using existing games): {sync_err}")
 
-        games = await db.games.find(
-            {"user_id": user.user_id},
-            {"_id": 0, "game_id": 1, "date_played": 1, "result": 1,
-             "user_color": 1},
-        ).to_list(None)
-        if not games:
+    try:
+        pick = await choose_stored_first_game(db, user.user_id)
+        if pick:
+            background_tasks.add_task(sync)
+        else:
+            await sync()
+            pick = await choose_stored_first_game(db, user.user_id)
+        if not pick:
             return {"game_id": None, "reason": "no_games"}
-
-        def norm_date(g):
-            return str(g.get("date_played") or "").replace(".", "-")[:10]
-        games.sort(key=norm_date, reverse=True)
+        await put_at_front(db, pick, user.user_id)
         # Read the result against the player's colour. This used to match
         # "0-1" for everybody, so a Black player's WIN was chosen as the game
-        # to learn from and their real loss never surfaced -- 32 of 69
-        # production users (46.4%) opened their first session on a game they
-        # had won. services/game_outcome.py is the single owner of that pairing.
-        from services.game_outcome import user_lost
-        losses = [g for g in games if user_lost(g)]
-        pick = (losses[0] if losses else games[0])
-        game_id = pick["game_id"]
-
-        # Front of the queue: bump existing pending job or enqueue fresh.
-        now = datetime.now(timezone.utc)
-        res = await db.analysis_queue.update_one(
-            {"game_id": game_id, "status": "pending"},
-            {"$set": {"priority": 100, "updated_at": now}})
-        if res.matched_count == 0:
-            already = await db.game_analyses.find_one({"game_id": game_id}, {"_id": 1})
-            if not already:
-                await db.analysis_queue.insert_one({
-                    "game_id": game_id, "user_id": user.user_id, "status": "pending",
-                    "priority": 100, "created_at": now, "updated_at": now})
-        return {"game_id": game_id, "was_loss": bool(losses)}
+        # to learn from -- 32 of 69 production users (46.4%) opened their
+        # first session on a game they had won. services/game_outcome.py is
+        # the single owner of that pairing.
+        return {"game_id": pick["game_id"], "was_loss": user_lost(pick)}
     except Exception as e:
         logger.error(f"first-aha failed for {user.user_id}: {e}")
         return {"game_id": None, "reason": "error"}

@@ -84,6 +84,9 @@ logger = logging.getLogger('analysis_worker')
 
 # Configuration
 POLL_INTERVAL = 2  # Seconds between queue checks
+# Set on a worker kept free for urgent games: it takes only rows at or above
+# this priority (services/first_game.FIRST_GAME_PRIORITY is 100). 0 = takes all.
+MIN_PRIORITY = int(os.getenv("ANALYSIS_MIN_PRIORITY", "0") or 0)
 MAX_RETRIES = 3    # Max retries for failed analysis
 def _worker_id() -> str:
     """Which worker, in a way that distinguishes two of them.
@@ -635,6 +638,7 @@ def claim_next_job(db):
     job = db.analysis_queue.find_one_and_update(
         {
             "status": "pending",
+            **({"priority": {"$gte": MIN_PRIORITY}} if MIN_PRIORITY else {}),
             # Optional: Add retry logic for failed jobs
             "$or": [
                 {"retry_count": {"$exists": False}},
@@ -1584,7 +1588,12 @@ def _process_job(db, job):
                 async def _write_all():
                     # Bounded: a long game has ~20 faulted moves and an
                     # unbounded fan-out would open twenty sockets at once.
-                    sem = _aio.Semaphore(4)
+                    # Wider for a new student's first game: they are
+                    # watching the screen, and it is one game.
+                    from services.first_game import FIRST_GAME_PRIORITY
+                    sem = _aio.Semaphore(
+                        12 if (job.get("priority") or 0) >= FIRST_GAME_PRIORITY
+                        else 4)
 
                     async def _one_plan(triple):
                         mv, is_user, pp = triple

@@ -359,7 +359,7 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     """
     global db
     from skill_calibration_service import classify_time_control
-    from journey_service import fetch_recent_chesscom_games, fetch_recent_lichess_games
+    from journey_service import fetch_newest_games
     
     platform = req.platform.lower()
     username = req.username.strip()
@@ -371,20 +371,17 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
         raise HTTPException(status_code=400, detail="Username is required")
     
     # Validate and fetch games
-    if platform == "chess.com":
-        games = await fetch_recent_chesscom_games(username)
-        if not games and games != []:
-            raise HTTPException(status_code=404, detail=f"Chess.com user '{username}' not found")
-        update_field = "chess_com_username"
-    else:
-        games = await fetch_recent_lichess_games(username)
-        update_field = "lichess_username"
+    # The newest games only: they are what the rating below is read from, and
+    # the student is watching this run. The sync fetchers return the OLDEST
+    # first, so the rating used to come from games months or years old.
+    games = await fetch_newest_games(username, platform, 20)
+    update_field = "chess_com_username" if platform == "chess.com" else "lichess_username"
     
     # Calculate performance rating from recent games
     assessed_rating = None
     if games:
         time_controls = {}
-        for g in games[:20]:
+        for g in games:
             tc = g.get("time_control") or g.get("time_class", "rapid")
             classified = classify_time_control(tc)
             if classified not in time_controls:

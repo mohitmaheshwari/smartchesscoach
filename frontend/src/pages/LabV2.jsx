@@ -426,82 +426,77 @@ const LabV2 = ({ user }) => {
   const coachSummary = analysis?.coach_summary || null;
   const coreLesson = labData?.core_lesson || null;
   
-  // Fetch all data
+  // What the page needs before it can open: the game and its analysis, asked
+  // for together.
   useEffect(() => {
+    let current = true;
+    const load = async (path) => {
+      const res = await fetch(`${API}${path}`, { credentials: "include" });
+      return res.ok ? res.json() : null;
+    };
+    const loadAnalysis = async () =>
+      // The enriched endpoint carries the coach layer; basic is the fallback.
+      (await load(`/analysis/${gameId}/enriched`)) || load(`/analysis/${gameId}`);
+
     const fetchData = async () => {
       try {
-        // Fetch game
-        const gameRes = await fetch(`${API}/games/${gameId}`, { credentials: "include" });
-        if (!gameRes.ok) throw new Error("Game not found");
-        const gameData = await gameRes.json();
+        const [gameData, analysisData] = await Promise.all([
+          load(`/games/${gameId}`), loadAnalysis(),
+        ]);
+        if (!current) return;
+        if (!gameData) throw new Error("Game not found");
         setGame(gameData);
         setBoardOrientation(gameData.user_color === "black" ? "black" : "white");
-        
-        // Fetch analysis (use enriched endpoint for coach layer)
-        const analysisRes = await fetch(`${API}/analysis/${gameId}/enriched`, { credentials: "include" });
-        if (analysisRes.ok) {
-          setAnalysis(await analysisRes.json());
-        } else {
-          // Fallback to basic analysis
-          const basicRes = await fetch(`${API}/analysis/${gameId}`, { credentials: "include" });
-          if (basicRes.ok) {
-            setAnalysis(await basicRes.json());
-          }
-        }
-        
-        // Fetch lab data
-        const labRes = await fetch(`${API}/lab/${gameId}`, { credentials: "include" });
-        if (labRes.ok) {
-          setLabData(await labRes.json());
-        }
-
-        // Fetch coach review (phases, opening, behaviors, fundamentals)
-        try {
-          const crRes = await fetch(`${API}/games/${gameId}/coach-review`, { credentials: "include" });
-          if (crRes.ok) setCoachReview(await crRes.json());
-        } catch (e) { /* non-fatal */ }
-        
-        // Prefer the default-off canonical focus connection. When the endpoint
-        // is unavailable, preserve the legacy priority request unchanged.
-        let canonicalContextLoaded = false;
-        try {
-          const contextRes = await fetch(
-            `${API}/coach/coaching-context/review?game_id=${encodeURIComponent(gameId)}`,
-            { credentials: "include" }
-          );
-          if (contextRes.ok) {
-            setCoachingContext(await contextRes.json());
-            canonicalContextLoaded = true;
-          }
-        } catch (e) {
-          // Default-off endpoint is non-critical; legacy fallback follows.
-        }
-
-        if (!canonicalContextLoaded) {
-          try {
-            const focusRes = await fetch(`${API}/cognitive/training-priority`, { credentials: "include" });
-            if (focusRes.ok) {
-              const focusData = await focusRes.json();
-              if (focusData.primary_focus) {
-                setFocusModule(focusData.primary_focus);
-              }
-            }
-          } catch (e) {
-            // Focus module not critical
-          }
-        }
-        
+        if (analysisData) setAnalysis(analysisData);
+        setLoading(false);
       } catch (error) {
+        if (!current) return;
         toast.error("Failed to load game");
         navigate("/lab");
-      } finally {
         setLoading(false);
       }
     };
-    
+
     fetchData();
+    return () => { current = false; };
   }, [gameId, navigate]);
-  
+
+  // Everything else, once the page is open. A parent's effects run after its
+  // children's, so the move captions are always asked for before these; and
+  // they stay one at a time because the slower ones hold up the server.
+  useEffect(() => {
+    if (loading) return undefined;
+    let current = true;
+    const load = async (path, keep) => {
+      try {
+        const res = await fetch(`${API}${path}`, { credentials: "include" });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (current) keep(data);
+        return true;
+      } catch (e) {
+        return false; // the review reads fine without any one of these
+      }
+    };
+
+    (async () => {
+      await load(`/lab/${gameId}`, setLabData);
+      // Phases, opening, behaviours, fundamentals.
+      if (current) await load(`/games/${gameId}/coach-review`, setCoachReview);
+      if (!current) return;
+      // Prefer the default-off canonical focus connection. When the endpoint
+      // is unavailable, preserve the legacy priority request unchanged.
+      const canonical = await load(
+        `/coach/coaching-context/review?game_id=${encodeURIComponent(gameId)}`, setCoachingContext);
+      if (!canonical && current) {
+        await load("/cognitive/training-priority", (d) => {
+          if (d.primary_focus) setFocusModule(d.primary_focus);
+        });
+      }
+    })();
+    return () => { current = false; };
+  }, [gameId, loading]);
+
   // Fetch deep strategy (for critical moments detail).
   //
   // One attempt per game, whatever the outcome. This used to list
