@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
 import { API } from "@/App";
-import { isNamedOpening } from "@/components/openings/openingNames";
+import { isNamedOpening, oncePerName } from "@/components/openings/openingNames";
 
 function Fold({ title, note, open, onToggle, testid, children }) {
   return (
@@ -116,7 +116,7 @@ export default function OpeningArchive({ hasGames, openLibrary }) {
   const [library, setLibrary] = useState(Boolean(openLibrary));
   const record = useOnOpen(stats, "/openings/repertoire");
   const lessons = useOnOpen(library, "/openings/library");
-  const all = lessons.data?.openings || [];
+  const all = oncePerName(lessons.data?.openings);
 
   return (
     <div className="mt-12 sm:mt-16">

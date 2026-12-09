@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, ChevronRight, Loader2 } from "lucide-react";
 import { API } from "@/App";
 import SEO from "@/components/seo/SEO";
+import { hasGuide, oncePerName } from "@/components/openings/openingNames";
 
 /**
  * Public openings index — /learn/openings
@@ -22,7 +23,7 @@ const OpeningsIndex = () => {
         const res = await fetch(`${API}/public/openings`);
         if (res.ok) {
           const data = await res.json();
-          if (!cancelled) setOpenings(data.openings || []);
+          if (!cancelled) setOpenings(oncePerName((data.openings || []).filter(hasGuide)));
         }
       } finally {
         if (!cancelled) setLoading(false);

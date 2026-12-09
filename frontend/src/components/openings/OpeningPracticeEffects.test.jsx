@@ -66,19 +66,15 @@ describe("opening practice hook ownership", () => {
   });
 
   test("the guided coach introduction stays stable across unrelated rerenders", async () => {
-    jest.spyOn(Math, "random")
-      .mockReturnValueOnce(0)
-      .mockReturnValue(0.99);
+    await act(async () => root.render(
+      <GuidedOpeningLesson openingKey="italian" opening={{ color: "white", main_line: [] }} />
+    ));
+    expect(container.textContent).toContain("Watch the moves first.");
 
     await act(async () => root.render(
       <GuidedOpeningLesson openingKey="italian" opening={{ color: "white", main_line: [] }} />
     ));
-    expect(container.textContent).toContain("Let me show you how to play this opening as White.");
-
-    await act(async () => root.render(
-      <GuidedOpeningLesson openingKey="italian" opening={{ color: "white", main_line: [] }} />
-    ));
-    expect(container.textContent).toContain("Let me show you how to play this opening as White.");
+    expect(container.textContent).toContain("Watch the moves first.");
     expect(container.textContent).not.toContain("This is one of my favorite openings to teach.");
   });
 

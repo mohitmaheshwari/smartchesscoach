@@ -4575,6 +4575,7 @@ const CoachPlay = ({ user }) => {
             move belongs to the side at the far end. */}
         <CoachPlayBoard
           ref={boardRef}
+          user={user}
           session={session}
           currentFen={momentLine ? momentLine.fen : currentFen}
           boardOrientation={
