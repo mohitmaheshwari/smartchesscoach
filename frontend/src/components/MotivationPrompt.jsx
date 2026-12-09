@@ -12,13 +12,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { API } from "@/App";
-
-const OPTIONS = [
-  { value: "compete", label: "Compete and climb the ratings" },
-  { value: "improve", label: "Get steadily better" },
-  { value: "learn", label: "Learn and enjoy the game" },
-  { value: "fun", label: "Just play for fun" },
-];
+import { MOTIVATIONS as OPTIONS, MOTIVATION_QUESTION } from "@/lib/coachingMotivations";
 
 const DISMISS_KEY = "motivation_prompt_dismissed";
 
@@ -75,7 +69,7 @@ const MotivationPrompt = () => {
         <X className="w-3.5 h-3.5" />
       </button>
       <p className="text-[13px] text-foreground/85 mb-2.5 pr-6">
-        Quick one — what brings you to ChessGuru? It helps your coach meet you where you are.
+        Quick one — {MOTIVATION_QUESTION.charAt(0).toLowerCase() + MOTIVATION_QUESTION.slice(1)}
       </p>
       <div className="flex flex-wrap gap-2">
         {OPTIONS.map((opt) => (

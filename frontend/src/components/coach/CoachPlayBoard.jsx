@@ -5,12 +5,13 @@
  * pre-move checklist, controls (flip, undo, resign, new game).
  */
 
-import { forwardRef, useState } from "react";
+import { forwardRef, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MOTION_TIMING } from "@/lib/motion";
 import LichessBoard from "@/components/LichessBoard";
 import { Button } from "@/components/ui/button";
-import { isMuted, setMuted } from "@/lib/chessSounds";
+import { useBoardMuted, useMuteButtonShown } from "@/components/BoardSoundToggle";
+import { playSound } from "@/lib/chessSounds";
 import { Badge } from "@/components/ui/badge";
 import PreMoveChecklist from "@/components/coach/PreMoveChecklist";
 import { OpeningCorrectionDialog } from "@/components/openings/OpeningCorrectionDialog";
@@ -85,9 +86,16 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   },
   boardRef
 ) {
-  // Board sound preference. Local state so the icon flips immediately; the
-  // value itself lives in localStorage and is read by the sound module.
-  const [soundOff, setSoundOff] = useState(() => isMuted());
+  // One sound preference for the whole app, so this button and the menu's agree.
+  const [soundOff, setSoundOff] = useBoardMuted();
+  useMuteButtonShown();
+  // A game can end without a move (resigning, the clock). The board itself
+  // sounds a mate; the two are heard once.
+  const wasOver = useRef(Boolean(gameOver));
+  useEffect(() => {
+    if (gameOver && !wasOver.current) playSound("gameEnd");
+    wasOver.current = Boolean(gameOver);
+  }, [gameOver]);
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-2 md:p-4 overflow-auto">
@@ -469,9 +477,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               variant="outline"
               size="sm"
               onClick={() => {
-                const next = !soundOff;
-                setSoundOff(next);
-                setMuted(next);
+                setSoundOff(!soundOff);
               }}
               className="h-7 w-7 px-0"
               title={soundOff ? "Board sound off" : "Board sound on"}

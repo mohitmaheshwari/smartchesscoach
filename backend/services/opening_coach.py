@@ -987,6 +987,7 @@ async def _name_unnamed(db, user_id: str, games: List[Dict[str, Any]]) -> None:
 async def _gather(db, user_id: str) -> Dict[str, Any]:
     """Everything the page and the lesson read, from one pass over the stores."""
     from services.opening_library_service import resolve_teachable_opening
+    from services.standard_chess import without_variants
 
     games = await db.games.find(
         # Games against the coach are practice, often from a set position;
@@ -997,6 +998,7 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
          "user_rating": 1, "white_rating": 1, "black_rating": 1,
          "white_elo": 1, "black_elo": 1, "platform": 1, "is_analyzed": 1},
     ).sort("played_at_utc", -1).limit(GAMES_READ).to_list(GAMES_READ)
+    games = without_variants(games)
     await _name_unnamed(db, user_id, games)
     grouped = group_games(games)
     families = grouped["families"]
@@ -1027,6 +1029,7 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
             {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1,
              "date_played_iso": 1, "played_at_utc": 1, "imported_at": 1},
         ).to_list(len(missing))
+        extra = without_variants(extra)
         await _name_unnamed(db, user_id, extra)
         for g in extra:
             game_date[g.get("game_id")] = _as_dt(_game_date(g))

@@ -1,0 +1,414 @@
+{
+ "generated_by": "backend/scripts/build_onboarding_moments.py",
+ "note": "every 'why' is checked against all legal replies; see the script",
+ "items": {
+  "p0801c-001Wz": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 1118
+  },
+  "p0801c-00H8a": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 804
+  },
+  "p0801c-00ZWD": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 762
+  },
+  "p0801c-00Zit": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 1170
+  },
+  "p0801c-00gnK": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 1148
+  },
+  "p0801c-00mFI": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 1276
+  },
+  "p0801c-01xaX": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 1745
+  },
+  "p0801c-021Dc": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 1509
+  },
+  "p0801c-02BjK": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 832
+  },
+  "p0801c-02VgX": {
+   "moment": "notice",
+   "move": "",
+   "why": "None of your knight moves here attacks two pieces worth winning at once.",
+   "rating": 989
+  },
+  "p0801r-003jH": {
+   "moment": "notice",
+   "why": "Your knight goes to d3. It gives check and attacks the queen on f4 at the same time, so they can't save both.",
+   "move": "e5d3",
+   "rating": 1065
+  },
+  "p0801r-009tE": {
+   "moment": "notice",
+   "why": "Your knight goes to e7. It gives check and attacks the bishop on f5 at the same time, so they can't save both.",
+   "move": "c6e7",
+   "rating": 664
+  },
+  "p0801r-00DPI": {
+   "moment": "notice",
+   "why": "Your knight goes to f6. It gives check and attacks the rook on g4 at the same time, so they can't save both.",
+   "move": "d5f6",
+   "rating": 962
+  },
+  "p0801r-00Gvp": {
+   "moment": "notice",
+   "why": "Your knight goes to c5. It gives check and attacks the rook on a4 at the same time, so they can't save both.",
+   "move": "d7c5",
+   "rating": 964
+  },
+  "p0801r-00ISm": {
+   "moment": "notice",
+   "why": "Your knight goes to g5. It gives check and attacks the queen on e6 at the same time, so they can't save both.",
+   "move": "e4g5",
+   "rating": 907
+  },
+  "p0801r-00Ui0": {
+   "moment": "notice",
+   "why": "Your knight goes to e2. It gives check and attacks the rook on d4 at the same time, so they can't save both.",
+   "move": "f4e2",
+   "rating": 712
+  },
+  "p0801r-00Vt0": {
+   "moment": "notice",
+   "why": "Your knight goes to d7. It gives check and attacks the queen on e5 at the same time, so they can't save both.",
+   "move": "c5d7",
+   "rating": 790
+  },
+  "p0801r-00baZ": {
+   "moment": "notice",
+   "why": "Your knight goes to f3. It gives check and attacks the rook on h4 at the same time, so they can't save both.",
+   "move": "g5f3",
+   "rating": 812
+  },
+  "p0801r-00ft3": {
+   "moment": "notice",
+   "why": "Your knight goes to d3. It gives check and attacks the rook on b2 at the same time, so they can't save both.",
+   "move": "e5d3",
+   "rating": 1264
+  },
+  "p0801r-00jhH": {
+   "moment": "notice",
+   "why": "Your knight goes to g4. It gives check and attacks the queen on f2 at the same time, so they can't save both.",
+   "move": "f6g4",
+   "rating": 864
+  },
+  "p0801r-00ooZ": {
+   "moment": "notice",
+   "why": "Your knight goes to e5. It gives check and attacks the rook on c4 at the same time, so they can't save both.",
+   "move": "f3e5",
+   "rating": 861
+  },
+  "p0801r-00rcR": {
+   "moment": "notice",
+   "why": "Your knight goes to e2. It gives check and attacks the bishop on c3 at the same time, so they can't save both.",
+   "move": "c1e2",
+   "rating": 672
+  },
+  "p0801r-019se": {
+   "moment": "notice",
+   "why": "Your knight goes to b3. It gives check and attacks the rook on c1 at the same time, so they can't save both.",
+   "move": "c5b3",
+   "rating": 1471
+  },
+  "p0801r-01FCo": {
+   "moment": "notice",
+   "why": "Your knight goes to c6. It gives check and attacks the queen on e5 at the same time, so they can't save both.",
+   "move": "d4c6",
+   "rating": 997
+  },
+  "p0801r-01V6d": {
+   "moment": "notice",
+   "why": "Your knight goes to c4. It gives check and attacks the rook on b6 at the same time, so they can't save both.",
+   "move": "d6c4",
+   "rating": 820
+  },
+  "p0801r-01bbw": {
+   "moment": "notice",
+   "why": "Your knight goes to d4. It gives check and attacks the rook on e6 at the same time, so they can't save both.",
+   "move": "c6d4",
+   "rating": 656
+  },
+  "p0801r-01iOm": {
+   "moment": "notice",
+   "why": "Your knight goes to d3. It gives check and attacks the queen on f4 at the same time, so they can't save both.",
+   "move": "e5d3",
+   "rating": 809
+  },
+  "p0801r-01o70": {
+   "moment": "notice",
+   "why": "Your knight goes to c5. It gives check and attacks the queen on a6 at the same time, so they can't save both.",
+   "move": "b3c5",
+   "rating": 626
+  },
+  "p0801r-01pVN": {
+   "moment": "notice",
+   "why": "Your knight goes to h4. It gives check and attacks the rook on f3 at the same time, so they can't save both.",
+   "move": "g2h4",
+   "rating": 1057
+  },
+  "p0801r-01uJ7": {
+   "moment": "notice",
+   "why": "Your knight goes to e7. It gives check and attacks the queen on g6 at the same time, so they can't save both.",
+   "move": "d5e7",
+   "rating": 929
+  },
+  "p0801r-01zIg": {
+   "moment": "notice",
+   "why": "Your knight goes to g6. It gives check and attacks the bishop on f4 at the same time, so they can't save both.",
+   "move": "e5g6",
+   "rating": 936
+  },
+  "p0801r-020eQ": {
+   "moment": "notice",
+   "why": "Your knight goes to f3. It gives check and attacks the queen on d2 at the same time, so they can't save both.",
+   "move": "h4f3",
+   "rating": 748
+  },
+  "p0801r-0212o": {
+   "moment": "notice",
+   "why": "Your knight goes to f3. It gives check and attacks the queen on d2 at the same time, so they can't save both.",
+   "move": "e5f3",
+   "rating": 826
+  },
+  "p0801r-026P1": {
+   "moment": "notice",
+   "why": "Your knight goes to f5. It gives check and attacks the rook on d6 at the same time, so they can't save both.",
+   "move": "d4f5",
+   "rating": 756
+  },
+  "p0801r-02IwU": {
+   "moment": "notice",
+   "why": "Your knight goes to f6. It gives check and attacks the rook on h5 at the same time, so they can't save both.",
+   "move": "d5f6",
+   "rating": 1013
+  },
+  "p0801r-02NG1": {
+   "moment": "notice",
+   "why": "Your knight goes to f6. It gives check and attacks the queen on e4 at the same time, so they can't save both.",
+   "move": "e8f6",
+   "rating": 989
+  },
+  "p0801r-02ODb": {
+   "moment": "notice",
+   "why": "Your knight goes to e8. It gives check and attacks the rook on c7 at the same time, so they can't save both.",
+   "move": "d6e8",
+   "rating": 874
+  },
+  "p0801r-02TQx": {
+   "moment": "notice",
+   "why": "Your knight goes to e5. It gives check and attacks the rook on c4 at the same time, so they can't save both.",
+   "move": "f3e5",
+   "rating": 1139
+  },
+  "p0801r-02U6g": {
+   "moment": "notice",
+   "why": "Your knight goes to f3. It gives check and attacks the rook on g1 at the same time, so they can't save both.",
+   "move": "d4f3",
+   "rating": 1228
+  },
+  "p0801r-02h9I": {
+   "moment": "notice",
+   "why": "Your knight goes to e2. It gives check and attacks the queen on g3 at the same time, so they can't save both.",
+   "move": "d4e2",
+   "rating": 917
+  },
+  "p0801r-02igk": {
+   "moment": "notice",
+   "why": "Your knight goes to d5. It gives check and attacks the rook on c7 at the same time, so they can't save both.",
+   "move": "f6d5",
+   "rating": 911
+  },
+  "p0801r-02oS6": {
+   "moment": "notice",
+   "why": "Your knight goes to e4. It gives check and attacks the rook on d2 at the same time, so they can't save both.",
+   "move": "c5e4",
+   "rating": 968
+  },
+  "p0801r-02qUN": {
+   "moment": "notice",
+   "why": "Your knight goes to g6. It gives check and attacks the rook on h8 at the same time, so they can't save both.",
+   "move": "e5g6",
+   "rating": 1071
+  },
+  "p0801r-02ypC": {
+   "moment": "notice",
+   "why": "Your knight goes to c2. It gives check and attacks the bishop on a3 at the same time, so they can't save both.",
+   "move": "e1c2",
+   "rating": 923
+  },
+  "p0801r-030Dh": {
+   "moment": "notice",
+   "why": "Your knight goes to e4. It gives check and attacks the bishop on c5 at the same time, so they can't save both.",
+   "move": "c3e4",
+   "rating": 1911
+  },
+  "p1506-00CMj": {
+   "moment": "reply",
+   "why": "Their king takes your pawn on e3.",
+   "move": "f2e3",
+   "rating": 1676
+  },
+  "p1506-01ew5": {
+   "moment": "reply",
+   "why": "Their pawn takes your pawn on a4.",
+   "move": "b3a4",
+   "rating": 1725
+  },
+  "p1506-01pet": {
+   "moment": "reply",
+   "why": "Their king takes your knight on c6.",
+   "move": "d6c6",
+   "rating": 1196
+  },
+  "p1506-03170": {
+   "moment": "reply",
+   "why": "Their pawn takes your pawn on f5.",
+   "move": "g6f5",
+   "rating": 1982
+  },
+  "p1506-04U6R": {
+   "moment": "reply",
+   "why": "Their knight takes your queen on d4.",
+   "move": "f3d4",
+   "rating": 1615
+  },
+  "p1506-052ra": {
+   "moment": "reply",
+   "why": "Their queen takes your rook on f7.",
+   "move": "e7f7",
+   "rating": 1301
+  },
+  "p1506-06BMo": {
+   "moment": "reply",
+   "why": "Their queen takes your queen on e4.",
+   "move": "f5e4",
+   "rating": 1307
+  },
+  "p1506-06QQN": {
+   "moment": "reply",
+   "why": "Their king takes your rook on h8.",
+   "move": "g7h8",
+   "rating": 1931
+  },
+  "p1506-06cxs": {
+   "moment": "reply",
+   "why": "Their rook takes your bishop on e1.",
+   "move": "d1e1",
+   "rating": 2024
+  },
+  "p1506-077DX": {
+   "moment": "reply",
+   "why": "They have only one legal move here: the king to h1.",
+   "move": "g1h1",
+   "rating": 1599
+  },
+  "p1506-07tZM": {
+   "moment": "reply",
+   "why": "Their rook takes your bishop on f6.",
+   "move": "f2f6",
+   "rating": 1517
+  },
+  "p1506-08mKy": {
+   "moment": "reply",
+   "why": "They have only one legal move here: the pawn to g4.",
+   "move": "g5g4",
+   "rating": 1630
+  },
+  "p1506-08tsJ": {
+   "moment": "reply",
+   "why": "Their rook takes your queen on g8.",
+   "move": "g1g8",
+   "rating": 1328
+  },
+  "p502-00Cqg": {
+   "moment": "move",
+   "why": "Your pawn takes the queen on e6, and nothing can take it back.",
+   "move": "d5e6",
+   "rating": 1609
+  },
+  "p502-00IF1": {
+   "moment": "move",
+   "why": "Your pawn takes the rook on f4, and nothing can take it back.",
+   "move": "e3f4",
+   "rating": 1267
+  },
+  "p502-01Btz": {
+   "moment": "move",
+   "why": "Your queen takes the knight on b3, and nothing can take it back.",
+   "move": "b6b3",
+   "rating": 1497
+  },
+  "p502-035Fa": {
+   "moment": "move",
+   "why": "Your rook takes the rook on f2, and nothing can take it back.",
+   "move": "c2f2",
+   "rating": 1735
+  },
+  "p502-038pq": {
+   "moment": "move",
+   "why": "Your king takes the rook on c5, and nothing can take it back.",
+   "move": "b6c5",
+   "rating": 1923
+  },
+  "p502-06cxs": {
+   "moment": "move",
+   "why": "Your bishop takes the rook on e1. Even if they take back, you come out ahead.",
+   "move": "f2e1",
+   "rating": 2024
+  },
+  "p502-06dhQ": {
+   "moment": "move",
+   "why": "Your queen goes to b5. It gives check and attacks the bishop on b2 at the same time, so they can't save both.",
+   "move": "c4b5",
+   "rating": 1832
+  },
+  "p502-06lS0": {
+   "moment": "move",
+   "why": "Your rook takes the rook on e2. Even if they take back, you come out ahead.",
+   "move": "e1e2",
+   "rating": 1951
+  },
+  "p502-07JLL": {
+   "moment": "move",
+   "why": "Your queen takes the knight on d6, and nothing can take it back.",
+   "move": "d8d6",
+   "rating": 1736
+  },
+  "p502-07ZAn": {
+   "moment": "move",
+   "why": "Your knight takes the knight on e5, and nothing can take it back.",
+   "move": "c4e5",
+   "rating": 1517
+  }
+ }
+}

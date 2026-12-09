@@ -19,6 +19,7 @@ import chess
 import chess.pgn
 
 from services.detector_quality import QualitySurface, grade_for, is_authorized
+from services.standard_chess import variant_in_pgn
 
 
 ADMISSION_VERSION = "verified_puzzle_admission.v2"
@@ -47,6 +48,7 @@ class AdmissionReason(str, Enum):
     ANSWER_SET_MISMATCH = "answer_set_mismatch"
     NO_VERIFIED_ANSWER = "no_verified_answer"
     CROSS_POOL_ANSWER_CONFLICT = "cross_pool_answer_conflict"
+    VARIANT_GAME = "variant_game"
 
 
 @dataclass(frozen=True)
@@ -362,6 +364,13 @@ def adjudicate_puzzle(candidate: PuzzleCandidate) -> AdmissionVerdict:
         "source_position_fen": candidate.source_position_fen,
     })
     analysis_fingerprint = _stable_hash(asdict(candidate.analysis))
+
+    # Every puzzle made from a game is judged here, so a variant stops here.
+    if candidate.source_pgn is not None and variant_in_pgn(candidate.source_pgn):
+        return _quarantine(
+            candidate, AdmissionReason.VARIANT_GAME,
+            source_fingerprint, analysis_fingerprint,
+        )
 
     try:
         board, source_move = _reconstruct(candidate)

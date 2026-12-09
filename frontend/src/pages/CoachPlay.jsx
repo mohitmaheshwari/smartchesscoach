@@ -27,11 +27,12 @@ import PlayVsHuman from "@/components/coach/PlayVsHuman";
 import CoachPlayBoard from "@/components/coach/CoachPlayBoard";
 import CoachPlaySidebar from "@/components/coach/CoachPlaySidebar";
 import UnifiedCoachPanel from "@/components/coach/UnifiedCoachPanel";
+import CoachChat from "@/components/coach-play/CoachChat";
 import useTeachingMode from "@/hooks/useTeachingMode";
 import usePlayerData from "@/hooks/usePlayerData";
 import useGuardian from "@/hooks/useGuardian";
 import { isOnAuthoredLine } from "@/pages/openingLineGuard";
-import { playForSan, playBlunder } from "@/lib/chessSounds";
+import { playBlunder } from "@/lib/chessSounds";  // moves are heard by LichessBoard itself
 import useStockfishEval from "@/hooks/useStockfishEval";
 import { useCoachFlow, INTERACTION_STATES, CLOCK_STATES } from "@/coachFlow";
 import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
@@ -543,6 +544,7 @@ const CoachPlay = ({ user }) => {
   // Chat state (replaces popup modal)
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
+  const [chatOpen, setChatOpen] = useState(false);
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState(null);
   const [feedbackType, setFeedbackType] = useState("");
@@ -1025,6 +1027,9 @@ const CoachPlay = ({ user }) => {
       setCoachSheetOpen(true);
     }
   }, [unifiedExperience, coachFlow.activeCoachingMoment, gameOver]);
+  const unifiedHold = Boolean(
+    unifiedExperience && coachFlow.activeCoachingMoment && !gameOver
+  );
   
   // Pedagogical state (not in hooks)
   const [consequenceFeedback, setConsequenceFeedback] = useState(null);
@@ -1733,9 +1738,6 @@ const CoachPlay = ({ user }) => {
           setCurrentFen(data.current_fen);
           setIsPlayerTurn(data.is_player_turn);
           
-          if (data.coach_move) {
-            playForSan(data.coach_move);
-          }
           if (data.coach_move && data.message) {
             toast.success(data.message || `Coach played ${data.coach_move}`);
             // Update last move highlight
@@ -1789,8 +1791,8 @@ const CoachPlay = ({ user }) => {
     return null;
   }, []);
 
-  const startGame = async () => {
-    await actuallyStartGame();
+  const startGame = async (options) => {
+    await actuallyStartGame(options);
   };
 
   // Long-lived listeners and timers call only callbacks from the latest
@@ -1804,7 +1806,12 @@ const CoachPlay = ({ user }) => {
     pollCoachMessagesRef.current = pollCoachMessages;
   });
 
-  const actuallyStartGame = async () => {
+  const actuallyStartGame = async ({ gameMode: gameModeOverride } = {}) => {
+    // The setup screen may start a game in a mode it has only just chosen —
+    // when the coached game is gated but an uncoached one is not, it switches
+    // to "play" and starts in the same click. `setGameMode` is not visible in
+    // this closure on that tick, so the caller passes the mode as well.
+    const effectiveGameMode = gameModeOverride || gameMode;
     sessionLifecycleRequestRef.current += 1;
     const lifecycleRequest = sessionLifecycleRequestRef.current;
     startRequestRef.current += 1;
@@ -1817,6 +1824,9 @@ const CoachPlay = ({ user }) => {
     track(ANALYTICS_EVENTS.FUNNEL_PWC_STARTED);
     setShowPreGameStreakPopup(false);
     setLoading(true);
+    // An earlier refusal must not follow the student into a game he is
+    // allowed to play: the in-game upsell modal is keyed on this.
+    setUpgradeInfo(null);
     // Reset emotional state tracking for new game
     setBlundersThisGame(0);
 
@@ -1838,7 +1848,7 @@ const CoachPlay = ({ user }) => {
       const canonical = canonicalRes.ok ? await canonicalRes.json() : null;
       if (!ownsStart()) return;
       const context = canonical?.coaching_context;
-      const canonicalRule = coachPlayFocusRule(context, gameMode);
+      const canonicalRule = coachPlayFocusRule(context, effectiveGameMode);
       if (context) {
         trainingFocusCognitivGap = context.primary_focus?.topic_key || null;
         setFocusRule(canonicalRule);
@@ -1895,7 +1905,7 @@ const CoachPlay = ({ user }) => {
       const requestBody = {
         user_color: selectedColor,
         time_control: timeControl,
-        game_mode: gameMode, // "coach" (with captions) or "play" (no coaching)
+        game_mode: effectiveGameMode, // "coach" (with captions) or "play" (no coaching)
       };
       if (unifiedExperience) {
         requestBody.experience_version = "unified_v1";
@@ -1956,18 +1966,20 @@ const CoachPlay = ({ user }) => {
         // Surface as upsell modal, not an error toast.
         if (response.status === 402 && data.detail && typeof data.detail === "object") {
           setUpgradeInfo(data.detail);
-          if (unifiedExperience) {
-            setExperienceConfig((current) => ({
-              ...(current || {}),
-              access: {
-                ...(current?.access || {}),
-                coach: {
-                  ...data.detail,
-                  allowed: false,
-                },
+          // Both setup screens read this. Legacy used to be skipped here, and
+          // its only other answer -- the modal below -- is in the game
+          // screen's tree, which is not mounted yet: the student pressed
+          // Start and nothing happened at all.
+          setExperienceConfig((current) => ({
+            ...(current || {}),
+            access: {
+              ...(current?.access || {}),
+              coach: {
+                ...data.detail,
+                allowed: false,
               },
-            }));
-          }
+            },
+          }));
           setLoading(false);
           return;
         }
@@ -1989,16 +2001,16 @@ const CoachPlay = ({ user }) => {
       if (data.session?.experience_version === "unified_v1") {
         track(ANALYTICS_EVENTS.PWC_UNIFIED_SESSION_STARTED, {
           experience_version: "unified_v1",
-          game_mode: data.session?.game_mode || gameMode,
+          game_mode: data.session?.game_mode || effectiveGameMode,
           has_selected_opening: Boolean(selectedOpening),
           entry_source: requestBody.entry_source,
         });
       }
       if (data.coaching_context) {
-        const canonicalRule = coachPlayFocusRule(data.coaching_context, gameMode);
+        const canonicalRule = coachPlayFocusRule(data.coaching_context, effectiveGameMode);
         setFocusRule(canonicalRule);
         setShowFocusBanner(!unifiedExperience && Boolean(canonicalRule));
-      } else if (gameMode === "play") {
+      } else if (effectiveGameMode === "play") {
         setFocusRule(null);
         setShowFocusBanner(false);
       }
@@ -2022,10 +2034,10 @@ const CoachPlay = ({ user }) => {
       }
 
       // Add gameMode to URL so we can verify it without asking
-      console.log("[CoachPlay] URL update: gameMode=", gameMode, "sessionId=", data.session?.session_id);
-      const newUrl = `/play-with-coach?mode=${gameMode}&session=${data.session?.session_id || 'unknown'}`;
+      console.log("[CoachPlay] URL update: gameMode=", effectiveGameMode, "sessionId=", data.session?.session_id);
+      const newUrl = `/play-with-coach?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}`;
       console.log("[CoachPlay] Setting URL to:", newUrl);
-      window.history.replaceState({ gameMode, sessionId: data.session?.session_id }, '', newUrl);
+      window.history.replaceState({ gameMode: effectiveGameMode, sessionId: data.session?.session_id }, '', newUrl);
 
       // Clear all coaching state at game start (especially important for Play Mode)
       setCoachArrows([]);
@@ -2040,7 +2052,7 @@ const CoachPlay = ({ user }) => {
           console.log("[CoachPlay] Loaded", data.openingGuidance.all_ideas.length, "opening move ideas, branch:", data.openingGuidance.branch?.name || "default");
           setOpeningIdeas(data.openingGuidance.all_ideas);
           // PLAY MODE: Immediately clear any arrows that might get set from opening ideas
-          if (gameMode === "play") {
+          if (effectiveGameMode === "play") {
             setCoachArrows([]);
           }
         }
@@ -3252,6 +3264,12 @@ const CoachPlay = ({ user }) => {
             setCoachThinking(false);
             if (!unifiedExperience) {
               fetchInteractiveCoaching(expectedSessionId);
+            } else {
+              // Legacy clears these when its captions arrive. Unified has no
+              // such fetch, so the panel went on saying "I'm choosing my
+              // reply" through the whole of the student's turn.
+              setIsCoachThinking(false);
+              setLoadingFeedback(false);
             }
             finishPoll();
             return;
@@ -3373,6 +3391,12 @@ const CoachPlay = ({ user }) => {
     }
   };
   
+  // On a phone the chat lives in the sheet, so opening one opens the other.
+  const openChat = () => {
+    setChatOpen(true);
+    setCoachSheetOpen(true);
+  };
+
   // Send chat message to coach
   const sendChatMessage = async (directMessage = null) => {
     const messageToSend = directMessage || chatInput.trim();
@@ -3566,6 +3590,9 @@ const CoachPlay = ({ user }) => {
       }),
     }).catch(() => {});
     cancelFlowPendingMove();
+    // He answered; give a phone its board back. Left open, the sheet covered
+    // the squares he was just told to look at again.
+    setCoachSheetOpen(false);
     setCurrentFen(originalFen);
     setLastMove(null);
     setUserLastMoveSquare(null);
@@ -3672,7 +3699,10 @@ const CoachPlay = ({ user }) => {
       commitUnifiedWarningMove,
       timeSpent,
     );
-    if (success) setIsPlayerTurn(false);
+    if (success) {
+      setIsPlayerTurn(false);
+      setCoachSheetOpen(false);
+    }
   };
 
   const requestUnifiedHelp = async (action) => {
@@ -3744,7 +3774,6 @@ const CoachPlay = ({ user }) => {
                                promotion: "q" });
       } catch { return false; }
       if (!moveObj) return false;
-      playForSan(moveObj.san);
       setMomentLine((prev) => (prev ? {
         ...prev,
         fen: probe.fen(),
@@ -3775,12 +3804,6 @@ const CoachPlay = ({ user }) => {
         });
       } catch { return false; }
       if (!moveObj) return false;
-
-      // The piece landed here too. This branch returns before the shared
-      // sound call below, so without this the board is silent for exactly
-      // the moves made while the coach is holding one for review -- which
-      // is when the player is most engaged. Reported 2026-10-08.
-      playForSan(moveObj.san);
 
       // Cancel current hold and re-evaluate with new move
       cancelFlowPendingMove();
@@ -3854,14 +3877,6 @@ const CoachPlay = ({ user }) => {
     }
 
     if (!moveObj) return false;
-
-    // The piece has landed locally, so the sound belongs to THIS moment in
-    // every mode. It used to sit inside the `gameMode === "play"` branch
-    // below, and gameMode defaults to "coach" -- so the mode almost everyone
-    // plays in had silent user moves while the coach's moves were audible.
-    // Reported 2026-10-08. Deriving from SAN keeps capture and check
-    // distinct without each caller re-deriving it.
-    playForSan(moveObj.san);
 
     // PLAY MODE: pure chess, no coaching — skip the entire evaluate-pending /
     // guardian / coaching-hold pipeline below and commit instantly. That
@@ -4028,7 +4043,11 @@ const CoachPlay = ({ user }) => {
     const timeSpent = moveStartTime ? (Date.now() - moveStartTime) / 1000 : 0;
 
     // GUARDIAN CHECK: Evaluate move before making it
-    // Skip if deviation check already evaluated this move via evaluate-pending
+    // Skip if deviation check already evaluated this move via evaluate-pending.
+    // Unified V1 is guarded too, but by the server inside evaluate-pending
+    // (unified_pwc_coaching._guardian_stop): handleFlowUserMove below gets the
+    // hold back and the coach panel shows the pause card. Calling /evaluate
+    // here as well would search the move twice and ask twice.
     const guardianResult = (
       unifiedExperience || deviationHandled
         ? null
@@ -4327,7 +4346,9 @@ const CoachPlay = ({ user }) => {
 
   // Pre-game setup screen
   // Trap deep-link: skip the setup form — auto-launch is in flight.
-  if (!gameStarted && trapFromUrl) {
+  // A refused start (402) is not in flight any more; show the setup screen,
+  // which can say so, instead of this line forever.
+  if (!gameStarted && trapFromUrl && !upgradeInfo) {
     return (
       <Layout user={user}>
         <div className="flex items-center justify-center h-[60vh] text-muted-foreground text-sm">
@@ -4600,22 +4621,28 @@ const CoachPlay = ({ user }) => {
         </div>
 
         {/* Mobile: dim scrim behind the expanded coach sheet */}
-        {coachSheetOpen && (
+        {coachSheetOpen && !unifiedHold && (
           <div
             className="pwc-sheet-scrim lg:hidden"
-            onClick={() => setCoachSheetOpen(false)}
+            onClick={() => {
+              setChatOpen(false);
+              setCoachSheetOpen(false);
+            }}
           />
         )}
 
         {/* Right: Coach panel — bottom sheet on mobile, side column on desktop */}
-        <div className={`pwc-coach-col${coachSheetOpen ? " pwc-sheet-open" : ""}`}>
+        <div className={`pwc-coach-col${coachSheetOpen ? " pwc-sheet-open" : ""}${unifiedHold ? " pwc-sheet-hold" : ""}`}>
           <button
             type="button"
             className="pwc-sheet-handle lg:hidden"
-            onClick={() => setCoachSheetOpen((o) => !o)}
+            onClick={() => {
+              if (coachSheetOpen) setChatOpen(false);
+              setCoachSheetOpen((o) => !o);
+            }}
             aria-label={coachSheetOpen ? "Collapse coach panel" : "Expand coach panel"}
           />
-          <div className="pwc-coach-body">
+          <div className={`pwc-coach-body${chatOpen ? " pwc-chat-open" : ""}`}>
         {unifiedExperience ? (
           <UnifiedCoachPanel
             key={session?.session_id}
@@ -4748,8 +4775,19 @@ const CoachPlay = ({ user }) => {
               if (success) setIsPlayerTurn(false);
             });
           }}
+          onAskCoach={gameMode === "play" ? undefined : openChat}
         />
         )}
+          {/* Not in a plain game: he chose to play without the coach. */}
+          {session?.session_id && gameMode !== "play" && (
+            <CoachChat
+              sessionId={session.session_id}
+              open={chatOpen}
+              onOpenChange={(next) => (next ? openChat() : setChatOpen(false))}
+              gameOver={Boolean(gameOver)}
+              fen={currentFen}
+            />
+          )}
           </div>
         </div>
       </motion.div>

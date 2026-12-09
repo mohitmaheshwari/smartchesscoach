@@ -469,8 +469,9 @@ async def _compute_opening_mistakes(
         {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1},
     ).to_list(500)
 
+    from services.standard_chess import without_variants
     matching = [
-        g for g in games
+        g for g in without_variants(games)
         if normalize_opening(g.get("opening")) == canonical
     ]
     if not matching:

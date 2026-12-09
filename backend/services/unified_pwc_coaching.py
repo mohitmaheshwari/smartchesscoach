@@ -269,6 +269,176 @@ def engine_evidence_for_player(
     return result
 
 
+def _can_be_taken(board_after: chess.Board, square: chess.Square) -> bool:
+    """Whether the opponent, to move, has a LEGAL capture on this square.
+
+    The heuristics behind a warning count pinned attackers; a student told his
+    queen can be taken when it cannot will stop listening.
+    """
+    piece = board_after.piece_at(square)
+    if piece is None or piece.color == board_after.turn:
+        return False
+    return any(
+        reply.to_square == square for reply in board_after.legal_moves
+    )
+
+
+def _allows_checkmate(board_after: chess.Board) -> bool:
+    for reply in list(board_after.legal_moves):
+        board_after.push(reply)
+        mate = board_after.is_checkmate()
+        board_after.pop()
+        if mate:
+            return True
+    return False
+
+
+def _guardian_stop(
+    board: chess.Board,
+    move: chess.Move,
+    session_doc: Mapping[str, Any],
+    eval_result: Mapping[str, Any],
+    *,
+    eval_valid: bool,
+    quality: str,
+) -> Optional[Dict[str, Any]]:
+    """The pre-move guardian, running inside the unified experience.
+
+    The unified flow stops a blunder only when the caption pipeline can also
+    explain it. When it cannot, the move used to go through in silence -- and
+    the legacy "Are you sure?" guardian that would have caught a lost queen is
+    not called here. Home promises every student "I will stop you before the
+    mistakes", so this is the floor under the caption. In order:
+
+    1. The move lets the opponent checkmate at once (engine agrees: blunder).
+    2. The legacy PreMoveGuardian, with its own budget and bar.
+    3. A piece left where it can simply be taken (engine agrees: blunder).
+
+    It reuses the evaluation this move already paid for, and every sentence is
+    checked against the legal moves. It deliberately never names the better
+    move: this is a question about a move the student has not played yet.
+    """
+    try:
+        from coach_play.pre_move_guardian import PIECE_NAMES, PreMoveGuardian
+        from services.fast_eval_service import detect_signals_fast
+
+        remaining = session_doc.get("remaining_interventions")
+        remaining = 3 if remaining is None else int(remaining)
+        if remaining <= 0:
+            return None
+
+        san = board.san(move)
+        user_color = str(session_doc.get("user_color") or "white")
+        board_after = board.copy(stack=False)
+        board_after.push(move)
+        blunder = eval_valid and quality == "blunder"
+
+        if blunder and _allows_checkmate(board_after):
+            return {
+                "text": (
+                    f"Are you sure? After {san}, your opponent can checkmate "
+                    "you on the next move. Look for it before you play."
+                ),
+                "category": "king_safety",
+                "concept_key": "allows_checkmate",
+                "catastrophe": True,
+            }
+
+        def taken(square: chess.Square, category: str, catastrophe: bool):
+            if not _can_be_taken(board_after, square):
+                return None
+            name = PIECE_NAMES[board_after.piece_at(square).piece_type]
+            return {
+                "text": (
+                    f"Are you sure? After {san}, your {name} on "
+                    f"{chess.square_name(square)} can be taken. "
+                    "Look again before you play it."
+                ),
+                "category": category,
+                "concept_key": "hung_pieces",
+                "catastrophe": catastrophe,
+            }
+
+        verdict = PreMoveGuardian(remaining).evaluate_move(
+            fen=board.fen(),
+            move_san=san,
+            user_color=user_color,
+            stockfish_eval_before=(
+                float(eval_result.get("eval_before", 0)) if eval_valid else None
+            ),
+            stockfish_eval_after=(
+                float(eval_result.get("eval_after", 0)) if eval_valid else None
+            ),
+        )
+        if verdict.should_intervene:
+            square_name = verdict.details.get("hanging_square")
+            stop = taken(
+                chess.parse_square(square_name) if square_name
+                else move.to_square,
+                verdict.risk_type.value if verdict.risk_type else "piece_safety",
+                True,
+            )
+            if stop:
+                return stop
+
+        if blunder:
+            hung = detect_signals_fast(
+                board, board_after, board.turn, dict(eval_result), [],
+            ).get("hung_piece")
+            if hung:
+                return taken(
+                    chess.parse_square(hung["square"]), "piece_safety", False,
+                )
+        return None
+    except Exception as exc:
+        logger.warning("[unified] pre-move guardian failed: %s", exc)
+        return None
+
+
+def _guardian_response(
+    stop: Mapping[str, Any],
+    *,
+    eval_result: Mapping[str, Any],
+    eval_valid: bool,
+    move_quality: str,
+    coaching_context: Mapping[str, Any] | None,
+) -> Dict[str, Any]:
+    """The guardian's hold, in the shape the unified pause card already renders."""
+    response = _silent_response(move_quality)
+    public_decision = {
+        "source": UNIFIED_DECISION_SOURCE,
+        "layer": "critical_interrupt",
+        "category": stop.get("category"),
+        "severity": "high",
+        "text": stop.get("text"),
+        "instruction": None,
+        "question": None,
+        "conceptKey": stop.get("concept_key"),
+        "focusMatch": False,
+        "requiresHold": True,
+        "minHoldMs": 0,
+        "showInTimeline": True,
+        "showInActiveStrip": False,
+        "guardian": True,
+        "proof": {"caption_verified": False, "board_verified": True},
+    }
+    if not eval_valid:
+        public_decision["degradedEval"] = True
+    response["shouldAutoCommit"] = False
+    response["coachingDecision"] = public_decision
+    response["coachingMoment"] = public_decision
+    response["moveEvaluation"] = {
+        "moveQuality": move_quality,
+        "cpLoss": int(eval_result.get("cp_loss") or 0) if eval_valid else 0,
+        "bestMove": (eval_result.get("best_move") or None) if eval_valid else None,
+    }
+    response["coachingContext"] = coaching_context
+    response["_engineEvidence"] = _engine_evidence(
+        eval_result, eval_valid=eval_valid, move_quality=move_quality,
+    )
+    return response
+
+
 def _degraded_advisory(
     board: chess.Board,
     move: chess.Move,
@@ -368,15 +538,17 @@ async def evaluate_unified_pending(
     from services.fast_eval_service import fast_eval
     from services.realtime_coaching_feedback import _classify_move_quality
 
-    cached_eval = None
-    evaluations = session_doc.get("evaluations") or []
-    if evaluations:
-        cached_eval = evaluations[-1].get("eval_after")
-        if cached_eval is None:
-            cached_eval = evaluations[-1].get("score")
+    # The position is searched fresh; the stored score is never reused. It is
+    # wrong twice over as "the evaluation before this move": it is saved in the
+    # PLAYER's frame (engine_evidence_for_player) while fast_eval reads White's,
+    # which for a student with Black turned every move of a lost game into a
+    # "blunder" and hid every real one of a won game; and it was measured
+    # before the coach replied, so a coach's mistake made the student's missed
+    # chance invisible. fast_eval gets this search's best move from the same
+    # analysis, so it is not an extra one.
     loop = asyncio.get_running_loop()
     eval_result = await loop.run_in_executor(
-        None, fast_eval, fen_before, uci, cached_eval
+        None, fast_eval, fen_before, uci, None
     )
     eval_valid = bool(eval_result.get("depth", 0) > 0)
 
@@ -395,7 +567,7 @@ async def evaluate_unified_pending(
             "deciding this move is not worth a word"
         )
         eval_result = await loop.run_in_executor(
-            None, fast_eval, fen_before, uci, cached_eval
+            None, fast_eval, fen_before, uci, None
         )
         eval_valid = bool(eval_result.get("depth", 0) > 0)
     quality = _classify_move_quality(
@@ -417,11 +589,28 @@ async def evaluate_unified_pending(
     # decisions and zero messages while the same player's legacy games produce
     # 22 to 38.
     if not eval_valid:
+        stop = _guardian_stop(
+            board, move, session_doc, eval_result,
+            eval_valid=False, quality="unknown",
+        )
+        if stop is not None:
+            return _guardian_response(
+                stop, eval_result=eval_result, eval_valid=False,
+                move_quality="unknown",
+                coaching_context=session_doc.get("coaching_context"),
+            )
         degraded = _degraded_advisory(board, move, session_doc, eval_result)
         if degraded is not None:
             return degraded
 
-    if quality in {"excellent", "good"} or not eval_valid:
+    stop = (
+        _guardian_stop(
+            board, move, session_doc, eval_result,
+            eval_valid=True, quality=quality,
+        )
+        if eval_valid else None
+    )
+    if stop is None and (quality in {"excellent", "good"} or not eval_valid):
         response = _silent_response(quality)
         response["moveEvaluation"] = {
             "moveQuality": quality,
@@ -456,6 +645,24 @@ async def evaluate_unified_pending(
         user_rating=int(user_rating or session_doc.get("user_rating") or 1200),
         coaching_context=session_doc.get("coaching_context"),
     )
+    # The cap limits how often the coach talks over a game. It never switches
+    # off the two stops a student cannot play on from: mate, and a lost queen
+    # or rook.
+    critical_count = sum(
+        _visible_unified(item) and item.get("layer") == "critical_interrupt"
+        for item in (session_doc.get("coaching_decisions") or [])
+    )
+    if stop is not None and (
+        stop["catastrophe"] or critical_count < MAX_CRITICAL_PER_SESSION
+    ):
+        # Leads over a caption that would also have held this move. The caption
+        # is written for a move already played ("Qxe6+ was a mistake, Qxf3 was
+        # better") and would hand over the answer; this asks first.
+        return _guardian_response(
+            stop, eval_result=eval_result, eval_valid=True,
+            move_quality=decision.get("move_quality") or quality,
+            coaching_context=session_doc.get("coaching_context"),
+        )
     layer = decision.get("layer") or "silent"
     requires_hold = bool(decision.get("requires_hold"))
     public_decision = {

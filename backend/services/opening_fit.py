@@ -213,6 +213,8 @@ async def _opening_phase_cp_by_family(db, user_id: str) -> Tuple[Dict[str, Tuple
         },
         {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1},
     ).to_list(500)
+    from services.standard_chess import without_variants
+    games = without_variants(games)
     if not games:
         return {}, 0.0
 

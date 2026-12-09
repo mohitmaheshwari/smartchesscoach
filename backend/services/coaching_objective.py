@@ -76,6 +76,38 @@ def _usable_habit_rule(rule: Optional[str]) -> Optional[str]:
     return text
 
 
+# What each objective is CALLED, on every page. Home's focus rail said
+# "Piece Safety" while Learn headed the same objective with a whole sentence,
+# so a student reading both could not tell they were the same thing.
+OBJECTIVE_TITLES: Dict[str, str] = {
+    "piece_safety": "Keeping your pieces safe",
+    "king_safety": "Answering threats to your king",
+    "missed_tactic": "Spotting what you can win",
+    "time_management": "Giving the hard moves more time",
+}
+
+
+def objective_title(topic_key: Optional[str], habit_label: Optional[str] = None) -> Optional[str]:
+    """The objective's name in the student's words, or None if it has none."""
+    return OBJECTIVE_TITLES.get(str(topic_key or "").strip()) or habit_label or None
+
+
+def habit_is_about(habit: Optional[Mapping[str, Any]], topic_key: Optional[str]) -> bool:
+    """Are this habit's examples examples OF this objective?
+
+    The habit's own `kind` is a different vocabulary ("landing", "king_attack"),
+    so comparing it with a topic key answered no for 44 of the 47 students
+    (measured 2026-12-09) whose examples WERE their objective. The detector id
+    carries the topic ("gap:piece_safety:destination_safety_exact").
+    """
+    if not habit or not topic_key:
+        return False
+    parts = str(habit.get("quality_id") or "").split(":")
+    if len(parts) == 3 and parts[0] == "gap":
+        return parts[1] == topic_key
+    return topic_key in (habit.get("practice_key"), habit.get("kind"))
+
+
 def _practisable(key: Optional[str]) -> bool:
     """Can `objective_practice` actually serve a position for this topic?
 
@@ -112,6 +144,17 @@ def _same_practice_objective(a: Optional[str], b: Optional[str]) -> bool:
 
 
 def resolve_objective(
+    focus: Optional[Mapping[str, Any]],
+    game_read: Optional[Mapping[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """The one objective, with the name every page shows it under."""
+    out = _resolve(focus, game_read)
+    if out:
+        out["title"] = objective_title(out.get("topic_key"), out.get("habit_label"))
+    return out
+
+
+def _resolve(
     focus: Optional[Mapping[str, Any]],
     game_read: Optional[Mapping[str, Any]],
 ) -> Optional[Dict[str, Any]]:

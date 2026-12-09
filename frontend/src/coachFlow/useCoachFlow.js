@@ -173,10 +173,18 @@ export default function useCoachFlow({
         }),
       }).then(r => r.ok ? r.json() : null);
 
-      // 3000ms window — Stockfish needs time, especially on cold start
+      // 3000ms window — Stockfish needs time, especially on cold start.
+      // Unified V1 waits longer: its pre-move guardian lives in this answer
+      // (there is no separate /evaluate call), so giving up early is not just
+      // a lost hint, it is the coach failing to stop a blunder. The server's
+      // own ceiling is two 1.5s searches plus a caption.
       const EVAL_TIMEOUT_MS = 3000;
+      const UNIFIED_EVAL_TIMEOUT_MS = 6000;
+      const evalTimeoutMs = experienceVersion === "unified_v1"
+        ? UNIFIED_EVAL_TIMEOUT_MS
+        : EVAL_TIMEOUT_MS;
       const timeoutPromise = new Promise(resolve =>
-        setTimeout(() => resolve("__timeout__"), EVAL_TIMEOUT_MS)
+        setTimeout(() => resolve("__timeout__"), evalTimeoutMs)
       );
 
       const raceResult = await Promise.race([evalPromise, timeoutPromise]);

@@ -59,6 +59,7 @@ import chess.pgn
 from services import play_advice as pa
 from services import player_coach_habit as pch
 from services import player_coach_plan as ppl
+from services.standard_chess import without_variants
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,10 @@ COLLECTION = "player_coach_files"
 # `openings: []` under one shared number. The bump makes every file rebuild.
 SCHEMA_VERSION = 9
 FLAG_ENV = "BETWEEN_GAMES_USERS"
+# Opens the Learn page alone. BETWEEN_GAMES_USERS also swaps Home for the plan
+# Home and changes Games and Progress, so it cannot be the switch that opens
+# Learn to every student. Same format: user ids, or "*".
+LEARN_FLAG_ENV = "LEARN_PAGE_USERS"
 
 # --- Evidence windows: one per purpose, not one number for all of them ----
 #
@@ -158,10 +163,19 @@ SITTING_ACTIVE_WITHIN_MIN = 60
 # --------------------------------------------------------------------------
 # Flag
 # --------------------------------------------------------------------------
-def is_enabled_for(user_id: str) -> bool:
-    raw = os.environ.get(FLAG_ENV, "")
-    ids = {x.strip() for x in raw.split(",") if x.strip()}
+def _listed(env: str, user_id: str) -> bool:
+    ids = {x.strip() for x in os.environ.get(env, "").split(",") if x.strip()}
     return "*" in ids or user_id in ids
+
+
+def is_enabled_for(user_id: str) -> bool:
+    return _listed(FLAG_ENV, user_id)
+
+
+def learn_open_for_request(request: Any, user_id: str) -> bool:
+    """May this student open Learn? Whoever has the coach pages, plus everyone
+    LEARN_PAGE_USERS names."""
+    return _listed(LEARN_FLAG_ENV, user_id) or is_enabled_for_request(request, user_id)
 
 
 def is_enabled_for_request(request: Any, user_id: str) -> bool:
@@ -865,6 +879,7 @@ def build_file(
     reliability: Optional[Mapping[str, Mapping[str, Any]]] = None,
     behaviour: Optional[Mapping[str, Mapping[str, Any]]] = None,
     axes: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    focus: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Pure: everything is read by the caller. `moments_fn(habit, games_by_id)`
     builds the habit's board moments with the engine (None in tests)."""
@@ -886,7 +901,8 @@ def build_file(
 
     observations = [o for o in observations if o.get("game_id") in set(analysed_ids)]
     gmap = pch.games_map(analysed)
-    habit = pch.choose_habit(analysed_ids, gmap, observations, (previous or {}).get("habit"), now=now)
+    habit = pch.choose_habit(analysed_ids, gmap, observations, (previous or {}).get("habit"), now=now,
+                             focus=focus)
     habit_check = None
     if habit:
         evidence = habit.pop("_evidence", [])
@@ -954,6 +970,11 @@ _GAME_FIELDS = {"_id": 0, "game_id": 1, "played_at_utc": 1, "result": 1, "user_c
                 "is_analyzed": 1, "user_rating": 1, "user_rating_at_time": 1,
                 "white_rating": 1, "black_rating": 1, "pgn": 1, "platform": 1,
                 "platform_game_id": 1, "url": 1, "termination": 1, "game_outcome": 1}
+
+# What the student is officially working on (services/focus_bridge.py owns it).
+FOCUS_COLLECTION = "user_active_focus"
+_FOCUS_FILTER = {"status": "active", "$or": [{"type": {"$exists": False}}, {"type": "weakness"}]}
+_FOCUS_FIELDS = {"_id": 0, "topic_key": 1, "detector_quality_id": 1}
 
 _OBS_FILTER_OR = [{"missed_pattern": {"$ne": None}}, {"development_decision": "missed"}]
 _OBS_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "fen_before": 1, "move_uci": 1,
@@ -1196,8 +1217,8 @@ def _slips_per_game(observations: Iterable[Mapping[str, Any]]) -> Dict[str, Tupl
 
 
 def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
-    games = list(db.games.find({"user_id": user_id}, _GAME_FIELDS)
-                 .sort("played_at_utc", -1).limit(SITTING_GAMES_READ))
+    games = without_variants(db.games.find({"user_id": user_id}, _GAME_FIELDS)
+                             .sort("played_at_utc", -1).limit(SITTING_GAMES_READ))
     all_analysed = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")]
     # Two windows. `opening_ids` is the lifetime repertoire read; everything
     # about what he is doing NOW stays on `analysed_ids`.
@@ -1243,7 +1264,8 @@ def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
     axes = behaviour_axes(beh_rows, game_order=axis_window, band=_band)
     doc = build_file(user_id, games, analyses, observations, last_rows, previous, fires, deciding_rows, engine_moments,
                      skipped=skipped, slips_per_game=slips, reliability=reliability,
-                     behaviour=behaviour, axes=axes)
+                     behaviour=behaviour, axes=axes,
+                     focus=db[FOCUS_COLLECTION].find_one({"user_id": user_id, **_FOCUS_FILTER}, _FOCUS_FIELDS))
     from services import player_plan_week as ppw
     # A week is locked only for a player who can see the plan: 78 of the first
     # 92 weeks belonged to players who could not (docs/coaching_intelligence_scope.md, 1a).
@@ -1259,8 +1281,8 @@ def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
 async def build_and_store(db, user_id: str) -> Dict[str, Any]:
     import asyncio
 
-    games = await (db.games.find({"user_id": user_id}, _GAME_FIELDS)
-                   .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None))
+    games = without_variants(await (db.games.find({"user_id": user_id}, _GAME_FIELDS)
+                                    .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None)))
     all_analysed = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")]
     # Two windows -- see OPENING_GAMES / BEHAVIOUR_GAMES. Must match
     # build_and_store_sync: the worker uses that one and the page uses this one.
@@ -1306,7 +1328,8 @@ async def build_and_store(db, user_id: str) -> Dict[str, Any]:
     # The build may run the engine: keep it off the event loop.
     doc = await asyncio.to_thread(build_file, user_id, games, analyses, observations, last_rows,
                                   previous, fires, deciding_rows, engine_moments, None, skipped, slips,
-                                  reliability, behaviour, axes)
+                                  reliability, behaviour, axes,
+                                  await db[FOCUS_COLLECTION].find_one({"user_id": user_id, **_FOCUS_FILTER}, _FOCUS_FIELDS))
     from services import player_plan_week as ppw
     row = (await ppw.ensure_week(db, user_id, week_start(), doc.get("plan"), games,
                                  {a["game_id"]: a.get("rows") or [] for a in analyses}, observations,
@@ -1340,8 +1363,9 @@ async def home_lines(db, user_id: str) -> Dict[str, Any]:
     cached = await db[LINES_COLLECTION].find_one({"user_id": user_id}, {"_id": 0})
     if cached and cached.get("key") == key:
         return {"behaviour": cached.get("behaviour"), "clock_advice": cached.get("clock_advice")}
-    games = dedupe_games(await (db.games.find({"user_id": user_id}, _LINE_GAME_FIELDS)
-                                .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None)))
+    games = dedupe_games(without_variants(await (
+        db.games.find({"user_id": user_id}, _LINE_GAME_FIELDS)
+        .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None))))
     analysed = [g for g in games if g.get("is_analyzed")]
     last_rows: List[Dict[str, Any]] = []
     if analysed:
@@ -1391,7 +1415,7 @@ async def recent_starts(db, user_id: str, limit: int = 16) -> List[Dict[str, Any
                                  {"_id": 0, "game_id": 1, "played_at_utc": 1, "platform": 1,
                                   "platform_game_id": 1, "url": 1, "pgn": 1})
                    .sort("played_at_utc", -1).limit(limit).to_list(None))
-    return dedupe_games(games)
+    return dedupe_games(without_variants(games))
 
 
 # --------------------------------------------------------------------------

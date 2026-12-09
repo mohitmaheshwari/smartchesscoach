@@ -16,19 +16,20 @@ def _source(path: str) -> str:
 
 
 def test_account_verification_uses_chessguru_backend_not_third_party_browser_fetch():
-    source = _source("frontend/src/pages/Onboarding.jsx")
+    source = _source("frontend/src/lib/firstLesson.js")
 
     assert "api.chess.com/pub/player" not in source
     assert "lichess.org/api/user" not in source
-    assert "`${API}/settings/link-account`" in source
-    assert source.index("if (!linkRes.ok)") < source.index("setChessComVerified(true)")
+    # Checked by us, and only then imported.
+    assert source.index('"/settings/link-account"') < source.index('"/import-games"')
 
 
 def test_activation_actions_do_not_wait_for_profile_save():
+    # The behaviour itself is run in ActivationHub.test.jsx
+    # ("no door waits for the save").
     source = _source("frontend/src/pages/ActivationHub.jsx")
 
-    assert "void markSeen();" in source
-    assert "await markSeen();" not in source
+    assert "await fetch" not in source
     assert "navigate(path, { state: { fromActivationHub: true } });" in source
     assert "keepalive: true" in source
 

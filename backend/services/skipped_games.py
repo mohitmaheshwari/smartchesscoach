@@ -17,6 +17,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Optional
 
+from services.standard_chess import variant_in_platform_game
+
 COLLECTION = "skipped_game_records"
 SCHEMA_VERSION = 1
 
@@ -54,7 +56,11 @@ _LI_ENDING = {"outoftime": "time", "mate": "mate", "resign": "resign", "timeout"
 
 def skipped_game_record(game: Dict[str, Any], platform: str, username: str,
                         user_id: str) -> Optional[Dict[str, Any]]:
-    """One platform game -> a result record, or None when it cannot be read."""
+    """One platform game -> a result record, or None when it cannot be read.
+
+    A variant is never recorded: these records become clock and tilt advice."""
+    if variant_in_platform_game(game, platform):
+        return None
     name = str(username or "").lower()
     if platform == "chess.com":
         white, black = game.get("white") or {}, game.get("black") or {}

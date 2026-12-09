@@ -1,457 +1,169 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import UnifiedProgress, { buildProgressView } from "./UnifiedProgress";
+import UnifiedProgress from "./UnifiedProgress";
 
-const mockNavigate = jest.fn();
-const mockLoadPersonalCurriculum = jest.fn();
+/*
+ * REWRITTEN 2026-12-09 with the page. The old file tested the phase-8 view
+ * that /progress showed only when that gate was on. What it protected still
+ * holds and is tested here: practice is never shown as improvement, a failed
+ * read is said out loud and can be retried, and no backend reason string
+ * reaches a student. Added: no empty state may hide something real.
+ */
 
 jest.mock("react-router-dom", () => ({
-  useNavigate: () => mockNavigate,
+  Link: ({ to, children, ...rest }) => <a href={to} {...rest}>{children}</a>,
+  useNavigate: () => jest.fn(),
 }), { virtual: true });
-jest.mock("@/components/LichessBoard", () => ({ fen }) => (
-  <div data-testid="evidence-board">{fen}</div>
-));
+jest.mock("@/components/LichessBoard", () => () => <div data-testid="board" />);
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>);
+jest.mock("@/components/coach/HowYouPlayCard", () => () => null);
 jest.mock("@/App", () => ({ API: "https://api.test/api" }));
 jest.mock("@/lib/analytics", () => ({
   ANALYTICS_EVENTS: { PROGRESS_VIEWED: "progress_viewed" },
   trackCurriculum: jest.fn(),
 }));
-jest.mock("@/lib/motion", () => ({
-  fadeInUp: {},
-  revealOnScroll: {},
-  staggerContainer: {},
-}));
-jest.mock("@/lib/personalCurriculum", () => ({
-  loadPersonalCurriculum: (...args) => mockLoadPersonalCurriculum(...args),
-}));
 
-const curriculum = {
-  enabled: true,
-  decision: {
-    primary: {
-      title: "Piece safety",
-      destination: {
-        href: "/training?personalized=1&kind=concept&lesson=piece_safety",
-      },
-    },
+const student = (over = {}) => ({
+  schema_version: "progress_student.v1",
+  stage: "read",
+  games: { imported: 40, read: 40, being_read: 0 },
+  working_on: {
+    status: "ready",
+    topic_key: "piece_safety",
+    title: "Keeping your pieces safe",
+    what_to_do: "Before you let go of a piece, ask whether they can take it.",
+    why: "In your last 20 games, you put a piece where it could be taken 9 times.",
+    since: "1 November",
   },
+  change: {
+    status: "not_enough",
+    headline: "Not enough games yet.",
+    detail: "You have played 7 games since 1 November. That is too few to say whether it is changing.",
+    fact: "In 7 games since 1 November, you put a piece where it could be taken 3 times.",
+    game: { href: "/game/g1?move=12", label: "See the latest one" },
+  },
+  steps: [
+    { key: "studied", label: "Studied it", state: "done", text: "You have opened a lesson on this." },
+    { key: "with_help", label: "Practised with help", state: "done", text: "You found it 2 times in practice." },
+    { key: "alone", label: "Practised on your own", state: "not_yet", text: "Not yet." },
+    { key: "in_games", label: "Doing it in your own games", state: "unknown", text: "Not enough games yet." },
+  ],
+  strengths: [{ kind: "moment", text: "You found Nf3.", href: "/game/g2?move=9" }],
+  other_habits: [{ label: "Missing forks", text: "In 3 of your last 20 games." }],
+  ...over,
+});
+
+const EMPTY = {
+  working_on: { status: "none", message: "I need a few more analysed games before choosing your main focus." },
+  change: null,
+  steps: [],
+  strengths: [],
+  other_habits: [],
 };
 
-const observation = (overrides = {}) => ({
-  game_id: "game-3",
-  ply: 4,
-  move_number: 2,
-  fen: "4k3/8/8/8/8/8/3R4/4K3 w - - 0 1",
-  move_uci: "d2d7",
-  move_san: "Rd7",
-  piece: "rook",
-  destination: "d7",
-  outcome: "miss",
-  opponent: "Opponent",
-  ...overrides,
+let container;
+let root;
+const el = (id) => container.querySelector(`[data-testid="${id}"]`);
+const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+
+const show = async (bodies) => {
+  global.fetch = jest.fn((url) => {
+    const path = Object.keys(bodies).find((p) => String(url).includes(p));
+    const body = bodies[path];
+    if (body instanceof Error) return Promise.reject(body);
+    return Promise.resolve({ ok: body !== undefined, json: async () => body });
+  });
+  act(() => root.render(<UnifiedProgress user={{ user_id: "u" }} />));
+  await settle();
+};
+
+beforeEach(() => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  delete global.fetch;
 });
 
-const journey = (overrides = {}) => ({
-  enabled: true,
-  paused: false,
-  focus: { focus_kind: "piece_safety/destination_safety_exact" },
-  practice: {
-    lesson_evidence_events: 2,
-    completed: true,
-    changes_transfer_verdict: false,
-  },
-  transfer: {
-    verdict: "improved",
-    message: "You have now handled this decision in later unassisted games.",
-  },
-  steps: {
-    baseline_frozen: true,
-    home_focus_served: true,
-    lesson_completed: true,
-    later_unassisted_opportunity: true,
-  },
-  evidence_examples: {
-    before: observation(),
-    recent: observation({
-      game_id: "game-4",
-      outcome: "handled",
-      opponent: "Recent opponent",
-    }),
-  },
-  ...overrides,
+test("leads with the one thing, then what changed, then strengths, then details", async () => {
+  await show({ "/progress/student": student() });
+  const order = ["progress-working-on", "progress-change", "progress-steps", "progress-strengths", "progress-details"];
+  const at = [...container.querySelectorAll("[data-testid]")]
+    .map((n) => n.dataset.testid).filter((t) => order.includes(t));
+  expect(at).toEqual(order);
+  expect(el("progress-what-to-do").textContent).toBe("Before you let go of a piece, ask whether they can take it.");
+  expect(el("progress-to-learn").getAttribute("href")).toBe("/learn");
+  expect(el("progress-change-game").getAttribute("href")).toBe("/game/g1?move=12");
+  expect(container.textContent).not.toMatch(/\d%/);
 });
 
-describe("UnifiedProgress evidence experience", () => {
-  let container;
-  let root;
-
-  beforeEach(() => {
-    global.IS_REACT_ACT_ENVIRONMENT = true;
-    mockNavigate.mockReset();
-    mockLoadPersonalCurriculum.mockReset();
-    mockLoadPersonalCurriculum.mockResolvedValue(curriculum);
-    global.fetch = jest.fn();
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    delete global.fetch;
-  });
-
-  test("leads with later-game proof and shows only exact owned boards", async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(journey()),
-    });
-
-    await act(async () => {
-      root.render(<UnifiedProgress user={{ user_id: "user-1" }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(container.textContent).toContain(
-      "This lesson is beginning to hold in your games."
-    );
-    expect(container.textContent).toContain(
-      "You have now handled this decision in later unassisted games."
-    );
-    expect(container.querySelectorAll('[data-testid="evidence-board"]')).toHaveLength(2);
-    expect(container.textContent).toContain(
-      "This time, your rook stayed safe on d7."
-    );
-    expect(container.textContent).toContain(
-      "Practice is recorded, but it never changes the real-game verdict by itself."
-    );
-    expect(container.textContent).not.toContain("Our one focus right now");
-    expect(container.textContent).not.toContain("Practise this with me");
-    expect(container.textContent).not.toMatch(/\d+%/);
-
-    act(() => container.querySelector('article button').click());
-    expect(mockNavigate).toHaveBeenCalledWith("/game/game-3");
-  });
-
-  test("does not invent game evidence while waiting for transfer", async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(journey({
-        transfer: {
-          verdict: "insufficient_evidence",
-          message:
-            "Practice is recorded. I need to see the same decision in a later unassisted game before I can judge improvement.",
-        },
-        steps: {
-          baseline_frozen: true,
-          home_focus_served: true,
-          lesson_completed: true,
-          later_unassisted_opportunity: false,
-        },
-        evidence_examples: { before: null, recent: null },
-      })),
-    });
-
-    await act(async () => {
-      root.render(<UnifiedProgress user={{ user_id: "user-1" }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(container.textContent).toContain(
-      "You understand this in practice. I can’t call it improvement yet."
-    );
-    expect(container.querySelector('[data-testid="progress-evidence-empty"]')).not.toBeNull();
-    expect(container.textContent).toContain(
-      "I won’t fill this space with a vaguely similar position."
-    );
-
-    act(() => {
-      container
-        .querySelector('[data-testid="progress-next-action"]')
-        .click();
-    });
-    expect(mockNavigate).toHaveBeenCalledWith("/import");
-  });
-
-  test("shows coached evidence as rehearsal without changing the transfer claim", async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(journey({
-        coach_games: {
-          opportunities: 2,
-          handled: 2,
-          missed: 0,
-          assisted_practice: 0,
-          unassisted_checkpoints: 2,
-          ordinary_play: 0,
-          checkpoint: { opportunities: 2, handled: 2, missed: 0 },
-          practice: { opportunities: 0, handled: 0, missed: 0 },
-          discovery: { opportunities: 0, handled: 0, missed: 0 },
-          changes_transfer_verdict: false,
-        },
-        transfer: {
-          verdict: "insufficient_evidence",
-          message:
-            "I need to see the same decision in a later unassisted game before I can judge improvement.",
-        },
-        steps: {
-          baseline_frozen: true,
-          lesson_completed: true,
-          later_unassisted_opportunity: false,
-        },
-        evidence_examples: { before: null, recent: null },
-      })),
-    });
-
-    await act(async () => {
-      root.render(<UnifiedProgress user={{ user_id: "user-1" }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(
-      container.querySelector('[data-testid="progress-coach-game-evidence"]')
-    ).not.toBeNull();
-    expect(container.textContent).toContain(
-      "you handled this decision without help"
-    );
-    expect(container.textContent).toContain(
-      "waiting to see it hold in one of your real games"
-    );
-    expect(container.textContent).not.toContain("2 opportunities");
-  });
-
-  test("does not attribute an assisted miss to a successful silent checkpoint", async () => {
-    global.fetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(journey({
-        coach_games: {
-          opportunities: 2,
-          handled: 1,
-          missed: 1,
-          assisted_practice: 1,
-          unassisted_checkpoints: 1,
-          ordinary_play: 0,
-          checkpoint: { opportunities: 1, handled: 1, missed: 0 },
-          practice: { opportunities: 1, handled: 0, missed: 1 },
-          discovery: { opportunities: 0, handled: 0, missed: 0 },
-          changes_transfer_verdict: false,
-        },
-        transfer: {
-          verdict: "insufficient_evidence",
-          message: "I still need a later real-game decision.",
-        },
-        evidence_examples: { before: null, recent: null },
-      })),
-    });
-
-    await act(async () => {
-      root.render(<UnifiedProgress user={{ user_id: "user-1" }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(container.textContent).toContain(
-      "you handled this decision without help"
-    );
-    expect(container.textContent).not.toContain(
-      "the same decision still caught you"
-    );
-  });
+test("finished practice is not shown as getting better", async () => {
+  await show({ "/progress/student": student() });
+  expect(el("progress-step-with_help").dataset.state).toBe("done");
+  expect(el("progress-step-in_games").dataset.state).toBe("unknown");
+  expect(el("progress-steps").textContent).toContain("Only the last one counts as getting better.");
+  expect(el("progress-change").textContent).toContain("Not enough games yet.");
 });
 
-describe("buildProgressView", () => {
-  test("keeps a later miss active and routes to its actual game", () => {
-    const view = buildProgressView({
-      curriculum,
-      journey: journey({
-        transfer: {
-          verdict: "still_recurring",
-          message: "The same decision appeared again in a later game.",
-        },
-        evidence_examples: {
-          before: observation(),
-          recent: observation({ game_id: "game with spaces", outcome: "miss" }),
-        },
-      }),
-    });
-
-    expect(view.headline).toBe("The old mistake showed up again.");
-    expect(view.action.href).toBe("/game/game%20with%20spaces");
+test("the details cost nothing until they are opened", async () => {
+  await show({
+    "/progress/student": student(),
+    "/progress/chances": { has_evidence: false, axes: [] },
+    "/progress/complete-coaching": { enabled: false, paused: true, reason: "composition_disabled" },
   });
-
-  test("sends unfinished practice back to the canonical lesson", () => {
-    const view = buildProgressView({
-      curriculum,
-      journey: journey({
-        practice: { lesson_evidence_events: 0, completed: false },
-        transfer: { verdict: "insufficient_evidence" },
-      }),
-    });
-
-    expect(view.headline).toBe("First, show me you understand the idea.");
-    expect(view.action.href).toBe(
-      "/training?personalized=1&kind=concept&lesson=piece_safety"
-    );
-  });
-
-  test("preserves a neutral saved state when the pilot is paused", () => {
-    const view = buildProgressView({
-      curriculum,
-      journey: {
-        enabled: false,
-        paused: true,
-        message:
-          "Your lesson and progress are saved. Your coach is preparing the next step.",
-      },
-    });
-
-    expect(view.headline).toBe("Nothing you learned has disappeared.");
-    expect(view.body).toContain("progress are saved");
-  });
-
-  test("makes no improvement claim outside canonical complete-coaching evidence", () => {
-    const view = buildProgressView({
-      curriculum,
-      journey: { enabled: false, paused: false },
-    });
-
-    expect(view.headline).toBe("I can’t show your progress right now.");
-    expect(view.body).toContain("does not mean you haven’t improved");
-  });
-
-  test("a new player is told there is nothing to compare yet, not that something failed", () => {
-    const view = buildProgressView({
-      curriculum: { enabled: false },
-      journey: { enabled: false, paused: false },
-    });
-
-    expect(view.headline).toBe("Your progress will show here.");
-    expect(view.action.href).toBe("/import");
-  });
-
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  const details = el("progress-details");
+  details.open = true;
+  act(() => { details.dispatchEvent(new Event("toggle")); });
+  await settle();
+  expect(global.fetch).toHaveBeenCalledTimes(3);
+  expect(container.textContent).toContain("In 3 of your last 20 games.");
+  expect(container.textContent).not.toContain("composition_disabled");
 });
 
-describe("Progress unavailable states", () => {
-  let container;
-  let root;
-  beforeEach(() => {
-    global.IS_REACT_ACT_ENVIRONMENT = true;
-    mockNavigate.mockReset();
-    mockLoadPersonalCurriculum.mockReset();
-    mockLoadPersonalCurriculum.mockResolvedValue(curriculum);
-    global.fetch = jest.fn();
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-    delete global.fetch;
-  });
-
-  // CHANGED 2026-11-27. These five reasons used to produce the
-  // "progress-unavailable" page. They no longer do, and that is the point
-  // of docs/progress_page_scope.md: the phase-8 access gate returned
-  // enabled=0 for ALL 139 production users, so between this page and the
-  // paused one, every single player got an apology instead of a progress
-  // page. /progress now reads move_observations, which is behind no flag,
-  // and a disabled journey is simply not the question any more.
-  //
-  // What these tests still guarantee, and must keep guaranteeing: the
-  // backend's reason string never reaches the player's eyes.
-  const noChances = { schema_version: "progress_chances.v1", enabled: true,
-    has_evidence: false, analysed_games: 0, recent_games: 0, axes: [] };
-
-  test.each(["baseline_missing", "enrollment_provenance_missing", "not_enrolled", "composition_disabled", "unknown_future_reason"])(
-    "disabled %s shows the chances page, and never leaks the reason", async (reason) => {
-      global.fetch.mockImplementation((url) => {
-        const path = String(url);
-        if (path.includes("/progress/chances")) {
-          return Promise.resolve({ ok: true, json: async () => noChances });
-        }
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({ enabled: false, paused: false, reason }),
-        });
-      });
-      await act(async () => root.render(<UnifiedProgress user={{ user_id: "student" }} />));
-      expect(container.querySelector('[data-testid="progress-chances-page"]')).not.toBeNull();
-      expect(container.querySelector('[data-testid="progress-unavailable"]')).toBeNull();
-      expect(container.textContent).not.toContain(reason);
-      // Nothing about practice, proof or a lesson state is claimed, which
-      // was the original worry and still holds.
-      expect(container.textContent).not.toContain("Continue my lesson");
-      expect(container.textContent).not.toContain("No game-level proof");
-      expect(container.textContent).not.toContain("Practice recorded");
-      // And it never apologises: that is the whole reason for the change.
-      expect(container.textContent).not.toContain("has disappeared");
-    }
-  );
-
-  test("the unavailable page is still there for when the chances cannot load", async () => {
-    // The fallback must not become dead code. If move_observations cannot
-    // be read, a player is told that, rather than shown an empty table that
-    // looks like "you had no chances".
-    global.fetch.mockImplementation((url) => {
-      const path = String(url);
-      if (path.includes("/progress/chances")) return Promise.reject(new Error("offline"));
-      return Promise.resolve({
-        ok: true,
-        json: async () => ({ enabled: false, paused: false, reason: "composition_disabled" }),
-      });
-    });
-    await act(async () => root.render(<UnifiedProgress user={{ user_id: "student" }} />));
-    expect(container.querySelector('[data-testid="progress-chances-page"]')).toBeNull();
-    expect(container.querySelector('[data-testid="progress-unavailable"]')).not.toBeNull();
-  });
-
-  // Matched by URL, not by call order. The page gained a third request on
-  // 2026-11-27 (/progress/chances) and a queue of mockResolvedValueOnce
-  // silently handed the journey's failure to the new call instead, so these
-  // three tests failed for a reason that had nothing to do with what they
-  // check. A URL-matched mock cannot drift that way.
-  //
-  // /progress/chances answers with no evidence here on purpose: these tests
-  // are about what a player sees when the journey cannot load, and a player
-  // WITH chances now gets the chance table instead, which is a different
-  // test.
-  test.each(["http", "network", "malformed"])("a %s failure is explicit and retry restores real evidence", async (failure) => {
-    let journeyCalls = 0;
-    global.fetch.mockImplementation((url) => {
-      const path = String(url);
-      if (path.includes("/progress/chances")) {
-        // Fails here too, deliberately. Since 2026-11-27 the chances ARE
-        // the page, so "your progress did not load" means this call
-        // failed. A test where only the journey fails is now a test that
-        // the chances page renders, which is the block above.
-        return Promise.reject(new Error("offline"));
-      }
-      if (path.includes("/progress/complete-coaching")) {
-        journeyCalls += 1;
-        if (journeyCalls > 1) {
-          return Promise.resolve({ ok: true, json: async () => journey() });
-        }
-        if (failure === "network") return Promise.reject(new Error("offline"));
-        return Promise.resolve({ ok: failure !== "http", json: async () => ({}) });
-      }
-      return Promise.resolve({ ok: true, json: async () => ({}) });
-    });
-    await act(async () => root.render(<UnifiedProgress user={{ user_id: "student" }} />));
-    expect(container.textContent).toContain("Your progress didn’t load.");
-    expect(container.textContent).not.toContain("No game-level proof");
-    await act(async () => Array.from(container.querySelectorAll("button"))
-      .find((button) => button.textContent === "Try again").click());
-    expect(container.querySelector('[data-testid="progress-unavailable"]')).toBeNull();
-    expect(container.querySelector('[data-testid="progress-evidence"]')).not.toBeNull();
-  });
+test.each([
+  ["no_games", "progress-empty", "has not read any of your games yet"],
+  ["reading", "progress-reading", "reading 4 of your games now"],
+  ["waiting", "progress-waiting", "has not read them yet"],
+])("a student at %s gets that answer and nothing else", async (stage, id, words) => {
+  await show({ "/progress/student": student({ ...EMPTY, stage, games: { imported: 9, read: 0, being_read: 4 } }) });
+  expect(el(id).textContent).toContain(words);
+  expect(el("progress-no-objective")).toBeNull();
+  expect(el("progress-details")).toBeNull();
 });
+
+test("strengths are not hidden by an empty state", async () => {
+  await show({ "/progress/student": student({ ...EMPTY, stage: "no_games", strengths: student().strengths }) });
+  expect(el("progress-empty")).not.toBeNull();
+  expect(el("progress-strengths").textContent).toContain("You found Nf3.");
+});
+
+test("games read but nothing to work on is said plainly, with the rest still there", async () => {
+  await show({ "/progress/student": student({ ...EMPTY, strengths: student().strengths }) });
+  expect(el("progress-no-objective").textContent).toContain("a few more analysed games");
+  expect(el("progress-change")).toBeNull();
+  expect(el("progress-strengths")).not.toBeNull();
+  expect(el("progress-details")).not.toBeNull();
+});
+
+test("a section that could not load does not take the page with it", async () => {
+  await show({ "/progress/student": student({ working_on: { status: "unavailable" }, change: null, steps: [] }) });
+  expect(el("progress-load-error")).not.toBeNull();
+  expect(el("progress-strengths")).not.toBeNull();
+});
+
+test.each([["http", undefined], ["network", new Error("offline")], ["malformed", {}]])(
+  "a %s failure is explicit and can be retried", async (_name, body) => {
+    await show({ "/progress/student": body });
+    expect(el("progress-load-error").textContent).toContain("Your games and your work are safe.");
+    expect(el("progress-empty")).toBeNull();
+    global.fetch.mockImplementation(() => Promise.resolve({ ok: true, json: async () => student() }));
+    act(() => { [...container.querySelectorAll("button")].find((b) => b.textContent.includes("Try again")).click(); });
+    await settle();
+    expect(el("progress-working-on")).not.toBeNull();
+  }
+);

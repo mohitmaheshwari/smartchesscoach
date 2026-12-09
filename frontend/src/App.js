@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, useLocation, useNavigate, Navigate } from
 import ViewAsBanner from "@/components/ViewAsBanner";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { Capacitor } from "@capacitor/core";
+import { AUTH_TIMEOUT_MS, isServerUnreachable } from "@/lib/authReachability";
 import { App as CapApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import "@/App.css";
@@ -23,7 +24,7 @@ import ContactUs from "@/pages/ContactUs";
 import Dashboard from "@/pages/Dashboard";
 import HomePageNew from "@/pages/HomePageNew";  // NEW focused homepage (2026-07-11)
 import PersonalCurriculum from "@/pages/PersonalCurriculum";
-import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.coach_pages
+import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.learn_page
 import { TrapSchoolHome, TrapSchoolTrap } from "@/pages/TrapSchool";
 import AdminPlanOutcomes from "@/pages/AdminPlanOutcomes";
 import MyClass from "@/pages/MyClass";
@@ -109,6 +110,7 @@ import OpeningGuide from "@/pages/OpeningGuide";
 import PrototypeInteractiveMoment from "@/pages/PrototypeInteractiveMoment";
 
 // Components
+import { FloatingBoardSoundToggle } from "@/components/BoardSoundToggle";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { MotionConfig } from "framer-motion";
@@ -147,6 +149,11 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState(null);
   const [redirectTarget, setRedirectTarget] = useState(null);
+  // A request that timed out or failed to connect says nothing about whether
+  // the student is signed in, so it must never sign them out. Tracked apart
+  // from `isAuthenticated` for exactly that reason.
+  const [unreachable, setUnreachable] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const location = useLocation();
   const demoBypass = location.search.includes('demo=true') || window.sessionStorage.getItem('demo_mode_bypass') === 'true';
   const activationHubBypass = location.state?.fromActivationHub === true;
@@ -154,10 +161,15 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
   useEffect(() => {
     let cancelled = false;
 
+    // Distinguishes "we could not reach the server" from "you are not signed
+    // in". Only the second one may send the student to the sign-in page.
+    let reachedServer = true;
+
     const resolveRouteAccess = async () => {
       try {
         setIsResolved(false);
         setRedirectTarget(null);
+        setUnreachable(false);
 
         let userData = location.state?.user || null;
 
@@ -172,12 +184,44 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
           if (token) {
             headers['Authorization'] = `Bearer ${token}`;
           }
-          const response = await fetch(`${API}/auth/me`, {
-            credentials: 'include',
-            headers
-          });
-          if (!response.ok) throw new Error('Not authenticated');
-          userData = await response.json();
+          const timeoutController = new AbortController();
+          const timer = setTimeout(() => timeoutController.abort(), AUTH_TIMEOUT_MS);
+          let response;
+          try {
+            response = await fetch(`${API}/auth/me`, {
+              credentials: 'include',
+              headers,
+              signal: timeoutController.signal,
+            });
+          } catch (networkError) {
+            // Aborted by our own timer, or the connection failed outright.
+            // Either way the server never answered, so we know nothing about
+            // this session.
+            reachedServer = !isServerUnreachable({ networkFailure: true });
+            clearTimeout(timer);
+            throw networkError;
+          }
+          if (isServerUnreachable({ status: response.status })) {
+            clearTimeout(timer);
+            reachedServer = false;
+            throw new Error(`Server unreachable (${response.status})`);
+          }
+          if (!response.ok) {
+            clearTimeout(timer);
+            throw new Error('Not authenticated');
+          }
+          // The timer keeps running until the body has arrived: an answer can
+          // stall after its headers, and that is the same endless "Loading".
+          try {
+            userData = await response.json();
+          } catch (bodyError) {
+            // Signed in, but the answer broke off or was not ours (a proxy's
+            // error page with a 200). Still says nothing against the session.
+            reachedServer = !isServerUnreachable({ networkFailure: true });
+            throw bodyError;
+          } finally {
+            clearTimeout(timer);
+          }
         }
 
         if (cancelled) return;
@@ -187,12 +231,30 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
         setIsAuthenticated(true);
 
         if (!skipOnboardingCheck && !demoBypass && !activationHubBypass) {
-          const onboardingResponse = await fetch(`${API}/onboarding/status`, {
-            credentials: 'include'
-          });
+          // Same timeout, different consequence: a slow onboarding check must
+          // not hold the page either, and the safe outcome is to let the
+          // student through to the page they asked for.
+          const onboardingController = new AbortController();
+          const onboardingTimer = setTimeout(
+            () => onboardingController.abort(), AUTH_TIMEOUT_MS,
+          );
+          let onboardingResponse = null;
+          try {
+            onboardingResponse = await fetch(`${API}/onboarding/status`, {
+              credentials: 'include',
+              signal: onboardingController.signal,
+            });
+          } catch (_onboardingError) {
+            onboardingResponse = null;
+          } finally {
+            clearTimeout(onboardingTimer);
+          }
 
-          if (!cancelled && onboardingResponse.ok) {
-            const onboardingData = await onboardingResponse.json();
+          if (!cancelled && onboardingResponse?.ok) {
+            // An unreadable onboarding answer must not reach the sign-out
+            // path below: it says nothing about the session.
+            const onboardingData = await onboardingResponse.json()
+              .catch(() => ({}));
             if (onboardingData.needs_onboarding) {
               // Value-first: land un-activated users on the activation hub,
               // not the account wall (docs/activation_hub_scope.md).
@@ -204,6 +266,12 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
         }
       } catch (error) {
         if (cancelled) return;
+        if (!reachedServer) {
+          // Do NOT sign them out and do NOT redirect: the cookie is almost
+          // certainly still good and the next attempt will probably work.
+          setUnreachable(true);
+          return;
+        }
         resetAnalyticsContext();
         const intendedPath = `${location.pathname}${location.search}`;
         if (intendedPath && intendedPath !== '/') {
@@ -223,7 +291,33 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
     return () => {
       cancelled = true;
     };
-  }, [location.pathname, location.search, location.state, skipOnboardingCheck, demoBypass, activationHubBypass]);
+  }, [location.pathname, location.search, location.state, skipOnboardingCheck, demoBypass, activationHubBypass, retryToken]);
+
+  if (unreachable) {
+    return (
+      <div
+        className="min-h-screen bg-background flex items-center justify-center px-6"
+        data-testid="protected-route-unreachable-state"
+      >
+        <div className="max-w-sm text-center">
+          <p className="text-base text-foreground">
+            We couldn’t reach ChessGuru.
+          </p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            You haven’t been signed out. Give it a moment and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => setRetryToken((n) => n + 1)}
+            className="mt-5 rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground"
+            data-testid="protected-route-retry"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!isResolved) {
     return (
@@ -460,7 +554,7 @@ function AppRouter() {
       } />
       <Route path="/learn" element={
         <ProtectedRoute>
-          {({ user }) => (user?.coach_pages
+          {({ user }) => (user?.coach_pages || user?.learn_page
             ? <CoachLearn user={user} />
             : <PersonalCurriculum user={user} />)}
         </ProtectedRoute>
@@ -839,6 +933,7 @@ function App() {
           <BrowserRouter>
             <AppRouter />
           </BrowserRouter>
+          <FloatingBoardSoundToggle />
           <Toaster position="bottom-right" />
         </div>
       </MotionConfig>

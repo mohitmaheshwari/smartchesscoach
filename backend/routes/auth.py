@@ -1064,6 +1064,7 @@ async def get_me(request: Request, user: User = Depends(get_current_user)):
     # or a super-admin viewing him, so any player can be reviewed live.
     from services import player_coach_file as pcf
     payload["coach_pages"] = pcf.is_enabled_for_request(request, user.user_id)
+    payload["learn_page"] = pcf.learn_open_for_request(request, user.user_id)
     return payload
 
 

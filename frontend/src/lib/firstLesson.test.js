@@ -1,0 +1,43 @@
+import fs from "fs";
+import path from "path";
+import { MOTIVATIONS } from "./coachingMotivations";
+import { MOTIVATION_REPLIES, openingScene, readingState } from "./firstLesson";
+
+jest.mock("@/App", () => ({ API: "https://api.test/api" }), { virtual: true });
+
+test("every motivation has a reply", () => {
+  expect(Object.keys(MOTIVATION_REPLIES).sort()).toEqual(MOTIVATIONS.map((m) => m.value).sort());
+});
+
+test.each([
+  [{ status: "pending" }, "waiting"],
+  [{ status: "processing" }, "reading"],
+  [{ status: "processing", retry_count: 1 }, "retrying"],
+  [{ status: "pending", retrying: true }, "retrying"],
+  [{ status: "failed" }, "failed"],
+  [{ status: "skipped" }, "failed"],
+  [{ status: "analyzed" }, "ready"],
+  [{ status: "completed" }, "ready"],
+  [{ status: "not_analyzed" }, "waiting"],
+  [null, "waiting"],
+])("queue state %j is shown as %s", (status, shown) => {
+  expect(readingState(status)).toBe(shown);
+});
+
+test.each([
+  ["a new student", { needsOnboarding: true }, "meet"],
+  ["a linked account on a new device", { needsOnboarding: true, hasAccount: true }, "connect"],
+  ["half way", { needsOnboarding: true, saved: { scene: "moments" } }, "moments"],
+  ["waiting on a game", { needsOnboarding: false, saved: { scene: "reading", gameId: "g" } }, "reading"],
+  ["reading with no game", { needsOnboarding: true, saved: { scene: "reading" } }, "connect"],
+  ["finished", { needsOnboarding: false, saved: { scene: "why" } }, null],
+  ["the games link", { needsOnboarding: false, startAt: "connect" }, "connect"],
+])("%s", (_, given, scene) => {
+  expect(openingScene(given)).toBe(scene);
+});
+
+test("the page is readable in either theme: its colours are its own", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "src/styles/first-lesson.css"), "utf8");
+  expect(css).toContain("color-scheme: light");
+  expect(css).not.toMatch(/\.dark\b|var\(--(foreground|background|muted)/);
+});
