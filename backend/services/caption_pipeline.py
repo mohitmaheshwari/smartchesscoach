@@ -2118,6 +2118,7 @@ def _coach_capture_words(
     move: chess.Move,
     student_color: chess.Color,
     prev_move_san: Optional[str],
+    better_reply: bool = False,
 ) -> Tuple[str, str]:
     """(words, hint) for a coach capture, in the order a student needs it: what
     was taken, whether it can be taken back, then what is attacked next.
@@ -2185,6 +2186,11 @@ def _coach_capture_words(
                 text += f" You can take back with your {taker}."
             else:
                 text += " You can take back."
+            if better_reply:
+                # The engine's word, from the analysis the coach's turn ran.
+                # Never which move: finding it is the student's.
+                return text[:-1] + ", but you have a better move.", (
+                    "Can you find it before you take back?")
             return text, "Look one move further: what could the coach play after that?"
         # The exchange runs on: name what takes next, read off the board.
         after = board.copy(stack=False)
@@ -2344,7 +2350,8 @@ def inject_coach_move_facts(
         try:
             (caption_facts["coach_capture_words"],
              caption_facts["coach_capture_hint"]) = _coach_capture_words(
-                board_before, move, student_color, prev_move_san
+                board_before, move, student_color, prev_move_san,
+                better_reply=bool(coach_move_context.get("better_reply")),
             )
         except Exception:
             logger.exception("[caption_pipeline] coach capture words failed")

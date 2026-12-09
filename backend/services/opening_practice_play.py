@@ -347,7 +347,8 @@ def _coach_words(last: Mapping[str, Any], user_color: str,
         said = coach_move_narration_for_live_move(
             fen_before=last["fen_before"], played_san=last["move"], user_color=user_color,
             move_history_san=[m["move"] for m in history if m.get("move")],
-            full_move_number=chess.Board(last["fen_before"]).fullmove_number)
+            full_move_number=chess.Board(last["fen_before"]).fullmove_number,
+            better_reply=bool(last.get("better_reply")))
     except Exception:
         logger.exception("opening practice: the coach's move was not described")
         return None
