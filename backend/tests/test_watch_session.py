@@ -5,11 +5,11 @@ No engine, no Maia, no model: these cover the code that decides what is shown.
 import chess
 import pytest
 
-from services.watch_session.lines import loss_shows_early, walk
+from services.watch_session.lines import _lost_later, loss_shows_early, walk
 from services.watch_session.opening import departures, opening_name, trap_encounters, trap_to_know
 from services.watch_session.picker import UnsupportedGame, _candidates, game_moves, looks_free
 from services.watch_session.view import public_session
-from services.watch_session.writer import (_facts_for, _moves_in_packet, code_checks, framing_problems,
+from services.watch_session.writer import (_describe, _facts_for, _moves_in_packet, code_checks, framing_problems,
                                            mate_transition, name_problems, packet)
 
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
@@ -234,6 +234,42 @@ def test_the_loss_must_show_within_three_replies():
     assert not loss_shows_early(w, mover)             # nothing lost yet in the first three replies
 
 
+def test_a_trapped_piece_is_named_when_the_line_wins_it():
+    # Mohit, 2026-12-09: "you take a piece but it traps your bigger piece". Qxb2? Bc3: the queen
+    # has no safe square, and the line goes on to win her.
+    w, mover = _walk_san(QUEEN_TRAP, ["Qxb2", "Bc3", "Qa2", "Bxa2"])
+    trapped = [t for e in w["events"] if e["by"] == "other" for t in e.get("trapped", [])]
+    assert trapped == [{"piece": "queen", "square": "b2"}]
+    assert loss_shows_early(w, mover)
+
+
+def test_a_trapped_piece_that_gets_out_is_not_named():
+    # e61fceff move 8: the board rule called the queen trapped, and the next move was Qxg2, out.
+    b = chess.Board(QUEEN_TRAP)
+    b.push_san("Qxb2"); b.push_san("Bc3")
+    assert _lost_later(b, [b.parse_san("Qa2"), chess.Move.from_uci("c4a2")], chess.B2)
+    assert not _lost_later(b, [b.parse_san("Qa2")], chess.B2)          # the line never takes her
+
+
+def test_a_trap_inside_three_replies_counts_even_before_the_piece_falls():
+    w = {"shown_plies": 5, "ends_in_mate": False, "end_fen": chess.STARTING_FEN,
+         "captures": [{"i": 0, "by": "mover", "took": "pawn"}],
+         "events": [{"i": 1, "san": "Bc3", "by": "other", "motifs": ["trapped piece"],
+                     "trapped": [{"piece": "queen", "square": "b2"}]}]}
+    assert loss_shows_early(w, chess.BLACK)
+    w["events"][0]["trapped"] = [{"piece": "knight", "square": "a8"}]
+    w["captures"] = [{"i": 0, "by": "mover", "took": "rook"}]
+    assert not loss_shows_early(w, chess.BLACK)        # a knight for a rook already won is no loss
+
+
+def test_the_writer_says_which_piece_is_trapped():
+    w, mover = _walk_san(QUEEN_TRAP, ["Qxb2", "Bc3", "Qa2", "Bxa2"])
+    w.update(line_san=["Qxb2", "Bc3", "Qa2", "Bxa2"], cp_at_end_for_mover=-600)
+    d = _describe(w, False)
+    assert ("Bc3 by you traps their queen on b2: it is attacked and has no safe square"
+            in d["named_patterns"])                   # Black (your opponent) took on b2
+
+
 def test_a_trade_in_progress_is_not_a_loss():
     w = {"shown_plies": 6, "ends_in_mate": False, "end_fen": chess.STARTING_FEN,
          "captures": [{"i": 0, "by": "mover", "took": "pawn"}, {"i": 3, "by": "other", "took": "queen"},
@@ -249,17 +285,19 @@ def _row(ply, is_user, played, loss, looks=(), best_cp=50):
             "best_cp": best_cp, "loss": loss, "levels": [1300, 1700]}
 
 
-def test_stops_are_own_costly_moves_and_avoided_looks_free_captures_only():
+def test_stops_are_both_sides_costly_moves_and_avoided_looks_free_captures():
     rows = [
-        _row(20, False, "d2d4", {"f1c4": 0, "d2d4": 300}),                     # opponent's mistake: no stop
+        _row(20, False, "d2d4", {"f1c4": 0, "d2d4": 300}),                     # opponent's mistake: stop (2026-12-09)
         _row(24, True, "d2d4", {"f1c4": 0, "d2d4": 300}),                      # your costly move: stop
         _row(30, True, "f1c4", {"f1c4": 0, "f3e5": 400}, looks=[("f3e5", 0.3)]),   # avoided, played well
-        _row(36, False, "d2d4", {"f1c4": 0, "d2d4": 200, "f3e5": 400}, looks=[("f3e5", 0.3)]),  # not avoided well
+        _row(36, False, "d2d4", {"f1c4": 0, "d2d4": 200, "f3e5": 400}, looks=[("f3e5", 0.3)]),  # not avoided well: its own costly move
         _row(40, True, "f1c4", {"f1c4": 0, "f3e5": 120}, looks=[("f3e5", 0.3)]),   # costs too little
     ]
     c = _candidates(rows)
-    assert [(r["ply"], r["kinds"]) for r in c] == [(30, ["looks_free"]), (24, ["played_vs_stronger"])]
+    assert [(r["ply"], r["kinds"]) for r in c] == [(30, ["looks_free"]), (20, ["played_vs_stronger"]),
+                                                   (24, ["played_vs_stronger"]), (36, ["played_vs_stronger"])]
     assert c[0]["free_move"] == "f3e5"
+    assert [r["is_user"] for r in c[1:]] == [False, True, False]
 
 
 def test_a_costly_move_stronger_players_would_make_too_shows_the_best_move():

@@ -23,9 +23,10 @@ from services.watch_session.writer import Ask, write_stop
 # about three minutes). Each stop is one writer call, the checker, and at most one retry.
 WRITE_LANES = 8
 
-SCHEMA_VERSION = 4      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
+SCHEMA_VERSION = 5      # 2: the opening name, one opening or known-trap stop, a trap to know (section 8)
                         # 3: stops are the viewer's costly moves and looks-free captures (section 9)
                         # 4: no cap: every costly move, unpunished ones and quiet ones included (2026-12-08)
+                        # 5: both sides' costly moves; a trapped piece counts as an early loss (2026-12-09)
 
 
 def build_session(game: Dict[str, Any], viewer_elo: int, natural: NaturalMoves,
