@@ -18,6 +18,8 @@ from typing import Dict, Any, List, Optional, Tuple
 import httpx
 from pymongo.errors import DuplicateKeyError
 
+from services.standard_chess import is_standard_name, variant_in_pgn, variant_in_platform_game
+
 # Import centralized config
 from config import (
     LLM_PROVIDER, LLM_MODEL,
@@ -109,8 +111,11 @@ def extract_opening_from_pgn(pgn: str) -> Dict[str, str]:
     variant_match = re.search(r'\[Variant\s+"([^"]+)"\]', pgn)
     if variant_match:
         variant = variant_match.group(1)
-        if variant.lower() != "standard":
-            result["opening"] = f"{variant} - {result.get('opening', 'Unknown')}"
+        # "Racing Kings - None" used to be written here as the opening, and the
+        # openings pages then listed it as one of the student's openings.
+        if not is_standard_name(variant):
+            result["opening"] = None
+            result["opening_name"] = None
     
     return result
 
@@ -475,11 +480,15 @@ def should_analyze_game(game: Dict, platform: str) -> bool:
     Determine if a game should be auto-analyzed.
     
     Criteria:
+    - Standard chess only (services/standard_chess)
     - Prefer rapid/classical
     - Skip bullet/ultrabullet
     - Skip very short games (<10 moves)
     - Prefer rated games
     """
+    if variant_in_platform_game(game, platform):
+        return False
+
     if platform == "chess.com":
         time_class = game.get("time_class", "").lower()
         
@@ -821,6 +830,10 @@ async def auto_analyze_game(db, user_id: str, game_doc: Dict) -> Optional[Dict]:
     
     if not pgn or len(pgn) < 50:
         logger.warning(f"Game {game_id} has invalid PGN - skipping analysis")
+        return None
+
+    if variant_in_pgn(pgn):
+        logger.info(f"Game {game_id} is a chess variant - not analysed")
         return None
     
     # Check if already analyzed
@@ -1184,7 +1197,9 @@ async def import_one_game(db, user_id: str, game_data: Dict, platform: str, user
     """
     import uuid
 
-    
+    if variant_in_platform_game(game_data, platform):
+        return None
+
     # Generate unique identifier based on game URL
     if platform == "chess.com":
         game_url = game_data.get("url", "")

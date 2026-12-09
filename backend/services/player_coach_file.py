@@ -59,6 +59,7 @@ import chess.pgn
 from services import play_advice as pa
 from services import player_coach_habit as pch
 from services import player_coach_plan as ppl
+from services.standard_chess import without_variants
 
 logger = logging.getLogger(__name__)
 
@@ -1216,8 +1217,8 @@ def _slips_per_game(observations: Iterable[Mapping[str, Any]]) -> Dict[str, Tupl
 
 
 def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
-    games = list(db.games.find({"user_id": user_id}, _GAME_FIELDS)
-                 .sort("played_at_utc", -1).limit(SITTING_GAMES_READ))
+    games = without_variants(db.games.find({"user_id": user_id}, _GAME_FIELDS)
+                             .sort("played_at_utc", -1).limit(SITTING_GAMES_READ))
     all_analysed = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")]
     # Two windows. `opening_ids` is the lifetime repertoire read; everything
     # about what he is doing NOW stays on `analysed_ids`.
@@ -1280,8 +1281,8 @@ def build_and_store_sync(db, user_id: str) -> Dict[str, Any]:
 async def build_and_store(db, user_id: str) -> Dict[str, Any]:
     import asyncio
 
-    games = await (db.games.find({"user_id": user_id}, _GAME_FIELDS)
-                   .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None))
+    games = without_variants(await (db.games.find({"user_id": user_id}, _GAME_FIELDS)
+                                    .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None)))
     all_analysed = [g["game_id"] for g in dedupe_games(games) if g.get("is_analyzed")]
     # Two windows -- see OPENING_GAMES / BEHAVIOUR_GAMES. Must match
     # build_and_store_sync: the worker uses that one and the page uses this one.
@@ -1362,8 +1363,9 @@ async def home_lines(db, user_id: str) -> Dict[str, Any]:
     cached = await db[LINES_COLLECTION].find_one({"user_id": user_id}, {"_id": 0})
     if cached and cached.get("key") == key:
         return {"behaviour": cached.get("behaviour"), "clock_advice": cached.get("clock_advice")}
-    games = dedupe_games(await (db.games.find({"user_id": user_id}, _LINE_GAME_FIELDS)
-                                .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None)))
+    games = dedupe_games(without_variants(await (
+        db.games.find({"user_id": user_id}, _LINE_GAME_FIELDS)
+        .sort("played_at_utc", -1).limit(SITTING_GAMES_READ).to_list(None))))
     analysed = [g for g in games if g.get("is_analyzed")]
     last_rows: List[Dict[str, Any]] = []
     if analysed:
@@ -1413,7 +1415,7 @@ async def recent_starts(db, user_id: str, limit: int = 16) -> List[Dict[str, Any
                                  {"_id": 0, "game_id": 1, "played_at_utc": 1, "platform": 1,
                                   "platform_game_id": 1, "url": 1, "pgn": 1})
                    .sort("played_at_utc", -1).limit(limit).to_list(None))
-    return dedupe_games(games)
+    return dedupe_games(without_variants(games))
 
 
 # --------------------------------------------------------------------------
