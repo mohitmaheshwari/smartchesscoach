@@ -91,8 +91,12 @@
   color: var(--v3-navy-text);
 }
 .v3-light-board {
-  /* dark ghost: a pale arrow over ivory squares reads as a smudge */
-  --cg-ghost: rgb(23 28 38 / 0.42);
+  /* A ghost arrow is a candidate the player considered and did not play,
+     so it must be clearly SEEN and clearly not chosen. Near-black at 0.42
+     was both: over the mid-brown dark squares the whole seven-candidate
+     fan was invisible and the hero read as a single arrow. Cobalt at 0.6
+     keeps the hierarchy against the solid primary and survives the brown. */
+  --cg-ghost: rgb(38 60 219 / 0.6);
   --cg-sq-light: rgb(243 236 223);
   --cg-sq-dark: rgb(150 121 92);
   --cg-accent-rgb: 38 60 219;
@@ -187,6 +191,60 @@
  * it. Every anchor target reserves that much, plus air. */
 .v3 section[id], .v3 header[id] { scroll-margin-top: 96px; }
 
+/* ────────────────────────────────────────────────────────────────────────
+ * The board's own motion. These three are the signature: they are the
+ * difference between a diagram and a game, and they run on all eleven
+ * boards at once, so everything here is transform/opacity only.
+ * ──────────────────────────────────────────────────────────────────────── */
+
+/* A piece is picked up, carried, and set down. The outer element does the
+ * travel; this does the lift, and the two together are what makes a knight
+ * look like it hopped rather than slid. */
+@keyframes cg-hop {
+  0%   { transform: translateY(0) scale(1); }
+  38%  { transform: translateY(-17%) scale(1.07); }
+  72%  { transform: translateY(-9%) scale(1.04); }
+  100% { transform: translateY(0) scale(1); }
+}
+.cg-hop { animation: cg-hop 420ms cubic-bezier(.34,.12,.2,1) both; }
+
+/* ...and its shadow shrinks and softens underneath it while it is in the air,
+ * which is the cue that actually sells the height. */
+@keyframes cg-hop-shadow {
+  0%   { transform: translateX(-50%) scale(1); opacity: 1; }
+  38%  { transform: translateX(-50%) scale(.68); opacity: .44; }
+  100% { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+.cg-hop-shadow { animation: cg-hop-shadow 420ms cubic-bezier(.34,.12,.2,1) both; }
+
+/* Arrows draw out of the piece instead of appearing at full length.
+ * pathLength=1 on the <line> makes this length-independent, so a one-square
+ * arrow and a seven-square arrow take the same time. */
+@keyframes cg-arrow { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.cg-arrow { animation: cg-arrow 440ms cubic-bezier(.22,1,.36,1) both; }
+
+/* A lit square blooms up from its centre rather than switching on. */
+@keyframes cg-bloom {
+  from { opacity: 0; transform: scale(.55); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.cg-bloom { animation: cg-bloom 360ms cubic-bezier(.22,1,.36,1) both; }
+
+/* Hover shifts (§19 "subtle hover/arrow shifts"). Pointer-fine only: on a
+ * touch screen a hover state sticks after a tap and reads as a stuck
+ * selection. */
+@media (hover: hover) and (pointer: fine) {
+  .v3-rowhover { transition: padding-left var(--motion-normal) var(--ease-standard),
+                             background var(--motion-normal) var(--ease-standard); }
+  .v3-rowhover:hover { padding-left: 14px; }
+  .v3-liftable { transition: transform var(--motion-normal) var(--ease-standard); }
+  .v3-liftable:hover { transform: translateY(-2px); }
+}
+
+/* Reduced motion kills every one of the above: the rule at the end of this
+ * file clamps all animation and transition durations inside .v3 to 1ms, and
+ * `both` fill means each one still lands on its final frame. */
+
 /* Rules. A hairline is the page's main divider — it carries the editorial
  * feel that a rounded card border does not. */
 .v3-rule { border-top: 1px solid var(--v3-border); }
@@ -203,3 +261,8 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* The arrowhead is a drawn triangle, not a marker, so that it can arrive
+   WITH its shaft. It fades in over the last 90ms of the draw. */
+@keyframes cg-arrowhead { from { opacity: 0; } to { opacity: 1; } }
+.cg-arrowhead { animation: cg-arrowhead 90ms linear both; }

@@ -217,7 +217,7 @@ export default function LiveBoard({
                   className="relative aspect-square"
                   style={{ background: dark ? "var(--cg-sq-dark)" : "var(--cg-sq-light)" }}
                 >
-                  {hit && <span aria-hidden="true" className="absolute inset-0" style={{ background: hit }} />}
+                  {hit && <span key={hit} aria-hidden="true" className="absolute inset-0 cg-bloom" style={{ background: hit }} />}
                 </div>
               );
             })}
@@ -243,10 +243,21 @@ export default function LiveBoard({
             />
           )}
 
-          {/* pieces: absolutely placed, so a move is a translate */}
+          {/* Pieces are absolutely placed, so a move is a translate on the OUTER
+              div -- that div is keyed on the piece id and never remounts, which
+              is what keeps a piece the same object across positions.
+
+              The INNER wrapper is keyed on the square, so it remounts the
+              moment the piece lands somewhere new and its CSS animation
+              restarts. That is the hop: a real piece is picked up, carried and
+              put down, and a flat slide across the board was the single most
+              lifeless thing about these boards. Only the piece that actually
+              moved animates -- without the `last.to` test, a scene change
+              remounts every piece at once and the whole board twitches. */}
           {pieces.map((p) => {
             const at = place(p.square);
             if (!at) return null;
+            const justMoved = last && p.square === last.to;
             return (
               <div
                 key={p.id}
@@ -257,23 +268,29 @@ export default function LiveBoard({
                   willChange: "transform",
                 }}
               >
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-[7%] left-1/2 h-[14%] w-[58%] -translate-x-1/2 rounded-[50%]"
-                  style={{ background: "rgb(0 0 0 / 0.34)", filter: "blur(2.5px)" }}
-                />
-                <img
-                  src={`/pieces/${p.colour}-${p.role}.svg`}
-                  alt=""
-                  aria-hidden="true"
-                  draggable="false"
-                  className="absolute inset-0 h-full w-full"
-                  style={{
-                    transform: tilt ? `rotateX(${-tilt}deg) translateY(-6%)` : undefined,
-                    transformOrigin: "50% 100%",
-                    filter: "drop-shadow(0 3px 3px rgb(0 0 0 / 0.38))",
-                  }}
-                />
+                <div
+                  key={p.square}
+                  className={`absolute inset-0 ${justMoved ? "cg-hop" : ""}`}
+                  style={{ transformOrigin: "50% 92%" }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute bottom-[7%] left-1/2 h-[14%] w-[58%] -translate-x-1/2 rounded-[50%] ${justMoved ? "cg-hop-shadow" : ""}`}
+                    style={{ background: "rgb(0 0 0 / 0.34)", filter: "blur(2.5px)" }}
+                  />
+                  <img
+                    src={`/pieces/${p.colour}-${p.role}.svg`}
+                    alt=""
+                    aria-hidden="true"
+                    draggable="false"
+                    className="absolute inset-0 h-full w-full"
+                    style={{
+                      transform: tilt ? `rotateX(${-tilt}deg) translateY(-6%)` : undefined,
+                      transformOrigin: "50% 100%",
+                      filter: "drop-shadow(0 3px 3px rgb(0 0 0 / 0.38))",
+                    }}
+                  />
+                </div>
               </div>
             );
           })}
@@ -286,35 +303,80 @@ export default function LiveBoard({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 h-full w-full"
             >
-              <defs>
-                {Object.entries(TONES).map(([k, v]) => (
-                  <marker key={k} id={`lb-${k}`} markerWidth="3.1" markerHeight="3.1" refX="2.2" refY="1.55" orient="auto">
-                    <path d="M0,0 L3.1,1.55 L0,3.1 z" fill={v} />
-                  </marker>
-                ))}
-              </defs>
               {arrows.map((a, i) => {
                 const from = place(a.from);
                 const to = place(a.to);
                 if (!from || !to) return null;
                 const tone = TONES[a.tone] || TONES.primary;
+                const ghost = a.tone === "ghost";
                 const dx = to.file - from.file;
                 const dy = to.rank - from.rank;
                 const len = Math.hypot(dx, dy) || 1;
+                const ux = dx / len;
+                const uy = dy / len;
+                /* The head is drawn here instead of being left to markerEnd.
+                   A marker ignores strokeDasharray, so while the shaft was
+                   still drawing itself the head already sat there at full
+                   strength: a fan of seven candidates appeared as seven
+                   floating triangles with nothing attached to them. The
+                   element count was right the whole time and only the
+                   screenshot showed it. Drawn by hand, a head can wait for
+                   its own shaft to reach it. */
+                const HEAD = 0.34;
+                const HALF = 0.2;
+                const tipX = from.file + 0.5 + ux * (len - 0.14);
+                const tipY = from.rank + 0.5 + uy * (len - 0.14);
+                const baseX = tipX - ux * HEAD;
+                const baseY = tipY - uy * HEAD;
+                const draw = 380;
+                const delay = i * 70;
+                const head =
+                  "M" + tipX + "," + tipY +
+                  " L" + (baseX - uy * HALF) + "," + (baseY + ux * HALF) +
+                  " L" + (baseX + uy * HALF) + "," + (baseY - ux * HALF) + " z";
                 return (
-                  <line
-                    key={`${a.from}${a.to}${i}`}
-                    x1={from.file + 0.5}
-                    y1={from.rank + 0.5}
-                    x2={to.file + 0.5 - (dx / len) * 0.42}
-                    y2={to.rank + 0.5 - (dy / len) * 0.42}
-                    stroke={tone}
-                    strokeWidth={a.tone === "ghost" ? 0.1 : 0.17}
-                    strokeDasharray={a.tone === "ghost" ? "0.22 0.18" : undefined}
-                    strokeLinecap="round"
-                    markerEnd={`url(#lb-${a.tone || "primary"})`}
-                    opacity={a.tone === "ghost" ? 0.75 : 0.95}
-                  />
+                  /* pathLength=1 lets one dash cover the whole line whatever
+                     its real length, so every arrow draws outwards from the
+                     piece at the same rate, and the ghosts stagger so the eye
+                     follows them one at a time. The dotted ghost styling is
+                     gone: a marching dash and a draw-on cannot share
+                     strokeDasharray. */
+                  /* No fractional opacity on this group. A <g opacity="0.95"> whose
+                     child runs a CSS animation made Chrome skip painting the
+                     group entirely: six of the seven candidate arrows were in
+                     the DOM with correct geometry, colour and a finished draw,
+                     and none of them appeared. Setting it to 1 and nothing
+                     else brought all six back. The tone hierarchy is carried
+                     by the stroke alpha instead. */
+                  <g key={`${a.from}${a.to}${i}`}>
+                    <line
+                      className="cg-arrow"
+                      pathLength="1"
+                      x1={from.file + 0.5}
+                      y1={from.rank + 0.5}
+                      x2={baseX}
+                      y2={baseY}
+                      strokeDasharray="1"
+                      strokeLinecap="round"
+                      /* stroke and fill go through style, not through a
+                         presentation attribute. A presentation attribute
+                         holding var() is resolved by getComputedStyle but
+                         never painted by Chrome, so every ghost arrow
+                         measured as present, correctly coloured and fully
+                         drawn while the board showed nothing at all. The
+                         probes agreed with each other and all of them were
+                         wrong; only the screenshot was right. */
+                      style={{
+                        stroke: tone,
+                        strokeWidth: ghost ? 0.125 : 0.18,
+                        animationDelay: `${delay}ms`,
+                        animationDuration: `${draw}ms`,
+                      }}
+                    />
+                    <g className="cg-arrowhead" style={{ animationDelay: `${delay + draw - 90}ms` }}>
+                      <path d={head} style={{ fill: tone }} />
+                    </g>
+                  </g>
                 );
               })}
             </svg>

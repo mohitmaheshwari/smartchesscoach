@@ -19,7 +19,7 @@
  * not claim anything about how other players behave.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import LiveBoard from "@/components/brand/LiveBoard";
 import { Hold, MaskedLines, Tag } from "./v3shared";
 
@@ -31,6 +31,18 @@ export default function HeroV3({ onPrimary, onSecondary }) {
   const [beat, setBeat] = useState(reduce ? 4 : 0);
   const [lean, setLean] = useState({ x: 0, y: 0 });
   const stage = useRef(null);
+  const frame = useRef(null);
+
+  /* The board sinks and dims as the hero leaves, so the first scroll reads as
+     depth rather than as the page simply moving up. Transform and opacity
+     only, and both are identity under reduced motion. */
+  const { scrollYProgress } = useScroll({ target: frame, offset: ["start start", "end start"] });
+  const driftRaw = useTransform(scrollYProgress, [0, 1], [0, 92]);
+  const fadeRaw = useTransform(scrollYProgress, [0, 0.85], [1, 0.15]);
+  const scaleRaw = useTransform(scrollYProgress, [0, 1], [1, 0.94]);
+  const drift = reduce ? 0 : driftRaw;
+  const fade = reduce ? 1 : fadeRaw;
+  const scaleY = reduce ? 1 : scaleRaw;
 
   useEffect(() => {
     if (reduce) return undefined;
@@ -38,7 +50,12 @@ export default function HeroV3({ onPrimary, onSecondary }) {
        drawn while the knight is still ON e4, or the page fans six arrows out
        of an empty square. Board, then the choice, then the move, then the
        word -- which is also the order a player experiences it in. */
-    const marks = [[150, 1], [520, 2], [950, 3], [1300, 4]];
+    /* Beat 2 holds the candidate fan. It used to be wiped 430ms later
+       by beat 3, which is shorter than the staggered draw takes, so most
+       of the seven arrows never finished and some never appeared at all.
+       The fan is a signature moment in the brief; it gets time to land
+       and a moment to be read before the knight commits. */
+    const marks = [[150, 1], [500, 2], [1950, 3], [2400, 4]];
     const timers = marks.map(([ms, n]) => window.setTimeout(() => setBeat(n), ms));
     return () => timers.forEach(window.clearTimeout);
   }, [reduce]);
@@ -67,7 +84,7 @@ export default function HeroV3({ onPrimary, onSecondary }) {
       : [];
 
   return (
-    <header className="v3-light-board relative overflow-hidden" style={{ background: "var(--v3-ivory)" }}>
+    <header ref={frame} className="v3-light-board relative overflow-hidden" style={{ background: "var(--v3-ivory)" }}>
       {/* paper, at the weight where you feel it rather than see it */}
       <span
         aria-hidden="true"
@@ -124,6 +141,7 @@ export default function HeroV3({ onPrimary, onSecondary }) {
 
           {/* ── the board ── */}
           <div ref={stage} className="relative mt-14 lg:mt-0">
+            <motion.div style={{ y: drift, opacity: fade, scale: scaleY }}>
             <motion.div
               initial={reduce ? false : { opacity: 0, y: 34, scale: 0.975 }}
               animate={beat >= 1 || reduce ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: 34, scale: 0.975 }}
@@ -145,6 +163,7 @@ export default function HeroV3({ onPrimary, onSecondary }) {
                   className="mx-auto w-full max-w-[480px] lg:max-w-[560px]"
                 />
               </div>
+            </motion.div>
             </motion.div>
 
             {/* the coaching observation, last beat */}

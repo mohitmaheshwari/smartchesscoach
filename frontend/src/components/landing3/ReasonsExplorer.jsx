@@ -96,6 +96,12 @@ export default function ReasonsExplorer() {
           {/* ── board ── */}
           <div className="relative">
             <div className="mx-auto w-full max-w-[460px] lg:max-w-none">
+              <motion.div
+                key={`scene-${r.key}`}
+                initial={reduce ? false : { scale: 0.975, opacity: 0.55 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+              >
               <LiveBoard
                 key="reasons-board"
                 fen={FEN}
@@ -106,6 +112,7 @@ export default function ReasonsExplorer() {
                 glows={r.glows}
                 light
               />
+              </motion.div>
             </div>
             <p className="v3-cap mt-4" style={{ color: "var(--v3-navy-muted)" }}>
               Black to move. A real position on the real board component — every
@@ -126,7 +133,7 @@ export default function ReasonsExplorer() {
                     aria-pressed={on}
                     data-testid={`reason-${item.key}`}
                     onClick={() => setActive(i)}
-                    className="group block w-full py-5 text-left transition-colors"
+                    className="v3-rowhover group block w-full py-5 text-left transition-colors"
                     style={{
                       borderTop: "1px solid var(--v3-navy-border)",
                       borderBottom: i === REASONS.length - 1 ? "1px solid var(--v3-navy-border)" : undefined,
@@ -151,10 +158,13 @@ export default function ReasonsExplorer() {
             <AnimatePresence mode="wait">
               <motion.div
                 key={r.key}
-                initial={reduce ? false : { opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduce ? {} : { opacity: 0, y: -8 }}
-                transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                /* Slides in from the side rather than fading up: the brief
+                   asks for scene changes in composition and scale, and an
+                   identical fade on every state change is the thing it bans. */
+                initial={reduce ? false : { opacity: 0, x: 26, clipPath: "inset(0 0 0 12%)" }}
+                animate={{ opacity: 1, x: 0, clipPath: "inset(0 0 0 0%)" }}
+                exit={reduce ? {} : { opacity: 0, x: -18 }}
+                transition={{ duration: 0.46, ease: [0.22, 1, 0.36, 1] }}
                 className="mt-8"
               >
                 <p className="v3-mark" style={{ color: "var(--v3-periwinkle)" }}>{r.heading}</p>

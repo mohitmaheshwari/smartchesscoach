@@ -423,7 +423,7 @@ export function ProductIndex() {
 
           <ul className="mt-10 lg:mt-0">
             {INDEX.map((f) => (
-              <li key={f.name} className="v3-rule py-5 first:border-t-0 first:pt-0 sm:flex sm:items-baseline sm:gap-6">
+              <li key={f.name} className="v3-rowhover v3-rule py-5 first:border-t-0 first:pt-0 sm:flex sm:items-baseline sm:gap-6">
                 <h3 className="v3-ui shrink-0 font-bold sm:w-[200px]" style={{ color: "var(--v3-ink)" }}>{f.name}</h3>
                 <p className="v3-text mt-1 flex-1 sm:mt-0" style={{ color: "var(--v3-body)" }}>{f.note}</p>
                 <span className="v3-cap mt-2 inline-block shrink-0 font-semibold sm:mt-0 sm:w-[110px] sm:text-right"

@@ -49,21 +49,27 @@ export default function WatchCinemaV3() {
   const reduce = useReducedMotion();
   const total = MOVES.length;
   const { ply, setPly, playing, setPlaying } = useAutoPlay(total, { stops: STOP_PLIES, speed: 820, enabled: false });
-  const [armed, setArmed] = useState(false);
   const shell = useRef(null);
+  /* Once the visitor touches the transport, the game is theirs: scrolling
+     back into view must not override a deliberate pause. */
+  const userTook = useRef(false);
 
-  /* Start only when the cinema is genuinely on screen, and never if the
-     visitor asked for less motion. */
+  /* Starts when the cinema is genuinely on screen, and PAUSES when it leaves
+     -- the brief asks for offscreen pausing and the first build only armed
+     once, so the game kept stepping a timer for the rest of the visit no
+     matter where the reader had scrolled to. Never runs under reduced
+     motion; there the transport is the only thing that moves it. */
   useEffect(() => {
-    if (reduce || armed) return undefined;
+    if (reduce) return undefined;
     const node = shell.current;
     if (!node) return undefined;
     const io = new IntersectionObserver((es) => es.forEach((e) => {
-      if (e.isIntersecting) { setArmed(true); setPlaying(true); }
-    }), { threshold: 0.4 });
+      if (userTook.current) return;
+      setPlaying(e.isIntersecting);
+    }), { threshold: 0.35 });
     io.observe(node);
     return () => io.disconnect();
-  }, [reduce, armed, setPlaying]);
+  }, [reduce, setPlaying]);
 
   /* SAN pairs: used by both the notation column and the scrubber hit row */
   const pairs = useMemo(() => {
@@ -76,9 +82,9 @@ export default function WatchCinemaV3() {
   const atEnd = ply >= total;
 
   const onKey = (e) => {
-    if (e.key === "ArrowRight") { e.preventDefault(); setPlaying(false); setPly((p) => Math.min(total, p + 1)); }
-    if (e.key === "ArrowLeft") { e.preventDefault(); setPlaying(false); setPly((p) => Math.max(0, p - 1)); }
-    if (e.key === " " || e.key === "Spacebar") { e.preventDefault(); setPlaying((p) => !p); }
+    if (e.key === "ArrowRight") { e.preventDefault(); userTook.current = true; setPlaying(false); setPly((p) => Math.min(total, p + 1)); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); userTook.current = true; setPlaying(false); setPly((p) => Math.max(0, p - 1)); }
+    if (e.key === " " || e.key === "Spacebar") { e.preventDefault(); userTook.current = true; setPlaying((p) => !p); }
   };
 
   return (
@@ -124,18 +130,18 @@ export default function WatchCinemaV3() {
 
             {/* transport — 48px targets, always present */}
             <div className="mx-auto mt-6 flex max-w-[520px] flex-wrap items-center gap-2 lg:max-w-[560px]">
-              <button type="button" data-testid="watch-play" onClick={() => setPlaying((p) => !p)}
+              <button type="button" data-testid="watch-play" onClick={() => { userTook.current = true; setPlaying((p) => !p); }}
                       className="v3-btn inline-flex v3-btn-ivory min-w-[116px]">
                 {playing ? "Pause" : atEnd ? "Replay" : "Play"}
               </button>
               <button type="button" data-testid="watch-back" aria-label="Previous move"
-                      onClick={() => { setPlaying(false); setPly((p) => Math.max(0, p - 1)); }}
+                      onClick={() => { userTook.current = true; setPlaying(false); setPly((p) => Math.max(0, p - 1)); }}
                       className="v3-btn inline-flex v3-btn-ghost px-4">←</button>
               <button type="button" data-testid="watch-forward" aria-label="Next move"
-                      onClick={() => { setPlaying(false); setPly((p) => Math.min(total, p + 1)); }}
+                      onClick={() => { userTook.current = true; setPlaying(false); setPly((p) => Math.min(total, p + 1)); }}
                       className="v3-btn inline-flex v3-btn-ghost px-4">→</button>
               <button type="button" data-testid="watch-restart"
-                      onClick={() => { setPly(0); setPlaying(true); }}
+                      onClick={() => { userTook.current = true; setPly(0); setPlaying(true); }}
                       className="v3-btn inline-flex v3-btn-ghost">Restart</button>
               <span className="v3-cap v3-tnum ml-auto" style={{ color: "var(--v3-navy-muted)" }}>
                 move {Math.ceil(ply / 2) || 0} of 17
@@ -165,7 +171,7 @@ export default function WatchCinemaV3() {
               <div role="group" aria-label="Jump to a move" className="absolute -top-[21px] left-0 hidden h-[48px] w-full gap-[3px] sm:flex">
                 {pairs.map(([w, b], i) => (
                   <button key={`hit-${i}`} type="button" aria-label={`Jump to move ${i + 1}: ${w}${b ? " " + b : ""}`}
-                          onClick={() => { setPlaying(false); setPly(i * 2 + 1); }} className="flex-1" />
+                          onClick={() => { userTook.current = true; setPlaying(false); setPly(i * 2 + 1); }} className="flex-1" />
                 ))}
               </div>
             </div>
@@ -180,7 +186,7 @@ export default function WatchCinemaV3() {
                   const passed = ply >= s.ply;
                   return (
                     <li key={s.ply} className="flex items-baseline gap-3">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${passed ? "cg-bloom" : ""}`}
                             style={{ background: passed ? "var(--v3-gold)" : "rgb(182 190 204 / 0.35)" }} />
                       <span className="v3-ui" style={{ color: passed ? "var(--v3-navy-text)" : "rgb(182 190 204 / 0.72)" }}>
                         {s.name}
