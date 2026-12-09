@@ -784,6 +784,30 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
     }
 
 
+def watch_link(fen: Optional[str], move: Optional[str], colour: str,
+               back: Optional[str]) -> Dict[str, Any]:
+    """A master game that reached this position (Game Review, T1 section 8).
+
+    Not checked here: the first lookup for a position builds the game and
+    takes seconds, so the page asks `availability_url` after it renders and
+    shows `href` only when that says available. `available` stays None
+    ("not checked") rather than guessing either way.
+    """
+    if not fen:
+        return {"available": False, "reason": "no position", "href": None,
+                "availability_url": None}
+    from urllib.parse import urlencode
+    q = {"fen": fen, "color": colour}
+    if move:
+        q["move"] = move
+    href_q = dict(q)
+    if back:
+        href_q["back"] = back
+    return {"available": None, "reason": None,
+            "href": "/watch/model?" + urlencode(href_q),
+            "availability_url": "/api/coach/watch/model/availability?" + urlencode(q)}
+
+
 PREVIEW_PLIES = 6
 # The board draws arrows by kind; the UI maps each kind to a colour, so this
 # set is closed. Tell UI AND UX before adding to it.
@@ -891,7 +915,8 @@ def _recommend(objectives, families, mastery_by_key, game_date, OPENING_DATABASE
             "status": status,
             "cta": {"label": label, "href": href},
             "practice": {"play_with_coach": {"available": False, "reason": "not linked yet", "href": None},
-                         "watch_with_coach": {"available": False, "reason": "not linked yet", "href": None}},
+                         "watch_with_coach": watch_link(obj["fen"], obj["better_san"],
+                                                        obj["player_color"], href)},
         }
         return rec, lesson_key
     # No measured habit to work on: the student's most-played family with a
@@ -924,7 +949,9 @@ def _recommend(objectives, families, mastery_by_key, game_date, OPENING_DATABASE
         "cta": {"label": "Start the session" if status == "new" else "Continue",
                 "href": f"/openings/{best['lesson_key']}?player_color={best['player_color']}"},
         "practice": {"play_with_coach": {"available": False, "reason": "not linked yet", "href": None},
-                     "watch_with_coach": {"available": False, "reason": "not linked yet", "href": None}},
+                     "watch_with_coach": watch_link(_lesson_preview_fen(best["lesson_key"]), None,
+                                                    best["player_color"],
+                                                    f"/openings/{best['lesson_key']}?player_color={best['player_color']}")},
     }, best["lesson_key"]
 
 

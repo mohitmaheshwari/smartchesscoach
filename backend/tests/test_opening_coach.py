@@ -400,3 +400,13 @@ def test_the_lesson_chapter_from_your_games_is_plain():
         for field in ("say", "ask", "if_wrong"):
             if step.get(field):
                 _assert_plain(step[field])
+
+
+def test_the_watch_link_is_offered_for_the_teaching_position():
+    from urllib.parse import parse_qs, urlparse
+    out = asyncio.run(oc.build_opening_coach(_lesson_student(), "u1"))
+    w = out["recommendation"]["practice"]["watch_with_coach"]
+    assert w["available"] is None  # checked by the page, never guessed
+    q = parse_qs(urlparse(w["availability_url"]).query)
+    assert q["fen"] == [SCOTCH_FEN] and q["move"] == ["Bc4"] and q["color"] == ["white"]
+    assert parse_qs(urlparse(w["href"]).query)["back"][0].startswith("/openings/scotch-game")
