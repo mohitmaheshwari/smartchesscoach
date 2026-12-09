@@ -79,6 +79,12 @@ services:
       - COACHING_CONVERSATION_MODEL=${COACHING_CONVERSATION_MODEL:-gpt-6-luna}
       - COACHING_CONVERSATION_BUDGET=${COACHING_CONVERSATION_BUDGET:-1}
       - COACHING_CONVERSATION_WARM=${COACHING_CONVERSATION_WARM:-1}
+      # In-game coaching dial. Here for the same reason as the block above:
+      # this file is not the one the live containers come from, and it is kept
+      # in step so it never becomes the file that drops the switch.
+      - PWC_COACHING_BUDGET=${PWC_COACHING_BUDGET:-3}
+      - PWC_COACHING_ASKS=${PWC_COACHING_ASKS:-1}
+      - PWC_COACHING_TIMEOUT_S=${PWC_COACHING_TIMEOUT_S:-25}
       # GEOMETRY ARROWS (2026-07-10, docs/coach_geometry_arrows_scope.md): living
       # plan overlay — verified pins/forks/loose-targets/open-files/latent lines as
       # green(you)/amber(coach) arrows on the PWC board.

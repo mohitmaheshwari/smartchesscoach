@@ -158,6 +158,13 @@ services:
       - COACHING_CONVERSATION_MODEL=${COACHING_CONVERSATION_MODEL:-gpt-6-luna}
       - COACHING_CONVERSATION_BUDGET=${COACHING_CONVERSATION_BUDGET:-1}
       - COACHING_CONVERSATION_WARM=${COACHING_CONVERSATION_WARM:-1}
+      # How often the coach interrupts a live game, and how long it may think
+      # before giving up. Defaults, not product rules: they are passed here so
+      # the dial is a variable and a restart rather than a code deploy, which
+      # is the whole point of calling them a configurable initial default.
+      - PWC_COACHING_BUDGET=${PWC_COACHING_BUDGET:-3}
+      - PWC_COACHING_ASKS=${PWC_COACHING_ASKS:-1}
+      - PWC_COACHING_TIMEOUT_S=${PWC_COACHING_TIMEOUT_S:-25}
       - COACHING_CONTEXT_V1_ENABLED=${COACHING_CONTEXT_V1_ENABLED:-false}
       - COACHING_CONTEXT_V1_ROLES=${COACHING_CONTEXT_V1_ROLES:-admin,super_admin}
       - PERSONAL_IMPROVEMENT_CYCLE_ENABLED=${PERSONAL_IMPROVEMENT_CYCLE_ENABLED:-false}
