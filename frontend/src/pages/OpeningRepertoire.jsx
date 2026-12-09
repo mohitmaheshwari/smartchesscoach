@@ -368,7 +368,11 @@ export default function OpeningRepertoire({ user }) {
         <p className="cg-eyebrow">Your openings</p>
         <h1 className="cg-title">{data.assessment.headline}</h1>
         <div className="mt-6 max-w-[46rem]">
-          <CoachFileEmpty what="I have no games of yours to read yet." testid="openings-empty" />
+          <CoachFileEmpty
+            what={(data.assessment.body || []).join(" ") || "Bring in the games you have played, and this page fills in."}
+            more={null}
+            testid="openings-empty"
+          />
         </div>
       </>
     );
@@ -400,7 +404,7 @@ export default function OpeningRepertoire({ user }) {
           {(white.length > 0 || black.length > 0) && (
             <section className="mt-12 sm:mt-16" data-testid="opening-families">
               <Heading note="Grouped by family. Open one to see how it starts.">
-                Openings you play
+                Openings in your games
               </Heading>
               <OpeningFamilies white={white} black={black} reduce={reduce} />
             </section>

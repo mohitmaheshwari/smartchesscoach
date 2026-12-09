@@ -921,27 +921,43 @@ async def make_practice_move(
     expected_san = expected_move_data["move"]
     is_correct = user_san.replace("+", "").replace("#", "") == expected_san.replace("+", "").replace("#", "")
 
-    # A different move is not automatically wrong. Verify it against the
-    # engine and accept only the data-locked <=20cp sound-alternative band.
+    # A different move is not automatically wrong, whatever the flag says.
+    # Wrong needs evidence; a move nothing could measure is "also good". The
+    # flag still decides only whether a measured sound move ends the session.
     if not is_correct:
-        from services.opening_mastery_tracker import SOUND_ALTERNATIVE_MAX_CP
         from services.personalized_opening_coach import (
             personalized_opening_coach_enabled,
         )
         from services.opening_practice_evidence import (
-            evaluate_practice_alternative,
+            QUICK_DEPTH,
+            judge_alternative,
+            student_rating,
         )
 
-        alternative = (
-            await evaluate_practice_alternative(board, move)
-            if personalized_opening_coach_enabled()
-            else None
+        counts = personalized_opening_coach_enabled()
+        objective = session.get("objective") or {}
+        known_wrong = bool(
+            objective.get("played_san")
+            and objective.get("better_san") == expected_san
+            and " ".join(str(objective.get("fen") or "").split()[:4]) == board.epd()
+            and board.san(move) == objective["played_san"]
         )
-        if (
-            alternative
-            and int(alternative.get("cp_loss") or 0)
-                <= SOUND_ALTERNATIVE_MAX_CP
-        ):
+        alternative = await judge_alternative(
+            board, move, rating=await student_rating(db, user.user_id),
+            known_wrong=known_wrong, **({} if counts else {"depth": QUICK_DEPTH}))
+        if alternative["verdict"] == "also_good" and not (alternative["sound"] and counts):
+            # Not the move we are practising, and not a mistake: nothing is
+            # recorded against the student and they simply go again.
+            return {
+                "valid": True,
+                "correct": False,
+                "also_good": True,
+                "try_again": True,
+                "move_quality": "also_good",
+                "fen": session["fen"],
+                "feedback": {"type": "also_good", "message": alternative["message"]},
+            }
+        if alternative["verdict"] == "also_good":
             board.push(move)
             new_history = session["move_history"] + [{
                 "move": user_san,
@@ -1131,6 +1147,44 @@ async def make_practice_move(
             "hint": expected_move_data["explanation"],
             "try_again": True
         }
+
+
+class LessonTryRequest(BaseModel):
+    fen: str
+    move: str                          # what the student played, UCI
+    expected: str                      # the move the lesson asks for, SAN
+    known_wrong: Optional[str] = None  # the student's own measured mistake, SAN
+
+
+@router.post("/openings/lesson/try")
+async def judge_lesson_try(
+    request: LessonTryRequest,
+    user: User = Depends(get_current_user)
+):
+    """What a lesson says to a move it did not ask for: "found", "also_good"
+    or "wrong". The lesson used to call every other move wrong, sound or not.
+    """
+    from services.opening_practice_evidence import (
+        QUICK_DEPTH, judge_alternative, student_rating)
+
+    try:
+        board = chess.Board(request.fen)
+        move = chess.Move.from_uci(request.move)
+        if not board.is_valid() or move not in board.legal_moves:
+            raise ValueError("illegal")
+        # The client names its own mistake; it can only make its own answer
+        # stricter, and only for a move that is legal here.
+        known = (board.parse_san(request.known_wrong) if request.known_wrong else None)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Not a legal move here")
+    try:
+        if board.parse_san(request.expected) == move:
+            return {"verdict": "found", "message": None}
+    except ValueError:
+        pass
+    out = await judge_alternative(board, move, rating=await student_rating(db, user.user_id),
+                                  known_wrong=known == move, depth=QUICK_DEPTH)
+    return {"verdict": out["verdict"], "message": out["message"]}
 
 
 @router.get("/openings/practice/{session_id}/hint")

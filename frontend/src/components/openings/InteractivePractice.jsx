@@ -310,7 +310,7 @@ const InteractivePractice = ({ openingKey, openingName, userColor, objective, on
             content_id: openingKey,
             origin: "opening_lesson",
             support_level: attemptEvent === ANALYTICS_EVENTS.GUIDED_ATTEMPT ? "hint" : "none",
-            outcome: data.complete || data.correct ? "correct" : "incorrect",
+            outcome: data.complete || data.correct ? "correct" : data.also_good ? "also_good" : "incorrect",
             position_index: moveNumberRef.current,
             is_recommended: false,
           });
@@ -413,11 +413,11 @@ const InteractivePractice = ({ openingKey, openingName, userColor, objective, on
             setLastMove({ from: orig, to: dest });
           }
           
-          // Show red X on destination square
-          setMoveIndicator({ type: "wrong", square: dest });
-          
+          // A sound move that is not the one practised is not a mistake.
+          setMoveIndicator(data.also_good ? null : { type: "wrong", square: dest });
+
           setFeedback({
-            type: "incorrect",
+            type: data.also_good ? "prompt" : "incorrect",
             message: data.feedback?.message || "Not quite. Try again!"
           });
           
