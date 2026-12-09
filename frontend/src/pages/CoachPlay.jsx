@@ -1025,6 +1025,9 @@ const CoachPlay = ({ user }) => {
       setCoachSheetOpen(true);
     }
   }, [unifiedExperience, coachFlow.activeCoachingMoment, gameOver]);
+  const unifiedHold = Boolean(
+    unifiedExperience && coachFlow.activeCoachingMoment && !gameOver
+  );
   
   // Pedagogical state (not in hooks)
   const [consequenceFeedback, setConsequenceFeedback] = useState(null);
@@ -3262,6 +3265,12 @@ const CoachPlay = ({ user }) => {
             setCoachThinking(false);
             if (!unifiedExperience) {
               fetchInteractiveCoaching(expectedSessionId);
+            } else {
+              // Legacy clears these when its captions arrive. Unified has no
+              // such fetch, so the panel went on saying "I'm choosing my
+              // reply" through the whole of the student's turn.
+              setIsCoachThinking(false);
+              setLoadingFeedback(false);
             }
             finishPoll();
             return;
@@ -3576,6 +3585,9 @@ const CoachPlay = ({ user }) => {
       }),
     }).catch(() => {});
     cancelFlowPendingMove();
+    // He answered; give a phone its board back. Left open, the sheet covered
+    // the squares he was just told to look at again.
+    setCoachSheetOpen(false);
     setCurrentFen(originalFen);
     setLastMove(null);
     setUserLastMoveSquare(null);
@@ -3682,7 +3694,10 @@ const CoachPlay = ({ user }) => {
       commitUnifiedWarningMove,
       timeSpent,
     );
-    if (success) setIsPlayerTurn(false);
+    if (success) {
+      setIsPlayerTurn(false);
+      setCoachSheetOpen(false);
+    }
   };
 
   const requestUnifiedHelp = async (action) => {
@@ -4616,7 +4631,7 @@ const CoachPlay = ({ user }) => {
         </div>
 
         {/* Mobile: dim scrim behind the expanded coach sheet */}
-        {coachSheetOpen && (
+        {coachSheetOpen && !unifiedHold && (
           <div
             className="pwc-sheet-scrim lg:hidden"
             onClick={() => setCoachSheetOpen(false)}
@@ -4624,7 +4639,7 @@ const CoachPlay = ({ user }) => {
         )}
 
         {/* Right: Coach panel — bottom sheet on mobile, side column on desktop */}
-        <div className={`pwc-coach-col${coachSheetOpen ? " pwc-sheet-open" : ""}`}>
+        <div className={`pwc-coach-col${coachSheetOpen ? " pwc-sheet-open" : ""}${unifiedHold ? " pwc-sheet-hold" : ""}`}>
           <button
             type="button"
             className="pwc-sheet-handle lg:hidden"
