@@ -32,6 +32,7 @@ def set_db(database):
 
 # Import User model and get_current_user from auth routes
 from routes.auth import User, get_current_user
+from routes.admin import require_admin
 
 
 # /feedback moved to routes/coach_advanced.py
@@ -190,7 +191,7 @@ async def get_template_performance(
 @router.post("/process-pending-feedback")
 async def process_pending_feedback(
     request: Dict = Body(default={}),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_admin)
 ):
     """
     Process pending feedback items and generate smart patterns.
@@ -331,7 +332,7 @@ async def process_pending_feedback(
 @router.get("/pending-feedback")
 async def get_pending_feedback(
     limit: int = 10,
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_admin)
 ):
     """Get pending feedback items waiting to be processed"""
     global db
@@ -355,7 +356,7 @@ async def get_pending_feedback(
 @router.post("/tag-feedback")
 async def submit_tag_feedback(
     request: Dict = Body(...),
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_admin)
 ):
     """
     Submit feedback when a game tag is wrong.
@@ -426,7 +427,7 @@ async def get_tag_feedback_stats(user: User = Depends(get_current_user)):
 @router.get("/tag-feedback/pending")
 async def get_pending_tag_feedback(
     limit: int = 20,
-    user: User = Depends(get_current_user)
+    user: User = Depends(require_admin)
 ):
     """
     Get pending tag feedback items.
@@ -498,7 +499,7 @@ async def get_pattern_quality(user: User = Depends(get_current_user)):
 
 
 @router.post("/pattern-quality/optimize")
-async def optimize_patterns(user: User = Depends(get_current_user)):
+async def optimize_patterns(user: User = Depends(require_admin)):
     """
     Attempt to auto-fix common issues in low-quality patterns.
     

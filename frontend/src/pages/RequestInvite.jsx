@@ -8,6 +8,10 @@
  *
  * The page reads /api/signup-status, so on the day Mohit sets
  * SIGNUPS_OPEN=true it offers sign-in instead of the form with no code change.
+ * Until 2026-12-09 it did not: it kept the invite-only form and added a line
+ * under it saying ChessGuru is open. It now says one of the two, and while it
+ * does not know which, it says neither. A status that cannot be read counts
+ * as closed, as everywhere else.
  */
 
 import { useEffect, useState } from "react";
@@ -26,13 +30,13 @@ export default function RequestInvite() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
-  const [signupsOpen, setSignupsOpen] = useState(false);
+  const [signupsOpen, setSignupsOpen] = useState(null); // null: not known yet
 
   useEffect(() => {
     fetch(`${API}/signup-status`)
       .then((r) => r.json())
       .then((d) => setSignupsOpen(d.signups_open === true))
-      .catch(() => {});
+      .catch(() => setSignupsOpen(false));
   }, []);
 
   const submit = async (e) => {
@@ -71,7 +75,44 @@ export default function RequestInvite() {
           ← ChessGuru
         </button>
 
-        {done ? (
+        {signupsOpen === null ? (
+          <div className="mt-16 flex justify-center" role="status" data-testid="invite-loading">
+            <Loader2 className="h-6 w-6 animate-spin text-[#7FB069]" />
+            <span className="sr-only">Loading</span>
+          </div>
+        ) : signupsOpen ? (
+          <div data-testid="invite-open">
+            <p className="mt-10 text-[10px] font-bold uppercase tracking-[0.22em] text-[#7FB069]">
+              Open now
+            </p>
+            <h1 className="mt-4 font-heading text-3xl font-semibold leading-tight sm:text-4xl">
+              You don't need an invite
+            </h1>
+            <p className="mt-4 leading-7 text-white/70">
+              ChessGuru is open to everyone. Make a free account and your coach
+              will start reading your games.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate("/login?signup=1")}
+              data-testid="invite-create-account"
+              className="mt-8 inline-flex w-full items-center justify-center rounded-full bg-[#7FB069] px-6 py-3.5 text-sm font-bold text-[#071411] transition-transform hover:-translate-y-0.5"
+            >
+              Create a free account
+            </button>
+            <p className="mt-6 text-sm text-white/45">
+              Already have an account?{" "}
+              <button
+                type="button"
+                onClick={() => navigate("/login")}
+                className="inline-flex min-h-[44px] items-center font-semibold text-white underline decoration-[#7FB069] decoration-2 underline-offset-4"
+                data-testid="invite-signin-link"
+              >
+                Sign in
+              </button>
+            </p>
+          </div>
+        ) : done ? (
           <div className="mt-10" data-testid="invite-done">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#7FB069]">
               <Check className="h-6 w-6 text-[#071411]" />
@@ -161,11 +202,6 @@ export default function RequestInvite() {
                 Sign in
               </button>
             </p>
-            {signupsOpen && (
-              <p className="mt-3 text-sm text-[#7FB069]" data-testid="invite-open-notice">
-                ChessGuru is open now — you can sign in directly.
-              </p>
-            )}
           </>
         )}
       </div>

@@ -59,7 +59,33 @@ def test_landing_describes_comparison_instead_of_claiming_recovery_detection():
 
 
 def test_pricing_does_not_offer_unverified_recurring_checkout():
-    source = _source("frontend/src/pages/Pricing.jsx")
+    """Nobody may be charged for a recurring plan we do not run yet.
 
-    assert "Subscriptions temporarily unavailable" in source
-    assert "complete coaching and billing" in source
+    This used to look for the sentence "Subscriptions temporarily
+    unavailable". The page stopped saying that on 2026-11-28 -- it was an
+    error message in the slot where the price goes, and Pricing.test.jsx now
+    forbids it -- so the guard failed on wording while the claim it exists
+    for was still kept. It now checks the claim: the pay button is drawn only
+    when the server says checkout is open, the server cannot say so against
+    live keys, and the page tells the visitor why.
+    """
+    source = " ".join(_source("frontend/src/pages/Pricing.jsx").split())
+
+    # One pay button, and it lives inside the checkout-is-open branch.
+    assert source.count('data-testid="subscribe-button"') == 1
+    assert ") : config?.enabled ? ( <button onClick={handleSubscribe}" in source
+    # The click itself refuses too.
+    assert "if (!config?.enabled) {" in source
+    # And the page says so, in words.
+    assert "Not on sale yet. Nothing to pay today." in source
+    assert "we are not taking money until" in source
+
+
+def test_live_payment_keys_can_never_open_checkout(monkeypatch):
+    from routes.billing import LEGACY_CHECKOUT_FLAG, _checkout_enabled
+
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_live_example")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "example")
+    monkeypatch.setenv(LEGACY_CHECKOUT_FLAG, "true")
+
+    assert _checkout_enabled() is False

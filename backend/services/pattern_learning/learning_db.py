@@ -17,6 +17,12 @@ from motor.motor_asyncio import AsyncIOMotorClient
 logger = logging.getLogger(__name__)
 
 
+# A correction is shown to every student whose position looks alike, so one that
+# is still waiting for an admin, or was turned down, must not be read. Rows saved
+# before corrections had a status have none, and stay live.
+LIVE_CORRECTION = {"status": {"$nin": ["pending_review", "rejected"]}}
+
+
 class LearningDB:
     """Database operations for the pattern learning system"""
     
@@ -267,33 +273,32 @@ class LearningDB:
     # ==================== CORRECTION CACHE ====================
     
     async def store_correction(self, correction: Dict) -> str:
-        """Store a verified correction for future reference"""
+        """Store a correction. It waits for an admin before any student sees it."""
+        correction["status"] = "pending_review"
         correction["created_at"] = datetime.now(timezone.utc)
         correction["use_count"] = 0
         
         result = await self.db.verified_corrections.insert_one(correction)
         return str(result.inserted_id)
     
-    async def find_correction(self, pattern_signature: Dict) -> Optional[Dict]:
-        """Find a verified correction for a similar pattern"""
-        # Match on tactical motif and key indicators
-        query = {
-            "tactical_motif": pattern_signature.get("tactical_motif"),
-            "attacker_piece": pattern_signature.get("attacker_piece"),
-            "is_sequential": pattern_signature.get("is_sequential", False)
-        }
-        
-        correction = await self.db.verified_corrections.find_one(query, {"_id": 0})
-        
-        if correction:
-            # Increment use count
-            await self.db.verified_corrections.update_one(
-                {"correction_id": correction.get("correction_id")},
-                {"$inc": {"use_count": 1}}
-            )
-        
-        return correction
-    
+    async def get_pending_corrections(self) -> List[Dict]:
+        """Corrections waiting for an admin"""
+        cursor = self.db.verified_corrections.find(
+            {"status": "pending_review"}, {"_id": 0}
+        ).sort("created_at", 1)
+        return await cursor.to_list(length=100)
+
+    async def update_correction_status(self, correction_id: str, status: str, reason: str):
+        """Make a correction live ("active") or turn it down ("rejected")"""
+        await self.db.verified_corrections.update_one(
+            {"correction_id": correction_id},
+            {"$set": {
+                "status": status,
+                "status_reason": reason,
+                "updated_at": datetime.now(timezone.utc),
+            }}
+        )
+
     async def get_correction_stats(self) -> Dict:
         """Get statistics about verified corrections"""
         total = await self.db.verified_corrections.count_documents({})

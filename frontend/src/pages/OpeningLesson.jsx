@@ -33,7 +33,7 @@ import { OpeningCorrectionDialog } from "@/components/openings/OpeningCorrection
 import { API } from "@/App";
 import { ANALYTICS_EVENTS, trackCurriculum } from "@/lib/analytics";
 
-const OpeningLesson = () => {
+const OpeningLesson = ({ user }) => {
   const { openingKey } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -386,7 +386,9 @@ const OpeningLesson = () => {
             </div>
 
             <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:justify-end sm:gap-3">
-              <OpeningCorrectionDialog
+              {/* A correction changes the lesson for every student, so only an
+                  admin is offered one. */}
+              {(user?.role === "super_admin" || user?.role === "admin") && <OpeningCorrectionDialog
                 sourceContext="openings_page"
                 openingKey={openingKey}
                 openingName={opening.name}
@@ -396,7 +398,7 @@ const OpeningLesson = () => {
                 currentFen={chessRef.current?.fen?.() || ""}
                 triggerLabel="Correct opening data"
                 compact={true}
-              />
+              />}
               {user_stats && (
                 <div className="flex min-w-0 items-center gap-2 rounded-full border border-border/70 bg-background/65 px-2.5 py-1.5 sm:gap-3 sm:px-3">
                   <Badge variant={user_stats.win_rate >= 50 ? "default" : "destructive"}>

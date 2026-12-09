@@ -22,7 +22,10 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from services import coach_chat as cc  # noqa: E402
-from services.coaching_conversation import StudentContext  # noqa: E402
+from services.coaching_conversation import (  # noqa: E402
+    StudentContext,
+    describe_game_read,
+)
 from services.coaching_moment_facts import (  # noqa: E402
     MomentFacts,
     MoveOption,
@@ -36,7 +39,8 @@ SAFE_STUDENT = StudentContext(
     rating=1160,
     current_objective={"topic_key": "piece_safety", "what_to_do": SAFETY},
     game_read={"habit": {"label": "Leaving a piece where it can be taken",
-                         "rule": SAFETY, "times": 37, "in_games": 19, "of_games": 30},
+                         "rule": SAFETY, "times": 37, "in_games": 19, "of_games": 30,
+                         "practice_key": "piece_safety"},
                "plays": [{"line": "e4 Nf3", "side": "white"}],
                "last_game": {"result": 0.0, "his_move": "Kh8", "better": "Kh7"},
                "games_read": 60})
@@ -44,7 +48,8 @@ MATE_STUDENT = StudentContext(
     rating=840,
     current_objective={"topic_key": "missed_tactic", "what_to_do": MATE},
     game_read={"habit": {"label": "Missing checkmates", "rule": MATE, "times": 6,
-                         "in_games": 2, "of_games": 30}, "games_read": 41})
+                         "in_games": 2, "of_games": 30,
+                         "practice_key": "missed_tactic"}, "games_read": 41})
 STRANGER = StudentContext(rating=900)
 
 
@@ -96,25 +101,169 @@ def checks(text, *, student=SAFE_STUDENT, session=None, question="?", facts=None
         read=cc.read_board(pos) if pos else None, pos=pos, reveal=reveal)]
 
 
+def voice(text, *, student=SAFE_STUDENT, question="?", **kw):
+    return [v["check"] for v in cc.voice_violations(
+        text, student=cc.for_this_question(student, question), question=question, **kw)]
+
+
 # ------------------------------------------------------------ the same coach
 
 def test_two_students_are_coached_on_their_own_objective():
     one, two = says("Fine."), says("Fine.")
     ask("What should I work on?", student=SAFE_STUDENT, llm=one)
     ask("What should I work on?", student=MATE_STUDENT, llm=two)
-    assert SAFETY in one.state["prompts"][0] and MATE not in one.state["prompts"][0]
-    assert MATE in two.state["prompts"][0] and SAFETY not in two.state["prompts"][0]
+    mine, theirs = one.state["prompts"][0], two.state["prompts"][0]
+    assert "ON: Keeping your pieces safe" in mine and "what you can win" not in mine
+    assert "ON: Spotting what you can win" in theirs and "pieces safe" not in theirs
 
 
-def test_he_is_given_one_rule_to_work_on():
-    # his commonest mistake is one thing, the objective chosen for him another
-    both = StudentContext(**{**SAFE_STUDENT.__dict__,
-                             "current_objective": MATE_STUDENT.current_objective})
-    briefing = cc.student_briefing(both)
-    assert MATE in briefing and SAFETY not in briefing
-    assert "Leaving a piece where it can be taken" in briefing
-    assert both.game_read["habit"]["rule"] == SAFETY          # his file is untouched
-    assert SAFETY in cc.student_briefing(SAFE_STUDENT)
+# The live answer of 2026-12-09: a king-safety objective "connected" to pieces
+# left hanging, with our own note read out in quotation marks.
+KING = "Today, before you get on with your own plan, check whether they have a check or a capture coming at your king."
+KING_STUDENT = StudentContext(**{
+    **SAFE_STUDENT.__dict__,
+    "current_objective": {"topic_key": "king_safety", "what_to_do": KING}})
+
+
+def test_evidence_is_from_his_objective_or_there_is_none():
+    given = cc.student_briefing(cc.for_this_question(KING_STUDENT, "What should I work on?"))
+    assert "Answering threats to your king" in given
+    assert "Leaving a piece" not in given and "37" not in given
+    # nor is the coach handed our sentence to read out
+    assert KING not in given
+    same = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "What should I work on?"))
+    assert "Leaving a piece" in same and "37" in same
+    # his file is untouched, and asking for the other thing gets the other thing
+    assert KING_STUDENT.game_read["habit"]["rule"] == SAFETY
+    asked = cc.for_this_question(KING_STUDENT, "What mistake do I make most often?")
+    assert asked.current_objective is None and asked.game_read["habit"]["times"] == 37
+
+
+@pytest.mark.parametrize("text, check", [
+    ("Keep working on this: \u201c" + KING + "\u201d It connects to a pattern in your "
+     "games: you sometimes leave a piece where it can be taken.", "reads_out_the_note"),
+    ("Threats to your king. You also leave pieces where they can be taken.",
+     "second_objective"),
+    (KING, "reads_out_the_note"),
+    ("Keep your rule in mind.", "reads_out_the_note"),
+    ("Watch your king, and look for forks too.", "second_objective"),
+])
+def test_one_objective_in_his_coachs_own_words(text, check):
+    assert check in voice(text, student=KING_STUDENT), text
+
+
+@pytest.mark.parametrize("text", [
+    "Threats to your king. Each time they move, see if a check is coming before you "
+    "carry on with your own idea.",
+    "Take a breath when they come at your king, and deal with that first.",
+])
+def test_a_coach_talking_is_left_alone(text):
+    assert voice(text, student=KING_STUDENT) == []
+    assert checks(text, student=KING_STUDENT) == []
+
+
+def test_words_written_for_him_are_what_the_coach_goes_by():
+    mine = StudentContext(current_objective={
+        "topic_key": "king_safety", "what_to_do": "Castle before move ten.",
+        "chosen_from": "focus_instruction"})
+    assert "Castle before move ten" in cc.student_briefing(mine)
+
+
+@pytest.mark.parametrize("text", [
+    "In the last one, Kh8 decided it, and Kh7 was better.",
+    "In one of your recent games, Kh8 left you in trouble.",
+])
+def test_his_own_game_may_be_told(text):
+    assert checks(text) == []
+
+
+def test_his_last_game_is_told_when_he_asks_and_never_as_evidence():
+    asked = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "How was my last game?"))
+    assert "Kh8" in asked and "WORKING ON" not in asked
+    other = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "Why do I keep losing?"))
+    assert "Kh8" not in other and "WORKING ON" in other
+
+
+def test_the_moves_of_his_last_game_may_be_named_once_he_asks():
+    q = "How was my last game?"
+    briefing = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, q))
+
+    def held(text):
+        return cc.violations_in(text, question=q, briefing=briefing, facts=None,
+                                read=None, pos=None, reveal=True)
+
+    assert held("You lost it, and Kh8 decided it. Kh7 was the better move there.") == []
+    assert held("You lost it. Qh5 was the better move there.")
+    assert held("Kh7 was better because it attacks the rook.")
+
+
+def test_a_slip_does_not_decide_a_game_he_won():
+    won = {"last_game": {"result": 1.0, "his_move": "Rxh2", "better": "Rdxd2"}}
+    lost = {"last_game": {"result": 0.0, "his_move": "Rxh2", "better": "Rdxd2"}}
+    assert "decided" not in " ".join(describe_game_read(won))
+    assert "decided" in " ".join(describe_game_read(lost))
+
+
+@pytest.mark.parametrize("says_so", [
+    "In the games we've looked at, pieces sometimes land where your opponent can "
+    "simply take them.",
+    "I don\u2019t know the full reason yet, but one thing I\u2019ve noticed is that "
+    "sometimes a piece lands where your opponent can take it.",
+])
+def test_what_he_does_is_said_only_with_something_to_show_for_it(says_so):
+    other = StudentContext(**{**MATE_STUDENT.__dict__,
+                              "current_objective": SAFE_STUDENT.current_objective})
+    assert "no_evidence_for_it" in voice(says_so, student=other)
+    assert voice(says_so, student=SAFE_STUDENT) == []
+
+
+def test_his_rating_comes_up_only_when_he_brings_it_up():
+    assert "1160" not in cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "hi"))
+    assert "1160" in cc.student_briefing(
+        cc.for_this_question(SAFE_STUDENT, "what rating am I?"))
+
+
+def test_read_but_nothing_picked_out_is_said_as_it_is():
+    read = StudentContext(game_read={"games_read": 10, "plays": [
+        {"line": "e4 Nf3", "side": "white"}]})
+    ready = cc.for_this_question(read, "What should I work on?")
+    assert "NOT SETTLED ON ONE THING" in cc.student_briefing(ready)
+    out = ask("What should I work on?", student=read, llm=says(TimeoutError()))
+    assert "isn't one thing I'd pick out" in out["text"]
+    assert checks(out["text"], student=read) == []
+
+
+def test_a_mistake_is_not_called_a_lost_game():
+    assert "mistake_called_a_lost_game" in voice(
+        "Leaving a piece where it can be taken has cost you games.")
+    assert voice("That\u2019s where you\u2019ve lost games recently.")
+    assert voice("Ng3 was one time that cost you a piece.")
+    assert voice("Leaving a piece where it can be taken has cost you in some games.") == []
+
+
+def test_a_king_objective_does_not_invent_a_threat_to_the_king():
+    told = "Look at your captures, then decide how to answer the threat to your king."
+    assert "king_is_not_attacked" in checks(told, session=BISHOP_HIT)
+    asked = "Then see whether anything is aimed at your king."
+    assert checks(asked, session=BISHOP_HIT) == []
+
+
+def test_he_may_ask_about_something_else():
+    assert voice("I don't know yet how good you are at forks.", student=KING_STUDENT,
+                 question="am I good at forks?") == []
+    # and on a board the board decides what comes up
+    assert voice("Your bishop on b5 can be taken, so start there.",
+                 student=KING_STUDENT, in_a_game=True) == []
+
+
+@pytest.mark.parametrize("topic", ["piece_safety", "king_safety", "missed_tactic",
+                                   "time_management"])
+def test_the_coach_with_no_model_sounds_like_one_too(topic):
+    student = StudentContext(current_objective={"topic_key": topic, "what_to_do": KING})
+    text = cc.plain_answer(student=student, subject=cc.Subject("none", "", ""),
+                           facts=None, read=None, question="what should I work on?")
+    assert text.startswith("Right now we're working on") and KING not in text
+    assert voice(text, student=student) == [] and checks(text, student=student) == []
 
 
 def test_with_no_model_at_all_two_students_still_get_different_true_answers():
@@ -122,7 +271,7 @@ def test_with_no_model_at_all_two_students_still_get_different_true_answers():
     one = ask("What should I work on?", student=SAFE_STUDENT, llm=down)
     two = ask("What should I work on?", student=MATE_STUDENT, llm=says(TimeoutError()))
     assert one["source"] == two["source"] == "checked_facts"
-    assert SAFETY in one["text"] and MATE in two["text"]
+    assert "pieces safe" in one["text"] and "what you can win" in two["text"]
 
 
 def test_the_context_is_the_one_the_game_review_coach_reads(monkeypatch):
@@ -139,7 +288,7 @@ def test_the_context_is_the_one_the_game_review_coach_reads(monkeypatch):
     for _ in range(2):
         asyncio.run(cc.answer_student(None, user_id="s1", question="hello", llm=llm))
     assert asked == ["s1"]                     # once; the second is remembered
-    assert SAFETY in llm.state["prompts"][0]
+    assert "Keeping your pieces safe" in llm.state["prompts"][0]
     cc._context_cache.clear()
 
 
@@ -235,7 +384,7 @@ def test_the_piece_count_has_to_be_right():
 
 def test_without_a_board_there_is_no_board_to_talk_about():
     assert checks("Put your rook on e1.")
-    assert checks("Play Nf3 next.")
+    assert checks("Play Ne5 next.")
     assert checks(SAFETY) == []
 
 
@@ -398,37 +547,25 @@ def test_his_rule_is_tied_to_a_move_only_when_the_board_says_so():
         queen_facts(), subject, SAFE_STUDENT)
     # for a student working on something else, the rule stays out of it
     assert cc.touches_objective(queen_facts(), STRANGER) is None
-    assert "Do not bring" in cc.describe_move(queen_facts(), subject, STRANGER)
+    assert "working on" not in cc.describe_move(queen_facts(), subject, STRANGER)
 
 
-@pytest.mark.parametrize("said, kept", [
-    ("dxe5 loses a pawn. Nc6 was better. This connects to your rule: \u201c" + SAFETY
-     + "\u201d", "dxe5 loses a pawn. Nc6 was better."),
-    ("dxe5 loses a pawn. Nc6 was better: before you let go of a piece, look at the "
-     "square it lands on.", "dxe5 loses a pawn. Nc6 was better."),
-    ("dxe5 loses a pawn; " + SAFETY[0].lower() + SAFETY[1:] + " Nc6 was better.",
-     "dxe5 loses a pawn. Nc6 was better."),
-    ("dxe5 loses a pawn.", "dxe5 loses a pawn."),
-    (SAFETY, SAFETY),                                # nothing else to say: kept
-])
-def test_his_rule_is_taken_off_a_move_it_has_nothing_to_do_with(said, kept):
-    assert cc._without_his_rule(said, SAFE_STUDENT) == kept
-
-
-@pytest.mark.parametrize("question, quoted", [
+@pytest.mark.parametrize("question, told", [
     ("why was dxe5 bad?", False),
     ("why was dxe5 bad, is it what I'm working on?", True),
 ])
-def test_the_rule_is_taken_off_before_it_is_sent(monkeypatch, question, quoted):
+def test_a_move_that_is_not_about_his_objective_is_answered_without_it(
+        monkeypatch, question, told):
     async def facts(subject):
         return pawn_facts()
 
     monkeypatch.setattr(cc, "_move_facts", facts)
     monkeypatch.setattr(cc, "touches_objective", lambda facts, student: None)
-    out = ask(question, session=PAWN, llm=says(
-        "dxe5 was a mistake. Bxf3 was better. Remember your rule: " + SAFETY))
-    assert out["source"] == "coach"
-    assert (SAFETY in out["text"]) is quoted and "Bxf3 was better." in out["text"]
+    llm = says("dxe5 was a mistake. Bxf3 was better.")
+    assert ask(question, session=PAWN, llm=llm)["source"] == "coach"
+    assert ("Keeping your pieces safe" in llm.state["prompts"][0]) is told
+    out = ask(question, session=PAWN, llm=says(TimeoutError()))
+    assert ("working on" in out["text"]) is told
 
 
 # ------------------------------------------------- what it may not say about him
@@ -454,7 +591,7 @@ def test_an_invented_fact_about_him_is_refused(text, check):
 
 
 @pytest.mark.parametrize("text", [
-    "The one thing we're working on: " + SAFETY,
+    "The thing to keep doing: " + SAFETY,
     "You've left a piece where it can be taken 37 times in your last 30 games.",
     "I don't know yet whether you're good at endgames.",
     "I shouldn't have said you always lose on time.",
@@ -499,7 +636,7 @@ def test_refused_twice_he_still_gets_something_true_and_useful():
     out = ask("what should I do?", session=BISHOP_HIT,
               llm=says("Play Ba4!", "Play Bxc6!"))
     assert out["source"] == "checked_facts" and out["attempts"] == 2
-    assert "bishop on b5" in out["text"] and SAFETY in out["text"]
+    assert "bishop on b5" in out["text"] and "pieces safe" in out["text"]
     assert "Ba4" not in out["text"]
     # and the fallback passes the very checks that refused the model
     assert checks(out["text"], session=BISHOP_HIT) == []
@@ -570,7 +707,10 @@ class _Sessions:
         self.doc = doc
 
     async def find_one(self, query, projection=None):
-        return dict(self.doc) if self.doc else None
+        if not self.doc:
+            return None
+        # A field the route forgets to ask for is a field it does not get.
+        return {k: v for k, v in self.doc.items() if not projection or projection.get(k)}
 
 
 class _DB:
@@ -607,6 +747,18 @@ def test_the_route_answers_every_student_with_or_without_a_game(monkeypatch):
                       doc={**QUIET, "user_id": "u"})
     assert seen["session"]["current_fen"] == QUIET["current_fen"]
     assert seen["history"] == []
+
+
+def test_the_server_refuses_a_game_he_chose_to_play_alone(monkeypatch):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as err:
+        _post(monkeypatch, {"message": "hi", "session_id": "s"},
+              doc={**QUIET, "user_id": "u", "game_mode": "play"})
+    assert err.value.status_code == 403
+    out, _ = _post(monkeypatch, {"message": "hi", "session_id": "s"},
+                   doc={**QUIET, "user_id": "u", "game_mode": "coach"})
+    assert out["success"]
 
 
 def test_the_route_keeps_another_students_game_private(monkeypatch):
