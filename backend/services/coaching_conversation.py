@@ -1220,11 +1220,15 @@ async def decide_coaching_act(
     if llm is None:
         from llm_service import call_llm as llm  # imported late: tests inject a fake
 
+    # One objective, and what belongs to it: the same briefing Coach Chat uses.
+    from services.student_briefing import for_this_move, mixed_subjects, move_briefing
+
+    student = for_this_move(student)
     connection = _history_connection(facts, student)
     picked = describe_selection(why_here)
     prompt = (
         f"{describe_facts(facts)}\n\n"
-        f"--- what you know about this student ---\n{describe_student(student, state)}\n"
+        f"--- what you know about this student ---\n{move_briefing(student, state, facts)}\n"
         + (f"\n--- why this moment was put in front of you ---\n{picked}\n"
            if picked else "")
         + (f"\n--- why this moment may be worth a word ---\n{connection}\n"
@@ -1255,7 +1259,7 @@ async def decide_coaching_act(
         if str(payload.get("kind") or "").strip().lower() == "silent":
             return _coerce(payload, facts, attempts=attempts, violations=(), model=model)
 
-        violations = verify_act_text(payload, facts)
+        violations = verify_act_text(payload, facts) + mixed_subjects(payload, student)
         if not violations:
             return _coerce(payload, facts, attempts=attempts, violations=(), model=model)
 
@@ -1397,11 +1401,14 @@ async def respond_to_reply(
     """
     if llm is None:
         from llm_service import call_llm as llm
+    from services.student_briefing import for_this_move, mixed_subjects, move_briefing
+
+    student = for_this_move(student)
 
     prompt = (
         f"{describe_facts(facts)}\n\n"
         f"--- what you know about this student ---\n"
-        f"{describe_student(student, GameConversationState())}\n\n"
+        f"{move_briefing(student, GameConversationState(), facts)}\n\n"
         f"--- you asked him ---\n{asked.text}\n\n"
         f"--- he answered ---\n{reply.describe()}\n"
     )
@@ -1429,7 +1436,8 @@ async def respond_to_reply(
                                 "where": "payload"}]
             continue
 
-        violations = verify_act_text(payload, facts)
+        violations = verify_act_text(payload, facts) + mixed_subjects(
+            payload, student, asked=f"{asked.text} {reply.describe()}")
         if not violations:
             act = _coerce(payload, facts, attempts=attempts, violations=(), model=model)
             # The reply is kept verbatim alongside the coach's reading of it, so a
