@@ -913,6 +913,8 @@ def student_violations(text: str, *, briefing: str, question: str) -> List[Dict[
                                       f"brings up the {m.group(0)}, which is in nothing "
                                       "you know about him."))
         for m in _COUNT_RX.finditer(sentence):
+            if m.group(1).lower() == "one" and re.match(r"one of\b", m.group(0), re.I):
+                continue                               # "in one of your games"
             n = _NUMBER_WORDS.get(m.group(1).lower(), m.group(1))
             if not re.search(rf"(?<!\d){n}(?!\d)", said):
                 out.append(_violation("uncounted_number",
@@ -933,7 +935,7 @@ def student_violations(text: str, *, briefing: str, question: str) -> List[Dict[
 
 
 _HIS_RECORD_RX = re.compile(
-    r"\b(?:your (?:last )?games?|you (?:usually |often )?(?:open|start)|openings?|"
+    r"\b(?:your (?:last |recent )?games?|in (?:that|the last|the) (?:game|one)|you (?:usually |often )?(?:open|start)|openings?|"
     r"repertoire|your own game|times|games we(?:'ve)? (?:read|looked|reviewed)|"
     r"(?:a number|many|most|several|some|a few) (?:of )?games|your rule|your habit|"
     r"(?:has been|been|keeps?|has) cost(?:ing)? you|working on|your focus|"
@@ -947,7 +949,13 @@ _WORKING_ON_RX = re.compile(
     r"(?<=working on )(?:this|here)", re.I)
 
 
-def _board_claims(text: str, briefing: str) -> str:
+_REASON_RX = re.compile(
+    r"\b(?:because|since|so that|pawn|knight|bishop|rook|queen|king|attack\w*|"
+    r"threat\w*|fork\w*|pin\w*|skewer\w*|mat(?:e|es|ing)|hang\w*|trap\w*|defen\w+|"
+    r"protect\w*|loose|material|check)\b", re.I)
+
+
+def _board_claims(text: str, briefing: str, no_board: bool = False) -> str:
     """The part of the answer that is about a board, for the chess check.
 
     "You open with e4 and Nf3" and "leaving a piece where it can be taken is
@@ -956,9 +964,18 @@ def _board_claims(text: str, briefing: str) -> str:
     carries; a sentence about here and now is never excused.
     """
     known = {t.rstrip("+#") for t in _SAN_RX.findall(briefing)}
+    # With no board, the two moves his last game is known by can be named. What
+    # is said about them is still read.
+    line = re.search(r"His last game.*", briefing) if no_board else None
+    his_game = {t.rstrip("+#") for t in _SAN_RX.findall(line.group(0))} if line else set()
     out: List[str] = []
     for sentence in _sentences(text):
         here = _RIGHT_HERE_RX.search(_WORKING_ON_RX.sub("", sentence))
+        # The move and the better one, and no reason: nobody gave the coach one.
+        if his_game and not _REASON_RX.search(sentence):
+            sentence = _SAN_RX.sub(
+                lambda m: "that move" if m.group(0).rstrip("+#") in his_game
+                else m.group(0), sentence)
         if _HIS_RECORD_RX.search(sentence) and not here:
             sentence = _SAN_RX.sub(
                 lambda m: "that move" if m.group(0).rstrip("+#") in known
@@ -973,7 +990,7 @@ def violations_in(text: str, *, question: str, briefing: str,
                   facts: Optional[MomentFacts], read: Optional[BoardRead],
                   pos: Optional[ChatPosition], reveal: bool) -> List[Dict[str, str]]:
     text = text.replace("\u2019", "'")        # a model's apostrophe, for the patterns
-    return (chess_violations(_board_claims(text, briefing), facts=facts,
+    return (chess_violations(_board_claims(text, briefing, pos is None), facts=facts,
                              read=read, pos=pos, reveal=reveal)
             + student_violations(text, briefing=briefing, question=question))
 
@@ -996,6 +1013,17 @@ _SPOKEN = {
     "time_management": ("giving the hard moves more time",
                         "When a move feels hard, stay with it a little longer."),
 }
+# What the model is given instead: the idea, not the instruction. Whatever
+# sentence it is handed comes back, so it is handed none that is an answer.
+_IDEA = {
+    "piece_safety": "a piece gets let go on a square where it can simply be taken; "
+                    "one look at that square first is all it takes",
+    "king_safety": "it is easy to be busy with a plan of your own and miss that the "
+                   "other side is coming for the king with a check or a capture",
+    "missed_tactic": "there is often something there to win, and it goes by because "
+                     "an ordinary move came to mind first",
+    "time_management": "the hard moves get played as fast as the easy ones",
+}
 _SAME_TOPIC = {"opponent_threats": "king_safety", "fork": "missed_tactic",
                "skewer": "missed_tactic", "pin": "missed_tactic",
                "mate": "missed_tactic", "landing": "piece_safety",
@@ -1004,7 +1032,8 @@ _SAME_TOPIC = {"opponent_threats": "king_safety", "fork": "missed_tactic",
 _TOPIC_WORDS = {
     "piece_safety": re.compile(
         r"\b(?:hang(?:s|ing)?|piece safety|pieces? safe|unprotected|undefended|"
-        r"(?:can|could|might) (?:be taken|take (?:it|them))|let(?:ting)? go of|"
+        r"(?:can|could|might) (?:simply |just |easily )?(?:be taken|take (?:it|them|"
+        r"(?:a|the|your) piece))|let(?:ting)? go of|"
         r"leav\w+ (?:a |your |the )?pieces?|three looks|safe squares?)\b", re.I),
     "king_safety": re.compile(
         r"\b(?:your king|king safety|(?:attack|threat|danger)\w* (?:on|to|against) "
@@ -1021,7 +1050,16 @@ _MOST_OFTEN_RX = re.compile(
 _DECIDING_RX = re.compile(
     r"\b(?:fast|quick\w*|slow\w*|time|clock|rush\w*|ahead|behind|threat\w*|"
     r"checks?|captures?|aggressive|style)\b", re.I)
-_GAMES_RX = re.compile(r"\b(?:games?|los\w+|lost|won|winning|wrong)\b", re.I)
+_LAST_GAME_ASKED_RX = re.compile(
+    r"\b(?:last|latest|recent|previous|that|this) games?\b|\bgame go wrong\b", re.I)
+_OPENING_ASKED_RX = re.compile(
+    r"\b(?:openings?|repertoire|play|start(?:ing)?|white|black|first move|lines?)\b", re.I)
+# He does it: said of him, as against told what to do.
+_HE_DOES_RX = re.compile(
+    r"\bin (?:your|those|these|some|several|the) (?:\w+ ){0,2}games\b|\bin those\b|"
+    r"\b(?:sometimes|often|usually|several times|repeatedly)\b|\bcost(?:ing)? you\b|"
+    r"\byou(?:'ve| have) (?:missed|left|lost|been)\b", re.I)
+_RATING_ASKED_RX = re.compile(r"\b(?:rating|rated|elo|level|how good)\b", re.I)
 _PRAISE_RX = re.compile(r"\b(?:good|well|best|strengths?|strong|right|better)\b", re.I)
 
 
@@ -1056,10 +1094,18 @@ def for_this_question(student: StudentContext, question: str = "",
     if habit:
         read["habit"] = {k: v for k, v in habit.items() if k != "rule"}
     read.pop("worse_than_peers", None)                     # every one another topic
-    if not _GAMES_RX.search(question):
+    if not _OPENING_ASKED_RX.search(question):
+        read.pop("plays", None)
+    # One game decided by one move is not evidence for the objective, and put
+    # side by side the two get joined up. Asked about the game, it is the answer.
+    if _LAST_GAME_ASKED_RX.search(question) and read.get("last_game"):
+        objective = None
+        read.pop("habit", None)
+    else:
         read.pop("last_game", None)
     return replace(
-        student, game_read=read or None, current_objective=objective,
+        student, rating=student.rating if _RATING_ASKED_RX.search(question) else None,
+        game_read=read or None, current_objective=objective,
         decisions=student.decisions if _DECIDING_RX.search(question) else None,
         strengths=student.strengths if _PRAISE_RX.search(question) else (),
         practice_outcomes=student.practice_outcomes if objective else None)
@@ -1069,25 +1115,28 @@ def _objective_note(student: StudentContext) -> str:
     objective = student.current_objective or {}
     what = str(objective.get("what_to_do") or "").strip()
     if not what:
-        return ""
+        if not student.game_read or student.game_read.get("habit") or \
+                student.game_read.get("last_game"):
+            return ""
+        return ("YOU HAVE NOT SETTLED ON ONE THING FOR HIM TO WORK ON. If he asks, tell "
+                "him so. Do not pick one, and do not say when there will be one.")
     from services.coaching_objective import objective_title
 
-    about = objective_title(objective.get("topic_key")) or _SPOKEN.get(
-        _topic(objective.get("topic_key")), ("",))[0]
-    note = ("THE ONE THING HE IS WORKING ON" + (f": {about}." if about else ".")
-            + f"\n  A note to you, in shorthand, not words to say: {what}")
+    key = objective.get("topic_key")
+    about = objective_title(key) or _SPOKEN.get(_topic(key), ("",))[0]
     habit = (student.game_read or {}).get("habit") or {}
-    if objective.get("from_game_read") and habit:
-        from services.coach_plan_service import SIGNS
-
-        sign = SIGNS.get(habit.get("pattern") or habit.get("kind") or "")
-        if sign:
-            note += f" ({sign[1]})"
+    # A sentence written for this student, or a mistake more particular than
+    # its topic, says more than the topic's idea does.
+    own_words = (objective.get("chosen_from") == "focus_instruction"
+                 or (objective.get("from_game_read") and habit.get("pattern")))
+    idea = what if own_words else _IDEA.get(_topic(key), what)
+    note = ("THE ONE THING HE IS WORKING ON" + (f": {about}." if about else ".")
+            + f"\n  A note to you, not words to say: {idea}.")
     if habit.get("label"):
         note += "\n  The only evidence for it is the mistake listed above."
     else:
-        note += ("\n  You have no count of how often it happens to him, so do not "
-                 "say it does, and do not tie it to anything else he does.")
+        note += ("\n  Say what to do about it. Nothing about how often it happens to "
+                 "him, or whether you know.")
     return note
 
 
@@ -1121,6 +1170,15 @@ def voice_violations(text: str, *, student: StudentContext, question: str = "",
             "reads your note out, or quotes it, or calls it a rule. Say the idea "
             "the way you would say it to him across the board: no quotation marks."))
     own = _topic(objective.get("topic_key"))
+    if own in _TOPIC_WORDS and not (student.game_read or {}).get("habit"):
+        for sentence in _sentences(text.replace("\u2019", "'")):
+            if (_HE_DOES_RX.search(sentence) and _TOPIC_WORDS[own].search(sentence)
+                    and not _NOT_KNOWN_RX.search(sentence)):
+                out.append(_violation(
+                    "no_evidence_for_it",
+                    "says he does this in his games. You have nothing that shows it: "
+                    "say what to do, not what he has done."))
+                break
     if own in _TOPIC_WORDS:
         for sentence in _sentences(text):
             # In a game the board decides what comes up; only what is said
@@ -1185,7 +1243,10 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     if about:
         parts.append(" ".join(p for p in (
             f"Right now we're working on {about.rstrip('.')}.", how) if p))
-    elif student.game_read is None:
+    elif student.game_read and _HIS_WORK_RX.search(question):
+        parts = ["I've read some of your games, and there isn't one thing I'd pick out "
+                 "for you yet."]
+    elif not student.game_read:
         parts.append("I haven't read enough of your games yet to say what you "
                      "should work on.")
     return " ".join(parts)
@@ -1203,10 +1264,12 @@ work on, not even in passing, and back it only with evidence listed for it.
 * The note on what he is working on is yours. He has read those words before; \
 reading them out again sounds like a machine. Put the idea the way you would say \
 it to him across the board. Never quote, never use quotation marks, never call it \
-a rule, a pattern or a habit.
+a rule, a pattern or a habit. Talk, do not prescribe: no "work on", no "keep \
+working on", no "pause and ask yourself".
 * What you know about him is listed below. That list is everything. If he asks \
 about something that is not on it, say plainly that you do not know yet, and \
-say what you do know. Never guess, never round up, never tell him he has \
+say what you do know. His games reach you by themselves, so do not ask him to \
+send or share one. Never guess, never round up, never tell him he has \
 improved unless the list says so.
 * You may say a chess thing only if the checked facts below say it. No other \
 move, square, tactic or judgement of the position. If you have not checked it, \

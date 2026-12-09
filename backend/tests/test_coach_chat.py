@@ -22,7 +22,10 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from services import coach_chat as cc  # noqa: E402
-from services.coaching_conversation import StudentContext  # noqa: E402
+from services.coaching_conversation import (  # noqa: E402
+    StudentContext,
+    describe_game_read,
+)
 from services.coaching_moment_facts import (  # noqa: E402
     MomentFacts,
     MoveOption,
@@ -109,8 +112,9 @@ def test_two_students_are_coached_on_their_own_objective():
     one, two = says("Fine."), says("Fine.")
     ask("What should I work on?", student=SAFE_STUDENT, llm=one)
     ask("What should I work on?", student=MATE_STUDENT, llm=two)
-    assert SAFETY in one.state["prompts"][0] and MATE not in one.state["prompts"][0]
-    assert MATE in two.state["prompts"][0] and SAFETY not in two.state["prompts"][0]
+    mine, theirs = one.state["prompts"][0], two.state["prompts"][0]
+    assert "ON: Keeping your pieces safe" in mine and "what you can win" not in mine
+    assert "ON: Spotting what you can win" in theirs and "pieces safe" not in theirs
 
 
 # The live answer of 2026-12-09: a king-safety objective "connected" to pieces
@@ -123,8 +127,10 @@ KING_STUDENT = StudentContext(**{
 
 def test_evidence_is_from_his_objective_or_there_is_none():
     given = cc.student_briefing(cc.for_this_question(KING_STUDENT, "What should I work on?"))
-    assert KING in given and "Leaving a piece" not in given and "37" not in given
-    assert "no count of how often" in given
+    assert "Answering threats to your king" in given
+    assert "Leaving a piece" not in given and "37" not in given
+    # nor is the coach handed our sentence to read out
+    assert KING not in given
     same = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "What should I work on?"))
     assert "Leaving a piece" in same and "37" in same
     # his file is untouched, and asking for the other thing gets the other thing
@@ -154,6 +160,73 @@ def test_one_objective_in_his_coachs_own_words(text, check):
 def test_a_coach_talking_is_left_alone(text):
     assert voice(text, student=KING_STUDENT) == []
     assert checks(text, student=KING_STUDENT) == []
+
+
+def test_words_written_for_him_are_what_the_coach_goes_by():
+    mine = StudentContext(current_objective={
+        "topic_key": "king_safety", "what_to_do": "Castle before move ten.",
+        "chosen_from": "focus_instruction"})
+    assert "Castle before move ten" in cc.student_briefing(mine)
+
+
+@pytest.mark.parametrize("text", [
+    "In the last one, Kh8 decided it, and Kh7 was better.",
+    "In one of your recent games, Kh8 left you in trouble.",
+])
+def test_his_own_game_may_be_told(text):
+    assert checks(text) == []
+
+
+def test_his_last_game_is_told_when_he_asks_and_never_as_evidence():
+    asked = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "How was my last game?"))
+    assert "Kh8" in asked and "WORKING ON" not in asked
+    other = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "Why do I keep losing?"))
+    assert "Kh8" not in other and "WORKING ON" in other
+
+
+def test_the_moves_of_his_last_game_may_be_named_once_he_asks():
+    q = "How was my last game?"
+    briefing = cc.student_briefing(cc.for_this_question(SAFE_STUDENT, q))
+
+    def held(text):
+        return cc.violations_in(text, question=q, briefing=briefing, facts=None,
+                                read=None, pos=None, reveal=True)
+
+    assert held("You lost it, and Kh8 decided it. Kh7 was the better move there.") == []
+    assert held("You lost it. Qh5 was the better move there.")
+    assert held("Kh7 was better because it attacks the rook.")
+
+
+def test_a_slip_does_not_decide_a_game_he_won():
+    won = {"last_game": {"result": 1.0, "his_move": "Rxh2", "better": "Rdxd2"}}
+    lost = {"last_game": {"result": 0.0, "his_move": "Rxh2", "better": "Rdxd2"}}
+    assert "decided" not in " ".join(describe_game_read(won))
+    assert "decided" in " ".join(describe_game_read(lost))
+
+
+def test_what_he_does_is_said_only_with_something_to_show_for_it():
+    says_so = ("In the games we've looked at, pieces sometimes land where your opponent "
+               "can simply take them.")
+    other = StudentContext(**{**MATE_STUDENT.__dict__,
+                              "current_objective": SAFE_STUDENT.current_objective})
+    assert "no_evidence_for_it" in voice(says_so, student=other)
+    assert voice(says_so, student=SAFE_STUDENT) == []
+
+
+def test_his_rating_comes_up_only_when_he_brings_it_up():
+    assert "1160" not in cc.student_briefing(cc.for_this_question(SAFE_STUDENT, "hi"))
+    assert "1160" in cc.student_briefing(
+        cc.for_this_question(SAFE_STUDENT, "what rating am I?"))
+
+
+def test_read_but_nothing_picked_out_is_said_as_it_is():
+    read = StudentContext(game_read={"games_read": 10, "plays": [
+        {"line": "e4 Nf3", "side": "white"}]})
+    ready = cc.for_this_question(read, "What should I work on?")
+    assert "NOT SETTLED ON ONE THING" in cc.student_briefing(ready)
+    out = ask("What should I work on?", student=read, llm=says(TimeoutError()))
+    assert "isn't one thing I'd pick out" in out["text"]
+    assert checks(out["text"], student=read) == []
 
 
 def test_he_may_ask_about_something_else():
@@ -196,7 +269,7 @@ def test_the_context_is_the_one_the_game_review_coach_reads(monkeypatch):
     for _ in range(2):
         asyncio.run(cc.answer_student(None, user_id="s1", question="hello", llm=llm))
     assert asked == ["s1"]                     # once; the second is remembered
-    assert SAFETY in llm.state["prompts"][0]
+    assert "Keeping your pieces safe" in llm.state["prompts"][0]
     cc._context_cache.clear()
 
 
@@ -292,7 +365,7 @@ def test_the_piece_count_has_to_be_right():
 
 def test_without_a_board_there_is_no_board_to_talk_about():
     assert checks("Put your rook on e1.")
-    assert checks("Play Nf3 next.")
+    assert checks("Play Ne5 next.")
     assert checks(SAFETY) == []
 
 
@@ -471,7 +544,7 @@ def test_a_move_that_is_not_about_his_objective_is_answered_without_it(
     monkeypatch.setattr(cc, "touches_objective", lambda facts, student: None)
     llm = says("dxe5 was a mistake. Bxf3 was better.")
     assert ask(question, session=PAWN, llm=llm)["source"] == "coach"
-    assert (SAFETY in llm.state["prompts"][0]) is told
+    assert ("Keeping your pieces safe" in llm.state["prompts"][0]) is told
     out = ask(question, session=PAWN, llm=says(TimeoutError()))
     assert ("working on" in out["text"]) is told
 
