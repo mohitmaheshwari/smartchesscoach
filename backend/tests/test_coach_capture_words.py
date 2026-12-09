@@ -33,6 +33,26 @@ def test_the_capture_comes_first(fen, san, colour, expected):
     assert words(fen, san, colour) == expected
 
 
+def test_a_much_better_move_is_mentioned_but_not_named():
+    from services.live_v5_teaching import better_than_taking_back
+    # White took on e4; Black can take back with the pawn, but has better.
+    fen = "r4rk1/3q3p/3pbBp1/1Pp2p2/2B1P3/P2P3P/1Q3PP1/R4RK1 b - - 0 25"
+    said = narrate(fen_before=fen, played_san="fxe4", user_color="white", better_reply=True)
+    assert said["explanation"] == (
+        "fxe4 takes your pawn on e4. You can take back with your pawn, but you have a better move.")
+    import chess
+    board = chess.Board(fen)
+    board.push_san("fxe4")
+    after = board.fen()
+    ask = lambda *top: better_than_taking_back(after, "f5e4", top)  # noqa: E731
+    assert ask(("Bxe6+", 500), ("dxe4", 310))
+    assert ask(("Bxe6+", 500), ("Qc3", 400), ("Qd2", 300))  # taking back is not even third
+    assert not ask(("dxe4", 310), ("Qc3", 100))
+    assert not ask(("Bxe6+", 500), ("dxe4", 400))
+    assert not ask(("Bxe6+", 2500), ("dxe4", 1200))  # both simply win
+    assert not ask(("Bxe6+", 500)) and not ask() and not ask(("nonsense", 1), ("dxe4", 2))
+
+
 def test_a_recapture_is_called_one():
     # ...Qxd1 Rxd1: the route's history already ends with the coach's own move.
     fen = "rnb1kbnr/ppp2ppp/8/8/8/8/PPP2PPP/RNBqKBNR w KQkq - 0 5"

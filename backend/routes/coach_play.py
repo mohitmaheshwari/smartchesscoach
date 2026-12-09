@@ -4835,6 +4835,7 @@ async def get_interactive_coaching(
                     move_history_san=_mhist_san_central,
                     full_move_number=board.fullmove_number,
                     v2_context=v2_ctx,
+                    better_reply=bool(last_coach_move.get("better_reply")),
                     user_doc=None,
                     session_doc=session_doc,
                 )
@@ -11662,6 +11663,14 @@ async def _process_move_and_respond_inner(
                                         ev_cp = -ev_cp
                                     if san:
                                         pv_top_moves.append((san, int(ev_cp)))
+
+                            # The same analysis says whether taking back is
+                            # the student's best reply to a capture.
+                            from services.live_v5_teaching import better_than_taking_back
+                            if better_than_taking_back(
+                                fen_after_coach, chess_move.uci(), pv_top_moves
+                            ):
+                                move_history[-1]["better_reply"] = True
 
                             # Frequency cap from puzzle_history
                             puzzle_count = len(fresh_session.get("puzzle_history", []) or []) if fresh_session else 0

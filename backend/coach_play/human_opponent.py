@@ -7,10 +7,11 @@ move is sampled from Maia-2's distribution of what such a player plays in
 this position, so its mistakes are human-shaped (a natural but loose move, a
 missed defence), not engine noise.
 
-No engine veto and no "punish" rule: a person at that rating does not always
-take a free piece, and an opponent that always does is not that person. The
-only cut is Maia's extreme tail (TAIL_CUTOFF), set from how much of real play
-sits there in our players' games (calibration of 2026-11-19, below).
+Two things bound it. Maia's extreme tail is never sampled (TAIL_CUTOFF, set
+from how much of real play sits there in our players' games, calibration of
+2026-11-19, below). And, Mohit 2026-12-09, "the opponent safeguards stay": the
+caller puts the move through the same blunder guard and punish rule as the
+ordinary opponent's (coach_opponent.PedagogicalOpponent.get_move).
 
 Behind PWC_HUMAN_OPPONENT_USERS (comma list of user ids, or "*"). Off for
 everyone else. If Maia is unavailable the caller falls back to the existing
@@ -18,9 +19,11 @@ opponent, so a game can never stall on this.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import random
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Dict, Optional
 
 import chess
@@ -37,6 +40,14 @@ VERSION = "human_opponent.v1"
 TAIL_CUTOFF = 0.002
 MAIA_TOP_K = 200
 _MAIA: Any = None
+# A move normally takes about a tenth of a second. Past this the ordinary
+# opponent answers instead, so the student never waits on Maia.
+MOVE_TIMEOUT_S = 1.5
+# One thread: the model is loaded once, and torch is pinned to one thread.
+_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="maia")
+# The job that is loading the model or has overrun. Until it ends, every move
+# goes straight to the ordinary opponent instead of queueing behind it.
+_BUSY: Optional[Future] = None
 
 
 def enabled_for(user_id: Optional[str]) -> bool:
@@ -72,8 +83,10 @@ def warm() -> bool:
     """Load the model and run one prediction, so the first coach move after a
     restart is not the one that pays for loading (25 s measured on prod,
     2026-11-19). Called in the background at startup when the flag names anyone."""
+    global _BUSY
     try:
-        return choose_move(chess.STARTING_FEN, 1200, 1200) is not None
+        job = _BUSY = _POOL.submit(choose_move, chess.STARTING_FEN, 1200, 1200)
+        return job.result() is not None
     except Exception:
         logger.exception("human opponent warm-up failed")
         return False
@@ -130,6 +143,23 @@ def choose_move(fen: str, target_rating: int, player_rating: int,
     }
 
 
+async def move_in_time(fen: str, target_rating: int, player_rating: int,
+                       timeout: float = MOVE_TIMEOUT_S) -> Optional[Dict[str, Any]]:
+    """`choose_move`, or None when Maia fails or is too slow."""
+    global _BUSY
+    if _BUSY is not None and not _BUSY.done():
+        return None
+    job = _POOL.submit(choose_move, fen, target_rating, player_rating)
+    try:
+        return await asyncio.wait_for(asyncio.wrap_future(job), timeout)
+    except asyncio.TimeoutError:
+        _BUSY = job
+        logger.warning("human opponent: no move in %.1fs; using the ordinary opponent", timeout)
+    except Exception:
+        logger.exception("human opponent failed; using the ordinary opponent")
+    return None
+
+
 def teaching_context(choice: Dict[str, Any]) -> Dict[str, Any]:
     """What the coach-play routes read after a move. Natural play: no
     teaching intent, no claim that the move is best."""
@@ -141,5 +171,6 @@ def teaching_context(choice: Dict[str, Any]) -> Dict[str, Any]:
         "why_instructive": "",
         "human_policy": {"used": True, "reason": VERSION, "chess_authority": False,
                          "probability": choice.get("probability"), "rank": choice.get("rank"),
-                         "target_rating": choice.get("target_rating")},
+                         "target_rating": choice.get("target_rating"),
+                         "safeguard_replaced_it": bool(choice.get("safeguard_replaced_it"))},
     }
