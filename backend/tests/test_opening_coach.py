@@ -293,3 +293,110 @@ def test_the_recommendation_links_the_lesson_to_the_objective():
     href = out["recommendation"]["cta"]["href"]
     assert href.startswith("/openings/") and "objective=opening%3Awhite%3Ae4%20Nf3%3ANg5" in href
     assert out["recommendation"]["board"]["line_san"] == ["e4", "e5", "Nf3", "Nc6", "d4", "exd4"]
+
+
+# ── where the game leaves the lesson ────────────────────────────────────────
+
+def test_leave_point_names_who_left_the_lesson_and_where():
+    index = oc.lesson_index("scotch_game")
+    if not index:
+        pytest.skip("scotch lesson not publishable in this checkout")
+    lp = oc.leave_point(SCOTCH_PGN, index, "white")
+    assert lp and lp["by"] == "student" and lp["san"] == "Ng5"
+    assert lp["line_san"] == ["e4", "e5", "Nf3", "Nc6", "d4", "exd4"]
+    # The same game seen from Black: the opponent is the one who left.
+    lp = oc.leave_point(SCOTCH_PGN, index, "black")
+    assert lp["by"] == "opponent" and lp["san"] == "Ng5"
+
+
+def _walk_db(cp):
+    games = [_game(i, "Scotch Game", pgn=SCOTCH_PGN) for i in (1, 2, 3)]
+    rows = [{"game_id": f"g{i}", "stockfish_analysis": {"move_evaluations": [
+        {"fen_before": SCOTCH_FEN, "move": "Ng5", "best_move": "Bc4", "cp_loss": cp,
+         "is_opponent_move": False}]}} for i in (1, 2, 3)]
+    db = _DB(games=games)
+    db.game_analyses = _Coll(rows)
+    return db
+
+
+def test_leaving_the_lesson_is_an_objective_only_when_it_costs():
+    grouped = oc.group_games(_walk_db(0).games.rows)
+    if not oc.lesson_index("scotch_game"):
+        pytest.skip("scotch lesson not publishable in this checkout")
+    dates = {f"g{i}": NOW for i in (1, 2, 3)}
+    costly = asyncio.run(oc.walked_objectives(_walk_db(300), "u1", grouped["families"], dates, 1200))
+    assert len(costly) == 1 and costly[0]["kind"] == "after_book"
+    assert costly[0]["played_san"] == "Ng5" and costly[0]["better_san"] == "Bc4"
+    assert costly[0]["games"] == 3
+    cheap = asyncio.run(oc.walked_objectives(_walk_db(10), "u1", grouped["families"], dates, 1200))
+    assert cheap == []
+
+
+# ── what the player reads: plain English, no numbers (Mohit, 2026-09-25) ────
+
+import re  # noqa: E402
+
+JARGON = ("material", "initiative", "prophylaxis", "tempo", "zwischenzug",
+          "fianchetto", "outpost", "counterplay", "compensation", "theory")
+
+
+def _player_strings(out):
+    a = out["assessment"]
+    yield from [a["headline"], *(a["body"] or [])]
+    if a.get("uncertainty"):
+        yield a["uncertainty"]
+    rec = out.get("recommendation")
+    if rec:
+        yield rec["objective"]["title"]
+        yield rec["objective"]["why"]
+        yield rec["cta"]["label"]
+    for d in out["recent_developments"]:
+        yield d["text"]
+    yield from out["unsupported"]
+
+
+def _assert_plain(text, names=()):
+    for n in names:
+        text = text.replace(n, "Name")
+    assert not re.search(r"\d", text), text
+    assert "%" not in text, text
+    for term in JARGON:
+        assert term not in text.lower(), (term, text)
+    for sentence in [x for x in re.split(r"[.?!:]", text) if x.strip()]:
+        assert len(sentence.split()) <= 12, ("sentence too long", sentence)
+    for word in re.sub(r"[^\w' -]", " ", text).split():
+        assert len(word) <= 10, ("word too long", word, text)
+
+
+def _names(out):
+    return [f["name"] for f in out["repertoire"]["white"] + out["repertoire"]["black"]]
+
+
+@pytest.mark.parametrize("make", [
+    lambda: _student(),
+    lambda: _lesson_student(),
+    lambda: _walk_db(300),
+    lambda: _DB(),
+    lambda: _DB(games=[_game(i, "Italian Game") for i in range(1, 8)]),
+])
+def test_no_number_or_hard_word_reaches_the_player(make):
+    db = make()
+    if not hasattr(db, "game_analyses"):
+        db.game_analyses = _Coll()
+    out = asyncio.run(oc.build_opening_coach(db, "u1"))
+    for text in _player_strings(out):
+        _assert_plain(text, _names(out))
+
+
+def test_the_lesson_chapter_from_your_games_is_plain():
+    from services.opening_lesson_plan import build_lesson_plan
+    db = _lesson_student()
+    db.game_analyses = _Coll()
+    plan = asyncio.run(build_lesson_plan(db, "u1", "scotch-game", player_color="white",
+                                         objective="opening:white:e4 Nf3:Ng5"))
+    chapter = plan["chapters"][0]
+    _assert_plain(chapter["coach_intro"])
+    for step in chapter["play"]:
+        for field in ("say", "ask", "if_wrong"):
+            if step.get(field):
+                _assert_plain(step[field])
