@@ -344,6 +344,28 @@ def openai_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
     raise RuntimeError(f"openai call failed {MODEL_TRIES} times: {err[:500]}")
 
 
+# Every `claude -p` reads and rewrites the shared ~/.claude.json at start. 2026-12-09: eight
+# checker calls started together and one read it half-written ("JSON Parse error: Unexpected
+# EOF"); the CLI restored a backup itself, and the call waited 60 s to retry. So: at most
+# CLAUDE_LANES at once, starts spaced CLAUDE_START_GAP_S apart, and a config clash retries fast.
+CLAUDE_LANES = 2
+CLAUDE_START_GAP_S = 1.5
+_claude_gate = threading.Semaphore(CLAUDE_LANES)
+_claude_start_lock = threading.Lock()
+_claude_last_start = [0.0]
+
+
+def _run_claude(cmd: List[str], user_text: str, env: Dict[str, str]) -> subprocess.CompletedProcess:
+    with _claude_gate:
+        with _claude_start_lock:
+            wait = _claude_last_start[0] + CLAUDE_START_GAP_S - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            _claude_last_start[0] = time.time()
+        return subprocess.run(cmd, input=user_text, text=True, encoding="utf-8", capture_output=True,
+                              timeout=900, env=env, cwd=str(LOG_DIR))
+
+
 def claude_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
                ) -> Tuple[Dict[str, Any], Optional[float]]:
     """One model call, no tools, one turn. Retries with backoff (Round 2: parallel lanes hit limits)."""
@@ -354,13 +376,12 @@ def claude_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     proc = None
     for attempt in range(MODEL_TRIES):
-        proc = subprocess.run(cmd, input=user_text, text=True, encoding="utf-8", capture_output=True,
-                              timeout=900, env=env, cwd=str(LOG_DIR))
+        proc = _run_claude(cmd, user_text, env)
         if proc.returncode == 0:
             break
-        log.warning("model call failed (attempt %d): %s", attempt + 1,
-                    (proc.stderr or proc.stdout)[-300:].replace("\n", " "))
-        time.sleep(60 * (attempt + 1))
+        out = proc.stderr or proc.stdout
+        log.warning("model call failed (attempt %d): %s", attempt + 1, out[-300:].replace("\n", " "))
+        time.sleep(3 if "Configuration error" in out else 60 * (attempt + 1))
     else:
         raise RuntimeError(f"model call failed {MODEL_TRIES} times: {(proc.stderr or proc.stdout)[-500:]}")
     envelope = None
@@ -536,7 +557,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         watcher = Watcher()
         log.info("watching the queue (Maia loaded, %d engines per game)", ENGINES)
         last_claim = 0.0
+        code_at_start = _code_stamp()
         while True:
+            if _code_stamp() != code_at_start:
+                log.info("worker code changed on disk; exiting so Task Scheduler starts the new code")
+                return 0
             woke = watcher.wait(timeout=5.0)
             if not woke and time.time() - last_claim < LATEST_EVERY_S:
                 continue
@@ -562,6 +587,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             lock.unlink()
         except OSError:
             pass
+
+
+def _code_stamp() -> float:
+    """Newest change time of the worker and the Watch package: --loop leaves when it moves,
+    so moving the _watch_worker checkout is the whole update (no process to kill)."""
+    files = [Path(__file__)] + list((BACKEND / "services" / "watch_session").glob("*.py"))
+    return max((f.stat().st_mtime for f in files if f.exists()), default=0.0)
 
 
 def _heartbeat(lock: Path, stop: threading.Event) -> None:

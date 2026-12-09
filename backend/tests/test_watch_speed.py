@@ -91,3 +91,26 @@ def test_watcher_claims_once_when_it_has_to_start(monkeypatch):
     started = []
     monkeypatch.setattr(wt, "_start", lambda: started.append(1))
     assert wt.wait(timeout=0.05) is True and started == [1]
+
+
+def test_claude_calls_are_capped_and_spaced(monkeypatch):
+    live, peak, starts = [0], [0], []
+    lock = threading.Lock()
+
+    def fake_run(cmd, **kw):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+            starts.append(time.time())
+        time.sleep(0.3)
+        with lock:
+            live[0] -= 1
+        return None
+
+    monkeypatch.setattr(w.subprocess, "run", fake_run)
+    monkeypatch.setattr(w, "CLAUDE_START_GAP_S", 0.05)
+    threads = [threading.Thread(target=w._run_claude, args=(["x"], "", {})) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    gaps = [b - a for a, b in zip(sorted(starts), sorted(starts)[1:])]
+    assert peak[0] <= w.CLAUDE_LANES and min(gaps) >= 0.045
