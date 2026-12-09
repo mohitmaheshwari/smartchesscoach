@@ -26,10 +26,11 @@ import { createPortal } from "react-dom";
 import { Chess } from "chess.js";
 import { MotionConfig, motion } from "framer-motion";
 import {
-  ArrowRight, Lightbulb, Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX, X,
+  ArrowRight, Lightbulb, MessageSquareOff, MessageSquareText, Pause, Play, RotateCcw, SkipForward, X,
 } from "lucide-react";
 
 import { API } from "@/App";
+import BoardSoundToggle from "@/components/BoardSoundToggle";
 import LichessBoard from "@/components/LichessBoard";
 import { Button } from "@/components/ui/button";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
@@ -516,9 +517,14 @@ function TopBar({ onClose, voice, onVoice, opening, progress }) {
           )}
         </div>
         {onVoice && (
+          <BoardSoundToggle testId="watch-sound"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-accent" />
+        )}
+        {onVoice && (
           <Button variant="ghost" size="sm" onClick={onVoice} aria-pressed={voice}
+                  aria-label={voice ? "Turn the coach's voice off" : "Turn the coach's voice on"}
                   className="h-10 gap-2 rounded-full px-3 text-note" data-testid="watch-voice">
-            {voice ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            {voice ? <MessageSquareText className="w-4 h-4" /> : <MessageSquareOff className="w-4 h-4" />}
             <span className="hidden sm:inline">{voice ? "Voice on" : "Voice off"}</span>
           </Button>
         )}
