@@ -1094,6 +1094,8 @@ export default function PrescribedTraining({ user = null }) {
                   <LichessBoard
                   ref={boardRef}
                   fen={game.fen()}
+                  result={puzzleState === "correct" || puzzleState === "acceptable" ? "correct"
+                    : puzzleState === "incorrect" ? "wrong" : null}
                   orientation={boardOrientation}
                   onMove={(moveData) => {
                     if (puzzleState === "thinking" && moveData) {

@@ -352,7 +352,14 @@
 
 .experience-v1 .experience-pwc-page .pwc-coach-col {
   border-color: hsl(var(--border) / 0.78);
-  background: hsl(var(--card) / 0.72);
+}
+
+/* Glass beside the board only. On a phone this panel is a sheet ON the board,
+   and at 72% the pieces showed through the coach's words. */
+@media (min-width: 1024px) {
+  .experience-v1 .experience-pwc-page .pwc-coach-col {
+    background: hsl(var(--card) / 0.72);
+  }
 }
 
 .experience-v1 .experience-share-trigger:hover {

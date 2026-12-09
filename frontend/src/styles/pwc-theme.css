@@ -157,6 +157,18 @@
 .pwc-coach-col.pwc-sheet-open {
   height: var(--pwc-sheet-full, 85vh);
 }
+/* "Are you sure? Look again." The student has to be able to look: the sheet
+   takes only what the question needs and leaves the board in view. */
+.pwc-coach-col.pwc-sheet-hold {
+  height: auto;
+  max-height: 46vh;
+}
+.pwc-coach-col.pwc-sheet-hold > .pwc-coach-body {
+  overflow-y: auto;
+}
+.pwc-coach-col.pwc-sheet-hold .pwc-hold-aside {
+  display: none;
+}
 
 /* drag handle (mobile only) */
 .pwc-sheet-handle {
@@ -261,8 +273,13 @@
     box-shadow: none;
     transition: none;
   }
-  .pwc-coach-col.pwc-sheet-open {
+  .pwc-coach-col.pwc-sheet-open,
+  .pwc-coach-col.pwc-sheet-hold {
     height: auto;
+    max-height: none;
+  }
+  .pwc-coach-col.pwc-sheet-hold .pwc-hold-aside {
+    display: block;
   }
   .pwc-sheet-handle {
     display: none;
