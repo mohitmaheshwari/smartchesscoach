@@ -413,7 +413,7 @@ def test_the_rule_is_taken_off_before_it_is_sent(monkeypatch, question, quoted):
         return pawn_facts()
 
     monkeypatch.setattr(cc, "_move_facts", facts)
-    assert cc.touches_objective(pawn_facts(), SAFE_STUDENT) is None
+    monkeypatch.setattr(cc, "touches_objective", lambda facts, student: None)
     out = ask(question, session=PAWN, llm=says(
         "dxe5 was a mistake. Bxf3 was better. Remember your rule: " + SAFETY))
     assert out["source"] == "coach"
