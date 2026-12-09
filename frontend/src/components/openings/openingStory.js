@@ -82,7 +82,7 @@ export function buildStory(rec, lessonSteps = null) {
   const played = arrowOf("played", "amber");
   const better = arrowOf("better", "green");
 
-  if (kind === "plans" || (!played && !better)) {
+  if (kind === "plans" || kind === "play" || (!played && !better)) {
     const sans = lessonSteps?.length ? lessonSteps.map((s) => s.move) : board.line_san;
     const line = walk(START_FEN, sans);
     if (!line.length) {

@@ -31,15 +31,6 @@ function shortDate(iso) {
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-/* Where the student is with this objective. Never claims improvement. */
-const STATUS_NOTE = {
-  in_progress: "You have started this one.",
-  studied: "You have opened this lesson. Next is practice.",
-  practised_assisted: "You practised this with help. Next, try it alone.",
-  practised_independently: "You practised this on your own.",
-  still_recurring: "You have worked on this, and it came up again in a newer game.",
-};
-
 /* The server does not check the model game: the first lookup takes seconds, so
    the page asks after it has drawn and shows the link only on a yes. */
 function useModelGame(watch) {
@@ -71,7 +62,7 @@ function useModelGame(watch) {
    line on into the middlegame. Every other kind already has its story. */
 function usePlansLine(rec) {
   const [steps, setSteps] = useState(null);
-  const key = rec?.objective?.kind === "plans" ? rec?.opening?.lesson_key : null;
+  const key = ["plans", "play"].includes(rec?.objective?.kind) ? rec?.opening?.lesson_key : null;
   const color = rec?.opening?.player_color;
   useEffect(() => {
     setSteps(null);
@@ -126,7 +117,6 @@ function Session({ rec, reduce, onStart }) {
   const play = rec.practice?.play_with_coach;
   const opening = rec.opening;
   const evidence = (rec.evidence || []).length >= 2 ? rec.evidence.slice(0, 3) : [];
-  const note = STATUS_NOTE[rec.status];
 
   return (
     <section
@@ -136,6 +126,11 @@ function Session({ rec, reduce, onStart }) {
     >
       <div className="lg:col-start-2 lg:pt-2">
         <p className="cg-eyebrow">Your next session</p>
+        {rec.because && (
+          <p className="mt-2 text-body text-muted-foreground" data-testid="opening-because">
+            {rec.because}
+          </p>
+        )}
         <h2 className="mt-2 font-heading text-title font-semibold sm:text-display">
           {rec.objective.title}
         </h2>
@@ -152,7 +147,11 @@ function Session({ rec, reduce, onStart }) {
 
       <div className="lg:col-start-2">
         <p className="max-w-[34rem] text-lead text-foreground/90">{rec.objective.why}</p>
-        {note && <p className="mt-3 text-note font-semibold text-foreground/80">{note}</p>}
+        {rec.status_text && (
+          <p className="mt-3 text-note font-semibold text-foreground/80" data-testid="opening-status">
+            {rec.status_text}
+          </p>
+        )}
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           {rec.cta?.href && (
