@@ -4615,6 +4615,7 @@ const CoachPlay = ({ user }) => {
           session={session}
           practiceVerdict={practiceVerdict}
           practiceObjective={practiceMode ? practicePosition : null}
+          sessionObjective={sessionObjective}
           sessionMoment={sessionMoment}
           momentReplying={momentReplying}
           onAnswerSessionMoment={answerSessionMoment}

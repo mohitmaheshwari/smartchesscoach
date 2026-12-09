@@ -710,3 +710,81 @@ def test_the_goal_says_what_to_do_and_counts_nothing():
         assert "day " not in line.lower(), topic
         assert len(line.split()) <= 30, topic
         assert line[0].isupper() and line.rstrip().endswith("."), topic
+
+
+# --------------------------------------------------------------------------
+# The false material claim must not reach the student through practice either.
+# Reviewer, 2026-12-09, item 2.
+# --------------------------------------------------------------------------
+
+FREE_KNIGHT_FEN = "r1bqkb1r/pppp1ppp/2n5/4p1N1/2B1n3/8/PPPP1PPP/RNBQK2R w KQkq - 0 5"
+
+
+def test_practice_no_longer_tells_him_a_move_is_proved_to_win_material():
+    """The sentence itself, which is the only guaranteed fix.
+
+    Both board provers available on this path were measured against
+    FREE_KNIGHT_FEN and NEITHER rejects the bad nomination Nxe4:
+    `forced_material_gain` scores it +300 and `material_by_the_end_of` scores
+    it +300 as well, because the refutation (d5, forking bishop and knight)
+    lands a ply past their horizon. A claim that cannot be made good has to
+    stop being made.
+    """
+    from services.objective_practice import grade_attempt
+
+    graded = grade_attempt(
+        {"topic_key": "missed_tactic", "fen": FREE_KNIGHT_FEN,
+         "target_moves": ["g5e4"]},
+        "Nxf7",
+    )
+    assert graded["verdict"] == "not_met"
+    said = graded["coaching"]
+    assert "wins material" not in said, said
+    assert "prove" not in said.lower(), said
+    # It still names the move, so the lesson survives the correction.
+    assert "Nxe4" in said, said
+
+
+def test_a_nudge_never_asserts_material_is_there():
+    from services.objective_practice import practice_hint
+
+    # With no square to point at, the old fallback asserted material.
+    nudge = practice_hint({"topic_key": "missed_tactic", "target_moves": []})
+    assert "material" not in nudge.lower(), nudge
+    assert nudge, "a nudge with nothing to point at should still say where to look"
+
+
+def test_a_nomination_that_loses_material_is_never_served():
+    """Nxh7 grabs a pawn and the rook takes the knight. Not practice."""
+    from services.objective_practice import _moves_that_actually_win
+
+    assert _moves_that_actually_win(FREE_KNIGHT_FEN, ["g5h7"]) == []
+
+
+def test_the_payoff_gate_is_honest_about_what_it_cannot_catch():
+    """Pinned as a measurement, not as a wish.
+
+    If a future change makes this gate reject Nxe4, that is an improvement and
+    this test should be updated deliberately -- not left asserting a weakness
+    that no longer exists. It exists so nobody reads the gate as a defence
+    against the position that caused the correction.
+    """
+    from services.objective_practice import _moves_that_actually_win
+
+    assert _moves_that_actually_win(FREE_KNIGHT_FEN, ["g5e4"]) == ["g5e4"]
+
+
+def test_the_relevance_check_still_reads_the_raw_nomination():
+    """The gate must not leak into the square comparison.
+
+    Applying it inside `_tactic_targets` broke this safeguard: with no FEN on
+    the row the payoff prover returns nothing, so a student who HAD taken the
+    same piece would have been told they missed it again. Found by this file's
+    own tests.
+    """
+    from services.objective_practice import student_went_for_the_same_target
+
+    row = {"move_uci": "d7d6",
+           "tactic_opportunity": {
+               "free_material": {"coachable": True, "chances": ["c7d6"]}}}
+    assert student_went_for_the_same_target(row) is True

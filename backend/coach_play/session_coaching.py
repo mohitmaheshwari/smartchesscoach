@@ -133,8 +133,13 @@ async def session_objective(db, user_id: str) -> Dict[str, Any]:
         # is not evidence the coaching changed. What the LAST game taught the
         # coach reaches this game through the student context the AI reads at
         # the moment itself, not through this string.
-        "opening_line": ("One thing today: look for what you can win before "
-                         "anything else. I'll mostly stay out of your way."),
+        # Short on purpose. Rendered, this line and the reason beneath it
+        # share the coaching sheet's collapsed peek on a phone -- about 130px
+        # -- and the earlier wording pushed the reason off the bottom, so the
+        # student read what the coach had chosen and never read why.
+        # "One thing today:" was the filler that cost the line.
+        "opening_line": ("Look for what you can win before anything else. "
+                         "I'll mostly stay out of your way."),
         "carry": carry,
         "from_last_session": last,
         "speaking_budget": SPEAKING_BUDGET_PER_GAME,

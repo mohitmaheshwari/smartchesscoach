@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,62 @@ def _tactic_targets(row: Mapping[str, Any]) -> Optional[List[str]]:
             for uci in part.get("chances") or []:
                 if isinstance(uci, str) and uci and uci not in moves:
                     moves.append(uci)
+    # NOT payoff-gated here. `student_went_for_the_same_target` reads this to
+    # compare destination SQUARES -- a relevance check, not a claim about
+    # winning anything -- and gating it there made that safeguard silently
+    # weaker (it broke two of its own tests, which is how this was caught).
+    # The payoff gate belongs where the nomination is served to the student as
+    # a move to find: see `_moves_that_actually_win` in
+    # `select_practice_situation`.
     return moves or None
+
+
+def _moves_that_actually_win(fen: Optional[str],
+                             moves: Sequence[str]) -> List[str]:
+    """Keep only the nominations that pay off against the opponent's best reply.
+
+    The detector's `chances` list establishes that nothing recaptures on the
+    square. That is not the same claim as "this wins material", and on
+    2026-12-09 the difference reached a student as a false sentence. The same
+    list feeds this surface, so the same correction belongs here.
+
+    `forced_material_gain` is the existing payoff prover (services/
+    tactic_payoff.py) -- exhaustive over every opponent reply plus the mover's
+    best follow-up capture, board only, no engine. It is what the drill serve
+    gate already runs on, and it was simply never applied at this selection
+    point.
+
+    Measured honestly on
+    `r1bqkb1r/pppp1ppp/2n5/4p1N1/2B1n3/8/PPPP1PPP/RNBQK2R w KQkq - 0 5`:
+    this prover scores the bad nomination Nxe4 at **+300** and does NOT reject
+    it, because the refutation (d5, forking bishop and knight) costs the piece
+    a ply beyond its horizon. It does reject Nxh7 at -100. So this gate removes
+    nominations that provably lose material; it is NOT a defence against that
+    specific position, and the wording in `grade_attempt` carries that weight
+    instead. Deepening the search would be a new prover, which is out of scope.
+    """
+    if not fen or not moves:
+        return []
+    import chess
+
+    from services.tactic_payoff import MIN_TACTIC_GAIN_CP, forced_material_gain
+
+    try:
+        board = chess.Board(str(fen))
+    except ValueError:
+        return []
+
+    kept: List[str] = []
+    for uci in moves:
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            continue
+        gain = forced_material_gain(board, move,
+                                    give_up_below=MIN_TACTIC_GAIN_CP)
+        if gain is not None and gain >= MIN_TACTIC_GAIN_CP:
+            kept.append(uci)
+    return kept
 
 
 OBJECTIVES: Dict[str, PracticeObjective] = {
@@ -450,6 +505,14 @@ async def select_practice_situation(db, user_id: str,
             skipped_served += 1
             continue
         targets = objective.target_moves(row)
+        if objective.topic_key == "missed_tactic":
+            # Served to the student as a move to go and find, so it has to pay
+            # off against the opponent's best reply and not merely be
+            # unrecaptured on its square. The detector's own list does not
+            # establish that, and the difference reached a student as a false
+            # sentence on 2026-12-09.
+            targets = _moves_that_actually_win(row.get("fen_before"),
+                                               targets or [])
         if objective.topic_key == "missed_tactic" and not targets:
             # The row qualified on one branch but carries no provable move;
             # nothing to ask the student for.
@@ -573,10 +636,17 @@ def grade_attempt(situation: Mapping[str, Any], move: str) -> Dict[str, Any]:
                                  "was offering."),
                     "evidence": {"matched": normalised, "targets": targets}}
         shown = _as_san(fen, targets[0]) or targets[0]
+        # NOT "the move I can prove wins material here". That sentence shipped
+        # on 2026-12-09 and was false: the nomination it named was the worst of
+        # the position's three captures. Both board provers available here were
+        # measured against that position and neither rejects it, so the claim
+        # cannot be made good -- it can only stop being made. What IS
+        # established is what this position was selected for and what the move
+        # takes, and that is all this says now.
         return {"verdict": "not_met",
-                "coaching": (f"The move I can prove wins material here is "
-                             f"{shown}. Yours may well be playable too — this "
-                             f"position was about spotting that one."),
+                "coaching": (f"The move this position was about is {shown}. "
+                             f"Yours may well be playable too — this one was "
+                             f"about spotting that."),
                 "evidence": {"played": normalised or played, "targets": targets}}
 
     return {"verdict": "unmeasured",
@@ -880,5 +950,8 @@ def practice_hint(situation: Mapping[str, Any]) -> str:
         square = str(targets[0])[2:4] if targets and len(str(targets[0])) >= 4 else ""
         if square:
             return f"Something is available on {square}. Work out what gets there."
-        return "There is material to be won here. Check every capture first."
+        # Was "There is material to be won here", which is the same unsupported
+        # material claim in a nudge. With no square to point at, the honest
+        # nudge is where to look.
+        return "Check every capture before anything else."
     return ""

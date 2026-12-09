@@ -37,6 +37,7 @@ import GeometryMomentCard from "@/components/coach/GeometryMomentCard";
 import EmotionalStateIndicator from "@/components/coach/EmotionalStateIndicator";
 import OpeningGuidePanel from "@/components/coach/OpeningGuidePanel";
 import SessionMomentCard from "@/components/coach/SessionMomentCard";
+import SessionObjectiveCard from "@/components/coach/SessionObjectiveCard";
 import { FlagMoveButton, InlineFlag } from "@/components/shared/FlagMoveDialog";
 import {
   OpeningTeachingOffer,
@@ -951,6 +952,9 @@ const CoachPlaySidebar = ({
      one move it was about (docs/objective_practice_connection_scope.md) */
   practiceObjective,
   practiceVerdict,
+  /* what this session is about and why, composed by the backend since the
+     pilot shipped and rendered by nobody until now */
+  sessionObjective,
   sessionMoment,
   momentReplying = false,
   onAnswerSessionMoment,
@@ -1163,12 +1167,12 @@ const CoachPlaySidebar = ({
                 }`}
                 data-testid="practice-objective-card"
               >
-                <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-semibold mb-1.5">
+                <p className="text-meta uppercase tracking-[0.2em] text-muted-foreground font-semibold mb-1.5">
                   {practiceVerdict ? "Your move" : "Your own game"}
                 </p>
                 {practiceVerdict?.coaching ? (
                   <p
-                    className="text-[13.5px] leading-relaxed text-foreground"
+                    className="text-note leading-relaxed text-foreground"
                     data-testid="practice-verdict"
                   >
                     {practiceVerdict.coaching}
@@ -1176,12 +1180,12 @@ const CoachPlaySidebar = ({
                 ) : (
                   <>
                     {practiceObjective.recall && (
-                      <p className="text-[13px] leading-relaxed text-muted-foreground">
+                      <p className="text-note leading-relaxed text-muted-foreground">
                         {practiceObjective.recall}
                       </p>
                     )}
                     {practiceObjective.question && (
-                      <p className="text-[13.5px] leading-relaxed text-foreground mt-1.5">
+                      <p className="text-note leading-relaxed text-foreground mt-1.5">
                         {practiceObjective.question}
                       </p>
                     )}
@@ -1205,21 +1209,38 @@ const CoachPlaySidebar = ({
                 live coaching leads and the goal is one scroll away. On
                 desktop (lg) the column is tall enough for both, so the
                 original order stands. */}
-            {session?.session_goal?.text && !gameOver && (
+            {/* Two sources, never both. When the coach has an objective for
+                this session it says what it is watching for AND why, from the
+                student's own practice attempts and their own words last time
+                — so that card replaces this one rather than sitting under it.
+                Showing both gave the student two goal cards disagreeing about
+                what today was about. Outside the pilot `sessionObjective` is
+                absent and the older focus text below is exactly what it has
+                always been. */}
+            {sessionObjective?.has_objective && !gameOver ? (
+              <SessionObjectiveCard
+                objective={sessionObjective}
+                className={
+                  (session?.move_history?.length || 0) > 0
+                    ? "order-last lg:order-none"
+                    : ""
+                }
+              />
+            ) : session?.session_goal?.text && !gameOver ? (
               <div
                 className={`rounded-lg border border-border bg-muted/30 px-3.5 py-3${
                   (session?.move_history?.length || 0) > 0 ? " order-last lg:order-none" : ""
                 }`}
                 data-testid="session-goal-card"
               >
-                <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-semibold mb-1.5">
+                <p className="text-meta uppercase tracking-[0.2em] text-muted-foreground font-semibold mb-1.5">
                   Today's goal
                 </p>
-                <p className="text-[13.5px] leading-relaxed text-foreground">
+                <p className="text-note leading-relaxed text-foreground">
                   {session.session_goal.text}
                 </p>
               </div>
-            )}
+            ) : null}
 
             {/* ═══ Before the first move ═══
                 Every coaching panel below is gated on something that only
@@ -1258,7 +1279,15 @@ const CoachPlaySidebar = ({
                 2026-07-03: The "day 6 of your focus — 88 events across 178
                 games" line the user is supposed to feel. Only shown once at
                 the very start of the game (first 3 half-moves). */}
+            {/* Suppressed when the objective card is up. Rendered together
+                they said the same thing twice and the greeting said it worse
+                -- "We are still working on missed tactic. You've had 8 focus
+                moments" is a raw detector key and a number, read directly
+                under a card that already says what today is about in plain
+                words. Seen on a desktop screenshot, 2026-12-09, and it is the
+                new card that created the adjacency. */}
             {session?.session_greeting?.text &&
+             !sessionObjective?.has_objective &&
              (session?.move_history?.length ?? 0) < 3 &&
              !gameOver && (
               <div
