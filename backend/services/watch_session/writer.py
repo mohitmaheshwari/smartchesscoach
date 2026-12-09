@@ -81,7 +81,7 @@ Hard rules:
 - OPPONENT'S MISTAKE (the side to move is your opponent): the stop is about their mistake, and the lesson is still for the viewer. Say what your opponent played and the stronger move they had. If the played line happened in the game, say how you took the chance, as the facts say. If it is a missed punishment, say you could have punished it and played the move the facts give instead. The "remember" line uses the "When they ..." shape.
 - NO PATTERN NAMED (every line says "none proved"): say only which move was better and who is better at the end of each line, as the facts say. Do not give a reason, a plan or a threat: there is none in the facts.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
-- LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). When the facts say a move traps a piece, say which piece is trapped and that it has no safe square. Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
+- LOOKS-FREE stops (a line marked "this capture looks free" or "this capture looks like a fair trade"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, or that it looks like a fair trade, exactly as its facts say, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). When the facts say a move traps a piece, say which piece is trapped and that it has no safe square. Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
 
@@ -242,11 +242,19 @@ def packet(stop: Dict[str, Any]) -> Dict[str, Any]:
         if "known_trap" in tags:
             d["this is the known trap's line; it did not happen in the game"] = True
         if "looks_free" in tags:
-            d["this capture looks free: it wins material at once, but it was not played in the game. "
-              "This line shows why it fails"] = True
-            d["named_patterns"] = [n.replace(f"{b['san']} by", f"{b['san']} (looks free) by", 1)
-                                   .replace("is a free piece", "wins material at once", 1)
-                                   if n.startswith(b["san"] + " by") else n for n in d["named_patterns"]]
+            # 9.10 (2026-12-09): any capture that loses nothing on the exchange, so an even
+            # trade is told as a trade, never as free (capture_gain is in centipawns;
+            # stops made before 9.10 have none and all won material at once).
+            gain = stop.get("capture_gain")
+            if gain is None or gain >= 100:
+                d["this capture looks free: it wins material at once, but it was not played in the game. "
+                  "This line shows why it fails"] = True
+                d["named_patterns"] = [n.replace(f"{b['san']} by", f"{b['san']} (looks free) by", 1)
+                                       .replace("is a free piece", "wins material at once", 1)
+                                       if n.startswith(b["san"] + " by") else n for n in d["named_patterns"]]
+            else:
+                d["this capture looks like a fair trade: on the board it loses nothing at once, but it was "
+                  "not played in the game. This line shows why it fails. Never call it free"] = True
         p[f"line starting {b['san']} (board: {b['label']})"] = d
     if (stop.get("opening") or {}).get("name"):
         p["opening at this position"] = stop["opening"]["name"]

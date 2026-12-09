@@ -217,12 +217,15 @@ def _walk_san(fen, sans):
     return walk(board, moves, board.turn, max_plain=len(moves)), board.turn
 
 
-def test_a_natural_capture_that_wins_on_the_exchange_looks_free():
-    free = looks_free(chess.Board(PANOV), [("b3b7", 0.49), ("c4d5", 0.25), ("g1f3", 0.12), ("c1e3", 0.09)])
-    # cxd5 also wins the d5 pawn on the exchange (it was the game move, and good); Nf3 is
-    # not a capture; Be3 is under the bar. Whether a looks-free capture FAILS is the engine's call.
-    assert [u for u, _ in free] == ["b3b7", "c4d5"]
-    assert looks_free(chess.Board(PANOV), [("b3b7", 0.05)]) == []     # not natural enough
+def test_every_capture_that_loses_nothing_on_the_exchange_is_tried():
+    # 9.10 (Mohit, 2026-12-09): any capture, whether or not Maia finds it natural; the
+    # engine decides whether its line is bad for the taker. Maia's probability rides along.
+    free = looks_free(chess.Board(PANOV), [("b3b7", 0.49), ("c4d5", 0.25), ("g1f3", 0.12)])
+    assert sorted(free) == [("b3b7", 0.49), ("c3d5", 0.0), ("c4d5", 0.25)]
+    # A capture that loses material on the exchange is left out: Qxd5 exd5.
+    assert looks_free(chess.Board("4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1"), []) == []
+    # An even trade is tried (Nxd5 Nxd5): it can still fail later in the line.
+    assert looks_free(chess.Board("4k3/8/5n2/3n4/8/2N5/8/4K3 w - - 0 1"), []) == [("c3d5", 0.0)]
 
 
 def test_the_loss_must_show_within_three_replies():
@@ -321,6 +324,16 @@ def _looks_free_stop():
                                captures=[{"i": 0, "san": "hxg5", "by": "mover", "took": "knight"}],
                                other_lost=["knight"])],
             "trap": None}
+
+
+def test_an_even_trade_capture_is_told_as_a_trade_never_as_free():
+    # 9.10: a capture that wins nothing on the exchange is still taught, but not as "free".
+    stop = {**_looks_free_stop(), "capture_gain": 0}
+    line = packet(stop)["line starting hxg5 (board: looks_free)"]
+    assert any("looks like a fair trade" in k for k in line)
+    assert not any("looks free" in k for k in line)
+    old = packet(_looks_free_stop())["line starting hxg5 (board: looks_free)"]   # stops made before 9.10
+    assert any("this capture looks free" in k for k in old)
 
 
 def test_a_looks_free_line_that_ends_in_mate_is_mate_allowed():
