@@ -94,7 +94,21 @@ def _coaching_context_flag_enabled() -> bool:
     ).lower() == "true"
 
 
-COACHING_CONTEXT_ALL_ROLES = "all"
+ALL_ROLES = "all"
+
+
+def _role_matches(user_role: Optional[str], roles: set[str]) -> bool:
+    """Is this role inside a rollout list?
+
+    Shared by both rollouts on purpose. They were separate checks, and the
+    `all` sentinel had been added to only one of them -- so "open it to
+    everyone" could be set on Home's coaching context and still exclude the
+    same 2 `student` accounts from the improvement cycle, on the same page,
+    for the same student.
+    """
+    if ALL_ROLES in roles:
+        return True
+    return str(user_role or "").strip().lower() in roles
 
 
 def _coaching_context_rollout_roles() -> set[str]:
@@ -117,17 +131,29 @@ def _coaching_context_rollout_roles() -> set[str]:
 
 
 def _role_is_in_rollout(user_role: str) -> bool:
-    roles = _coaching_context_rollout_roles()
-    if COACHING_CONTEXT_ALL_ROLES in roles:
-        return True
-    return str(user_role or "").strip().lower() in roles
+    return _role_matches(user_role, _coaching_context_rollout_roles())
 
 
 def _pic_rollout_roles() -> set[str]:
+    """The roles the personal improvement cycle is open to.
+
+    Two things were wrong here and both failed silently against the student.
+
+    `all` was not understood, so the one phrase that means "everyone" worked
+    on the Home coaching context and did nothing here.
+
+    The entries were not lower-cased, unlike every other rollout list in this
+    module, so `PERSONAL_IMPROVEMENT_CYCLE_ROLES=Admin,User` would have been
+    set, read back, logged as set -- and matched nobody, because the role is
+    normalised to lower case before the comparison. Nothing would have said
+    so.
+
+    The default is unchanged, so this on its own opens nothing.
+    """
     raw = os.environ.get(
         "PERSONAL_IMPROVEMENT_CYCLE_ROLES", "admin,super_admin"
     )
-    return {role.strip() for role in raw.split(",") if role.strip()}
+    return {role.strip().lower() for role in raw.split(",") if role.strip()}
 
 
 def _pic_fields_eligible(user_role: Optional[str]) -> bool:
@@ -151,7 +177,8 @@ def _pic_fields_eligible(user_role: Optional[str]) -> bool:
     # and match nothing; there that fails safe (excluded), here it would fail
     # closed against the player.
     normalised = str(user_role or "").strip().lower() or "user"
-    return _pic_flag_enabled() and normalised in _pic_rollout_roles()
+    return _pic_flag_enabled() and _role_matches(
+        normalised, _pic_rollout_roles())
 
 
 def _instruction_fields_eligible(user_role: Optional[str]) -> bool:
