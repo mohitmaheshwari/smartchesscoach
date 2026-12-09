@@ -58,6 +58,10 @@ class FakeCollection:
     def update_one(self, selector, update, **_kw):
         self.updates.append((selector, update))
 
+    def find_one(self, query, *_a, **_kw):
+        return next((r for r in self.rows
+                     if all(r.get(k) == v for k, v in query.items())), None)
+
     def count_documents(self, _query=None, **_kw):
         return len(self.rows)
 
@@ -127,3 +131,41 @@ class TestReaperTargetsTheStuckRow:
         db = FakeDB(two_rows_for_one_game())
         analysis_worker.cleanup_stuck_jobs(db)
         assert all("game_id" in s for s, _ in db.games.updates)
+
+
+class TestAPublishedGameIsNotReadAgain:
+    """2026-12-10: a worker killed after publishing left its row in
+    "processing", and the reset sent the game back to be read a second time."""
+
+    STARTED = datetime.now(timezone.utc) - timedelta(minutes=40)
+
+    def reap(self, game):
+        db = FakeDB([{"_id": "r", "game_id": "g1", "status": "processing",
+                      "last_heartbeat": self.STARTED,
+                      "started_at": self.STARTED, "worker_id": "worker-1"}])
+        db.games = FakeCollection([{"game_id": "g1", **game}] if game else [])
+        analysis_worker.cleanup_stuck_jobs(db)
+        (selector, update), = db.analysis_queue.updates
+        assert selector == {"_id": "r"}
+        return update["$set"]["status"], db
+
+    def test_published_by_this_run_is_closed(self):
+        done = self.STARTED + timedelta(minutes=1)
+        status, db = self.reap({"is_analyzed": True, "analyzed_at": done})
+        assert status == "completed"
+        assert db.games.updates == [], "the review must not go back to retrying"
+
+    def test_times_without_a_zone_still_compare(self):
+        done = (self.STARTED + timedelta(minutes=1)).replace(tzinfo=None)
+        status, _ = self.reap({"is_analyzed": True, "analyzed_at": done})
+        assert status == "completed"
+
+    def test_a_game_sent_back_on_purpose_is_still_read(self):
+        old = self.STARTED - timedelta(days=30)
+        status, _ = self.reap({"is_analyzed": True, "analyzed_at": old})
+        assert status == "pending"
+
+    def test_an_unpublished_game_is_still_read(self):
+        assert self.reap({"is_analyzed": False})[0] == "pending"
+        assert self.reap({"is_analyzed": True})[0] == "pending"
+        assert self.reap(None)[0] == "pending"
