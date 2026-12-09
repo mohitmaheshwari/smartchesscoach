@@ -203,6 +203,22 @@ async def get_student_progress(user: User = Depends(get_current_user)):
     return await build(db, user.user_id)
 
 
+class JourneyAnswer(BaseModel):
+    insight_id: str
+    answer: str
+
+
+@router.post("/progress/student/answer")
+async def answer_the_coach(body: JourneyAnswer, user: User = Depends(get_current_user)):
+    """The student answers a question on Your Chess Journey (services/journey.py)."""
+    from services.journey import answer
+
+    out = await answer(db, user.user_id, body.insight_id, body.answer)
+    if out is None:
+        raise HTTPException(status_code=404, detail="That question is no longer open.")
+    return out
+
+
 @router.get("/progress/real")
 async def get_real_progress(user: User = Depends(get_current_user)):
     """

@@ -45,7 +45,7 @@ from db_filters import ACTIVE_GAMES_FILTER
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = "progress_student.v1"
+SCHEMA_VERSION = "progress_student.v2"
 
 # Games each side of the start date before a comparison is attempted. The same
 # 20 that services.player_coach_habit.PROGRESS_NOW already uses for "now".
@@ -468,8 +468,8 @@ def change_section(objective: Optional[Mapping[str, Any]],
         return say("no_games_since", "No new games to look at yet.",
                    f"We started on this on {day}. Play a few games and I will look for it in them.")
     if counts is None:
-        return say("not_measured", "I cannot measure this one from your games.",
-                   f"You have played {_n(played, 'game')} since {day}. I will not guess.")
+        return say("not_measured", "This one is hard to see from the board alone.",
+                   f"You have played {_n(played, 'game')} since {day}. Tell me how it felt, and I will look with you.")
 
     rows = list(counts["since"])
     seen = len(rows)
@@ -486,8 +486,8 @@ def change_section(objective: Optional[Mapping[str, Any]],
     if topic not in VERDICT_ALLOWED:
         if seen < ENOUGH_GAMES:
             return say("not_enough", "Not enough games yet.", too_few, fact, game)
-        return say("counted", "What I have counted so far.",
-                   "I can count this one, but I cannot say for sure whether it is changing.", fact, game)
+        return say("counted", "This is what I have seen so far.",
+                   "I cannot say for sure yet whether it is changing.", fact, game)
 
     status = verdict_on_change(counts["before"], rows)
     if status == "steadier":
@@ -509,11 +509,11 @@ _IN_GAMES = {
     "steadier": ("shown", "It goes wrong less often now, with nobody helping."),
     "slipping": ("not_yet", "Not yet. It went wrong more often lately."),
     "no_clear_change": ("not_yet", "Not yet. About the same as before."),
-    "counted": ("unknown", "I can count it, but not call it yet."),
+    "counted": ("unknown", "I have seen it come up. It is too early to say more."),
     "not_enough": ("unknown", "Not enough games yet."),
     "too_close": ("unknown", "Too early to call."),
     "no_games_since": ("unknown", "No new games to look at yet."),
-    "not_measured": ("unknown", "I cannot measure this one from your games."),
+    "not_measured": ("unknown", "This one is hard to see from the board alone."),
     "unavailable": ("unknown", "I could not check this just now."),
 }
 
@@ -549,7 +549,12 @@ def steps_section(practice: Optional[Mapping[str, int]],
     return rows
 
 
-async def build(db, user_id: str) -> Dict[str, Any]:
+async def read_base(db, user_id: str) -> Dict[str, Any]:
+    """Everything the coach knows before he starts to think about it.
+
+    One read for the page and for the letter behind it (services.journey), so
+    the two can never be about different objectives.
+    """
     from services import player_coach_file as pcf
     from services.coaching_objective import active_objective
     from services.objective_practice import recent_strengths
@@ -579,14 +584,44 @@ async def build(db, user_id: str) -> Dict[str, Any]:
         logger.warning("progress_student: level comparison unavailable (%s)", str(exc)[:160])
         game_read = None
 
-    change = change_section(objective, own, counts_ok, counts)
+    _, development = await _safe("development", _development(db, user_id, objective))
+    return {
+        "games": games, "objective_ok": objective_ok, "objective": objective, "moments": moments,
+        "counts": counts, "practice": practice, "development": development, "coach_file": doc,
+        "change": change_section(objective, own, counts_ok, counts),
+        "strengths": strengths_for(topic or None, moments, game_read),
+    }
+
+
+async def _development(db, user_id: str, objective: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Lane DEVELOPMENT's part of the page (P2_contract.md, section 9)."""
+    try:
+        from services.journey_development import development_for
+    except ImportError:
+        return None
+    return await development_for(db, user_id, objective)
+
+
+async def build(db, user_id: str) -> Dict[str, Any]:
+    from services import journey
+
+    base = await read_base(db, user_id)
+    _, page = await _safe("journey", journey.for_page(db, user_id, base))
+    page = page or dict(journey.EMPTY)
+    games, objective, topic = base["games"], base["objective"], str((base["objective"] or {}).get("topic_key") or "")
     return {
         "schema_version": SCHEMA_VERSION,
-        "stage": stage_for(games, bool(objective or moments)),
+        "stage": stage_for(games, bool(objective or base["moments"])),
         "games": games,
-        "working_on": working_on_section(objective_ok, objective, counts, (games or {}).get("read")),
-        "change": change,
-        "steps": steps_section(practice, change),
-        "strengths": strengths_for(topic or None, moments, game_read),
-        "other_habits": other_habits(doc, topic or None),
+        "note": page["note"],
+        "player": page["player"],
+        "situations": page["situations"],
+        # Until the coach has looked, what was already known stands in.
+        "strengths": page["strengths"] or base["strengths"],
+        "charts": page["charts"],
+        "development": base["development"],
+        "working_on": working_on_section(base["objective_ok"], objective, base["counts"], (games or {}).get("read")),
+        "change": base["change"],
+        "steps": steps_section(base["practice"], base["change"]),
+        "other_habits": other_habits(base["coach_file"], topic or None),
     }

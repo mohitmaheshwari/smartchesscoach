@@ -1,0 +1,720 @@
+"""Your Chess Journey: what the coach has come to understand about one student.
+
+chessguru_tasks/P2_contract.md is the shape of everything this returns.
+
+  services.journey_evidence   what his games show, as true sentences
+  services.journey_note       the coach's letter about them, written and checked
+  this module                 puts the two together, keeps the result, and
+                              decides when there is something new to say
+
+Nothing here is a new store: the finished page is kept in the student's coach
+file (`player_coach_files.journey`), and what he answers goes to
+`reflection_sessions`, where every coach already looks for what he has said.
+
+A page load never waits for the AI. It shows what is kept, and when that is out
+of date one refresh runs behind it. "What we are working on" is only ever
+services.coaching_objective.active_objective, the answer Home and Learn give.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import time
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from services import journey_evidence as je
+from services import journey_note as jn
+
+logger = logging.getLogger(__name__)
+
+VERSION = "journey.v1"
+SURFACE = "journey"                 # reflection_sessions.surface
+FEW_GAMES = 5                       # below this the coach does not hold forth
+FIRST_LOOK_S = 5.0                  # a first visit waits this long for the cards
+TRY_AGAIN_S = 600                   # the same evidence is not read twice in this time
+RETRY_NOTE_AFTER = timedelta(hours=1)
+SETTLE = timedelta(minutes=2)       # quiet time before a batch of new games is read
+CLAIM_FOR = timedelta(minutes=5)
+NEW_GAMES_FOR_A_LETTER = 5
+MOST_NOTES = 14
+
+_running: Dict[str, asyncio.Task] = {}
+_tried: Dict[str, Tuple[str, float]] = {}
+
+
+def _coll(db: Any) -> Any:
+    from services.player_coach_file import COLLECTION
+
+    return db[COLLECTION]
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# --------------------------------------------------------------------------
+# what his lost games turned on (services.student_evidence, with the moves)
+# --------------------------------------------------------------------------
+_TURNED_ON = {
+    "piece_safety": "a piece of yours could be taken",
+    "king_safety": "your king was under attack and you did not deal with it",
+    "missed_tactic": "there was something to win and you did not see it",
+    "time_management": "your time ran out in a game you were not losing",
+}
+
+
+def losses(games: Sequence[je.Row], rows: je.Moves) -> List[Dict[str, Any]]:
+    from services.player_coach_habit import EVIDENCE_GAMES, HABIT_GAMES
+    from services.student_evidence import MIN_LOST, _ran_out_of_time, _topic_of, _turning_move, taken_piece
+
+    window = games[:HABIT_GAMES]
+    lost = [g for g in window if je.user_lost(g)]
+    found: Dict[str, List[je.Row]] = defaultdict(list)
+    for g in lost:
+        mine = rows[g["game_id"]]
+        if _ran_out_of_time(g, mine):
+            found["time_management"].append(mine[-1])
+            continue
+        i = _turning_move(mine, g.get("user_color") or "white")
+        if i is not None:
+            topic = "piece_safety" if taken_piece(mine[i], mine[i + 1]) else _topic_of(mine[i])
+            if topic:
+                found[topic].append(mine[i])
+    if len(lost) < MIN_LOST or not found:
+        return []
+    topic, at = max(found.items(), key=lambda kv: len(kv[1]))
+    if len(at) < EVIDENCE_GAMES or len(at) * 5 < len(lost):
+        return []
+    return [je.fact(
+        "thinking.losses", "thinking", "difficulty", "One thing keeps turning your games",
+        f"You lost {len(lost)} of your last {len(window)} games. In {len(at)} of those {len(lost)}, the game turned "
+        f"when {_TURNED_ON[topic]}.",
+        sure="clear" if len(at) * 5 >= len(lost) * 2 else "likely",
+        other="I haven't found one thing that links the others.", at=at, topic=topic,
+        counts=[je.count("Lost games that turned on it", len(at), len(lost), False)],
+        how="For each game you lost, I look at the last moment you were still about level, and at the move you played "
+            "there.",
+        ask=je.ask("Does that match how those games felt?", "Yes, I know that feeling", "No, it surprises me"),
+        next={"text": "It is worth a look at one of them together.", "label": "Look at one", "href": None}, weight=3.5)]
+
+
+# --------------------------------------------------------------------------
+# practice, and what has changed since
+# --------------------------------------------------------------------------
+def learning(objective: Optional[Mapping[str, Any]], practice: Optional[Mapping[str, int]],
+             change: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    from services.progress_student import title_for
+
+    out: List[Dict[str, Any]] = []
+    if objective and practice and practice.get("tried", 0) >= 3:
+        tried, alone = practice["tried"], practice["found_alone"]
+        able = alone * 2 >= tried
+        title = title_for(objective)
+        out.append(je.fact(
+            "learning.practice", "learning", "learning",
+            "You can find it when you are looking for it" if able else "This one still needs some help",
+            f"You have tried {tried} practice positions on {title[:1].lower()}{title[1:]}, and found {alone} of them "
+            "with no hint.",
+            may_mean=("You seem to know the idea. Noticing it in a game, when nobody tells you to look, is a different "
+                      "skill, and that is what we are after next." if able else
+                      "You may know the idea but not yet what it looks like on the board."),
+            other=None if able else "Or the positions were simply hard ones.",
+            counts=[je.count("Found with no hint", alone, tried, True)],
+            next={"text": "A few more positions will help it stick.", "label": "Practise", "href": "/learn"}, weight=2))
+    if change and change.get("fact"):
+        really = change.get("status") in ("steadier", "slipping")
+        out.append(je.fact(
+            "lately.objective", "learning", "change" if really else "lately", change.get("headline") or "",
+            f"{change['fact']} {change.get('headline') if really else 'It is too early to say if that is a change.'}",
+            sure="likely" if really else "wondering", weight=2.5 if really else 1.5))
+    return out
+
+
+def lately(charts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Only where lately really looks different from before."""
+    out = []
+    for chart in charts:
+        if chart["too_few"]:
+            continue
+        was, now = chart["bars"]
+        p = was["part"] / was["whole"]
+        if min(je.odds(now["part"], now["whole"], p), je.odds(now["part"], now["whole"], p, at_least=False)) < 0.05:
+            out.append(je.fact(
+                f"lately.{chart['key']}", "learning", "lately", chart["title"],
+                f"{chart['what_it_says']} In the {was['games']} games before that it was {was['part']} of "
+                f"{was['whole']}. It is too early to call that a change.", sure="wondering", weight=2))
+    return out
+
+
+# --------------------------------------------------------------------------
+# putting it together
+# --------------------------------------------------------------------------
+_USE = {
+    "thinking.punishes": "So I can ask more of you: not only taking what they give, but making them give it.",
+    "time.back": "We can use that time on the two or three moves that really matter.",
+    "time.calm": "You don't need to fear a tight finish, so play for the win.",
+    "preferences.castles": "With your king already safe, we can talk about what to do next.",
+    "situation.winning": "So we can work on getting good positions, knowing you'll finish them.",
+    "situation.losing": "That fight is worth keeping. We'll use it earlier in the game too.",
+}
+
+
+def _topic(value: Any) -> str:
+    from services.student_briefing import _SAME_TOPIC
+
+    return _SAME_TOPIC.get(str(value or ""), str(value or ""))
+
+
+def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Row], *,
+                 objective: Optional[Mapping[str, Any]] = None, practice: Optional[Mapping[str, int]] = None,
+                 change: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """Every fact, and every situation card, for one student. Pure."""
+    charts = je.charts(games, rows)
+    facts = (losses(games, rows) + je.thinking(games, rows) + je.time_use(games, rows) + je.judgment(games, rows)
+             + je.preferences(games, rows) + learning(objective, practice, change) + lately(charts))
+    return {"facts": sorted(facts, key=lambda f: -f["weight"]), "charts": charts,
+            "cards": sorted(je.situations(games, rows, listed), key=lambda c: -c["weight"]),
+            "moves": je.good_moves(games, rows)}
+
+
+def _as_insight(card: Mapping[str, Any]) -> Dict[str, Any]:
+    return je.fact(
+        f"situation.{card['key']}", "situations",
+        {"good": "strength", "watch": "difficulty"}.get(card["tone"], "noticed"), card["title"], card["what_i_see"],
+        sure="wondering" if card["tone"] == "watch" else "likely", may_mean=card["what_it_may_mean"],
+        counts=[je.count(card["title"], card["part"], card["whole"], card["tone"] == "good")] if card["whole"] else [],
+        at=card["at"], weight=card["weight"],
+        ask=je.ask("Does it feel that way to you?", "Yes, it does", "No, not really")
+        if card["tone"] == "watch" else None)
+
+
+def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
+            earlier: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+    """Which fact goes where, so that nothing is said twice on one page.
+
+    Difficulties, likings and open questions go to The Player Behind the Moves;
+    what he does well goes to strengths, unless its dimension would be empty.
+    `earlier` is the v1 strengths list.
+    """
+    own = _topic((objective or {}).get("topic_key"))
+    situation = next((c for c in got["cards"] if c["tone"] != "neutral"), None)
+    facts = list(got["facts"]) + ([_as_insight(situation)] if situation else [])
+    chosen, strengths = [], []
+    for key, _ in je.DIMENSIONS:
+        mine = [f for f in facts if f["dimension"] == key and not f["id"].startswith("lately.")]
+        show = [f for f in mine if f["kind"] != "strength"][:2] or [f for f in mine if f["kind"] == "strength"][:1]
+        chosen += show
+        strengths += [f for f in mine if f["kind"] == "strength" and f not in show]
+    # Never praise the very thing the page says to work on.
+    strengths = [f for f in strengths if not own or _topic(f["topic"]) != own]
+    return {"insights": chosen, "situation_cards": [c for c in got["cards"] if c is not situation],
+            "strong_facts": strengths, "good_moves": got["moves"], "level": [e for e in earlier if e["kind"] == "level"],
+            "moments": [e for e in earlier if e["kind"] == "moment"] if not got["moves"] else []}
+
+
+def _examples_for(rows: Sequence[je.Row], most: int = 2) -> List[je.Row]:
+    """The moves worth showing: one a game, those the board can explain first."""
+    out, games = [], set()
+    for row in sorted(rows, key=lambda r: je.loose_piece(r) is None):
+        if row.get("game_id") not in games:
+            games.add(row.get("game_id"))
+            out.append(row)
+        if len(out) >= most:
+            break
+    return out
+
+
+def _key(row: je.Row) -> Tuple[Any, Any]:
+    return row.get("game_id"), row.get("move_number")
+
+
+async def _better_moves(db: Any, wanted: Sequence[je.Row]) -> Dict[Tuple[Any, Any], str]:
+    """The engine's move for a few positions: a handful of games, by id."""
+    ids = list({r["game_id"] for r in wanted})[:20]
+    if not ids:
+        return {}
+    numbers = list({r["move_number"] for r in wanted})
+    found = await db.game_analyses.aggregate([
+        {"$match": {"game_id": {"$in": ids}}},
+        {"$project": {"_id": 0, "game_id": 1, "rows": {"$map": {
+            "input": {"$filter": {"input": {"$ifNull": ["$stockfish_analysis.move_evaluations", []]}, "as": "m",
+                                  "cond": {"$and": [{"$in": ["$$m.move_number", numbers]},
+                                                    {"$ne": ["$$m.is_opponent_move", True]}]}}},
+            "as": "m", "in": {"n": "$$m.move_number", "fen": "$$m.fen_before", "best": "$$m.best_move"}}}}},
+    ]).to_list(None)
+    at = {(d["game_id"], m.get("n")): m for d in found for m in d.get("rows") or []}
+    # The stored position has to be the one we are about to draw.
+    return {_key(r): str(at[_key(r)]["best"]) for r in wanted if _key(r) in at and at[_key(r)].get("best")
+            and str(at[_key(r)].get("fen")).split()[:2] == str(r.get("fen_before")).split()[:2]}
+
+
+def rows_to_show(plan: Mapping[str, Any]) -> List[je.Row]:
+    return ([r for f in plan["insights"] for r in _examples_for(f["at"])]
+            + [r for c in plan["situation_cards"] for r in _examples_for(c["at"], 1)])
+
+
+def draw(plan: Mapping[str, Any], games: Sequence[je.Row], better: Mapping[Tuple[Any, Any], str],
+         answers: Mapping[str, str] = {}) -> Dict[str, Any]:
+    """The contract's `player`, `situations` and `strengths`."""
+    by_id = {g["game_id"]: g for g in games}
+
+    def show(rows: Sequence[je.Row], most: int = 2) -> List[Dict[str, Any]]:
+        return [e for e in (je.example(r, by_id.get(r["game_id"]), better_san=better.get(_key(r)))
+                            for r in _examples_for(rows, most)) if e]
+
+    dimensions = []
+    for key, title in je.DIMENSIONS:
+        insights = []
+        for f in plan["insights"]:
+            if f["dimension"] != key:
+                continue
+            boards = show(f["at"]) if f["kind"] != "strength" else []
+            step = dict(f["next"]) if f["next"] else None
+            if step and not step.get("href"):
+                step["href"] = boards[0]["href"] if boards else None
+            said, sure = answers.get(f["id"]), f["sure"]
+            asked = None
+            if f["ask"]:
+                asked = {**f["ask"], "answered": said, "thanks": _thanks(f["ask"], said) if said else None}
+            insights.append({
+                "id": f["id"], "headline": f["headline"], "what_i_see": f["text"], "what_it_may_mean": f["may_mean"],
+                "other_reading": f["other"], "sure": sure, "sure_text": je.SURE[sure], "counts": f["counts"],
+                "how_counted": f["how"], "examples": boards, "next": step, "ask": asked})
+        if insights:
+            dimensions.append({"key": key, "title": title, "insights": insights})
+
+    strengths = []
+    for s in plan["good_moves"]:
+        boards = [e for e in (je.example(r, by_id.get(r["game_id"]), text=t, good=True) for r, t in s["at"]) if e]
+        strengths.append({**{k: s[k] for k in ("id", "kind", "headline", "why_it_was_good", "how_we_use_it", "text")},
+                          "examples": boards, "href": boards[0]["href"] if boards else None})
+    for f in plan["strong_facts"]:
+        strengths.append({"id": f["id"], "kind": "recurring", "headline": f["headline"], "text": f["text"],
+                          "why_it_was_good": f["may_mean"], "how_we_use_it": _USE.get(f["id"]), "examples": [],
+                          "href": None})
+    for i, old in enumerate(plan["level"]):
+        strengths.append({"id": f"strength.level.{i}", "kind": "recurring", "headline": None, "text": old["text"],
+                          "why_it_was_good": None, "how_we_use_it": None, "examples": [], "href": None})
+    for i, old in enumerate(plan["moments"]):
+        strengths.append({"id": f"strength.moment.{i}", "kind": "moment", "headline": None, "text": old["text"],
+                          "why_it_was_good": None, "how_we_use_it": None, "examples": [], "href": old["href"]})
+    for s in strengths:
+        s["kind_text"] = "Something you do well" if s["kind"] == "recurring" else "A good decision"
+    strengths.sort(key=lambda s: s["kind"] != "recurring")
+
+    situations = []
+    for c in plan["situation_cards"]:
+        boards = show(c["at"], 1)
+        situations.append({**{k: v for k, v in c.items() if k not in ("at", "weight")},
+                           "example": boards[0] if boards else None})
+    return {"player": {"title": "The player behind the moves", "dimensions": dimensions} if dimensions else None,
+            "situations": situations, "strengths": strengths}
+
+
+# --------------------------------------------------------------------------
+# what the coach is told
+# --------------------------------------------------------------------------
+def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
+               development: Optional[Mapping[str, Any]], noticed: Optional[str], games_read: int,
+               answers: Sequence[Mapping[str, Any]] = (), before: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    from services.progress_student import title_for
+
+    on_card = {f["id"] for f in plan["insights"]}
+    rest = [f for f in got["facts"] if f["id"] not in on_card]
+    cards = [_as_insight(c) for c in got["cards"]]
+    seen = {f["id"] for f in got["facts"]}
+    facts = [f for f in plan["insights"] + rest if f["id"] in seen] + [c for c in cards if c["id"] not in seen]
+    facts += [je.fact(m["id"], "judgment", "strength", m["headline"],
+                      m["why_it_was_good"] if m["kind"] == "moment" else f"{m['headline']}. {m['text']}",
+                      weight=2) for m in plan["good_moves"]]
+    facts += [je.fact(f"strength.level.{i}", "judgment", "strength", s["text"], s["text"], weight=2)
+              for i, s in enumerate(plan["level"])]
+    facts.sort(key=lambda f: -f["weight"])
+    old = (before or {}).get("heard") or {}
+    notes = [{"id": f["id"], "kind": f["kind"], "headline": f["headline"], "text": f["text"], "sure": f["sure"],
+              "may_mean": f["may_mean"], "other": f["other"], "card": f["id"] in on_card,
+              "new": bool(old) and f["id"] not in old} for f in facts[:MOST_NOTES]]
+    if noticed:
+        notes.append({"id": "noticed.habit", "kind": "noticed", "sure": "likely", "text": noticed})
+    current = next((o for o in (development or {}).get("objectives") or [] if isinstance(o, Mapping)
+                    and o.get("state") == "current"), None)
+    for part in ("understood", "with_help", "alone", "in_games"):
+        for i, step in enumerate((current or {}).get(part) or []):
+            if isinstance(step, Mapping) and step.get("text") and i < 2:
+                notes.append({"id": f"work.{part}.{i}", "kind": "learning", "sure": "likely", "text": step["text"]})
+    for a in answers:
+        notes.append({"id": f"told.{a['insight']}", "kind": "told", "sure": "likely",
+                      "text": f"You asked: \"{a['question']}\" They said: \"{a['said']}\""})
+    work = None
+    if objective:
+        work = {"topic": objective.get("topic_key"), "title": title_for(objective),
+                "what": objective.get("what_to_do") or ""}
+    letter = (before or {}).get("note") or {}
+    return {"notes": notes, "working_on": work, "games_read": games_read,
+            "previous": letter.get("paragraphs") if letter.get("status") == "coach" else None}
+
+
+def noticed_habit(doc: Optional[Mapping[str, Any]], objective: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The coach file's habit, when it is NOT what they are working on.
+
+    On some accounts the two differ (Mohit's, 10 Dec: king safety against
+    missed tactics). The objective wins everywhere; the habit is something
+    the coach has noticed, and is said in those words.
+    """
+    from services.coaching_objective import habit_is_about
+
+    habit = (doc or {}).get("habit") or {}
+    label = str(habit.get("label") or "").strip().rstrip(".")
+    if not label or not objective or habit_is_about(habit, objective.get("topic_key")):
+        return None
+    if _topic(habit.get("practice_key") or habit.get("kind")) == _topic(objective.get("topic_key")):
+        return None
+    got = habit.get("measured") or {}
+    n, of = got.get("games"), got.get("window_games")
+    often = f", in {n} of your last {of} games" if isinstance(n, int) and isinstance(of, int) and n else ""
+    return f"Something else you have noticed, and are NOT working on now: {label}{often}."
+
+
+# --------------------------------------------------------------------------
+# is there something new to say?
+# --------------------------------------------------------------------------
+def words_key(brief: Mapping[str, Any]) -> str:
+    """Changes when what the coach would SAY changes, not when a count moves by one."""
+    said = [[n["id"], n["kind"], n.get("headline"), n.get("sure")] for n in brief["notes"]
+            if not n["id"].startswith(("told.", "work."))]
+    heard = [n["text"] for n in brief["notes"] if n["id"].startswith(("told.", "work."))]
+    work = brief["working_on"] or {}
+    return hashlib.sha256(json.dumps([sorted(said, key=str), heard, work.get("topic"), work.get("what")],
+                                     default=str).encode()).hexdigest()[:16]
+
+
+def needs_a_letter(saved: Optional[Mapping[str, Any]], brief: Mapping[str, Any], games_read: int) -> bool:
+    note = (saved or {}).get("note")
+    if not note or note.get("status") != "coach":
+        return True
+    if saved.get("words_key") != words_key(brief):
+        return True
+    if games_read - (saved.get("letter_games") or 0) >= NEW_GAMES_FOR_A_LETTER:
+        return True
+    # A count in the letter must still be the count on the card below it.
+    return bool(jn.numbers(" ".join(note["paragraphs"])) - jn.numbers(jn.known(brief)))
+
+
+def _why_now(saved: Optional[Mapping[str, Any]], brief: Mapping[str, Any], games_read: int) -> Optional[str]:
+    if not (saved or {}).get("note"):
+        return None
+    new = games_read - (saved.get("letter_games") or 0)
+    if new > 0:
+        return "your last game" if new == 1 else f"your last {new} games"
+    heard = set(saved.get("heard") or {})
+    fresh = [n["id"] for n in brief["notes"] if n["id"] not in heard]
+    if any(i.startswith("told.") for i in fresh):
+        return "what you told me"
+    return "the work you've done" if any(i.startswith("work.") for i in fresh) else None
+
+
+# --------------------------------------------------------------------------
+# reading and keeping
+# --------------------------------------------------------------------------
+async def _answers(db: Any, user_id: str) -> List[Dict[str, Any]]:
+    """What he has answered on this page, newest first, one per question."""
+    found = await db.reflection_sessions.find(
+        {"user_id": user_id, "surface": SURFACE},
+        {"_id": 0, "insight": 1, "answer": 1, "question": 1, "coaching": 1, "updated_at": 1}).to_list(100)
+    found.sort(key=lambda a: str(a.get("updated_at") or ""), reverse=True)
+    out, seen = [], set()
+    for a in found:
+        if a.get("insight") and a["insight"] not in seen:
+            seen.add(a["insight"])
+            out.append({"insight": a["insight"], "answer": a.get("answer"), "question": a.get("question"),
+                        "said": (a.get("coaching") or {}).get("student_option") or ""})
+    return out
+
+
+async def evidence_key(db: Any, user_id: str, base: Mapping[str, Any], answers: Sequence[Mapping[str, Any]]) -> str:
+    """Changes when there is something to read again. Two small reads."""
+    newest = await db.games.find_one({"user_id": user_id, "is_analyzed": True}, {"_id": 0, "game_id": 1},
+                                     sort=[("played_at_utc", -1)])
+    objective = base.get("objective") or {}
+    return hashlib.sha256(json.dumps([
+        VERSION, (newest or {}).get("game_id"), (base.get("games") or {}).get("read"), objective.get("topic_key"),
+        objective.get("what_to_do"), (base.get("development") or {}).get("evidence_key"),
+        [(a["insight"], a["answer"]) for a in answers], base.get("practice")], default=str).encode()).hexdigest()[:16]
+
+
+async def _sections(db: Any, user_id: str, base: Mapping[str, Any], answers: Sequence[Mapping[str, Any]],
+                    saved: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Everything but the AI's words."""
+    listed, rows = await je.read_games(db, user_id)
+    games = je.with_moves(listed, rows)
+    objective = base.get("objective")
+
+    def think() -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        got = gather_facts(games, rows, listed, objective=objective, practice=base.get("practice"),
+                           change=base.get("change"))
+        return got, arrange(got, objective=objective, earlier=base.get("strengths") or [])
+
+    got, plan = await asyncio.to_thread(think)            # boards: off the event loop
+    try:
+        better = await _better_moves(db, rows_to_show(plan))
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("journey: better moves unavailable (%s)", type(exc).__name__)
+        better = {}
+    page = await asyncio.to_thread(draw, plan, games, better, {a["insight"]: a["answer"] for a in answers})
+    doc = await _coll(db).find_one({"user_id": user_id}, {"_id": 0, "habit": 1})
+    brief = make_brief(plan, got, objective=objective, development=base.get("development"),
+                       noticed=noticed_habit(doc, objective), games_read=(base.get("games") or {}).get("read") or 0,
+                       answers=[a for a in answers if a.get("answer") != "unsure"], before=saved)
+    return {**page, "charts": got["charts"], "brief": brief}
+
+
+def _as_note(words: Mapping[str, Any], status: str, page: Mapping[str, Any], because: Optional[str],
+             when: datetime) -> Dict[str, Any]:
+    links = []
+    for d in (page.get("player") or {}).get("dimensions") or []:
+        for i in d["insights"]:
+            if i["id"] in (words.get("from") or []) and i["examples"] and not links:
+                links.append({"label": "See a game I mean", "href": i["examples"][0]["href"]})
+    note = {"status": status, "title": words.get("title"), "paragraphs": words["paragraphs"],
+            "written_at": when, "because_of": because, "links": links}
+    return {"id": jn.note_id(note), **note}
+
+
+def _with_readings(player: Optional[Dict[str, Any]], cards: Mapping[str, Mapping[str, str]]) -> None:
+    for d in (player or {}).get("dimensions") or []:
+        for i in d["insights"]:
+            mine = cards.get(i["id"]) or {}
+            i["what_it_may_mean"] = mine.get("may_mean") or i["what_it_may_mean"]
+            i["other_reading"] = mine.get("other") or i["other_reading"]
+
+
+async def refresh(db: Any, user_id: str, base: Optional[Mapping[str, Any]] = None, *,
+                  llm: Optional[jn.LLM] = None) -> Optional[Dict[str, Any]]:
+    """Read the evidence again, write the letter if it would say something new, and keep both."""
+    from services import player_coach_file as pcf
+
+    if base is None:
+        from services.progress_student import read_base
+
+        base = await read_base(db, user_id)
+    games_read = (base.get("games") or {}).get("read") or 0
+    if not games_read:
+        return None
+    doc = await _coll(db).find_one({"user_id": user_id}, {"_id": 0, "schema_version": 1, "journey": 1})
+    if not doc or doc.get("schema_version") != pcf.SCHEMA_VERSION:
+        # The page is kept in the coach file, so there has to be one.
+        await pcf.build_and_store(db, user_id)
+        doc = await _coll(db).find_one({"user_id": user_id}, {"_id": 0, "journey": 1})
+    now = _now()
+    claim = await _coll(db).update_one(
+        {"user_id": user_id, "$or": [{"journey_claim": {"$exists": False}},
+                                     {"journey_claim": {"$lt": now - CLAIM_FOR}}]},
+        {"$set": {"journey_claim": now}})
+    if not getattr(claim, "modified_count", 1):
+        return None                                    # another process is already on it
+    try:
+        saved = (doc or {}).get("journey") or None
+        if saved and saved.get("version") != VERSION:
+            saved = None
+        answers = await _answers(db, user_id)
+        key = await evidence_key(db, user_id, base, answers)
+        page = await _sections(db, user_id, base, answers, saved)
+        brief = page.pop("brief")
+        out = {"version": VERSION, "key": key, "built_at": now, **page}
+        kept = ("note", "words_key", "letter_games", "heard", "cards")
+        out.update({k: saved[k] for k in kept if saved and k in saved})
+        if needs_a_letter(saved, brief, games_read):
+            enough = games_read >= FEW_GAMES and len(brief["notes"]) >= 3
+            words = await jn.write(brief, user_id=user_id, llm=llm) if enough else None
+            good = (saved or {}).get("note")
+            if words:
+                out["note"] = _as_note(words, "coach", page, _why_now(saved, brief, games_read), now)
+                out.update(words_key=words_key(brief), letter_games=games_read, cards=words["cards"],
+                           heard={n["id"]: n["text"] for n in brief["notes"]})
+            elif not good or good.get("status") != "coach":
+                easy = jn.plain(brief)
+                out["note"] = _as_note(easy, "plain", page, None, now) if easy else None
+            # else: the last good letter stays.
+            out["retry_note_after"] = now + RETRY_NOTE_AFTER if enough and not words else None
+        _with_readings(out.get("player"), out.get("cards") or {})
+        await _coll(db).update_one({"user_id": user_id}, {"$set": {"journey": out}})
+        return out
+    finally:
+        await _coll(db).update_one({"user_id": user_id}, {"$unset": {"journey_claim": ""}})
+
+
+def _start(db: Any, user_id: str, key: str) -> bool:
+    """One refresh behind the page. True while one is running."""
+    task = _running.get(user_id)
+    if task and not task.done():
+        return True
+    tried = _tried.get(user_id)
+    if tried and tried[0] == key and time.monotonic() - tried[1] < TRY_AGAIN_S:
+        return False
+    if len(_tried) > 5000:
+        _tried.clear()
+    _tried[user_id] = (key, time.monotonic())
+
+    async def run() -> None:
+        try:
+            await refresh(db, user_id)
+        except Exception:                                      # noqa: BLE001
+            logger.exception("journey: refresh failed for %s", user_id)
+        finally:
+            _running.pop(user_id, None)
+
+    _running[user_id] = asyncio.create_task(run())
+    return True
+
+
+EMPTY = {"note": None, "player": None, "situations": [], "charts": [], "strengths": []}
+
+
+def _public_note(note: Optional[Mapping[str, Any]], updating: bool) -> Optional[Dict[str, Any]]:
+    from services.progress_student import _day, _when
+
+    if not note:
+        return None
+    return {**{k: v for k, v in note.items() if k != "written_at"}, "updating": updating,
+            "written_on": _day(_when(note.get("written_at")))}
+
+
+async def for_page(db: Any, user_id: str, base: Mapping[str, Any]) -> Dict[str, Any]:
+    """The contract's note, player, situations, strengths and charts. Never waits for the AI."""
+    if not (base.get("games") or {}).get("read"):
+        return dict(EMPTY)
+    doc = await _coll(db).find_one({"user_id": user_id}, {"_id": 0, "journey": 1})
+    saved = (doc or {}).get("journey")
+    if saved and saved.get("version") != VERSION:
+        saved = None
+    answers = await _answers(db, user_id)
+    key = await evidence_key(db, user_id, base, answers)
+    if saved:
+        from services.progress_student import _when
+
+        again = saved.get("retry_note_after")
+        stale = saved.get("key") != key or bool(again and _when(again) < _now())
+        page, updating = saved, _start(db, user_id, key) if stale else False
+    else:
+        try:
+            page = await asyncio.wait_for(_sections(db, user_id, base, answers, None), FIRST_LOOK_S)
+            easy = jn.plain(page["brief"])
+            page["note"] = _as_note(easy, "plain", page, None, _now()) if easy else None
+        except asyncio.TimeoutError:
+            page = dict(EMPTY)
+        updating = _start(db, user_id, key)
+    out = {k: page.get(k) if page.get(k) is not None else EMPTY[k] for k in EMPTY}
+    said = {a["insight"]: a["answer"] for a in answers}
+    for d in (out["player"] or {}).get("dimensions") or []:
+        for i in d["insights"]:
+            if i.get("ask"):
+                i["ask"].update(answered=said.get(i["id"]),
+                                thanks=_thanks(i["ask"], said[i["id"]]) if i["id"] in said else None)
+    out["note"] = _public_note(out["note"], updating)
+    return out
+
+
+# --------------------------------------------------------------------------
+# he answers
+# --------------------------------------------------------------------------
+def _thanks(asked: Mapping[str, Any], answer: Optional[str]) -> str:
+    return {"yes": "Thanks, that helps me understand.", "no": "Good to know. I'll keep that in mind.",
+            "unsure": "Let's look at one together."}.get(str(answer), "Thanks.")
+
+
+async def answer(db: Any, user_id: str, insight_id: str, said: str) -> Optional[Dict[str, Any]]:
+    """Keep what he said where every coach looks for it. None if there is no such question.
+
+    Same store and same kind as services.first_discovery.remember, so Game
+    Review, Play With Coach and Coach Chat read it too.
+    """
+    from services.coaching_conversation_runtime import REFLECTION_KIND, _evidence_class
+
+    doc = await _coll(db).find_one({"user_id": user_id}, {"_id": 0, "journey.player": 1})
+    insight = next((i for d in (((doc or {}).get("journey") or {}).get("player") or {}).get("dimensions") or []
+                    for i in d["insights"] if i["id"] == insight_id and i.get("ask")), None)
+    label = next((a["label"] for a in (insight or {}).get("ask", {}).get("answers") or [] if a["key"] == said), None)
+    if label is None:
+        return None
+    example = (insight["examples"] or [{}])[0]
+    now = _now()
+    rid = f"{SURFACE}_{insight_id}_{user_id}"
+    question = insight["ask"]["question"]
+    await db.reflection_sessions.update_one(
+        {"reflection_id": rid},
+        {"$set": {"reflection_id": rid, "schema_version": VERSION, "reflection_kind": REFLECTION_KIND,
+                  "surface": SURFACE, "user_id": user_id, "updated_at": now, "insight": insight_id, "answer": said,
+                  "question": question, "evidence_class": await _evidence_class(db, user_id),
+                  "coaching": {"about": f"how they play ({question})", "position_fen": example.get("fen") or "",
+                               "input_mode": "options",
+                               # "Let's look together" is a wish, not an answer about himself.
+                               "student_option": "" if said == "unsure" else label}},
+         "$setOnInsert": {"created_at": now}}, upsert=True)
+    return {"saved": True, "thanks": _thanks(insight["ask"], said),
+            "href": example.get("href") if said == "unsure" else None}
+
+
+# --------------------------------------------------------------------------
+# a game has been read (called by the analysis, see P2_contract.md section 12)
+# --------------------------------------------------------------------------
+def _due(user_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    return {"user_id": user_id, "journey": {"$exists": True}}, {"$set": {"journey_due": _now()}}
+
+
+def mark_due_sync(db: Any, user_id: str) -> None:
+    """From the analysis worker (pymongo). One small write; never raises."""
+    try:
+        from services.player_coach_file import COLLECTION
+
+        db[COLLECTION].update_one(*_due(user_id))
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("journey: could not mark %s (%s)", user_id, type(exc).__name__)
+
+
+async def mark_due(db: Any, user_id: str) -> None:
+    """The same from the API process (motor)."""
+    try:
+        await _coll(db).update_one(*_due(user_id))
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("journey: could not mark %s (%s)", user_id, type(exc).__name__)
+
+
+async def refresh_due(db: Any, now: Optional[datetime] = None) -> int:
+    """Refresh the students whose games have all been read. Returns how many."""
+    now = now or _now()
+    waiting = await _coll(db).find({"journey_due": {"$lt": now - SETTLE}},
+                                   {"_id": 0, "user_id": 1, "journey_due": 1}).to_list(20)
+    done = 0
+    for row in waiting:
+        user_id = row["user_id"]
+        if await db.analysis_queue.count_documents(
+                {"user_id": user_id, "status": {"$in": ["pending", "processing"]}}):
+            continue
+        # Whoever takes the mark off does the work; a mark made since stays on.
+        taken = await _coll(db).update_one({"user_id": user_id, "journey_due": row["journey_due"]},
+                                           {"$unset": {"journey_due": ""}})
+        if not getattr(taken, "modified_count", 1):
+            continue
+        try:
+            await refresh(db, user_id)
+            done += 1
+        except Exception:                                      # noqa: BLE001
+            logger.exception("journey: refresh failed for %s", user_id)
+    return done
+
+
+async def due_loop(db: Any, every_s: float = 60.0) -> None:
+    try:
+        await _coll(db).create_index("journey_due", sparse=True, name="pcf_journey_due")
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("journey: no index on journey_due (%s)", type(exc).__name__)
+    while True:
+        await asyncio.sleep(every_s)
+        try:
+            await refresh_due(db)
+        except Exception:                                      # noqa: BLE001
+            logger.exception("journey: due loop")
