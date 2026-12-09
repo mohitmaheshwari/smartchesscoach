@@ -1178,6 +1178,17 @@ def coach_move_narration_for_live_move(
     user_is_white = user_color_norm == "white"
     mover_is_white = not user_is_white  # coach is the opposite color
 
+    # The route's history already ends with the coach's own move, so its last
+    # entry is not the move this one answers.
+    history = list(move_history_san or [])
+    try:
+        board_plies = chess.Board(fen_before).ply()
+    except ValueError:
+        return None
+    if history and history[-1] == played_san and len(history) != board_plies:
+        history.pop()
+    prev_move_san = history[-1] if history else None
+
     try:
         inputs = MoveInputs(
             fen_before=fen_before,
@@ -1187,7 +1198,7 @@ def coach_move_narration_for_live_move(
             user_color=user_color_norm,
             full_move_number=int(full_move_number or 1),
             move_history_san=list(move_history_san or []),
-            prev_move_san=(move_history_san[-1] if move_history_san else None),
+            prev_move_san=prev_move_san,
             best_move_san=best_move_san,
             eval_before_cp=eval_before_cp,
             eval_after_cp=eval_after_cp,
