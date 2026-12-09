@@ -1,5 +1,25 @@
 # ChessGuru — Complete Codebase Documentation for Claude Code
 
+## ★ READ FIRST: the product constitution
+
+[CHESSGURU_CONSTITUTION.md](CHESSGURU_CONSTITUTION.md) holds the permanent product
+direction and the anti-drift principles. **Read it before planning any substantial
+task.** It takes precedence over everything in this file when they conflict.
+
+The one-line version: *the product is the coaching relationship between ChessGuru and
+its student.* Detectors, move observations, provers, the promotion gate and the
+validation corpus are foundations — necessary, built, and continuing — but they are
+not the product, and no success criterion is a detector count, a schema version or a
+test-pass number.
+
+All 523 canonical concepts remain within long-term scope. None is removed. But
+implementing and validating every one of them is not a prerequisite for coaching a
+real student intelligently today.
+
+Everything below this section is engineering reference: how the system is actually
+built. It remains in force as reference. The constitution governs *what to work on
+and why*; this file documents *what exists*.
+
 ## What is ChessGuru?
 
 ChessGuru is a personalized chess coaching platform that watches how you play, remembers your mistake patterns, and builds training programs around your specific weaknesses. It's not a puzzle app — it's a closed-loop coaching system where your mistakes become your training material, and the system knows when you've stopped making them.
