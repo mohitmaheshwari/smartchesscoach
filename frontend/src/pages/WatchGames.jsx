@@ -96,7 +96,7 @@ function GameRow({ game, onOpen }) {
           {game.opening && <span className="truncate">· {game.opening}</span>}
         </div>
       </div>
-      <div className="flex min-w-0 items-center gap-3 sm:w-[19rem] sm:justify-end">
+      <div className="flex min-w-0 items-center gap-3 sm:w-[23rem] sm:justify-end">
         <div className="min-w-0 flex-1 sm:text-right">
           <div className={`text-note ${d.offline ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}
                data-testid="watch-game-status">
