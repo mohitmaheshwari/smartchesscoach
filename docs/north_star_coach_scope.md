@@ -203,10 +203,29 @@ built. Nothing here is marked done because a backend exists or a test passes
 
 ## Milestone B — teach differently
 - [x] The objective is specific to the student's habit, not the four-bucket
-  category. **(this cycle)**
-- [x] Two real students demonstrably get different objectives. **(this cycle)**
-- [~] Different *practice*: `objective_practice` serves per-student positions,
-  but only for the one `missed_tactic` objective.
+  category — as the **words** of the objective. Which objective is decided by
+  the canonical focus, see below. **(revised 2026-12-09)**
+- [x] **Real coaching interactions demonstrated**, not generated context.
+  Two students, the same difficulty type (`destination_safety_exact` fired for
+  both, so the difference is the evidence and not the position), real model
+  calls, labelled demonstration replies changing the next act. Output and
+  provenance in
+  `coach_read_baseline/student_understanding/EVIDENCE_REPORT_ITEM4_ITEM5.md`.
+  **(this cycle)**
+- [~] Two real students get different objectives. **Revised, and the revision
+  matters.** The habit was overriding the canonical focus for 59 of the 61
+  students who have one, and disagreeing with it for 34 of 60 — so the
+  objective a student was taught was not the objective practice would serve.
+  The focus now decides *which* objective; the habit decides the *words*. The
+  consequence is that two students on the same focus now receive the same
+  objective sentence and differ through habit, pace and circumstance evidence.
+  Making the objective itself differ per student is a change to the focus
+  engine's assignment, not to the coaching context — **owner's call, not
+  taken.**
+- [x] Different *practice*, and the taught objective is the practised one.
+  `king_safety` → `opponent_threats` via `OBJECTIVE_ALIASES`; served for both
+  sampled students from positions in their own games; `AGREE: True` for both.
+  **(this cycle)**
 - [ ] Different teaching *approach* (explain vs demonstrate vs ask) chosen
   from what has already failed for this student.
 
@@ -217,7 +236,8 @@ built. Nothing here is marked done because a backend exists or a test passes
 
 ## Milestone D — connect the surfaces
 - [x] Game Review and Play With Coach share one `StudentContext`.
-- [ ] Watch With Coach personalised by it.
+- [x] Watch With Coach consumes a student slice — two already-student-facing
+  strings only, never a chess claim, never in beat 1.
 - [ ] Coach Chat reads it.
 - [ ] Learn / practice recommendations driven by it.
 
@@ -225,7 +245,30 @@ built. Nothing here is marked done because a backend exists or a test passes
 - [~] Progress rebuilt on chances; does not yet show what the coach knows.
 - [ ] Home shows the current objective and why it was chosen.
 
+## Release blockers as of 2026-12-09
+1. A move attributed to the wrong side is not verified. A real model call said
+   "your opponent can play Bxf3" where `Bxf3` is illegal for White in that
+   position; the move-name whitelist passed it because `Bxf3` was legal for
+   *Black* one ply earlier. Deterministic to close, **not built** — it would be
+   the third verifier arm in two days and the reviewer asked for no further
+   tactical-verification refinement without a concrete defect. The defect is
+   concrete; the decision to build it is the owner's.
+2. Four surfaces unconnected: Coach Chat, Learn, Home, Progress. The largest
+   remaining work and the schedule risk for December 11.
+3. Stored coach files still carry the superseded king-safety rule; the
+   corrected text reaches a student only after a rebuild (`routes/home.py:450`
+   is the read path). A forced rebuild for the pilot has not been run.
+4. Nothing from this cycle is deployed. One integrated deploy, after the full
+   suite, not per-correction.
+5. 32 undefined-name hits across `services/ routes/ coach_play/ scripts/`
+   (pyflakes), each a latent NameError. Two confirmed false positives. This
+   class is how the Game Review coach was silently broken since `a18083f3b`;
+   a pyflakes gate in CI would close it. Filed, not taken on.
+
 ## Standing constraints
 - Pilot restricted to the owner. Not broadened without approval.
 - Chess facts stay deterministic; meaning stays reasoned.
 - Every claim about a student carries its provenance.
+- The objective the coach teaches must be an objective practice can serve.
+  Pinned by `tests/test_student_game_read.py::
+  test_every_objective_the_coach_can_teach_can_be_practised_or_is_named`.
