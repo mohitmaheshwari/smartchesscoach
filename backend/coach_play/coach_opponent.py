@@ -431,8 +431,14 @@ class CoachOpponent:
         try:
             from coach_play.coach_blunder_guard import select_sound_coach_move
             from services.engine_pool import warm_engine_scope
-            # No skill_level/uci_elo → full strength, so the guard's eval is the truth.
-            with warm_engine_scope() as strong:
+            # The guard's eval has to BE the truth, so ask for full strength
+            # explicitly. Passing no skill_level/uci_elo was assumed to mean
+            # full strength, but it only means "don't change it" -- and the
+            # borrow at line ~293 above deliberately weakens this same shared
+            # engine to the student's rating. Its reset runs in a bare except,
+            # so one silent failure there left the blunder guard judging the
+            # coach's move at ~1200 strength and vetoing nothing. 2026-12-09.
+            with warm_engine_scope(full_strength=True) as strong:
                 final, guarded = select_sound_coach_move(
                     strong,
                     board,

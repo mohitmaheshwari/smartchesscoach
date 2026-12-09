@@ -493,6 +493,50 @@ class CoachCommentary:
         }
         return messages.get(quality, "Move played.")
     
+    async def _analyse_lines(self, board: chess.Board, depth: int, multipv: int):
+        """The multipv info list for this board, or None if no engine answered.
+
+        Borrows the shared warm Stockfish. This used to `popen_uci` a private
+        engine and `quit()` it on every call: spawning one measured 0.683s on the
+        prod box against 0.011-0.179s for the depth-12 analysis itself, so the
+        process start was most of the wait. `analyze_move_quality` calls this
+        twice and `analyze_position` once, and both sit on the coach's reply path
+        -- about 1.4s and 0.7s of pure process startup per coached move.
+        2026-12-09.
+
+        Falls back to a private engine if the pool cannot be borrowed, so a busy
+        or dead pool degrades to the old speed rather than to no analysis.
+        """
+        import asyncio as _aio
+
+        def _warm():
+            from services.engine_pool import warm_engine_scope
+            with warm_engine_scope(full_strength=True) as eng:
+                return eng.analyse(
+                    board, chess.engine.Limit(depth=depth), multipv=multipv
+                )
+
+        try:
+            return await _aio.to_thread(_warm)
+        except Exception as e:
+            logger.info("coach commentary: warm engine unavailable (%s); spawning one", e)
+
+        engine = None
+        try:
+            _transport, engine = await chess.engine.popen_uci(STOCKFISH_PATH)
+            return await engine.analyse(
+                board, chess.engine.Limit(depth=depth), multipv=multipv
+            )
+        except Exception as e:
+            print(f"Stockfish analysis error: {e}")
+            return None
+        finally:
+            if engine is not None:
+                try:
+                    await engine.quit()
+                except Exception:
+                    pass
+
     async def _stockfish_analyze(
         self,
         fen: str,
@@ -501,26 +545,19 @@ class CoachCommentary:
     ) -> Tuple[float, Optional[int], List[Dict]]:
         """
         Analyze position with Stockfish.
-        
+
         Returns: (evaluation, mate_in, best_moves)
         """
         board = chess.Board(fen)
-        
+
         if board.is_game_over():
             return 0.0, None, []
-        
+
         try:
-            transport, engine = await chess.engine.popen_uci(STOCKFISH_PATH)
-            
-            # Get multi-PV analysis
-            result = await engine.analyse(
-                board,
-                chess.engine.Limit(depth=depth),
-                multipv=multipv
-            )
-            
-            await engine.quit()
-            
+            result = await self._analyse_lines(board, depth, multipv)
+            if result is None:
+                return 0.0, None, []
+
             best_moves = []
             evaluation = 0.0
             mate_in = None
@@ -554,61 +591,38 @@ class CoachCommentary:
             return 0.0, None, []
     
     async def _get_opening_info(self, fen: str) -> Tuple[Optional[str], Optional[str]]:
-        """
-        Get opening name from Lichess Explorer API.
-        
-        Uses caching and rate limiting.
+        """The opening's name for this position, from Lichess's own list. No network.
+
+        2026-12-09: this used to fall through to explorer.lichess.ovh whenever the
+        local list had no name. That call cost a measured 0.908s on a mid-game
+        position and could never succeed -- the explorer answers 401 without an API
+        token (see lichess_openings_local.explorer_headers), so it returned
+        (None, None) and printed an error every time. It sat on the per-move coach
+        reply path (routes/coach_play.py get_quick_analysis), so every move out of
+        book paid ~0.9s of latency for nothing.
+
+        The local list IS the full named-opening set -- the same CC0 source the
+        explorer names positions from. If it has no name, the position has no name,
+        and (None, None) is the right answer rather than something to go ask for.
         """
         # Check cache first
         if fen in self._opening_cache:
             return self._opening_cache[fen]
-        
-        # Only query for opening positions (first ~15 moves)
+
+        # Only named-opening territory is worth a lookup at all.
         board = chess.Board(fen)
         if board.fullmove_number > 15:
             return None, None
 
-        # Lichess's own opening list first: no network, no token, and the
-        # explorer below answers 401 without a token (2026-11-09).
         from services.lichess_openings_local import name_for_fen
         local = name_for_fen(fen)
         if local:
             self._opening_cache[fen] = local
             return local
 
-        # Rate limiting
-        now = time.time()
-        if now - self._last_api_call < self._api_cooldown:
-            await asyncio.sleep(self._api_cooldown - (now - self._last_api_call))
-        
-        from services.lichess_openings_local import explorer_headers
-        try:
-            # URL encode the FEN
-            encoded_fen = urllib.parse.quote(fen)
-            url = f"{LICHESS_OPENING_EXPLORER}?fen={encoded_fen}"
-
-            async with httpx.AsyncClient() as client:
-                response = await client.get(
-                    url,
-                    headers=explorer_headers(),
-                    timeout=5.0
-                )
-                
-                self._last_api_call = time.time()
-                
-                if response.status_code == 200:
-                    data = response.json()
-                    opening = data.get("opening", {})
-                    name = opening.get("name")
-                    eco = opening.get("eco")
-                    
-                    # Cache the result
-                    self._opening_cache[fen] = (name, eco)
-                    return name, eco
-                    
-        except Exception as e:
-            print(f"Opening API error: {e}")
-        
+        # No name for this position. Cache the miss so a repeated FEN in the same
+        # session doesn't re-walk the table.
+        self._opening_cache[fen] = (None, None)
         return None, None
     
     def _determine_phase(self, board: chess.Board) -> str:
