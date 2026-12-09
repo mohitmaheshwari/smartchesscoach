@@ -33,6 +33,7 @@ import { Slider } from "@/components/ui/slider";
 import LichessBoard from "@/components/LichessBoard";
 import { pawnShape } from "@/components/openings/pawnShape";
 import { walk, START_FEN } from "@/components/openings/openingStory";
+import { API } from "@/App";
 
 // A student who asked their device for less motion steps through the line by
 // hand; the lesson does not play itself.
