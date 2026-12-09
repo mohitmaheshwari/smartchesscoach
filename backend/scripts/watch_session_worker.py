@@ -14,7 +14,9 @@ One pass:
   2. claim up to --limit queued rows (a lease, so two passes never build the
      same game), newest press first;
   3. for each: build the session (services.watch_session.build_session) with
-     the local Stockfish, local Maia-2 and headless Claude;
+     the local Stockfish and local Maia-2. The writer (gpt-6-luna since
+     2026-12-09) is called through the prod container, whose OPENAI_API_KEY
+     never leaves prod; the checker is headless Claude;
   4. write watch_sessions (one row per game) and mark the queue row done.
 A build failure releases the row as failed with the error; it is not retried
 automatically (a person re-queues it). A built session is kept on disk under
@@ -155,6 +157,27 @@ emit({"ok": True})
 '''
 
 
+# The OpenAI key lives only in the prod backend container. The call is relayed through it so the
+# key never leaves prod; urllib's own timeout ends a stuck call there (2026-12-09 trial: one call
+# hung past 400 s in a throwaway container and kept running after ssh gave up).
+OPENAI_TIMEOUT_S = 180
+
+_REMOTE_OPENAI = r'''
+import base64, json, os, urllib.request, urllib.error
+body = base64.b64decode(%(payload)r)
+req = urllib.request.Request("https://api.openai.com/v1/chat/completions", data=body,
+                             headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"],
+                                      "Content-Type": "application/json"})
+try:
+    out = json.loads(urllib.request.urlopen(req, timeout=%(timeout)d).read().decode("utf-8"))
+except urllib.error.HTTPError as e:
+    out = {"relay_error": e.code, "body": e.read().decode("utf-8", "replace")[:400]}
+except Exception as e:
+    out = {"relay_error": type(e).__name__, "body": str(e)[:400]}
+print("RESULT_JSON:" + json.dumps(out))
+'''
+
+
 def remote(script: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Run a python snippet inside the prod container with a JSON payload; return its JSON."""
     encoded = base64.b64encode(json.dumps(payload, default=str).encode("utf-8")).decode("ascii")
@@ -182,6 +205,67 @@ def claude_binary() -> str:
 
 
 def ask(system: str, user_text: str, schema: Dict[str, Any], model: str) -> Tuple[Dict[str, Any], Optional[float]]:
+    """One model call: OpenAI models through the prod relay, Claude models through headless Claude."""
+    if model.startswith("gpt"):
+        return openai_ask(system, user_text, schema, model)
+    return claude_ask(system, user_text, schema, model)
+
+
+def strict_schema(x: Any) -> Any:
+    """OpenAI strict mode: every object closes its properties and requires all of them.
+
+    Without strict mode gpt-6-luna sometimes sent back the schema itself instead of an answer
+    (2026-12-08 trial, caught as no_beats)."""
+    if isinstance(x, dict):
+        x = {k: strict_schema(v) for k, v in x.items()}
+        if x.get("type") == "object" and "properties" in x:
+            x["additionalProperties"] = False
+            x["required"] = list(x["properties"])
+        return x
+    if isinstance(x, list):
+        return [strict_schema(v) for v in x]
+    return x
+
+
+def openai_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
+               ) -> Tuple[Dict[str, Any], Optional[float]]:
+    """One OpenAI chat call in strict JSON mode, relayed through the prod container's key."""
+    from services.llm_usage import cost_usd
+    body = {"model": model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_text}],
+            "response_format": {"type": "json_schema",
+                                "json_schema": {"name": "answer", "schema": strict_schema(schema), "strict": True}}}
+    encoded = base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii")
+    script = _REMOTE_OPENAI % {"payload": encoded, "timeout": OPENAI_TIMEOUT_S}
+    cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", SSH, f"docker exec -i {CONTAINER} python3 -"]
+    err = ""
+    for attempt in range(MODEL_TRIES):
+        try:
+            proc = subprocess.run(cmd, input=script, text=True, encoding="utf-8", capture_output=True,
+                                  timeout=OPENAI_TIMEOUT_S + 60)
+            line = next((ln for ln in reversed(proc.stdout.splitlines()) if ln.startswith("RESULT_JSON:")), None)
+            out = json.loads(line[len("RESULT_JSON:"):]) if line else {"relay_error": proc.returncode,
+                                                                       "body": proc.stderr[-400:]}
+            if "relay_error" not in out:
+                msg = out["choices"][0]["message"]
+                if msg.get("refusal") or not msg.get("content"):
+                    raise RuntimeError(f"no content: {str(msg.get('refusal'))[:200]}")
+                ans = json.loads(msg["content"])
+                if not isinstance(ans, dict):
+                    raise RuntimeError("model answer is not an object")
+                u = out.get("usage") or {}
+                cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+                return ans, cost_usd(model, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), cached)
+            err = f"{out.get('relay_error')}: {out.get('body')}"
+        except (subprocess.TimeoutExpired, RuntimeError, ValueError, KeyError, IndexError) as e:
+            err = f"{type(e).__name__}: {str(e)[:300]}"
+        log.warning("openai call failed (attempt %d): %s", attempt + 1, err.replace("\n", " ")[:300])
+        time.sleep(20 * (attempt + 1))
+    raise RuntimeError(f"openai call failed {MODEL_TRIES} times: {err[:500]}")
+
+
+def claude_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
+               ) -> Tuple[Dict[str, Any], Optional[float]]:
     """One model call, no tools, one turn. Retries with backoff (Round 2: parallel lanes hit limits)."""
     cmd = [claude_binary(), "-p", "--output-format", "json", "--max-turns", "1", "--tools", "",
            "--no-session-persistence", "--system-prompt", system, "--json-schema", json.dumps(schema),

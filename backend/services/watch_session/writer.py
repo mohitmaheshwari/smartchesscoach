@@ -32,7 +32,10 @@ import chess
 
 from services.narrator_claim_verifier import verify_caption
 
-WRITER_MODEL = "claude-opus-5-5"
+# 2026-12-09 Mohit chose gpt-6-luna after a five-round trial on 22 stops (8 games): with STYLE below
+# it passed 22/22 on the same code checks and checker, at about a twentieth of Opus's cost. Opus
+# stays usable by passing model= (it gets SYSTEM alone, as before).
+WRITER_MODEL = "gpt-6-luna"
 CHECKER_MODEL = "claude-sonnet-5-5"     # a different model from the writer: no shared blind spots
 BETTER = 150                            # same bar as the picker's "clearly better"
 # Within LEVEL the line is "about level"; between LEVEL and BETTER one side is "a
@@ -80,6 +83,55 @@ Hard rules:
 - LOOKS-FREE stops (a line marked "this capture looks free"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
+
+# Added to SYSTEM for a non-Claude writer. Built over five rounds on gpt-6-luna (2026-12-08/09).
+# Every rule is tied to what the facts say: rules that were not ("say what a fork attacks", "call
+# a mistake plainly") made it invent a queen and call a level line a mistake.
+STYLE = """
+
+STYLE RULES. These are as strict as the hard rules above. Read every beat against them before you answer.
+
+1. You are teaching one idea, not reporting a game. Each stop has ONE lesson: the thing the viewer should look for next time. Decide that lesson first, from the facts, before you write anything. Every beat must lead to it.
+
+2. Full, natural sentences, the way a coach talks. Every sentence has a person doing something.
+   Write: "You played Qf6." "Your opponent answered Ng3." "Your knight takes their pawn."
+   Never: "Qf6 was played." "If Nc5, then..." "bxc3 by you." "Then X." (no subject)
+   Never start a sentence with a move name followed by a colon.
+
+3. At most TWO moves named in one sentence. Never chain captures like "X takes, Y takes, Z takes". When a line has more moves, name the first move and the one that matters, then sum up the rest in plain words: "the knights come off", "after the trades", "a little later Nxe4 takes your pawn".
+
+4. When you name a pattern, show it, but ONLY with pieces the facts name. If the facts say which pieces a fork attacks, say them: "Nd6+ is check, and it is a fork: your knight attacks their king and their rook at the same time." If the facts only say "fork" without the pieces, write "it is a fork" and say nothing more about what it hits. Never guess the pieces. If the facts say a piece is free, say which piece is free, as the facts name it.
+
+5. Only when ONE line both shows a side losing more material AND ends with that same side better, add "Even so, at the end of this line ..." to that line's beat. Never use "even so" to join two different lines. Never say one side is better and then, in the same beat, that the other side is better.
+
+6. "remember" is a HABIT for the VIEWER, not a summary. It must have this shape:
+   "Before you <kind of move>, <check this>: here <what happened, in a few words>."
+   or, when the move in question was the OPPONENT'S:
+   "When they <kind of move>, look for <what you can do>: here <what happened, in a few words>."
+   Example shapes: "Before you put a piece in front of their pawns, check if a pawn can just take it: here exd5 could have taken your bishop." / "When their rook leaves the back row, look for your checks: here Rd8+ would have won."
+   <check this> must name ONE concrete thing the viewer can look at on the board, and it must come from the facts: a piece that can take (as in "if a pawn can just take it"), a piece left without a guard, a check, or the pieces each side gives up. Never write a check that points at nothing, such as "check who is better after the reply", "think about the position", "be careful", "look at the whole board" or "calculate first". If the lesson is about trades, the check is counting them: "Before you start a trade, count the pieces each side gives up: here you gave a rook for a bishop and a pawn."
+   Never write "Before you ..." about a move the opponent would play. It must NOT replay the line move by move. It must not start with "Remember". It names at most two moves.
+
+7. Call the played move a mistake ONLY when the played line ends with the viewer worse, or the facts call it a mistake. When the played line ends about level or better for the viewer, never call it a mistake or bad: say the other move was stronger, using the facts' words for who is better at the end.
+
+8. The stronger move gets its own beat that says what it DOES (takes a piece, gives check, forks, keeps a piece safe), as the facts say, and then who is better at the end.
+
+9. Simple words only. No semicolons. No "this punishment", "the listed moves", "the facts", "the line shows". Never mention the facts, the lines or the board data. Talk about the game.
+
+10. Before you answer, read each sentence aloud in your head as if to a ten-year-old. If it sounds like a list of moves or like a report, rewrite it.
+
+11. A line that did NOT happen in the game ALWAYS opens with "Suppose" or "If", and every later sentence about that line keeps "would" or "then": "Suppose you play Rxb7. Then Qe8# would be checkmate." This rule beats rule 2. Never tell a line that did not happen in the plain past or present as if it was played. Only the line marked as played in the game is told as what happened.
+
+12. Every line that has captures gets one sentence that says what each side gives up, taken ONLY from that line's lists of pieces each side loses. Write it as a trade: "You give a rook, and you get a bishop and a pawn back." When both lists hold the same pieces, say "the trades come out even". When one list is empty, say only what the other side loses: "Your opponent loses a rook and gets nothing back." Never count pieces that are not in those lists, and never add up pawn values or points. A line with no captures gets no such sentence. A line that ends in checkmate gets no such sentence: the mate is the story. When a line gives up more pieces than it gets back and still ends better for that side, the trade sentence is followed by rule 5's "Even so, at the end of this line ...". This sentence is the summing-up rule 3 asks for, so the captures themselves need not be named one by one.
+
+13. Mate that is ALLOWED. When the facts say a move allows mate, every beat that names the mating move, and the remember line if it names it, must say in that SAME beat that the first move allows mate: "Suppose you play Kh1. Then Rf1# would be checkmate, so Kh1 allows mate." Never put the checkmate move in a beat of its own without the words "allows mate". Keep a mate line to at most two beats.
+"""
+
+
+def writer_system(model: str) -> str:
+    """The writer's system prompt: Claude writers keep SYSTEM alone; others get STYLE on top."""
+    return SYSTEM if model.startswith("claude") else SYSTEM + STYLE
+
 
 SCHEMA = {
     "type": "object",
@@ -443,7 +495,7 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
 
     def run(prompt: str) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         nonlocal cost
-        ans, c = ask(SYSTEM, prompt, SCHEMA, model)
+        ans, c = ask(writer_system(model), prompt, SCHEMA, model)
         ans = _settle(ans)
         cost += c or 0
         probs = code_checks(ans, stop, user_color)
