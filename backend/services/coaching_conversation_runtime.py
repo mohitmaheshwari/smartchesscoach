@@ -82,6 +82,18 @@ _CAUSE_TO_ENGLISH = {
     "chose_attack_over_safety": "attacking instead of dealing with a threat",
 }
 
+# The five answers in frontend/src/lib/coachingMotivations.js, word for word:
+# users.player_motivation stores only the key, and the coach must never be told
+# a student said something they did not. Accounts from before 2026-12-09 hold
+# other keys from another question; those are left out rather than reworded.
+WANTS_IN_HIS_WORDS = {
+    "stuck_rating": "I'm stuck at the same rating.",
+    "repeat_mistakes": "I know chess, but keep making mistakes.",
+    "lose_winning_games": "I lose games I should be winning.",
+    "get_stronger": "I want to become a stronger player.",
+    "enjoy_learning": "I just want to enjoy learning chess.",
+}
+
 
 # ---------------------------------------------------------------- student context
 
@@ -125,9 +137,12 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
     except Exception:          # noqa: BLE001
         _dev_user_id = "dev_user_local"
     not_a_real_student = user_id == _dev_user_id
+    wants = ""
     try:
         account = await db.users.find_one(
-            {"user_id": user_id}, {"_id": 0, "is_demo": 1, "analytics_excluded": 1})
+            {"user_id": user_id},
+            {"_id": 0, "is_demo": 1, "analytics_excluded": 1, "player_motivation": 1})
+        wants = WANTS_IN_HIS_WORDS.get(str((account or {}).get("player_motivation") or ""), "")
         if account and (account.get("is_demo") or account.get("analytics_excluded")):
             not_a_real_student = True
     except Exception as exc:                               # noqa: BLE001
@@ -302,6 +317,7 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
         recent_themes=tuple(themes[:6]),
         known_difficulties=tuple(difficulties[:4]),
         difficulty_tags=tuple(tags),
+        wants=wants,
         current_objective=current_objective,
         strengths=tuple(strengths),
         practice_outcomes=practice_outcomes,

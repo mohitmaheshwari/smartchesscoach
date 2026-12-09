@@ -1,12 +1,15 @@
 import { useEffect, useRef } from "react";
+import BoardSoundToggle from "@/components/BoardSoundToggle";
 import "@/styles/first-lesson.css";
 
 const FONTS = "/fonts/fonts.css";
 
 /** One scene: a headline, whatever the student can do, and optionally a board.
  *  On a phone the board comes between the question and the answers, unless
- *  `asideLast`. Give it a `key` per scene so the entrance plays and focus moves. */
-export default function Stage({ title, lead, children, aside, asideLast, testId, onSkip, onBack }) {
+ *  `asideLast`. Give it a `key` per scene so the entrance plays and focus moves.
+ *  `sound` is for a scene with a board somewhere other than `aside`: without
+ *  its own mute button the app floats one over the top corner. */
+export default function Stage({ title, lead, children, aside, asideLast, sound, testId, onSkip, onBack }) {
   const heading = useRef(null);
 
   useEffect(() => {
@@ -24,11 +27,14 @@ export default function Stage({ title, lead, children, aside, asideLast, testId,
     <div className="fl" data-testid="first-lesson">
       <header className="fl-top">
         <span className="fl-wordmark">ChessGuru</span>
-        {onSkip && (
-          <button type="button" className="fl-quiet" onClick={onSkip} data-testid="hub-skip">
-            Skip for now
-          </button>
-        )}
+        <div className="fl-top-right">
+          {onSkip && (
+            <button type="button" className="fl-quiet" onClick={onSkip} data-testid="hub-skip">
+              Skip for now
+            </button>
+          )}
+          {(sound || (aside && !asideLast)) && <BoardSoundToggle className="fl-sound" />}
+        </div>
       </header>
       <main className={`fl-main ${aside ? "fl-split" : "fl-solo"} ${asideLast ? "fl-aside-last" : ""}`} data-testid={testId}>
         <div className="fl-head">
