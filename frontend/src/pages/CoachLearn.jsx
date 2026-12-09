@@ -70,6 +70,11 @@ export default function CoachLearn({ user }) {
   const practice = objective
     ? objective.practice
     : habit?.practice_key && { href: `/training/pattern/${habit.practice_key}`, label: "Practise this" };
+  // Only positions not already on this page: an opening or a moment shown
+  // above has its own Play button, and a moment of some other habit would
+  // name a second thing to work on.
+  const shown = new Set([...openings, ...(habit?.moments || [])].map((p) => p.fen || p.fen_before));
+  const playable = (ready ? file.play_positions || [] : []).filter((p) => !shown.has(p.fen));
   // One instruction, not two: the objective's own sentence replaces the habit's rule.
   const watch = showExamples ? { ...habit, rule: objective?.what_to_do ? null : habit.rule } : null;
 
@@ -174,9 +179,9 @@ export default function CoachLearn({ user }) {
                 )}
               </Section>
 
-              {file.play_positions?.length > 0 && (
-                <Section eyebrow="Play" title="Play from your own positions" testid="coach-learn-play">
-                  <PlayPositions positions={file.play_positions} />
+              {playable.length > 0 && (
+                <Section eyebrow="Play" title="Play from your own games" testid="coach-learn-play">
+                  <PlayPositions positions={playable} />
                 </Section>
               )}
             </>
