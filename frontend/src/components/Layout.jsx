@@ -204,7 +204,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
   // The coach pages (docs/coach_pages_scope.md): one coach, five rooms. Home,
   // Games, Learn, Progress here; Play is the gold button below. Pattern
   // Training and the other drills fold into Learn's library. Only for a
-  // player with user.coach_pages (the flag, or a super-admin in view-as).
+  // player who can open Learn (user.learn_page) or has user.coach_pages.
   const coachNavigation = [
     { name: 'Home', href: '/home', icon: Home, bar: 'Home' },
     { name: 'Games', href: CURRICULUM_ROUTES.gameReview, icon: FlaskConical, bar: 'Games' },
@@ -214,7 +214,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
     ...(isAcademyStaff() ? [{ name: 'Academy', href: '/academy', icon: Users }] : []),
   ];
 
-  const navigation = user?.coach_pages ? coachNavigation : [
+  const navigation = user?.coach_pages || user?.learn_page ? coachNavigation : [
     { name: 'Home', href: '/home', icon: Home, bar: 'Home' },
     { name: 'Learn', href: personalCurriculumEnabled ? '/learn' : '/lab', icon: BookOpen, bar: 'Learn' },
     ...(personalCurriculumEnabled

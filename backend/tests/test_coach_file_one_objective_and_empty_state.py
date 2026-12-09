@@ -114,3 +114,83 @@ def test_the_objective_failing_does_not_take_the_page_down():
         "a coach page must render the rest of itself when the objective "
         "cannot be read")
     assert 'out["objective"] = None' in after
+
+
+# --------------------------------------------------------------------------
+# one name, examples of the right thing, and who may open Learn
+# --------------------------------------------------------------------------
+
+from services import coaching_objective as co  # noqa: E402
+from services import focus_bridge as fb  # noqa: E402
+from services import player_coach_habit as pch  # noqa: E402
+
+
+@pytest.mark.parametrize("qid,topic,expected", [
+    ("gap:piece_safety:destination_safety_exact", "piece_safety", True),
+    ("gap:king_safety:ignored_king_attack", "king_safety", True),
+    ("gap:missed_tactic:missed_fork", "missed_tactic", True),
+    ("gap:king_safety:ignored_king_attack", "piece_safety", False),
+    ("gap:piece_safety:destination_safety_exact", "time_management", False),
+])
+def test_examples_are_matched_by_the_detector_not_by_the_habits_own_word(qid, topic, expected):
+    """`kind` is "landing" where the topic is "piece_safety"."""
+    assert co.habit_is_about({"quality_id": qid, "kind": "landing"}, topic) is expected
+
+
+def test_every_objective_carries_the_name_both_pages_show():
+    focus = {"topic_key": "piece_safety", "instruction_text": "Ask first."}
+    assert co.resolve_objective(focus, None)["title"] == "Keeping your pieces safe"
+    clock = {"topic_key": "time_management"}
+    habit = {"habit": {"rule": "Look for their check.", "practice_key": "king_safety",
+                       "label": "Not answering an attack on the king"}}
+    # A focus nothing can practise gives way to the habit; the name follows.
+    out = co.resolve_objective(clock, habit)
+    assert (out["topic_key"], out["title"]) == ("king_safety", "Answering threats to your king")
+    assert co.resolve_objective(clock, None)["title"] == "Giving the hard moves more time"
+
+
+def test_home_does_not_say_undecided_when_learn_names_something():
+    said = fb._no_focus_context("home", "enabled", analysed_games=40, objective={
+        "topic_key": "king_safety", "title": "Answering threats to your king",
+        "what_to_do": "Look for their check."})
+    assert said["state"] == "no_focus" and said["primary_focus"] is None
+    assert said["evidence"]["message"] == "Answering threats to your king. Look for their check."
+    assert said["next_action"]["href"] == "/training/pattern/king_safety"
+    assert "not settled" in fb._no_focus_context(
+        "home", "enabled", analysed_games=40)["evidence"]["message"]
+
+
+def _ranked(*qids):
+    return [{"quality_id": q} for q in qids]
+
+
+def test_the_trained_habit_is_the_objective_when_his_games_show_it():
+    landing, king = "gap:piece_safety:destination_safety_exact", "gap:king_safety:ignored_king_attack"
+    fork, pin = "gap:missed_tactic:missed_fork", "gap:missed_tactic:missed_pin"
+    ranked = _ranked(king, fork, landing, pin)
+    pick = lambda focus: [r["quality_id"] for r in pch._about_focus(ranked, focus)]  # noqa: E731
+    assert pick({"topic_key": "piece_safety"}) == [landing]
+    assert pick({"topic_key": "missed_tactic", "detector_quality_id": pin}) == [pin, fork]
+    # Nothing in his games about it, or no focus: the games decide.
+    assert pick({"topic_key": "time_management"}) == [] == pick(None)
+
+
+class _Req:
+    state = None
+
+
+@pytest.mark.parametrize("learn,coach,open_", [
+    ("", "", False), ("*", "", True), ("", "*", True), ("u1", "", True), ("u2", "", False)])
+def test_who_may_open_learn(monkeypatch, learn, coach, open_):
+    monkeypatch.setenv("LEARN_PAGE_USERS", learn)
+    monkeypatch.setenv("BETWEEN_GAMES_USERS", coach)
+    assert pcf.learn_open_for_request(_Req(), "u1") is open_
+    # Opening Learn alone never swaps Home.
+    assert pcf.is_enabled_for("u1") is (coach == "*")
+
+
+def test_both_flags_reach_the_container():
+    compose = (BACKEND.parent / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "LEARN_PAGE_USERS=${LEARN_PAGE_USERS:-}" in compose
+    # backend and worker: the worker rebuilds the file after every game
+    assert compose.count("BETWEEN_GAMES_USERS=${BETWEEN_GAMES_USERS:-}") == 2

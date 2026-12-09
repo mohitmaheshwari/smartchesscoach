@@ -23,7 +23,7 @@ import ContactUs from "@/pages/ContactUs";
 import Dashboard from "@/pages/Dashboard";
 import HomePageNew from "@/pages/HomePageNew";  // NEW focused homepage (2026-07-11)
 import PersonalCurriculum from "@/pages/PersonalCurriculum";
-import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.coach_pages
+import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.learn_page
 import { TrapSchoolHome, TrapSchoolTrap } from "@/pages/TrapSchool";
 import AdminPlanOutcomes from "@/pages/AdminPlanOutcomes";
 import MyClass from "@/pages/MyClass";
@@ -460,7 +460,7 @@ function AppRouter() {
       } />
       <Route path="/learn" element={
         <ProtectedRoute>
-          {({ user }) => (user?.coach_pages
+          {({ user }) => (user?.coach_pages || user?.learn_page
             ? <CoachLearn user={user} />
             : <PersonalCurriculum user={user} />)}
         </ProtectedRoute>

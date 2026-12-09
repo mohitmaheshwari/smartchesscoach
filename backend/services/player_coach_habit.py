@@ -183,10 +183,27 @@ def _when(value: Any) -> Optional[datetime]:
 # --------------------------------------------------------------------------
 # the habit
 # --------------------------------------------------------------------------
+def _about_focus(ranked: Sequence[Mapping[str, Any]],
+                 focus: Optional[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    """The ranked problems that are the student's objective, best match first."""
+    topic = str((focus or {}).get("topic_key") or "")
+    if not topic:
+        return []
+    mine = [r for r in ranked if r["quality_id"].startswith(f"gap:{topic}:")]
+    exact = (focus or {}).get("detector_quality_id")
+    return sorted(mine, key=lambda r: r["quality_id"] != exact)
+
+
 def choose_habit(analysed_newest_first: Sequence[str], games: Mapping[str, Mapping[str, Any]],
                  observations: Sequence[Mapping[str, Any]], previous: Optional[Mapping[str, Any]],
-                 now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+                 now: Optional[datetime] = None,
+                 focus: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The one problem he trains now, or None when no trusted problem showed up.
+
+    `focus` is the objective the coach gave him. When his recent games show
+    that problem, it IS the habit he trains: otherwise the page names one
+    objective and shows examples of another (25 of 72 students, 2026-12-09).
+    When they do not show it, the games decide, as before.
 
     `previous` is the habit stored in his last file; it is kept while it is
     young and still among his top three, so the page does not change its mind
@@ -197,11 +214,12 @@ def choose_habit(analysed_newest_first: Sequence[str], games: Mapping[str, Mappi
     ranked = cp.rank_problems(window_games, [o for o in observations if o.get("game_id") in window_games])
     if not ranked:
         return None
-    top = ranked[0]
+    pool = _about_focus(ranked, focus) or ranked
+    top = pool[0]
     started = now
     if previous and previous.get("quality_id"):
         prev_started = _when(previous.get("started_at"))
-        still_there = next((r for r in ranked[:3] if r["quality_id"] == previous["quality_id"]), None)
+        still_there = next((r for r in pool[:3] if r["quality_id"] == previous["quality_id"]), None)
         if still_there and prev_started and now - prev_started <= timedelta(days=HABIT_KEEP_DAYS):
             top, started = still_there, prev_started
     baseline = (previous or {}).get("baseline") if started != now else None
