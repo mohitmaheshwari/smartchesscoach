@@ -33,12 +33,14 @@ export const BETTER = "#047857";
 // than approximated with a mark that means something else.
 const BRUSH = { [PLAYED]: "amber", [BETTER]: "green" };
 
-export function Board({ fen, orientation, arrows = [], marks = {}, size = 220 }) {
+export function Board({ fen, orientation, arrows = [], marks = {}, size = 224 }) {
   const painted = arrows.map(([from, to, color, label]) => [
     from, to, BRUSH[color] || color, label,
   ]);
   return (
-    <div className="w-full shrink-0" style={{ maxWidth: size }}>
+    /* Chessground draws to a whole multiple of 8px and leaves the rest as a
+       dark strip down two edges, so the box is rounded to one first. */
+    <div className="w-full shrink-0" style={{ maxWidth: Math.floor(size / 8) * 8, width: "round(down, 100%, 8px)" }}>
       <div className="aspect-square w-full overflow-hidden rounded-[10px]">
         <LichessBoard
           fen={fen}
@@ -398,7 +400,7 @@ export function PlayPositions({ positions, limit = 4 }) {
   return (
     <div className="space-y-3" data-testid="coach-file-play">
       {rows.map((p) => (
-        <div key={p.fen} className="flex items-center justify-between gap-4 rounded-card border border-border/70 p-4">
+        <div key={p.fen} className="flex flex-col gap-4 rounded-card border border-border/70 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-4">
             <Board fen={p.fen} orientation={p.user_color} size={72} />
             <div className="min-w-0">

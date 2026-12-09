@@ -428,6 +428,50 @@ async def get_home_session(user: User = Depends(get_current_user)):
 _coach_file_builds: set = set()
 
 
+async def _attach_objective_extras(user_id: str, out: Dict[str, Any]) -> None:
+    """What Learn needs beside the objective: examples or not, and where to
+    practise it.
+
+    Practice follows the OBJECTIVE, never the file's habit: that button once
+    sent a student taught king safety to drill something else. `practice_link`
+    checks there really is something to solve before it offers a link, so no
+    button opens an empty page, and `time_management` correctly gets none.
+    """
+    from services.area_practice_links import practice_link
+    from services.coaching_objective import habit_is_about
+
+    objective = out.get("objective")
+    if not objective:
+        return
+    topic = str(objective.get("topic_key") or "").strip()
+    objective["examples_match"] = (
+        str(objective.get("chosen_from") or "").startswith("game_read")
+        or habit_is_about(out.get("habit"), topic))
+    try:
+        objective["practice"] = await practice_link(db, user_id, topic) if topic else None
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("objective practice unavailable for %s: %s", user_id, exc)
+        objective["practice"] = None
+
+
+async def _nothing_read_yet(user_id: str) -> Optional[Dict[str, Any]]:
+    """The page for a student with no analysed game, or None if he has one.
+
+    63 of 146 accounts (measured 2026-12-09) have no file and no analysed game.
+    "Your coach is reading your games" is untrue for all of them, and building
+    an empty file only to say so costs them a wait.
+    """
+    from services import player_coach_file as pcf
+
+    if await db.games.find_one({"user_id": user_id, "is_analyzed": True}, {"_id": 1}):
+        return None
+    out = pcf.payload({"schema_version": pcf.SCHEMA_VERSION, "source": {}}, [])
+    # His games are in but not read yet: telling him to import them is wrong.
+    out["games_waiting"] = bool(await db.games.find_one({"user_id": user_id}, {"_id": 1}))
+    out["objective"] = None
+    return out
+
+
 async def coach_file_for(user_id: str) -> Dict[str, Any]:
     """The player file for the pages, or "building" while it is first made.
 
@@ -441,6 +485,10 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
     from services import player_coach_file as pcf
 
     doc = await db[pcf.COLLECTION].find_one({"user_id": user_id}, {"_id": 0})
+    if not doc or not (doc.get("source") or {}).get("analysed_games_read"):
+        empty = await _nothing_read_yet(user_id)
+        if empty:
+            return empty
     if not doc or doc.get("schema_version") != pcf.SCHEMA_VERSION:
         if user_id not in _coach_file_builds:
             _coach_file_builds.add(user_id)
@@ -476,6 +524,7 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
         from services.coaching_objective import active_objective
 
         out["objective"] = await active_objective(db, user_id)
+        await _attach_objective_extras(user_id, out)
     except Exception as exc:                               # noqa: BLE001
         # active_objective is documented never to raise. If that ever changes,
         # the coach pages show the rest of themselves rather than failing.
@@ -488,12 +537,12 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
 async def get_coach_file(request: Request, user: User = Depends(get_current_user)):
     """Everything the five coach pages show, from one per-player file.
 
-    Behind BETWEEN_GAMES_USERS (a comma list of user ids, or "*"), and open to
-    a super-admin viewing any player through view-as, so the pages can be
-    reviewed at every level before anyone else sees them."""
+    Open to whoever can open Learn (LEARN_PAGE_USERS) or the coach pages
+    (BETWEEN_GAMES_USERS), and to a super-admin viewing any player through
+    view-as."""
     from services import player_coach_file as pcf
 
-    if not pcf.is_enabled_for_request(request, user.user_id):
+    if not pcf.learn_open_for_request(request, user.user_id):
         return {"enabled": False}
     await _record_coach_pages_visit(request, user.user_id, "coach_file")
     return await coach_file_for(user.user_id)

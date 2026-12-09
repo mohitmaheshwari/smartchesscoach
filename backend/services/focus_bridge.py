@@ -851,14 +851,46 @@ def _no_focus_message(analysed_games: Optional[int]) -> Dict[str, Any]:
 MIN_GAMES_FOR_A_FOCUS = 5
 
 
+def _objective_message(objective: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What to say to a student with no assigned focus whose games do show one.
+
+    Learn, Chat and Play With Coach all read `active_objective`, so Home saying
+    "I have not settled on your main focus yet" contradicted every other page
+    for 11 of the 83 students with a coach file (measured 2026-12-09).
+    """
+    from services.coaching_objective import OBJECTIVE_TITLES, _practisable
+
+    title = ((objective or {}).get("title") or "").strip()
+    what = ((objective or {}).get("what_to_do") or "").strip()
+    if not title or not what:
+        return None
+    topic = (objective or {}).get("topic_key")
+    if topic in OBJECTIVE_TITLES and _practisable(topic):
+        action = {"type": "practice", "href": f"/training/pattern/{topic}",
+                  "label": "Practise this"}
+    else:
+        action = {"type": "review", "href": "/lab", "label": "Look at my games"}
+    return {"message": f"{title}. {what}", "next_action": action}
+
+
+async def _objective_for(db, user_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        from services.coaching_objective import active_objective
+        return await active_objective(db, user_id)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("coaching context: objective read failed: %s", exc)
+        return None
+
+
 def _no_focus_context(
     surface: str,
     reason: str,
     *,
     game_id: Optional[str] = None,
     analysed_games: Optional[int] = None,
+    objective: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    wording = _no_focus_message(analysed_games)
+    wording = _objective_message(objective) or _no_focus_message(analysed_games)
     return validate_coaching_context({
         "schema_version": COACHING_CONTEXT_SCHEMA_VERSION,
         "context_id": f"ccv1:no-focus:{reason}",
@@ -1086,7 +1118,8 @@ async def build_coaching_context(
         except Exception as exc:                               # noqa: BLE001
             logger.debug("coaching context: game count failed: %s", exc)
         return _no_focus_context(surface, "enabled", game_id=game_id,
-                                 analysed_games=analysed)
+                                 analysed_games=analysed,
+                                 objective=await _objective_for(db, user_id))
 
     from services.detector_quality import QualitySurface, is_authorized
     quality_id = focus.get("detector_quality_id")
@@ -1095,10 +1128,14 @@ async def build_coaching_context(
             surface, "focus_not_plan_authorized", game_id=game_id
         )
 
+    from services.coaching_objective import objective_title
+
     primary = {
         "focus_id": focus.get("focus_id"),
         "topic_key": focus.get("topic_key"),
-        "label": focus.get("topic_label"),
+        # The name Learn heads the same objective with.
+        "label": (objective_title(focus.get("topic_key"))
+                  or focus.get("topic_label")),
         "instruction_id": focus.get("instruction_id"),
         "instruction_text": focus.get("instruction_text"),
         "instruction_version": focus.get("instruction_version"),
@@ -1146,12 +1183,12 @@ async def build_coaching_context(
         # generic thinking goal or the student's measured habit rule, and
         # neither asserts that anything has improved. The evidence message
         # above is left untouched, so no improvement is claimed.
-        goal = None
-        try:
-            from services.coaching_objective import active_objective
-            goal = await active_objective(db, user_id)
-        except Exception as exc:                               # noqa: BLE001
-            logger.debug("coaching context: objective read failed: %s", exc)
+        goal = await _objective_for(db, user_id)
+        # A focus nothing can practise (time_management) gives way to the habit
+        # his games show. The name has to give way with the words, or the rail
+        # says "Giving the hard moves more time" over an instruction about his
+        # king. 10 students on 2026-12-09.
+        primary["label"] = (goal or {}).get("title") or primary["label"]
 
         what_to_do = ((goal or {}).get("what_to_do") or "").strip()
         if what_to_do:
