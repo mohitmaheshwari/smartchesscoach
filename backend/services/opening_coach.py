@@ -337,16 +337,16 @@ def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
         return {"title": plain(idea) or "When your opponent tries something else",
                 "why": (f"In the {name} as {side}, opponents try this move. "
                         f"It has happened {when}. Your answer cost you each time. "
-                        "There is a stronger answer.")}
+                        "There is a stronger answer.")}  # allow-noncentral-caption: engine fact, no chess explanation
     if kind == "after_book":
         return {"title": plain(idea) or "The moment you leave the usual moves",
                 "why": (f"In the {name} as {side}, you leave our line here. "
                         f"It has happened {when}. Your move costs you. "
-                        "There is a stronger one.")}
+                        "There is a stronger one.")}  # allow-noncentral-caption: engine fact, no chess explanation
     return {"title": plain(idea) or "A better move in a familiar spot",
             "why": (f"This position comes up in your games as {side}. "
                     f"You have made the same choice {when}. "
-                    "It cost you. There is a stronger move.")}
+                    "It cost you. There is a stronger move.")}  # allow-noncentral-caption: engine fact, no chess explanation
 
 
 # ── objectives from the lesson tree ─────────────────────────────────────────

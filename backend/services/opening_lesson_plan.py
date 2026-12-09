@@ -385,7 +385,7 @@ def _objective_chapter(obj: Dict[str, Any], idea: Optional[str]) -> Optional[Dic
     steps[-1]["say"] = "This spot came up in your own games, more than once."
     steps.append({
         "move": obj["better_san"],
-        "say": plain(idea) or "This is the stronger move here.",
+        "say": plain(idea) or "This is the stronger move here.",  # allow-noncentral-caption: engine fact
         "ask": "Same spot as in your games. What would you play?",
         "if_wrong": "Not quite. Look at the whole board again.",
     })
