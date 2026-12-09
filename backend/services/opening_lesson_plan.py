@@ -381,11 +381,15 @@ def _objective_chapter(obj: Dict[str, Any], idea: Optional[str]) -> Optional[Dic
     if not line:
         return None
     steps = [{"move": san, "say": ""} for san in line]
-    from services.opening_coach import plain
+    from services.opening_coach import plain, teaching_point
+    point = teaching_point(obj["fen"], obj["played_san"], obj["better_san"]) or {}
+    stronger = plain(idea) or "This is the stronger move here."  # allow-noncentral-caption: engine fact
+    if point.get("title") and not plain(idea):
+        stronger = f"{stronger} {point['title']}."
     steps[-1]["say"] = "This spot came up in your own games, more than once."
     steps.append({
         "move": obj["better_san"],
-        "say": plain(idea) or "This is the stronger move here.",  # allow-noncentral-caption: engine fact
+        "say": stronger,
         "ask": "Same spot as in your games. What would you play?",
         "if_wrong": "Not quite. Look at the whole board again.",
     })
@@ -437,7 +441,7 @@ async def build_lesson_plan(
             obj = await objective_by_key(db, user_id, objective)
             if obj and (not player_color or obj["player_color"] == str(player_color).lower()):
                 from services.opening_coach import _objective_text
-                obj["why"] = _objective_text(obj, None, None)["why"]
+                obj["why"] = _objective_text(obj, (obj.get("family") or {}).get("name"), None)["why"]
                 personal = _objective_chapter(
                     obj, authored_idea_at(resolved, obj["fen"], obj["better_san"]))
         except Exception:

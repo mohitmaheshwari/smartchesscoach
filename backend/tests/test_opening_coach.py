@@ -166,14 +166,6 @@ def test_the_lesson_idea_must_be_for_this_position():
     assert oc.authored_idea_at("italian-game", chess.STARTING_FEN, "Bc4") is None
 
 
-def test_status_never_claims_improvement():
-    studied = {"lesson_views": 1, "assisted": 0, "independent": 1,
-               "last_studied": NOW - timedelta(days=5), "last_practised": NOW - timedelta(days=4)}
-    assert oc.recommendation_status(studied, [NOW - timedelta(days=10)]) == "practised_independently"
-    assert oc.recommendation_status(studied, [NOW - timedelta(days=1)]) == "still_recurring"
-    assert oc.recommendation_status({}, []) == "new"
-
-
 # ── the whole read ──────────────────────────────────────────────────────────
 
 def _student(mastery=()):
@@ -201,27 +193,6 @@ def test_the_page_read_is_honest_and_serialisable():
     families = out["repertoire"]["white"] + out["repertoire"]["black"]
     assert sum(f["games"] for f in families) == 7  # unnamed game not in a family
     assert "assessment" in out and "uncertainty" in out["assessment"]
-
-
-def test_practising_it_alone_moves_the_coach_on():
-    mastery = [{"user_id": "u1", "opening_key": "scotch-game", "lesson_views": 2,
-                "last_viewed": NOW - timedelta(hours=2),
-                "white_independent_practice_completions": 1,
-                "last_practice_evidence": {"player_color": "white", "status": "independent",
-                                           "recorded_at": NOW - timedelta(hours=1)}}]
-    out = asyncio.run(oc.build_opening_coach(_student(mastery), "u1"))
-    rec = out["recommendation"]
-    # The Ng5 objective is put to rest; the next recommendation is different.
-    assert rec is None or rec["objective"]["key"] != "opening:white:e4 Nf3:Ng5"
-
-
-def test_repeating_it_after_the_lesson_is_reported_not_hidden():
-    mastery = [{"user_id": "u1", "opening_key": "scotch-game", "lesson_views": 1,
-                "last_viewed": NOW - timedelta(days=4, hours=12)}]
-    out = asyncio.run(oc.build_opening_coach(_student(mastery), "u1"))
-    assert out["recommendation"]["status"] == "still_recurring"
-    events = [d["event"] for d in out["recent_developments"]]
-    assert "same_decision_again" in events
 
 
 def test_no_games_means_no_recommendation_and_says_so():

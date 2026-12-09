@@ -64,6 +64,7 @@ const GuidedOpeningLesson = ({
   opening,
   plan,
   onComplete,
+  onChapterComplete,
   onStartPractice
 }) => {
   const boardRef = useRef(null);
@@ -72,6 +73,8 @@ const GuidedOpeningLesson = ({
   const completionTimerRef = useRef(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const onChapterCompleteRef = useRef(onChapterComplete);
+  onChapterCompleteRef.current = onChapterComplete;
   
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -189,6 +192,7 @@ const GuidedOpeningLesson = ({
     // Reaching the end of a chapter is not the end of the lesson. Only the
     // last one finishes; the rest hand over to the next.
     if (newIndex === mainLine.length - 1 && mainLine.length > 0) {
+      if (chapter) onChapterCompleteRef.current?.(chapter);
       if (completionTimerRef.current) clearTimeout(completionTimerRef.current);
       completionTimerRef.current = setTimeout(() => {
         setIsPlaying(false);
@@ -198,7 +202,7 @@ const GuidedOpeningLesson = ({
         }
       }, 1000);
     }
-  }, [mainLine.length, updateBoard, isLastChapter]);
+  }, [mainLine.length, updateBoard, isLastChapter, chapter]);
   
   // Auto-play logic
   useEffect(() => {
@@ -541,6 +545,18 @@ const GuidedOpeningLesson = ({
                     >
                       <HelpCircle className="w-4 h-4 mr-1" />
                       Why this move?
+                    </Button>
+                  )}
+
+                  {isComplete && !isLastChapter && chapter?.objective_key && onStartPractice && (
+                    <Button
+                      size="sm"
+                      onClick={onStartPractice}
+                      className="experience-primary"
+                      data-testid="lesson-try-own-position"
+                    >
+                      <Target className="mr-1 h-4 w-4" />
+                      Try it yourself
                     </Button>
                   )}
 

@@ -299,4 +299,21 @@ describe("opening practice hook ownership", () => {
     expect(container.querySelector("[data-testid='start-trap-practice']")).not.toBeNull();
     expect(container.textContent).not.toContain("Opponent played e5");
   });
+
+  test("an objective starts the practice on the student's own position", async () => {
+    const fen = "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4";
+    global.fetch = jest.fn().mockResolvedValue(response({
+      session_id: "s1", fen, move_number: 4, prompt: "This spot is from your own games.",
+    }));
+    await act(async () => root.render(
+      <InteractivePractice openingKey="scotch" openingName="Scotch Game" userColor="white"
+        objective="opening:white:e4 Nf3:Ng5" />
+    ));
+    await act(async () => container.querySelector('[data-testid="start-practice-btn"]').click());
+    await act(async () => { jest.advanceTimersByTime(600); });
+    expect(global.fetch.mock.calls[0][0]).toBe(
+      "https://api.test/openings/scotch/practice/start?player_color=white&objective=opening%3Awhite%3Ae4%20Nf3%3ANg5");
+    expect(container.textContent).toContain("This spot is from your own games.");
+    expect(mockGround.set.mock.calls.some(([config]) => config.fen === fen)).toBe(true);
+  });
 });
