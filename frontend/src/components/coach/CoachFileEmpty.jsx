@@ -16,15 +16,17 @@ import { Link } from "react-router-dom";
 import { Download, Swords } from "lucide-react";
 
 // `waiting`: his games are imported but not analysed yet, so he is not told to import them.
-export default function CoachFileEmpty({ what = "Your coach starts here", testid = "coach-file-empty", waiting = false }) {
+// `more`: what fills this page in, for one a game with the coach does not fill (Openings); null to leave it out.
+export default function CoachFileEmpty({ what = "Your coach starts here", testid = "coach-file-empty", waiting = false, more }) {
+  const fillsIn = waiting
+    ? "Your games are in and waiting to be read. This page fills in as your coach gets through them."
+    : more !== undefined
+      ? more
+      : "Bring in the games you have already played, or play one with your coach, and this fills in from your own moves.";
   return (
     <div className="cg-panel rounded-panel p-6" data-testid={testid}>
       <p className="text-body text-foreground">{what}</p>
-      <p className="mt-2 text-body text-muted-foreground">
-        {waiting
-          ? "Your games are in and waiting to be read. This page fills in as your coach gets through them."
-          : "Bring in the games you have already played, or play one with your coach, and this fills in from your own moves."}
-      </p>
+      {fillsIn && <p className="mt-2 text-body text-muted-foreground">{fillsIn}</p>}
       <div className="mt-5 flex flex-wrap gap-3">
         {!waiting && (
           <Link

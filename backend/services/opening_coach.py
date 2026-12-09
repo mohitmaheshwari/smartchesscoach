@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
@@ -150,6 +151,51 @@ def familiarity(games: int) -> str:
     if games >= FAMILIAR_OCCASIONAL:
         return "occasional"
     return "rare"
+
+
+@lru_cache(maxsize=1)
+def _first_moved_by() -> Dict[str, str]:
+    """opening name -> the side whose move first reaches it (Lichess's list)."""
+    import json
+    from services.lichess_openings_local import DATA
+    best: Dict[str, Tuple[int, str]] = {}
+    for o in json.loads(DATA.read_text(encoding="utf-8"))["openings"]:
+        key, plies = _slug(o["name"]), int(o["plies"])
+        if key not in best or plies < best[key][0]:
+            best[key] = (plies, "white" if plies % 2 else "black")
+    return {k: v[1] for k, v in best.items()}
+
+
+@lru_cache(maxsize=2048)
+def opening_side(name: Optional[str]) -> Optional[str]:
+    """The colour that chooses this opening, or None when both sides build it.
+
+    Read off the name where the name says it, else off the move that reaches
+    it. "Scandinavian Defense" is Black's choice, so a student with White
+    meets it; nobody alone chooses the Four Knights.
+    """
+    text = str(name or "").lower()
+    if re.search(r"\bdefen[cs]e$", text):
+        return "black"
+    if re.search(r"\b(opening|attack|system)$", text):
+        return "white"
+    try:
+        side = _first_moved_by().get(_slug(text))
+    except Exception:
+        return None
+    if side is None:  # "Sicilian Najdorf" is the Sicilian Defense
+        side = _first_moved_by().get(_slug(f"{text.split(' ')[0]} defense"))
+    return None if side == "black" and text.endswith("game") else side
+
+
+def chosen_by(fam: Mapping[str, Any]) -> Optional[str]:
+    """"you", "opponent", or None when it is not one side's choice."""
+    side = opening_side(fam.get("name"))
+    return None if side is None else "you" if side == fam.get("player_color") else "opponent"
+
+
+def _verb(fam: Mapping[str, Any]) -> str:
+    return {"you": "play", "opponent": "face"}.get(chosen_by(fam), "get")
 
 
 def _colour(value: Any) -> Optional[str]:
@@ -417,37 +463,192 @@ def teaching_point(fen: str, played_san: str, better_san: str) -> Optional[Dict[
     return None
 
 
+_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5,
+          chess.QUEEN: 9, chess.KING: 100}
+
+
+def what_you_did(fen: str, played_san: str, games: int = 0) -> Optional[str]:
+    """"You put your bishop on f5 here, more than once." """
+    mv = _legal_san(fen, played_san)
+    if mv is None:
+        return None
+    board = chess.Board(fen)
+    piece = _PIECE[board.piece_type_at(mv.from_square)]
+    if board.is_castling(mv):
+        did = "You castled here"
+    elif board.is_capture(mv):
+        taken = "pawn" if board.is_en_passant(mv) else _PIECE[board.piece_type_at(mv.to_square)]
+        did = f"You took a {taken} with your {piece} here"
+    else:
+        did = f"You put your {piece} on {chess.square_name(mv.to_square)} here"
+    return f"{did}, {often(games)}." if games >= MIN_GAMES_FOR_AGAIN else f"{did}."
+
+
+def _safe_at(board: chess.Board, square: int) -> bool:
+    """Would taking the piece on this square lose for the side to move? True
+    when nothing can take it, or only something worth more that is then
+    taken back."""
+    worth = _VALUE[board.piece_type_at(square)]
+    for m in board.legal_moves:
+        if m.to_square != square:
+            continue
+        if _VALUE[board.piece_type_at(m.from_square)] <= worth:
+            return False
+        after = board.copy(stack=False)
+        after.push(m)
+        if not any(r.to_square == square for r in after.legal_moves):
+            return False
+    return True
+
+
+def _hits(board: chess.Board, square: int) -> List[int]:
+    """What the piece on `square` really threatens: something worth more than
+    itself, or something nothing guards. The king is a check, not a capture."""
+    piece = board.piece_at(square)
+    out = []
+    for sq in board.attacks(square):
+        target = board.piece_at(sq)
+        if target is None or target.color == piece.color or target.piece_type == chess.KING:
+            continue
+        if board.is_pinned(piece.color, square) and sq not in board.pin(piece.color, square):
+            continue
+        if (_VALUE[target.piece_type] > _VALUE[piece.piece_type]
+                or not board.attackers(target.color, sq)):
+            out.append(sq)
+    return out
+
+
+def _reply_fact(fen: str, move_san: str, reply_san: str) -> Optional[Tuple[str, str]]:
+    """(identity, sentence) for what one reply does after one move, when the
+    board alone proves it. None when it does not."""
+    mv = _legal_san(fen, move_san)
+    if mv is None:
+        return None
+    board = chess.Board(fen)
+    took = board.is_capture(mv)
+    board.push(mv)
+    try:
+        reply = board.parse_san(reply_san)
+    except ValueError:
+        return None
+    hitter_type = board.piece_type_at(reply.from_square)
+    hitter = _PIECE[hitter_type]
+    lost = board.piece_type_at(reply.to_square) if board.is_capture(reply) else None
+    castles, promotes = board.is_castling(reply), reply.promotion
+    board.push(reply)
+    if board.is_checkmate():
+        return ("mate", "Then your opponent has checkmate.")
+    if castles or promotes:
+        return None
+    to = reply.to_square
+    if lost is not None:
+        # A trade is not a loss: skip it when our move had just taken
+        # something, unless what they take is guarded by nothing at all and
+        # worth more than any of that -- which this cannot prove, so it is out.
+        if took:
+            return None
+        if _safe_at(board, to):
+            return (f"takes:{to}", f"Then your opponent takes your {_PIECE[lost]} for free.")
+        if _VALUE[lost] > _VALUE[hitter_type]:
+            return (f"takes:{to}",
+                    f"Then your opponent takes your {_PIECE[lost]} with a {hitter}.")
+        return None
+    if not _safe_at(board, to):
+        return None
+    hits = sorted(_hits(board, to), key=lambda sq: -_VALUE[board.piece_type_at(sq)])
+    where = f"Then the {hitter} on {chess.square_name(to)}"
+    if len(hits) >= 2:
+        a, b = (_PIECE[board.piece_type_at(sq)] for sq in hits[:2])
+        both = f"two of your {a}s" if a == b else f"your {a} and your {b}"
+        return (f"hits:{to}:{hits[0]}:{hits[1]}", f"{where} hits {both}.")
+    if len(hits) == 1:
+        name = _PIECE[board.piece_type_at(hits[0])]
+        check = "gives check and " if board.is_check() else ""
+        return (f"hits:{to}:{hits[0]}", f"{where} {check}hits your {name}.")
+    return None
+
+
+def what_it_allows(fen: str, played_san: str, better_san: str,
+                   reply_san: Optional[str]) -> Optional[str]:
+    """What the engine's reply does to the student, only when the board proves
+    it, and only when the stronger move would not have allowed the same thing:
+    a threat that is there either way is not what this move allowed."""
+    if not reply_san:
+        return None
+    fact = _reply_fact(fen, played_san, reply_san)
+    if fact is None:
+        return None
+    same = _reply_fact(fen, better_san, reply_san)
+    return None if same and same[0] == fact[0] else fact[1]
+
+
+def what_better_does(fen: str, played_san: str, better_san: str) -> Optional[str]:
+    """What the stronger move is for, as a fact about the board."""
+    played, better = _legal_san(fen, played_san), _legal_san(fen, better_san)
+    if better is None:
+        return None
+    board = chess.Board(fen)
+    me, b_type = board.turn, board.piece_type_at(better.from_square)
+    name, lead = _PIECE[b_type], "The better move"
+    after = board.copy(stack=False)
+    after.push(better)
+    if after.is_checkmate():
+        return f"{lead} is checkmate."
+    if board.is_castling(better):
+        return f"{lead} is to castle. Your king gets safe."  # allow-noncentral-caption: board fact
+    if board.is_capture(better):
+        taken = "pawn" if board.is_en_passant(better) else _PIECE[board.piece_type_at(better.to_square)]
+        free = " for free" if _safe_at(after, better.to_square) else ""
+        return f"{lead} takes a {taken}{free}."  # allow-noncentral-caption: board fact
+    before = _under_fire(board, me)
+    if before and played is not None:
+        after_played = board.copy(stack=False)
+        after_played.push(played)
+        left, fixed = _under_fire(after_played, me), _under_fire(after, me)
+        saved = [sq for sq in before if sq in left and sq not in fixed
+                 and sq not in (played.from_square, played.to_square)]
+        if saved:
+            piece = _PIECE[board.piece_type_at(max(saved, key=lambda q: (board.piece_type_at(q), -q)))]
+            return f"Your {piece} is under attack. {lead} fixes it."  # allow-noncentral-caption: board fact
+    hits = [q for q in _hits(after, better.to_square)
+            if after.piece_type_at(q) != chess.PAWN]
+    if hits and _safe_at(after, better.to_square):
+        piece = _PIECE[max((after.piece_type_at(q) for q in hits), key=lambda t: _VALUE[t])]
+        return f"{lead} attacks a {piece}."  # allow-noncentral-caption: board fact
+    if better.from_square in _MINOR_HOME[me].get(b_type, ()):
+        return f"{lead} brings out your {name}."  # allow-noncentral-caption: board fact
+    if b_type == chess.PAWN and better.to_square in _CENTRE:
+        return f"{lead} puts a pawn in the centre."  # allow-noncentral-caption: board fact
+    return f"{lead} puts your {name} on {chess.square_name(better.to_square)}."  # allow-noncentral-caption: engine fact
+
+
 def _objective_text(obj: Mapping[str, Any], family_name: Optional[str],
                     idea: Optional[str], reveal: bool = True) -> Dict[str, str]:
-    """Title and why, in short plain sentences. The moves are on the board
-    (the played and better arrows), so the words never need to name them.
+    """Title and why, about the student's own move: what they did, what it
+    allows, what the better move is for. Each part is said only when the
+    stored engine line and the board prove it.
 
     `reveal=False` when the next step is to find the move: the words then
     stop before the answer."""
-    side = "White" if obj["player_color"] == "white" else "Black"
-    name = _name(family_name)
-    when = often(int(obj.get("games") or 0))
+    fen, played, better = (str(obj.get(k) or "") for k in ("fen", "played_san", "better_san"))
     kind = obj.get("kind") or "early_decision"
-    point = (teaching_point(str(obj.get("fen") or ""), str(obj.get("played_san") or ""),
-                            str(obj.get("better_san") or "")) or {})
-    if not reveal:
-        idea, point = None, {"title": point.get("title"),
-                             "why": "Now find the stronger one."}  # allow-noncentral-caption: engine fact
+    title = (teaching_point(fen, played, better) or {}).get("title")
     # The student's own mistake names the lesson; the book's words are second.
-    title = point.get("title") or plain(idea)
-    if kind == "unexpected_reply":
-        point_why = point.get("why") or "There is a stronger answer."  # allow-noncentral-caption: engine fact
-        return {"title": title or "When your opponent tries something else",
-                "why": (f"In the {name} as {side}, opponents try this move. "
-                        f"It has happened {when}. Your answer cost you each time. {point_why}")}
-    point_why = point.get("why") or "There is a stronger move."  # allow-noncentral-caption: engine fact
-    if kind == "after_book":
-        return {"title": title or "The moment you leave the usual moves",
-                "why": (f"In the {name} as {side}, you leave our line here. "
-                        f"It has happened {when}. Your move costs you. {point_why}")}
-    return {"title": title or "A better move in a familiar spot",
-            "why": (f"This position comes up in your games as {side}. "
-                    f"You have made the same choice {when}. It cost you. {point_why}")}
+    if reveal:
+        title = title or plain(idea)
+    lead = {"unexpected_reply": "Your opponent leaves the usual moves here.",
+            "after_book": "This is where you leave our line."}.get(kind)
+    allows = what_it_allows(fen, played, better, obj.get("reply_san"))
+    parts = [lead,
+             what_you_did(fen, played, int(obj.get("played_games", obj.get("games")) or 0)),
+             allows or "It cost you."]
+    parts.append("Now find a better one." if not reveal
+                 else "The better move stops that." if (allows or "").endswith("checkmate.")  # allow-noncentral-caption: board fact
+                 else what_better_does(fen, played, better) or "There is a stronger move.")  # allow-noncentral-caption: engine fact
+    return {"title": title or {"unexpected_reply": "When your opponent tries something else",
+                               "after_book": "The moment you leave the usual moves"}.get(
+                                   kind, "A better move in a familiar spot"),
+            "why": " ".join(p for p in parts if p)}
 
 
 def objective_idea(obj: Mapping[str, Any], lesson_key: Optional[str]) -> Optional[str]:
@@ -484,15 +685,13 @@ def objective_snapshot(obj: Mapping[str, Any]) -> Dict[str, Any]:
 
 WALK_FAMILIES = 3          # the student's most-played lesson families
 WALK_GAMES_PER_FAMILY = 40
+REPLIES_READ = 3           # habits whose stored engine line is looked up
 ENGINE_ROWS = 40           # plies of stored analysis read per game
 
 
 def _pos(board_or_fen) -> str:
     fen = board_or_fen.fen() if isinstance(board_or_fen, chess.Board) else str(board_or_fen)
     return " ".join(fen.split()[:4])
-
-
-from functools import lru_cache  # noqa: E402
 
 
 @lru_cache(maxsize=128)
@@ -571,6 +770,12 @@ async def _engine_rows(db, game_ids: List[str]) -> Dict[str, Dict[str, Dict[str,
     return out
 
 
+def _reply_in(row: Mapping[str, Any]) -> Optional[str]:
+    """The engine's answer to the move that was played, from its stored line."""
+    line = row.get("pv_after_played") or []
+    return str(line[0]) if isinstance(line, (list, tuple)) and line else None
+
+
 def _cut_for(rating: Optional[int]) -> float:
     from services.player_coach_file import HABIT_CUT_BY_BAND, _band
     return float(HABIT_CUT_BY_BAND.get(_band(rating), HABIT_CUT_BY_BAND["1000-1399"]))
@@ -590,8 +795,7 @@ def _move_squares(fen: str, san: str) -> Optional[List[str]]:
 async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str], Dict[str, Any]],
                             game_date: Mapping[str, Any], rating: Optional[int]) -> List[Dict[str, Any]]:
     from services.opening_library_service import OPENING_DATABASE
-    lesson_fams = sorted((f for f in families.values() if f.get("lesson_key")),
-                         key=lambda f: -len(f["game_ids"]))[:WALK_FAMILIES]
+    lesson_fams = _walk_order(families)
     ids = [g for f in lesson_fams for g in f["game_ids"][:WALK_GAMES_PER_FAMILY]]
     if not ids:
         return []
@@ -626,7 +830,7 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
             # The opponent's surprise; the student's answer is what is taught.
             fen = first["fen_after"]
             played = None
-        costs, best, played_seen = [], Counter(), Counter()
+        costs, best, played_seen, lines = [], Counter(), Counter(), []
         for h in hits:
             row = (engine.get(h["game_id"]) or {}).get(_pos(fen))
             if not row or row.get("is_opponent_move"):
@@ -639,6 +843,7 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
             costs.append(min(float(cp), 1000.0))
             best[b] += 1
             played_seen[mv] += 1
+            lines.append((mv, _reply_in(row)))
         if len(costs) < MIN_GAMES_FOR_AGAIN:
             continue
         better = best.most_common(1)[0][0]
@@ -650,6 +855,7 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
         p_sq, b_sq = _move_squares(fen, played), _move_squares(fen, better)
         if not p_sq or not b_sq:
             continue
+        replies = Counter(r for mv, r in lines if mv == played and r)
         line = list(first["line_san"]) + ([first["san"]] if by == "opponent" else [])
         kind = "after_book" if by == "student" else "unexpected_reply"
         found.append({
@@ -663,6 +869,9 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
             "played": p_sq,
             "better": b_sq,
             "games": len(costs),
+            # The opponent's surprise repeats; the student's answer may not.
+            "played_games": played_seen[played] if by == "opponent" else len(costs),
+            "reply_san": replies.most_common(1)[0][0] if replies else None,
             "same_position": True,
             "game_ids": [h["game_id"] for h in hits],
             "instances": [{"game_id": h["game_id"], "move_number": int(fen.split()[5]), "fen": fen}
@@ -787,7 +996,7 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
         {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1,
          "date_played_iso": 1, "played_at_utc": 1, "imported_at": 1,
          "user_rating": 1, "white_rating": 1, "black_rating": 1,
-         "white_elo": 1, "black_elo": 1, "platform": 1},
+         "white_elo": 1, "black_elo": 1, "platform": 1, "is_analyzed": 1},
     ).sort("played_at_utc", -1).limit(GAMES_READ).to_list(GAMES_READ)
     games = without_variants(games)
     await _name_unnamed(db, user_id, games)
@@ -880,6 +1089,18 @@ async def _gather(db, user_id: str) -> Dict[str, Any]:
     for o in objectives:
         if not o.get("line_san"):
             o["line_san"] = line_to_position(pgns.get(o.get("example_game_id")), o["fen"])
+    # The engine's reply to the student's move, for the habits that did not
+    # come with one: a few games by id, first plies only.
+    bare = [o for o in objectives if not o.get("reply_san") and o.get("example_game_id")][:REPLIES_READ]
+    if bare:
+        try:
+            rows = await _engine_rows(db, sorted({o["example_game_id"] for o in bare}))
+        except Exception:
+            rows = {}  # the words fall back to what is proved without it
+        for o in bare:
+            row = (rows.get(o["example_game_id"]) or {}).get(_pos(o["fen"])) or {}
+            if str(row.get("move") or "") == o["played_san"]:
+                o["reply_san"] = _reply_in(row)
     # A decision the student only meets by first playing a move we teach them
     # out of is not a lesson of its own: teaching it endorses that move.
     for o in objectives:
@@ -933,7 +1154,7 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
 
     learning = ctx["learning"]
     recommendation, chosen_key = _recommend(objectives, families, mastery_by_key,
-                                            game_date, learning)
+                                            game_date, learning, _analysed(games))
 
     repertoire = {"white": [], "black": []}
     for (colour, _), fam in sorted(families.items(), key=lambda kv: -len(kv[1]["game_ids"])):
@@ -941,7 +1162,7 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
         studied = studied_state(mastery_by_key.get(fam["lesson_key"] or ""), colour)
         if habits_by_family.get((colour, fam["family_key"])):
             early = "one_repeated_problem" if habits_by_family[(colour, fam["family_key"])] == 1 else "repeated_problems"
-        elif n >= MIN_GAMES_FOR_A_READ:
+        elif n >= MIN_GAMES_FOR_A_READ and _analysed(games):
             early = "no_repeated_problem"
         else:
             early = "too_few_games"
@@ -954,6 +1175,8 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
                            fam["variations"].most_common(FAMILY_VARIATIONS_SHOWN)
                            if v != fam["name"]],
             "familiarity": familiarity(n),
+            # "you" | "opponent" | None: whose choice the opening is.
+            "chosen_by": chosen_by(fam),
             "early_decisions": early,
             "studied": {k: studied[k] for k in ("lesson_views", "assisted", "independent")},
             "preview_fen": _lesson_preview_fen(fam["lesson_key"]),
@@ -964,8 +1187,8 @@ async def build_opening_coach(db, user_id: str) -> Dict[str, Any]:
 
     return {
         "schema": SCHEMA,
-        "assessment": _assessment(games, families, grouped["unnamed_games"],
-                                  objectives, recommendation),
+        "assessment": (await _no_games(db, user_id) if not games else
+                       _assessment(games, families, objectives, recommendation, learning)),
         "recommendation": recommendation,
         "continue": _continue(mastery_rows, chosen_key, OPENING_DATABASE),
         "recent_developments": _recent(games, families, game_family, learning, game_date),
@@ -1108,12 +1331,13 @@ def _because(learning, chosen_key: Optional[str]) -> Optional[str]:
 
 
 def _practice_links(fen, move, colour, href) -> Dict[str, Any]:
-    return {"play_with_coach": {"available": False, "reason": "not linked yet", "href": None},
+    from services.opening_practice_play import play_link
+    return {"play_with_coach": play_link(fen, colour, href),
             "watch_with_coach": watch_link(fen, move, colour, href)}
 
 
 def _recommend(objectives, families, mastery_by_key, game_date,
-               learning) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+               learning, analysed: bool = True) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """One session: the first decision not yet put to rest, else the plans of
     an opening they play, else a real game."""
     from urllib.parse import quote
@@ -1175,12 +1399,12 @@ def _recommend(objectives, families, mastery_by_key, game_date,
         if seen:
             href += "&practice=1"
         # "No early move keeps costing you" is only true when none was found.
-        found = any((o.get("family") or {}).get("family_key") == fam["family_key"]
+        found = not analysed or any((o.get("family") or {}).get("family_key") == fam["family_key"]
                     and o["player_color"] == fam["player_color"] for o in objectives)
         return {
             "objective": {"key": key,
                           "title": f"What to aim for in the {_name(fam['name'])}",
-                          "why": (f"You play the {_name(fam['name'])} as {side} a lot. "
+                          "why": (f"You {_verb(fam)} the {_name(fam['name'])} as {side} a lot. "
                                   + ("" if found else "No early move keeps costing you there. ")
                                   + "Next is knowing what to aim for after the first moves."),
                           "kind": "plans"},
@@ -1241,42 +1465,116 @@ def _evidence(obj, game_date) -> List[Dict[str, Any]]:
     return out if len(out) >= MIN_GAMES_FOR_AGAIN else []
 
 
-def _assessment(games, families, unnamed, objectives, rec) -> Dict[str, Any]:
-    n = len(games)
-    if n == 0:
-        return {"headline": "Connect your games and I will read your openings.",
-                "body": [], "games_read": 0,
-                "uncertainty": "There are no games to read yet."}
-    by_colour = Counter()
-    for (colour, _), fam in families.items():
-        by_colour[colour] += 1
-    top = sorted(families.values(), key=lambda f: -len(f["game_ids"]))[:2]
-    plays = " and ".join(f"the {_name(f['name'])} as {f['player_color'].title()}" for f in top)
-    body = [f"You mostly play {plays}."] if top else []
-    chosen = ((rec or {}).get("objective") or {})
-    if objectives and chosen.get("kind") in ("early_decision", "after_book", "unexpected_reply"):
+async def _no_games(db, user_id: str) -> Dict[str, Any]:
+    """There is nothing to read. Why differs, and so does what to do next:
+    13 of 86 accounts were told to connect their games on 2026-12-09, and 10
+    of those had games -- all of them against the coach, which this page
+    leaves out on purpose."""
+    out = {"body": [], "games_read": 0, "uncertainty": None}
+    if await db.games.find_one({"user_id": user_id, "platform": "coach"}, {"_id": 0, "game_id": 1}):
+        return {**out, "state": "coach_games_only",
+                "headline": "So far I have only seen our games together.",
+                "body": ["Here I read your games against other people.",
+                         "Bring those in and I will read your openings."]}
+    user = {}
+    if getattr(db, "users", None) is not None:
+        user = await db.users.find_one(
+            {"user_id": user_id},
+            {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1}) or {}
+    if any(user.get(k) for k in ("chess_com_username", "chesscom_username", "lichess_username")):
+        return {**out, "state": "linked_no_games",
+                "headline": "Your account is linked, but no games are here yet.",
+                "body": ["Once they arrive, I will read your openings."]}
+    return {**out, "state": "no_games",
+            "headline": "Connect your games and I will read your openings.",
+            "uncertainty": "There are no games to read yet."}
+
+
+def _analysed(games) -> bool:
+    """Has the engine been through any of these games? Without that, "no move
+    keeps costing you" is not a finding, it is silence."""
+    return any(g.get("is_analyzed") for g in games)
+
+
+def _walk_order(families) -> List[Dict[str, Any]]:
+    """The lesson families whose games are walked for repeated mistakes."""
+    return sorted((f for f in families.values() if f.get("lesson_key")),
+                  key=lambda f: -len(f["game_ids"]))[:WALK_FAMILIES]
+
+
+def _why_this_one(rec, families, objectives, learning, analysed: bool) -> Optional[str]:
+    """Why this opening and not the one they meet most."""
+    opening = rec.get("opening") or {}
+    fam = families.get((opening.get("player_color"), opening.get("family_key")))
+    if rec.get("status") == "still_recurring":
+        return "It came back in a new game, so it comes first."
+    if fam is None:
+        return None
+    top = max(families.values(), key=lambda f: len(f["game_ids"]))
+    if top is fam or len(top["game_ids"]) <= len(fam["game_ids"]):
+        return None if len(families) < 2 else f"You {_verb(fam)} it more than any other."
+    more = f"You {_verb(top)} the {_name(top['name'])} more."
+    theirs = [o for o in objectives if (o.get("family") or {}).get("family_key") == top["family_key"]
+              and o["player_color"] == top["player_color"]]
+    if not top.get("lesson_key"):
+        return f"{more} I have no lesson for that one yet."
+    if theirs:
+        mine = next((o for o in objectives if o["key"] == rec["objective"]["key"]), None)
+        if all((learning.get(o["key"]) or {}).get("status") in _DONE for o in theirs):
+            return f"{more} You already worked on your move there."
+        if mine and int(mine["games"]) > max(int(o["games"]) for o in theirs):
+            return f"{more} But this mistake comes up more often."
+        return f"{more} That one has a move to fix too."
+    if rec["objective"]["kind"] in ("plans", "play"):
+        return f"{more} You already went through that lesson."
+    if analysed and top in _walk_order(families):
+        return f"{more} I found no early move that keeps costing you there."
+    return None
+
+
+def _assessment(games, families, objectives, rec, learning) -> Dict[str, Any]:
+    """One headline, then today's session and why it was picked. The session
+    carries its own reason, so the mistake itself is not told twice."""
+    n, analysed = len(games), _analysed(games)
+    chosen = (rec or {}).get("objective") or {}
+    opening = (rec or {}).get("opening") or {}
+    kind = chosen.get("kind")
+    where = (f"the {_name(opening.get('name'))} as {str(opening.get('player_color')).title()}"
+             if opening else "")
+    body: List[str] = []
+    if kind in ("early_decision", "after_book", "unexpected_reply"):
         head = {
             "early_decision": "One early choice keeps costing you.",
             "after_book": "One move after our line keeps costing you.",
             "unexpected_reply": "One surprise from your opponents keeps costing you.",
-        }[chosen["kind"]]
-        # The assessment says exactly what the recommendation rests on.
-        body.append(chosen.get("why") or "")
-        if len(objectives) > 1:
-            body.append("There is more to work on. We take it one step at a time.")
-    elif objectives:
-        # Worked on is not fixed: only new games can say that.
-        head = "You have worked on your early moves."
-        body.append("Your new games will show if it helped.")
+        }[kind]
+        if where:
+            body.append(f"Today we work on {where}.")
     else:
-        head = "No early move keeps costing you so far."
-        body.append("This can change as you play more games.")
-    uncertainty = None
-    if n < 20:
-        uncertainty = "You have only a few games so far. This is a first look."
-    if unnamed:
-        body.append("Some games had no opening name, so they are left out.")
-    return {"headline": head, "body": body, "games_read": n, "uncertainty": uncertainty}
+        if objectives:
+            # Worked on is not fixed: only new games can say that.
+            head = "You have worked on your early moves."
+        elif not families:
+            head = "I could not name the openings in your games yet."
+        elif not analysed:
+            head = "I have not been through your moves yet."
+        else:
+            head = "No early move keeps costing you so far."
+        if kind == "plans":
+            body.append(f"Today is about the plans in {where}.")
+        elif kind == "play":
+            body.append("Today is for using what you learned in a real game.")
+        if objectives:
+            body.append("Your new games will show if it helped.")
+        elif not analysed:
+            body.append("I read your openings first, then every move.")
+        elif not rec:
+            body.append("This can change as you play more games.")
+    if rec and kind != "play":
+        body.append(_why_this_one(rec, families, objectives, learning, analysed))
+    return {"headline": head, "body": [b for b in body if b], "games_read": n, "state": "ready",
+            "uncertainty": ("You have only a few games so far. This is a first look."
+                            if n < 20 else None)}
 
 
 def _continue(mastery_rows, chosen_key, OPENING_DATABASE) -> Optional[Dict[str, Any]]:

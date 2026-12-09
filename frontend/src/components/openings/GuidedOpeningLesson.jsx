@@ -60,6 +60,40 @@ function useStacked() {
 // A move with nothing to say is on the way to one that has: do not dwell on it.
 const QUIET_MOVE_MS = 900;
 const WRONG_MOVE_MS = 900;
+// A try is judged by the engine. Past this we stop waiting, and a move we could
+// not judge is never called wrong.
+const JUDGE_MS = 8000;
+const CANNOT_TELL = {
+  verdict: "also_good",
+  message: "That may be good too. Here I am looking for a different move.",
+};
+
+async function judgeTry(fen, tried, expected, knownWrong) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), JUDGE_MS);
+  try {
+    const game = new Chess(fen);
+    const move = game.move({ from: tried.from, to: tried.to, promotion: "q" });
+    const res = await fetch(`${API}/openings/lesson/try`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      signal: stop.signal,
+      body: JSON.stringify({
+        fen,
+        move: `${move.from}${move.to}${move.promotion || ""}`,
+        expected,
+        known_wrong: knownWrong,
+      }),
+    });
+    const data = res.ok ? await res.json() : null;
+    return data?.verdict ? data : CANNOT_TELL;
+  } catch {
+    return CANNOT_TELL;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const NO_MARKS = [];
 
 /* Every chapter carries a move list from the first move. The chapter built
@@ -104,7 +138,8 @@ const GuidedOpeningLesson = ({
   // student has just found, and the try that was not it.
   const [answered, setAnswered] = useState(() => new Set());
   const [foundIndex, setFoundIndex] = useState(null);
-  const [wrongTry, setWrongTry] = useState(null); // { fen | null }
+  const [wrongTry, setWrongTry] = useState(null); // { fen | null, verdict, message }
+  const tryRef = useRef(0); // the try now being judged; older answers are dropped
   const wrongTimerRef = useRef(null);
   const [showPawns, setShowPawns] = useState(false);
   const stacked = useStacked();
@@ -125,6 +160,7 @@ const GuidedOpeningLesson = ({
         explanation: m.say || "",
         ask: m.ask || null,
         ifWrong: m.if_wrong || null,
+        knownWrong: m.known_wrong || null,
       }));
     }
     // No plan yet, or an opening without one: fall back to the plain line
@@ -200,6 +236,7 @@ const GuidedOpeningLesson = ({
     }
     
     if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
+    tryRef.current += 1;
     setWrongTry(null);
   }, [mainLine]);
 
@@ -275,14 +312,28 @@ const GuidedOpeningLesson = ({
       answer(nextIndex, true);
       return;
     }
-    // Let the student see their move land, then give the position back.
+    // Let the student see their move land, say what it was worth, then give
+    // the position back. A different move is not a wrong one until it is judged.
     setIsPlaying(true);
     setWrongTry({ fen: tried.fen });
     if (wrongTimerRef.current) clearTimeout(wrongTimerRef.current);
-    wrongTimerRef.current = setTimeout(() => setWrongTry({ fen: null }), WRONG_MOVE_MS);
+    const mine = (tryRef.current += 1);
+    judgeTry(currentFen, tried, nextMove.move, nextMove.knownWrong).then((judged) => {
+      if (tryRef.current !== mine) return;
+      if (judged.verdict === "found") {
+        answer(nextIndex, true);
+        return;
+      }
+      setWrongTry({ fen: tried.fen, ...judged });
+      wrongTimerRef.current = setTimeout(
+        () => setWrongTry((t) => (t ? { ...t, fen: null } : t)),
+        WRONG_MOVE_MS
+      );
+    });
   }, [answer, currentFen, nextIndex, nextMove, wrongTry]);
 
   useEffect(() => () => {
+    tryRef.current += 1;
     clearTimeout(wrongTimerRef.current);
     clearTimeout(completionTimerRef.current);
   }, []);
@@ -348,8 +399,16 @@ const GuidedOpeningLesson = ({
       <p className="text-sm font-semibold text-foreground">Your move</p>
       <p className="mt-1 text-base leading-relaxed text-foreground" data-testid="lesson-ask">{nextMove.ask}</p>
       {wrongTry && (
-        <p className="mt-3 text-sm leading-relaxed text-foreground/90" role="status" data-testid="lesson-wrong">
-          {nextMove.ifWrong || "That is not the move I had in mind. Try once more, or let me show you."}
+        <p
+          className="mt-3 text-sm leading-relaxed text-foreground/90"
+          role="status"
+          data-testid={
+            { wrong: "lesson-wrong", also_good: "lesson-also-good" }[wrongTry.verdict] || "lesson-judging"
+          }
+        >
+          {wrongTry.verdict === "wrong"
+            ? nextMove.ifWrong || "That is not the move I had in mind. Try once more, or let me show you."
+            : wrongTry.message || "Let me look at that move."}
         </p>
       )}
       <div className="mt-3 flex items-center justify-between gap-3">

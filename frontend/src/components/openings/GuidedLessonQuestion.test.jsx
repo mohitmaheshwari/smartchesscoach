@@ -48,6 +48,7 @@ afterEach(() => {
   jest.useRealTimers();
   container.remove();
   delete global.ResizeObserver;
+  delete global.fetch;
 });
 
 const render = (p, props = {}) => act(async () => root.render(
@@ -69,7 +70,49 @@ test("it stops at the student's move and waits, however long", async () => {
   expect(container.textContent).not.toContain("Two.");
 });
 
+const judge = (verdict, message = null) => {
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ verdict, message }) }));
+};
+
+test("a sound move is never called wrong: it is also good, and the question stays", async () => {
+  judge("also_good", "That is also good.");
+  await render(plan("black"));
+  await start();
+  await act(async () => mockBoard.onMove({ from: "d7", to: "d5", fen: "try" }));
+  expect(q("lesson-wrong")).toBeNull();
+  expect(container.textContent).not.toContain("Look again.");
+  expect(q("lesson-also-good").textContent).toBe("That is also good.");
+  const sent = JSON.parse(global.fetch.mock.calls[0][1].body);
+  expect(global.fetch.mock.calls[0][0]).toBe("https://api.test/openings/lesson/try");
+  expect(sent).toMatchObject({ move: "d7d5", expected: "e5" });
+  await wait(1000);
+  expect(q("lesson-question")).not.toBeNull();
+});
+
+test("a move we could not judge is not called wrong either", async () => {
+  global.fetch = jest.fn(() => Promise.reject(new Error("offline")));
+  await render(plan("black"));
+  await start();
+  await act(async () => mockBoard.onMove({ from: "d7", to: "d5", fen: "try" }));
+  expect(q("lesson-wrong")).toBeNull();
+  expect(q("lesson-also-good").textContent).toMatch(/may be good/);
+});
+
+test("while a try is being judged nothing is said about it, and Show me drops it", async () => {
+  let reply;
+  global.fetch = jest.fn(() => new Promise((r) => { reply = r; }));
+  await render(plan("black"));
+  await start();
+  await act(async () => mockBoard.onMove({ from: "d7", to: "d5", fen: "try" }));
+  expect(q("lesson-judging")).not.toBeNull();
+  await click(q("lesson-show-me"));
+  await act(async () => reply({ ok: true, json: () => Promise.resolve({ verdict: "wrong" }) }));
+  expect(q("lesson-wrong")).toBeNull();
+  expect(container.textContent).toContain("Two.");
+});
+
 test("a wrong move is shown, explained and taken back; the right one moves on", async () => {
+  judge("wrong");
   const p = plan("black");
   await render(p);
   await start();

@@ -37,6 +37,8 @@ import useStockfishEval from "@/hooks/useStockfishEval";
 import { useCoachFlow, INTERACTION_STATES, CLOCK_STATES } from "@/coachFlow";
 import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
+import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
+import { openingPracticeFromSearch } from "@/lib/openingPractice";
 import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
 import PredictMovePanel from "@/components/coach/PredictMovePanel";
@@ -1338,6 +1340,14 @@ const CoachPlay = ({ user }) => {
   // Check for practice mode from Lab alternate timeline
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
+    // "Practise this opening" carries its position in the link itself.
+    const openingPractice = openingPracticeFromSearch(window.location.search);
+    if (openingPractice) {
+      setPracticeMode(true);
+      setPracticePosition(openingPractice);
+      setSelectedColor(openingPractice.userColor);
+      return;
+    }
     if (urlParams.get('mode') === 'practice') {
       const practiceData = sessionStorage.getItem('practice_position');
       if (practiceData) {
@@ -1949,6 +1959,9 @@ const CoachPlay = ({ user }) => {
         requestBody.starting_fen = practicePosition.fen;
         requestBody.practice_mode = true;
         requestBody.source_game_id = practicePosition.gameId;
+        if (practicePosition.openingPractice) {
+          requestBody.opening_practice = practicePosition.openingPractice;
+        }
       }
       
       const response = await fetch(`${API}/coach/play/start`, {
@@ -2020,6 +2033,9 @@ const CoachPlay = ({ user }) => {
       setBoardOrientation(selectedColor);
       setIsPlayerTurn(data.is_player_turn);
       setGameStarted(true);
+      // On a phone the start button is below the fold, and the board then
+      // opened with its top row under the header.
+      window.scrollTo(0, 0);
       setMoveStartTime(Date.now());
 
       // The replay has begun, so the stashed position has done its job. This
@@ -4641,6 +4657,13 @@ const CoachPlay = ({ user }) => {
               setCoachSheetOpen((o) => !o);
             }}
             aria-label={coachSheetOpen ? "Collapse coach panel" : "Expand coach panel"}
+          />
+          {/* Outside the body: there the first child is the panel that scrolls. */}
+          <OpeningPracticeCard
+            sessionId={session?.session_id}
+            currentFen={currentFen}
+            gameOver={gameOver}
+            silent={gameMode === "play" || chatOpen}
           />
           <div className={`pwc-coach-body${chatOpen ? " pwc-chat-open" : ""}`}>
         {unifiedExperience ? (
