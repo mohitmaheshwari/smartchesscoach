@@ -838,6 +838,11 @@ def _verifier_facts(facts: MomentFacts) -> Dict[str, Any]:
         "is_user_move": True,
         "pv_after_played": list(played.line_san[1:]) if played.line_san else [],
         "pv_after_best": list(best.line_san[1:]) if best and best.line_san else [],
+        # Whose move each named move is. The whitelist below knows which names
+        # are in evidence and not whose they are, which is how "your opponent
+        # can play Bxf3" was said of the student's own move on 2026-12-09.
+        "user_color": "white" if facts.mover_is_white else "black",
+        "evidence_lines": [list(o.line_san) or [o.san] for o in facts.options],
     }
 
 
