@@ -13,10 +13,12 @@ One pass:
      `watch_with_coach` flag that have no session and no queue row yet;
   2. claim up to --limit queued rows (a lease, so two passes never build the
      same game), newest press first;
-  3. for each: build the session (services.watch_session.build_session) with
-     the local Stockfish and local Maia-2. The writer (gpt-6-luna since
-     2026-12-09) is called through the prod container, whose OPENAI_API_KEY
-     never leaves prod; the checker is headless Claude;
+  3. for each: read what the coach already understands about that player (his
+     player_coach_files habit, once per game), then build the session
+     (services.watch_session.build_session) with the local Stockfish and local
+     Maia-2. The writer (gpt-6-luna since 2026-12-09) is called through the prod
+     container, whose OPENAI_API_KEY never leaves prod; the checker is headless
+     Claude;
   4. write watch_sessions (one row per game) and mark the queue row done.
 A build failure releases the row as failed with the error; it is not retried
 automatically (a person re-queues it). A built session is kept on disk under
@@ -140,6 +142,15 @@ _REMOTE_FETCH = _REMOTE_PRELUDE + r'''
 game = db.games.find_one({"game_id": PAYLOAD["game_id"]},
                          {"_id": 0, "game_id": 1, "user_id": 1, "pgn": 1, "user_color": 1})
 emit({"rows": [{"queue": {"game_id": PAYLOAD["game_id"]}, "game": game}] if game else []})
+'''
+
+# What the coach already understands about this player, for the words (2026-12-09).
+# Only the habit is read: the one difficulty his file is tracking, and the rule
+# written for it. The reading itself is services.player_coach_file.student_read,
+# run on the worker, because this snippet has pymongo and nothing else.
+_REMOTE_STUDENT = _REMOTE_PRELUDE + r'''
+doc = db[PAYLOAD["collection"]].find_one({"user_id": PAYLOAD["user_id"]}, {"_id": 0, "habit": 1})
+emit({"doc": doc})
 '''
 
 _REMOTE_WRITE = _REMOTE_PRELUDE + r'''
@@ -474,6 +485,22 @@ def report_stage(game_id: str, stage: str, **counts: Any) -> None:
     _stage_lane.submit(send)
 
 
+def student_slice(user_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """What the coach understands about this player: read ONCE per game, not per stop.
+
+    Never fails a build. Watch without the student is what shipped before, so a read
+    that cannot be done is logged and the game is written the old, generic way."""
+    if not user_id:
+        return None
+    try:
+        from services.player_coach_file import COLLECTION, student_read
+        out = remote(_REMOTE_STUDENT, {"user_id": user_id, "collection": COLLECTION})
+        return student_read(out.get("doc")) or None
+    except Exception as exc:  # noqa: BLE001
+        log.warning("no student context for %s: %s", user_id, str(exc)[:200])
+        return None
+
+
 def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
     from services.watch_session import build_session
     color = (game.get("user_color") or "").lower()
@@ -482,7 +509,9 @@ def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
     elo = viewer_elo(game.get("pgn") or "", color)
     if elo is None:
         raise ValueError("no rating for the player in the PGN")
-    return build_session(game, elo, tools.natural, None, ask, on_stage=on_stage, pool=tools.fresh_pool())
+    student = student_slice(game.get("user_id"))
+    return build_session(game, elo, tools.natural, None, ask, on_stage=on_stage, pool=tools.fresh_pool(),
+                         student=student)
 
 
 def send_one(path: Path) -> bool:
