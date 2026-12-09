@@ -104,6 +104,41 @@ def test_stored_record_keeps_each_move_with_its_own_position():
             "fixture too weak: solution happens to be legal in fen_after too"
 
 
+# A real Chess960 position, stored on prod: the king starts on g8, so the
+# engine's O-O-O is legal there and on no standard board.
+CHESS960 = {
+    "move_number": 9, "move": "Nxe5", "best_move": "O-O-O", "cp_loss": 176,
+    "fen_before": "b1r2kqr/pp2pppp/3b1nn1/2pPN3/2P2P2/4P3/P5PP/BBRN1KQR b KQkq - 2 9",
+    "is_opponent_move": False,
+}
+
+
+@pytest.mark.parametrize("best", ["O-O-O", "Ke4", "", None])
+def test_an_answer_that_cannot_be_played_is_never_stored(best, caplog):
+    ev = {**_mk_eval(), "best_move": best}
+    with caplog.at_level("WARNING", logger="services.motif_profile_service"):
+        out = compute_game_motifs([ev], game_id="game_x")
+    assert out["fork"]["got_positions"] == []
+    assert out["fork"]["got"] == 1                     # they were still forked
+    assert "game=game_x" in caplog.text and FEN_BEFORE in caplog.text
+
+
+def test_a_chess960_castling_move_is_never_stored(caplog):
+    after = chess.Board(CHESS960["fen_before"])
+    after.push_san(CHESS960["move"])
+    ev = {**CHESS960, "fen_after": after.fen(), "pv_after_played": ["fxe5", "Bb8", "exf6", "gxf6"]}
+    out = compute_game_motifs([ev], game_id="g960")
+    assert sum(b["got"] for b in out.values()) > 0, "fixture no longer fires"
+    assert all(b["got_positions"] == [] for b in out.values())
+    assert "game=g960" in caplog.text
+
+
+def test_a_playable_answer_is_stored_and_logs_nothing(caplog):
+    out = compute_game_motifs([_mk_eval()], game_id="g1")
+    assert _fork_positions(out)
+    assert "refused" not in caplog.text
+
+
 def test_legacy_fen_field_keeps_its_original_meaning():
     """`fen` must remain the alias of fen_after. Silently repointing it would break
     any reader we have not found."""

@@ -30,8 +30,11 @@ Precision and attribution are different audits. The causal implementation is now
 regression-tested, but pin/skewer remain Shadow until fresh independent semantic
 samples meet the Detector Quality Gate. See docs/pattern_learning_system_evidence.md E2.
 """
+import logging
 from typing import Dict, List, Any, Optional
 import chess
+
+logger = logging.getLogger(__name__)
 
 # Move-quality gates (cp_loss). Lock thresholds via /lock-via-data after a corpus histogram.
 SOUND_CP = 40      # <= this: the motif move was good → strength
@@ -205,6 +208,22 @@ def merge_motifs(stored: Optional[Dict[str, Dict]], game: Dict[str, Dict],
     return out
 
 
+def drill_row_problem(fen_before: Any, solution: Any) -> Optional[str]:
+    """Why this answer cannot be a drill in this position, or None when it can.
+
+    The board a student solves on is standard chess, so the answer has to be
+    legal there. A Chess960 game stored before the import refused variants has
+    castling as its best move with the king on g8: the engine was right, the
+    student could never play it (2026-12-10)."""
+    if not fen_before or not solution:
+        return "no position" if not fen_before else "no answer"
+    try:
+        chess.Board(str(fen_before)).parse_san(str(solution))
+    except ValueError as err:
+        return type(err).__name__
+    return None
+
+
 def compute_game_motifs(move_evaluations: List[Dict], user_color: Optional[str] = None,
                         game_id: Optional[str] = None) -> Dict[str, Dict]:
     """Tally a single game's motif signals from the USER's moves, using the verified
@@ -256,8 +275,16 @@ def compute_game_motifs(move_evaluations: List[Dict], user_color: Optional[str] 
         # + opponent's creating move (so UI can show "see how they create it")
         if fen_after and pv and cp >= BLUNDER_CP:
             got = _reply_motifs(fen_after, pv)
+            problem = drill_row_problem(fen, best) if got else None
+            if problem:
+                # Counted below, never drilled: the student could not answer it.
+                logger.warning(
+                    "motif drill refused (%s): game=%s move=%s position=%s answer=%s",
+                    problem, game_id, ev.get("move_number"), fen, best)
             for mt in got:
                 out[mt]["got"] += 1
+                if problem:
+                    continue
                 # 2026-08-13 contract fix. The record carries TWO positions and each
                 # move is only legal in one of them — conflating them was a live bug
                 # (92% of stored `solution` values were illegal in the stored `fen`,
