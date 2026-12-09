@@ -3084,7 +3084,21 @@ const CoachPlay = ({ user }) => {
     const generation = coachResponsePollGenerationRef.current;
     const controller = new AbortController();
     coachResponsePollAbortRef.current = controller;
-    const maxAttempts = 30;
+    // 2026-12-09 — the wait the player feels was mostly this timer, not the
+    // server. A flat 2000ms meant a coach reply that was ready at 1.1s still
+    // sat on screen as "thinking" until the 2.0s tick: about a second of dead
+    // air added to every single move. Ramp instead: check finely for the first
+    // few seconds, then back off so a genuinely long think doesn't hammer the
+    // API. The cumulative budget is deliberately kept at ~60s, the same as the
+    // old 30 x 2000ms, so nothing times out sooner than before.
+    const POLL_RAMP_MS = [250, 500, 1000, 2000];
+    const delayForAttempt = (n) => {
+      if (n <= 8) return POLL_RAMP_MS[0];    // 0.0 - 2.0s
+      if (n <= 16) return POLL_RAMP_MS[1];   // 2.0 - 6.0s
+      if (n <= 26) return POLL_RAMP_MS[2];   // 6.0 - 16.0s
+      return POLL_RAMP_MS[3];                // 16.0 - 60.0s
+    };
+    const maxAttempts = 48;
     let attempts = 0;
     let inFlight = false;
     const ownsPoll = () => (
@@ -3104,7 +3118,7 @@ const CoachPlay = ({ user }) => {
     const scheduleNext = (poll) => {
       if (!ownsPoll()) return;
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = setTimeout(poll, 2000);
+      pollTimerRef.current = setTimeout(poll, delayForAttempt(attempts));
     };
 
     const poll = async () => {

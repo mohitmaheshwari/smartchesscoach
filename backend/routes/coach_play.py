@@ -9986,7 +9986,43 @@ async def _unified_coach_turn(
         publish_session_event(session_id, {"type": "coach_turn_failed"})
 
 
-async def _process_move_and_respond(
+async def _process_move_and_respond(*args, **kwargs):
+    """Time the coach's reply pipeline, then run it.
+
+    The player waits on exactly this task: until it finishes, the board still
+    says the coach is thinking. Added 2026-12-09, when "Play with Coach takes too
+    long" could only be answered by reading code -- nothing recorded how long a
+    reply actually took. One log line per move, same shape as the timing lines
+    routes/training.py already emits, so the answer is grep-able:
+
+        grep "coach reply timing" -- docker logs chess-coach-backend
+
+    A slow reply is now a number, not an argument.
+    """
+    import time as _t
+    _started = _t.perf_counter()
+    _session_id = kwargs.get("session_id") or (args[0] if args else "?")
+    _outcome = "ok"
+    try:
+        return await _process_move_and_respond_inner(*args, **kwargs)
+    except Exception:
+        _outcome = "error"
+        raise
+    finally:
+        _elapsed = _t.perf_counter() - _started
+        # INFO so it is on in production; WARNING past 3s so slow replies stand
+        # out without having to filter.
+        _line = (
+            f"coach reply timing: session={_session_id} outcome={_outcome} "
+            f"total={_elapsed:.2f}s"
+        )
+        if _elapsed >= 3.0:
+            logger.warning(_line + " SLOW")
+        else:
+            logger.info(_line)
+
+
+async def _process_move_and_respond_inner(
     session_id: str,
     user_move: str,
     fen_before: str,
@@ -9999,7 +10035,7 @@ async def _process_move_and_respond(
 ):
     """
     Background task: Analyze user's move, generate message, then make coach's move.
-    
+
     Order:
     1. Analyze user's move with Stockfish
     2. Generate coach message if triggered
@@ -11446,12 +11482,30 @@ async def _process_move_and_respond(
                         def _mpv(fen, n=5):
                             b = chess.Board(fen)
                             out = []
+
+                            def _read(eng):
+                                for info in eng.analyse(b, _ce.Limit(time=0.4), multipv=n):
+                                    pv = info.get("pv")
+                                    if pv:
+                                        out.append((b.san(pv[0]), info["score"].pov(b.turn).score(mate_score=10000)))
+
+                            # Borrow the warm engine. Spawning a fresh Stockfish costs a
+                            # measured 0.683s on the prod box -- more than this 0.4s
+                            # analysis itself -- and this runs on the coach's reply path.
+                            # 2026-12-09.
+                            try:
+                                from services.engine_pool import warm_engine_scope
+                                with warm_engine_scope(full_strength=True) as eng:
+                                    _read(eng)
+                                return out
+                            except Exception:
+                                out.clear()
+
+                            # Pool unavailable or the engine died mid-analysis: fall back
+                            # to a private process so prediction still works.
                             try:
                                 with _ce.SimpleEngine.popen_uci(_SF) as eng:
-                                    for info in eng.analyse(b, _ce.Limit(time=0.4), multipv=n):
-                                        pv = info.get("pv")
-                                        if pv:
-                                            out.append((b.san(pv[0]), info["score"].pov(b.turn).score(mate_score=10000)))
+                                    _read(eng)
                             except Exception:
                                 pass
                             return out
@@ -11575,13 +11629,20 @@ async def _process_move_and_respond(
                     if not coach_game_over and not session_doc.get("opening_teaching_active"):
                         try:
                             from coach_play.punishment_puzzle import evaluate_for_puzzle
-                            from stockfish_service import get_best_moves_for_position
+                            from services.engine_pool import warm_best_moves
+                            import asyncio as _aio_pp
                             import uuid as _uuid
 
-                            # Multi-PV from user's POV
+                            # Multi-PV from user's POV. Two changes, 2026-12-09:
+                            #  - warm engine, not a fresh process: the spawn alone
+                            #    measured 0.683s against ~0.11s for the analysis;
+                            #  - off the event loop. This was a blocking Stockfish
+                            #    call sitting in an async function, so it stalled
+                            #    EVERY other request for its whole duration, not
+                            #    just this player's move.
                             user_chess_color = chess.WHITE if user_color == "white" else chess.BLACK
-                            top_raw = get_best_moves_for_position(
-                                fen_after_coach, num_moves=3, depth=12,
+                            top_raw = await _aio_pp.to_thread(
+                                warm_best_moves, fen_after_coach, 3, 12,
                             )
                             pv_top_moves = []
                             if top_raw and top_raw.get("success"):
