@@ -256,7 +256,8 @@ describe("the first lesson", () => {
     server["/import-games"] = { detail: "Chess.com is temporarily unavailable" };
     await toConnect();
     await connect();
-    expect(text()).toContain("Chess.com is temporarily unavailable");
+    expect(el("connect-problem").textContent).toBe(
+      "I couldn’t get any games for “exampleplayer” on Chess.com. Check the spelling, then try again.");
     expect(mockTrack).not.toHaveBeenCalledWith("funnel_import_done", expect.anything());
     expect(calls("/settings/profile")).toHaveLength(0);
     server["/import-games"] = { imported: 1, total_found: 1 };
@@ -272,6 +273,13 @@ describe("the first lesson", () => {
       source: "onboarding", status: "already_current", total_items: 0,
     });
     expect(el("scene-reading")).not.toBeNull();
+  });
+
+  test("never claims more games than the import keeps", async () => {
+    server["/import-games"] = { imported: 30, total_found: 60 };
+    await toConnect();
+    await connect();
+    expect(text()).toContain("I have 30 of your recent games.");
   });
 
   test("an account with no games says so instead of pretending to read", async () => {

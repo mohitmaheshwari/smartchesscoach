@@ -91,6 +91,10 @@ export async function callApi(path, body) {
   return data;
 }
 
+// POST /import-games keeps at most this many per account, while total_found
+// counts everything it looked at (up to 60 on Chess.com).
+const GAMES_KEPT = 30;
+
 export const PLATFORM_NAME = Object.freeze({ "chess.com": "Chess.com", lichess: "Lichess" });
 
 /** Check each username on our server, then bring its games in.
@@ -116,10 +120,12 @@ export async function connectAccounts(accounts, onStep = () => {}) {
     let data;
     try {
       data = await callApi("/import-games", { platform: a.platform, username: a.username });
-    } catch (err) {
-      throw new Error(err.message || `I couldn’t bring in your ${PLATFORM_NAME[a.platform]} games. Please try again.`);
+    } catch {
+      // A name that does not exist usually gets this far on Lichess, and the
+      // server's own words ("Could not fetch Lichess games") do not help.
+      throw new Error(`I couldn’t get any games for “${a.username}” on ${PLATFORM_NAME[a.platform]}. Check the spelling, then try again.`);
     }
-    found += Number(data.total_found) || 0;
+    found += Math.min(Number(data.total_found) || 0, GAMES_KEPT);
     imported += Number(data.imported) || 0;
   }
   return { detected, found: Math.max(found, imported), imported };
