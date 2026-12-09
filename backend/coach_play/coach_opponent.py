@@ -422,6 +422,7 @@ class CoachOpponent:
         proposed: chess.Move,
         *,
         human_policy_evidence=None,
+        strict: bool = False,
     ) -> chess.Move:
         """If enabled, veto a catastrophic coach move (free piece hang / forced
         rook+ loss / walk into mate) and substitute a sound one. Uses a FULL-STRENGTH
@@ -454,8 +455,17 @@ class CoachOpponent:
                 )
             return final
         except Exception as e:
+            if strict:
+                raise
             logger.warning(f"[blunder_guard] failed, keeping proposed move: {e}")
             return proposed
+
+    def _safeguarded(self, fen: str, san: str) -> str:
+        """A human opponent's move after the same two safeguards the ordinary
+        opponent's moves get. Blocking. Raises when the guard cannot run."""
+        board = chess.Board(fen)
+        move = self._apply_blunder_guard(board, board.parse_san(san), strict=True)
+        return board.san(self._apply_punish_override(board, move))
     
     def _get_eval_sync(self, fen: str) -> Tuple[float, Optional[int]]:
         """The position's evaluation, in pawns from white's side, and mate-in if any.
@@ -781,16 +791,24 @@ class PedagogicalOpponent(CoachOpponent):
                 return reply
         # HUMAN-MOVE OPPONENT (docs/coaching_intelligence_scope.md, 1c): a move
         # a person at the player's rating would play, sampled from Maia-2. Off
-        # unless the player is in PWC_HUMAN_OPPONENT_USERS; any failure falls
-        # through to the selector below.
+        # unless the player is in PWC_HUMAN_OPPONENT_USERS; any failure, or a
+        # slow answer, falls through to the selector below. Its moves meet the
+        # same safeguards as the selector's.
         if self.human_user_id:
             from coach_play import human_opponent
             if human_opponent.enabled_for(self.human_user_id):
                 try:
                     rating = int(self.user_rating or 1200)
-                    choice = await asyncio.get_event_loop().run_in_executor(
-                        _executor, human_opponent.choose_move, fen, rating, rating)
+                    choice = await human_opponent.move_in_time(fen, rating, rating)
+                    if choice:
+                        safe = await asyncio.get_event_loop().run_in_executor(
+                            _executor, self._safeguarded, fen, choice["san"])
+                        if safe != choice["san"]:
+                            choice = {**choice, "san": safe, "probability": None, "rank": None,
+                                      "safeguard_replaced_it": True}
                 except Exception:
+                    # Also when the safeguard itself could not run: an
+                    # unchecked human move is never played.
                     logger.exception("human opponent failed; using the teaching selector")
                     choice = None
                 if choice:
