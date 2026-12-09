@@ -148,7 +148,10 @@ async def get_opening_library():
         {
             "key": opening["opening_key"],
             "name": opening["opening_name"],
-            "has_admin_override": opening.get("updated_at") is not None
+            "has_admin_override": opening.get("updated_at") is not None,
+            "eco": opening.get("eco") or "",
+            "color": opening.get("color") or "white",
+            "first_moves": opening.get("first_moves") or [],
         }
         for opening in openings
     ]
