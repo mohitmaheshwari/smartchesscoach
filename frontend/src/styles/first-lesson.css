@@ -109,6 +109,14 @@
   line-height: 1.35;
   animation: fl-in 420ms var(--fl-ease) both;
 }
+.fl p.fl-praise {
+  margin-top: 18px;
+  padding-left: 18px;
+  border-left: 3px solid var(--fl-positive);
+  color: var(--fl-ink);
+}
+.fl-goal { margin-top: 24px; padding: 22px 24px; border: 1px solid var(--fl-border); border-radius: 12px; background: rgb(255 255 255); }
+.fl .fl-goal p { font-size: 1.125rem; color: var(--fl-ink); }
 .fl p.fl-problem { margin-top: 14px; color: var(--fl-problem); font-weight: 600; }
 .fl p.fl-count {
   margin-top: 18px;

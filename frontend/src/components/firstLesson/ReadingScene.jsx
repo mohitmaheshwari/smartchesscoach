@@ -76,7 +76,7 @@ export default function ReadingScene({ gameId, wasLoss, found, onOpen, onStart, 
 
       {ready && (
         <div className="fl-actions">
-          <button type="button" className="fl-btn" data-testid="open-first-game" onClick={onOpen}>Open my game</button>
+          <button type="button" className="fl-btn" data-testid="open-first-game" onClick={onOpen}>Show me what you found</button>
         </div>
       )}
 

@@ -2,8 +2,9 @@
 // scenes, kept out of the components so they can be read and tested alone.
 import { API } from "@/App";
 
-// What the coach says back to the Scene 2 answer. No coaching code reads
-// that answer yet, so none of these may promise it changes anything.
+// What the coach says back to the Scene 2 answer. The coach is told that
+// answer (services/coaching_conversation.py, StudentContext.wants), but it
+// does not choose the lessons, so none of these may promise that it does.
 export const MOTIVATION_REPLIES = Object.freeze({
   stuck_rating: "That’s a frustrating place to be. Show me how you think.",
   repeat_mistakes: "Knowing it and doing it in a game are two different things. Show me how you think.",
@@ -51,9 +52,11 @@ export function clearLesson(userId) {
 /** Which scene to open on. `null` means the lesson is over: go home. */
 export function openingScene({ startAt, needsOnboarding, saved, hasAccount }) {
   if (startAt === "connect") return "connect";
-  const waitingOnAGame = saved?.scene === "reading" && saved.gameId;
-  if (needsOnboarding === false) return waitingOnAGame ? "reading" : null;
-  if (saved?.scene === "reading" && !saved.gameId) return "connect";
+  // These three are about one game. Onboarding counts as finished as soon as
+  // that game has been read, which is exactly when they begin.
+  const aboutAGame = ["reading", "discovery", "objective"].includes(saved?.scene);
+  if (needsOnboarding === false) return aboutAGame && saved.gameId ? saved.scene : null;
+  if (aboutAGame && !saved.gameId) return "connect";
   if (saved?.scene) return saved.scene;
   return hasAccount ? "connect" : "meet";
 }
