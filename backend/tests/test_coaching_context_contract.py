@@ -317,10 +317,35 @@ def test_missing_instruction_is_evidence_pending_not_invented(monkeypatch):
 
     context = _run(build_coaching_context(_DB(focus), "u1", surface="training"))
 
+    # The anti-fabrication properties, unchanged and still the point of this
+    # test: no verified instruction is claimed and no improvement is asserted.
     assert context["state"] == "evidence_pending"
     assert context["primary_focus"]["instruction_id"] is None
-    assert context["next_action"]["type"] == "review"
     assert "verified instruction" in context["evidence"]["message"].lower()
+
+    # Changed 2026-12-09. `next_action["type"]` used to be asserted as
+    # "review", sending the student to /lab. That was not an anti-fabrication
+    # property -- it was a dead end. `CanonicalFocusRail` renders
+    # `primary_focus.instruction_text` as the one sentence telling a student
+    # what to do, and measurement against production showed only 2 of the 61
+    # students with an authorized focus carry one, so 59 saw a topic label,
+    # "no teaching claim has been invented", and a link to /lab. Home is
+    # supposed to answer what to do next.
+    #
+    # So the shared objective reader now supplies that sentence when the focus
+    # has none of its own, and the action points at practice for it. Giving a
+    # student the objective the coach teaches and practice serves invents no
+    # teaching claim: the words are either the topic's own generic thinking
+    # goal or the student's measured habit rule, and neither says anything has
+    # improved.
+    assert context["next_action"]["type"] == "practice"
+    assert context["next_action"]["href"].startswith("/training/pattern/")
+
+    # And the new guard, which is the one that matters: a stand-in sentence
+    # must never be passed off as the verified instruction.
+    assert context["primary_focus"]["instruction_text"]
+    assert context["primary_focus"]["instruction_is_verified"] is False
+    assert context["primary_focus"]["instruction_source"]
 
 
 def test_review_adapter_includes_only_exact_plan_authorized_focus_moves(monkeypatch):

@@ -14,9 +14,12 @@ The bundle shape is deliberately rich so consumers don't need to reach
 back into MongoDB — session goal derivation, coach greetings, and mission
 scoreboards all read the same struct.
 """
+import logging
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
 
 from services.destination_safety_detector import (
     FACT_VERSION as DESTINATION_SAFETY_FACT_VERSION,
@@ -1017,7 +1020,16 @@ async def build_coaching_context(
         focus=focus,
     )
 
-    if not primary["instruction_id"] or not primary["instruction_text"]:
+    # The state is decided on the VERIFIED instruction only, and is read off
+    # the raw focus before anything below fills a display sentence. Filling
+    # `instruction_text` first would move 59 of the 61 students who have a
+    # focus out of `evidence_pending` and imply they hold a verified
+    # instruction they do not have. The guard stays exactly where it was.
+    has_verified_instruction = bool(
+        primary["instruction_id"] and primary["instruction_text"]
+    )
+
+    if not has_verified_instruction:
         state = "evidence_pending"
         evidence = {
             "eligibility": "verified_focus_missing_instruction",
@@ -1027,11 +1039,56 @@ async def build_coaching_context(
                 "instruction. No teaching claim has been invented."
             ),
         }
-        next_action = {
-            "type": "review",
-            "href": "/lab",
-            "label": "Review the evidence",
-        }
+        # Measured in a sandbox against production on 2026-12-09: of the 61
+        # students with an authorized focus, only 2 carry an
+        # `instruction_text`. `CanonicalFocusRail` renders that field as the
+        # one sentence telling a student what to do, so for the other 59 the
+        # rail showed a topic label, "no teaching claim has been invented" and
+        # a link to /lab -- it never said what to work on. Home is supposed to
+        # answer exactly that.
+        #
+        # So give them the objective the coach itself teaches and practice
+        # itself serves, from the one shared reader. These words are not an
+        # invented teaching claim: they are either the focus topic's own
+        # generic thinking goal or the student's measured habit rule, and
+        # neither asserts that anything has improved. The evidence message
+        # above is left untouched, so no improvement is claimed.
+        goal = None
+        try:
+            from services.coaching_objective import active_objective
+            goal = await active_objective(db, user_id)
+        except Exception as exc:                               # noqa: BLE001
+            logger.debug("coaching context: objective read failed: %s", exc)
+
+        what_to_do = ((goal or {}).get("what_to_do") or "").strip()
+        if what_to_do:
+            primary["instruction_text"] = what_to_do
+            # Provenance travels with the sentence, so no later reader can
+            # mistake it for the verified instruction it is standing in for.
+            primary["instruction_is_verified"] = False
+            primary["instruction_source"] = (goal or {}).get("chosen_from")
+
+        practice_key = (goal or {}).get("topic_key")
+        practisable = False
+        if practice_key:
+            try:
+                from services.objective_practice import practice_objective_for
+                practisable = practice_objective_for(practice_key) is not None
+            except Exception:                                  # noqa: BLE001
+                practisable = False
+
+        if practisable:
+            next_action = {
+                "type": "practice",
+                "href": f"/training/pattern/{practice_key}",
+                "label": "Practise this",
+            }
+        else:
+            next_action = {
+                "type": "review",
+                "href": "/lab",
+                "label": "Review the evidence",
+            }
     else:
         pic_evidence = (pic or {}).get("evidence") or {}
         evidence = {
