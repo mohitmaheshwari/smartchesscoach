@@ -133,6 +133,38 @@ def test_finishing_the_lesson_changes_the_next_step():
     assert "practice=1" in after["cta"]["href"]
 
 
+def test_the_answer_is_not_drawn_once_the_student_must_find_it():
+    db = _student()
+    new = _rec(db)["board"]
+    assert new["answer_hidden"] is False and new["better_line_san"] == ["Bc4"]
+    _finish_lesson(db)
+    rec = _rec(db)
+    assert rec["board"]["answer_hidden"] is True and rec["board"]["better_line_san"] == []
+    assert [a["kind"] for a in rec["board"]["arrows"]] == ["played"]
+    assert "brings out" not in rec["objective"]["why"]
+    _assert_plain(rec["objective"]["why"])
+
+
+def _hours_pass(db, hours=3):
+    for ev in db.user_opening_mastery.rows[0]["objective_evidence"].values():
+        for field, value in list(ev.items()):
+            if field.startswith("last_") or field == "first_at":
+                ev[field] = value - timedelta(hours=hours)
+
+
+def test_finding_it_minutes_after_being_shown_is_not_alone():
+    db = _student()
+    _finish_lesson(db)
+    out = _move(db, _start(db), "f1c4")
+    assert out["complete"] and out["evidence_status"] == "assisted_practice"
+    assert "a short while ago" in out["message"]
+    assert _rec(db)["status"] == "practised_assisted"
+    _hours_pass(db)
+    out = _move(db, _start(db), "f1c4")
+    assert out["evidence_status"] == "independent_practice"
+    assert _rec(db)["objective"]["key"] != KEY
+
+
 def test_a_lesson_on_one_decision_says_nothing_about_another():
     db = _student()
     _finish_lesson(db)

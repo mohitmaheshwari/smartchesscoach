@@ -666,32 +666,43 @@ async def _record_practice_completion(
     """Write one idempotent, non-mastery practice evidence item."""
     from services.opening_mastery_tracker import record_opening_practice_completion
 
+    snap = session.get("objective")
+    mastery_key = session.get("canonical_opening_key") or session["opening_key"]
+    shown = False
+    if snap:
+        from services.opening_learning import answer_was_just_shown
+
+        shown = await answer_was_just_shown(
+            db, session["user_id"], mastery_key, snap["key"])
+
     result = await record_opening_practice_completion(
         db,
         session["user_id"],
-        session.get("canonical_opening_key") or session["opening_key"],
+        mastery_key,
         session["session_id"],
         session.get("user_color") or "white",
         player_role=session.get("player_role"),
         mistakes_count=len(session.get("mistakes_made") or []),
         hints_used=int(session.get("hints_used") or 0),
         # One decision from the student's own game is not the whole line.
-        completion_kind="own_position" if session.get("objective") else completion_kind,
+        completion_kind="own_position" if snap else completion_kind,
+        answer_shown=shown,
     )
-    snap = session.get("objective")
     if snap and result.get("recorded"):
         from services.opening_learning import record_objective_evidence
 
         alone = result.get("evidence_status") == "independent_practice"
         await record_objective_evidence(
-            db, session["user_id"],
-            session.get("canonical_opening_key") or session["opening_key"],
+            db, session["user_id"], mastery_key,
             snap, "independent" if alone else "assisted")
         if completion_kind == "authored_line":
             result["message"] = (
                 "You found the stronger move with no help. "  # allow-noncentral-caption: engine fact
                 "I will look for it in your new games."
                 if alone else
+                "You found it. You saw the answer a short while ago. "
+                "Come back later and try it with no help."
+                if shown and not session.get("mistakes_made") and not session.get("hints_used") else
                 "You found it with some help. Next time, try it with no help."
             )
     return result
