@@ -428,6 +428,42 @@ async def get_home_session(user: User = Depends(get_current_user)):
 _coach_file_builds: set = set()
 
 
+def _attach_objective_practice(objective: Optional[Dict[str, Any]]) -> None:
+    """Where this objective is practised, or nothing if it is not practisable.
+
+    The practice link has to follow the OBJECTIVE, not the player file's habit.
+    Learn's "Practise it" button used to point at `habit.practice_key`, so a
+    student taught king_safety was sent to drill king_attack. Hiding the button
+    whenever the two differ fixed the wrong drill and created a new problem:
+    measured 2026-12-09, only 3 of the 72 students with an objective have a
+    file habit on the same topic, so 69 of them would see a heading and an
+    instruction with nothing to do about it.
+
+    So it is resolved here instead. Decided server-side because which
+    objectives have practice is a fact about the practice pool, and a list of
+    topic names hardcoded in JSX would drift from it silently.
+
+    The route key is the objective's own topic, NOT the alias:
+    `objective_practice` calls it `opponent_threats` internally, while the
+    puzzle pool labels those positions `king_safety`. Supply measured the same
+    day: piece_safety 8,639 puzzles, missed_tactic 7,446, king_safety 150 --
+    thin but real. `time_management` has no practice at all and correctly gets
+    no button; it is the active objective for 2 of the 83.
+    """
+    if not objective:
+        return
+    topic = str(objective.get("topic_key") or "").strip()
+    objective["practice_key"] = None
+    if not topic:
+        return
+    try:
+        from services.objective_practice import OBJECTIVES, OBJECTIVE_ALIASES
+    except Exception:                                      # noqa: BLE001
+        return
+    if OBJECTIVE_ALIASES.get(topic, topic) in OBJECTIVES:
+        objective["practice_key"] = topic
+
+
 async def coach_file_for(user_id: str) -> Dict[str, Any]:
     """The player file for the pages, or "building" while it is first made.
 
@@ -476,6 +512,7 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
         from services.coaching_objective import active_objective
 
         out["objective"] = await active_objective(db, user_id)
+        _attach_objective_practice(out.get("objective"))
     except Exception as exc:                               # noqa: BLE001
         # active_objective is documented never to raise. If that ever changes,
         # the coach pages show the rest of themselves rather than failing.

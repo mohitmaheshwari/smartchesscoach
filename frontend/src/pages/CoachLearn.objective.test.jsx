@@ -113,18 +113,42 @@ describe("Learn names one objective", () => {
       .toContain("check for a check or a capture");
   });
 
-  test("a disagreeing objective hides the examples AND the practise button", () => {
+  test("a disagreeing objective hides the examples but KEEPS the practice", () => {
     render(file({
-      objective: { topic_key: "king_safety", habit_label: "Answering threats to your king" },
+      objective: {
+        topic_key: "king_safety",
+        habit_label: "Answering threats to your king",
+        practice_key: "king_safety",
+      },
     }));
-    expect(find("coach-learn-no-examples")).not.toBeNull();
+    // the file's examples are about king_attack, so they are not examples of
+    // what the heading names
     expect(find("habit-moments")).toBeNull();
-    expect(find("coach-learn-practise")).toBeNull();
+    // ...but the student still has something to do about it
+    expect(find("coach-learn-practise").getAttribute("href"))
+      .toBe("/training/pattern/king_safety");
   });
 
-  test("when they agree, the examples and the button come back", () => {
+  test("the practise link points at the objective, NEVER at the file's habit", () => {
     render(file({
-      objective: { topic_key: "king_attack", habit_label: "Not answering an attack on the king" },
+      objective: {
+        topic_key: "piece_safety",
+        habit_label: "Keeping your pieces safe",
+        practice_key: "piece_safety",
+      },
+    }));
+    const href = find("coach-learn-practise").getAttribute("href");
+    expect(href).toBe("/training/pattern/piece_safety");
+    expect(href).not.toContain("king_attack");
+  });
+
+  test("when they agree, the examples come back too", () => {
+    render(file({
+      objective: {
+        topic_key: "king_attack",
+        habit_label: "Not answering an attack on the king",
+        practice_key: "king_attack",
+      },
     }));
     expect(find("habit-moments")).not.toBeNull();
     expect(find("watch-for")).not.toBeNull();
@@ -132,12 +156,26 @@ describe("Learn names one objective", () => {
       .toBe("/training/pattern/king_attack");
   });
 
-  test("the practise link never points at a topic the heading does not name", () => {
+  test("an objective with no practice shows no button and promises nothing", () => {
     render(file({
-      objective: { topic_key: "piece_safety", habit_label: "Keeping your pieces safe" },
+      objective: {
+        topic_key: "time_management",
+        habit_label: "Giving the hard moves more time",
+        practice_key: null,
+      },
     }));
-    const practise = find("coach-learn-practise");
-    expect(practise).toBeNull();
+    expect(find("coach-learn-practise")).toBeNull();
+    expect(find("coach-learn-no-examples").textContent)
+      .toBe("Your coach set this from your recent games.");
+  });
+
+  test("it never claims the examples are still being read", () => {
+    render(file({
+      objective: { topic_key: "time_management", habit_label: "Giving the hard moves more time" },
+    }));
+    // A student with hundreds of analysed games must not be told his games
+    // are still being read. That sentence was here and was false for him.
+    expect(container.textContent).not.toMatch(/more of your games are read/);
   });
 
   test("with no objective at all the page still shows the habit it has", () => {

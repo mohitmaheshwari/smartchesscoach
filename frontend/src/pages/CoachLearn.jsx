@@ -75,6 +75,15 @@ export default function CoachLearn({ user }) {
     habit && objective?.topic_key && habit.kind === objective.topic_key
   );
   const showHabitEvidence = examplesAreThisObjective || !objective?.topic_key;
+  // Practice follows the OBJECTIVE, never the file's habit. The server says
+  // where it is practised, because whether a topic has practice at all is a
+  // fact about the practice pool. Only when there is no objective does the
+  // file's own key stand in. Measured 2026-12-09: 70 of the 72 students with
+  // an objective get a button this way, against 3 if it had to agree with the
+  // habit; the 2 without one are on time_management, which has no practice.
+  const practiceKey = objective
+    ? objective.practice_key
+    : habit?.practice_key;
 
   return (
     <Layout user={user}>
@@ -108,7 +117,15 @@ export default function CoachLearn({ user }) {
               <Section eyebrow="Built from your games" title="Your opening file" testid="coach-learn-openings">
                 {openings.length === 0 && myTraps.length === 0 ? (
                   <p className="text-body text-muted-foreground">
-                    No opening habit stands out in your games yet. It shows up once more of your games are read.
+                    {/* The promise that used to end this sentence -- "it shows up once
+                        more of your games are read" -- is false for the students who
+                        see it most. An opening habit needs three games sharing the same
+                        first-two-move family AND the same better move inside the first
+                        twelve moves, inside a window capped at OPENING_GAMES=60. On
+                        2026-12-08, 61 of 82 stored files held `openings: []`, including
+                        accounts with 455 and 578 analysed games. For them more games
+                        never arrive. */}
+                    No opening habit stands out in your games yet.
                   </p>
                 ) : (
                   <div className="space-y-10">
@@ -130,7 +147,7 @@ export default function CoachLearn({ user }) {
                         {objective.what_to_do}
                       </p>
                     )}
-                    {showHabitEvidence && habit ? (
+                    {showHabitEvidence && habit && (
                       <>
                         <WatchFor habit={habit} linkToLearn={false} />
                         <div>
@@ -139,20 +156,20 @@ export default function CoachLearn({ user }) {
                             <HabitMoments habit={habit} notation={notation} />
                           </div>
                         </div>
-                        {habit.practice_key && (
-                          <Link
-                            to={`/training/pattern/${habit.practice_key}`}
-                            className="cg-primary-action !min-h-10 !px-5 !py-2.5 text-note"
-                            data-testid="coach-learn-practise"
-                          >
-                            <Target className="h-4 w-4" /> Practise it
-                          </Link>
-                        )}
                       </>
-                    ) : (
+                    )}
+                    {practiceKey && (
+                      <Link
+                        to={`/training/pattern/${practiceKey}`}
+                        className="cg-primary-action !min-h-10 !px-5 !py-2.5 text-note"
+                        data-testid="coach-learn-practise"
+                      >
+                        <Target className="h-4 w-4" /> Practise it
+                      </Link>
+                    )}
+                    {!showHabitEvidence && !practiceKey && (
                       <p className="text-body text-muted-foreground" data-testid="coach-learn-no-examples">
-                        Your coach picked this from your games. The examples show up here as
-                        more of your games are read.
+                        Your coach set this from your recent games.
                       </p>
                     )}
                   </div>
