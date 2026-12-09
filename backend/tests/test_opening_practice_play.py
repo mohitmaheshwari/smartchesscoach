@@ -137,7 +137,7 @@ def test_an_unknown_lesson_is_dropped():
 # ── the opponent ────────────────────────────────────────────────────────────
 
 def reply(practice, fen, n=0, seed=1):
-    return asyncio.run(op.realistic_reply(practice, fen, n, 1200, random.Random(seed)))
+    return op.realistic_reply(practice, fen, n, random.Random(seed))
 
 
 def test_the_opponent_plays_what_the_students_opponents_played():

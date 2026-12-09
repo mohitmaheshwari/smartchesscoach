@@ -772,8 +772,7 @@ class PedagogicalOpponent(CoachOpponent):
         """
         if self.opening_practice:
             from services.opening_practice_play import realistic_reply
-            reply = await realistic_reply(
-                self.opening_practice, fen, len(self.move_history) // 2, self.user_rating)
+            reply = realistic_reply(self.opening_practice, fen, len(self.move_history) // 2)
             if reply:
                 self.last_teaching_context = {
                     "teaching_goal": "natural_play", "move_type": "opening_practice",

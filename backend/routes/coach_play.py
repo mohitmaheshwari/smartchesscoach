@@ -9824,9 +9824,9 @@ async def _play_mode_coach_move(session_id: str, fen_after_user: str, user_ratin
         coach = CoachOpponent(user_rating=user_rating)
         from coach_play.coach_opponent import session_history_to_uci
         from services.opening_practice_play import realistic_reply
-        coach_move_san = await realistic_reply(
+        coach_move_san = realistic_reply(
             (session_doc or {}).get("opening_practice"), fen_after_user,
-            len(move_history) // 2, user_rating,
+            len(move_history) // 2,
         ) or await coach.get_move(
             fen_after_user,
             session_history_to_uci(move_history, fen_after_user),

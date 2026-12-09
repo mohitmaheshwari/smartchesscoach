@@ -35,9 +35,8 @@ PAGE = "/play-with-coach"
 # How long the coach answers like a person before the ordinary opponent takes
 # over: by then the game has left the opening.
 GUIDED_REPLIES = 8
-# With one known reply, play it this often. The rest of the time the human
-# model or the ordinary opponent answers, so the student cannot learn the
-# practice by heart.
+# With one known reply, play it this often. The rest of the time the ordinary
+# opponent answers, so the student cannot learn the practice by heart.
 ONE_REPLY_SHARE = 0.65
 OWN_GAMES_READ = 60
 OWN_REPLIES_KEPT = 40
@@ -179,12 +178,14 @@ def known_replies(practice: Mapping[str, Any], fen: str) -> Dict[str, int]:
     return {u: n for u, n in out.items() if u in legal}
 
 
-async def realistic_reply(practice: Optional[Mapping[str, Any]], fen: str,
-                          coach_replies: int, rating: Optional[int],
-                          rng: Optional[random.Random] = None) -> Optional[str]:
+def realistic_reply(practice: Optional[Mapping[str, Any]], fen: str, coach_replies: int,
+                    rng: Optional[random.Random] = None) -> Optional[str]:
     """The opponent's next move as SAN, or None for the ordinary opponent.
 
-    `coach_replies` is how many moves the opponent has made in this game.
+    `coach_replies` is how many moves the opponent has made in this game. The
+    ordinary opponent already plays like a person of the student's strength
+    for anyone PWC_HUMAN_OPPONENT_USERS names; that switch stays the only
+    thing that loads that model.
     """
     board = _board(fen)
     if not practice or board is None or coach_replies >= GUIDED_REPLIES:
@@ -194,17 +195,7 @@ async def realistic_reply(practice: Optional[Mapping[str, Any]], fen: str,
     if known and (len(known) > 1 or rng.random() < ONE_REPLY_SHARE):
         uci = rng.choices(list(known), weights=list(known.values()), k=1)[0]
         return board.san(chess.Move.from_uci(uci))
-    from coach_play import human_opponent
-    strength = int(rating or 1200)
-    try:
-        # Off the event loop, and never worth waiting for: a cold model load
-        # takes far longer than a student should sit looking at a board.
-        choice = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
-            None, human_opponent.choose_move, fen, strength, strength), timeout=3.0)
-    except Exception:
-        logger.info("opening practice: no human reply, using the ordinary opponent")
-        return None
-    return (choice or {}).get("san")
+    return None
 
 
 # ── the words beside the board ──────────────────────────────────────────────
@@ -217,7 +208,7 @@ async def _prepare(db, user_id: str, practice: Dict[str, Any]) -> Dict[str, Any]
     """Filled once, on the first look: the objective behind the position and
     the replies this student has really met."""
     from services.opening_coach import (
-        objective_by_key, objective_idea, objective_snapshot, plain, practice_hint_for)
+        objective_by_key, objective_idea, objective_snapshot, plain, teaching_point)
     out: Dict[str, Any] = {"ready": True, "replies": []}
     key = practice.get("objective_key")
     if key:
@@ -230,7 +221,9 @@ async def _prepare(db, user_id: str, practice: Dict[str, Any]) -> Dict[str, Any]
         if obj and _pos(obj["fen"]) == _pos(practice["fen"]) and obj["player_color"] == practice["user_color"]:
             fam = obj.get("family") or {}
             out["objective"] = objective_snapshot(obj)
-            out["hint"] = plain(practice_hint_for(obj))
+            # Only a hint that says something: taking one counts as help.
+            point = teaching_point(obj["fen"], obj["played_san"], obj["better_san"]) or {}
+            out["hint"] = plain(point.get("title"))
             out["idea"] = plain(objective_idea(obj, fam.get("lesson_key")))
     try:
         rows = await db.games.find(
@@ -284,7 +277,7 @@ async def _grade(db, session: Mapping[str, Any], practice: Dict[str, Any],
     if played == better:
         verdict = "found"
         idea = practice.get("idea")
-        text = "That is the stronger move." + (f" {idea}" if idea else "")  # allow-noncentral-caption: engine fact
+        text = "That is the stronger move." + (f" {idea}" if idea else " Now play on.")  # allow-noncentral-caption: engine fact
     else:
         checked = await evaluate_practice_alternative(board, played)
         if checked is None:
