@@ -79,6 +79,7 @@ describe("LabV2 keyboard listener ownership", () => {
       if (url.endsWith("/games/game-1/coach-review")) return Promise.resolve(response({}));
       if (url.includes("/coach/coaching-context/review")) return Promise.resolve(response({}));
       if (url.endsWith("/lab/game-1/deep-strategy")) return Promise.resolve(response({}));
+      if (url.endsWith("/page-two")) return Promise.resolve(response({ on: false, pages: [] }));
       throw new Error(`Unexpected request: ${url}`);
     });
 
