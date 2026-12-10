@@ -407,6 +407,10 @@ def derive_current_review_observations(
         user_color=user_color,
         decryption_v5_data=None,
         pgn=pgn,
+        # 2026-12-10 (A3): no card reads `detectors`, and running them here was
+        # about 70% of the time a game's cards took. They run once, in the
+        # evidence step (services/analysis_completion_evidence).
+        run_detectors=False,
     )
     return {
         int(item["move_number"]): item

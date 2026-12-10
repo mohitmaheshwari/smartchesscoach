@@ -182,6 +182,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   const [tapResponses, setTapResponses] = useState([]);
   const [reviewValidation, setReviewValidation] = useState(null);
   const [loading, setLoading] = useState(true);
+  // The board and moves come first; null once the coach's captions are here.
+  // { failed, message } while they are being made, or when they could not be.
+  const [captionsPending, setCaptionsPending] = useState(null);
+  const captionsWerePending = useRef(false);
   const [error, setError] = useState(null);
   const [currentMoveIndex, setCurrentMoveIndex] = useState(-1);
   const [boardFen, setBoardFen] = useState(START_FEN);
@@ -361,6 +365,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     // Every item below belongs to one game + review variant. Clear the prior
     // owner's optional fields before the replacement request begins.
     setDecryptionData(null);
+    setCaptionsPending(null);
+    captionsWerePending.current = false;
+    load.showingMoves = false;
     setMoveScoreboard(null);
     setCctNarrative(null);
     setTruthLine(null);
@@ -539,13 +546,23 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       const data = await res.json();
       if (!ownsRequest()) return;
       
-      if (data.status === "generating") {
-        keepLoadingForRetry = true;
-        setLoading(true);
-        decryptionLoadRef.current.retryTimer = setTimeout(() => {
-          decryptionLoadRef.current.retryTimer = null;
-          fetchDecryptionDataRef.current?.(true, generation);
-        }, 5000);
+      const captionsFailed = data.status === "captions_failed";
+      if (data.status === "generating" || captionsFailed) {
+        if (data.decryption_data?.length) {
+          // Kept by identity across polls, so the board does not restart.
+          setDecryptionData((shown) => shown || data.decryption_data);
+          setCaptionsPending({ failed: captionsFailed, message: data.message });
+          decryptionLoadRef.current.showingMoves = true;
+        } else {
+          keepLoadingForRetry = true;
+          setLoading(true);
+        }
+        if (!captionsFailed) {
+          decryptionLoadRef.current.retryTimer = setTimeout(() => {
+            decryptionLoadRef.current.retryTimer = null;
+            fetchDecryptionDataRef.current?.(true, generation);
+          }, data.poll_ms || 5000);
+        }
         return;
       }
       
@@ -669,6 +686,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       }
 
       setDecryptionData(perMoveData);
+      setCaptionsPending(null);
       setMoveScoreboard(data.move_scoreboard || null);
       setGameTeachingPlan(data.game_teaching_plan || null);
       setTeachableEvents(data.teachable_events || []);
@@ -749,7 +767,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       // Fetch existing user thoughts for this game
       fetchUserThoughtsRef.current?.(gameId, generation);
     } catch (err) {
-      if (ownsRequest()) setError(err.message);
+      if (!ownsRequest()) return;
+      // The student is already looking at the game: leave it on the screen.
+      if (decryptionLoadRef.current.showingMoves) setCaptionsPending({ failed: true });
+      else setError(err.message);
     } finally {
       if (ownsRequest() && !keepLoadingForRetry) setLoading(false);
     }
@@ -864,6 +885,19 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     })();
     return () => { cancelled = true; };
   }, [gameId, reviewFinished]);
+
+  // The captions arrived while the student was already on a move: draw that
+  // move's arrows, as stepping onto it would have.
+  useEffect(() => {
+    if (captionsPending) {
+      captionsWerePending.current = true;
+      return;
+    }
+    if (!captionsWerePending.current) return;
+    captionsWerePending.current = false;
+    const card = decryptionData?.[currentMoveIndex];
+    if (card) applyCaptionArrows(card);
+  }, [captionsPending, decryptionData, currentMoveIndex, applyCaptionArrows]);
 
   const goForward = useCallback(() => {
     if (!decryptionData || currentMoveIndex >= decryptionData.length - 1) return;
@@ -1239,6 +1273,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   }, [rawCurrentMove]);
 
   const orientation = userColor === "black" ? "black" : "white";
+  // A game the engine has not finished has no scores, and "0.0" would be one.
+  const hasEvals = !captionsPending
+    || (decryptionData || []).some((m) => m.eval_after != null);
   const hasPersonalizedReview = Boolean(
     gameTeachingPlan
     && gameTeachingPlan.chapters?.length
@@ -1325,8 +1362,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   if (loading) return (
     <div className="flex flex-col items-center justify-center h-96" data-testid="decryption-loading">
       <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
-      <span className="mt-3 text-gray-500">Your coach is analyzing every move...</span>
-      <span className="mt-1 text-gray-400 text-sm">This takes about 45 seconds for V5 analysis</span>
+      <span className="mt-3 text-muted-foreground">Opening your review...</span>
     </div>
   );
 
@@ -1386,7 +1422,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         {/* Board + vertical eval bar (2026-06-06). Bar reads the current
             move's white-POV eval; flips with orientation. */}
         <div className="flex gap-2 justify-center items-stretch max-w-[540px] mx-auto">
-          {!hasPersonalizedReview && (
+          {!hasPersonalizedReview && hasEvals && (
             <EvalBar
               evalCp={
                 (lb.active || showingFutureMoves)
@@ -1428,7 +1464,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             arrows={questionOnBoard ? NO_MARKS : lb.active ? lb.arrows : arrows}
             highlights={questionOnBoard || lb.active ? NO_MARKS : highlights}
             moveClassification={(() => {
-              if (!currentMove || questionOnBoard || lb.active || showingFutureMoves) return null;
+              // No badge before the captions: an ungraded move would read as "Best".
+              if (!currentMove || captionsPending || questionOnBoard || lb.active || showingFutureMoves) return null;
               const squares = getLastMoveSquares(currentMove);
               if (!squares) return null;
               const tier = resolveBadgeTier(currentMove);
@@ -1463,7 +1500,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           </p>
         )}
 
-        {!lb.active && !hasPersonalizedReview && (
+        {!lb.active && !hasPersonalizedReview && hasEvals && (
           <EvalGraph
             data={decryptionData}
             currentIndex={currentMoveIndex}
@@ -1521,7 +1558,15 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           />
         )}
 
-        {hasPersonalizedReview ? (
+        {captionsPending ? (
+          <CaptionsPendingCard
+            pending={captionsPending}
+            onRetry={() => {
+              setCaptionsPending({ failed: false });
+              fetchDecryptionData(true);
+            }}
+          />
+        ) : hasPersonalizedReview ? (
           <PersonalizedReviewCoach
             gameId={gameId}
             plan={gameTeachingPlan}
@@ -1963,6 +2008,34 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
 
 
 // ─── GAME START CARD ────────────────────────────────────────────────
+
+// Where the coaching goes, until there is some.
+const CaptionsPendingCard = ({ pending, onRetry }) => (
+  <div
+    className="rounded-lg border border-border bg-card p-5 flex items-start gap-3"
+    data-testid="captions-pending"
+    role="status"
+  >
+    {pending.failed
+      ? <AlertTriangle className="w-5 h-5 mt-0.5 text-amber-500 shrink-0" />
+      : <Loader2 className="w-5 h-5 mt-0.5 animate-spin text-emerald-500 shrink-0" />}
+    <div className="space-y-1">
+      <p className="text-base font-semibold text-foreground">
+        {pending.failed
+          ? "I couldn't write this game up just now."
+          : pending.message || "Your coach is writing up this game."}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {pending.failed
+          ? "You can still step through the moves."
+          : "You can step through the moves while you wait."}
+      </p>
+      {pending.failed && (
+        <Button variant="outline" size="sm" onClick={onRetry} className="mt-2">Try again</Button>
+      )}
+    </div>
+  </div>
+);
 
 const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlindspot, coachSummary, coreLesson, gameResult, opponentName, moveScoreboard, onBegin, gameId, onOpenStoryMove }) => {
   if (!decryptionData?.length) return null;

@@ -2148,6 +2148,7 @@ def _process_job(db, job):
             db_name = os.environ.get("DB_NAME", "chess_coach")
 
             _game_teaching_plan = {}
+            _concept_corrections = {}
             _candidate_engine = None
             _candidate_builder = None
 
@@ -2213,6 +2214,10 @@ def _process_job(db, job):
                         opponent_move_evaluations=stockfish_result.get("opponent_moves", []),
                         game_teaching_plan_output=_game_teaching_plan,
                         candidate_evidence_builder=_candidate_builder,
+                        # The AI's rewording is stored beside the caption and
+                        # the page never shows it, so it is not asked for.
+                        allow_llm_polish=False,
+                        concept_corrections=_concept_corrections,
                     )
                 finally:
                     async_client.close()
@@ -2228,6 +2233,9 @@ def _process_job(db, job):
                 analysis_doc["decryption_v5_generated_at"] = datetime.now(timezone.utc).isoformat()
                 if _game_teaching_plan:
                     analysis_doc["game_teaching_plan"] = _game_teaching_plan
+                if "checked" in _concept_corrections:
+                    # So opening the game never asks the engine again.
+                    analysis_doc["concept_corrections"] = _concept_corrections
                 logger.info(f"[V5] Generated {len(v5_data)} move records for {game_id}")
             else:
                 logger.warning(f"[V5] Empty result for {game_id} (non-fatal)")
@@ -2246,10 +2254,17 @@ def _process_job(db, job):
         def _write_analysis():
             db.game_analyses.update_one(
                 {"game_id": game_id, "user_id": user_id},
-                {"$set": analysis_doc},
+                {"$set": analysis_doc, "$unset": _left_over},
                 upsert=True
             )
 
+        # What the last analysis of this game left behind. Cards written from it
+        # must not outlive it: without them the review page builds new ones.
+        _left_over = {"review_cards_job": "", "review_cards_built_for": "",
+                      "decryption_v5_generating": ""}
+        if "decryption_v5_data" not in analysis_doc:
+            _left_over.update({"decryption_v5_data": "", "decryption_v5_version": "",
+                               "decryption_v5_generated_at": ""})
         _write_analysis()
 
         # Make the completed game visible before any aggregate tracker reads
@@ -3301,6 +3316,16 @@ def _process_job(db, job):
         except Exception as _verify_err:
             logger.warning("[ANALYSIS NOT VERIFIED] check itself failed for "
                            "%s: %r", game_id, _verify_err)
+
+        # The coach's page for this student is out of date now. Leaves one mark;
+        # the web process does the refresh (Progress lane's services/journey).
+        try:
+            from services.journey import mark_due_sync
+            mark_due_sync(db, user_id)
+        except ImportError:
+            pass  # not on this branch yet
+        except Exception as _due_err:
+            logger.warning("[journey] could not mark %s due: %r", game_id, _due_err)
 
         logger.info(f"[SUCCESS] Analyzed game {game_id} (accuracy: {accuracy}%, duration: {elapsed:.1f}s)")
         return True

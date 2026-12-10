@@ -591,11 +591,14 @@ def test_production_callers_persist_shadow_without_returning_it():
     route_source = (root / "backend" / "routes" / "coach.py").read_text(
         encoding="utf-8"
     )
+    cards_source = (root / "backend" / "services" / "review_cards.py").read_text(
+        encoding="utf-8"
+    )
     worker_source = (root / "backend" / "analysis_worker.py").read_text(
         encoding="utf-8"
     )
-    assert "game_teaching_plan_output=_game_teaching_plan" in route_source
-    assert '"game_teaching_plan": _game_teaching_plan' in route_source
+    assert "game_teaching_plan_output=plan" in cards_source
+    assert 'fields["game_teaching_plan"] = plan' in cards_source
     assert "game_teaching_plan_output=_game_teaching_plan" in worker_source
     assert 'analysis_doc["game_teaching_plan"]' in worker_source
     v5_source = (

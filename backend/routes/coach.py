@@ -848,6 +848,30 @@ async def get_feedback_for_game(
 
 # ==================== DECRYPTION V5 (Thinking Simulator) ====================
 
+async def _moves_without_cards(game_id: str, analysis: Optional[Dict] = None) -> Optional[List[Dict]]:
+    from services.review_cards import skeleton_rows
+
+    game = await db.games.find_one(
+        {"game_id": game_id}, {"_id": 0, "pgn": 1, "user_color": 1, "user_plays_as": 1})
+    return skeleton_rows(game or {}, analysis) or None
+
+
+async def _cards_pending_payload(game_id: str, state: str) -> Dict:
+    """The board and the moves, while the cards are made or when they cannot be."""
+    from services.review_cards import POLL_MS
+
+    analysis = await db.game_analyses.find_one(
+        {"game_id": game_id},
+        {"_id": 0, **{f"stockfish_analysis.move_evaluations.{field}": 1
+                      for field in ("fen_before", "eval_before", "eval_after")}})
+    rows = await _moves_without_cards(game_id, analysis)
+    if not rows:
+        return {"error": "Game data not available for V5 analysis.", "decryption_data": None}
+    if state == "failed":
+        return {"status": "captions_failed", "decryption_data": rows}
+    return {"status": "generating", "decryption_data": rows, "poll_ms": POLL_MS}
+
+
 @router.get("/decryption/v5/{game_id}")
 async def get_game_decryption_v5(
     game_id: str,
@@ -916,12 +940,14 @@ async def get_game_decryption_v5(
         # Check for existing V5 data
         analysis = await db.game_analyses.find_one(
             {"game_id": game_id},
-            {"_id": 0, "game_id": 1, "decryption_v5_data": 1, "decryption_v5_generated_at": 1, "decryption_v5_generating": 1, "decryption_v5_version": 1, "habits_report": 1, "cct_narrative": 1, "truth_line": 1, "player_decryption": 1, "decryption_block": 1, "pattern_evidence": 1, "motif_blindspot": 1, "game_teaching_plan": 1}
+            {"_id": 0, "game_id": 1, "decryption_v5_data": 1, "decryption_v5_generated_at": 1, "review_cards_built_for": 1, "decryption_v5_version": 1, "habits_report": 1, "cct_narrative": 1, "truth_line": 1, "player_decryption": 1, "decryption_block": 1, "pattern_evidence": 1, "motif_blindspot": 1, "game_teaching_plan": 1}
         )
         
         if not analysis or "game_id" not in analysis:
             waiting = await _analysis_not_ready_payload(db, game_id)
             if waiting is not None:
+                if waiting.get("status") == "generating":
+                    waiting["decryption_data"] = await _moves_without_cards(game_id)
                 return waiting
             return {"error": "Game analysis not found", "decryption_data": None}
         
@@ -941,26 +967,25 @@ async def get_game_decryption_v5(
             review_access.enabled
             and stored_review_formula != expected_review_formula
         )
-        if analysis.get("decryption_v5_data") and (
-            stored_version < V5_COACHING_VERSION or review_formula_stale
-        ):
-            logger.info(
-                "[DECRYPTION V5] Outdated coaching/plan "
-                f"v{stored_version}, formula={stored_review_formula!r} → "
-                f"v{V5_COACHING_VERSION}, formula={expected_review_formula!r} "
-                f"for {game_id}, clearing for regeneration"
-            )
-            await db.game_analyses.update_one(
-                {"game_id": game_id},
-                {"$unset": {
-                    "decryption_v5_data": "",
-                    "decryption_v5_generating": "",
-                    "decryption_v5_generated_at": "",
-                    "game_teaching_plan": "",
-                }}
-            )
-            analysis["decryption_v5_data"] = None  # Force regeneration below
-        
+        # Cards that are missing, or written by older caption code, are built now,
+        # in the card process. Until they are ready the page gets the board and the
+        # moves; if they cannot be built it gets the older cards, or just the moves.
+        from services import review_cards
+        built_for = analysis.get(review_cards.BUILT_FOR) or {}
+        cards_current = bool(analysis.get("decryption_v5_data")) and (
+            (stored_version or 0) >= V5_COACHING_VERSION
+            and (not review_formula_stale
+                 # Built for this formula and it came out without one: asking again
+                 # gives the same answer.
+                 or built_for == {"version": V5_COACHING_VERSION,
+                                  "formula": expected_review_formula})
+        )
+        if not cards_current:
+            state = await review_cards.request_build(
+                db, game_id, formula=expected_review_formula)
+            if state != "failed" or not analysis.get("decryption_v5_data"):
+                return await _cards_pending_payload(game_id, state)
+
         # If V5 data exists, return it
         if analysis.get("decryption_v5_data"):
             # Get concepts that need acknowledgment
@@ -1240,204 +1265,6 @@ async def get_game_decryption_v5(
                 },
             )
             return response
-        
-        # Check if generation is in progress
-        if analysis.get("decryption_v5_generating"):
-            return {
-                "decryption_data": None,
-                "status": "generating",
-                "message": "Your coach is analyzing every move. This takes about 45 seconds..."
-            }
-        
-        # Start background generation
-        full_analysis = await db.game_analyses.find_one(
-            {"game_id": game_id}, {"_id": 0}
-        )
-        game = await db.games.find_one(
-            {"game_id": game_id},
-            {"_id": 0, "pgn": 1, "user_color": 1, "user_plays_as": 1}
-        )
-        
-        if full_analysis and game:
-            # Mark as generating
-            await db.game_analyses.update_one(
-                {"game_id": game_id},
-                {"$set": {"decryption_v5_generating": True}}
-            )
-            
-            import asyncio
-            
-            async def _background_generate_v5():
-                try:
-                    from services.game_decryption_v5_service import generate_game_decryption_v5
-                    
-                    user_color = game.get("user_color") or game.get("user_plays_as", "white")
-                    pgn = game.get("pgn", "")
-                    move_evaluations = full_analysis.get("stockfish_analysis", {}).get("move_evaluations", [])
-                    
-                    # 2026-06-06 fix: pass game_id so authored_caption_overrides
-                    # lookup actually runs. Previously omitted → game_id defaulted
-                    # to None → override block silently skipped on every regen
-                    # (bug confirmed via fb_4899b11157fa Nbd7 case where the
-                    # override row existed in mongo but never reached the
-                    # stored caption). See feedback_query_engine_before_authoring.
-                    _game_teaching_plan = {}
-                    decryption_data = await generate_game_decryption_v5(
-                        pgn, user_color, move_evaluations, user.user_id, db,
-                        game_id=game_id,
-                        game_teaching_plan_output=_game_teaching_plan,
-                        persist_learning_side_effects=False,
-                        allow_llm_polish=False,
-                    )
-                    
-                    if decryption_data:
-                        # Phase 5: surface CCT discipline as a top-level
-                        # narrative line. When the analyzer detected
-                        # held-initiative-after-miss segments OR a
-                        # strong CCT streak, the line celebrates that
-                        # specifically. When no CCT signal, returns None
-                        # and the field stays empty — frontend treats
-                        # null as "don't render."
-                        cct_narrative = None
-                        try:
-                            from services.cct_voice import game_review_cct_line
-                            cct_narrative = game_review_cct_line(
-                                full_analysis.get("cct"),
-                                full_analysis.get("cct_held_initiative"),
-                            )
-                        except Exception as cct_voice_err:
-                            logger.warning(f"CCT narrative failed (non-fatal): {cct_voice_err}")
-
-                        # Motif blind-spot callout (2026-08-07) -- the
-                        # player's top recurring tactical pattern (fork/
-                        # pin/skewer/discovered/loose), from the existing
-                        # two-sided motif_profile, anchored to this game
-                        # when it applies. Same null-safe convention as
-                        # cct_narrative: None means "don't render."
-                        motif_blindspot = None
-                        try:
-                            from services.motif_profile_service import build_motif_blindspot_callout
-                            _mp_doc = await db.player_profiles.find_one(
-                                {"user_id": user.user_id},
-                                {"_id": 0, "motif_profile": 1, "games_analyzed_count": 1},
-                            )
-                            if _mp_doc:
-                                motif_blindspot = build_motif_blindspot_callout(
-                                    _mp_doc.get("motif_profile"),
-                                    _mp_doc.get("games_analyzed_count") or 0,
-                                    move_evaluations,
-                                )
-                        except Exception as motif_err:
-                            logger.warning(f"Motif blind-spot callout failed (non-fatal): {motif_err}")
-
-                        # Generate habits analysis for the game
-                        habits_report = None
-                        try:
-                            from services.player_habits_service import analyze_game_habits, update_player_profile
-                            
-                            # Build move_history from decryption data for habits analysis
-                            move_history_for_habits = []
-                            for md in decryption_data:
-                                if md.get("is_user_move"):
-                                    move_history_for_habits.append({
-                                        "by": "player",
-                                        "move": md.get("move_san"),
-                                        "time_spent": md.get("time_spent", 0),
-                                        "evaluation": md.get("severity", "good"),
-                                        "fen_before": md.get("fen_before")
-                                    })
-                            
-                            habits_report = analyze_game_habits(
-                                move_history=move_history_for_habits,
-                                evaluations=move_evaluations,
-                                behavior_events=[],
-                                user_color=user_color
-                            )
-                            
-                            # Update aggregate player profile
-                            if habits_report:
-                                await update_player_profile(db, user.user_id, habits_report)
-                        except Exception as e:
-                            logger.warning(f"Habits analysis failed (non-critical): {e}")
-                        
-                        # Truth line + Decryption block for the post-game
-                        # screen. Orchestrator handles user-won skip,
-                        # scenario classification, LLM call + validation
-                        # + retry + fallback. Failure here is non-critical.
-                        truth_line = None
-                        player_decryption = None
-                        decryption_block = None
-                        pattern_evidence = None
-                        try:
-                            from services.decryption_voice.orchestrator import generate_post_game_voice
-                            truth_line, player_decryption, decryption_block, pattern_evidence = await generate_post_game_voice(
-                                decryption_v5_data=decryption_data,
-                                move_evaluations=move_evaluations,
-                                game_id=game_id,
-                                game_result=game.get("result", "*") or "*",
-                                user_color=user_color,
-                                termination=game.get("termination", "unknown"),
-                                accuracy=full_analysis.get("stockfish_analysis", {}).get("accuracy", 0),
-                            )
-                        except Exception as voice_err:
-                            logger.warning(
-                                f"[DECRYPTION] Voice orchestration failed (non-critical): {voice_err}"
-                            )
-
-                        await db.game_analyses.update_one(
-                            {"game_id": game_id},
-                            {"$set": {
-                                "decryption_v5_data": decryption_data,
-                                "decryption_v5_generated_at": datetime.now(timezone.utc).isoformat(),
-                                "decryption_v5_generating": False,
-                                "decryption_v5_version": V5_COACHING_VERSION,
-                                "habits_report": habits_report,
-                                "cct_narrative": cct_narrative,
-                                "motif_blindspot": motif_blindspot,
-                                "truth_line": truth_line,
-                                "player_decryption": player_decryption,
-                                "decryption_block": decryption_block,
-                                "pattern_evidence": pattern_evidence,
-                                **(
-                                    {"game_teaching_plan": _game_teaching_plan}
-                                    if _game_teaching_plan else {}
-                                ),
-                            }}
-                        )
-                        logger.info(f"[DECRYPTION V5] Background generation complete for {game_id}")
-                        
-                        # Compute and store game summary for Lab list
-                        try:
-                            from services.game_summary_service import compute_and_store_summary
-                            await compute_and_store_summary(db, game_id, user.user_id)
-                        except Exception as summary_err:
-                            logger.warning(f"[GAME SUMMARY] Failed to compute summary: {summary_err}")
-                    else:
-                        await db.game_analyses.update_one(
-                            {"game_id": game_id},
-                            {"$set": {"decryption_v5_generating": False}}
-                        )
-                except Exception as e:
-                    logger.error(f"[DECRYPTION V5] Background generation failed: {e}")
-                    import traceback
-                    traceback.print_exc()
-                    await db.game_analyses.update_one(
-                        {"game_id": game_id},
-                        {"$set": {"decryption_v5_generating": False}}
-                    )
-            
-            asyncio.create_task(_background_generate_v5())
-            
-            return {
-                "decryption_data": None,
-                "status": "generating",
-                "message": "Your coach is analyzing every move. This takes about 45 seconds..."
-            }
-        
-        return {
-            "error": "Game data not available for V5 analysis.",
-            "decryption_data": None
-        }
         
     except HTTPException:
         raise
