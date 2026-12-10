@@ -34,6 +34,7 @@ const CLASSIFICATION_ICONS = {
   mistake:      { symbol: "Mistake",  bg: "bg-orange-500",  text: "text-white" },
   blunder:      { symbol: "Blunder",  bg: "bg-red-500",     text: "text-white" },
   miss:         { symbol: "Miss",     bg: "bg-red-400",     text: "text-white" },
+  checkmate:    { symbol: "Checkmate", bg: "bg-emerald-600", text: "text-white" },
 };
 
 // The same grades as a mark small enough to sit where four squares meet, the
@@ -41,7 +42,7 @@ const CLASSIFICATION_ICONS = {
 // square is 37px and the word is 62px, so the word hides the piece that moved.
 const CORNER_MARKS = {
   brilliant: "!!", best: "\u2605", excellent: "!", good: "\u2713", book: "\u2261",
-  inaccuracy: "?!", mistake: "?", blunder: "??", miss: "\u00d7",
+  inaccuracy: "?!", mistake: "?", blunder: "??", miss: "\u00d7", checkmate: "#",
 };
 
 // ONE mapping from our [from, to, color, label] tuple to a chessground shape.

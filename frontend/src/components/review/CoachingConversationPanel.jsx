@@ -88,7 +88,7 @@ export default function CoachingConversationPanel({ cc, moveNumber }) {
       >
         <p className="text-sm leading-6 text-slate-600 dark:text-zinc-400">
           {turn.engineSaysFine
-            ? "Nothing to add here. The engine says this move was fine."
+            ? "Nothing to add here. This move was fine."
             : "Your coach has nothing to add on this move."}
         </p>
       </div>

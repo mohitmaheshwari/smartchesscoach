@@ -5,7 +5,7 @@
 
 export const BADGE_TIERS = new Set([
   "brilliant", "best", "excellent", "good", "book",
-  "inaccuracy", "mistake", "blunder", "miss",
+  "inaccuracy", "mistake", "blunder", "miss", "checkmate",
 ]);
 
 /** The severity word R12 used in the caption, so badge and words agree. */
@@ -36,6 +36,9 @@ export function tierFromCaption(move) {
  */
 export function resolveBadgeTier(move) {
   if (!move) return null;
+
+  // The move that ended the game, whoever played it. It read "Good".
+  if (/#$/.test(move.move_san || "")) return "checkmate";
 
   const fromCaption = tierFromCaption(move);
   if (fromCaption) return fromCaption;

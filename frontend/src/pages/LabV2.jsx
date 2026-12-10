@@ -910,7 +910,7 @@ const LabV2 = ({ user }) => {
     // First move in the line gets a softer marker so the user sees the
     // "this is the engine pick" anchor; downstream silent moves are
     // forced/quiet and don't need annotation.
-    if (indexInLine === 0 && totalMoves > 1) return "Engine's pick — continuation follows.";
+    if (indexInLine === 0 && totalMoves > 1) return "The better move, and what follows.";
     return "";
   };
 
