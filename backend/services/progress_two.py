@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import chess
 
@@ -178,6 +178,10 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
     href = f"/game/{game['game_id']}" + (f"?move={number}" if number else "")
     return {
         "id": mid,
+        # Which move this is. Home 2 shows one of these and Progress 2 must
+        # then show a different one, so both pages name them the same way.
+        "game_id": str(game.get("game_id") or ""),
+        "ply": row.get("ply"),
         "fen": fen,
         # What the detector said went wrong, raw, so a sentence can check that
         # the board under it is about the thing the sentence just named.
@@ -193,26 +197,42 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
     }
 
 
+def key_of(one: Optional[Mapping[str, Any]]) -> Optional[tuple]:
+    """How the two pages name the same move."""
+    if not one:
+        return None
+    return (str(one.get("game_id") or ""), one.get("ply"))
+
+
 def moments_from(games: Sequence[Mapping[str, Any]],
                  rows: Sequence[Mapping[str, Any]],
                  most: int = MOST_MOMENTS,
-                 topic: str = "") -> List[Dict[str, Any]]:
+                 topic: str = "",
+                 skip: Sequence[tuple] = (),
+                 order: str = "topic") -> List[Dict[str, Any]]:
     """At most one moment per game, newest game first.
 
     `topic` is what the words above the board will have named. A moment about
     that thing comes first, and so does one whose note can say something:
     otherwise "it happened again" sits over a board that has nothing to do
-    with it (ad, 10 Dec). Pure, so the wording can be tested without a
-    database."""
+    with it (ad, 10 Dec).
+
+    `skip` is the moves another page is already showing: Home 2 takes one
+    moment out of the newest game, and the student should not meet it twice
+    (ad, 10 Dec). `order="age"` is that page's own pick -- the newest game
+    first and nothing else considered. Pure, so the wording can be tested
+    without a database."""
     by_game: Dict[str, List[Mapping[str, Any]]] = {}
     for row in rows:
         by_game.setdefault(str(row.get("game_id")), []).append(row)
     for moves in by_game.values():
         moves.sort(key=lambda r: r.get("ply") or r.get("move_number") or 0)
 
+    taken = {tuple(one) for one in skip if one}
     found: List[Dict[str, Any]] = []
     for age, game in enumerate(games):
-        moves = by_game.get(str(game.get("game_id"))) or []
+        moves = [m for m in by_game.get(str(game.get("game_id"))) or []
+                 if (str(game.get("game_id") or ""), m.get("ply")) not in taken]
         wrong = sorted(
             (m for m in moves if m.get("missed_pattern")),
             key=lambda r: (not same_topic(r.get("missed_pattern"), topic),
@@ -228,18 +248,25 @@ def moments_from(games: Sequence[Mapping[str, Any]],
                 break
 
     # Across games: the ones about the named thing first, then the ones whose
-    # note says something, then the newest.
-    found.sort(key=lambda pair: (not pair[1]["about"], not pair[1]["plain"], pair[0]))
+    # note says something, then the newest. Home 2 asks for the newest game
+    # instead, because that is the game the student remembers playing.
+    if order == "age":
+        found.sort(key=lambda pair: pair[0])
+    else:
+        found.sort(key=lambda pair: (not pair[1]["about"], not pair[1]["plain"], pair[0]))
     out = [one for _, one in found[:most]]
     for i, one in enumerate(out, start=1):
         one["id"] = f"m{i}"
     return out
 
 
-async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
-                       topic: str = "") -> List[Dict[str, Any]]:
-    """His newest read games, and what went wrong in them. Bounded reads only:
-    `games` by date, then `move_observations` for those game ids."""
+async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """His newest read games and what went wrong in them, newest game first.
+
+    Bounded reads only: `games` by date, then `move_observations` for those
+    game ids. Both pages build their moments out of this one pair, so neither
+    reads twice.
+    """
     from services.player_coach_file import dedupe_games
     from services.standard_chess import without_variants
 
@@ -249,13 +276,26 @@ async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
     games = [g for g in dedupe_games(without_variants(found))
              if g.get("platform") not in ("coach", "chessguru")][:MOMENT_GAMES]
     if not games:
-        return []
+        return [], []
     rows = await db.move_observations.find(
         {"user_id": user_id, "game_id": {"$in": [g["game_id"] for g in games]}}, _MOVE,
     ).to_list(None)
     colour = {g["game_id"]: g.get("user_color") for g in games}
     mine = [r for r in rows if r.get("color") in (None, colour.get(r.get("game_id")))]
-    return moments_from(games, mine, most, topic)
+    return games, mine
+
+
+async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
+                       topic: str = "", skip: Sequence[tuple] = (),
+                       order: str = "topic") -> List[Dict[str, Any]]:
+    games, rows = await games_and_moves(db, user_id)
+    return moments_from(games, rows, most, topic, skip, order)
+
+
+async def newest_moment(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
+    """What Home 2 shows: whatever went wrong in his newest read game."""
+    found = await read_moments(db, user_id, most=1, order="age")
+    return found[0] if found else None
 
 
 # --------------------------------------------------------------------------
@@ -397,14 +437,19 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
 # --------------------------------------------------------------------------
 # the example, for a student whose own story is not written yet
 # --------------------------------------------------------------------------
-def sample_story() -> Optional[Dict[str, Any]]:
-    """How this page reads, using the practice talk Home 2 already shows.
+def sample_story(name: str = "practice_b") -> Optional[Dict[str, Any]]:
+    """How this page reads, for a student whose own story is not written yet.
 
-    The words and the games belong to a stranger (two public Lichess games,
-    every board checked with Stockfish -- smartchesscoach-93 wrote them for
+    The words and the game belong to a stranger (public Lichess games, every
+    board checked with Stockfish -- smartchesscoach-93 wrote them for
     `backend/data/home_talks_practice.json`). They are read from that one file
     rather than copied, and the page says whose they are, because the story is
     written in the second person and would otherwise read as a student's own.
+
+    Not the same talk Home 2 falls back to. A student with no story of his own
+    sees both pages that evening, and two pages telling him the same stranger's
+    story is one page twice (ad, 10 Dec). Home 2 opens on practice_a, so this
+    is practice_b.
     """
     import json
 
@@ -412,38 +457,37 @@ def sample_story() -> Optional[Dict[str, Any]]:
 
     try:
         talks = {t["id"]: t for t in json.loads(home_talk.FILE.read_text(encoding="utf-8"))["talks"]}
-        talk = talks["practice_a"]
-        opening = {t["id"]: t for t in talk["start"]}
-        reply = {t["id"]: t for t in talk["steps"]["a1"]["replies"]["ne5"][0]}
-        first, after = opening["a1"], reply["a1b"]
+        opening = talks[name]["start"]
+        said = next(t for t in opening if t.get("kind") == "say")
+        first = next(t for t in opening if t.get("kind") == "moment")
+        question = next((t for t in opening if t.get("kind") == "ask"), None)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: no sample (%s)", str(exc)[:160])
         return None
 
-    def board(turn: Mapping[str, Any], mid: str, words: str) -> Dict[str, Any]:
-        return {"id": mid, "fen": turn["fen"],
-                "orientation": "black" if turn.get("orientation") == "black" else "white",
-                "last_move": turn.get("last_move") or None,
-                "note": turn.get("note") or "", "words": words, "href": None, "when": None}
-
+    words = "their game"
     return {
         "schema_version": SCHEMA_VERSION,
         "sample": True,
         "label": home_talk.LABEL,
         "said": [
-            [" ".join(opening["a0"]["lines"])],
-            ["Look at ", {"words": "their game, at move 15", "moment": "m1"},
-             f". {first['note']}"],
-            [" ".join(reply["a1m"]["lines"])],
-            ["The mate itself is ", {"words": "two moves later", "moment": "m2"},
-             f". {after['note']}"],
+            [" ".join(said.get("lines") or [])],
+            ["Look at ", {"words": words, "moment": "m1"},
+             f". {first.get('note') or ''}".rstrip()],
         ],
         "show": "m1",
-        "moments": {"m1": board(first, "m1", "their game, at move 15"),
-                    "m2": board(after, "m2", "two moves later")},
-        "ask": {"id": "progress_2_sample_a1",
-                "question": "What would you have played in that position? "
-                            "Tell me what you would be looking at.",
+        "moments": {"m1": {
+            "id": "m1", "fen": first["fen"],
+            "orientation": "black" if first.get("orientation") == "black" else "white",
+            "last_move": first.get("last_move") or None,
+            "note": first.get("note") or "", "words": words,
+            "href": None, "when": None,
+        }},
+        "ask": {"id": f"progress_2_sample_{first['id']}",
+                # The talk's own question, so the example asks what the coach
+                # would really have asked about this position.
+                "question": (question or {}).get("text")
+                            or "What would you have played in that position?",
                 "placeholder": "A few words is plenty."},
         "next": {"text": "This is how the page reads. Your own story goes here once I have "
                          "read a few more of your games.",
@@ -468,7 +512,13 @@ async def story(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: evidence unavailable (%s)", str(exc)[:160])
     try:
-        moments = await read_moments(db, user_id, topic=named_topic(page, evidence))
+        games, rows = await games_and_moves(db, user_id)
+        # Home 2 shows one moment out of his newest game; this page is the
+        # whole picture, so it shows different ones (ad, 10 Dec).
+        elsewhere = moments_from(games, rows, most=1, order="age")
+        moments = moments_from(games, rows, MOST_MOMENTS,
+                               named_topic(page, evidence),
+                               skip=[key_of(one) for one in elsewhere])
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: moments unavailable (%s)", str(exc)[:160])
     return compose(page, evidence, moments)

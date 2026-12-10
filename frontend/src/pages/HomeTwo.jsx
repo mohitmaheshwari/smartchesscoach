@@ -7,10 +7,13 @@
  * touched by it, and the gate is the server's (`GET /api/page-two`), not a
  * hidden menu item.
  *
- * It holds two talks from `GET /api/home-2/talk` (smartchesscoach-93), each
- * read from ten public Lichess games of a player who is not a ChessGuru
- * student. That is why the label above the talk says so: without it these
- * read as if they were about your own games.
+ * `GET /api/home-2/talk` is the student's own talk when his games give one:
+ * a moment out of his newest game, one question, one reply that teaches,
+ * then a game (ad, 10 Dec). When they do not, the same endpoint falls back to
+ * one of the two written talks about a stranger's public games
+ * (smartchesscoach-93) -- and then the label above the talk says so, because
+ * without it those read as if they were about your own games. The two
+ * practice talks stay reachable from the link under a student's own talk.
  *
  * Two things this page deliberately does NOT do, both found by Game Review
  * playing the talk on the test copy:
@@ -33,7 +36,9 @@ const WHICH = [
 ];
 
 export default function HomeTwo({ user }) {
-  const [which, setWhich] = useState("a");
+  /* "" means whatever the coach has for this student; "a"/"b" ask for a
+     practice talk by name. */
+  const [which, setWhich] = useState("");
   const [talk, setTalk] = useState(null);
   const [state, setState] = useState("loading");
   /* Bumped by "Try again". Setting `which` to the value it already has does
@@ -46,7 +51,7 @@ export default function HomeTwo({ user }) {
     setState("loading");
     setDone(false);
     setTalk(null);
-    fetch(`${API}/home-2/talk?which=${which}`, { credentials: "include" })
+    fetch(`${API}/home-2/talk${which ? `?which=${which}` : ""}`, { credentials: "include" })
       .then((res) => {
         if (res.status === 404) throw new Error("not-for-you");
         if (!res.ok) throw new Error(String(res.status));
@@ -62,6 +67,9 @@ export default function HomeTwo({ user }) {
   }, [which, tries]);
 
   const onDone = useCallback(() => setDone(true), []);
+  /* His own games, or a stranger's. Everything the page says about whose
+     games these are hangs on this one answer from the server. */
+  const mine = !!talk?.mine;
 
   if (state === "hidden") {
     return (
@@ -81,27 +89,31 @@ export default function HomeTwo({ user }) {
         <div className="mx-auto max-w-[34rem]">
           {/* Whose games these are. Said plainly, above everything, because
               the talk itself is written in the second person. */}
-          <p className="text-meta uppercase tracking-[0.2em] text-muted-foreground">
-            {talk?.label || "A practice talk, not about your games"}
-          </p>
+          {!mine && (
+            <>
+              <p className="text-meta uppercase tracking-[0.2em] text-muted-foreground">
+                {talk?.label || "A practice talk, not about your games"}
+              </p>
 
-          <div className="mt-3 flex gap-2">
-            {WHICH.map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                onClick={() => setWhich(w.id)}
-                data-testid="home-two-which"
-                className={`rounded-control border px-3 py-1.5 text-meta font-medium transition-colors ${
-                  which === w.id
-                    ? "border-primary text-primary"
-                    : "border-border text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {w.label}
-              </button>
-            ))}
-          </div>
+              <div className="mt-3 flex gap-2">
+                {WHICH.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => setWhich(w.id)}
+                    data-testid="home-two-which"
+                    className={`rounded-control border px-3 py-1.5 text-meta font-medium transition-colors ${
+                      (which || "a") === w.id
+                        ? "border-primary text-primary"
+                        : "border-border text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
           <div className="mt-8">
             {state === "loading" && (
@@ -131,6 +143,21 @@ export default function HomeTwo({ user }) {
             answerPath="/home-2/talk/answer"
             onDone={onDone}
           />
+        )}
+
+        {state === "ready" && mine && (
+          /* The practice talks stay one tap away, under his own, so nobody
+             has to remember a URL to see them. */
+          <div className="mx-auto mt-10 max-w-[34rem]">
+            <button
+              type="button"
+              onClick={() => setWhich("a")}
+              data-testid="home-two-practice"
+              className="text-meta text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+            >
+              See a practice talk instead
+            </button>
+          </div>
         )}
 
         {done && (
