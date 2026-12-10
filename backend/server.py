@@ -869,6 +869,7 @@ app.include_router(thinking_routes.router, prefix="/api")
 app.include_router(home_routes.router, prefix="/api")
 # Home 2: the owner's second Home, for trying the coach's talk.
 from routes import home_two as home_two_routes  # noqa: E402
+home_two_routes.set_db(db)
 app.include_router(home_two_routes.router, prefix="/api")
 # Progress 2: the owner's second Progress, the coach's story of one student.
 from routes import progress_two as progress_two_routes  # noqa: E402

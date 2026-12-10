@@ -14,7 +14,9 @@ import Layout from "./Layout";
 
 let mockPath = "/home";
 jest.mock("react-router-dom", () => ({
-  Link: ({ children }) => <>{children}</>,
+  /* A real anchor, because the phone bar's accent is a class on the link
+     itself: a Link that drops its props would hide the thing under test. */
+  Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useLocation: () => ({ pathname: mockPath }),
   useNavigate: () => jest.fn(),
 }), { virtual: true });
@@ -33,7 +35,7 @@ jest.mock("@/lib/personalCurriculum", () => ({
   CURRICULUM_ROUTES: { gameReview: "/game-review" },
   loadPersonalCurriculum: () => Promise.resolve({ enabled: false }),
 }), { virtual: true });
-jest.mock("@/lib/experience", () => ({ EXPERIENCE_V1_ENABLED: false }), { virtual: true });
+jest.mock("@/lib/experience", () => ({ EXPERIENCE_V1_ENABLED: true }), { virtual: true });
 jest.mock("@/lib/analytics", () => ({ resetAnalyticsContext: jest.fn() }), { virtual: true });
 jest.mock("@capacitor/core", () => ({ Capacitor: { isNativePlatform: () => false } }), { virtual: true });
 jest.mock("framer-motion", () => ({
@@ -41,7 +43,8 @@ jest.mock("framer-motion", () => ({
   AnimatePresence: ({ children }) => <>{children}</>,
 }));
 
-const GOLD = "experience-coach-cta";
+const GOLD = "experience-coach-cta";          // the sidebar's pill
+const GOLD_TILE = "experience-mobile-coach";  // the phone bar's tile
 
 describe("the gold call to action on a second page", () => {
   let container;
@@ -70,20 +73,23 @@ describe("the gold call to action on a second page", () => {
     });
     const cta = container.querySelector('[data-testid="nav-play-coach"]');
     expect(cta).not.toBeNull();
-    return cta.className.includes(GOLD);
+    /* The sidebar's gold pill and the phone bar's gold tile are the same
+       claim -- "this is where you are" -- so both are checked. */
+    const tile = container.querySelector(`.${GOLD_TILE}`);
+    return { side: cta.className.includes(GOLD), phone: !!tile };
   };
 
   it.each(["/home-2", "/play-with-coach-2", "/progress-2"])(
     "is an ordinary link on %s, so only that page looks chosen",
     async (pathname) => {
-      expect(await accentAt(pathname)).toBe(false);
+      expect(await accentAt(pathname)).toEqual({ side: false, phone: false });
     },
   );
 
   it.each(["/home", "/progress", "/learn", "/play-with-coach"])(
     "is untouched on %s, which is how today's pages already read",
     async (pathname) => {
-      expect(await accentAt(pathname)).toBe(true);
+      expect(await accentAt(pathname)).toEqual({ side: true, phone: true });
     },
   );
 });

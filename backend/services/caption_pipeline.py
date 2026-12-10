@@ -9232,7 +9232,7 @@ def build_move_teaching_decision(
             _has_wb_cc = _re_pb.search(
                 r"(loses to |lets \S+ (win|capture)|allows |walks into |drops the |"
                 r"\bhangs\b|win your \w+ on|losing material|in the cent(er|re)|"
-                r"away from defending)", _cap_cc, _re_pb.I)
+                r"from defending)", _cap_cc, _re_pb.I)
             _sev_cc = _re_pb.search(
                 _re_pb.escape(inputs.played_san or "")
                 + r" is an? (?:mistake|major blunder|serious mistake|inaccuracy)", _cap_cc)
