@@ -6,7 +6,11 @@ import Onboarding from "./Onboarding";
 const mockNavigate = jest.fn();
 const mockTrack = jest.fn();
 
-jest.mock("react-router-dom", () => ({ useNavigate: () => mockNavigate }), { virtual: true });
+let mockCameFrom;
+jest.mock("react-router-dom", () => ({
+  useNavigate: () => mockNavigate,
+  useLocation: () => ({ state: mockCameFrom ? { from: mockCameFrom } : null }),
+}), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test/api" }), { virtual: true });
 jest.mock("@/lib/analytics", () => ({
   ANALYTICS_EVENTS: new Proxy({}, { get: (_, name) => String(name).toLowerCase() }),
@@ -51,6 +55,7 @@ describe("the first lesson", () => {
   beforeEach(() => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     mockNavigate.mockReset();
+    mockCameFrom = null;
     mockTrack.mockReset();
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -435,6 +440,20 @@ describe("the first lesson", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/play-with-coach", { state: { fromActivationHub: true } });
     expect(finishedWith().self_assessed_level).toBeNull();
     expect(finished()[0][1].keepalive).toBe(true);
+  });
+
+  test("skipping gives a student the game they asked for", async () => {
+    mockCameFrom = "/play-with-coach?color=black";
+    await open();
+    await click("hub-skip");
+    expect(mockNavigate).toHaveBeenCalledWith("/play-with-coach?color=black", { state: { fromActivationHub: true } });
+  });
+
+  test("any other page they were on its way to still becomes home", async () => {
+    mockCameFrom = "/progress";
+    await open();
+    await click("hub-skip");
+    expect(mockNavigate).toHaveBeenCalledWith("/home", { state: { fromActivationHub: true } });
   });
 
   test("skipping goes home and is not asked again", async () => {
