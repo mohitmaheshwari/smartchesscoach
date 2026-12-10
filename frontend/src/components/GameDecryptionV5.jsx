@@ -12,6 +12,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import { badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
+import { thoughtReasons } from "../lib/thoughtReasons";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
   from "../lib/moveSeverity";
@@ -80,84 +81,6 @@ import { reviewCoachLine } from "@/lib/reviewCoachLine";
 
 const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-
-/**
- * Generate POSITION-SPECIFIC reflection options.
- * Uses the actual pieces, squares, and threats from this position.
- */
-function _generateThoughtOptions(move, posCommentary) {
-  const options = [];
-  const san = move.move_san || "";
-  const phase = move.phase || "";
-
-  // 1. What the move ACTUALLY does — from the move itself
-  if (move.plan?.goal) {
-    options.push({ text: move.plan.goal, category: "intention" });
-  }
-
-  // 2. If it's a capture — name the piece and square
-  if (san.includes("x") && move.narrative) {
-    const captureMatch = move.narrative.match(/(?:takes?|captures?|took)\s+(?:the\s+)?(\w+\s+on\s+[a-h][1-8])/i);
-    if (captureMatch) {
-      options.push({ text: `I wanted to take the ${captureMatch[1]}`, category: "piece_safety" });
-    }
-  }
-
-  // 3. From position commentary — specific observations
-  if (posCommentary?.observations) {
-    for (const obs of posCommentary.observations.slice(0, 2)) {
-      const title = (obs.title || "").toLowerCase();
-      const desc = obs.description || "";
-      const shortDesc = desc.split(".")[0].toLowerCase();
-      if (title.includes("undefended") || title.includes("hanging")) {
-        options.push({ text: `I didn't see that ${shortDesc}`, category: "piece_safety" });
-      } else if (title.includes("pin")) {
-        options.push({ text: `I missed the pin — ${shortDesc}`, category: "tactical_vision" });
-      } else if (title.includes("fork")) {
-        options.push({ text: `I didn't see the fork — ${shortDesc}`, category: "tactical_vision" });
-      } else if (title.includes("overloaded")) {
-        options.push({ text: `I didn't notice ${shortDesc}`, category: "calculation" });
-      } else if (title.includes("threat") || title.includes("attack")) {
-        options.push({ text: `I didn't notice ${shortDesc}`, category: "threat_awareness" });
-      }
-    }
-  }
-
-  // 4. From the threat field — what opponent was threatening
-  if (move.threat) {
-    options.push({ text: `I didn't see their ${move.threat} was threatening`, category: "threat_awareness" });
-  }
-
-  // 5. From the best move — what the user SHOULD have done
-  if ((move.best_move_san || move.best_move) && move.plan?.better_approach) {
-    const best = move.best_move_san || move.best_move;
-    options.push({ text: `I didn't consider ${best} — ${move.plan.better_approach.split(".")[0].toLowerCase()}`, category: "calculation" });
-  }
-
-  // 6. Position-specific plan from commentary
-  if (posCommentary?.plan) {
-    const planShort = posCommentary.plan.split(".")[0].toLowerCase();
-    if (planShort.length > 15 && !options.some(o => o.text.includes(planShort.slice(0, 20)))) {
-      options.push({ text: `I didn't see that the position needed: ${planShort}`, category: "planning" });
-    }
-  }
-
-  // 7. Opening theory — only if actually in opening
-  if (phase === "opening" && move.opening_name) {
-    options.push({ text: `I didn't know the theory for the ${move.opening_name}`, category: "opening_knowledge" });
-  }
-
-  // Only genuine options — no padding, no forced minimums
-  // Deduplicate and clean
-  const seen = new Set();
-  return options.filter(o => {
-    const t = o.text?.trim();
-    if (!t || t.length < 10 || seen.has(t)) return false;
-    seen.add(t);
-    return true;
-  });
-}
-
 
 const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, reviewEnd = null }) => {
   const navigate = useNavigate();
@@ -812,8 +735,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     }
   };
   // Save user thought for a move
-  const saveThought = async (moveNumber, fen, category) => {
-    const thoughtText = userThoughts[moveNumber]?.text?.trim();
+  const saveThought = async (moveNumber, fen, category, text) => {
+    // A tapped reason is passed in: the copy in state is not there yet when the
+    // tap saves, and "Please enter your thought" was the answer to every tap.
+    const thoughtText = (text ?? userThoughts[moveNumber]?.text)?.trim();
     const thoughtCategory = category || userThoughts[moveNumber]?.category || null;
     if (!thoughtText) {
       toast.error("Please enter your thought");
@@ -2006,9 +1931,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
       {conversation}
       {currentMoveIndex === -1 && <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead />}
+      {/* Said once, at the start: under a card it sat half behind the bottom menu. */}
+      {currentMoveIndex === -1 && !lb.active && !showingFutureMoves && !questionOnBoard && <LineBoardHint />}
       {coachCard}
       {feedbackPanel}
-      {!lb.active && !showingFutureMoves && !questionOnBoard && <LineBoardHint />}
       {evalGraph}
       {moveList}
       {reviewExtras}
@@ -2117,7 +2043,8 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
 
   // Calculate stats
   const userMoves = decryptionData.filter(m => m.is_user_move);
-  const mistakes = userMoves.filter(m => m.severity === 'mistake' || m.severity === 'blunder').length;
+  // The grade on the card, so this count is the one a student would reach by counting.
+  const mistakes = userMoves.filter(m => ['mistake', 'blunder'].includes(resolveBadgeTier(m))).length;
   const bestMoves = userMoves.filter(m => m.is_best_move).length;
   const openingName = decryptionData[0]?.opening_name;
   
@@ -2211,13 +2138,13 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
           testing — LLM voice surface, separate pipeline from V5 captions. */}
       {false && cctNarrative && (<div />)}
 
-      {/* What this analysis does */}
-      <div className="rounded-lg border border-border p-4 bg-background">
+      {/* What this analysis does. The phone's cards have no "I understand". */}
+      {!phone && <div className="rounded-lg border border-border p-4 bg-background">
         <p className="text-sm text-muted-foreground leading-relaxed">
           Your coach will walk you through <strong className="text-foreground">every move</strong> — yours and your opponent's.
           Tap <span className="text-amber-600 dark:text-amber-400 font-medium">"I understand"</span> on each concept to track what you've learned.
         </p>
-      </div>
+      </div>}
 
       {/* Every mistake in the game, both sides (2026-09-25).
           Derived server-side from the same move list this page is
@@ -2671,7 +2598,7 @@ const MoveCoachingCardV5 = ({
           )}
           {weaknessMatch && (
             <Badge className="text-xs bg-amber-500/20 text-amber-300 border-amber-500/30">
-              Known pattern{move.weakness_count ? ` (${move.weakness_count}x)` : ''}
+              {move.weakness_count > 1 ? `Seen ${move.weakness_count} times` : 'Seen before'}
             </Badge>
           )}
           {tier && (
@@ -2708,7 +2635,7 @@ const MoveCoachingCardV5 = ({
                     >
                       <span>{b.emoji}</span>
                       <span>{b.label}</span>
-                      {b.subtype_short && (
+                      {b.subtype_short && b.subtype_short.toLowerCase() !== (b.label || "").toLowerCase() && (
                         <span className="opacity-70">· {b.subtype_short}</span>
                       )}
                     </span>
@@ -3300,13 +3227,12 @@ const MoveCoachingCardV5 = ({
                 </p>
                 {/* Smart options generated from position context */}
                 <div className="space-y-1">
-                  {_generateThoughtOptions(move, positionCommentary).map((opt, i) => (
+                  {thoughtReasons(move).map((opt, i) => (
                     <button
                       key={i}
                       onClick={() => {
                         onThoughtChange(move.move_number, opt.text, opt.category);
-                        // Auto-save after selection
-                        setTimeout(() => onSaveThought(move.move_number, move.fen_before, opt.category), 100);
+                        onSaveThought(move.move_number, move.fen_before, opt.category, opt.text);
                       }}
                       className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-all ${
                         userThought?.text === opt.text
@@ -3326,7 +3252,7 @@ const MoveCoachingCardV5 = ({
                   </button>
                 </div>
                 {/* Text input shows when "Other" is selected or text is custom */}
-                {userThought?.text !== undefined && !_generateThoughtOptions(move, positionCommentary).some(o => o.text === userThought?.text) && (
+                {userThought?.text !== undefined && !thoughtReasons(move).some(o => o.text === userThought?.text) && (
                   <div className="space-y-2 pt-1">
                     <Textarea
                       value={userThought?.text || ""}

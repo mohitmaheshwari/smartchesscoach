@@ -441,7 +441,9 @@ def _summarize_loss(profile: Dict, opening_name: str, termination: str) -> Dict:
         )
 
     # 1. Real short mate — engine confirms opponent had mate ≤ 5 moves.
-    if short_mate_moves:
+    # One mate allowed in a game already lost is not why it was lost.
+    if len(short_mate_moves) > 1 or any(
+            (m.get("eval_before") or 0) > -500 for m in short_mate_moves):
         m = short_mate_moves[0]
         mate_in = abs(m["user_mate_after"])
         headline = f"You walked into mate in {mate_in}."

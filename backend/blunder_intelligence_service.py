@@ -51,8 +51,13 @@ def infer_mistake_type_from_eval(move: Dict) -> str:
         phase = "endgame"
     
     # Was ahead before the move?
-    was_ahead = eval_before > 1.0
-    was_behind = eval_before < -1.0
+    # Stored evals are centipawns from White's side. Reading them raw against
+    # 1.0 called Black "ahead" whenever White was, so a player who had been
+    # losing since move four was told "you lose focus after gaining advantage".
+    from services.cognitive_gap_subtypes import mover_cp
+
+    mine = mover_cp(move, eval_before) or 0
+    was_ahead = mine > 100
     
     # Categorize by severity and context
     if cp_loss >= 300:  # Major blunder (3+ pawns)
