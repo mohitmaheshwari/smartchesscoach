@@ -19,7 +19,7 @@ import copy
 import functools
 import json
 import os
-import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -61,8 +61,8 @@ def for_home() -> Optional[Dict[str, Any]]:
     talk = _talk()
     if not talk:
         return None
-    # The id is new each visit, so the page starts the talk again.
-    return {"id": f"{talk['id']}:{uuid.uuid4().hex[:8]}", "sample_wording": bool(talk.get("sample_wording")),
+    # The same id all day, so coming back to the tab doesn't start the talk again.
+    return {"id": f"{talk['id']}:{date.today().isoformat()}", "sample_wording": bool(talk.get("sample_wording")),
             "turns": copy.deepcopy(talk["start"])}
 
 
