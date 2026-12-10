@@ -116,3 +116,23 @@ def test_checkmate_is_announced_once_and_never_to_a_bare_king():
     # Still said when it is news.
     board = chess.Board("6k1/5ppp/8/8/8/8/r4PPP/1N4K1 b - - 0 1")
     assert coach_threat(board, chess.Move.from_uci("g8f8")) != "Careful: I'm threatening checkmate."
+
+
+# -- the game he has just played, offered where it was promised -------------
+def test_no_review_is_offered_while_the_game_is_not_written():
+    """A link to a review that does not exist is worse than no link."""
+    assert _words([])["review"] is None
+
+
+def test_the_review_offered_is_this_game():
+    summary = coach.build_unified_postgame_summary(
+        session_doc=_game([]), review_href="/game/coach_abc123")
+    assert summary["review"] == {"label": "Look at this game",
+                                 "href": "/game/coach_abc123"}
+
+
+def test_an_uncoached_game_is_reviewed_where_it_was_played_too():
+    summary = coach.build_unified_postgame_summary(
+        session_doc=dict(_game([]), game_mode="play"), review_href="/game/coach_abc123")
+    assert summary["review"]["href"] == "/game/coach_abc123"
+    assert summary["next_action"]["href"] == "/game/coach_abc123"
