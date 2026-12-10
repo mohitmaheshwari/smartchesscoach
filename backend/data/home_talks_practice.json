@@ -1,0 +1,1234 @@
+{
+ "note": "Two practice talks from public Lichess games. Not students. Every legal move on every board has a reply; checked with Stockfish and python-chess.",
+ "talks": [
+  {
+   "id": "practice_a",
+   "sample_wording": true,
+   "start": [
+    {
+     "id": "a0",
+     "kind": "say",
+     "lines": [
+      "You learn quickly between games. I'd like you to do it during them, too.",
+      "You make a plan and keep to it, even after the board has changed. Like here."
+     ]
+    },
+    {
+     "id": "a1",
+     "kind": "moment",
+     "fen": "4kb1r/pbnp1ppp/1p2p2n/3q4/3P4/P3PNP1/1PPN1P1P/R1BQR1K1 w k - 7 15",
+     "orientation": "white",
+     "side_to_move": "white",
+     "last_move": [
+      "a6",
+      "b7"
+     ],
+     "note": "You're White, with nine minutes left. Black has just put the bishop on b7.",
+     "input": "move"
+    },
+    {
+     "id": "a1q",
+     "kind": "ask",
+     "text": "What did that bishop move change? Play what you would play now.",
+     "input": "move",
+     "move_prompt": "Play it on the board."
+    }
+   ],
+   "steps": {
+    "a1": {
+     "moves": {
+      "good": [
+       "e3e4",
+       "a3a4",
+       "c2c4",
+       "c2c3",
+       "d1e2",
+       "h2h4",
+       "b2b3",
+       "a1b1",
+       "b2b4",
+       "h2h3",
+       "e1f1",
+       "g1f1",
+       "g1g2",
+       "e1e2",
+       "g1h1"
+      ],
+      "weak": [
+       "g3g4",
+       "d2c4",
+       "d2b3",
+       "d2f1",
+       "d2b1",
+       "a1a2",
+       "d2e4"
+      ],
+      "nh4": [
+       "f3h4"
+      ],
+      "ng5": [
+       "f3g5"
+      ],
+      "ne5": [
+       "f3e5"
+      ]
+     },
+     "replies": {
+      "ne5": [
+       [
+        {
+         "id": "a1m",
+         "kind": "say",
+         "lines": [
+          "That's what you played in the game, and their queen went to g2. Mate.",
+          "Your knight on f3 was standing between their queen and your king. Two moves earlier the same jump was fine, because the bishop wasn't there yet."
+         ]
+        },
+        {
+         "id": "a1b",
+         "kind": "moment",
+         "fen": "4kb1r/pbnp1ppp/1p2p2n/4N3/3P4/P3P1P1/1PPN1PqP/R1BQR1K1 w k - 9 16",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "g2"
+         ],
+         "note": "The bishop on b7 is guarding the queen, so your king can't take it."
+        },
+        {
+         "id": "a1r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "ng5": [
+       [
+        {
+         "id": "a1m",
+         "kind": "say",
+         "lines": [
+          "Now their queen goes to g2, and it's mate.",
+          "Your knight on f3 was standing between their queen and your king."
+         ]
+        },
+        {
+         "id": "a1b",
+         "kind": "moment",
+         "fen": "4kb1r/pbnp1ppp/1p2p2n/6N1/3P4/P3P1P1/1PPN1PqP/R1BQR1K1 w k - 9 16",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "g2"
+         ],
+         "note": "The bishop on b7 is guarding the queen, so your king can't take it."
+        },
+        {
+         "id": "a1r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "nh4": [
+       [
+        {
+         "id": "a1m",
+         "kind": "say",
+         "lines": [
+          "Now their queen goes to h1, and it's mate.",
+          "Your knight on f3 was standing between their queen and your king."
+         ]
+        },
+        {
+         "id": "a1b",
+         "kind": "moment",
+         "fen": "4kb1r/pbnp1ppp/1p2p2n/8/3P3N/P3P1P1/1PPN1P1P/R1BQR1Kq w k - 9 16",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "h1"
+         ],
+         "note": "The bishop on b7 is guarding the queen, so your king can't take it."
+        },
+        {
+         "id": "a1r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "weak": [
+       [
+        {
+         "id": "a1w",
+         "kind": "say",
+         "lines": [
+          "That lets Black take something. There's a bigger thing to see, too: what's keeping their queen out of g2?"
+         ]
+        },
+        {
+         "id": "a1",
+         "kind": "moment",
+         "fen": "4kb1r/pbnp1ppp/1p2p2n/3q4/3P4/P3PNP1/1PPN1P1P/R1BQR1K1 w k - 7 15",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "a6",
+          "b7"
+         ],
+         "note": "You're White, with nine minutes left. Black has just put the bishop on b7.",
+         "input": "move"
+        }
+       ]
+      ],
+      "good": [
+       [
+        {
+         "id": "a1g",
+         "kind": "say",
+         "lines": [
+          "Good. Your knight stays on f3, and that's what's keeping their queen out."
+         ]
+        },
+        {
+         "id": "a1s",
+         "kind": "ask",
+         "text": "Did you see what the bishop was up to?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "saw",
+           "label": "I saw it"
+          },
+          {
+           "id": "not_really",
+           "label": "Not really"
+          }
+         ]
+        }
+       ]
+      ]
+     }
+    },
+    "a1s": {
+     "replies": {
+      "saw": [
+       [
+        {
+         "id": "a1y",
+         "kind": "say",
+         "lines": [
+          "Then you know what I mean. In the game you put that knight on e5 instead, and their queen went to g2. Mate.",
+          "One question before each move: what did their last move change? Try it here."
+         ]
+        },
+        {
+         "id": "a2",
+         "kind": "moment",
+         "fen": "4k2r/2pp1ppp/r2bp3/p2q1n2/P2P4/1PP1PN1P/2nBQPP1/R3R1K1 w k - 1 23",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "b4",
+          "c2"
+         ],
+         "note": "Another of your games. You're White. Black's knight has just jumped from b4 to c2.",
+         "input": "move"
+        },
+        {
+         "id": "a2q",
+         "kind": "ask",
+         "text": "What did that move change?",
+         "input": "move",
+         "move_prompt": "Play it on the board."
+        }
+       ]
+      ],
+      "not_really": [
+       [
+        {
+         "id": "a1n",
+         "kind": "say",
+         "lines": [
+          "It lined up behind their queen, pointing at g2. Only your knight was in the way. In the game you moved it to e5, and it was mate.",
+          "So, one question before each move: what did their last move change? Try it here."
+         ]
+        },
+        {
+         "id": "a2",
+         "kind": "moment",
+         "fen": "4k2r/2pp1ppp/r2bp3/p2q1n2/P2P4/1PP1PN1P/2nBQPP1/R3R1K1 w k - 1 23",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "b4",
+          "c2"
+         ],
+         "note": "Another of your games. You're White. Black's knight has just jumped from b4 to c2.",
+         "input": "move"
+        },
+        {
+         "id": "a2q",
+         "kind": "ask",
+         "text": "What did that move change?",
+         "input": "move",
+         "move_prompt": "Play it on the board."
+        }
+       ]
+      ],
+      "said": "not_really"
+     }
+    },
+    "a1r": {
+     "replies": {
+      "again": [
+       [
+        {
+         "id": "a1",
+         "kind": "moment",
+         "fen": "4kb1r/pbnp1ppp/1p2p2n/3q4/3P4/P3PNP1/1PPN1P1P/R1BQR1K1 w k - 7 15",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "a6",
+          "b7"
+         ],
+         "note": "You're White, with nine minutes left. Black has just put the bishop on b7.",
+         "input": "move"
+        },
+        {
+         "id": "a1q",
+         "kind": "ask",
+         "text": "What did that bishop move change? Play what you would play now.",
+         "input": "move",
+         "move_prompt": "Play it on the board."
+        }
+       ]
+      ],
+      "on": [
+       [
+        {
+         "id": "a2",
+         "kind": "moment",
+         "fen": "4k2r/2pp1ppp/r2bp3/p2q1n2/P2P4/1PP1PN1P/2nBQPP1/R3R1K1 w k - 1 23",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "b4",
+          "c2"
+         ],
+         "note": "Another of your games. You're White. Black's knight has just jumped from b4 to c2.",
+         "input": "move"
+        },
+        {
+         "id": "a2q",
+         "kind": "ask",
+         "text": "What did that move change?",
+         "input": "move",
+         "move_prompt": "Play it on the board."
+        }
+       ]
+      ],
+      "said": "again"
+     }
+    },
+    "a2": {
+     "moves": {
+      "right": [
+       "e2a6"
+      ],
+      "miss": [
+       "e1b1",
+       "e3e4",
+       "e1d1",
+       "e1f1",
+       "e1c1",
+       "b3b4",
+       "e2d3",
+       "a1d1",
+       "a1c1",
+       "a1b1",
+       "h3h4",
+       "g2g4",
+       "f3g5",
+       "g1f1",
+       "g1h1",
+       "c3c4",
+       "g2g3",
+       "e2f1",
+       "a1a2",
+       "f3e5",
+       "e2d1",
+       "e2b5",
+       "f3h2",
+       "d2c1",
+       "a1a3",
+       "e2c4",
+       "f3h4"
+      ]
+     },
+     "replies": {
+      "right": [
+       [
+        {
+         "id": "a2y",
+         "kind": "say",
+         "lines": [
+          "There it is. The knight was guarding that rook, and it left to go after yours.",
+          "In the game you could have taken it three turns running, and took it on the fourth. You'd have had it on the first if you'd asked what that knight left behind. Take that question into your next game."
+         ]
+        },
+        {
+         "id": "a3",
+         "kind": "say",
+         "lines": [
+          "One thing I liked. You let a won game slip into stalemate, and in your next two wins you made a rook instead of a queen. I think that was on purpose, so it couldn't happen again. That's what I mean by learning quickly."
+         ]
+        },
+        {
+         "id": "end",
+         "kind": "ask",
+         "text": "Shall we play one?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "play",
+           "label": "Let's play",
+           "href": "/play-with-coach"
+          },
+          {
+           "id": "done",
+           "label": "That's enough for today"
+          }
+         ]
+        }
+       ]
+      ],
+      "miss": [
+       [
+        {
+         "id": "a2n",
+         "kind": "say",
+         "lines": [
+          "The knight is after your rooks, and that's what Black wants you to look at. But it came from b4. What was it guarding there?"
+         ]
+        },
+        {
+         "id": "a2",
+         "kind": "moment",
+         "fen": "4k2r/2pp1ppp/r2bp3/p2q1n2/P2P4/1PP1PN1P/2nBQPP1/R3R1K1 w k - 1 23",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "b4",
+          "c2"
+         ],
+         "note": "Another of your games. You're White. Black's knight has just jumped from b4 to c2.",
+         "input": "move"
+        }
+       ],
+       [
+        {
+         "id": "a2r",
+         "kind": "say",
+         "lines": [
+          "The rook on a6. The knight was guarding it, and now nothing is, so your queen can take it.",
+          "It's easy to look only at what a move attacks. It leaves something behind, too. Take that into your next game."
+         ]
+        },
+        {
+         "id": "a3",
+         "kind": "say",
+         "lines": [
+          "One thing I liked. You let a won game slip into stalemate, and in your next two wins you made a rook instead of a queen. I think that was on purpose, so it couldn't happen again. That's what I mean by learning quickly."
+         ]
+        },
+        {
+         "id": "end",
+         "kind": "ask",
+         "text": "Shall we play one?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "play",
+           "label": "Let's play",
+           "href": "/play-with-coach"
+          },
+          {
+           "id": "done",
+           "label": "That's enough for today"
+          }
+         ]
+        }
+       ]
+      ]
+     }
+    },
+    "end": {
+     "replies": {
+      "play": [
+       []
+      ],
+      "done": [
+       []
+      ],
+      "said": "done"
+     }
+    }
+   }
+  },
+  {
+   "id": "practice_b",
+   "sample_wording": true,
+   "start": [
+    {
+     "id": "b0",
+     "kind": "say",
+     "lines": [
+      "You're a fighter. I think trouble wakes you up.",
+      "But when you're winning, you often play the first move you like. Like here."
+     ]
+    },
+    {
+     "id": "b1",
+     "kind": "moment",
+     "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2PR1b2/PP3r2/2K3R1 b - - 1 28",
+     "orientation": "black",
+     "side_to_move": "black",
+     "last_move": [
+      "e7",
+      "d6"
+     ],
+     "note": "Your Scandinavian game. You're Black and winning, with more than twenty-six minutes left."
+    },
+    {
+     "id": "b1q",
+     "kind": "ask",
+     "text": "What is White hoping you'll do?",
+     "input": "choice",
+     "choices": [
+      {
+       "id": "bishop",
+       "label": "Move my bishop"
+      },
+      {
+       "id": "pawn",
+       "label": "Lose my pawn on e5"
+      },
+      {
+       "id": "unsure",
+       "label": "I'm not sure"
+      }
+     ]
+    }
+   ],
+   "steps": {
+    "b1q": {
+     "replies": {
+      "bishop": [
+       [
+        {
+         "id": "b1y",
+         "kind": "say",
+         "lines": [
+          "Yes. And it's tempting, because their rook is looking right at it. But your own rook on f2 is guarding it. So what would you play?"
+         ]
+        },
+        {
+         "id": "b2",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2PR1b2/PP3r2/2K3R1 b - - 1 28",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "e7",
+          "d6"
+         ],
+         "note": "You're Black. Your move.",
+         "input": "move"
+        }
+       ]
+      ],
+      "pawn": [
+       [
+        {
+         "id": "b1p",
+         "kind": "say",
+         "lines": [
+          "That's the one you can see. There's a bigger one. Your king is on h5. What happens if White's rook gets to h3, and what's stopping it? Play your move."
+         ]
+        },
+        {
+         "id": "b2",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2PR1b2/PP3r2/2K3R1 b - - 1 28",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "e7",
+          "d6"
+         ],
+         "note": "You're Black. Your move.",
+         "input": "move"
+        }
+       ]
+      ],
+      "unsure": [
+       [
+        {
+         "id": "b1u",
+         "kind": "say",
+         "lines": [
+          "Fair enough, so look at White's rook on d3 and your king on h5. What's stopping that rook from getting to h3? Play your move."
+         ]
+        },
+        {
+         "id": "b2",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2PR1b2/PP3r2/2K3R1 b - - 1 28",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "e7",
+          "d6"
+         ],
+         "note": "You're Black. Your move.",
+         "input": "move"
+        }
+       ]
+      ],
+      "said": "unsure"
+     }
+    },
+    "b2": {
+     "moves": {
+      "good": [
+       "b8d7",
+       "e5e4",
+       "b8a6",
+       "g7g6",
+       "b7b6",
+       "g7g5",
+       "a7a5",
+       "b7b5"
+      ],
+      "hold": [
+       "f2g2",
+       "f3g2",
+       "f3g4",
+       "a7a6",
+       "h5h6",
+       "h5h4"
+      ],
+      "gives": [
+       "f2f1",
+       "f2c2",
+       "f2h2",
+       "f2b2",
+       "f2e2",
+       "f2d2"
+      ],
+      "bh1": [
+       "f3h1"
+      ],
+      "be4": [
+       "f3e4"
+      ],
+      "be2": [
+       "f3e2"
+      ],
+      "bd5": [
+       "f3d5"
+      ],
+      "bd1": [
+       "f3d1"
+      ]
+     },
+     "replies": {
+      "be4": [
+       [
+        {
+         "id": "b2m",
+         "kind": "say",
+         "lines": [
+          "That's what you played, in two seconds. Their rook goes to h3, and it's mate."
+         ]
+        },
+        {
+         "id": "b2b",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/4b3/2P4R/PP3r2/2K3R1 b - - 3 29",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "d3",
+          "h3"
+         ],
+         "note": "The bishop on f3 was the only thing keeping that rook off h3."
+        },
+        {
+         "id": "b2r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "bd5": [
+       [
+        {
+         "id": "b2m",
+         "kind": "say",
+         "lines": [
+          "Now their rook goes to h3, and it's mate."
+         ]
+        },
+        {
+         "id": "b2b",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2Pbp2k/8/2P4R/PP3r2/2K3R1 b - - 3 29",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "d3",
+          "h3"
+         ],
+         "note": "The bishop on f3 was the only thing keeping that rook off h3."
+        },
+        {
+         "id": "b2r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "be2": [
+       [
+        {
+         "id": "b2m",
+         "kind": "say",
+         "lines": [
+          "Now their rook goes to h3, and it's mate."
+         ]
+        },
+        {
+         "id": "b2b",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2P4R/PP2br2/2K3R1 b - - 3 29",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "d3",
+          "h3"
+         ],
+         "note": "The bishop on f3 was the only thing keeping that rook off h3."
+        },
+        {
+         "id": "b2r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "bd1": [
+       [
+        {
+         "id": "b2m",
+         "kind": "say",
+         "lines": [
+          "Now their rook goes to h3, and it's mate."
+         ]
+        },
+        {
+         "id": "b2b",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2P4R/PP3r2/2Kb2R1 b - - 3 29",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "d3",
+          "h3"
+         ],
+         "note": "The bishop on f3 was the only thing keeping that rook off h3."
+        },
+        {
+         "id": "b2r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "bh1": [
+       [
+        {
+         "id": "b2m",
+         "kind": "say",
+         "lines": [
+          "Now their rook goes to h3, and it's mate."
+         ]
+        },
+        {
+         "id": "b2b",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2P4R/PP3r2/2K3Rb b - - 3 29",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "d3",
+          "h3"
+         ],
+         "note": "The bishop on f3 was the only thing keeping that rook off h3."
+        },
+        {
+         "id": "b2r",
+         "kind": "ask",
+         "text": "Want that move back?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "again",
+           "label": "Yes, let me try again"
+          },
+          {
+           "id": "on",
+           "label": "Show me another one"
+          }
+         ]
+        }
+       ]
+      ],
+      "gives": [
+       [
+        {
+         "id": "b2g",
+         "kind": "say",
+         "lines": [
+          "That gives something away. Your bishop wasn't in trouble: the rook on f2 was guarding it. Have another look."
+         ]
+        },
+        {
+         "id": "b2",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2PR1b2/PP3r2/2K3R1 b - - 1 28",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "e7",
+          "d6"
+         ],
+         "note": "You're Black. Your move.",
+         "input": "move"
+        }
+       ]
+      ],
+      "hold": [
+       [
+        {
+         "id": "b2h",
+         "kind": "say",
+         "lines": [
+          "That stops the mate, though there was better. Bringing your knight out, for one.",
+          "In the game you moved the bishop to e4 in two seconds, and their rook went to h3. Mate.",
+          "You don't have to play slowly. When you're winning, ask what the other player is hoping for. Try it once more."
+         ]
+        },
+        {
+         "id": "b3",
+         "kind": "moment",
+         "fen": "2r2b1r/p1pk2pp/P2pNn2/1P2p3/R1q1p3/2N4P/2P2PP1/2B1K2R w K - 0 24",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "c4"
+         ],
+         "note": "Another of your games. You're White, and you've been winning. Black has just taken your queen.",
+         "input": "move"
+        },
+        {
+         "id": "b3q",
+         "kind": "ask",
+         "text": "What is Black hoping you'll do? Play your move.",
+         "input": "move",
+         "move_prompt": "Play it on the board."
+        }
+       ]
+      ],
+      "good": [
+       [
+        {
+         "id": "b2y",
+         "kind": "say",
+         "lines": [
+          "Good. The bishop stays where it is, and White's idea is gone.",
+          "In the game you moved it to e4 in two seconds, and their rook went to h3. Mate.",
+          "You don't have to play slowly. When you're winning, ask what the other player is hoping for. Try it once more."
+         ]
+        },
+        {
+         "id": "b3",
+         "kind": "moment",
+         "fen": "2r2b1r/p1pk2pp/P2pNn2/1P2p3/R1q1p3/2N4P/2P2PP1/2B1K2R w K - 0 24",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "c4"
+         ],
+         "note": "Another of your games. You're White, and you've been winning. Black has just taken your queen.",
+         "input": "move"
+        },
+        {
+         "id": "b3q",
+         "kind": "ask",
+         "text": "What is Black hoping you'll do? Play your move.",
+         "input": "move",
+         "move_prompt": "Play it on the board."
+        }
+       ]
+      ]
+     }
+    },
+    "b2r": {
+     "replies": {
+      "again": [
+       [
+        {
+         "id": "b2",
+         "kind": "moment",
+         "fen": "rn6/pp4p1/2pB4/2P1p2k/8/2PR1b2/PP3r2/2K3R1 b - - 1 28",
+         "orientation": "black",
+         "side_to_move": "black",
+         "last_move": [
+          "e7",
+          "d6"
+         ],
+         "note": "You're Black. Your move.",
+         "input": "move"
+        }
+       ]
+      ],
+      "on": [
+       [
+        {
+         "id": "b3",
+         "kind": "moment",
+         "fen": "2r2b1r/p1pk2pp/P2pNn2/1P2p3/R1q1p3/2N4P/2P2PP1/2B1K2R w K - 0 24",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "c4"
+         ],
+         "note": "Another of your games. You're White, and you've been winning. Black has just taken your queen.",
+         "input": "move"
+        },
+        {
+         "id": "b3q",
+         "kind": "ask",
+         "text": "What is Black hoping you'll do? Play your move.",
+         "input": "move",
+         "move_prompt": "Play it on the board."
+        }
+       ]
+      ],
+      "said": "again"
+     }
+    },
+    "b3": {
+     "moves": {
+      "right": [
+       "e6f8"
+      ],
+      "took": [
+       "a4c4"
+      ],
+      "miss": [
+       "c1d2",
+       "c1b2",
+       "e6c5",
+       "e6g5",
+       "c3d5",
+       "e1d1",
+       "a4a3",
+       "e6c7",
+       "e1d2",
+       "e6g7",
+       "c3e4",
+       "c3b1",
+       "c3d1",
+       "a4a2",
+       "e6d4",
+       "f2f4",
+       "a4a5",
+       "b5b6",
+       "c1e3",
+       "c3e2",
+       "e6d8",
+       "a4b4",
+       "e6f4",
+       "c3a2",
+       "h1f1",
+       "h1g1",
+       "h3h4",
+       "c1g5",
+       "c1f4",
+       "f2f3",
+       "g2g4",
+       "c1h6",
+       "h1h2",
+       "g2g3",
+       "c1a3",
+       "a4a1"
+      ]
+     },
+     "replies": {
+      "right": [
+       [
+        {
+         "id": "b3y",
+         "kind": "say",
+         "lines": [
+          "That's it. The check comes first, and their queen can't get away.",
+          "In the game you took the queen at once, and their king took your knight."
+         ]
+        },
+        {
+         "id": "b9",
+         "kind": "say",
+         "lines": [
+          "I meant it about the fighter. In one game your king had been chased up the board, you were well behind, and you found a knight check that turned it all round. I want that same player when you're ahead."
+         ]
+        },
+        {
+         "id": "end",
+         "kind": "ask",
+         "text": "Shall we play one?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "play",
+           "label": "Let's play",
+           "href": "/play-with-coach"
+          },
+          {
+           "id": "done",
+           "label": "That's enough for today"
+          }
+         ]
+        }
+       ]
+      ],
+      "took": [
+       [
+        {
+         "id": "b3t",
+         "kind": "say",
+         "lines": [
+          "That's what Black was hoping. You get the queen, but then their king takes your knight. Is there something you can do first?"
+         ]
+        },
+        {
+         "id": "b3",
+         "kind": "moment",
+         "fen": "2r2b1r/p1pk2pp/P2pNn2/1P2p3/R1q1p3/2N4P/2P2PP1/2B1K2R w K - 0 24",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "c4"
+         ],
+         "note": "Another of your games. You're White, and you've been winning. Black has just taken your queen.",
+         "input": "move"
+        }
+       ],
+       [
+        {
+         "id": "b3r",
+         "kind": "say",
+         "lines": [
+          "Take the bishop on f8 first. It's check, so they have no time to save the queen. Then you take that too.",
+          "When you're ahead, the move you want to play will usually still be there. Look for theirs first."
+         ]
+        },
+        {
+         "id": "b9",
+         "kind": "say",
+         "lines": [
+          "I meant it about the fighter. In one game your king had been chased up the board, you were well behind, and you found a knight check that turned it all round. I want that same player when you're ahead."
+         ]
+        },
+        {
+         "id": "end",
+         "kind": "ask",
+         "text": "Shall we play one?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "play",
+           "label": "Let's play",
+           "href": "/play-with-coach"
+          },
+          {
+           "id": "done",
+           "label": "That's enough for today"
+          }
+         ]
+        }
+       ]
+      ],
+      "miss": [
+       [
+        {
+         "id": "b3n",
+         "kind": "say",
+         "lines": [
+          "Then they keep their queen, and yours is gone. You do want to take it. But is there something you can do first?"
+         ]
+        },
+        {
+         "id": "b3",
+         "kind": "moment",
+         "fen": "2r2b1r/p1pk2pp/P2pNn2/1P2p3/R1q1p3/2N4P/2P2PP1/2B1K2R w K - 0 24",
+         "orientation": "white",
+         "side_to_move": "white",
+         "last_move": [
+          "d5",
+          "c4"
+         ],
+         "note": "Another of your games. You're White, and you've been winning. Black has just taken your queen.",
+         "input": "move"
+        }
+       ],
+       [
+        {
+         "id": "b3r",
+         "kind": "say",
+         "lines": [
+          "Take the bishop on f8 first. It's check, so they have no time to save the queen. Then you take that too.",
+          "When you're ahead, the move you want to play will usually still be there. Look for theirs first."
+         ]
+        },
+        {
+         "id": "b9",
+         "kind": "say",
+         "lines": [
+          "I meant it about the fighter. In one game your king had been chased up the board, you were well behind, and you found a knight check that turned it all round. I want that same player when you're ahead."
+         ]
+        },
+        {
+         "id": "end",
+         "kind": "ask",
+         "text": "Shall we play one?",
+         "input": "choice",
+         "choices": [
+          {
+           "id": "play",
+           "label": "Let's play",
+           "href": "/play-with-coach"
+          },
+          {
+           "id": "done",
+           "label": "That's enough for today"
+          }
+         ]
+        }
+       ]
+      ]
+     }
+    },
+    "end": {
+     "replies": {
+      "play": [
+       []
+      ],
+      "done": [
+       []
+      ],
+      "said": "done"
+     }
+    }
+   }
+  }
+ ]
+}

@@ -1157,6 +1157,172 @@ def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_p
             [_arrow(reply, "red"), _arrow(best, "blue")])
 
 
+# Past this, in centipawns, a game is clearly won or lost; past MATE it is a
+# forced mate, which is its own lesson and never "changed little".
+DECIDED_CP, MATE_SCORE_CP, LITTLE_CP = 450, 9000, 300
+# A mate further off than this is the engine's, not a student's: a deeper look
+# often finds one after both moves.
+NEAR_MATE_MOVES = 5
+
+
+def what_each_move_leaves(row: Dict[str, Any], user_color: str):
+    """(better move, move played) in centipawns from the player's side, or (None, None).
+
+    `eval_after` changes sides at mate scores: for some Black moves it is the
+    mover's, not White's (measured 2026-12-07; on those rows cp_loss is 0). So
+    a mate is read from `mate_info`, which is always White's and signed, and a
+    score is used only when cp_loss tells the same story.
+    """
+    from services.mate_state import is_mate_related
+    before, after, loss = row.get("eval_before"), row.get("eval_after"), row.get("cp_loss")
+    if before is None or after is None or not loss or loss <= 0:
+        return None, None
+    side = 1 if user_color == "white" else -1
+    if not is_mate_related(row):
+        better, played = side * before, side * after
+        # cp_loss is capped and measured from the best move, so it need not be
+        # the exact difference; it must not change who is clearly ahead.
+        for edge in (DECIDED_CP, -DECIDED_CP):
+            if (played >= edge) != (better - loss >= edge):
+                return None, None
+        return better, played
+    info = row.get("mate_info")
+    if not isinstance(info, dict) or info.get("after") == 0:
+        return None, None
+    out = []
+    for mate, score in ((info.get("before"), before), (info.get("after"), after)):
+        if mate:
+            out.append(side * (1 if mate > 0 else -1) * max(MATE_SCORE_CP, 10_000 - 10 * abs(mate)))
+        elif abs(score) < MATE_SCORE_CP:
+            out.append(side * score)
+        else:
+            return None, None            # a mate score, and nothing to say whose
+    return out[0], out[1]
+
+
+def already_decided(caption: Optional[str], better: Optional[int], played: Optional[int],
+                    *, played_san: str = "", best_san: Optional[str] = None) -> Optional[str]:
+    """A card with no reason to give, in a game both moves leave won (or lost).
+
+    `better` and `played` are what the two moves leave, from the mover's side.
+    """
+    text = (caption or "").strip()
+    if better is None or played is None or (text and not _BARE.match(text)):
+        return None
+    if not text:
+        if not best_san or best_san == played_san:
+            return None
+        text = f"You played {played_san}; {best_san} was stronger."
+    # A mate score on one side only is a long mate here: mate_on_the_card has
+    # already spoken for the short ones.
+    if max(abs(better), abs(played)) < MATE_SCORE_CP and better - played > LITTLE_CP:
+        return None
+    if min(better, played) >= DECIDED_CP:
+        return f"{text} You were still winning after both moves, so this changed little."
+    if max(better, played) <= -DECIDED_CP:
+        return f"{text} You were losing after both moves, so this changed little."
+    return None
+
+
+# Reasons too small to leave on a card whose move let a forced mate go.
+_SMALL_BESIDE_MATE = re.compile(
+    r"out of danger|gives check, forcing|comes straight back|runs into|come in with check")
+
+
+def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Optional[int], *,
+                     fen_before: str, played_san: str, best_san: Optional[str],
+                     pv_after_played: Sequence[str] = ()):
+    """(caption, arrows) when the engine saw a forced mate and the card does not say so."""
+    text = (caption or "").strip()
+    if "mate" in text or "draw" in text:
+        return None
+    try:
+        before = chess.Board(fen_before)
+    except ValueError:
+        return None
+    mine, best = _parse(before, played_san), _parse(before, best_san)
+    if mine is None or best is None or mine == best:
+        return None
+    if _after(before, best)[0].is_checkmate() and not _after(before, mine)[0].is_checkmate():
+        return (f"You missed checkmate: {best_san} ends the game at once.",
+                [_arrow(best, "blue")])
+    if better is None or played is None:
+        return None
+    silent = not text or _BARE.match(text) or _SMALL_BESIDE_MATE.search(text)
+    near = (10_000 - max(abs(better), abs(played))) // 10 <= NEAR_MATE_MOVES
+    if better >= MATE_SCORE_CP and abs(played) < MATE_SCORE_CP:
+        if near:
+            rest = " You were still winning." if played >= DECIDED_CP else ""
+            return f"You missed a forced mate: {best_san} starts it.{rest}", [
+                _arrow(best, "blue")]
+        if played < 100 and silent:
+            return (f"You were winning. {best_san} starts a forced mate, and after "
+                    f"{played_san} the win is gone."), [_arrow(best, "blue")]
+    if near and played <= -MATE_SCORE_CP and abs(better) < MATE_SCORE_CP:
+        reply = _parse(_after(before, mine)[0], (list(pv_after_played or []) or [None])[0])
+        if reply is None:
+            return f"{played_san} lets them force mate. {best_san} was better.", [
+                _arrow(best, "blue")]
+        name = _after(before, mine)[0].san(reply)
+        return (f"{played_san} lets them force mate, and {name} starts it. {best_san} was better.",
+                [_arrow(reply, "red"), _arrow(best, "blue")])
+    return None
+
+
+_SAYS_IT_ALREADY = re.compile(
+    r"\b(winning|losing|this won|being mated|changed little|change much|draw|stalemate)\b", re.I)
+_SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better|was stronger|stronger move)\b")
+
+
+def it_was_already_decided(caption: Optional[str], better: Optional[int],
+                           played: Optional[int]) -> Optional[str]:
+    """The same card, told that the game was won (or lost) either way.
+
+    "You were already being mated" only when the saved engine had the mate
+    before the move; otherwise the saved score proves losing, and no more.
+    """
+    text = (caption or "").strip()
+    if not text or better is None or played is None or _SAYS_IT_ALREADY.search(text):
+        return None
+    if better <= -MATE_SCORE_CP and played <= -MATE_SCORE_CP:
+        extra = "You were already being mated, so this changed little."
+    elif max(better, played) <= -DECIDED_CP:
+        extra = "You were already losing here."
+    elif min(better, played) >= DECIDED_CP:
+        extra = "You were still winning."
+    else:
+        return None
+    said = re.split(r"(?<=[.!?])\s+", text)
+    at = next((i for i, s in enumerate(said) if _SAYS_WHICH_WAS_BETTER.search(s)), 0)
+    while at + 1 < len(said) and said[at + 1].startswith("It "):
+        at += 1                         # "It wins the queen." belongs to the move before it
+    return " ".join(said[:at + 1] + [extra] + said[at + 1:])
+
+
+def a_stalemate_trap(*, fen_before: str, played_san: str, best_san: Optional[str],
+                     pv_after_played: Sequence[str] = ()):
+    """(caption, arrows) when their reply takes a man and taking back is stalemate."""
+    try:
+        before = chess.Board(fen_before)
+    except ValueError:
+        return None
+    mine, best = _parse(before, played_san), _parse(before, best_san)
+    if mine is None or best is None or mine == best:
+        return None
+    board = _after(before, mine)[0]
+    reply = _parse(board, (list(pv_after_played or []) or [None])[0])
+    if reply is None or not board.is_capture(reply):
+        return None
+    name, prize = board.san(reply), board.piece_at(reply.to_square)
+    board = _after(board, reply)[0]
+    back = [m for m in board.legal_moves if m.to_square == reply.to_square]
+    if not back or prize is None or not all(_after(board, m)[0].is_stalemate() for m in back):
+        return None
+    return (f"{played_san} lets {name} take your {chess.piece_name(prize.piece_type)}, and taking "
+            f"back is stalemate, so the game would be a draw. {best_san} was better.",
+            [_arrow(reply, "red"), _arrow(best, "blue")])
+
+
 def _same_either_way(reason, before, played, best) -> bool:
     """Both moves take the same man, so taking it does not tell them apart."""
     return bool(reason.get("better")) and before.is_capture(played) and (

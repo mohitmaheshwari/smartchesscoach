@@ -813,3 +813,139 @@ class TestALongSavedLine:
         assert said(12) == said(4)
         assert (cr.real_reason(fen, played, best, theirs, ours)
                 == cr.real_reason(fen, played, best, theirs[:4], ours[:4]))
+
+
+class TestAlreadyWonOrLost:
+    """Coordinator, 2026-12-10: say it only when it is clear both ways."""
+
+    BARE = "Qb3 was a mistake. c5 was better."
+
+    def test_still_winning(self):
+        assert cr.already_decided(self.BARE, 700, 600) == (
+            self.BARE + " You were still winning after both moves, so this changed little.")
+
+    def test_losing(self):
+        assert cr.already_decided(self.BARE, -600, -800) == (
+            self.BARE + " You were losing after both moves, so this changed little.")
+
+    @pytest.mark.parametrize("better,played", [
+        (700, 300), (300, 250), (-300, -700), (1200, 500), (None, 600), (600, -600)])
+    def test_not_when_it_is_not_clear(self, better, played):
+        assert cr.already_decided(self.BARE, better, played) is None
+
+    def test_a_card_with_a_reason_keeps_it(self):
+        assert cr.already_decided(self.BARE[:-1] + " \u2014 it wins the queen.", 700, 600) is None
+
+    def test_an_empty_card_names_the_better_move(self):
+        assert cr.already_decided("", 700, 600, played_san="gxh4", best_san="d3") == (
+            "You played gxh4; d3 was stronger. You were still winning after both moves, "
+            "so this changed little.")
+
+
+class TestTheGameWasAlreadyDecided:
+    """Coordinator, 2026-12-10: a card that gives a reason still says so."""
+
+    MATED = ("Kg3 allows a forced mate: their queen comes to g2 with check, and mate cannot be "
+             "stopped. Ke3 was better. Look at every check first: one of them can end the game.")
+
+    def test_already_being_mated(self):
+        assert cr.it_was_already_decided(self.MATED, -9870, -9990) == self.MATED.replace(
+            "Ke3 was better.",
+            "Ke3 was better. You were already being mated, so this changed little.")
+
+    def test_already_losing(self):
+        assert "Ke3 was better. You were already losing here. Look" in (
+            cr.it_was_already_decided(self.MATED, -900, -9990))
+
+    def test_still_winning(self):
+        assert cr.it_was_already_decided(
+            "You missed a free piece: with Rxg3, your rook takes it. Before every move, look.",
+            869, 722) == ("You missed a free piece: with Rxg3, your rook takes it. "
+                          "You were still winning. Before every move, look.")
+
+    @pytest.mark.parametrize("better,played", [
+        (-300, -9990), (700, 200), (None, None), (9900, -900)])
+    def test_not_when_it_is_not_clear(self, better, played):
+        assert cr.it_was_already_decided(self.MATED, better, played) is None
+
+    @pytest.mark.parametrize("said", [
+        "You were still winning.", "You had this won.", "It doesn't change much.",
+        "You were losing after both moves, so this changed little."])
+    def test_once_is_enough(self, said):
+        assert cr.it_was_already_decided("c5 was better. " + said, 900, 700) is None
+
+    def test_a_sentence_about_the_better_move_stays_with_it(self):
+        assert cr.it_was_already_decided("f5+ was better. It wins the queen.", 900, 700) == (
+            "f5+ was better. It wins the queen. You were still winning.")
+
+    def test_a_queen_that_cannot_be_taken_back(self):
+        said, arrows = cr.a_stalemate_trap(
+            fen_before="8/5r2/7k/1q4p1/6R1/8/Q4PP1/5RK1 w - - 0 41", played_san="Qxf7",
+            best_san="Qe6+", pv_after_played=["Qxf1+", "Kh2"])
+        assert said == ("Qxf7 lets Qxf1+ take your rook, and taking back is stalemate, so the "
+                        "game would be a draw. Qe6+ was better.")
+        assert [a["color"] for a in arrows] == ["red", "blue"]
+
+    def test_a_plain_capture_is_no_stalemate_trap(self):
+        assert cr.a_stalemate_trap(
+            fen_before="7k/5r2/7p/1q4p1/6R1/8/Q4PP1/5RK1 w - - 0 41", played_san="Qxf7",
+            best_san="Qe6", pv_after_played=["Qxf1+"]) is None
+
+
+class TestAMateIsNeverABareCard:
+    FEN = "6k1/pp4p1/2p5/4P3/PP2pP2/4P1Pp/3r4/2R2K2 w - - 1 38"
+
+    def card(self, caption, better, played, **kw):
+        said = cr.mate_on_the_card(caption, better, played, **{**dict(
+            fen_before=self.FEN, played_san="Re1", best_san="Kg1", pv_after_played=["h2"]), **kw})
+        return said and said[0]
+
+    def test_a_mate_allowed(self):
+        assert self.card("You played Re1; Kg1 was the stronger move here.", -84, -9950) == (
+            "Re1 lets them force mate, and h2 starts it. Kg1 was better.")
+
+    def test_a_mate_missed(self):
+        assert self.card("Re1 was a mistake. Kg1 was better.", 9970, 600) == (
+            "You missed a forced mate: Kg1 starts it. You were still winning.")
+
+    def test_a_far_mate_in_a_won_game_is_not_a_lesson(self):
+        assert self.card("Re1 was a mistake. Kg1 was better.", 9760, 808) is None
+
+    def test_a_far_mate_that_cost_the_win(self):
+        assert self.card("Re1 was a mistake. Kg1 was better.", 9900, -23) == (
+            "You were winning. Kg1 starts a forced mate, and after Re1 the win is gone.")
+
+    def test_a_card_that_says_mate_already(self):
+        assert self.card("Re1 allows a forced mate.", -84, -9950) is None
+
+    def test_mate_in_one(self):
+        assert self.card("", 9990, 9880, fen_before="6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+                         played_san="Ra7", best_san="Ra8#") == (
+            "You missed checkmate: Ra8# ends the game at once.")
+
+    def test_a_black_move_whose_score_after_is_not_whites(self):
+        """eval_after +10000 on a Black row can be Black's own mate: cp_loss 0 says so."""
+        row = dict(eval_before=-9990, eval_after=10_000, cp_loss=0,
+                   mate_info={"before": -1, "after": None})
+        assert cr.what_each_move_leaves(row, "black") == (None, None)
+        for row in (dict(row, mate_info=None), dict(row, cp_loss=40),
+                    dict(row, cp_loss=40, mate_info=None),
+                    dict(eval_before=-700, eval_after=10_000, cp_loss=0)):
+            better, played = cr.what_each_move_leaves(row, "black")
+            fen = "r2k4/8/8/8/8/8/8/3K4 b - - 0 1"
+            said = cr.mate_on_the_card("You played Ra7; Ra2 was stronger.", better, played,
+                                       fen_before=fen, played_san="Ra7", best_san="Ra2",
+                                       pv_after_played=["Kc2"])
+            assert said is None
+            assert cr.already_decided("You played Ra7; Ra2 was stronger.", better, played) is None
+
+    def test_whose_mate_comes_from_mate_info(self):
+        row = dict(eval_before=140, eval_after=9990, cp_loss=9850,
+                   mate_info={"before": None, "after": 1})
+        assert cr.what_each_move_leaves(row, "black") == (-140, -9990)
+        assert cr.what_each_move_leaves(dict(row, eval_after=-9990), "black") == (-140, -9990)
+
+    def test_a_score_that_cp_loss_does_not_back(self):
+        row = dict(eval_before=700, eval_after=600, cp_loss=400)
+        assert cr.what_each_move_leaves(row, "white") == (None, None)
+        assert cr.what_each_move_leaves(dict(row, cp_loss=100), "white") == (700, 600)
