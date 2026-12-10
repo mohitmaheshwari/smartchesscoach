@@ -359,7 +359,8 @@ async def _drop_expired_sessions(user_id: str) -> None:
 
     Signing in used to end every other session too, so picking up a laptop
     signed the phone out. Now each device keeps its own until it signs out or
-    expires. What ends all of them: a new password, or deleting the account.
+    expires. What ends all of them: signing out of all devices, a new password,
+    or deleting the account.
 
     The database's own expiry index does not do this: it only reads real
     dates, and expires_at is stored as text (UTC, so it compares in order).
@@ -1103,6 +1104,15 @@ async def logout(request: Request, response: Response):
     
     response.delete_cookie(key="session_token", path="/")
     return {"message": "Logged out successfully"}
+
+
+@router.post("/logout-all")
+async def logout_all(response: Response, user: User = Depends(get_current_user)):
+    """Sign this account out everywhere, here included. For a lost or shared
+    device: an account that signs in with Google has no password to change."""
+    await db.user_sessions.delete_many({"user_id": user.user_id})
+    response.delete_cookie(key="session_token", path="/")
+    return {"ok": True}
 
 
 @router.post("/reset-game-history")

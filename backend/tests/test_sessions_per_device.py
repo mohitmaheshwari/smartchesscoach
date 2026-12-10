@@ -1,5 +1,5 @@
-"""A phone and a laptop can both be signed in. Signing out ends one of them; a
-new password or a deleted account ends all of them.
+"""A phone and a laptop can both be signed in. Signing out ends one of them;
+signing out of all devices, a new password or a deleted account ends them all.
 
 Run: python -m pytest backend/tests/test_sessions_per_device.py
 """
@@ -91,6 +91,22 @@ def test_signing_out_ends_that_device_only(phone, laptop):
     assert not laptop.signed_in
 
 
+def test_signing_out_of_all_devices_ends_this_one_too(app, phone, laptop):
+    stranger = Device(app, "ravi@example.com").sign_in()
+    old = dict(laptop.http.cookies)
+    assert laptop.post("/logout-all").status_code == 200
+    assert not laptop.http.cookies.get("session_token")
+    laptop.http.cookies.update(old)
+    assert not laptop.signed_in and not phone.signed_in
+    assert stranger.signed_in
+    assert phone.sign_in().signed_in         # and they can come straight back
+
+
+def test_signing_out_of_all_devices_needs_to_be_signed_in(app, phone):
+    assert Device(app).post("/logout-all").status_code == 401
+    assert phone.signed_in
+
+
 def test_a_changed_password_keeps_the_device_that_changed_it(app, phone, laptop):
     stranger = Device(app, "ravi@example.com").sign_in()
     before = dict(laptop.http.cookies)
@@ -135,10 +151,12 @@ def test_dead_sessions_are_cleared_at_sign_in_and_live_ones_are_not(app, db, pho
 
 
 def test_no_way_of_signing_in_ends_other_sessions():
-    """Password, Google on the web, Google on the app: all of them. Only a new
-    password may clear an account's sessions (deletion does it elsewhere)."""
+    """Password, Google on the web, Google on the app: none may clear the rest.
+    Only a reset, a changed password and signing out of all devices do
+    (deletion does it elsewhere)."""
     with open(auth.__file__, encoding="utf-8") as fh:
         source = fh.read()
     wiped = [line.strip() for line in source.splitlines() if "user_sessions.delete_many({\"user_id\"" in line]
     assert wiped == ['await db.user_sessions.delete_many({"user_id": row["user_id"]})',
+                     'await db.user_sessions.delete_many({"user_id": user.user_id})',
                      'await db.user_sessions.delete_many({"user_id": user.user_id})']
