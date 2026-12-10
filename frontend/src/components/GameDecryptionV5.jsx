@@ -85,7 +85,7 @@ import { reviewCoachLine } from "@/lib/reviewCoachLine";
 const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, reviewEnd = null, playHref = "/play-with-coach" }) => {
+const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, wide = false, reviewEnd = null, playHref = "/play-with-coach" }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedReviewVariant = searchParams.get("review_variant");
@@ -1357,7 +1357,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     </div>
   );
 
-  // The review's pieces, laid out twice below: side by side, or down a phone.
+  // The review's pieces, laid out twice below: the usual review, and the new
+  // one, which goes down a phone or, `wide`, side by side on a computer.
   const phoneLayout = phoneTwo;
   // The coach's question waits for him: what was wrong stays back until he has
   // answered or skipped. Hidden while the question is on its way too, or the
@@ -1403,7 +1404,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         /* Board + vertical eval bar (2026-06-06). Bar reads the current
             move's white-POV eval; flips with orientation. */
   const board = (
-        <div className="flex gap-2 justify-center items-stretch max-w-[540px] mx-auto">
+        <div className={`flex gap-2 justify-center items-stretch mx-auto ${wide
+          ? "max-w-[min(680px,calc(100vh_-_15rem))]" : "max-w-[540px]"}`}>
           {!hasPersonalizedReview && hasEvals && (
             <EvalBar
               evalCp={
@@ -1426,7 +1428,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             Unnecessary too, because chessground diffs shapes by cgHash and
             appends fresh <g> elements for changed ones, so the CSS animation
             fires on them by itself. */}
-        <div className="aspect-square w-full max-w-[500px] relative engine-line-board">
+        <div className={`aspect-square w-full relative engine-line-board ${wide ? "" : "max-w-[500px]"}`}>
           <LichessBoard
             ref={boardRef}
             vividArrows
@@ -1994,9 +1996,16 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   );
 
   if (phoneLayout) return (
-    <div ref={containerRef} className="scroll-mt-14 space-y-3 p-4 pt-3" data-testid="game-decryption-v5" data-layout="phone">
-      {board}
-      {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
+    <div ref={containerRef} data-testid="game-decryption-v5" data-layout={wide ? "wide" : "phone"}
+         className={wide
+           ? "mx-auto grid max-w-[1240px] gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)]"
+           : "scroll-mt-14 space-y-3 p-4 pt-3"}>
+      <div className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
+        {board}
+        {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
+        {wide && evalGraph}
+      </div>
+      <div className="min-w-0 space-y-3">
       {walkDone ? (
         <>
           <p className="text-base leading-relaxed text-foreground" data-testid="walk-closing">{opening?.closing}</p>
@@ -2018,7 +2027,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             )}
           >
             {coachCard}
-            {evalGraph}
+            {!wide && evalGraph}
             {reviewExtras}
             {gameHighlights}
             {reviewEnd}
@@ -2039,13 +2048,14 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           )}
           {coachCard}
           {feedbackPanel}
-          {evalGraph}
+          {!wide && evalGraph}
           {moveList}
           {reviewExtras}
           {gameHighlights}
           {reviewEnd}
         </>
       )}
+      </div>
     </div>
   );
 
