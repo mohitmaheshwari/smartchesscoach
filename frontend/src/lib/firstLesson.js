@@ -170,6 +170,14 @@ export async function connectAccounts(accounts, onStep = () => {}) {
     } catch (err) {
       throw new Error(err.message || `I couldn’t find that ${PLATFORM_NAME[a.platform]} username. Check the spelling and try again.`);
     }
+    // The server saved the name but could not reach the platform to confirm
+    // it. Stopping here is the point: going on to the import would fail on the
+    // same outage, and the sentence below it tells the student to check their
+    // spelling — which would be wrong, and would send them to change a name
+    // that is correct and already saved.
+    if (data.platform_unavailable) {
+      throw new Error(data.message || `${PLATFORM_NAME[a.platform]} isn’t answering right now. We’ve saved your name and we’ll try again shortly.`);
+    }
     if (data.assessed_rating && (!detected || a.platform === "chess.com")) {
       detected = { rating: data.assessed_rating, platform: a.platform };
     }

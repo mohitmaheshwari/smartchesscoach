@@ -269,25 +269,45 @@ async def link_chess_account(req: LinkAccountRequest, user: User = Depends(get_c
                     detail=f"You already have a linked Lichess account ({existing_lichess}). Please unlink it first before linking a new account."
                 )
     
-    # Validate account exists
-    if platform == "chess.com":
-        games = await fetch_recent_chesscom_games(username)
-        if not games and games != []:
-            raise HTTPException(status_code=404, detail=f"Chess.com user '{username}' not found")
-        update_field = "chess_com_username"  # Standardized field name
-    else:
-        games = await fetch_recent_lichess_games(username)
-        update_field = "lichess_username"
-    
+    # Validate account exists.
+    #
+    # The guard here used to be `if not games and games != []`, which can never
+    # be true: an empty list fails the second test and a non-empty one fails the
+    # first, so no name was ever refused. The lichess result was not tested at
+    # all. The games the two fetchers returned were never read afterwards.
+    #
+    # Both platforms are now asked about the account itself rather than about
+    # its games, because an empty games list is also what a real newcomer has.
+    # See services/platform_account.py.
+    from services import platform_account as pa
+
+    existence = await pa.account_exists(username, platform)
+    not_found_message, unavailable_message = pa.messages(username, platform)
+    if existence == pa.NOT_FOUND:
+        raise HTTPException(status_code=404, detail=not_found_message)
+
+    update_field = "chess_com_username" if platform == "chess.com" else "lichess_username"
+
     # Update user record
     await db.users.update_one(
         {"user_id": user.user_id},
         {"$set": {
             update_field: username,
-            "last_game_sync": None  # Trigger initial sync
+            "last_game_sync": None,  # Trigger initial sync
+            # Clear any "this name does not exist" marker the sync wrote
+            # earlier, so re-linking the same name after an outage works.
+            pa.LINK_STATE_FIELD[platform]: None,
         }}
     )
-    
+
+    if existence == pa.UNAVAILABLE:
+        return {
+            "message": unavailable_message,
+            "platform": platform,
+            "username": username,
+            "platform_unavailable": True,
+        }
+
     return {
         "message": "Account linked successfully! We'll import your games from the last 3 months and auto-analyze up to 3 games per day.",
         "platform": platform,

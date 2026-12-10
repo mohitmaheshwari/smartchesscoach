@@ -39,6 +39,13 @@ _NOT_PLAYED = re.compile(
     r"(?:\s+(?:playing|taking with|capturing with))?\s+$", re.I)
 
 
+# "You played Nxf7", "they played Nh5": the move that really happened. "If you played Nxf7"
+# and "had they played Nh5" are not.
+_REALLY = re.compile(r"\b(?:you|they|he|she|white|black|opponent)\s+(?:(?:actually|really|just|then)\s+)?played\s+$",
+                     re.I)
+_SUPPOSED = re.compile(r"\b(?:if|suppose|supposing|imagine|had|whether|unless|say)\b", re.I)
+
+
 class Unplayable(ValueError):
     """The board cannot play what this stop's words say."""
 
@@ -64,14 +71,18 @@ def replay(fen: str, sans: List[str]) -> List[Dict[str, Any]]:
 
 
 def moves_named(text: str) -> List[Dict[str, Any]]:
-    """The moves a text names, in order: {san, at, end, played}. Squares are left out."""
+    """The moves a text names, in order: {san, at, end, played, really}. Squares are left out.
+
+    really: the words say it was played in the game."""
     out = []
     for m in MOVE.finditer(text):
         before, after = text[:m.start()], text[m.end():]
         if _BARE.match(m.group(0)) and (_PLACE_BEFORE.search(before) or _PLACE_AFTER.search(after)):
             continue
         out.append({"san": bare(m.group(0)), "at": m.start(), "end": m.end(),
-                    "played": not _NOT_PLAYED.search(before)})
+                    "played": not _NOT_PLAYED.search(before),
+                    "really": bool(_REALLY.search(before))
+                    and not _SUPPOSED.search(before[_sentence_start(text, m.start()):])})
     return out
 
 
@@ -129,10 +140,11 @@ class _Board:
     def path(self) -> List[str]:
         return self.lines.names[self.key][:self.upto] if self.key else []
 
-    def find(self, san: str, hint: Optional[str], here: bool) -> Tuple[str, int]:
+    def find(self, san: str, hint: Optional[str], here: bool, really: bool = False) -> Tuple[str, int]:
         """(line, how many of its moves are on the board once `san` has been played).
 
-        hint: the line the writer chose. here: this beat has already moved the board."""
+        hint: the line the writer chose. here: this beat has already moved the board.
+        really: the words say it was played, so of several lines it is the one that happened."""
         L = self.lines
         # The next move of the line on the board, unless the writer has moved to another line.
         if self.key and L.names[self.key][self.upto:self.upto + 1] == [san] \
@@ -157,6 +169,11 @@ class _Board:
             if san in names:
                 i = names.index(san)
                 ways.setdefault(tuple(names[:i + 1]), key)
+        if really and len(ways) > 1:
+            real = {w: k for w, k in ways.items()
+                    if any(tuple(L.names[h][:len(w)]) == w for h in L.happened)}
+            if len(real) == 1:
+                ways = real
         if self.key and len(ways) > 1:
             on = {w: k for w, k in ways.items() if list(w[:len(path)]) == path}
             if len(on) == 1 and path:
@@ -206,7 +223,7 @@ def board_steps(fen: str, lines: Dict[str, Dict[str, Any]], beats: List[Dict[str
             raise Unplayable(f"the question names a move that is in none of the lines: {say}")
         done = 0
         for m in mentions:
-            key, upto = board.find(m["san"], hint, bool(rows))
+            key, upto = board.find(m["san"], hint, bool(rows), m["really"])
             between = max(done, _sentence_start(say, m["at"]))
             rows += board.go(key, upto, m["at"], between)
             done = m["end"]

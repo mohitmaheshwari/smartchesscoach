@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
-import { resolveBadgeTier } from "../lib/moveBadge";
+import { badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
   from "../lib/moveSeverity";
@@ -678,10 +678,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       // 2026-07-03: attach focus_area badges to every move object. Cheap
       // second pass over perMoveData rather than threading through every
       // return branch in the caption merge above.
-      if (perMoveData && Object.keys(focusBadges).length > 0) {
+      if (perMoveData) {
         perMoveData = perMoveData.map((m) => {
-          const b = focusBadges[String(m.move_number)];
-          return b ? { ...m, _focus_badges: b } : m;
+          const b = badgesForCard(m, focusBadges[String(m.move_number)]);
+          return b.length ? { ...m, _focus_badges: b } : m;
         });
       }
 
@@ -1647,6 +1647,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               if (!boardRef.current?.playVariation) return;
               setCoachLinePlaybackIdx(currentMoveIndex);
               setCoachLineStepIndex(-1);
+              // The card's arrows belong to the card's position.
+              setArrows([]);
+              setHighlights([]);
               boardRef.current.playVariation(
                 startFen,
                 lineMoves,
@@ -1658,6 +1661,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               if (restoreFen && boardRef.current?.setPosition) {
                 boardRef.current.setPosition(restoreFen);
               }
+              applyCaptionArrows(currentMove);
               setCoachLinePlaybackIdx(-1);
               setCoachLineStepIndex(-1);
             }}
@@ -2231,7 +2235,7 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
 // The important case is `found: false`. It happens, it is correct, and
 // it must render as "we cannot show a clear reason" -- never as a
 // softer generated sentence. Filling that gap is the bug being removed.
-const WhyThisWasBad = ({ gameId, move, opponent, onArrows }) => {
+const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine }) => {
   const [state, setState] = useState("idle"); // idle | loading | done
   const [result, setResult] = useState(null);
 
@@ -2256,7 +2260,7 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows }) => {
         onArrows(
           data.arrows
             .filter((a) => a?.from && a?.to)
-            .map((a, i) => [a.from, a.to, i % 2 === 0 ? (missed ? "green" : "blue") : "red"]),
+            .map((a, i) => [a.from, a.to, a.color || (i % 2 === 0 ? (missed ? "green" : "blue") : "red")]),
         );
       }
     } catch (e) {
@@ -2288,6 +2292,37 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows }) => {
       <div className="mt-3 flex items-center gap-2 text-sm text-gray-700" data-testid="why-loading">
         <Loader2 className="w-4 h-4 animate-spin text-sky-700" />
         <span>Checking the position with the engine. This can take up to a minute&hellip;</span>
+      </div>
+    );
+  }
+
+  // The engine's reason is not the note's, so neither is called the why. The
+  // better move and its line are true either way (services/card_reason.py).
+  if (result?.reason === "differs_from_card" && result.line?.length) {
+    const [better, ...then] = result.line;
+    return (
+      <div
+        className="mt-3 rounded-lg border border-sky-200 bg-white/80 p-3 space-y-2"
+        data-testid="why-better-line"
+      >
+        <p className="text-body text-gray-900 leading-relaxed">
+          Better was <span className="font-mono font-semibold text-emerald-700">{better}</span>.
+        </p>
+        {then.length > 0 && (
+          <p className="text-sm text-gray-700">
+            Then <span className="font-mono">{then.join(", ")}</span>.
+          </p>
+        )}
+        {onPlayLine && (
+          <button
+            type="button"
+            onClick={() => onPlayLine(result.line, move.fen_before)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium text-sky-800 bg-sky-50 border border-sky-200 hover:bg-sky-100 transition-colors"
+            data-testid="why-play-line"
+          >
+            ▶ Play it out
+          </button>
+        )}
       </div>
     );
   }
@@ -2434,6 +2469,7 @@ const MoveCoachingCardV5 = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [socraticHintOpen, setSocraticHintOpen] = useState(false);
+  const [playingBetter, setPlayingBetter] = useState(false); // which line is on the board
   if (!move) return null;
 
   const isUser = move.is_user_move;
@@ -2677,23 +2713,23 @@ const MoveCoachingCardV5 = ({
             narrative/plan — each field renders only when populated, so a
             future unauthored variant degrades instead of blanking. */}
         {move.socratic_coaching && (move.socratic_coaching.narrative || move.socratic_coaching.plan) && (
-          <div className="mt-3 pt-3 border-t border-violet-200/60 dark:border-violet-800/40" data-testid="socratic-coaching">
+          <div className="mt-3 pt-3 border-t border-violet-200/60" data-testid="socratic-coaching">
             <div className="flex items-start gap-2">
               <Lightbulb className="w-4 h-4 text-violet-500 flex-shrink-0 mt-0.5" />
               <div>
                 {move.socratic_coaching.narrative && (
-                  <p className="text-sm text-violet-800 dark:text-violet-300 leading-relaxed">
+                  <p className="text-sm text-violet-800 leading-relaxed">
                     {move.socratic_coaching.narrative}
                   </p>
                 )}
                 {move.socratic_coaching.plan && (
-                  <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed mt-1.5">
+                  <p className="text-sm text-gray-600 leading-relaxed mt-1.5">
                     {move.socratic_coaching.plan}
                   </p>
                 )}
                 {move.socratic_coaching.question && (
                   <p
-                    className="text-sm font-medium text-violet-900 dark:text-violet-200 leading-relaxed mt-2"
+                    className="text-sm font-medium text-violet-900 leading-relaxed mt-2"
                     data-testid="socratic-question"
                   >
                     {move.socratic_coaching.question}
@@ -2702,7 +2738,7 @@ const MoveCoachingCardV5 = ({
                 {move.socratic_coaching.question && move.socratic_coaching.hint && (
                   socraticHintOpen ? (
                     <p
-                      className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed mt-1.5"
+                      className="text-sm text-gray-600 leading-relaxed mt-1.5"
                       data-testid="socratic-hint"
                     >
                       {move.socratic_coaching.hint}
@@ -2713,7 +2749,7 @@ const MoveCoachingCardV5 = ({
                     <button
                       type="button"
                       onClick={() => setSocraticHintOpen(true)}
-                      className="text-xs font-medium text-violet-600 dark:text-violet-400 hover:underline mt-1.5"
+                      className="text-xs font-medium text-violet-600 hover:underline mt-1.5"
                       data-testid="socratic-hint-reveal"
                     >
                       Show me how to work it out
@@ -2779,6 +2815,7 @@ const MoveCoachingCardV5 = ({
             move={move}
             opponent={!isUser}
             onArrows={onWhyArrows}
+            onPlayLine={(line, fen) => { setPlayingBetter(true); onPlayCoachLine?.(line, fen); }}
           />
         )}
 
@@ -2829,7 +2866,7 @@ const MoveCoachingCardV5 = ({
             <div className="mt-2">
               {!isCoachLinePlaying && (
                 <button
-                  onClick={() => onPlayCoachLine && onPlayCoachLine(lineMoves, move.fen_before)}
+                  onClick={() => { setPlayingBetter(false); onPlayCoachLine?.(lineMoves, move.fen_before); }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 border border-amber-500/30"
                   data-testid="play-this-line-btn"
                 >
@@ -2840,7 +2877,8 @@ const MoveCoachingCardV5 = ({
                 <div className="rounded border border-amber-500/30 bg-amber-500/5 p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs uppercase tracking-wide text-amber-500 font-medium">
-                      {lineKind === "trap" ? "Trap line"
+                      {playingBetter ? "The better line"
+                        : lineKind === "trap" ? "Trap line"
                         : lineKind === "punishment"
                           ? (isUser ? "What happens next" : "Why it works")
                         : "Engine line"}
@@ -2858,7 +2896,7 @@ const MoveCoachingCardV5 = ({
                       collapsed to "1. h4  2. h5  3. g5" -- ply numbers reading
                       as move numbers, both sides mixed, no teaching. The board
                       animation is the value there, not the transcript. */}
-                  {shouldTranscribeLine(lineSteps) && (
+                  {!playingBetter && shouldTranscribeLine(lineSteps) && (
                   <ol className="space-y-0.5">
                     {lineSteps.map((s, i) => {
                       const isCurrent = i === (coachLineStepIndex ?? -1);

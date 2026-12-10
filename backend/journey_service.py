@@ -1465,17 +1465,103 @@ async def _record_skipped(db, user_id: str, games: List[Dict], platform: str, us
         logger.warning(f"skipped-game records not stored for {user_id} ({platform}): {e}")
 
 
+def link_marked_missing(user_doc: Dict, platform: str, username: str) -> bool:
+    """True when we have already asked the platform about this exact name and
+    been told it does not exist.
+
+    The stored name is compared, so correcting a typo clears the block without
+    anything having to reset it.
+    """
+    from services.platform_account import LINK_STATE_FIELD
+
+    state = user_doc.get(LINK_STATE_FIELD.get(platform, "")) or {}
+    if state.get("state") != "not_found":
+        return False
+    return str(state.get("username") or "").lower() == (username or "").lower()
+
+
+async def mark_link_missing(db, user_id: str, platform: str, username: str) -> None:
+    from services.platform_account import LINK_STATE_FIELD
+
+    field = LINK_STATE_FIELD.get(platform)
+    if not field:
+        return
+    await db.users.update_one(
+        {"user_id": user_id},
+        {"$set": {field: {
+            "state": "not_found",
+            "username": username,
+            "checked_at": datetime.now(timezone.utc),
+        }}},
+    )
+
+
+async def settle_empty_link(db, user_id: str, platform: str, username: str) -> bool:
+    """A linked name that has produced no games at all: ask the platform
+    whether the account exists, and stop syncing the name if it does not.
+
+    Why this is needed (2026-12-09): routes/settings.py accepted and stored
+    `chess_com_username = "p"` for a real student, and quick_sync_loop then
+    selected that account every five minutes for ever, fetching a name that
+    cannot exist. Both link endpoints now refuse such a name, but the ones
+    already stored -- and names that are deleted or closed later -- still have
+    to be settled here.
+
+    Only links with NO imported games are checked, so a name that has ever
+    produced a game is never asked about again. If the platform is simply
+    unreachable, nothing is written and the next sync tries as usual.
+
+    Returns True when the link was marked dead.
+    """
+    try:
+        has_games = await db.games.count_documents(
+            {"user_id": user_id, "platform": platform}, limit=1)
+        if has_games:
+            # A legacy row under a different spelling of `platform` would only
+            # cost one extra profile request; it can never mark a live link
+            # dead, because that needs the platform's own 404.
+            return False
+
+        from services import platform_account as pa
+        if await pa.account_exists(username, platform) != pa.NOT_FOUND:
+            return False
+
+        await mark_link_missing(db, user_id, platform, username)
+        logger.warning(
+            f"{platform} name '{username}' does not exist for {user_id} "
+            f"(no games ever imported); the sync will stop retrying it"
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"link check failed for {user_id} ({platform}): {e}")
+        return False
+
+
 async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
     """
     Sync and auto-analyze games for a single user.
     Returns number of games analyzed.
     """
     import uuid
-    
+
     # Support both field naming conventions (chess_com_username and chesscom_username)
     chesscom_username = user_doc.get("chesscom_username") or user_doc.get("chess_com_username")
     lichess_username = user_doc.get("lichess_username")
-    
+
+    # A name the platform has already told us does not exist is dropped here,
+    # which skips its fetch, its skipped-game record and its watermark in one
+    # place. quick_sync_loop and run_background_sync both come through this
+    # function, so neither retries it.
+    if chesscom_username and link_marked_missing(user_doc, "chess.com", chesscom_username):
+        logger.info(f"Skipping chess.com name '{chesscom_username}' for {user_id}: no such account")
+        chesscom_username = None
+    if lichess_username and link_marked_missing(user_doc, "lichess", lichess_username):
+        logger.info(f"Skipping lichess name '{lichess_username}' for {user_id}: no such account")
+        lichess_username = None
+
+    if not chesscom_username and not lichess_username:
+        return 0
+
     # Get last sync timestamp
     last_sync = user_doc.get("last_game_sync")
     is_first_sync = last_sync is None
@@ -1533,6 +1619,8 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
             games_to_analyze.append({"game": g, "platform": "chess.com", "username": chesscom_username})
         logger.info(f"Found {len(chesscom_games)} Chess.com games, {len(eligible)} eligible to import")
         await _record_skipped(db, user_id, chesscom_games, "chess.com", chesscom_username)
+        if not chesscom_games:
+            await settle_empty_link(db, user_id, "chess.com", chesscom_username)
 
     if lichess_username:
         lichess_games = await fetch_recent_lichess_games(lichess_username, platform_since["lichess"])
@@ -1544,6 +1632,8 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
             games_to_analyze.append({"game": g, "platform": "lichess", "username": lichess_username})
         logger.info(f"Found {len(lichess_games)} Lichess games, {len(eligible)} eligible to import")
         await _record_skipped(db, user_id, lichess_games, "lichess", lichess_username)
+        if not lichess_games:
+            await settle_empty_link(db, user_id, "lichess", lichess_username)
 
     # Newest first across both platforms, so the analysis budget below spends
     # itself on the games the player just finished rather than the oldest ones
