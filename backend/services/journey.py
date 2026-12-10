@@ -845,6 +845,40 @@ async def answer(db: Any, user_id: str, insight_id: str, said: str) -> Optional[
             "href": example.get("href") if said == "unsure" else None}
 
 
+TYPED_MOST = 2000
+
+
+async def said_back(db: Any, user_id: str, question_id: str, question: str, said: str) -> Dict[str, Any]:
+    """The student typed an answer in their own words, at the end of their story.
+
+    `answer` above takes one of the question's own option keys and refuses
+    anything else: it is a form. This is the other kind -- the coach asked
+    and the student wrote. It lands in the same store, the same kind and the
+    same surface, so Game Review, Play With Coach and Coach Chat read it
+    exactly as they read a picked option; `input_mode` is what tells them
+    apart. Nothing here grades, scores or parses the words.
+    """
+    from services.coaching_conversation_runtime import REFLECTION_KIND, _evidence_class
+
+    words = " ".join(str(said).split())[:TYPED_MOST]
+    if not words:
+        raise ValueError("nothing was said")
+    now = _now()
+    rid = f"{SURFACE}_typed_{question_id}_{user_id}"
+    await db.reflection_sessions.update_one(
+        {"reflection_id": rid},
+        {"$set": {"reflection_id": rid, "schema_version": VERSION, "reflection_kind": REFLECTION_KIND,
+                  "surface": SURFACE, "user_id": user_id, "updated_at": now, "insight": question_id,
+                  "answer": words, "question": question,
+                  "evidence_class": await _evidence_class(db, user_id),
+                  "coaching": {"about": f"how they play ({question})", "position_fen": "",
+                               "input_mode": "typed", "student_option": words}},
+         "$setOnInsert": {"created_at": now}}, upsert=True)
+    # No promise about what happens next: whether a later surface actually
+    # reads this is not something this function can know.
+    return {"saved": True, "thanks": "Thank you — that is good to know."}
+
+
 # --------------------------------------------------------------------------
 # a game has been read (called by the analysis, see P2_contract.md section 12)
 # --------------------------------------------------------------------------

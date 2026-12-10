@@ -219,6 +219,27 @@ async def answer_the_coach(body: JourneyAnswer, user: User = Depends(get_current
     return out
 
 
+class JourneySaid(BaseModel):
+    question_id: str
+    question: str = ""
+    said: str
+
+
+@router.post("/progress/student/say")
+async def say_to_the_coach(body: JourneySaid, user: User = Depends(get_current_user)):
+    """The student types an answer at the end of their story (services/journey.py).
+
+    Separate from /answer on purpose: that one takes one of a question's own
+    option keys and 404s on anything else.
+    """
+    from services.journey import said_back
+
+    try:
+        return await said_back(db, user.user_id, body.question_id, body.question, body.said)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="There was nothing to save.")
+
+
 @router.get("/progress/real")
 async def get_real_progress(user: User = Depends(get_current_user)):
     """

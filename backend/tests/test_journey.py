@@ -1381,6 +1381,36 @@ def test_an_answer_is_kept_where_every_coach_looks_and_comes_back():
     assert "They said: \"I was rushing\"" in jn.told(brief)
 
 
+def test_what_the_student_types_is_kept_in_their_own_words():
+    """The story ends on a question with a box, not a set of buttons."""
+    async def go():
+        db = DB()
+        kept = await j.said_back(db, "u1", "story.moved_it", "What were you thinking?",
+                                 "  I just\n moved it somewhere safe.  ")
+        again = await j.said_back(db, "u1", "story.moved_it", "What were you thinking?", "Same again.")
+        return db, kept, again
+
+    from services.coaching_conversation_runtime import REFLECTION_KIND
+
+    db, kept, again = asyncio.run(go())
+    assert kept["saved"] and again["saved"]
+    assert len(db.reflection_sessions.rows) == 1          # the same question, answered twice
+    stored = db.reflection_sessions.rows[0]
+    assert stored["reflection_kind"] == REFLECTION_KIND and stored["surface"] == j.SURFACE
+    assert stored["coaching"]["input_mode"] == "typed"
+    assert stored["answer"] == "Same again." and stored["coaching"]["student_option"] == "Same again."
+    # No option key is needed, and nothing is graded: a typed answer is kept as said.
+    assert stored["question"] == "What were you thinking?"
+
+
+def test_an_empty_answer_is_not_kept():
+    async def go():
+        return await j.said_back(DB(), "u1", "story.moved_it", "q", "   \n  ")
+
+    with pytest.raises(ValueError):
+        asyncio.run(go())
+
+
 def test_asking_to_look_together_opens_the_game():
     async def go():
         db = DB()

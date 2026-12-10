@@ -39,6 +39,18 @@ const read = () =>
       return body;
     });
 
+/** What the student typed at the end of their story, in their own words. */
+const say = (story) => async (questionId, said) => {
+  const r = await fetch(`${API}/progress/student/say`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question_id: questionId, question: story?.ask?.question || "", said }),
+  });
+  if (!r.ok) throw new Error("not saved");
+  return r.json();
+};
+
 export default function UnifiedProgress({ user }) {
   const [data, setData] = useState(null);
   const [state, setState] = useState("loading");
@@ -110,7 +122,7 @@ export default function UnifiedProgress({ user }) {
           // a dashboard. Nothing else renders while there is one.
           <>
             <header className="jy-wrap jy-top"><div className="jy-mast"><h1>Your Chess Journey</h1></div></header>
-            <Story story={data.story} />
+            <Story story={data.story} onAnswer={say(data.story)} />
           </>
         ) : (
           <>
