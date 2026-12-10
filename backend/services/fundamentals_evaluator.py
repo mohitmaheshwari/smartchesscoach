@@ -499,8 +499,9 @@ def _eval_threat_awareness(user_moves: List[Dict], board: chess.Board,
             eb = m.get("eval_before")
             ea = m.get("eval_after")
             if eb is not None and ea is not None:
-                cp_loss = (eb - ea) if color == chess.WHITE else (ea - eb)
-                if cp_loss < 0.5:
+                # `move_history` scores are the student's own side, whatever
+                # their colour (services/coach_game_scores.py).
+                if eb - ea < 0.5:
                     # Move was fine — user chose a strong counterattack
                     addressed_threats += 1
                     continue

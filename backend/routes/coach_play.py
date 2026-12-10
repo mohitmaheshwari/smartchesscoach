@@ -1544,13 +1544,9 @@ async def _observe_session_objective(*, session_id: str, move_san: str,
         except Exception:
             best_uci = None
 
-    user_color = session_doc.get("user_color") or "white"
-    eval_before = entry.get("eval_before", 0) or 0
-    eval_after = entry.get("eval_after", 0) or 0
-    if user_color == "white":
-        cp_loss = max(0, int((eval_before - eval_after) * 100))
-    else:
-        cp_loss = max(0, int((eval_after - eval_before) * 100))
+    from services.coach_game_scores import student_loss
+
+    cp_loss = student_loss(entry) or 0
     engine_witness = {
         "best_move_uci": best_uci,
         "evaluation": entry.get("evaluation"),
@@ -3942,8 +3938,15 @@ async def get_interactive_coaching(
             # recompute. Then stored analysis data, then the evaluations list, then
             # a server quick eval. Each layer is a fallback for the one before.
             best_move = client_eval.get("best_move") or last_user_move.get("best_move")
-            eval_before = client_eval.get("eval_before", last_user_move.get("eval_before", 0))
-            eval_after = client_eval.get("eval_after", last_user_move.get("eval_after", 0))
+            # The browser's scores and the engine's are from White's side, and
+            # so is everything below. The stored ones are the student's.
+            from services.coach_game_scores import white_scores
+
+            stored_before, stored_after = white_scores(
+                last_user_move, user_color
+            ) or (0, 0)
+            eval_before = client_eval.get("eval_before", stored_before)
+            eval_after = client_eval.get("eval_after", stored_after)
             pv_after_played = client_eval.get("pv_after_played") or last_user_move.get("pv_after_played", [])
             pv_after_best = client_eval.get("pv_after_best") or last_user_move.get("pv_after_best", [])
 
@@ -3952,8 +3955,9 @@ async def get_interactive_coaching(
                 for ev in reversed(evaluations):
                     if ev.get("move") == move_san and ev.get("by") == "player":
                         best_move = ev.get("best_move")
-                        eval_before = ev.get("eval_before", eval_before)
-                        eval_after = ev.get("eval_after", eval_after)
+                        eval_before, eval_after = white_scores(
+                            ev, user_color
+                        ) or (eval_before, eval_after)
                         break
             
             # If STILL no analysis data, run quick Stockfish eval inline
@@ -6456,7 +6460,13 @@ async def evaluate_pending_move(
         evals = session_doc.get("evaluations", [])
         if evals:
             last_eval = evals[-1]
-            cached_eval = last_eval.get("eval_after") or last_eval.get("score")
+            # Stored from the student's side; the engine answers from White's.
+            from services.coach_game_scores import white_side
+
+            cached_eval = white_side(
+                last_eval.get("eval_after") or last_eval.get("score"),
+                session_doc.get("user_color"),
+            )
 
         # ─── FAST STOCKFISH EVAL ─────
         # Run in a thread so the (synchronous) Stockfish call doesn't block the async
@@ -9212,6 +9222,7 @@ def _build_enriched_coach_move_evaluations(move_history: list, user_color: str):
     reuses the depth-12 live evals. See docs/pwc_live_analysis_reuse_scope.md.
     """
     from analysis_interpreter import enrich_with_cognitive_gaps
+    from services.coach_game_scores import student_loss, white_scores
     from stockfish_service import calculate_accuracy
 
     move_evaluations = []
@@ -9219,15 +9230,13 @@ def _build_enriched_coach_move_evaluations(move_history: list, user_color: str):
         if not isinstance(m, dict):
             continue
         is_user = m.get("by") == "player"
-        eb = m.get("eval_before")
-        ea = m.get("eval_after")
-        has_eval = eb is not None and ea is not None
-        cp_loss = 0
-        if is_user and has_eval:
-            if user_color == "white":
-                cp_loss = max(0, int((eb - ea) * 100))
-            else:
-                cp_loss = max(0, int((ea - eb) * 100))
+        scores = white_scores(m, user_color) if is_user else None
+        has_eval = scores is not None
+        # Missing evals (the live session keeps none for the coach's moves)
+        # become level: downstream position-context classification can't
+        # handle None, and these moves carry cp_loss=0 so they are never
+        # classified as a user gap anyway.
+        eb, ea = scores or (0.0, 0.0)
         move_evaluations.append({
             "move": m.get("move"),
             "move_uci": m.get("uci", ""),
@@ -9236,14 +9245,11 @@ def _build_enriched_coach_move_evaluations(move_history: list, user_color: str):
             "fen_after": m.get("fen_after", ""),
             "is_user_move": is_user,
             "is_opponent_move": not is_user,
-            # Coerce missing evals (opponent moves have none in the live
-            # session) to 0.0 — downstream position-context classification
-            # can't handle None, and these moves carry cp_loss=0 so they are
-            # never classified as a user gap anyway.
-            "eval_before": float(eb) if eb is not None else 0.0,
-            "eval_after": float(ea) if ea is not None else 0.0,
-            "has_eval": bool(is_user and has_eval),
-            "cp_loss": cp_loss,
+            # White's side and centipawns, like an imported game's rows.
+            "eval_before": int(round(eb * 100)),
+            "eval_after": int(round(ea * 100)),
+            "has_eval": has_eval,
+            "cp_loss": (student_loss(m) or 0) if has_eval else 0,
             "best_move": m.get("best_move"),
             "evaluation": m.get("evaluation"),
             "threat": m.get("threat"),
@@ -9387,16 +9393,13 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
         mistakes = 0
         total_cp_loss = 0
 
-        for m in user_moves_only:
-            eb = m.get("eval_before")
-            ea = m.get("eval_after")
-            if eb is None or ea is None:
-                continue
+        from services.coach_game_scores import student_loss, white_scores
 
-            if user_color == "white":
-                cp_loss = max(0, int((eb - ea) * 100))
-            else:
-                cp_loss = max(0, int((ea - eb) * 100))
+        for m in user_moves_only:
+            scores = white_scores(m, user_color)
+            if scores is None:
+                continue
+            cp_loss = student_loss(m) or 0
 
             total_cp_loss += cp_loss
             if cp_loss >= 300:
@@ -9407,8 +9410,8 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
             move_evaluations.append({
                 "move": m.get("move"),
                 "move_number": move_history.index(m) // 2 + 1,
-                "eval_before": eb,
-                "eval_after": ea,
+                "eval_before": int(round(scores[0] * 100)),
+                "eval_after": int(round(scores[1] * 100)),
                 "cp_loss": cp_loss,
                 "best_move": m.get("best_move"),
                 "fen_before": m.get("fen_before", ""),
@@ -10322,6 +10325,8 @@ async def _process_move_and_respond_inner(
         move_history = session_doc.get("move_history", [])
         # Index of the entry this block enriches, so the write below can target
         # that element's fields instead of replacing the whole array.
+        from services.coach_game_scores import student_loss, white_scores
+
         _eval_index = -1
         for i in range(len(move_history) - 1, -1, -1):
             if move_history[i].get("move") == user_move and move_history[i].get("by") == "player":
@@ -10347,9 +10352,12 @@ async def _process_move_and_respond_inner(
                     except Exception:
                         pass
 
+                # The grader reads White's side; `analysis` is the student's.
+                graded = white_scores(
+                    {**analysis, "move": user_move}, user_color
+                ) or (0, 0)
                 move_history[i]["evaluation"] = _classify_move(
-                    analysis.get("eval_before", 0),
-                    analysis.get("eval_after", 0),
+                    *graded,
                     user_color,
                     user_rating=session_doc.get("user_rating", 1200),
                 )
@@ -10438,12 +10446,11 @@ async def _process_move_and_respond_inner(
             already_has = any(d.get("move_index") == move_idx for d in existing_decisions)
 
             if not already_has:
-                bg_eval_before = analysis.get("eval_before", 0)
-                bg_eval_after = analysis.get("eval_after", 0)
-                if user_color == "white":
-                    bg_cp_loss = max(0, int((bg_eval_before - bg_eval_after) * 100))
-                else:
-                    bg_cp_loss = max(0, int((bg_eval_after - bg_eval_before) * 100))
+                bg_cp_loss = student_loss({
+                    "move": user_move,
+                    "eval_before": analysis.get("eval_before"),
+                    "eval_after": analysis.get("eval_after"),
+                }) or 0
 
                 if bg_cp_loss >= 300:
                     bg_quality = "blunder"
@@ -10588,8 +10595,12 @@ async def _process_move_and_respond_inner(
             _eval_before_cp = None
             _eval_after_cp = None
             try:
-                _eval_before_cp = int(round((analysis.get("eval_before") or 0) * 100))
-                _eval_after_cp = int(round((analysis.get("eval_after") or 0) * 100))
+                # White's side, like the game review this layer comes from.
+                _white_before, _white_after = white_scores(
+                    {**analysis, "move": user_move}, user_color
+                ) or (0, 0)
+                _eval_before_cp = int(round(_white_before * 100))
+                _eval_after_cp = int(round(_white_after * 100))
             except (TypeError, ValueError):
                 pass
 
@@ -10602,10 +10613,10 @@ async def _process_move_and_respond_inner(
             # since move_history alternates user/opp from move 1).
             _user_evals: List[Dict[str, Any]] = []
             for _idx, _m in enumerate(session_doc.get("move_history") or []):
-                _eb = _m.get("eval_before")
-                _ea = _m.get("eval_after")
-                if _eb is None and _ea is None:
+                _scores = white_scores(_m, user_color)
+                if _scores is None:
                     continue  # skip opp moves (PWC only evals user moves)
+                _eb, _ea = _scores
                 _user_evals.append({
                     "move_number": (_idx // 2) + 1,
                     "eval_before": _eb,

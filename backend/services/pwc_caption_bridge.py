@@ -64,25 +64,22 @@ def _build_pgn_from_history(move_history: List[Dict[str, Any]], user_color: str)
     return f"{headers}\n{' '.join(body_tokens)} *\n"
 
 
-def _build_move_evaluations(move_history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _build_move_evaluations(
+    move_history: List[Dict[str, Any]], user_color: str,
+) -> List[Dict[str, Any]]:
     """Reshape PWC move_history into the move_evaluations list shape
-    V5 expects. PWC stores eval_before / eval_after in pawns from
-    white's POV; V5 expects centipawns.
+    V5 expects. PWC stores eval_before / eval_after in pawns from the
+    student's side; V5 expects centipawns from White's.
 
     Note: PWC currently only writes eval data on PLAYER moves, not coach
     moves. For coach moves, eval fields are absent — V5 looks up evals
     by fen_before so the missing-eval case becomes 'no cp_loss
     available', which V5 already handles (defaults to 0)."""
+    from services.coach_game_scores import student_loss, white_scores
+
     out: List[Dict[str, Any]] = []
     for i, m in enumerate(move_history):
-        eval_before_pawns = m.get("eval_before")
-        eval_after_pawns = m.get("eval_after")
-        cp_loss = None
-        if isinstance(eval_before_pawns, (int, float)) and isinstance(eval_after_pawns, (int, float)):
-            # cp_loss is the perspective-corrected drop. V5 takes
-            # abs(cp_loss) for user moves so sign correction isn't
-            # strictly needed here.
-            cp_loss = int(round((eval_before_pawns - eval_after_pawns) * 100))
+        scores = white_scores(m, user_color)
         entry: Dict[str, Any] = {
             "move_number": (i // 2) + 1,
             "move": m.get("move"),
@@ -90,13 +87,11 @@ def _build_move_evaluations(move_history: List[Dict[str, Any]]) -> List[Dict[str
             "fen_before": m.get("fen_before"),
             "fen_after": m.get("fen_after"),
         }
-        if isinstance(eval_before_pawns, (int, float)):
-            entry["eval_before"] = int(round(eval_before_pawns * 100))
-        if isinstance(eval_after_pawns, (int, float)):
-            entry["eval_after"] = int(round(eval_after_pawns * 100))
-        if cp_loss is not None:
-            entry["cp_loss"] = abs(cp_loss)
-            entry["eval_swing"] = cp_loss
+        if scores is not None:
+            entry["eval_before"] = int(round(scores[0] * 100))
+            entry["eval_after"] = int(round(scores[1] * 100))
+            entry["cp_loss"] = student_loss(m) or 0
+            entry["eval_swing"] = entry["eval_before"] - entry["eval_after"]
         best_move = m.get("best_move")
         if best_move:
             entry["best_move_san"] = best_move
@@ -147,7 +142,7 @@ async def caption_for_pwc_move(
     pgn = _build_pgn_from_history(move_history, user_color)
     if not pgn:
         return None
-    move_evaluations = _build_move_evaluations(move_history)
+    move_evaluations = _build_move_evaluations(move_history, user_color)
 
     # Delegate to the same V5 pipeline Lab review uses. Single source
     # of truth — JSON content in backend/data/captions/ drives both.

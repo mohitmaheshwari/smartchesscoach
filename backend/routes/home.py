@@ -1277,11 +1277,14 @@ async def get_coach_home(user: User = Depends(get_current_user)):
 
             # Find the worst blunder
             worst_blunder = None
+            # What each move cost the student, in pawns. A move that gained
+            # ground, or ended the game, is not a blunder.
+            from services.coach_game_scores import student_loss
+
             for m in user_moves:
-                eb = m.get("eval_before")
-                ea = m.get("eval_after")
-                if eb is not None and ea is not None:
-                    drop = abs(eb - ea)
+                cost = student_loss(m)
+                if cost is not None:
+                    drop = cost / 100
                     if drop > 1.5 and (not worst_blunder or drop > worst_blunder["drop"]):
                         worst_blunder = {
                             "move": m.get("move"),
@@ -1296,8 +1299,7 @@ async def get_coach_home(user: User = Depends(get_current_user)):
 
             # Simple accuracy: count good moves
             good_moves = sum(1 for m in user_moves
-                           if m.get("eval_before") is not None and m.get("eval_after") is not None
-                           and abs(m["eval_before"] - m["eval_after"]) < 0.5)
+                           if student_loss(m) is not None and student_loss(m) < 50)
             accuracy = round(good_moves / total_moves * 100) if total_moves > 0 else 0
 
             recap = {

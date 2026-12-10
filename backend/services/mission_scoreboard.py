@@ -404,17 +404,14 @@ def rebuild_scoreboard_from_history(
         "instruction_text": base_scoreboard.get("instruction_text"),
         "instruction_version": base_scoreboard.get("instruction_version"),
     }
+    from services.coach_game_scores import student_loss
+
     for i, m in enumerate(move_history or []):
         if not isinstance(m, dict) or m.get("by") != "player":
             continue
-        eb = m.get("eval_before")
-        ea = m.get("eval_after")
-        if eb is None or ea is None:
+        cp_loss = student_loss(m)
+        if cp_loss is None:
             continue
-        if user_color == "white":
-            cp_loss = max(0, (eb - ea) * 100)
-        else:
-            cp_loss = max(0, (ea - eb) * 100)
         update_scoreboard(
             rebuilt,
             move_number=i // 2 + 1,
