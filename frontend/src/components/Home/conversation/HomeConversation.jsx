@@ -30,7 +30,7 @@ const EASE = [0.22, 1, 0.36, 1];
    took. Keyed by turn id, which is unique within a talk. */
 const SHOWN = new Map();
 
-function Turn({ children, anchor }) {
+function Turn({ children, anchor, pullUp }) {
   const reduce = useReducedMotion();
   const box = useRef(null);
 
@@ -44,13 +44,41 @@ function Turn({ children, anchor }) {
      is measured and allowed for. */
   useEffect(() => {
     if (!anchor || !box.current) return;
+    const GAP = 14;                        // the breath left at either edge
     const head = document.querySelector(".experience-mobile-header");
     const hr = head ? head.getBoundingClientRect() : null;
-    const ceiling = (hr && hr.height > 0 ? hr.bottom : 0) + 14;
-    const delta = box.current.getBoundingClientRect().top - ceiling;
+    const roof = hr && hr.height > 0 ? hr.bottom : 0;
+    const ceiling = roof + GAP;
+    let delta = box.current.getBoundingClientRect().top - ceiling;
+    /* When the page is pulled back up to a redrawn board, the question about
+       it is further down the column than it would be under a fresh board. If
+       the last of it would fall off the bottom, the board gives up the room
+       above it first, and no more than that, so the board is never cut at
+       the top. (A short window may still not fit both; the board is capped
+       by CSS there.) */
+    /* `pullUp` counts the turns on screen, so this runs again as the rest of
+       the reply arrives: the question is revealed a beat after the board,
+       and the first run cannot see it yet. */
+    if (pullUp) {
+      const talk = box.current.parentElement;
+      const last = talk && talk.lastElementChild;
+      if (last) {
+        /* The floor is the top of the phone's menu bar, not the bottom of
+           the window: the bar is fixed over the page, so a line that clears
+           the window can still sit behind it. Same allowance as the header
+           above, measured the same way. */
+        const bar = document.querySelector(".experience-mobile-nav");
+        const br = bar ? bar.getBoundingClientRect() : null;
+        const floor = (br && br.height > 0 ? br.top : window.innerHeight) - GAP;
+        const over = last.getBoundingClientRect().bottom - delta - floor;
+        /* Never more than the breath above it: the board keeps its own top
+           edge clear of the header rather than buying room at that cost. */
+        if (over > 0) delta += Math.min(over, GAP);
+      }
+    }
     if (Math.abs(delta) < 3) return;
     window.scrollBy({ top: delta, behavior: reduce ? "auto" : "smooth" });
-  }, [anchor, reduce]);
+  }, [anchor, pullUp, reduce]);
 
   return (
     <motion.div
@@ -365,9 +393,38 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
     return () => clearTimeout(t);
   }, [shown, talkTurns]);
 
+  /* The third rule at the top of this file, made available to the coach: a
+     later moment may REDRAW the board already on screen instead of adding a
+     second one under it. The later turn names the earlier one in `replaces`
+     and is then drawn in its place, so the student still sees one board.
+     Opt-in -- a talk that sends no `replaces` behaves exactly as before.
+     One hop only: the map keeps the last turn that claims a given board. */
+  const redrawn = useMemo(() => {
+    const by = new Map();
+    talkTurns.slice(0, shown).forEach((t, i) => {
+      if (t.kind === "moment" && t.replaces) by.set(t.replaces, i);
+    });
+    return by;
+  }, [talkTurns, shown]);
+
+  /* Where the page goes once he has answered. Normally the first line of the
+     reply -- but when the reply redraws the board above, it goes back to that
+     board instead, because the arrow drawn on it, or the question asked about
+     it, IS the reply. Scrolling to the words underneath would leave the board
+     off the top of the screen, unseen. */
+  const anchorAt = useMemo(() => {
+    if (liveFrom <= 0) return -1;
+    const redraw = talkTurns.slice(liveFrom, shown)
+      .find((t) => t.kind === "moment" && t.replaces);
+    const at = redraw ? talkTurns.findIndex((t) => t.id === redraw.replaces) : -1;
+    return at >= 0 ? at : liveFrom;
+  }, [talkTurns, shown, liveFrom]);
+
   if (!talkTurns.length) return null;
 
   const turns = talkTurns.slice(0, shown);
+  const drawnElsewhere = (t) => t.kind === "moment" && t.replaces
+    && turns.some((o) => o.id === t.replaces);
 
   return (
     <section
@@ -376,7 +433,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
          208px under the last turn on a phone, which is the room the scroll
          above needs to lift a question clear of the menu bar. Adding more
          only puts an empty screen under the talk. */
-      className="mx-auto max-w-[34rem]"
+      className={`mx-auto max-w-[34rem]${redrawn.size ? " cg-talk-redrawn" : ""}`}
     >
       <AnimatePresence initial={false}>
         {turns.map((turn, i) => {
@@ -385,25 +442,32 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
 
           if (turn.kind === "say") {
             const lead = i === 0 || turns[i - 1].kind !== "say";
-            return <Turn key={key} anchor={liveFrom > 0 && i === liveFrom}><Said lines={turn.lines} lead={lead} /></Turn>;
+            return <Turn key={key} anchor={i === anchorAt} pullUp={anchorAt < liveFrom ? turns.length : 0}><Said lines={turn.lines} lead={lead} /></Turn>;
           }
           if (turn.kind === "student") {
-            return <Turn key={key} anchor={liveFrom > 0 && i === liveFrom}><Student said={turn.said} /></Turn>;
+            return <Turn key={key} anchor={i === anchorAt} pullUp={anchorAt < liveFrom ? turns.length : 0}><Student said={turn.said} /></Turn>;
           }
           if (turn.kind === "moment") {
+            /* Its board is this same position redrawn above; drawing it here
+               too is the two-boards-at-once this file forbids. */
+            if (drawnElsewhere(turn)) return null;
+            /* Whoever last claimed this board is what the board now shows,
+               and the move goes to that turn, not to the one it replaced. */
+            const at = redrawn.has(turn.id) ? redrawn.get(turn.id) : i;
+            const live = turns[at] || turn;
             return (
-              <Turn key={key} anchor={liveFrom > 0 && i === liveFrom}>
+              <Turn key={key} anchor={i === anchorAt} pullUp={anchorAt < liveFrom ? turns.length : 0}>
                 <Moment
-                  turn={turn}
-                  canMove={!past && turn.input === "move" && !busy}
-                  onMove={(move) => answer(played(turn, move))}
+                  turn={live}
+                  canMove={at >= liveFrom && live.input === "move" && !busy}
+                  onMove={(move) => answer(played(live, move))}
                 />
               </Turn>
             );
           }
           if (turn.kind === "test") {
             return (
-              <Turn key={key} anchor={liveFrom > 0 && i === liveFrom}>
+              <Turn key={key} anchor={i === anchorAt} pullUp={anchorAt < liveFrom ? turns.length : 0}>
                 <Test
                   turn={turn}
                   canMove={!past && !busy}
@@ -414,7 +478,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
           }
           if (turn.kind === "ask") {
             return (
-              <Turn key={key} anchor={liveFrom > 0 && i === liveFrom}>
+              <Turn key={key} anchor={i === anchorAt} pullUp={anchorAt < liveFrom ? turns.length : 0}>
                 <Ask
                   turn={turn}
                   answered={past}
