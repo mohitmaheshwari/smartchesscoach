@@ -886,13 +886,15 @@ async def get_game_decryption_v5(
             {"_id": 0, "feature_flags.personalized_game_review_coach": 1},
         ) or {}
         review_access = personalized_game_review_access(review_user_doc)
-        if review_access.comparison_allowed:
-            validation_game = await db.games.find_one(
-                {"game_id": game_id, **user_scope_filter(user)},
-                {"_id": 0, "game_id": 1},
-            )
-            if not validation_game:
-                raise HTTPException(status_code=404, detail="Game not found")
+        # A review belongs to the student who played the game. Everything below
+        # reads and rewrites it by game id alone, so this comes first. Reviewers
+        # read any game; an academy coach has routes/academy_games.py.
+        own_game = await db.games.find_one(
+            {"game_id": game_id, **user_scope_filter(user)},
+            {"_id": 0, "game_id": 1},
+        )
+        if not own_game:
+            raise HTTPException(status_code=404, detail="Game not found")
         active_variant = None
         try:
             if review_access.comparison_allowed or review_variant is not None:
