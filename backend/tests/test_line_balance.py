@@ -71,6 +71,9 @@ def test_a_piece_there_for_the_taking():
     loose = fen_after("e4", "e5", "Nf3")
     assert taken_for_nothing(loose, ["Qh4", "Nxh4"]) == "queen"
     assert taken_for_nothing(fen_after("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), ["Bxc6"]) is None
+    # A pawn to be had for it is not the knight back.
+    pawn_back = "r1bqkb1r/pppppp1p/3n1np1/2P5/1P1Q1P2/8/P2PP1PP/RNB1KBNR w KQkq - 3 9"
+    assert taken_for_nothing(pawn_back, ["cxd6"]) == "knight"
     # They took a bishop first, and this only takes it back.
     trade = fen_after("e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Bxc6")
     assert taken_for_nothing(trade, ["dxc6", "Nxe5"]) is None

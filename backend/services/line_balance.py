@@ -42,8 +42,9 @@ def _ahead(board: chess.Board, side: chess.Color) -> Tuple[int, int]:
 
 def _is_down(start: Tuple[int, int], now: Tuple[int, int], name: str, won_back: int = 0) -> bool:
     everything, pieces = _STAYS_DOWN[name]
+    piece_back = won_back if abs(won_back) > 1 else 0      # one pawn is not a piece
     return (start[0] - now[0] - won_back >= everything
-            and start[1] - now[1] - won_back >= pieces)
+            and start[1] - now[1] - piece_back >= pieces)
 
 
 def _can_win_now(board: chess.Board) -> int:
