@@ -160,7 +160,7 @@ def real_reason_words(
         prize = re.search(r"the \w+ on [a-h][1-8]", reason["better"])
         if not prize:
             return None
-        free = "for free" if "can't take back" in reason["better"] else "and you come out ahead"
+        free = "for free" if "can't take back" in reason["better"] else "and come out ahead"
         words = f"Look back one move: you could take my {prize.group(0)[len('the '):]} {free}."
     elif kind == "keeps_pin":
         pin = re.search(r"keeps (their .+?) pinned to the (\w+)", reason["better"])
