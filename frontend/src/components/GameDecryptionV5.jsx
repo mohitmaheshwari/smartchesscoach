@@ -67,7 +67,7 @@ import { API } from "@/App";
 import useGameOpening from "@/hooks/useGameOpening";
 import useLineBoard from "@/hooks/useLineBoard";
 import useCoachingConversation from "@/hooks/useCoachingConversation";
-import PhoneGameOpening from "@/components/review/PhoneGameOpening";
+import PhoneGameOpening, { PhoneGameMore } from "@/components/review/PhoneGameOpening";
 import PhoneMoveBar from "@/components/review/PhoneMoveBar";
 import { namedMoments, placeOnWalk } from "../lib/namedMoments";
 import { showMeLine } from "../lib/showMeLine";
@@ -1531,6 +1531,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             moveScoreboard={moveScoreboard}
             onBegin={goForward}
             phone={phoneLayout}
+            opening={opening}
             gameId={gameId}
             onOpenStoryMove={(moment) => {
               // A story line names a move by either player. Match it on move
@@ -1981,12 +1982,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         </>
       ) : (
         <>
+          {/* How the game stood. What went wrong is the card's to say. */}
           {walk.here && (
-            // On their move there is no mistake of the student's to explain, so
-            // what the coach said of it is said again here.
-            <p className="text-base leading-relaxed text-foreground" data-testid="walk-line">
-              {[walk.here.got_there, walk.here.side === "them" && walk.here.says].filter(Boolean).join(" ")}
-            </p>
+            <p className="text-base leading-relaxed text-foreground" data-testid="walk-line">{walk.here.got_there}</p>
           )}
           {conversation}
           {coachCard}
@@ -2096,7 +2094,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
 
 // ─── GAME START CARD ────────────────────────────────────────────────
 
-const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlindspot, coachSummary, coreLesson, gameResult, opponentName, moveScoreboard, onBegin, gameId, onOpenStoryMove, phone = false }) => {
+const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlindspot, coachSummary, coreLesson, gameResult, opponentName, moveScoreboard, onBegin, gameId, onOpenStoryMove, phone = false, opening = null }) => {
   if (!decryptionData?.length) return null;
 
   // Calculate stats
@@ -2107,7 +2105,8 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
   const openingName = decryptionData[0]?.opening_name;
   
   // Build story hook from available data
-  const storyHook = coachSummary?.opening_line || reviewCoachLine(coachSummary);
+  // Not on the phone, which has said it already, above Start.
+  const storyHook = phone ? null : coachSummary?.opening_line || reviewCoachLine(coachSummary);
   // Not on the phone: one of six fixed labels ("Positional wanderer") under a
   // story that has just said what happened in this game.
   const lessonLabel = (!phone && coreLesson?.short_label) || null;
@@ -2119,7 +2118,9 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
       {/* What this game left you (2026-10-21,
           docs/game_story_on_screen_scope.md). First, because it is the
           whole game in three lines; each row opens its move below. */}
-      <GameStoryPanel gameId={gameId} onOpenMove={onOpenStoryMove} />
+      {phone
+        ? <PhoneGameMore opening={opening} onOpenMove={onOpenStoryMove} />
+        : <GameStoryPanel gameId={gameId} onOpenMove={onOpenStoryMove} />}
 
       {/* Story hook — the narrative intro */}
       {(storyHook || lessonLabel) && (
@@ -2212,7 +2213,7 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
           opponent's errors are listed as chances, because that is what
           they were -- a game review that only lists your own mistakes
           teaches half the game. */}
-      {moveScoreboard?.moments?.length > 0 && (
+      {!phone && moveScoreboard?.moments?.length > 0 && (
         <div
           className="rounded-lg border border-border bg-background p-4 space-y-3"
           data-testid="move-scoreboard"
