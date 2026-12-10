@@ -102,3 +102,8 @@ def test_the_mate_warnings_are_exactly_the_moves_that_allow_mate(talk):
                     mates = mates or b.is_checkmate()
                     b.pop()
                 assert mates == says_mate, (sid, uci)
+
+
+def test_coming_back_to_the_tab_gives_the_same_talk(talk):
+    once = home_talk.for_home()
+    assert once["id"] == home_talk.for_home()["id"]
