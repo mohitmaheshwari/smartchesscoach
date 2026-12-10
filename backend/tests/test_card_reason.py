@@ -1049,6 +1049,42 @@ class TestABlackPlayersOwnMate:
                           eval_before=-900, eval_after=9980, mate_info={"before": None, "after": 2})
         assert card["severity"] == "blunder"
 
+    SCHOLAR = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+
+    def test_a_white_opponents_mate_among_a_black_players_rows(self):
+        """Some stored games keep the opponent's rows in move_evaluations too."""
+        from services.mate_state import with_whites_eval_after
+        row = dict(fen_before=self.SCHOLAR, move="Qxf7#", eval_before=9990, eval_after=10_000,
+                   cp_loss=0, mate_info={"before": 1, "after": 0}, is_opponent_move=True)
+        assert with_whites_eval_after(row, "black") is row
+        assert with_whites_eval_after(dict(row, eval_before=-50, mate_info=None), "black")[
+            "eval_after"] == 10_000
+
+    def test_the_game_they_lost_is_not_shown_as_won(self):
+        from services.game_decryption_v5_service import generate_game_decryption_v5
+        mating = dict(move_number=4, fen_before=self.SCHOLAR, move="Qxf7#", best_move="Qxf7#",
+                      eval_before=9990, eval_after=10_000, cp_loss=0, is_opponent_move=True,
+                      mate_info={"before": 1, "after": 0}, pv_after_best=[], pv_after_played=[])
+        mine = dict(move_number=3, move="Nf6", best_move="g6", cp_loss=0, is_opponent_move=False,
+                    fen_before="r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+                    eval_before=20, eval_after=9990, mate_info={"before": None, "after": 1},
+                    pv_after_best=[], pv_after_played=["Qxf7#"])
+        cards = asyncio.run(generate_game_decryption_v5(
+            "1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0", "black", [mine, mating], "u1",
+            _NoRows(), game_id="g1", opponent_move_evaluations=[],
+            persist_learning_side_effects=False, allow_llm_polish=False))
+        theirs = next(c for c in cards if c["move_san"] == "Qxf7#")
+        assert not theirs["is_user_move"] and theirs["eval_after"] != -10_000
+        assert next(c for c in cards if c["move_san"] == "Nf6")["severity"] == "blunder"
+
+    def test_a_black_opponents_mate_among_a_white_players_rows(self):
+        from services.mate_state import with_whites_eval_after
+        row = dict(move="Qh4#", eval_before=-9990, eval_after=10_000, cp_loss=0,
+                   mate_info={"before": -1, "after": 0},
+                   fen_before="rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2")
+        assert with_whites_eval_after(row, "white")["eval_after"] == -10_000
+        assert row["eval_after"] == 10_000
+
     def test_a_white_player_is_left_alone(self):
         from services.mate_state import with_whites_eval_after
         row = dict(eval_before=200, eval_after=-9980, cp_loss=0, mate_info=None)
