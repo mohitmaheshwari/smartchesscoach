@@ -1389,7 +1389,7 @@ const LabV2 = ({ user }) => {
   return (
     <Layout user={user} hideNav>
       <div className="experience-page experience-review-page h-screen flex flex-col overflow-hidden bg-background">
-        {isPhone && reviewSwitch}
+        {!(phoneTwo && !isPhone) && reviewSwitch}
         {/* Top Bar */}
         {phoneTwo ? (
         <div className="experience-review-header flex shrink-0 items-center gap-2 border-b border-border px-1" data-testid="phone-review-header">
@@ -1442,7 +1442,6 @@ const LabV2 = ({ user }) => {
             
             {/* View Mode Toggle + Done Button */}
             <div className="flex items-center gap-3">
-              {!isPhone && reviewSwitch}
               <div className="flex items-center bg-muted/60 rounded-lg p-0.5" data-testid="view-mode-tabs">
                 {[
                   { key: "decrypt", label: "The game", icon: BookOpen },
