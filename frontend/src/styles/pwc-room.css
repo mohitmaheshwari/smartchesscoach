@@ -173,7 +173,7 @@
 .pwc-room-today strong { color: hsl(var(--foreground)); font-weight: 700; }
 
 .pwc-room-moves {
-  margin-top: auto;
+  flex: 0 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -193,7 +193,7 @@
   color: hsl(var(--muted-foreground));
   background: hsl(var(--muted));
 }
-.pwc-room-moves ol { max-height: 15rem; overflow-y: auto; }
+.pwc-room-moves ol { min-height: 0; overflow-y: auto; }
 .pwc-room-moves li { font-size: 1rem; font-weight: 600; }
 .pwc-room-moves li + li { border-top: 1px solid hsl(var(--border) / 0.6); }
 .pwc-room-moves li[data-last="true"] { background: hsl(var(--accent) / 0.55); }
@@ -234,11 +234,12 @@
   .pwc-unified .pwc-room-panel { gap: 0.6rem; padding: 0.25rem 1rem 0.5rem; }
   .pwc-unified .pwc-room-words { font-size: 1.125rem; line-height: 1.35; }
   .pwc-unified .pwc-room-speech { padding: 0.65rem 0.85rem; }
-  .pwc-unified .pwc-room-ask { padding: 0.5rem 1rem 0.6rem; }
+  .pwc-unified .pwc-room-ask { padding: 0.4rem 1rem 0.3rem; border-top: 0; }
+  .pwc-unified .pwc-room-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .pwc-unified .pwc-room-chip { flex: 1 0 auto; padding: 0 0.7rem; font-size: 0.875rem; white-space: nowrap; }
   /* Resting, the sheet holds the coach's words and the box to answer in. */
-  .pwc-unified { --pwc-sheet-peek: min(236px, 30vh); }
+  .pwc-unified { --pwc-sheet-peek: min(262px, 32vh); }
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open):not(.pwc-sheet-hold) .pwc-room-head,
-  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-chips,
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-today { display: none; }
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-speech::before { display: none; }
   .pwc-unified .pwc-sheet-hold [data-testid="coach-chat"] { display: none; }
@@ -246,7 +247,17 @@
 
 /* ── Desktop: one centred block, coach beside the board ── */
 @media (min-width: 1280px) {
-  .pwc-unified .pwc-room-words { font-size: 1.625rem; }
+  .pwc-unified .pwc-room-words { font-size: clamp(1.5rem, 1.75cqw, 1.875rem); }
+  .pwc-unified .pwc-room-speech { padding: 1.4rem 1.4rem 1.5rem; }
+  .pwc-unified .pwc-room-panel { gap: 1.25rem; padding: 1.5rem; }
+  .pwc-unified .pwc-room-today { font-size: 1.0625rem; }
+  .pwc-unified .pwc-room-movehead, .pwc-unified .pwc-room-moves li { padding: 0.55rem 1.1rem; }
+}
+@media (min-width: 1024px) {
+  /* The panel fills the column; the move list takes what the words leave. */
+  .pwc-unified .pwc-coach-body > .pwc-room-panel { overflow: hidden; }
+  .pwc-unified .pwc-room-panel > :not(.pwc-room-moves) { flex: none; }
+  .pwc-unified .pwc-room-moves { flex: 1 1 0; min-height: 6rem; }
 }
 @media (min-width: 1024px) {
   .pwc-unified { container-type: inline-size; justify-content: center; }

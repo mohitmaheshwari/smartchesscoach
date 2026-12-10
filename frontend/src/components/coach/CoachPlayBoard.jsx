@@ -179,6 +179,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             <EvalBar
               evaluation={evaluation}
               userColor={selectedColor}
+              orientation={boardOrientation}
               hidden={false}
             />
           </div>
