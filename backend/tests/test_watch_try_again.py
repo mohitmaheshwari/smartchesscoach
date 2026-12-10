@@ -153,7 +153,7 @@ class Queue:
     """watch_queue, for the one row _REMOTE_RELEASE touches."""
 
     def __init__(self, **row):
-        self.row = {"game_id": "g", "status": "running", "attempts": 1, **row}
+        self.row = {"game_id": "g", "status": "running", "attempts": 1, "requeues": 0, **row}
 
     def update_one(self, q, change):
         cap = (q.get("requeues") or {}).get("$not", {}).get("$gte")
@@ -217,6 +217,89 @@ def test_a_try_that_was_not_his_fault_is_not_counted_against_him(monkeypatch):
     serve(monkeypatch, q)
     lesson(monkeypatch, w.TryAgainLater("busy"))
     assert q.row["attempts"] == 0
+
+
+# ─── Claude is signed out on this PC ──────────────────────────────────────
+
+SIGNED_OUT = '{"is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}'
+
+
+def test_a_signed_out_claude_is_not_tried_four_times(monkeypatch, pauses):
+    calls = []
+    monkeypatch.setattr(w, "_run_claude", lambda *a: calls.append(1) or SimpleNamespace(
+        returncode=1, stdout=SIGNED_OUT, stderr=""))
+    with pytest.raises(w.LoginExpired):
+        w.claude_ask("s", "t", {}, "claude-sonnet-5-5")
+    assert len(calls) == 1 and pauses == []
+
+
+def test_every_lesson_taken_goes_back_at_no_cost(monkeypatch):
+    rows = {g: Queue(game_id=g, requeues=w.MAX_REQUEUES) for g in ("done", "b", "c")}
+    sent = []
+
+    class Both:
+        def update_one(self, q, change):
+            return rows[q["game_id"]].update_one(q, change)
+
+    serve(monkeypatch, Both())
+    monkeypatch.setattr(w, "send_one", sent.append)
+
+    def write(prepared, on_stops=None):
+        if prepared["game_id"] == "done":
+            return {"counts": {"stops": 1, "shown": 1}, "cost_usd": 0, "seconds": {"engine": 1, "writer": 1}}
+        raise w.LoginExpired("signed out")
+
+    monkeypatch.setattr(w, "prepare", lambda game, tools: {"game_id": game["game_id"], "stops": []})
+    monkeypatch.setattr(w, "write", write)
+    monkeypatch.setattr(w, "report_stops", lambda *a, **k: None)
+    with pytest.raises(w.LoginExpired):
+        w.process([{"queue": {"game_id": g}, "game": {"game_id": g, "pgn": ""}} for g in rows], None)
+    assert len(sent) == 1
+    assert rows["done"].row["status"] == "running", "built already: its own write finishes it"
+    for g in ("b", "c"):
+        assert (rows[g].row["status"], rows[g].row["requeues"], rows[g].row["attempts"]) == (
+            "queued", w.MAX_REQUEUES, 0)
+
+
+def test_no_lessons_until_the_login_works_then_it_starts_by_itself(monkeypatch, pauses, caplog):
+    answers = iter([False, False, True])
+    monkeypatch.setattr(w, "login_works", lambda: next(answers))
+    monkeypatch.setattr(w, "_code_stamp", lambda: 1.0)
+    with caplog.at_level("INFO", logger="watch_session_worker"):
+        assert w.wait_for_login(1.0) is True
+    assert pauses == [w.LOGIN_CHECK_S] * 2
+    assert "SIGNED OUT" in caplog.text and "signed in again" in caplog.text
+
+
+def test_new_code_still_ends_a_waiting_worker(monkeypatch):
+    monkeypatch.setattr(w, "login_works", lambda: False)
+    monkeypatch.setattr(w, "_code_stamp", lambda: 2.0)
+    assert w.wait_for_login(1.0) is False
+
+
+def test_the_loop_takes_nothing_while_signed_out(monkeypatch, tmp_path):
+    """main --loop: a lesson finds the login gone, the worker stops, waits, then takes the next."""
+    model = tmp_path / "m.pt"
+    model.write_text("x")
+    order, stamp = [], [1.0]
+    monkeypatch.setattr(w, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(w, "MAIA_PATH", w.MAIA_PATH)      # main() sets it
+    monkeypatch.setattr(w, "PENDING_DIR", tmp_path / "pending")
+    monkeypatch.setattr(w, "Tools", lambda *_: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(w, "Watcher", lambda: SimpleNamespace(
+        wait=lambda timeout: True, close=lambda: order.append("watcher off")))
+    monkeypatch.setattr(w, "_code_stamp", lambda: stamp[0])
+    monkeypatch.setattr(w, "claim", lambda *a: order.append("claim") or [1])
+
+    def process(*_):
+        if order.count("claim") == 1:
+            raise w.LoginExpired("signed out")
+        stamp[0] = 2.0                       # end the loop
+
+    monkeypatch.setattr(w, "process", process)
+    monkeypatch.setattr(w, "login_works", lambda: order.append("login ok") or True)
+    assert w.main(["--loop", "--engine", "sf", "--maia", str(model)]) == 0
+    assert order[:4] == ["claim", "watcher off", "login ok", "claim"]
 
 
 def test_the_release_itself_waits_for_the_server(monkeypatch):

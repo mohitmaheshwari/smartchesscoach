@@ -108,10 +108,22 @@ PROD_BACK_TRIES = 20           # every 10 s: a release restarting the container 
 PROD_BACK_EVERY_S = 10
 RELEASE_TRIES = 3
 MAX_REQUEUES = 2               # each one may pay for the words again
+LOGIN_CHECK_S = 300            # while Claude is signed out: how often to see if it works again
 
 
 class TryAgainLater(RuntimeError):
     """This PC or the server, not the game: the lesson goes back in the queue."""
+
+
+class LoginExpired(TryAgainLater):
+    """Claude is signed out on this PC, so nothing can be checked until a person signs in.
+
+    2026-12-10, 9:40 to 16:00: 28 lessons were taken and failed one after another this way."""
+
+
+def signed_out(output: str) -> bool:
+    return any(s in (output or "") for s in ("Failed to authenticate", "OAuth session expired", "Please run /login",
+                                             "Invalid API key"))
 
 
 def temporary(exc: BaseException) -> bool:
@@ -321,10 +333,12 @@ again = False
 if status == "queued":
     # Back in the queue, a few times only. "attempts" counts a student's presses against a
     # limit, so a try that was not the game's fault is taken off it again.
+    # "free" is trouble that stopped the whole worker: it does not use a go up.
+    free = bool(PAYLOAD.get("free"))
     again = db.watch_queue.update_one(
-        {**mine, "requeues": {"$not": {"$gte": int(PAYLOAD["max_requeues"])}}},
+        mine if free else {**mine, "requeues": {"$not": {"$gte": int(PAYLOAD["max_requeues"])}}},
         {"$set": {"status": "queued", "lease_until": None, "last_error": error},
-         "$inc": {"requeues": 1, "attempts": -1}}).modified_count == 1
+         "$inc": {"attempts": -1} if free else {"requeues": 1, "attempts": -1}}).modified_count == 1
     status = "failed"
 if not again:
     db.watch_queue.update_one(mine, {"$set": {"status": status, "lease_until": None, "last_error": error,
@@ -548,6 +562,31 @@ def _run_claude(cmd: List[str], user_text: str, env: Dict[str, str]) -> subproce
                               timeout=900, env=env, cwd=str(LOG_DIR))
 
 
+def login_works() -> bool:
+    """One tiny Claude call."""
+    cmd = [claude_binary(), "-p", "--output-format", "json", "--max-turns", "1", "--tools", "",
+           "--no-session-persistence", "--model", "haiku"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    try:
+        return _run_claude(cmd, "Reply with OK.", env).returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def wait_for_login(code_at_start: float) -> bool:
+    """Take no lessons until Claude answers again. False when the worker's code changed meanwhile."""
+    log.error("CLAUDE IS SIGNED OUT ON THIS PC. No Watch lessons are being made. To fix: run `claude`, then /login. "
+              "Checking every %d s; lessons start again by themselves.", LOGIN_CHECK_S)
+    t0 = time.time()
+    while not login_works():
+        time.sleep(LOGIN_CHECK_S)
+        if _code_stamp() != code_at_start:
+            return False
+        log.error("Claude is still signed out (%.0f min): no Watch lessons", (time.time() - t0) / 60)
+    log.info("Claude is signed in again; taking lessons")
+    return True
+
+
 def claude_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
                ) -> Tuple[Dict[str, Any], Optional[float]]:
     """One model call, no tools, one turn. Retries with backoff (Round 2: parallel lanes hit limits)."""
@@ -562,6 +601,8 @@ def claude_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
         if proc.returncode == 0:
             break
         out = proc.stderr or proc.stdout
+        if signed_out(out):
+            raise LoginExpired("Claude's login on this PC has expired")
         log.warning("model call failed (attempt %d): %s", attempt + 1, out[-300:].replace("\n", " "))
         time.sleep(3 if "Configuration error" in out else 60 * (attempt + 1))
     else:
@@ -786,6 +827,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                 rows = claim(args.limit, None, POLL_S)
                 if rows:
                     process(rows, tools)
+            except LoginExpired:
+                # The watcher tells prod a worker is ready, which is not true until the login works.
+                watcher.close()
+                if not wait_for_login(code_at_start):
+                    log.info("worker code changed on disk; exiting so Task Scheduler starts the new code")
+                    return 0
+                watcher, last_claim = Watcher(), 0.0
             except Exception:  # noqa: BLE001 - a slow ssh call must not end the loop; try again shortly
                 log.exception("loop step failed; trying again in 10 s")
                 time.sleep(10)
@@ -850,13 +898,13 @@ def claim(limit: int, game_id: Optional[str], every_s: int) -> List[Dict[str, An
     return rows
 
 
-def release(game_id: str, status: str, error: str) -> None:
+def release(game_id: str, status: str, error: str, free: bool = False) -> None:
     """Give a claimed row back. If the server cannot be told, the row's lease runs out and the
     queue takes it back by itself; it never stops the other rows."""
     for _ in range(RELEASE_TRIES):
         try:
             out = remote(_REMOTE_RELEASE, {"game_id": game_id, "status": status, "error": error,
-                                           "max_requeues": MAX_REQUEUES})
+                                           "max_requeues": MAX_REQUEUES, "free": free})
             if status == "queued":
                 log.info("%s %s", game_id, "is back in the queue" if out.get("again")
                          else "failed: it has been queued again enough times")
@@ -870,8 +918,9 @@ def release(game_id: str, status: str, error: str) -> None:
 
 
 def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -> None:
-    """Build and send each claimed row. A failed build releases its row; it never stops the others."""
-    for row in rows:
+    """Build and send each claimed row. A failed build releases its row; it never stops the others,
+    unless Claude is signed out: then every row not built goes back, at no cost to it."""
+    for n, row in enumerate(rows):
         game = row.get("game") or {}
         gid = row["queue"]["game_id"]
         t0 = time.time()
@@ -894,6 +943,11 @@ def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -
             if not dry_run:
                 report_stage(gid, "writing", stops=len(prepared["stops"]))
             session = write(prepared, on_stops=None if dry_run else lambda done: report_stops(gid, done))
+        except LoginExpired as exc:
+            if not dry_run:
+                for r in rows[n:]:
+                    release(r["queue"]["game_id"], "queued", str(exc), free=True)
+            raise
         except UnsupportedGame as exc:
             log.info("%s unsupported: %s", gid, exc)
             if not dry_run:
