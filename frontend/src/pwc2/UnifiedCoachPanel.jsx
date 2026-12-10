@@ -97,6 +97,9 @@ const UnifiedCoachPanel = ({
   // What the coach's last move threatens. It comes before anything else the
   // coach could say about the move the student made.
   threat,
+  // Why the student's last move was good. Anything else the coach has to say
+  // comes before it.
+  goodMove,
   // While an opening is being practised its own card speaks, above this panel.
   openingVoice,
 }) => {
@@ -185,7 +188,7 @@ const UnifiedCoachPanel = ({
   const verdictWords = myMoves <= 1 ? practiceVerdict?.coaching : null;
   const goal = practiceObjective?.objectiveKey && myMoves === 0
     ? practiceObjective : null;
-  const quiet = !stopping && !threat && !verdictWords && !goal && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
+  const quiet = !stopping && !threat && !verdictWords && !goal && !goodMove && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
 
   return (
     <section
@@ -229,6 +232,8 @@ const UnifiedCoachPanel = ({
             </Button>
           </Speech>
         </div>
+      ) : goodMove && !openingVoice?.practising ? (
+        <Speech words={goodMove} />
       ) : !openingVoice?.practising && myMoves === 0 && (
         <Speech
           words={firstWords({

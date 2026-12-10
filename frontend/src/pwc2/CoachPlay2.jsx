@@ -4825,6 +4825,10 @@ const CoachPlay = ({ user }) => {
               isPlayerTurn && session?.coach_threat?.fen === currentFen
                 ? session.coach_threat.text : null
             }
+            goodMove={
+              isPlayerTurn && session?.good_move?.fen === currentFen
+                ? session.good_move.text : null
+            }
             helpAnswer={unifiedHelp}
             helpLoading={unifiedHelpLoading}
             onDismissHelp={() => setUnifiedHelp(null)}

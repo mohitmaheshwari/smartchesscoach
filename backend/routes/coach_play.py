@@ -1231,6 +1231,9 @@ async def get_coach_play_state(
                 state["session"]["coach_threat"] = (
                     _unified_coaching(session_doc).coach_threat_for_player(session_doc)
                 )
+                from services.pwc2_good_move import good_move_for_player
+
+                state["session"]["good_move"] = good_move_for_player(session_doc)
         except Exception as _threat_error:
             logger.warning(f"coach threat failed: {_threat_error}")
 

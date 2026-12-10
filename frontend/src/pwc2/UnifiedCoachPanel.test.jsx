@@ -104,6 +104,19 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).toContain("Your move");
   });
 
+  test("a good move is explained, and gives way to anything more pressing", () => {
+    const goodMove = "Your knight comes out and looks at my pawn on e5.";
+    const moveHistory = [{ move: "Nf3", by: "player" }];
+    renderPanel({ goodMove, moveHistory });
+    expect(container.textContent).toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, threat: "I'm attacking your bishop on g4 now." });
+    expect(container.textContent).not.toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, stripMoment: { text: "Bg4 was a small mistake." } });
+    expect(container.textContent).not.toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, openingVoice: { practising: true, speaking: false } });
+    expect(container.textContent).not.toContain(goodMove);
+  });
+
   test("what the coach now threatens comes before talk about the student's move", () => {
     const props = {
       threat: "I'm attacking your bishop on g4 now.",
