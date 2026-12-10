@@ -8,6 +8,12 @@ told him he finishes the games he should.
 A trait inside the middle half means we are NOT SPEAKING about it. It never
 means the flattering end is true. These tests pin that distinction, because it
 is a wording mistake and a wording mistake never fails anything by itself.
+
+Mohit, 2026-12-10, banned the balanced sentence itself by name: a card opening
+"Nothing about how you play stands out" teaches nothing. So the line is gone,
+and with every trait in the middle the profile now says nothing at all. These
+tests hold that silence, and they still hold the distinction above for anyone
+who puts a line back here.
 """
 from __future__ import annotations
 
@@ -31,27 +37,38 @@ def _all_middle():
     return {key: _mid(key) for key in CUTS}
 
 
-def _balanced_sentence():
-    profile = build_profile(_all_middle(), moves=MIN_MOVES + 1,
-                            timed_moves=MIN_TIMED_MOVES + 1,
-                            samples={k: 10_000 for k in CUTS})
-    lines = profile["lines"]
-    assert len(lines) == 1 and lines[0]["trait"] == "balanced", lines
-    return lines[0]["sentence"]
+def _middle_profile():
+    return build_profile(_all_middle(), moves=MIN_MOVES + 1,
+                         timed_moves=MIN_TIMED_MOVES + 1,
+                         samples={k: 10_000 for k in CUTS})
 
 
-def test_balanced_line_makes_no_claim_about_finishing_games():
-    sentence = _balanced_sentence().lower()
+def _middle_words():
+    """Everything a middle-of-everything player is told, joined and lowered.
+    Empty today, because nothing is told. The two tests below read it rather
+    than the absent line, so they keep their meaning if a line comes back."""
+    return " ".join(line["sentence"] for line in _middle_profile()["lines"]).lower()
+
+
+def test_an_all_middle_profile_says_nothing():
+    """Enough games, every trait inside the middle half: there is no claim to
+    make, so there is no line and the card is left out."""
+    lines = _middle_profile()["lines"]
+    assert lines == [], lines
+
+
+def test_an_all_middle_profile_makes_no_claim_about_finishing_games():
+    sentence = _middle_words()
     for phrase in ("finish", "convert", "close it out", "see it through"):
         assert phrase not in sentence, (
-            "the balanced line claims something about conversion (%r) while "
-            "the conversion trait was never at an end" % phrase)
+            "a middle-of-everything player is told something about conversion "
+            "(%r) while the conversion trait was never at an end" % phrase)
 
 
-def test_balanced_line_does_not_reuse_a_trait_sentence():
-    """Any trait's own wording appearing here is that trait being asserted
-    without having crossed its cut."""
-    sentence = _balanced_sentence().lower()
+def test_an_all_middle_profile_does_not_reuse_a_trait_sentence():
+    """Any trait's own wording reaching a middle-of-everything player is that
+    trait being asserted without having crossed its cut."""
+    sentence = _middle_words()
     for key, ends in SENTENCES.items():
         for end, text in ends.items():
             # Compare on the distinctive tail of each authored sentence rather
@@ -60,7 +77,8 @@ def test_balanced_line_does_not_reuse_a_trait_sentence():
             if len(tail) < 18:
                 continue
             assert tail not in sentence, (
-                "the balanced line repeats the %s/%s sentence" % (key, end))
+                "a middle-of-everything player is given the %s/%s sentence"
+                % (key, end))
 
 
 def test_a_trait_at_an_end_still_speaks():
