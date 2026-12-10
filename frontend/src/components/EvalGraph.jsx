@@ -61,13 +61,13 @@ export default function EvalGraph({ data = [], currentIndex = -1, onSeek }) {
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
         className={"w-full h-[72px] cursor-pointer rounded border border-border/40 "
-          + "bg-neutral-200 text-neutral-600 dark:bg-neutral-900/90 dark:text-neutral-200"}
+          + "bg-neutral-100 text-neutral-600 dark:bg-neutral-900/90 dark:text-neutral-200"}
         onClick={handleClick}
       >
         {/* midline (eval 0) */}
         <line x1="0" y1={midY} x2={W} y2={midY} stroke="currentColor" strokeOpacity="0.35" strokeWidth="1" />
         {/* area fill — white-ish, advantage shading */}
-        <path d={areaPath} className="fill-white dark:fill-neutral-200/55" />
+        <path d={areaPath} className="fill-neutral-400/70 dark:fill-neutral-200/55" />
         {/* eval line */}
         <path d={linePath} fill="none" stroke="currentColor" strokeWidth="1.5" />
         {/* current-move marker */}
