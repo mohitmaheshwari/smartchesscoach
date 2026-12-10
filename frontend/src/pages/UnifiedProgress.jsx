@@ -16,6 +16,7 @@ import Development from "@/components/chessjourney/Development";
 import MoreNumbers from "@/components/chessjourney/MoreNumbers";
 import PlayerBehind from "@/components/chessjourney/PlayerBehind";
 import Situations from "@/components/chessjourney/Situations";
+import Story from "@/components/chessjourney/Story";
 import Strengths from "@/components/chessjourney/Strengths";
 import { CouldNotLoad, NoObjective, NothingYet } from "@/components/chessjourney/states";
 import { letterBoard } from "@/components/chessjourney/letterBoard";
@@ -103,6 +104,14 @@ export default function UnifiedProgress({ user }) {
             <div className="jy-mast"><h1>Your Chess Journey</h1></div>
             <div className="jy-wait" aria-hidden="true"><i /><i /><i /></div>
           </div>
+        ) : data.story ? (
+          // The coach's story of this person replaces the page, it does not
+          // sit on top of it: a story followed by eight score cards is still
+          // a dashboard. Nothing else renders while there is one.
+          <>
+            <header className="jy-wrap jy-top"><div className="jy-mast"><h1>Your Chess Journey</h1></div></header>
+            <Story story={data.story} />
+          </>
         ) : (
           <>
             <CoachNote

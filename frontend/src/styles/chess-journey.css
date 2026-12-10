@@ -371,3 +371,36 @@
 @media (prefers-reduced-motion: reduce) {
   .jy *, .jy *::before { animation: none !important; transition: none !important; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Progress as the coach's story: one column, read top to bottom.      */
+/* No panels, no cards, no rules between parts -- the only thing that  */
+/* marks a new chapter is the quiet line naming it.                    */
+/* ------------------------------------------------------------------ */
+.jy-story { max-width: 44rem; padding-bottom: clamp(48px, 7vw, 96px); }
+.jy-sample {
+  margin: 0 0 clamp(28px, 4vw, 44px);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--jy-copper-text);
+}
+.jy-ch { margin-top: clamp(40px, 6vw, 76px); }
+.jy-ch:first-of-type { margin-top: clamp(8px, 2vw, 20px); }
+.jy-ch-when {
+  margin: 0 0 clamp(10px, 1.4vw, 16px);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--jy-muted);
+}
+.jy-ch-said p { max-width: 36em; }
+.jy-ch-board { margin-top: clamp(20px, 3vw, 32px); }
+.jy-ch-ask {
+  margin: clamp(18px, 2.4vw, 28px) 0 0;
+  padding-left: clamp(12px, 1.6vw, 18px);
+  border-left: 3px solid var(--jy-cobalt);
+  font-family: var(--jy-serif);
+  font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+  color: var(--jy-ink);
+}
