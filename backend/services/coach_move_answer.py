@@ -103,6 +103,24 @@ def _squares(squares) -> str:
     return " and ".join(names)
 
 
+def _can_take_every_attacker(after: chess.Board, square: chess.Square) -> bool:
+    """Is all that attacks this piece there to be taken by the student, who is
+    to move? Then it is not much of a threat, and pointing at it would hide
+    the capture."""
+    attackers = after.attackers(not after.turn, square)
+    return bool(attackers) and all(material_lost_on(after, by) for by in attackers)
+
+
+def _can_mate(board: chess.Board) -> bool:
+    for move in list(board.legal_moves):
+        board.push(move)
+        mates = board.is_checkmate()
+        board.pop()
+        if mates:
+            return True
+    return False
+
+
 # The coach's own words on the Play screen.  # allow-noncentral-caption
 def coach_threat(board: chess.Board, move: chess.Move) -> Optional[str]:
     """What this coach move threatens, when the board proves it; else None.
@@ -118,18 +136,18 @@ def coach_threat(board: chess.Board, move: chess.Move) -> Optional[str]:
     mine = _as_if_to_move(after, me)
     if mine is None:
         return None
-    for reply in list(mine.legal_moves):
-        mine.push(reply)
-        mates = mine.is_checkmate()
-        mine.pop()
-        if mates:
-            return "Careful: I'm threatening checkmate."
+    # Not news when I could already mate and chose something else, and no help
+    # to a student whose king is all they have left.
+    if (_can_mate(mine) and not _can_mate(board)
+            and after.occupied_co[not me] != after.kings & after.occupied_co[not me]):
+        return "Careful: I'm threatening checkmate."
     hit = [
         square
         for square in chess.SquareSet(after.occupied_co[not me])
         if after.piece_type_at(square) not in (chess.PAWN, chess.KING)
         and material_lost_on(mine, square)
         and not material_lost_on(board, square)
+        and not _can_take_every_attacker(after, square)
     ]
     if not hit:
         return None

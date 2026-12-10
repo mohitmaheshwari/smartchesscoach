@@ -3476,8 +3476,13 @@ const CoachPlay = ({ user }) => {
   // On a phone the chat lives in the sheet, so opening one opens the other.
   const openChat = () => {
     setChatOpen(true);
-    setCoachSheetOpen(true);
+    // Here the answer is read in the resting sheet, with the board in view.
+    if (!unifiedExperience) setCoachSheetOpen(true);
   };
+  const studentMoves = (session?.move_history || []).filter((m) => m?.by === "player").length;
+  useEffect(() => {
+    if (unifiedExperience) setChatOpen(false);
+  }, [unifiedExperience, studentMoves, gameOver]);
 
   // Send chat message to coach
   const sendChatMessage = async (directMessage = null) => {

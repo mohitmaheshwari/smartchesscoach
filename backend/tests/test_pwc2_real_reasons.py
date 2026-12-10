@@ -144,3 +144,20 @@ def test_the_better_move_says_what_it_does(fen, move, best, played_line, best_li
         fen, uci, {"best_move": best, "line_played": played_line, "line_best": best_line})
     assert said == words
     assert u._better_move_squares(fen, best, said)
+
+
+@pytest.mark.parametrize("review, said", [
+    # The coach took this pawn with its knight, under words that named exf5.
+    ("exf5 takes your pawn on f5.", "That lets me take your pawn on f5."),
+    ("It lets Qxe2+ take your knight on e2.", "That lets me take your knight on e2."),
+    ("Your queen was guarding the knight on c3. Now Bxc3 takes it.",
+     "Your queen was guarding the knight on c3. Now I can take it."),
+    ("Your rook on c4 was attacked, and it still is: Nxc4 takes it.",
+     "Your rook on c4 was attacked, and it still is: I can take it."),
+    ("It blocks your rook from guarding the pawn on e5, so Nxe5 takes it.",
+     "That blocks your rook from guarding the pawn on e5, so I can take it."),
+    ("Then f3 attacks your knight on e4, and it has nowhere safe to go.",
+     "Now I can attack your knight on e4, and it has nowhere safe to go."),
+])
+def test_the_coach_does_not_promise_one_capture(review, said):
+    assert u._in_my_words(review) == said
