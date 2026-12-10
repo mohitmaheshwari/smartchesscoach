@@ -355,9 +355,8 @@ def _mistake_caption(inp, lab):
                     )
                 bp, _ = _best_purpose(fb, best, mover, tsq); slots["best_purpose"] = bp
             elif pvp:
-                # net material is lost (classify confirmed) but no single clean piece-drop -> generic, true
-                slots["front"] = f"{inp.played_san} runs into {pvp[0]}, and the line costs you material"
-                bp, _ = _best_purpose(fb, best, mover, None); slots["best_purpose"] = bp
+                # Material goes, but not one clean piece: the pipeline names the line itself.
+                return None
             else:
                 return None
         elif lab == "missed_free_material":
@@ -506,6 +505,26 @@ def _minor_homes(board):
             if board.piece_at(sq) == chess.Piece(kind, board.turn)]
 
 
+def _late_lesson(gt, board, move, san, piece, is_user, *, opening, sees):
+    """What stays true of the move once "bring your pieces out first" is not,
+    or None while it still is."""
+    whose, mover = ("Your", "You") if is_user else ("Their", "Your opponent")
+    if gt in ("space", "pawn") and not opening:
+        if chess.square_rank(move.to_square) in (1, 6):
+            if (chess.square_rank(move.to_square) == 6) == (board.turn == chess.WHITE):
+                return (f"{san} — {whose.lower()} pawn is one step from becoming a queen."
+                        + ("" if is_user else " Look for a way to stop it."))
+        return (f"{mover} pushed a pawn with {san}. A pawn can never go back, so look at "
+                "the squares it no longer guards.")
+    if gt == "centralize" and is_user and not opening:
+        return (f"{san} puts your {piece} in the middle of the board, where it can reach "
+                "more squares. Before you go there, check that nothing can chase it away.")
+    if gt == "rook_activity" and not sees:
+        return (f"{mover} moved a rook with {san}. A rook does most on a line with no pawns "
+                "in its way.")
+    return None
+
+
 def _good_caption(inp):
     """Good-move (cp<100) teaching caption + verify. Returns caption or None."""
     fb = inp.fen_before; san = inp.played_san
@@ -587,11 +606,10 @@ def _good_caption(inp):
         new = P.get(mv.promotion, "piece")
         taken_by = next((P.get(_after.piece_at(m.from_square).piece_type, "piece")
                          for m in _after.legal_moves if m.to_square == mv.to_square), None)
-        if is_user:
-            return ("good_promotes", f"Your pawn reached the end of the board and became a {new}."
-                    + (f" Their {taken_by} can take it." if taken_by else ""))
-        return ("opp_promotes", f"Their pawn reached the end of the board and became a {new}."
-                + (f" Your {taken_by} can take it." if taken_by else ""))
+        whose, other = ("your", "Their") if is_user else ("their", "Your")
+        return (prefix + "promotes", f"{san} — {whose} pawn reached the end of the board and became a {new}"
+                + (", with check." if _after.is_check() else ".")
+                + (f" {other} {taken_by} can take it." if taken_by else ""))
     if san in ("O-O", "O-O-O"):
         gt = "castle"
     elif b.is_capture(mv):
@@ -636,12 +654,11 @@ def _good_caption(inp):
         opening = bool(_minor_homes(b))
         # "Eyes a target" needs a target the rook can see.
         sees = _after.attacks(mv.to_square) & _after.occupied_co[_after.turn] & ~_after.kings
-        if (not opening and gt in ("space", "pawn")
-                or not opening and is_user and gt == "centralize"
-                or gt == "rook_activity" and not sees):
-            if is_user or gt in ("space", "pawn"):
-                return None, None        # the pipeline's own words stand
-            gt = "other"
+        late = _late_lesson(gt, b, mv, san, piece, is_user, opening=opening, sees=bool(sees))
+        if is_user and b.gives_check(mv) and (late or gt in ("other", "queen_safety")):
+            return None, None            # a check is not a calm move: it has words of its own
+        if late:
+            return (prefix + gt + "_late", late)
     tmpl = TSET.get(gt) or TSET.get("other")
     if not tmpl:
         return None, None
@@ -802,12 +819,11 @@ def _facts_caption(inp):
     if after.is_checkmate() or after.is_stalemate():
         return None                      # the pipeline says that, and better
     from services.caption_facts import legal_exchange_gain
-    takers = []
-    for reply in after.legal_moves:
-        if reply.to_square == move.to_square and after.is_capture(reply):
-            name = P.get(after.piece_at(reply.from_square).piece_type, "piece")
-            if name not in takers:
-                takers.append(name)
+    kinds = {after.piece_type_at(reply.from_square) for reply in after.legal_moves
+             if reply.to_square == move.to_square}
+    takers = [P[kind] for kind in sorted(kinds)]     # the cheapest first
+    guarded = bool(after.attackers(after.turn, move.to_square))
+    worth = VAL.get(board.piece_type_at(move.to_square), VAL[chess.PAWN])
     san = inp.played_san
     gain = legal_exchange_gain(board, move.to_square, board.turn, first_move=move)
     ours = P.get(board.piece_type_at(move.from_square), "piece")
@@ -820,11 +836,13 @@ def _facts_caption(inp):
         dn = " and ".join(f"their {p}" for p in takers[:2])
         if back:
             rest = (f" T{dn[1:]} can take again, so count both sides before you swap." if takers
-                    else " Now both sides have the same amount left." if level
-                    else " Nothing of theirs can take again.")
+                    else (" Now both sides have the same amount left." if level
+                          else " Nothing of theirs can take again.")
+                    + " When they take, always look for a way to take back.")
             return (f"{san} takes back. Their {cap} comes off the board.{rest}", "facts:recapture")
         if not takers:
-            return (f"{san} wins the {cap} for nothing — nothing of theirs can take back. When an enemy piece sits with no defender, take it.", "facts:capture_free")
+            free = "can take back" if guarded else "guards it"
+            return (f"{san} wins the {cap} for nothing — nothing of theirs {free}. When an enemy piece sits with no defender, take it.", "facts:capture_free")
         if gain >= A_PIECE_AHEAD:
             return (f"{san} takes the {cap}. T{dn[1:]} can take back, but you still come out ahead.", "facts:capture_ahead")
         if gain < -50:
@@ -836,8 +854,9 @@ def _facts_caption(inp):
     dn = " and ".join(f"your {p}" for p in takers[:2])
     if back:
         rest = (f" Y{dn[1:]} can take again, so count both sides first." if takers
-                else " Now both sides have the same amount left." if level
-                else " Nothing of yours can take again.")
+                else (" Now both sides have the same amount left." if level
+                      else " Nothing of yours can take again.")
+                + " Before you take, look at what can take back.")
         return (f"{san} takes back. Your {cap} comes off the board.{rest}", "facts:opp_recapture")
     if not takers:
         return (f"{san} takes your {cap} and nothing takes back. Before each move, check that your pieces are guarded.", "facts:opp_capture_free")
@@ -846,7 +865,9 @@ def _facts_caption(inp):
     if gain < -50:
         return (f"{san} takes your {cap}, but {dn} can take back, and their {ours} is worth more. Look for a trick before you take it.", "facts:opp_sacrifice")
     if gain > 50:
-        return (f"{san} takes your {cap}, and {dn} can take back. Count both sides before you take.", "facts:opp_trade_pawn")
+        if gain >= worth:
+            return (f"{san} takes your {cap}. Y{dn[1:]} can take back, but that does not help. Count both sides first.", "facts:opp_trade_pawn")
+        return (f"{san} takes your {cap}, but {dn} can take back. Take back, so you do not stay a {cap} behind.", "facts:opp_trade_pawn")
     return (f"{san} takes your {cap}, but {dn} can take back — an even trade. Recapture to keep material level.", "facts:opp_trade")
 
 

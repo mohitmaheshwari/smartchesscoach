@@ -2534,6 +2534,8 @@ def inject_good_move_reason_facts(
     # default still only renders 'strongest move here' when cpl == 0.
     if int(cp_loss or 0) >= 30:
         return
+    if move.promotion:
+        return                           # a new queen is the news, not the squares it looks at
 
     mover_color = board_before.turn
 
@@ -2680,7 +2682,8 @@ def inject_good_move_reason_facts(
                 _min_required = 2
             if len(controlled) >= _min_required:
                 caption_facts["good_move_reason"] = "controls_key_squares"
-                caption_facts["good_move_controlled_squares"] = ", ".join(controlled)
+                caption_facts["good_move_controlled_squares"] = " and ".join(
+                    [", ".join(controlled[:-1]), controlled[-1]] if controlled[1:] else controlled)
                 return
     except Exception:
         pass

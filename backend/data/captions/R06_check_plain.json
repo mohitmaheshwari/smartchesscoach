@@ -12,6 +12,6 @@
     }
   },
   "variants": {
-    "default": "{played_san} — check. King must move or block."
+    "default": "{played_san} is check."
   }
 }

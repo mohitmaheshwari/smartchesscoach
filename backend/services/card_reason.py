@@ -1617,7 +1617,7 @@ def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Opti
 
 _SAYS_IT_ALREADY = re.compile(
     r"\b(winning|losing|this won|being mated|changed little|change much|draw|stalemate)\b", re.I)
-_SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better|was stronger|stronger move)\b")
+_SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better(?! on [a-h][1-8]\.)|was stronger|stronger move)\b")
 
 
 def it_was_already_decided(caption: Optional[str], better: Optional[int],
