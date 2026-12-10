@@ -1173,5 +1173,445 @@
     "question": "That pawn in front is taking your space. Get rid of it."
    }
   ]
+ },
+ "sicilian_najdorf": {
+  "end": "That's the Najdorf. You swapped a side pawn for a middle pawn. Next bring out your bishop, then castle.",
+  "steps": [
+   {
+    "move": "e4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "c5",
+    "speak": "That's the Sicilian. If White pushes the d-pawn, you can swap this side pawn for it.",
+    "question": "You could meet it head on. The Sicilian fights for the middle from the side instead. Which pawn?"
+   },
+   {
+    "move": "Nf3",
+    "speak": "White's knight comes out. The d-pawn is coming next."
+   },
+   {
+    "move": "d6",
+    "speak": "That holds the e5 square, so your knight can come out without being chased.",
+    "question": "Which small pawn move keeps White's pawn off e5, and lets a bishop out?"
+   },
+   {
+    "move": "d4",
+    "speak": "Here it comes. White opens the middle."
+   },
+   {
+    "move": "cxd4",
+    "speak": "You gave a side pawn and got a middle pawn. That's a good swap.",
+    "question": "Your side pawn can have their middle pawn. What do you do?"
+   },
+   {
+    "move": "Nxd4",
+    "speak": "Their knight takes back."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight is out and it's hitting the pawn on e4, so White has to look after it.",
+    "question": "Bring out a knight that attacks something."
+   },
+   {
+    "move": "Nc3",
+    "speak": "White guards the pawn with a knight."
+   },
+   {
+    "move": "a6",
+    "speak": "Now their knight and their bishop can't use that square, and later you can push your b-pawn.",
+    "question": "White's pieces would love to land on b5. Which little pawn move says no?"
+   }
+  ]
+ },
+ "sicilian_dragon": {
+  "end": "That's the Dragon. Next put your bishop on g7, then castle.",
+  "steps": [
+   {
+    "move": "e4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "c5",
+    "speak": "That's the Sicilian. If White pushes the d-pawn, you can swap this side pawn for it.",
+    "question": "You could meet it head on. The Sicilian fights for the middle from the side instead. Which pawn?"
+   },
+   {
+    "move": "Nf3",
+    "speak": "White's knight comes out. The d-pawn is coming next."
+   },
+   {
+    "move": "d6",
+    "speak": "That holds the e5 square, so your knight can come out without being chased.",
+    "question": "Which small pawn move keeps White's pawn off e5, and lets a bishop out?"
+   },
+   {
+    "move": "d4",
+    "speak": "Here it comes. White opens the middle."
+   },
+   {
+    "move": "cxd4",
+    "speak": "You gave a side pawn and got a middle pawn. That's a good swap.",
+    "question": "Your side pawn can have their middle pawn. What do you do?"
+   },
+   {
+    "move": "Nxd4",
+    "speak": "Their knight takes back."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight is out and it's hitting the pawn on e4, so White has to look after it.",
+    "question": "Bring out a knight that attacks something."
+   },
+   {
+    "move": "Nc3",
+    "speak": "White guards the pawn with a knight."
+   },
+   {
+    "move": "g6",
+    "speak": "That opens the door for your bishop, so it can look right across the board.",
+    "question": "Your bishop wants to look right across the board from g7. Which pawn has to step out of its way?"
+   }
+  ]
+ },
+ "grunfeld_defense": {
+  "end": "You hit White's middle before it could grow. Next put your bishop on g7, then castle.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight comes out. If White's e-pawn jumps two squares now, you can take it.",
+    "question": "White's e-pawn wants to go forward two squares. Which knight can stop that?"
+   },
+   {
+    "move": "c4",
+    "speak": "White takes more space."
+   },
+   {
+    "move": "g6",
+    "speak": "That opens the door for your bishop.",
+    "question": "Your bishop wants to look right across the board from g7. Which pawn has to step out of its way?"
+   },
+   {
+    "move": "Nc3",
+    "speak": "White's knight comes out, to help the e-pawn forward."
+   },
+   {
+    "move": "d5",
+    "speak": "You hit the middle at once. If White takes your pawn, your knight takes back.",
+    "question": "Don't let White's e-pawn come forward for free. Which pawn can hit the middle now?"
+   }
+  ]
+ },
+ "nimzo_indian": {
+  "end": "Their knight is stuck in front of their king. Next castle and get your own king safe.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight comes out. If White's e-pawn jumps two squares now, you can take it.",
+    "question": "White's e-pawn wants to go forward two squares. Which knight can stop that?"
+   },
+   {
+    "move": "c4",
+    "speak": "White takes more space."
+   },
+   {
+    "move": "e6",
+    "speak": "That opens the door for your bishop.",
+    "question": "Your bishop wants to come out on the queen's side. Which small pawn move lets it out?"
+   },
+   {
+    "move": "Nc3",
+    "speak": "White's knight comes out."
+   },
+   {
+    "move": "Bb4",
+    "speak": "Their knight can't move now, because their king is right behind it.",
+    "question": "Their knight has the king behind it. Which of your pieces can use that?"
+   }
+  ]
+ },
+ "queens_indian": {
+  "end": "Both your bishops have a way out. Next put one on b7, and castle soon.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight comes out. If White's e-pawn jumps two squares now, you can take it.",
+    "question": "White's e-pawn wants to go forward two squares. Which knight can stop that?"
+   },
+   {
+    "move": "c4",
+    "speak": "White takes more space."
+   },
+   {
+    "move": "e6",
+    "speak": "That opens the door for one of your bishops.",
+    "question": "Which small pawn move lets a bishop out, without blocking your knight?"
+   },
+   {
+    "move": "Nf3",
+    "speak": "White's knight comes out."
+   },
+   {
+    "move": "b6",
+    "speak": "Now your other bishop can come out on the side, and look right across the board.",
+    "question": "Your other bishop is stuck behind its pawns. Which pawn lets it out on the side?"
+   }
+  ]
+ },
+ "qgd": {
+  "end": "Your pawn in the middle is solid. Next bring out your knights, then castle.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "d5",
+    "speak": "Now their pawn can't go any further.",
+    "question": "How can you stop White's pawn from going any further?"
+   },
+   {
+    "move": "c4",
+    "speak": "White attacks your pawn from the side."
+   },
+   {
+    "move": "e6",
+    "speak": "Now your pawn has a friend behind it, and a bishop can come out.",
+    "question": "Your pawn needs a friend. Which pawn can guard it and let a bishop out?"
+   }
+  ]
+ },
+ "benoni_defense": {
+  "end": "You hit White's middle from the side. If White pushes past you, hit that pawn with your e-pawn.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight comes out. If White's e-pawn jumps two squares now, you can take it.",
+    "question": "White's e-pawn wants to go forward two squares. Which knight can stop that?"
+   },
+   {
+    "move": "c4",
+    "speak": "White takes more space."
+   },
+   {
+    "move": "c5",
+    "speak": "Your side pawn hits White's pawn in the middle.",
+    "question": "Which side pawn can hit White's pawn in the middle?"
+   },
+   {
+    "move": "d5",
+    "speak": "White pushes past you."
+   }
+  ]
+ },
+ "budapest_gambit": {
+  "end": "You offered a pawn to wake your pieces up. If White takes it, jump your knight to g4 and try to win it back.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight comes out. If White's e-pawn jumps two squares now, you can take it.",
+    "question": "White's e-pawn wants to go forward two squares. Which knight can stop that?"
+   },
+   {
+    "move": "c4",
+    "speak": "White takes more space."
+   },
+   {
+    "move": "e5",
+    "speak": "That's the Budapest. You offer a pawn so your pieces can get out fast.",
+    "question": "Here you offer a pawn in the middle, so your pieces can get out fast. Which one?"
+   }
+  ]
+ },
+ "albin_counter_gambit": {
+  "end": "You hit back instead of waiting. If White takes that pawn, push your d-pawn forward and get in their way.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "d5",
+    "speak": "Now their pawn can't go any further.",
+    "question": "How can you stop White's pawn from going any further?"
+   },
+   {
+    "move": "c4",
+    "speak": "White attacks your pawn from the side."
+   },
+   {
+    "move": "e5",
+    "speak": "That's the Albin. You hit White's pawn right back.",
+    "question": "White is attacking your pawn. Don't guard it. Which pawn can hit theirs instead?"
+   }
+  ]
+ },
+ "queens_pawn_opening_chigorin_v": {
+  "end": "Your pawn in the middle is solid, and nothing is in the way of your king. Castle next.",
+  "steps": [
+   {
+    "move": "d4",
+    "speak": "White puts a pawn in the middle."
+   },
+   {
+    "move": "d5",
+    "speak": "Now their pawn can't go any further.",
+    "question": "How can you stop White's pawn from going any further?"
+   },
+   {
+    "move": "Nc3",
+    "speak": "White's knight comes out."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Your knight comes out and helps guard your pawn.",
+    "question": "Bring out a knight that helps your pawn."
+   },
+   {
+    "move": "Bg5",
+    "speak": "White's bishop attacks your knight."
+   },
+   {
+    "move": "e6",
+    "speak": "Now your pawn has a friend behind it, and a bishop can come out.",
+    "question": "Which small pawn move helps your pawn and lets a bishop out?"
+   },
+   {
+    "move": "e4",
+    "speak": "White attacks your pawn again."
+   },
+   {
+    "move": "Be7",
+    "speak": "Your knight is free to move again, and you can castle.",
+    "question": "Your knight is stuck, because your queen is right behind it. Which piece can get in between?"
+   }
+  ]
+ },
+ "center_game": {
+  "end": "Your pieces are coming out. Next castle on the queen's side and get your king safe.",
+  "steps": [
+   {
+    "move": "e4",
+    "speak": "We start with the king's pawn. It takes space in the middle, and it lets your bishop and your queen out."
+   },
+   {
+    "move": "e5",
+    "speak": "They do the same."
+   },
+   {
+    "move": "d4",
+    "speak": "You hit their pawn right away.",
+    "question": "Hit their pawn straight away. Which pawn on your queen's side can do it?"
+   },
+   {
+    "move": "exd4",
+    "speak": "They take your pawn."
+   },
+   {
+    "move": "Qxd4",
+    "speak": "You have your pawn back, but your queen is out early.",
+    "question": "Take your pawn back."
+   },
+   {
+    "move": "Nc6",
+    "speak": "Their knight comes out and attacks your queen."
+   },
+   {
+    "move": "Qe3",
+    "speak": "Your queen is safe, and it still guards your pawn.",
+    "question": "Your queen is in danger. Where is it safe, and still guarding your e-pawn?"
+   },
+   {
+    "move": "Nf6",
+    "speak": "Their knight comes out and attacks your pawn."
+   },
+   {
+    "move": "Nc3",
+    "speak": "A knight is out, and your pawn has two guards now.",
+    "question": "Which piece can come out and help guard your e-pawn?"
+   },
+   {
+    "move": "Bb4",
+    "speak": "Their bishop holds your knight in place, because your king is right behind it."
+   },
+   {
+    "move": "Bd2",
+    "speak": "Your knight is free again, and you can castle on the queen's side.",
+    "question": "Free your knight. Which piece can get in between?"
+   },
+   {
+    "move": "O-O",
+    "speak": "They castle."
+   }
+  ]
+ },
+ "van_t_kruijs_opening": {
+  "end": "Your knights are out, and you're fighting for the middle. Next bring out your bishop, then castle.",
+  "steps": [
+   {
+    "move": "e3",
+    "speak": "We start quietly. This small pawn move lets a bishop out."
+   },
+   {
+    "move": "e5",
+    "speak": "They take the middle."
+   },
+   {
+    "move": "c4",
+    "speak": "Your pawn reaches into the middle from the side.",
+    "question": "Let's take some of the middle from the queen's side. Which pawn can do that?"
+   },
+   {
+    "move": "d6",
+    "speak": "They guard their pawn."
+   },
+   {
+    "move": "Nc3",
+    "speak": "Your knight comes out towards the middle.",
+    "question": "Bring out your knight on the queen's side."
+   },
+   {
+    "move": "Nf6",
+    "speak": "Their knight comes out."
+   },
+   {
+    "move": "Nf3",
+    "speak": "Your other knight comes out and attacks their pawn.",
+    "question": "Bring out your other knight, to where it attacks something."
+   },
+   {
+    "move": "g6",
+    "speak": "They make room for a bishop."
+   },
+   {
+    "move": "d4",
+    "speak": "You hit their pawn again, and you have your share of the middle.",
+    "question": "You're ready. Which pawn can hit their pawn in the middle?"
+   },
+   {
+    "move": "Bg7",
+    "speak": "Their bishop comes out on the side."
+   }
+  ]
  }
 }

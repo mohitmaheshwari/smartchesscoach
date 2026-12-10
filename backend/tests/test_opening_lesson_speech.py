@@ -43,6 +43,24 @@ def test_the_written_lines_still_match_the_lessons():
         assert all(step["speak"] for step in chapter["play"]), key
 
 
+def test_every_lesson_asks_and_only_on_the_students_move():
+    import asyncio
+    for key in sp._written():
+        plan = asyncio.run(_plan(key))
+        play = next(c for c in plan["chapters"] if c["key"] == "main_line")["play"]
+        asked = [i for i, step in enumerate(play) if step.get("ask")]
+        assert asked, key
+        assert {i % 2 for i in asked} == {0 if plan["player_color"] == "white" else 1}, key
+        assert all(play[i]["question"] for i in asked), key
+
+
+def test_todays_lesson_asks_nothing_new():
+    import asyncio
+    plan = asyncio.run(build_lesson_plan(None, "", "sicilian_najdorf"))
+    play = next(c for c in plan["chapters"] if c["key"] == "main_line")["play"]
+    assert not any(step.get("ask") for step in play)
+
+
 def test_a_note_becomes_a_sentence():
     assert sp.spoken("Nf3 — develops, attacks e5.") == "Develops, attacks e5."
     assert sp.spoken("d5. You challenge the middle.") == "You challenge the middle."
