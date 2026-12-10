@@ -115,6 +115,9 @@ services:
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-780116053739-2eh0431pndqofkbga1m0o7j35p3bklvt.apps.googleusercontent.com}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - GOOGLE_REDIRECT_URI=${GOOGLE_REDIRECT_URI:-https://chessguru.ai/api/auth/google/callback}
+      # Extra Google client IDs the phone app may sign in with, comma separated
+      # (routes/auth.py OUR_GOOGLE_CLIENTS has the known ones).
+      - GOOGLE_APP_CLIENT_IDS=${GOOGLE_APP_CLIENT_IDS:-}
       # ── Coaching rollout flags ──────────────────────────────────
       # These MUST be declared here to reach the container: the backend
       # takes an explicit environment list, so a value set only in .env is
