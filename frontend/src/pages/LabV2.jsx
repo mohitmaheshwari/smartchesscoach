@@ -1335,8 +1335,9 @@ const LabV2 = ({ user }) => {
 
   const coachWords = (
     <>
-          {/* One coach sentence leads; detailed analysis stays behind the game. */}
-          {reviewCoachLine(coachSummary) && (
+          {/* One coach sentence leads; detailed analysis stays behind the game.
+              The new phone review opens with its own. */}
+          {!phoneTwo && reviewCoachLine(coachSummary) && (
             <div className="px-5 pb-4 pt-1">
               <p
                 className="experience-coach-copy font-serif text-body md:text-lead leading-[1.3] tracking-[-0.01em] text-foreground/90 max-w-[780px]"
