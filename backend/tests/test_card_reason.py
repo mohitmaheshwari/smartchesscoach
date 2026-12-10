@@ -399,6 +399,85 @@ class TestComesStraightBack:
                               "Bxh2+", ["Kh1", "Be5"]) is None
 
 
+class TestTheBetterMoveIsNamed:
+    FEN = "4r1k1/1p1q1ppp/4pn2/1P6/2RP4/2P1Q2P/r2N1PP1/2R3K1 b - - 2 25"
+    LINES = dict(pv_after_played=["Rc5", "Qd7"], pv_after_best=["Qd3", "Rb2"])
+
+    @pytest.mark.parametrize("empty", [
+        "You reposition the queen; a more active try was available here.",
+        "You take the pawn.",
+        "You finally play Qxb5 — the plan you had been missing. Good."])
+    def test_a_caption_that_says_nothing_is_replaced(self, empty):
+        now = cr.reword(empty, fen_before=self.FEN, played_san="Qxb5", best_san="Nd5", **self.LINES)
+        assert now["caption"] == "You played Qxb5; Nd5 was stronger — it attacks the queen on e3."
+
+    def test_a_caption_that_forgot_it_gets_it(self):
+        now = cr.reword("Qxb5 was a small mistake.", fen_before=self.FEN, played_san="Qxb5",
+                        best_san="Nd5", **self.LINES)
+        assert now["caption"] == ("Qxb5 was a small mistake. Nd5 was better — it attacks the "
+                                  "queen on e3.")
+
+    def test_a_caption_that_names_it_is_left_alone(self):
+        assert cr.reword("Qxb5 was a small mistake. Nd5 was better.", fen_before=self.FEN,
+                         played_san="Qxb5", best_san="Nd5", **self.LINES) is None
+
+
+class TestWhatTheirReplyDoes:
+    def say(self, caption, fen, played, best, after_played, after_best):
+        now = cr.reword(caption, fen_before=fen, played_san=played, best_san=best,
+                        pv_after_played=after_played, pv_after_best=after_best)
+        return now["caption"] if now else caption
+
+    def test_a_check_that_wins_something_says_what(self):
+        assert self.say(
+            "Kd3 loses to Rd4+. Kc5 was better.", "8/1kpR4/p2P4/3Pp3/1PK1r3/8/8/8 w - - 1 46",
+            "Kd3", "Kc5", ["Rd4+", "Ke3", "Rxd5", "Rxc7+"], ["Kc8", "Rxc7+"]
+        ) == "Kd3 loses to Rd4+. After Ke3, Rxd5 takes your pawn on d5. Kc5 was better."
+
+    def test_a_check_that_wins_nothing_is_only_a_check(self):
+        assert self.say(
+            "Ba6 loses to Bg5+. Ne6 was better.",
+            "r1bk1r2/p2p3p/1p1p2p1/3Np3/3n4/3P4/PP5P/R1BK2R1 b - - 0 20",
+            "Ba6", "Ne6", ["Bg5+", "Kc8", "Rc1+", "Nc6"], ["Bh6", "Rf5"]
+        ) == "Ba6 lets Bg5+ come in with check. Ne6 was better."
+
+    def test_a_queen_taken_with_check_is_said_so(self):
+        assert self.say(
+            "Bxh6 loses to Rxe1+. h3 was better.",
+            "4rrk1/p1p2pp1/1p5p/8/8/4Bq2/P1P2P1P/3RQ1K1 w - - 0 21",
+            "Bxh6", "h3", ["Rxe1+", "Rxe1", "gxh6", "h3"], ["Re6", "Kh2"]
+        ) == "Bxh6 lets Rxe1+ take your queen on e1 with check. h3 was better."
+
+    def test_a_check_that_comes_either_way_is_not_the_reason(self):
+        assert self.say(
+            "c5 loses to Qf4+. cxb5 was better.",
+            "5rk1/3b1p1p/p4qp1/1p2p3/PPPpP1P1/3P3P/6BK/R2Q4 w - - 0 23",
+            "c5", "cxb5", ["Qf4+", "Kg1", "Qe3+", "Kh2"], ["axb5", "a5", "Qf4+", "Kh1"]
+        ).startswith("c5 was not the best move. cxb5 was better")
+
+    def test_taking_a_queen_is_not_a_skewer(self):
+        said = self.say(
+            "Qe4 allows Qxe4+, skewering your pawn on b7 — when it moves, your rook on a8 goes "
+            "too. Kh8 covers e4. When two of your pieces share a line, ask what happens if the "
+            "front one must move.",
+            "r7/1pBP1p1k/pb2r3/1P6/3p4/5q1p/P4P1K/1Q4R1 b - - 8 36",
+            "Qe4", "Kh8", ["Qxe4+", "Rxe4", "Bxb6", "Re2"], ["Bg3", "Rg8"])
+        assert said == ("Qe4 loses to Qxe4+. After Rxe4, Bxb6 takes your bishop on b6. "
+                        "Kh8 was better.")
+
+    def test_a_fork_you_can_take_is_only_a_trade(self):
+        assert self.say(
+            "Bxc5 allows Nxe4 forking your bishop on c5 and knight on f6. Nxc5 was better.",
+            "1q3rk1/p3bppp/Bp2pn2/2Pp4/4n1b1/1QP1PN2/PP1N1PPP/R3K2R b KQ - 0 14",
+            "Bxc5", "Nxc5", ["Nxe4", "Nxe4", "Bd3", "f5"], ["Qb5", "e5"]
+        ) == "Bxc5 lets them trade knights. Nxc5 was better."
+
+    def test_a_real_fork_is_left_alone(self):
+        caption = "Kc7 allows Nf7 forking your queen on d6 and rook on h8. Be8 was better."
+        assert self.say(caption, "2rk1b1r/pp1b2pp/3qp3/3pN2Q/8/8/PB3PPP/3R1RK1 b - - 6 18",
+                        "Kc7", "Be8", ["Nf7", "Qe7", "Rc1+", "Kb6"], ["Qg5+", "Qe7"]) == caption
+
+
 # ── the real game loop ──────────────────────────────────────────────────
 
 class _NoRows:
