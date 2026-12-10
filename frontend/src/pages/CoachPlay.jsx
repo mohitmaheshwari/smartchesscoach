@@ -1847,10 +1847,13 @@ const CoachPlay = ({ user }) => {
   useEffect(() => {
     if (!startAfterLesson) return;
     setStartAfterLesson(false);
-    // A game that could not start leaves the student on the start screen,
-    // which is where the reason is shown.
-    startGameRef.current?.({ gameMode: "coach" }).finally(() => setOpeningLesson(null));
+    startGameRef.current?.({ gameMode: "coach" });
   }, [startAfterLesson]);
+  // The lesson is over once its game begins, or when today's coached game is
+  // used up: the start screen is where that is explained.
+  useEffect(() => {
+    if (gameStarted || upgradeInfo) setOpeningLesson(null);
+  }, [gameStarted, upgradeInfo]);
 
   // Long-lived listeners and timers call only callbacks from the latest
   // committed render. Publishing here avoids both first-render closures and
@@ -2101,6 +2104,11 @@ const CoachPlay = ({ user }) => {
       const newUrl = `/play-with-coach?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}`;
       console.log("[CoachPlay] Setting URL to:", newUrl);
       window.history.replaceState({ gameMode: effectiveGameMode, sessionId: data.session?.session_id }, '', newUrl);
+
+      // A lesson can hand over a position where the coach is the one to move.
+      if (data.session?.experience_version === "unified_v1" && practiceMode && !data.is_player_turn) {
+        triggerCoachMove(data.session.session_id);
+      }
 
       // Clear all coaching state at game start (especially important for Play Mode)
       setCoachArrows([]);
@@ -4428,8 +4436,13 @@ const CoachPlay = ({ user }) => {
         lessonKey={openingLesson.key}
         color={openingLesson.color}
         objective={openingLesson.objective}
-        onExit={() => setOpeningLesson(null)}
+        starting={loading || startAfterLesson}
         onPlay={playTheLesson}
+        onPlayAnyway={() => {
+          setOpeningLesson(null);
+          startGame({ gameMode: "coach" });
+        }}
+        onExit={() => navigate("/home")}
       />
     );
   }

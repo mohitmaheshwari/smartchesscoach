@@ -32,8 +32,8 @@ export function pickLesson(plan) {
       side,
       own: Boolean(chapter.objective_key),
       objective: chapter.objective_key || null,
-      intro: firstSentences(chapter.coach_intro),
-      remember: (plan.chapters.find((c) => c.kind === "close")?.remember || [])[0] || null,
+      start: chapter.speak_start || null,
+      end: chapter.speak_end || null,
       // Stop at the last thing asked: what follows is only watching.
       steps: steps.slice(0, last + 1).map((step, i) => ({ ...step, asks: asks[i] })),
     };
@@ -41,8 +41,9 @@ export function pickLesson(plan) {
   return null;
 }
 
-const firstSentences = (text) =>
-  (String(text || "").match(/[^.!?]+[.!?]+/g) || [String(text || "")]).slice(0, 2).join("").trim();
+const saidAt = (step) => step?.speak || step?.say || "";
+// A move nobody has to find still gets its sentence read.
+const readingTime = (words) => Math.max(STEP_MS, 900 + words.length * 45);
 
 async function judge(step, fen, tried) {
   const stop = new AbortController();
@@ -72,7 +73,7 @@ async function judge(step, fen, tried) {
 
 /** An opening taught move by move on the Play with Coach board: the coach
  *  plays the other side, stops, asks, and the student finds the move. */
-const OpeningLessonRoom = ({ user, lessonKey, color, objective, onPlay, onExit }) => {
+const OpeningLessonRoom = ({ user, lessonKey, color, objective, starting, onPlay, onPlayAnyway, onExit }) => {
   const [plan, setPlan] = useState(null);
   const [failed, setFailed] = useState(false);
   const [phase, setPhase] = useState("intro"); // intro | moving | asking | found | done
@@ -98,6 +99,14 @@ const OpeningLessonRoom = ({ user, lessonKey, color, objective, onPlay, onExit }
   const steps = lesson?.steps || [];
   const next = steps[played];
   const before = steps[played - 1];
+  // Their own game starts on the position itself, not on move one.
+  const opening = lesson?.own ? steps.length - 1 : 0;
+  const ownStart = useRef(null);
+  useEffect(() => {
+    if (!lesson || ownStart.current === lesson) return;
+    ownStart.current = lesson;
+    setPlayed(opening);
+  }, [lesson, opening]);
   const fen = before?.fen || START_FEN;
 
   const step = useCallback(() => setPlayed((n) => n + 1), []);
@@ -113,9 +122,9 @@ const OpeningLessonRoom = ({ user, lessonKey, color, objective, onPlay, onExit }
       setPhase("asking");
       return undefined;
     }
-    const timer = setTimeout(step, STEP_MS);
+    const timer = setTimeout(step, played ? readingTime(saidAt(before)) : STEP_MS);
     return () => clearTimeout(timer);
-  }, [phase, next, step]);
+  }, [phase, next, step, played, before]);
 
   // The coach only knows a lesson was done if this page says so.
   useEffect(() => {
@@ -131,7 +140,8 @@ const OpeningLessonRoom = ({ user, lessonKey, color, objective, onPlay, onExit }
     tries.current += 1;
     setTried(null);
     step();
-    setPhase("found");
+    // One question is the whole lesson when it is from their own game.
+    setPhase(lesson.own ? "done" : "found");
   };
 
   const answer = async (move) => {
@@ -150,12 +160,13 @@ const OpeningLessonRoom = ({ user, lessonKey, color, objective, onPlay, onExit }
   };
   useEffect(() => () => { tries.current += 1; }, []);
 
-  const again = () => { setPlayed(0); setTried(null); setPhase("intro"); };
+  const again = () => { setPlayed(opening); setTried(null); setPhase("intro"); };
   const tryInGame = () => {
-    // Their own position when the lesson was about one; otherwise from the
-    // first move, so they have to remember the whole line themselves.
+    // Their own position when the lesson was about one, with the move they just
+    // found already played; otherwise from the first move, so they have to
+    // remember the whole line themselves.
     const at = lesson.own
-      ? steps[steps.length - 2]?.fen || START_FEN
+      ? steps[opening].fen
       : lesson.side === "white" ? START_FEN : steps[0].fen;
     onPlay({ fen: at, userColor: lesson.side, lesson: plan.opening_key, objective: lesson.objective });
   };
@@ -163,6 +174,7 @@ const OpeningLessonRoom = ({ user, lessonKey, color, objective, onPlay, onExit }
   const side = lesson?.side || color || "white";
   const theirs = side === "white" ? "black" : "white";
   const yours = phase === "asking";
+  const question = next?.question || next?.ask;
   const history = steps.slice(0, played).map((s, i) => ({
     move: s.san, by: sideOf(i) === side ? "player" : "coach",
   }));
@@ -172,53 +184,60 @@ const OpeningLessonRoom = ({ user, lessonKey, color, objective, onPlay, onExit }
   if (failed || (plan && !lesson)) {
     speech = (
       <Speech words="I don’t have a lesson ready for this opening yet. Let’s play a game instead.">
-        <Button className="mt-4 h-12 w-full text-base" onClick={onExit}>Play a game</Button>
+        <Button className="mt-4 h-12 w-full text-base" onClick={onPlayAnyway}>Play a game</Button>
       </Speech>
     );
   } else if (!lesson) {
     speech = <Speech words="Let me find your opening…" />;
   } else if (phase === "intro") {
     speech = (
-      <Speech words={lesson.own ? lesson.intro : `Let’s learn the ${lesson.name}. ${lesson.intro}`}>
+      <Speech
+        words={lesson.start
+          || `Let’s go through the ${lesson.name} together. You have ${lesson.side}, and I’ll play the other side.`}
+      >
         <Button className="mt-4 h-12 w-full text-base" onClick={() => setPhase("moving")} data-testid="lesson-start">
-          Start
+          {lesson.own ? "Let me try" : "Start"}
         </Button>
       </Speech>
     );
   } else if (phase === "moving") {
     now = "Watch the board";
-    speech = <Speech words={before?.say || "Watch how it starts."} />;
+    speech = <Speech words={saidAt(before) || "Watch how it starts."} />;
   } else if (phase === "asking") {
     now = "Your move";
     speech = (
-      <div>
-        {before?.say && !tried && <p className="pwc-room-small mb-3">{before.say}</p>}
-        <Speech words={tried ? tried.words || "Let me look…" : next.ask} after={tried?.words ? next.ask : null}>
-          <Button variant="ghost" className="-ml-3 mt-2 h-11 text-base" onClick={answered} data-testid="lesson-show-me">
-            Show me
-          </Button>
-        </Speech>
-      </div>
+      <Speech
+        words={tried ? tried.words || "Let me look…" : (!lesson.own && saidAt(before)) || question}
+        after={tried && !tried.words ? null : question}
+      >
+        <Button variant="ghost" className="-ml-3 mt-2 h-11 text-base" onClick={answered} data-testid="lesson-show-me">
+          Show me
+        </Button>
+      </Speech>
     );
   } else if (phase === "found") {
     now = "That’s the move";
     speech = (
-      <Speech words={before?.say || "Yes, that’s it."}>
+      <Speech words={saidAt(before) || "Yes, that’s it."}>
         <Button className="mt-4 h-12 w-full text-base" onClick={() => setPhase("moving")} data-testid="lesson-next">
           Next
         </Button>
       </Speech>
     );
   } else {
-    now = "Now it’s yours";
+    now = lesson.own ? "That’s the move" : "Now it’s yours";
     speech = (
       <Speech
-        words={lesson.own ? "That’s the move to remember." : `That’s how the ${lesson.name} starts.`}
-        after={lesson.remember}
+        words={lesson.own
+          ? saidAt(before) || "Yes, that’s the move."
+          : lesson.end || `That’s how the ${lesson.name} starts.`}
+        after={lesson.own ? "Now play on from here against me." : "Now try it against me."}
       >
-        <div className="mt-4 grid gap-2">
-          <Button className="h-12 text-base" onClick={tryInGame} data-testid="lesson-play">Try it in a game</Button>
-          <Button variant="ghost" className="h-11 text-base" onClick={again}>Go through it again</Button>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <Button className="h-12 text-base" onClick={tryInGame} disabled={starting} data-testid="lesson-play">
+            {starting ? "Starting…" : lesson.own ? "Play on" : "Play it now"}
+          </Button>
+          <Button variant="outline" className="h-12 text-base" onClick={again} disabled={starting}>Once more</Button>
         </div>
       </Speech>
     );
