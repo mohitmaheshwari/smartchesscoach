@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Depends, Body, Query, Response
 from pydantic import BaseModel
 from typing import Optional, List, Dict
 from datetime import datetime, timezone
+import json
 import logging
 import os
 import uuid
@@ -1539,8 +1540,9 @@ async def get_move_why(
         return {"found": False, "reason": "no_position"}
 
     # The card already gave its reason; the Why must be that reason. A proved
-    # one answers straight away, and a live answer about something else is not
-    # shown (services/card_reason.py).
+    # one answers straight away. A live answer about something else gives way to
+    # what is certainly true, the better move and its line
+    # (services/card_reason.py), and is logged: that list is what to fix next.
     from services import card_reason
     card = next(
         (c for c in ((analysis or {}).get("decryption_v5_data") or [])
@@ -1555,7 +1557,14 @@ async def get_move_why(
                 card_caption, answer.get("text"),
                 played_san=played_san, best_san=_better):
             return answer
-        return {"found": False, "reason": "nothing_more", "move_number": move_number,
+        logger.warning("[why_differs] %s", json.dumps({
+            "game_id": game_id, "move_number": move_number, "played": played_san,
+            "better": _better, "fen": fen_before, "card": card_caption,
+            "why": answer.get("text")}, ensure_ascii=False))
+        return {"found": False, "reason": "differs_from_card", "better_move": _better,
+                "line": card_reason.better_line(
+                    fen_before, _better, target.get("pv_after_best") or []),
+                "move_number": move_number,
                 "played_san": played_san, "fen_before": fen_before}
 
     _proved_why = (card.get("card_reason") or {}).get("why")

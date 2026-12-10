@@ -2158,7 +2158,7 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
 // The important case is `found: false`. It happens, it is correct, and
 // it must render as "we cannot show a clear reason" -- never as a
 // softer generated sentence. Filling that gap is the bug being removed.
-const WhyThisWasBad = ({ gameId, move, opponent, onArrows }) => {
+const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine }) => {
   const [state, setState] = useState("idle"); // idle | loading | done
   const [result, setResult] = useState(null);
 
@@ -2219,9 +2219,36 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows }) => {
     );
   }
 
-  // Anything it could add would be a different reason from the note's, or the
-  // note again. Neither helps, so the box goes (services/card_reason.py).
-  if (result?.reason === "nothing_more") return null;
+  // The engine's reason is not the note's, so neither is called the why. The
+  // better move and its line are true either way (services/card_reason.py).
+  if (result?.reason === "differs_from_card" && result.line?.length) {
+    const [better, ...then] = result.line;
+    return (
+      <div
+        className="mt-3 rounded-lg border border-sky-200 bg-white/80 p-3 space-y-2"
+        data-testid="why-better-line"
+      >
+        <p className="text-body text-gray-900 leading-relaxed">
+          Better was <span className="font-mono font-semibold text-emerald-700">{better}</span>.
+        </p>
+        {then.length > 0 && (
+          <p className="text-sm text-gray-700">
+            Then <span className="font-mono">{then.join(", ")}</span>.
+          </p>
+        )}
+        {onPlayLine && (
+          <button
+            type="button"
+            onClick={() => onPlayLine(result.line, move.fen_before)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium text-sky-800 bg-sky-50 border border-sky-200 hover:bg-sky-100 transition-colors"
+            data-testid="why-play-line"
+          >
+            ▶ Play it out
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (!result?.found) {
     // Deliberately blunt. See the note at the top of this component. The
@@ -2365,6 +2392,7 @@ const MoveCoachingCardV5 = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [socraticHintOpen, setSocraticHintOpen] = useState(false);
+  const [playingBetter, setPlayingBetter] = useState(false); // which line is on the board
   if (!move) return null;
 
   const isUser = move.is_user_move;
@@ -2710,6 +2738,7 @@ const MoveCoachingCardV5 = ({
             move={move}
             opponent={!isUser}
             onArrows={onWhyArrows}
+            onPlayLine={(line, fen) => { setPlayingBetter(true); onPlayCoachLine?.(line, fen); }}
           />
         )}
 
@@ -2760,7 +2789,7 @@ const MoveCoachingCardV5 = ({
             <div className="mt-2">
               {!isCoachLinePlaying && (
                 <button
-                  onClick={() => onPlayCoachLine && onPlayCoachLine(lineMoves, move.fen_before)}
+                  onClick={() => { setPlayingBetter(false); onPlayCoachLine?.(lineMoves, move.fen_before); }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 border border-amber-500/30"
                   data-testid="play-this-line-btn"
                 >
@@ -2771,7 +2800,8 @@ const MoveCoachingCardV5 = ({
                 <div className="rounded border border-amber-500/30 bg-amber-500/5 p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs uppercase tracking-wide text-amber-500 font-medium">
-                      {lineKind === "trap" ? "Trap line"
+                      {playingBetter ? "The better line"
+                        : lineKind === "trap" ? "Trap line"
                         : lineKind === "punishment"
                           ? (isUser ? "What happens next" : "Why it works")
                         : "Engine line"}
@@ -2789,7 +2819,7 @@ const MoveCoachingCardV5 = ({
                       collapsed to "1. h4  2. h5  3. g5" -- ply numbers reading
                       as move numbers, both sides mixed, no teaching. The board
                       animation is the value there, not the transcript. */}
-                  {shouldTranscribeLine(lineSteps) && (
+                  {!playingBetter && shouldTranscribeLine(lineSteps) && (
                   <ol className="space-y-0.5">
                     {lineSteps.map((s, i) => {
                       const isCurrent = i === (coachLineStepIndex ?? -1);

@@ -245,6 +245,32 @@ def same_reason(caption: Optional[str], other: Optional[str], *,
     return not (a and b) or bool(a & b)
 
 
+def better_line(fen_before: str, best_san: Optional[str], pv_after_best: Sequence[str],
+                plies: int = 4) -> List[str]:
+    """The better move and the moves that follow it, each legal on the board.
+
+    Stored lines start either with the better move or with the reply to it.
+    """
+    try:
+        board = chess.Board(fen_before)
+    except ValueError:
+        return []
+    first = _parse(board, best_san)
+    if first is None:
+        return []
+    rest = list(pv_after_best or [])
+    if rest and _parse(board, rest[0]) == first:
+        rest = rest[1:]
+    line: List[str] = []
+    for san in [best_san, *rest][:plies]:
+        move = _parse(board, san)
+        if move is None:
+            break
+        line.append(board.san(move))
+        board.push(move)
+    return line
+
+
 def why_answer(text: str, *, arrows: Optional[List[Dict[str, Any]]], played_san: str,
                best_san: Optional[str], move_number: int, fen_before: str) -> Dict[str, Any]:
     """The card's own reason, in the shape the Why button reads."""

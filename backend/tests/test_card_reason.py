@@ -103,7 +103,8 @@ class TestTheWhyButton:
             "game_analyses": {
                 "stockfish_analysis": {"move_evaluations": [{
                     "move_number": 23, "move": "Qc3", "fen_before": PIRC,
-                    "best_move": "a5", "evaluation": "mistake"}]},
+                    "best_move": "a5", "evaluation": "mistake",
+                    "pv_after_best": ["a6", "axb6", "axb5", "bxc7"]}]},
                 "decryption_v5_data": [dict(card, move_number=23, move_san="Qc3",
                                             is_user_move=True)]},
         }
@@ -145,12 +146,18 @@ class TestTheWhyButton:
             "card_reason": {"why": r["why"]}}, "something else")
         assert (out["text"], out["arrows"], asked) == (r["why"], r["arrows"], [])
 
-    def test_a_different_reason_is_not_shown(self, monkeypatch):
+    def test_a_different_reason_gives_the_better_move_and_is_logged(self, monkeypatch, caplog):
         out, _ = self._ask(monkeypatch, {
             "caption": "a5 was better — it attacks the bishop on b6."},
             "After Rxf5, you lose a rook.")
-        assert (out["found"], out["reason"]) == (False, "nothing_more")
+        assert (out["found"], out["reason"]) == (False, "differs_from_card")
+        assert (out["better_move"], out["line"]) == ("a5", ["a5", "a6", "axb6", "axb5"])
         assert "text" not in out
+        assert "[why_differs]" in caplog.text and "Rxf5" in caplog.text
+
+    @pytest.mark.parametrize("pv", [["a5", "a6"], ["a6"], ["a6", "Qh8"]])
+    def test_the_line_starts_with_the_better_move(self, pv):
+        assert cr.better_line(PIRC, "a5", pv) == ["a5", "a6"]
 
     def test_the_same_reason_is_shown(self, monkeypatch):
         out, _ = self._ask(monkeypatch, {
