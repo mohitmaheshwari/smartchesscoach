@@ -30,6 +30,10 @@ const OUTCOME_TONE = {
   revealed: "text-muted-foreground",
 };
 
+/* 409 means the lesson on screen is out of date. It is not an error to
+   swallow: the only recovery is to ask the coach for the page again. */
+class Stale extends Error {}
+
 async function post(path, body) {
   const res = await fetch(`${API}/home/lesson/${path}`, {
     method: "POST",
@@ -37,6 +41,7 @@ async function post(path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body || {}),
   });
+  if (res.status === 409) throw new Stale();
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
 }
@@ -59,10 +64,10 @@ function Demonstration({ item, onWatched }) {
           circles={(step.marks || []).map((square) => [square, "green"])}
           lastMove={step.last_move || undefined}
           vividArrows
-          viewOnly
+          squareTags
+                    viewOnly
           interactive={false}
           showDests={false}
-          showCoordinates={false}
         />
       </div>
       <div className="mt-5">
@@ -97,7 +102,7 @@ function Demonstration({ item, onWatched }) {
   );
 }
 
-export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
+export default function CoachLesson({ teach, onFinished, onFirstTouch, onConflict }) {
   const reduce = useReducedMotion();
   const [view, setView] = useState(teach?.session || null);
   const [said, setSaid] = useState(null);
@@ -124,9 +129,11 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
     setView(session);
     setSaid(null); setOutcome(null); setMarks([]); setFlash([]); setPick(null);
     if (session && !session.session_id) {
-      post("start", {}).then((next) => { if (live.current) setView(next); }).catch(() => {});
+      post("start", {})
+        .then((next) => { if (live.current) setView(next); })
+        .catch((err) => { if (err instanceof Stale) onConflict?.(); });
     }
-  }, [teach]);
+  }, [teach, onConflict]);
 
   const item = view?.current || null;
 
@@ -161,8 +168,9 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
         setFlash([]);
       }
       if (out.session) setView(out.session);
-    } catch {
-      /* the item stands; the student can try again */
+    } catch (err) {
+      if (err instanceof Stale) onConflict?.();
+      /* otherwise the item stands; the student can try again */
     } finally {
       busy.current = false;
     }
@@ -175,8 +183,9 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
       if (!live.current) return;
       setSaid(null); setOutcome(null); setMarks([]); setFlash([]); setPick(null);
       setView(next);
-    } catch {
-      /* leave the student where they are rather than on a blank item */
+    } catch (err) {
+      if (err instanceof Stale) onConflict?.();
+      /* otherwise leave the student where they are, not on a blank item */
     }
   };
 
@@ -198,7 +207,7 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
 
   if (finished) {
     return (
-      <section data-testid="home-lesson" className="mt-6">
+      <section data-testid="home-lesson" className="mt-4 sm:mt-6">
         <p className="text-lead leading-relaxed text-foreground">{view.summary?.say}</p>
         <button type="button" onClick={onFinished} className="cg-primary-action mt-6">
           Continue <ArrowRight className="h-4 w-4" aria-hidden />
@@ -208,7 +217,7 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
   }
 
   return (
-    <section data-testid="home-lesson" className="mt-6">
+    <section data-testid="home-lesson" className="mt-4 sm:mt-6">
       {view.count > 1 && (
         <p className="cg-eyebrow mb-3">
           {item.part}
@@ -225,9 +234,9 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
           onWatched={async () => { await answer({ watched: true }); await step("next"); }}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] xl:items-start xl:gap-8 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] 2xl:gap-10">
           {item.fen && (
-          <div className="order-2 experience-board-stage w-full max-w-[30rem] xl:order-1">
+          <div className="order-2 experience-board-stage w-full max-w-[24rem] xl:order-1 2xl:max-w-[30rem]">
             <LichessBoard
               fen={item.fen}
               arrows={flash.length ? flash : item.arrows || []}
@@ -237,13 +246,15 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
                 ...(pick ? [[pick, "yellow"]] : []),
               ]}
               vividArrows
-              /* Taps, not drags. `selectionOnly` is the one mode that makes
+          squareTags
+                        squareTags
+                          squareTags
+                          /* Taps, not drags. `selectionOnly` is the one mode that makes
                  chessground report a square without offering moves -- with
                  plain `interactive={false}` the select event never fires. */
               selectionOnly
               interactive={false}
               showDests={false}
-              showCoordinates={false}
               onSquareClick={onSquare}
             />
           </div>
@@ -253,7 +264,9 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
             <h3 className="font-heading text-xl font-semibold leading-snug tracking-tight text-foreground">
               {item.say}
             </h3>
-            {item.sub && (
+            {/* Once the coach has answered, the instruction that asked the
+                question is just the old prompt sitting under the reply. */}
+            {item.sub && !said && (
               <p className="mt-2 max-w-[54ch] text-body leading-relaxed text-muted-foreground">
                 {item.sub}
               </p>

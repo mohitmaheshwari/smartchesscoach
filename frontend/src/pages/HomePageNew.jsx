@@ -42,6 +42,7 @@ import CoachLesson from "@/components/Home/coach/CoachLesson";
 import CoachMoment from "@/components/Home/coach/CoachMoment";
 import { Focus, More, News, Noticed } from "@/components/Home/coach/HomeAside";
 import { API } from "@/App";
+import "@/styles/coach-palette.css";
 
 const EASE = [0.22, 1, 0.36, 1];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -172,6 +173,12 @@ export default function HomePageNew({ user }) {
   /* No board means a short page. Beside what, then? */
   const hasBoard = Boolean(data?.teach);
 
+  /* "Practise" and "Practise this" side by side, both going to the same
+     page. The main button wins; the card keeps its words. */
+  const focusIsDoNext = Boolean(
+    doNext?.href && data?.focus?.href && doNext.href === data.focus.href
+  );
+
   /* Is there anything to put beside the teaching moment? */
   const hasAside = Boolean(
     hasBoard && !failed && (data?.focus || data?.noticed?.length || data?.news?.length)
@@ -194,11 +201,16 @@ export default function HomePageNew({ user }) {
 
   return (
     <Layout user={user}>
-      <main className="experience-page cg-page cg-page--wide" data-testid="home-page">
+      <div
+        className="cg-coach-surface experience-page cg-page cg-page--wide"
+        data-testid="home-page"
+      >
         <div
           className={
-            hasBoard
+            hasAside
               ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] lg:gap-12 xl:gap-16"
+              : hasBoard
+              ? "mx-auto max-w-[62rem]"
               : "mx-auto max-w-[46rem]"
           }
         >
@@ -209,16 +221,26 @@ export default function HomePageNew({ user }) {
           transition={{ duration: 0.5, ease: EASE }}
           data-testid="home-greeting"
         >
-          <div className="flex items-center gap-2.5">
-            {/* The onboarding mark. There is no separate coach character in
-                the repo -- this is the face the student already knows. */}
+          {/* The onboarding mark. There is no separate coach character in
+              the repo -- this is the face the student already knows. On a
+              phone with a board below, the "Your coach" label is the first
+              thing pushing the board under the bottom bar, and the mark
+              beside the greeting already says it. */}
+          <div className={`flex items-center gap-2.5 ${hasBoard ? "hidden sm:flex" : ""}`}>
             <img src="/chessguru-logo.svg" alt="" className="h-7 w-7" />
             <p className="cg-eyebrow">Your coach</p>
           </div>
-          {/* The coach's own line, set in the editorial serif rather than the
+          {/* The coach's own line, set in Newsreader rather than the
               interface face: it is speech, not a page title. */}
-          <h1 className="mt-3 max-w-[24ch] font-serif text-3xl font-medium leading-[1.15] tracking-tight text-foreground sm:text-4xl">
-            {failed ? timeOfDayGreeting() : data?.greeting}
+          <h1
+            className={`max-w-[26ch] cg-editorial font-medium leading-[1.15] tracking-tight text-foreground sm:mt-3 sm:text-4xl ${
+              hasBoard ? "flex items-center gap-2.5 text-xl sm:block" : "mt-3 text-3xl"
+            }`}
+          >
+            {hasBoard && (
+              <img src="/chessguru-logo.svg" alt="" className="h-6 w-6 shrink-0 sm:hidden" />
+            )}
+            <span>{failed ? timeOfDayGreeting() : data?.greeting}</span>
           </h1>
         </motion.header>
 
@@ -234,23 +256,34 @@ export default function HomePageNew({ user }) {
               initial={reduce ? false : { opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: reduce ? 0 : 0.08, ease: EASE }}
-              className={`mt-7 rounded-panel border border-border p-5 shadow-e1 sm:mt-8 sm:p-7 ${
-                resting ? "bg-muted/30" : "bg-card"
-              }`}
+              /* Tighter on a phone when a board follows: every pixel above
+                 it decides whether the whole board clears the bottom bar. */
+              className={`rounded-panel border border-border shadow-e1 sm:mt-8 sm:p-7 ${
+                teach ? "mt-5 p-4" : "mt-7 p-5"
+              } ${resting ? "bg-muted/30" : "bg-card"}`}
             >
-              <div className="flex items-start gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-muted">
-                  <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h2 className="font-heading text-2xl font-semibold leading-snug tracking-tight text-foreground">
-                    {doNext.title}
-                  </h2>
-                  <p className="mt-2 max-w-[56ch] text-body leading-relaxed text-foreground/90">
-                    {doNext.why}
-                  </p>
+              {/* With a board under it this is a label, not a headline:
+                  the title, the reason, the panel's own heading and its
+                  question were four ways of saying one thing, and together
+                  they pushed the board off a phone screen. */}
+              {/* With a board under it the panel has its own label -- what
+                  we are working on, or which question of the check this is --
+                  and two labels stacked say one thing twice. */}
+              {teach ? null : (
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-muted">
+                    <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-heading text-2xl font-semibold leading-snug tracking-tight text-foreground">
+                      {doNext.title}
+                    </h2>
+                    <p className="mt-2 max-w-[56ch] text-body leading-relaxed text-foreground/90">
+                      {doNext.why}
+                    </p>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* The teaching is here from the moment the page opens. A
                   button in front of it only put the one thing to do below the
@@ -270,6 +303,7 @@ export default function HomePageNew({ user }) {
                   teach={teach}
                   onFirstTouch={markOpened}
                   onFinished={() => load({ keepBoard: false })}
+                  onConflict={() => load({ keepBoard: false })}
                 />
               )}
 
@@ -307,21 +341,21 @@ export default function HomePageNew({ user }) {
             nothing, so then the links run under the page instead. */}
         {hasAside ? (
           <aside className="min-w-0 lg:pt-14">
-            <Focus focus={data?.focus} />
+            <Focus focus={data?.focus} hideLink={focusIsDoNext} />
             <Noticed items={data?.noticed} />
             <News items={data?.news} />
             <More items={moreLinks} onTalk={() => setChatOpen(true)} />
           </aside>
         ) : (
-          <div className="min-w-0 lg:col-span-2">
+          <div className="min-w-0">
             {!failed && !hasBoard && (
               <>
-                <Focus focus={data?.focus} />
+                <Focus focus={data?.focus} hideLink={focusIsDoNext} />
                 <Noticed items={data?.noticed} />
                 <News items={data?.news} />
               </>
             )}
-            <More items={moreLinks} onTalk={() => setChatOpen(true)} compact={!hasBoard} />
+            <More items={moreLinks} onTalk={() => setChatOpen(true)} />
           </div>
         )}
         </div>
@@ -338,7 +372,7 @@ export default function HomePageNew({ user }) {
             fen={teach?.step?.fen || START_FEN}
           />
         )}
-      </main>
+      </div>
     </Layout>
   );
 }

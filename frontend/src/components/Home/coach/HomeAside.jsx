@@ -30,7 +30,9 @@ function Block({ children, delay = 0 }) {
   );
 }
 
-export function Focus({ focus }) {
+/* `hideLink`: the main button on Home already goes to this page, and two
+   ways to one place read as two different things. */
+export function Focus({ focus, hideLink = false }) {
   if (!focus) return null;
   return (
     <Block>
@@ -51,7 +53,7 @@ export function Focus({ focus }) {
           {focus.since && (
             <p className="text-meta uppercase text-muted-foreground">Since {focus.since}</p>
           )}
-          {focus.href && (
+          {focus.href && !hideLink && (
             <Link
               to={focus.href}
               className="inline-flex items-center gap-1.5 text-note font-semibold text-foreground transition-colors hover:text-primary"
@@ -122,16 +124,14 @@ export function News({ items }) {
   );
 }
 
-export function More({ items, onTalk, compact = false }) {
+export function More({ items, onTalk }) {
   if (!items?.length) return null;
-  /* On a page with no board these are the only things on it, so they must
-     not read as the main event. */
-  const row = compact
-    ? "flex flex-wrap gap-2"
-    : "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1";
-  const cell = compact
-    ? "inline-flex items-center gap-2 rounded-control border border-border px-3 py-2 text-note text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-    : "group flex w-full items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-note font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground";
+  /* Chips, always. Full-width bars made four quiet links look like the main
+     event, and the same links then read differently from one student's Home
+     to the next. */
+  const row = "flex flex-wrap gap-2";
+  const cell =
+    "inline-flex items-center gap-2 rounded-control border border-border px-3 py-2 text-note text-muted-foreground transition-colors hover:bg-card hover:text-foreground";
   return (
     <Block delay={0.1}>
       <nav data-testid="home-more" aria-label="Elsewhere in the academy">
@@ -146,9 +146,6 @@ export function More({ items, onTalk, compact = false }) {
                   className={`${cell} text-left`}
                 >
                   {item.label}
-                  {!compact && (
-                    <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
-                  )}
                 </button>
               </li>
             ) : (
@@ -158,9 +155,6 @@ export function More({ items, onTalk, compact = false }) {
                   className={cell}
                 >
                   {item.label}
-                  {!compact && (
-                    <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
-                  )}
                 </Link>
               </li>
             )

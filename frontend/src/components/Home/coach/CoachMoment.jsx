@@ -122,23 +122,24 @@ export default function CoachMoment({ teach, onFinished, onConflict, onFirstTouc
   const choices = !result && step.input === "choice" ? step.choices || [] : [];
 
   return (
-    <section data-testid="home-moment" className="mt-6">
+    <section data-testid="home-moment" className="mt-4 sm:mt-6">
       {/* On a phone the question comes first, so the thing to do is on screen
           without scrolling past a board. On a wide screen the board takes the
           room and the coach talks beside it. */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] xl:items-start xl:gap-8 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] 2xl:gap-10">
-        <div className="order-2 experience-board-stage w-full max-w-[32rem] xl:order-1">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] xl:items-start xl:gap-8 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] 2xl:gap-10">
+        <div className="order-2 experience-board-stage w-full max-w-[24rem] xl:order-1 2xl:max-w-[30rem]">
           <LichessBoard
             fen={showing.fen}
             orientation={teach.orientation === "black" ? "black" : "white"}
             lastMove={result?.last_move || undefined}
             arrows={result?.arrows || []}
             vividArrows
-            interactive={canMove}
+          squareTags
+                      squareTags
+                        interactive={canMove}
             viewOnly={!canMove}
             showDests={canMove}
             movableColor={canMove ? step.side_to_move : null}
-            showCoordinates={false}
             onMove={canMove ? onMove : undefined}
           />
         </div>
@@ -146,7 +147,7 @@ export default function CoachMoment({ teach, onFinished, onConflict, onFirstTouc
         <div className="order-1 min-w-0 xl:order-2">
           {teach.about && <p className="cg-eyebrow">{teach.about}</p>}
           {teach.say && (
-            <p className="mt-2 text-body leading-relaxed text-foreground">{teach.say}</p>
+            <p className="mt-1.5 text-body leading-relaxed text-foreground sm:mt-2">{teach.say}</p>
           )}
 
           <AnimatePresence mode="wait" initial={false}>
@@ -185,7 +186,7 @@ export default function CoachMoment({ teach, onFinished, onConflict, onFirstTouc
                 animate={{ opacity: 1, y: 0 }}
                 exit={reduce ? undefined : { opacity: 0 }}
                 transition={{ duration: 0.34, ease: EASE }}
-                className="mt-5"
+                className="mt-4 sm:mt-5"
               >
                 <p className="text-lead leading-relaxed text-foreground">{step.ask}</p>
 
