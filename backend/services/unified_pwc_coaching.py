@@ -13,6 +13,8 @@ from typing import Any, Dict, Mapping, Optional, Sequence
 
 import chess
 
+from services.focus_bridge import student_view_of_context
+
 logger = logging.getLogger(__name__)
 
 UNIFIED_DECISION_SOURCE = "pwc_unified_v1"
@@ -432,7 +434,7 @@ def _guardian_response(
         "cpLoss": int(eval_result.get("cp_loss") or 0) if eval_valid else 0,
         "bestMove": (eval_result.get("best_move") or None) if eval_valid else None,
     }
-    response["coachingContext"] = coaching_context
+    response["coachingContext"] = student_view_of_context(coaching_context)
     response["_engineEvidence"] = _engine_evidence(
         eval_result, eval_valid=eval_valid, move_quality=move_quality,
     )
@@ -697,7 +699,9 @@ async def evaluate_unified_pending(
         "commentary": None,
         "openingGuidance": None,
         "trapWarning": None,
-        "coachingContext": session_doc.get("coaching_context"),
+        "coachingContext": student_view_of_context(
+            session_doc.get("coaching_context")
+        ),
         "visual": {
             "arrows": decision.get("arrows") or [],
             "highlightSquares": decision.get("highlight_squares") or [],
@@ -740,16 +744,23 @@ async def answer_unified_help(
         raise ValueError("unknown coach help action")
 
     coaching_context = session_doc.get("coaching_context") or {}
-    primary = coaching_context.get("primary_focus") or {}
     if action == "focus_check":
+        view = student_view_of_context(coaching_context) or {}
+        primary = view.get("primary_focus") or {}
         instruction = str(primary.get("instruction_text") or "").strip()
         if instruction:
             answer = instruction
             source = "canonical_focus"
         else:
+            # Only a student with no focus has a message of his own here.
+            own_words = (
+                (view.get("evidence") or {}).get("message")
+                if view.get("state") == "no_focus" else None
+            )
             answer = str(
-                (coaching_context.get("evidence") or {}).get("message")
-                or "I’m still learning what deserves to become your main focus."
+                own_words
+                or "I haven’t picked one thing for you yet. Tell me what "
+                   "you’re looking at and we’ll work it out."
             ).strip()
             source = "canonical_focus_evidence"
         return {
@@ -835,7 +846,9 @@ def build_unified_postgame_summary(
     session_doc: Mapping[str, Any],
 ) -> Dict[str, Any]:
     """Project one honest postgame story from stored canonical evidence."""
-    coaching_context = session_doc.get("coaching_context") or {}
+    coaching_context = student_view_of_context(
+        session_doc.get("coaching_context")
+    ) or {}
     next_action = coaching_context.get("next_action") or {}
     if session_doc.get("game_mode") == "play":
         return {

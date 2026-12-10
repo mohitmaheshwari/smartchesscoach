@@ -35,6 +35,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from routes.auth import get_current_user
+from services.request_limits import RequestLimit, caller_address
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -51,6 +52,10 @@ MAX_EVENT_NAME = 64
 MAX_PROPS = 24
 MAX_KEY_LENGTH = 48
 MAX_VALUE_LENGTH = 200
+
+# Counted in events, because a single call may carry fifty. A class of thirty
+# behind one school address gets a hundred events a minute each.
+EVENTS_LIMIT = RequestLimit(limit=3000, window_seconds=60)
 
 
 def set_db(database):
@@ -134,6 +139,9 @@ async def record_product_events(payload: EventBatch, request: Request):
     """
     events = _clean_batch(payload.events)
     if not events or db is None:
+        return {"stored": 0}
+    if not EVENTS_LIMIT.allow(caller_address(request), cost=len(events)):
+        # Dropped, not refused: a beacon must never look like a fault.
         return {"stored": 0}
 
     now = datetime.now(timezone.utc)

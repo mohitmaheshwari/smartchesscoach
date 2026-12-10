@@ -16,6 +16,7 @@ scoreboards all read the same struct.
 """
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -480,10 +481,7 @@ async def get_pic_focus_projection(
                 "baseline": stored_baseline,
                 "since_focus": stored_recent,
                 "verdict": "measurement_pending",
-                "message": (
-                    "I’m checking your past games again. Your lesson is saved, "
-                    "and I won’t judge your progress until the check is finished."
-                ),
+                "message": RECHECKING_GAMES_MESSAGE,
             },
             "next_action": {
                 "type": "practice",
@@ -604,12 +602,9 @@ async def get_pic_focus_projection(
             "baseline": stored_baseline,
             "since_focus": recent,
             "verdict": "measurement_pending",
-            "message": (
-                "We have comparable decisions, but the improvement rule is "
-                "not locked yet. No progress claim has been made."
-                if recent["decisions"] > 0
-                else "No comparable decision evidence since this focus started."
-            ),
+            # The codes above say where measuring has got to. That is for us:
+            # a student has nothing to do with it.
+            "message": None,
         },
         "next_action": next_action,
     }
@@ -777,6 +772,109 @@ def validate_coaching_context(context: Dict[str, Any]) -> Dict[str, Any]:
     return context
 
 
+# The one sentence a student with a focus may read about the measuring: his
+# past games are being checked again, so his lesson is paused, not lost.
+RECHECKING_GAMES_MESSAGE = (
+    "I’m checking your past games again. Your lesson is saved, "
+    "and I won’t judge your progress until the check is finished."
+)
+
+# Our words about our own bookkeeping. A saved game keeps the coaching context
+# it was started with, so removing a note where it was written does not remove
+# it from the games already holding a copy (2026-12-10: a student asked "what
+# should I check?" and was told "No teaching claim has been invented").
+_STAFF_NOTE_RX = re.compile(
+    r"\bverified\b|\bevidence\b|\bclaim(?:s|ed)?\b|\bcomparable\b"
+    r"|improvement rule|not locked",
+    re.I,
+)
+_SEVERITY_SHARE_RX = re.compile(r"\s*\(\d+(?:\.\d+)?%[^)]*\)")
+_OLD_BUTTONS = {
+    "Review the evidence": "Look at my games",
+    "Build my coaching evidence": "Add my games",
+}
+
+
+def _student_message(context: Dict[str, Any]) -> Optional[str]:
+    """The evidence message, when it was written for the student."""
+    message = str((context.get("evidence") or {}).get("message") or "").strip()
+    if not message:
+        return None
+    if message == RECHECKING_GAMES_MESSAGE:
+        return message
+    if context.get("state") not in ("no_focus", "pic_outcome"):
+        return None
+    return None if _STAFF_NOTE_RX.search(message) else message
+
+
+def _student_primary(primary: Dict[str, Any]) -> Dict[str, Any]:
+    """The focus under its student name, with something to do."""
+    from services.coaching_objective import objective_title
+    from services.session_goal_service import _FOCUS_GOALS
+
+    out = dict(primary)
+    topic = str(out.get("topic_key") or "").strip()
+    raw = str(out.get("label") or "")
+    label = _SEVERITY_SHARE_RX.sub("", raw).strip()
+    # Renamed only when it is our own name for the topic. The builder may have
+    # handed the focus over to the student's habit, and that name must stay
+    # with the habit's words.
+    ours = label.lower() in ("", topic.replace("_", " "))
+    out["label"] = (
+        (objective_title(topic) if ours or label != raw else None)
+        or label or None
+    )
+    if not str(out.get("instruction_text") or "").strip():
+        goal = _FOCUS_GOALS.get(topic)
+        if goal:
+            out["instruction_text"] = goal
+            out["instruction_is_verified"] = False
+            out["instruction_source"] = "focus"
+    return out
+
+
+def _student_button(action: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(action)
+    out["label"] = _OLD_BUTTONS.get(out.get("label"), out.get("label"))
+    return out
+
+
+def student_view_of_context(
+    context: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """The context as a student may read it, whenever it was saved.
+
+    Pure: the saved copy is never changed, so what the opponent and the
+    progress records read off it stays exactly as it was.
+    """
+    if not context:
+        return context
+    view = dict(context)
+    if isinstance(view.get("evidence"), dict):
+        view["evidence"] = dict(view["evidence"], message=_student_message(view))
+    if isinstance(view.get("primary_focus"), dict):
+        view["primary_focus"] = _student_primary(view["primary_focus"])
+    if isinstance(view.get("supporting_focuses"), list):
+        view["supporting_focuses"] = [
+            dict(item, label=_SEVERITY_SHARE_RX.sub(
+                "", str(item.get("label") or "")).strip())
+            if isinstance(item, dict) else item
+            for item in view["supporting_focuses"]
+        ]
+    if isinstance(view.get("next_action"), dict):
+        view["next_action"] = _student_button(view["next_action"])
+    surface = view.get("surface_context")
+    assignment = surface.get("assignment") if isinstance(surface, dict) else None
+    if isinstance(assignment, dict):
+        assignment = _student_button(assignment)
+        assignment["instruction_text"] = (
+            assignment.get("instruction_text")
+            or (view.get("primary_focus") or {}).get("instruction_text")
+        )
+        view["surface_context"] = dict(surface, assignment=assignment)
+    return view
+
+
 def coaching_context_visible_in_mode(
     context: Optional[Dict[str, Any]], game_mode: str
 ) -> Optional[Dict[str, Any]]:
@@ -810,7 +908,8 @@ def _no_focus_surface_context(
             "focus_evidence_state": "unavailable",
             "primary_matches": [],
             "supporting_matches": [],
-            "message": "I need a verified focus before comparing this game against it.",
+            # No focus, nothing to compare: the spot on the page stays empty.
+            "message": None,
         }
     if surface == "training":
         return {
@@ -842,7 +941,7 @@ def _no_focus_message(analysed_games: Optional[int]) -> Dict[str, Any]:
             "message": ("I need a few more analysed games before choosing "
                         "your main focus."),
             "next_action": {"type": "review", "href": "/import",
-                            "label": "Build my coaching evidence"},
+                            "label": "Add my games"},
         }
     return {
         "message": ("I have not settled on your main focus yet. Your games "
@@ -1043,9 +1142,9 @@ async def _build_review_surface_context(
     else:
         state = "not_observed"
         message = (
-            "This game did not give us a verified chance to test your focus. "
-            "That does not mean the problem is fixed. Keep using the same "
-            "check until later games give us real chances to measure it."
+            "What you're working on didn't come up in this game. "
+            "That does not mean the problem is fixed, so keep doing the same "
+            "check in your next games."
         )
     return {
         "game_id": game_id,
@@ -1171,25 +1270,20 @@ async def build_coaching_context(
         evidence = {
             "eligibility": "verified_focus_missing_instruction",
             "verdict": "measurement_pending",
-            "message": (
-                "This focus is verified, but it does not yet have a verified "
-                "instruction. No teaching claim has been invented."
-            ),
+            "message": None,
         }
         # Measured in a sandbox against production on 2026-12-09: of the 61
         # students with an authorized focus, only 2 carry an
         # `instruction_text`. `CanonicalFocusRail` renders that field as the
         # one sentence telling a student what to do, so for the other 59 the
-        # rail showed a topic label, "no teaching claim has been invented" and
-        # a link to /lab -- it never said what to work on. Home is supposed to
-        # answer exactly that.
+        # rail showed a topic label, an internal note and a link to /lab -- it
+        # never said what to work on. Home is supposed to answer exactly that.
         #
         # So give them the objective the coach itself teaches and practice
         # itself serves, from the one shared reader. These words are not an
         # invented teaching claim: they are either the focus topic's own
         # generic thinking goal or the student's measured habit rule, and
-        # neither asserts that anything has improved. The evidence message
-        # above is left untouched, so no improvement is claimed.
+        # neither asserts that anything has improved.
         goal = await _objective_for(db, user_id)
         # A focus nothing can practise (time_management) gives way to the habit
         # his games show. The name has to give way with the words, or the rail
@@ -1224,17 +1318,14 @@ async def build_coaching_context(
             next_action = {
                 "type": "review",
                 "href": "/lab",
-                "label": "Review the evidence",
+                "label": "Look at my games",
             }
     else:
         pic_evidence = (pic or {}).get("evidence") or {}
         evidence = {
             "eligibility": (pic or {}).get("proof_eligibility") or "verified",
             "verdict": pic_evidence.get("verdict") or "measurement_pending",
-            "message": pic_evidence.get("message") or (
-                "Your instruction is ready. Improvement is not claimed until "
-                "comparable later-game evidence exists."
-            ),
+            "message": pic_evidence.get("message"),
         }
         if pic and evidence["verdict"] not in (None, "measurement_pending"):
             state = "pic_outcome"
@@ -1277,7 +1368,7 @@ async def build_coaching_context(
             next_action,
         ),
     }
-    return validate_coaching_context(context)
+    return validate_coaching_context(student_view_of_context(context))
 
 
 def _days_between(a, b) -> Optional[int]:

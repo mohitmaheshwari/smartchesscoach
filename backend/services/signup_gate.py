@@ -66,19 +66,16 @@ async def record_request(
     note: str = "",
     source: str = "landing",
 ) -> Dict[str, Any]:
-    """Upsert a waitlist request. Re-requesting is not an error and never
-    downgrades someone who has already been invited."""
+    """Keep a waitlist request. Asking again is not an error, but the form is
+    public and the email on it is unproven, so a repeat changes nothing the
+    first person wrote and never downgrades someone already invited."""
     addr = normalise_email(email)
     now = datetime.now(timezone.utc).isoformat()
     existing = await db[WAITLIST_COLLECTION].find_one({"email": addr}, {"_id": 0})
     if existing:
         await db[WAITLIST_COLLECTION].update_one(
             {"email": addr},
-            {"$set": {
-                "name": name or existing.get("name") or "",
-                "note": note or existing.get("note") or "",
-                "last_requested_at": now,
-            }},
+            {"$set": {"last_requested_at": now}},
         )
         return {"email": addr, "status": existing.get("status") or STATUS_PENDING,
                 "already_requested": True}
