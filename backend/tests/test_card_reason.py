@@ -441,7 +441,8 @@ class TestWhatTheirReplyDoes:
             "Ba6 loses to Bg5+. Ne6 was better.",
             "r1bk1r2/p2p3p/1p1p2p1/3Np3/3n4/3P4/PP5P/R1BK2R1 b - - 0 20",
             "Ba6", "Ne6", ["Bg5+", "Kc8", "Rc1+", "Nc6"], ["Bh6", "Rf5"]
-        ) == "Ba6 lets Bg5+ come in with check. Ne6 was better."
+        ) == ("Ba6 lets Bg5+ come in with check, and you can't take it. Ne6 was better \u2014 then "
+              "your knight can take their bishop if it checks on g5.")
 
     def test_a_queen_taken_with_check_is_said_so(self):
         assert self.say(
@@ -1004,6 +1005,69 @@ class TestReasonsForTheLiveCoach:
             "it brings out your knight")
         # Their reply takes something: there is a sharper story than that.
         assert self.why(fen, "Nd4", "Nbc3", ["Bxd4"]) != "it brings out your knight"
+
+
+class TestWhatACheckDoes:
+    """"lets Qe6+ come in with check" was never a reason (2026-12-10)."""
+
+    def say(self, fen, played, best, line, line_best=(), rest=None):
+        text = f"{played} lets {line[0]} come in with check. {best} was better."
+        said = cr.reword(text, fen_before=fen, played_san=played, best_san=best,
+                         pv_after_played=line, pv_after_best=list(line_best))
+        return said["caption"] if said else text
+
+    def test_two_checks_and_the_second_wins_the_rook(self):
+        assert self.say("4r3/ppp1n2p/1b1p1Q1k/8/3P3N/2P5/PP4PP/6K1 b - - 0 24", "Ng6", "Kh5",
+                        ["Nf5+", "Kh5", "Ng7+", "Kh6"]).startswith(
+            "Ng6 loses to Nf5+. After Kh5, Ng7 attacks your king and your rook on e8 at once.")
+
+    def test_the_rook_for_a_knight(self):
+        assert "After Rxf3, Rxf3 takes your rook on f3. That is your rook for their knight." in (
+            self.say("5r1k/1p2N2p/p3p1p1/4R3/3q3n/6R1/PP3P2/4Q1K1 w - - 0 34", "Rxe6", "Re4",
+                     ["Nf3+", "Rxf3", "Rxf3", "Qe5+"]))
+
+    def test_the_check_can_be_taken_after_the_better_move(self):
+        assert self.say("4rr2/ppp3pp/1bnp2k1/3Q4/3P4/2P2N2/PP4PP/5RK1 b - - 7 20", "Ne7", "a6",
+                        ["Qe6+", "Rf6", "Qe4+", "Rf5"]) == (
+            "Ne7 lets Qe6+ come in with check, and you can't take it. a6 was better \u2014 then "
+            "Qe6+ is no good, because your rook takes it.")
+
+    def test_a_piece_with_nowhere_to_go(self):
+        assert "f4 attacks your bishop on e5, and it has nowhere safe to go." in self.say(
+            "r2q3r/p1k4p/2p2p2/2NpbQ2/2p5/2P5/PP3PPP/R3R1K1 b - - 2 20", "Qd6", "Qc8",
+            ["Ne6+", "Kb7", "f4", "Rae8"])
+
+    def test_the_rooks_come_off(self):
+        assert "Kd3 lets Rd1+ force a trade of rooks." in self.say(
+            "8/8/6p1/5pk1/3R3p/2K5/8/5r2 w - - 0 57", "Kd3", "Rd7",
+            ["Rd1+", "Ke3", "Rxd4", "Kxd4"])
+
+    def test_it_runs_away_with_check(self):
+        assert self.say("8/4N3/3p2k1/p3p1p1/2P1P1Pr/1r1P2K1/5P2/3R4 b - - 1 47", "Kf6", "Kf7",
+                        ["Nd5+", "Ke6", "Ra1", "Rh7"]).startswith(
+            "Kf6 attacks the knight on e7, but it gets away with check: Nd5+.")
+
+    def test_round_in_a_circle(self):
+        assert self.say("7r/p1p2k2/1p1b4/3P4/6p1/2N2p2/P1PB1P2/4R1K1 w - - 2 36", "Ne4", "Re4",
+                        ["Bh2+", "Kf1", "Bf4", "Kg1", "Bh2+", "Kf1", "Bf4", "Kg1"]).startswith(
+            "After Ne4, they can repeat Bh2+ and Bf4 again and again, so the game is only a draw.")
+
+    def test_a_check_that_comes_either_way_is_dropped(self):
+        assert self.say("rnbk3r/ppp2pbp/6p1/4P3/2P1P1n1/2N2N2/PP4PP/R1B1KB1R b KQ - 2 9", "Nxe5",
+                        "Be6", ["Bg5+", "Ke8", "Nd5", "Nxf3+"]) == (
+            "You played Nxe5; Be6 was stronger.")
+
+    def test_both_moves_offer_the_same_trade(self):
+        assert self.say("2r1kb1r/pp1bq1pp/4p3/3pQ3/8/5N2/PB3PPP/3R1RK1 b - - 2 16", "Qd6", "Qf6",
+                        ["Qh5+", "Kd8", "Ng5", "Be8"], ["Qe2", "Qf5", "Rc1", "Rxc1"]) == (
+            "You played Qd6; Qf6 was stronger.")
+
+    def test_counting_the_middle_is_no_reason(self):
+        said = cr.reword("Nxe5 was a mistake. Be6 was better. Opponent attacks the center 6 times; "
+                         "you attack it 1 time.", pv_after_played=[], pv_after_best=[],
+                         fen_before="rnbk3r/ppp2pbp/6p1/4P3/2P1P1n1/2N2N2/PP4PP/R1B1KB1R b KQ - 2 9",
+                         played_san="Nxe5", best_san="Be6")
+        assert "center" not in said["caption"]
 
 
 class TestABlackPlayersOwnMate:
