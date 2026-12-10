@@ -75,7 +75,7 @@ from services.severity import classify_severity_practical
 #
 # v9, 2026-12-10: a win that let a quicker mate go by is no longer titled
 # "A clean win".
-SCHEMA_VERSION = "game_story.v11"
+SCHEMA_VERSION = "game_story.v13"
 
 MAX_MOMENTS = 3          # the headline plus two
 MAX_SPANS = 2
@@ -584,7 +584,7 @@ def attach_plan(
     """
     try:
         from services.game_ledger import build_ledger, opening_phase_exit_move
-        from services.game_opening_words import opening_words
+        from services.game_opening_words import opening
         from services.game_outcome import user_outcome
         from services.game_story_plan import plan_story
         from services.opening_normalizer import normalize_opening
@@ -610,9 +610,13 @@ def attach_plan(
 
         story["ledger"] = ledger
         story["plan"] = plan_story(ledger, names=names)
-        # What the coach says before opening the game (the phone's first screen).
-        story["plan"]["opening_words"] = opening_words(
-            ledger, move_evaluations, game.get("user_color") or "white")
+        # What the coach says before opening the game (the phone's first
+        # screen), and the moves that Start then walks through.
+        said = opening(ledger, move_evaluations, game.get("user_color") or "white")
+        story["plan"]["opening_words"] = said["words"]
+        story["plan"]["opening_moments"] = said["moments"]
+        story["plan"]["opening_closing"] = said["closing"]
+        story["plan"]["opening_more"] = said["more"]
         story["tags"] = derive_game_tags(ledger, story["plan"], game=game, observations=observations)
     except Exception:
         import logging

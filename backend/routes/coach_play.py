@@ -694,6 +694,23 @@ async def _review_of_this_game(user_id: str, session_id: str) -> Optional[str]:
     return f"/game/{game['game_id']}" if game and game.get("game_id") else None
 
 
+async def _review_once_written(user_id: str, session: Dict) -> Optional[str]:
+    """The link to the game that has just ended, waiting a moment for its row.
+
+    On the second page the last words no longer wait for the game to be gone
+    through, so they can be asked for before the row is there. It is written
+    within a few tenths of a second; a game too short to be kept has none.
+    """
+    if len(session.get("move_history") or []) < 4:
+        return None
+    for _ in range(10):
+        href = await _review_of_this_game(user_id, session.get("session_id"))
+        if href:
+            return href
+        await _asyncio.sleep(0.1)
+    return None
+
+
 @router.get("/welcome")
 async def get_coach_welcome(user: User = Depends(get_current_user)):
     """What the coach says on the second page before a game; often nothing."""
@@ -1935,7 +1952,13 @@ async def end_coach_play_session(
 
         # Promote AFTER end_coach_session so result/status are set
         try:
-            await _promote_session_to_game(db, session_id, user.user_id)
+            if session_doc.get("pwc2"):
+                # They have resigned: say so now, and go through the game behind.
+                _asyncio.create_task(
+                    _promote_quietly(db, session_id, user.user_id)
+                )
+            else:
+                await _promote_session_to_game(db, session_id, user.user_id)
         except Exception as e:
             logger.warning(f"[COACH] Session-to-game promotion failed (non-fatal): {e}")
 
@@ -1945,7 +1968,17 @@ async def end_coach_play_session(
                 "user_id": user.user_id,
             })
             if ended_session:
-                if ended_session.get("experience_version") == "unified_v1":
+                if ended_session.get("pwc2"):
+                    from services import unified_pwc_coaching_2
+
+                    unified_pwc_coaching_2.attach_unified_postgame_to_end_result(
+                        result=result,
+                        session_doc=ended_session,
+                        review_href=await _review_once_written(
+                            user.user_id, ended_session
+                        ),
+                    )
+                elif ended_session.get("experience_version") == "unified_v1":
                     _unified_coaching(ended_session).attach_unified_postgame_to_end_result(
                         result=result,
                         session_doc=ended_session,
@@ -9872,6 +9905,16 @@ async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, 
         return False
 
 
+async def _promote_quietly(db, session_id: str, user_id: str) -> None:
+    """Keep the finished game, behind the student's back. Nobody is waiting on
+    it, so a failure is written down rather than lost with the task."""
+    try:
+        await _promote_session_to_game(db, session_id, user_id)
+    except Exception as e:                                    # noqa: BLE001
+        logger.warning("[COACH] Session-to-game promotion failed for %s: %s",
+                       session_id[:8], e)
+
+
 async def _promote_and_analyze_completed_game(db, session_id: str, user_id: str):
     """Play Mode's game-end analysis — the promote-to-Lab + full postgame
     analysis that Coach Mode gets for free via _process_move_and_respond.
@@ -12300,6 +12343,21 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
     )
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+
+    # The second page shows the coach's last words and nothing else from here,
+    # and those are already written on the game. Going through the whole game
+    # again before saying them kept the student waiting at the one moment they
+    # listen hardest; that work follows behind, where the game ended.
+    if session.get("pwc2"):
+        return {
+            "has_data": True,
+            "session_id": session_id,
+            "result": session.get("result", "unknown"),
+            "unified_summary": _unified_coaching(session).build_unified_postgame_summary(
+                session_doc=session,
+                review_href=await _review_once_written(user.user_id, session),
+            ),
+        }
 
     move_history = session.get("move_history", [])
     user_color = session.get("user_color", "white")

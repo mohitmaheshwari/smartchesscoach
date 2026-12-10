@@ -353,6 +353,7 @@ const LabV2 = ({ user }) => {
   const { gameId } = useParams();
   const navigate = useNavigate();
   const reviewTwo = usePageTwo("review_2", user?.user_id);
+  const playTwo = usePageTwo("play_2", user?.user_id);
   const isPhone = useIsPhone();
   const [wantsNew, setWantsNew] = useRememberedChoice(
     user?.user_id ? `cg-phone-review-2:${user.user_id}` : null);
@@ -1334,8 +1335,9 @@ const LabV2 = ({ user }) => {
 
   const coachWords = (
     <>
-          {/* One coach sentence leads; detailed analysis stays behind the game. */}
-          {reviewCoachLine(coachSummary) && (
+          {/* One coach sentence leads; detailed analysis stays behind the game.
+              The new phone review opens with its own. */}
+          {!phoneTwo && reviewCoachLine(coachSummary) && (
             <div className="px-5 pb-4 pt-1">
               <p
                 className="experience-coach-copy font-serif text-body md:text-lead leading-[1.3] tracking-[-0.01em] text-foreground/90 max-w-[780px]"
@@ -1484,6 +1486,7 @@ const LabV2 = ({ user }) => {
               coachReview={coachReview}
               onPlayBestLine={playBestLine}
               phoneTwo={phoneTwo}
+              playHref={playTwo ? "/play-with-coach-2" : "/play-with-coach"}
               reviewEnd={reviewEnd}
             />
           </div>

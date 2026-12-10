@@ -111,6 +111,31 @@
   max-width: 34rem;
 }
 
+/* A board that is REDRAWN in place has the question about it further down
+   the column than a fresh board does -- his answer and the coach's reply sit
+   between them. On a short window the two stop fitting together, and a
+   question off the bottom of the screen is a question he never answers, so
+   the board gives up the difference instead. Measured on a 1280x720 laptop,
+   where the question was 194px below the fold.
+   Only on a redraw: today's talks put their question directly under the
+   board, and `cg-talk-redrawn` is never on them.
+   The room left over is for the whole reply AND a gap under it: with the
+   board at its full 34rem on a 1440x900 screen the last line sat flush on
+   the bottom edge, which reads as cut even though it is not. */
+@media (max-height: 960px) {
+  .cg-coach-surface .cg-talk-redrawn .cg-talk-board {
+    max-width: min(34rem, calc(100vh - 25rem));
+  }
+}
+
+/* On a phone the menu bar is fixed over the foot of the page, so the room
+   for the reply is the window less that bar. */
+@media (max-width: 767px) {
+  .cg-coach-surface .cg-talk-redrawn .cg-talk-board {
+    max-width: min(34rem, calc(100vh - 32rem));
+  }
+}
+
 /* Two shared classes paint themselves from literals rather than from the
    theme tokens -- .cg-primary-action from --cg-accent (a green), .cg-eyebrow
    from #287a61 -- so re-pointing the tokens above left the main button and
