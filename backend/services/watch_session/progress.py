@@ -55,14 +55,16 @@ def rates(history: Iterable[Dict[str, Any]]) -> Dict[str, float]:
 
 
 def predict(plies: int, worker: Optional[Dict[str, Any]], speed: Dict[str, float], ahead: int,
-            now: Optional[datetime] = None) -> Dict[str, Any]:
+            now: Optional[datetime] = None, ready_stops: Optional[int] = None) -> Dict[str, Any]:
     """About how long a game nobody has pressed yet would take, if pressed now.
 
     2026-12-09, Mohit: "an option to see games watch with coach directly on site with
     ETA". The same parts as estimate(): the wait for the worker's next look, the builds
     ahead of it, then reading this game's positions and writing its stops."""
-    row = {"status": "queued", "plies": plies}
+    row = {"status": "queued", "plies": plies, "ready_stops": ready_stops}
     out = estimate(row, worker, speed, ahead, now=now)
+    if ready_stops is not None:
+        return {"worker_online": out["worker_online"], "eta_seconds": out["eta_seconds"]}
     one = speed["position"] * DEFAULT_PLIES + speed["stop"] * DEFAULT_STOPS + SAVE_SECONDS
     mine = speed["position"] * max(0, int(plies or DEFAULT_PLIES) - MIN_PLY) + speed["stop"] * DEFAULT_STOPS + SAVE_SECONDS
     return {"worker_online": out["worker_online"], "eta_seconds": int(out["eta_seconds"] - one + mine)}
@@ -87,7 +89,10 @@ def estimate(row: Dict[str, Any], worker: Optional[Dict[str, Any]], speed: Dict[
         stage = "waiting"
         next_pass = max(0.0, ((last_pass - now).total_seconds() + every) if last_pass else every)
         # A pass that is still running (building another game) finishes before it takes ours.
-        eta = next_pass + ahead * one_build + one_build
+        # A game whose engine half is done (ready_stops) only has its words left.
+        ready = row.get("ready_stops")
+        mine = one_build if ready is None else speed["stop"] * ready + SAVE_SECONDS
+        eta = next_pass + ahead * one_build + mine
         return {"stage": stage, "worker_online": online, "eta_seconds": int(eta),
                 "fraction": BAR["waiting"][0] + 0.02}
 

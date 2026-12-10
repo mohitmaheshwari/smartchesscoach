@@ -66,6 +66,19 @@ def test_stops_written_together_come_back_in_game_order(monkeypatch):
     assert [s["script"]["remember"] for s in out["stops"]] == ["20", "21", "22", "23", "24"]
     assert len(seen) > 1 and time.time() - t < 0.5       # at the same time, not 0.75 s one after another
 
+    # The two halves: the first writes nothing, and its result survives being saved between them.
+    import json
+    seen.clear()
+    prepared = ws.prepare_session({"game_id": "g", "pgn": "", "user_color": "white"}, 1200, None, None)
+    assert not seen and prepared["status"] == "prepared" and all("script" not in s for s in prepared["stops"])
+    told = []
+    two = ws.write_session(json.loads(json.dumps(prepared)), None, on_stops=told.append)
+    same = [k for k in out if k not in ("seconds", "created_at")]
+    assert {k: two[k] for k in same} == {k: out[k] for k in same} and set(two) == set(out)
+    # What a viewer already watching is told: the stops from the start, never a gap, never all of them.
+    assert all([s["ply"] for s in t] == [20, 21, 22, 23, 24][:len(t)] for t in told)
+    assert [len(t) for t in told] == sorted({len(t) for t in told}) and all(len(t) < 5 for t in told)
+
 
 class FakeWatcherProc:
     def __init__(self, alive=True):

@@ -114,6 +114,11 @@ class _Coll:
     def replace_one(self, q, doc, upsert=False):
         self.docs = [d for d in self.docs if not _match(d, q)] + [dict(doc)]
 
+    def delete_one(self, q):
+        hit = next((d for d in self.docs if _match(d, q)), None)
+        if hit is not None:
+            self.docs.remove(hit)
+
     def find_one_and_update(self, q, u, projection=None):
         for d in self.docs:
             if _match(d, q):
@@ -151,7 +156,7 @@ TODAY = NOW.date().isoformat()
 
 def _claim(db, mp, cap, active, limit=2, **kw):
     payload = {"limit": limit, "game_id": None, "daily_cap_usd": cap, "active_ids": active, "latest_n": 5,
-               "lease_minutes": 60, "every_s": 1, **kw}
+               "lease_minutes": 60, "every_s": 1, "schema_version": 7, **kw}
     return run(w._REMOTE_CLAIM, payload, db, *mp)
 
 
@@ -225,6 +230,100 @@ def test_each_finished_game_adds_its_cost_once_automatic_and_pressed_apart(mp):
     assert day["latest_usd"] == pytest.approx(0.4) and day["latest_games"] == 1
     assert day["pressed_usd"] == pytest.approx(0.3) and day["pressed_games"] == 1
     assert len(db.watch_sessions.docs) == 2
+
+
+# ---- the engine half in the background, the words when it is opened (2026-12-10) ------------
+
+PREP = {"game_id": "g", "user_id": "a", "schema_version": 7, "stops": [{"ply": 14}, {"ply": 30}]}
+
+
+def _put_down(db, mp, may_wait=True):
+    return run(w._REMOTE_PREPARED, {"prepared": PREP, "may_wait": may_wait}, db, *mp)["waits"]
+
+
+def test_a_game_nobody_opened_stops_at_prepared(mp):
+    db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "running", "source": "latest", "attempts": 2}]))
+    assert _put_down(db, mp) is True
+    row = db.watch_queue.docs[0]
+    assert (row["status"], row["ready_stops"], row["attempts"]) == ("prepared", 2, 0)
+    assert _claim(db, mp, cap=40, active=[])["rows"] == []      # and no pass picks it up again
+
+
+def test_a_game_the_student_opened_meanwhile_goes_on_to_the_words(mp):
+    db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "running", "source": "pressed"}]))
+    assert _put_down(db, mp) is False
+    assert db.watch_queue.docs[0]["status"] == "running" and len(db.watch_prepared.docs) == 1
+
+
+def test_a_game_with_nothing_to_stop_for_does_not_wait(mp):
+    db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "running", "source": "latest"}]))
+    assert _put_down(db, mp, may_wait=False) is False
+    assert db.watch_queue.docs[0]["status"] == "running"
+
+
+def test_the_claim_hands_over_the_engine_half_only_under_the_current_rules(mp):
+    for version, expected in ((7, 2), (6, None)):
+        db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "queued", "source": "pressed"}]),
+                 watch_prepared=_Coll([{**PREP, "schema_version": version}]))
+        got = _claim(db, mp, cap=40, active=[])["rows"][0]["prepared"]
+        assert (len(got["stops"]) if got else None) == expected
+
+
+def test_a_finished_game_clears_its_engine_half_and_a_late_report_does_not_bring_it_back(mp):
+    db = _DB(watch_queue=_Coll([{"game_id": "g", "status": "running", "source": "pressed"}]),
+             watch_prepared=_Coll([dict(PREP)]))
+    run(w._REMOTE_STOPS, {"game_id": "g", "written": [{"ply": 14}]}, db, *mp)
+    assert db.watch_prepared.docs[0]["written"] == [{"ply": 14}]
+    run(w._REMOTE_WRITE, {"session": {"game_id": "g", "cost_usd": 0.1}}, db, *mp)
+    run(w._REMOTE_STOPS, {"game_id": "g", "written": [{"ply": 14}]}, db, *mp)
+    assert db.watch_prepared.docs == [] and len(db.watch_sessions.docs) == 1
+
+
+class _Worker:
+    """process() with the engine, the model and prod replaced: what was called, in order."""
+    def __init__(self, monkeypatch, tmp_path, waits):
+        self.calls = []
+        monkeypatch.setattr(w, "PENDING_DIR", tmp_path)
+        monkeypatch.setattr(w, "prepare", lambda game, tools: self.calls.append("engine") or {
+            **PREP, "seconds": {"engine": 1.0}})
+        monkeypatch.setattr(w, "write", lambda prep, on_stops=None: self.calls.append("words") or {
+            **prep, "counts": {"stops": 2, "shown": 2}, "cost_usd": 0.1, "seconds": {"engine": 1.0, "writer": 2.0}})
+        monkeypatch.setattr(w, "report_stage", lambda *a, **k: None)
+        monkeypatch.setattr(w, "send_one", lambda path: self.calls.append("saved"))
+
+        def remote(script, payload):
+            assert script is w._REMOTE_PREPARED
+            self.calls.append("prepared")
+            return {"waits": waits and payload["may_wait"]}
+        monkeypatch.setattr(w, "remote", remote)
+
+
+GAME = {"game_id": "g", "user_id": "a", "pgn": "1. e4 e5", "user_color": "white"}
+
+
+def test_the_background_pass_runs_the_engine_and_no_words(monkeypatch, tmp_path):
+    k = _Worker(monkeypatch, tmp_path, waits=True)
+    w.process([{"queue": {"game_id": "g"}, "game": GAME}], None)
+    assert k.calls == ["engine", "prepared"]
+
+
+def test_opening_a_prepared_game_runs_the_words_and_no_engine(monkeypatch, tmp_path):
+    k = _Worker(monkeypatch, tmp_path, waits=True)
+    w.process([{"queue": {"game_id": "g"}, "game": GAME, "prepared": dict(PREP)}], None)
+    assert k.calls == ["words", "saved"]
+
+
+def test_opening_an_unread_game_runs_both(monkeypatch, tmp_path):
+    k = _Worker(monkeypatch, tmp_path, waits=False)
+    w.process([{"queue": {"game_id": "g"}, "game": GAME}], None)
+    assert k.calls == ["engine", "prepared", "words", "saved"]
+
+
+def test_the_switch_back_to_words_ahead(monkeypatch, tmp_path):
+    k = _Worker(monkeypatch, tmp_path, waits=True)
+    monkeypatch.setattr(w, "WORDS_AHEAD", True)
+    w.process([{"queue": {"game_id": "g"}, "game": GAME}], None)
+    assert k.calls == ["engine", "prepared", "words", "saved"]
 
 
 # ---- the routes ----------------------------------------------------------------------------

@@ -188,9 +188,9 @@ def serve(monkeypatch, q):
 
 
 def lesson(monkeypatch, exc):
-    def build(*a, **k):
+    def prepare(*a, **k):
         raise exc
-    monkeypatch.setattr(w, "build", build)
+    monkeypatch.setattr(w, "prepare", prepare)
     w.process([{"queue": {"game_id": "g"}, "game": {"pgn": ""}}], None)
 
 
@@ -252,12 +252,14 @@ def test_every_lesson_taken_goes_back_at_no_cost(monkeypatch):
     serve(monkeypatch, Both())
     monkeypatch.setattr(w, "send_one", sent.append)
 
-    def build(game, *a, **k):
-        if game["game_id"] == "done":
+    def write(prepared, on_stops=None):
+        if prepared["game_id"] == "done":
             return {"counts": {"stops": 1, "shown": 1}, "cost_usd": 0, "seconds": {"engine": 1, "writer": 1}}
         raise w.LoginExpired("signed out")
 
-    monkeypatch.setattr(w, "build", build)
+    monkeypatch.setattr(w, "prepare", lambda game, tools: {"game_id": game["game_id"], "stops": []})
+    monkeypatch.setattr(w, "write", write)
+    monkeypatch.setattr(w, "report_stops", lambda *a, **k: None)
     with pytest.raises(w.LoginExpired):
         w.process([{"queue": {"game_id": g}, "game": {"game_id": g, "pgn": ""}} for g in rows], None)
     assert len(sent) == 1
@@ -317,3 +319,18 @@ def test_the_release_itself_waits_for_the_server(monkeypatch):
 def test_a_release_that_cannot_be_made_does_not_stop_the_other_lessons(monkeypatch):
     ssh(monkeypatch, [(255, "", "Connection timed out")], up=lambda n: False)
     w.release("g", "queued", "busy")        # no exception: the lease gives the row back
+
+
+def test_words_that_failed_are_tried_again_without_the_engine(monkeypatch):
+    """The engine half is kept, so the next try pays for the words only."""
+    q = Queue(source="pressed")
+    serve(monkeypatch, q)
+    monkeypatch.setattr(w, "prepare", lambda *a, **k: pytest.fail("the engine half was already done"))
+
+    def write(prepared, on_stops=None):
+        assert prepared == half
+        raise w.TryAgainLater("the server went away")
+    monkeypatch.setattr(w, "write", write)
+    half = {"game_id": "g", "stops": [{"ply": 12}]}
+    w.process([{"queue": q.row, "game": {"pgn": ""}, "prepared": half}], None)
+    assert q.row["status"] == "queued"

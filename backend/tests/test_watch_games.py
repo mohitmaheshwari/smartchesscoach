@@ -5,6 +5,8 @@ Mohit, 2026-12-09: "i need an option to see games watch with coach directly on s
 import asyncio
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from routes import coach_watch as r
 from services.watch_session import SCHEMA_VERSION
 from services.watch_session import progress as p
@@ -18,6 +20,9 @@ def _match(doc, q):
     for k, v in q.items():
         if isinstance(v, dict) and "$in" in v:
             if doc.get(k) not in v["$in"]:
+                return False
+        elif isinstance(v, dict) and "$ne" in v:
+            if doc.get(k) == v["$ne"]:
                 return False
         elif isinstance(v, dict) and "$nin" in v:
             if doc.get(k) in v["$nin"]:
@@ -68,6 +73,7 @@ def _db(**over):
                 "opponent_name": "opp", "imported_at": f"2026-12-0{i}"}
                for i, (g, res) in enumerate([("new", "1-0"), ("ready", "0-1"), ("old", "1/2-1/2"),
                                             ("busy", "1-0")], start=1)],
+        watch_prepared=[],
         watch_sessions=[{"game_id": "ready", "schema_version": SCHEMA_VERSION, "counts": {"shown": 3}},
                         {"game_id": "old", "schema_version": SCHEMA_VERSION - 1, "counts": {"shown": 2}}],
         watch_queue=[{"game_id": "ready", "status": "done"}, {"game_id": "old", "status": "done"},
@@ -112,6 +118,109 @@ def test_a_press_on_an_old_session_remakes_it(monkeypatch):
     assert out["state"] == "preparing"
     row = next(d for d in db.watch_queue.docs if d["game_id"] == "old")
     assert row["status"] == "queued" and row["source"] == "pressed" and row["attempts"] == 0
+
+
+# ---- the engine half done in the background, the words when it is opened (2026-12-10) -------
+
+def _stop(ply, **kw):
+    return {"ply": ply, "move_number": ply // 2, "fen": "x", "mover": "white", "is_user": True, "branches": [], **kw}
+
+
+def _ready(db, monkeypatch):
+    monkeypatch.setattr(r, "db", db)
+    monkeypatch.setattr(r, "user_scope_filter", lambda u: {"user_id": u.user_id})
+    r._speed_cache.update(at=0.0, speed=None)
+
+
+def _prepared(status, source="latest", **over):
+    return _db(
+        watch_queue=[{"game_id": "new", "status": status, "source": source, "attempts": 0, "ready_stops": 2}],
+        watch_prepared=[{"game_id": "new", "schema_version": SCHEMA_VERSION, "user_color": "white",
+                         "moves_uci": ["e2e4"], "stops": [_stop(14), _stop(30)]}], **over)
+
+
+def test_a_game_read_in_the_background_is_quick_to_open(monkeypatch):
+    db = _prepared("prepared")
+    _ready(db, monkeypatch)
+    row = {g["game_id"]: g for g in asyncio.run(r.watch_games(_User()))["games"]}["new"]
+    assert row["state"] == "not_started" and row["prepared"] is True
+    plain = p.predict(16, {"last_pass_at": NOW.isoformat(), "every_s": 1}, SPEED, 0, now=NOW)
+    ready = p.predict(16, {"last_pass_at": NOW.isoformat(), "every_s": 1}, SPEED, 0, now=NOW, ready_stops=1)
+    assert ready["eta_seconds"] < plain["eta_seconds"]
+
+
+def test_opening_it_asks_for_the_words_and_starts_the_game_at_once(monkeypatch):
+    db = _prepared("prepared")
+    _ready(db, monkeypatch)
+    out = asyncio.run(r.request_watch("new", _User()))
+    row = db.watch_queue.docs[0]
+    assert row["status"] == "queued" and row["source"] == "pressed"
+    assert out["state"] == "preparing"
+    s = out["session"]
+    assert s["partial"] is True and s["stops"] == [] and s["next_ply"] == 14 and s["moves"] == ["e2e4"]
+
+
+def test_the_stops_written_so_far_are_shown_and_a_held_one_is_not(monkeypatch):
+    db = _prepared("running", source="pressed")
+    script = {"beats": [{"say": "What would you play here?", "board": "position", "upto": 0}], "remember": "r"}
+    db.watch_prepared.docs[0]["written"] = [_stop(14, status="passed", script=script, packet={"secret": 1})]
+    _ready(db, monkeypatch)
+    s = asyncio.run(r._state("new"))["session"]
+    assert [x["ply"] for x in s["stops"]] == [14] and s["next_ply"] == 30
+    assert "packet" not in s["stops"][0]
+    db.watch_prepared.docs[0]["written"].append(_stop(30, status="held", script=script))
+    s = asyncio.run(r._state("new"))["session"]
+    assert [x["ply"] for x in s["stops"]] == [14] and s["next_ply"] is None
+
+
+def test_a_move_can_be_tried_at_a_stop_while_later_ones_are_being_written(monkeypatch):
+    """2026-12-10, on the test copy: "I'll move a piece" answered "No stop at this move" until
+    the whole lesson was written."""
+    db = _prepared("running", source="pressed")
+    db.watch_prepared.docs[0]["written"] = [_stop(14, status="passed", script={"beats": []}),
+                                            _stop(22, status="held", script={"beats": []})]
+    _ready(db, monkeypatch)
+    monkeypatch.setattr(r, "_judge_try_sync", lambda fen, san, mover, lines: {"san": san})
+    user = type("U", (), {"user_id": "u", "role": "user", "is_reviewer": False})()
+
+    def trying(ply):
+        return asyncio.run(r.try_move("new", r.TryMove(ply=ply, san="e4"), user=user))
+    assert trying(14) == {"san": "e4"}
+    for ply in (22, 30):      # held, and not written yet
+        with pytest.raises(r.HTTPException) as e:
+            trying(ply)
+        assert e.value.status_code == 404
+
+
+def test_lines_prepared_under_older_rules_are_not_shown(monkeypatch):
+    db = _prepared("queued", source="pressed")
+    db.watch_prepared.docs[0]["schema_version"] = SCHEMA_VERSION - 1
+    _ready(db, monkeypatch)
+    assert "session" not in asyncio.run(r._state("new"))
+
+
+def test_opening_a_game_while_it_is_being_read_makes_it_the_students(monkeypatch):
+    for status in ("queued", "running"):
+        db = _db(watch_queue=[{"game_id": "new", "status": status, "source": "latest", "attempts": 1}])
+        _ready(db, monkeypatch)
+        assert asyncio.run(r.request_watch("new", _User()))["state"] == "preparing"
+        row = db.watch_queue.docs[0]
+        assert row["status"] == status and row["source"] == "pressed"
+
+
+def test_opening_it_just_as_the_worker_puts_it_down_still_gets_the_words(monkeypatch):
+    db = _db(watch_queue=[{"game_id": "new", "status": "running", "source": "latest", "attempts": 1}])
+    _ready(db, monkeypatch)
+    seen = r._state
+
+    async def put_down_meanwhile(game_id):
+        out = await seen(game_id)
+        db.watch_queue.docs[0]["status"] = "prepared"
+        return out
+    monkeypatch.setattr(r, "_state", put_down_meanwhile)
+    asyncio.run(r.request_watch("new", _User()))
+    row = db.watch_queue.docs[0]
+    assert row["status"] == "queued" and row["source"] == "pressed"
 
 
 def test_a_press_on_a_current_session_changes_nothing(monkeypatch):
