@@ -97,7 +97,13 @@ export default function HomePageNew({ user }) {
   /* True while the student is answering on the board. Nothing may swap the
      page under them while this is true. */
   const engagedRef = useRef(false);
-  engagedRef.current = Boolean(openedRef.current) && Boolean(data?.teach);
+  /* A talk counts as engaged from the moment it is on screen, not from the
+     first tap. Game Review, 10 Dec: coming back to the tab after half a
+     minute started the talk over, because a conversation has no `teach` and
+     the reload ran. Nothing may swap the page under a talk in progress. */
+  engagedRef.current =
+    Boolean(data?.conversation)
+    || (Boolean(openedRef.current) && Boolean(data?.teach));
   const hiddenAtRef = useRef(0);
   const updatingRef = useRef(false);
 
@@ -151,6 +157,7 @@ export default function HomePageNew({ user }) {
      say, that IS the page: no greeting block above it, no column beside it,
      no links under it. One thing at a time. */
   const talk = data?.conversation || null;
+  const [talkDone, setTalkDone] = useState(false);
 
   /* Sent once, not waited on: the student should never watch a spinner to
      start. */
@@ -206,7 +213,18 @@ export default function HomePageNew({ user }) {
               Sample wording
             </p>
           )}
-          <HomeConversation talk={talk} onFirstTouch={markOpened} />
+          <HomeConversation
+            talk={talk}
+            onFirstTouch={markOpened}
+            /* When the coach has nothing more to send, say so. A last
+               button that does nothing is worse than no button. */
+            onDone={() => setTalkDone(true)}
+          />
+          {talkDone && (
+            <p className="mx-auto mt-8 max-w-[34rem] cg-editorial text-lead leading-relaxed text-foreground">
+              That{"\u2019"}s us for today.
+            </p>
+          )}
         </div>
       </Layout>
     );

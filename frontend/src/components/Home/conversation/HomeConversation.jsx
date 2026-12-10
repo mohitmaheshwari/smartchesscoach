@@ -220,18 +220,29 @@ function Ask({ turn, answered, busy, onChoose, onSay }) {
       {!answered && turn.input === "choice" && (
         <>
           <div className="mt-5 flex flex-wrap gap-2.5">
-            {(turn.choices || []).map((choice) => (
-              <button
-                key={choice.id}
-                type="button"
-                disabled={busy}
-                onClick={() => onChoose(choice)}
-                data-testid="home-talk-choice"
-                className="rounded-control border border-border px-4 py-2.5 text-note font-medium text-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-60"
-              >
-                {choice.label}
-              </button>
-            ))}
+            {(turn.choices || []).map((choice) => {
+              const look =
+                "rounded-control border border-border px-4 py-2.5 text-note font-medium text-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-60";
+              /* A choice that leads somewhere else leads there. "Let's play"
+                 that posts an answer and gets nothing back is the dead end
+                 this page exists to stop. */
+              return choice.href ? (
+                <Link key={choice.id} to={choice.href} data-testid="home-talk-choice" className={look}>
+                  {choice.label}
+                </Link>
+              ) : (
+                <button
+                  key={choice.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onChoose(choice)}
+                  data-testid="home-talk-choice"
+                  className={look}
+                >
+                  {choice.label}
+                </button>
+              );
+            })}
           </div>
           <form
             className="mt-4 flex items-center gap-2"
@@ -283,7 +294,8 @@ function played(turn, move) {
   return body;
 }
 
-export default function HomeConversation({ talk, onFirstTouch, onDone }) {
+export default function HomeConversation({ talk, answerPath = "/home/conversation/answer",
+                                          onFirstTouch, onDone }) {
   const [talkTurns, setTurns] = useState(talk?.turns || []);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(null);
@@ -294,7 +306,15 @@ export default function HomeConversation({ talk, onFirstTouch, onDone }) {
     return () => { live.current = false; };
   }, []);
 
-  useEffect(() => { setTurns(talk?.turns || []); setFailed(null); }, [talk]);
+  /* Keyed on the talk's id, not on the object. A refetch that returns the
+     same talk must not wipe what the student has already said: that is the
+     "coming back to the tab starts it over" bug (Game Review, 10 Dec). */
+  const talkId = talk?.id;
+  useEffect(() => {
+    setTurns(talk?.turns || []);
+    setFailed(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [talkId]);
 
   const answer = useCallback(async (body) => {
     if (busy || !talk?.id) return;
@@ -302,7 +322,7 @@ export default function HomeConversation({ talk, onFirstTouch, onDone }) {
     setBusy(true);
     setFailed(null);
     try {
-      const res = await fetch(`${API}/home/conversation/answer`, {
+      const res = await fetch(`${API}${answerPath}`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -320,7 +340,7 @@ export default function HomeConversation({ talk, onFirstTouch, onDone }) {
     } finally {
       if (live.current) setBusy(false);
     }
-  }, [busy, talk, onFirstTouch, onDone]);
+  }, [busy, talk, answerPath, onFirstTouch, onDone]);
 
   /* Everything above the student's last answer is history; everything below
      it is still open. A moment and the question under it are one unit, so
