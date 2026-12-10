@@ -5031,7 +5031,7 @@ async def generate_game_decryption_v5(
                 try:
                     from services.card_reason import (
                         aligned_question, allowed_topics, already_decided, free_move,
-                        mate_on_the_card, reword)
+                        mate_on_the_card, reword, what_each_move_leaves)
                     from services.severity import is_fault_grade as _cr_is_fault
                     if _cr_is_fault(severity_canonical or severity):
                         _rule_now = caption_payload.get("rule_name") or ""
@@ -5074,10 +5074,7 @@ async def generate_game_decryption_v5(
                                 caption_payload["rule_name"] = (
                                     _rule_now + "→REASON_"
                                     + str(_said["kind"] or "none").upper())
-                            _side = 1 if user_color == "white" else -1
-                            _eb, _ea = eval_data.get("eval_before"), eval_data.get("eval_after")
-                            _eb = None if _eb is None else _side * _eb
-                            _ea = None if _ea is None else _side * _ea
+                            _eb, _ea = what_each_move_leaves(eval_data, user_color)
                             _better_san = (_inputs.best_move_san if _inputs is not None
                                            else None) or best_move
                             _mate = mate_on_the_card(
@@ -5118,7 +5115,7 @@ async def generate_game_decryption_v5(
                         # Still winning by mate, so not graded a mistake; a
                         # checkmate left on the board is never a blank card.
                         _mate = mate_on_the_card(
-                            "", 10_000, 10_000, fen_before=fen_before,
+                            "", None, None, fen_before=fen_before,
                             played_san=move_san, best_san=best_move)
                         if _mate:
                             caption_payload["caption"], caption_payload["arrows"] = _mate

@@ -1165,6 +1165,41 @@ DECIDED_CP, MATE_SCORE_CP, LITTLE_CP = 450, 9000, 300
 NEAR_MATE_MOVES = 5
 
 
+def what_each_move_leaves(row: Dict[str, Any], user_color: str):
+    """(better move, move played) in centipawns from the player's side, or (None, None).
+
+    `eval_after` changes sides at mate scores: for some Black moves it is the
+    mover's, not White's (measured 2026-12-07; on those rows cp_loss is 0). So
+    a mate is read from `mate_info`, which is always White's and signed, and a
+    score is used only when cp_loss tells the same story.
+    """
+    from services.mate_state import is_mate_related
+    before, after, loss = row.get("eval_before"), row.get("eval_after"), row.get("cp_loss")
+    if before is None or after is None or not loss or loss <= 0:
+        return None, None
+    side = 1 if user_color == "white" else -1
+    if not is_mate_related(row):
+        better, played = side * before, side * after
+        # cp_loss is capped and measured from the best move, so it need not be
+        # the exact difference; it must not change who is clearly ahead.
+        for edge in (DECIDED_CP, -DECIDED_CP):
+            if (played >= edge) != (better - loss >= edge):
+                return None, None
+        return better, played
+    info = row.get("mate_info")
+    if not isinstance(info, dict) or info.get("after") == 0:
+        return None, None
+    out = []
+    for mate, score in ((info.get("before"), before), (info.get("after"), after)):
+        if mate:
+            out.append(side * (1 if mate > 0 else -1) * max(MATE_SCORE_CP, 10_000 - 10 * abs(mate)))
+        elif abs(score) < MATE_SCORE_CP:
+            out.append(side * score)
+        else:
+            return None, None            # a mate score, and nothing to say whose
+    return out[0], out[1]
+
+
 def already_decided(caption: Optional[str], better: Optional[int], played: Optional[int],
                     *, played_san: str = "", best_san: Optional[str] = None) -> Optional[str]:
     """A card with no reason to give, in a game both moves leave won (or lost).
@@ -1199,7 +1234,7 @@ def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Opti
                      pv_after_played: Sequence[str] = ()):
     """(caption, arrows) when the engine saw a forced mate and the card does not say so."""
     text = (caption or "").strip()
-    if better is None or played is None or "mate" in text or "draw" in text:
+    if "mate" in text or "draw" in text:
         return None
     try:
         before = chess.Board(fen_before)
@@ -1208,9 +1243,11 @@ def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Opti
     mine, best = _parse(before, played_san), _parse(before, best_san)
     if mine is None or best is None or mine == best:
         return None
-    if best_san.endswith("#"):
+    if _after(before, best)[0].is_checkmate() and not _after(before, mine)[0].is_checkmate():
         return (f"You missed checkmate: {best_san} ends the game at once.",
                 [_arrow(best, "blue")])
+    if better is None or played is None:
+        return None
     silent = not text or _BARE.match(text) or _SMALL_BESIDE_MATE.search(text)
     near = (10_000 - max(abs(better), abs(played))) // 10 <= NEAR_MATE_MOVES
     if better >= MATE_SCORE_CP and abs(played) < MATE_SCORE_CP:

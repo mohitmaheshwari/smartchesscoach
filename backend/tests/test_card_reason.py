@@ -872,3 +872,30 @@ class TestAMateIsNeverABareCard:
         assert self.card("", 9990, 9880, fen_before="6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
                          played_san="Ra7", best_san="Ra8#") == (
             "You missed checkmate: Ra8# ends the game at once.")
+
+    def test_a_black_move_whose_score_after_is_not_whites(self):
+        """eval_after +10000 on a Black row can be Black's own mate: cp_loss 0 says so."""
+        row = dict(eval_before=-9990, eval_after=10_000, cp_loss=0,
+                   mate_info={"before": -1, "after": None})
+        assert cr.what_each_move_leaves(row, "black") == (None, None)
+        for row in (dict(row, mate_info=None), dict(row, cp_loss=40),
+                    dict(row, cp_loss=40, mate_info=None),
+                    dict(eval_before=-700, eval_after=10_000, cp_loss=0)):
+            better, played = cr.what_each_move_leaves(row, "black")
+            fen = "r2k4/8/8/8/8/8/8/3K4 b - - 0 1"
+            said = cr.mate_on_the_card("You played Ra7; Ra2 was stronger.", better, played,
+                                       fen_before=fen, played_san="Ra7", best_san="Ra2",
+                                       pv_after_played=["Kc2"])
+            assert said is None
+            assert cr.already_decided("You played Ra7; Ra2 was stronger.", better, played) is None
+
+    def test_whose_mate_comes_from_mate_info(self):
+        row = dict(eval_before=140, eval_after=9990, cp_loss=9850,
+                   mate_info={"before": None, "after": 1})
+        assert cr.what_each_move_leaves(row, "black") == (-140, -9990)
+        assert cr.what_each_move_leaves(dict(row, eval_after=-9990), "black") == (-140, -9990)
+
+    def test_a_score_that_cp_loss_does_not_back(self):
+        row = dict(eval_before=700, eval_after=600, cp_loss=400)
+        assert cr.what_each_move_leaves(row, "white") == (None, None)
+        assert cr.what_each_move_leaves(dict(row, cp_loss=100), "white") == (700, 600)
