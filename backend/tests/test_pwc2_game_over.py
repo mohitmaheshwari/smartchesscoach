@@ -65,6 +65,14 @@ def test_every_kind_of_sentence_is_put_in_the_past():
         assert coach._looking_back(said) == later
 
 
+def test_the_mistake_is_named_once():
+    out = _words([_decision("2:d1d3", "Qd3 was a mistake. Nf3 was better.")])
+    assert out["story"] == "The move that cost you most was Qd3."
+    assert out["detail"] == "Nf3 was better."
+    out = _words([_decision("2:d1d3", "Your bishop on e2 is pinned to your king by the rook on e8. Qd3 was a mistake. Nf3 was better.")])
+    assert out["detail"] == "Your bishop on e2 was pinned to your king by the rook on e8. Nf3 was better."
+
+
 def test_a_win_is_praised_first():
     assert _words([], "win")["story"].startswith("Well played")
     assert _words([_decision("2:d1d3", "x")], "win")["story"].startswith("Well played")
@@ -155,3 +163,97 @@ def test_the_review_is_offered_beside_a_plan_that_goes_somewhere_else():
     assert summary["next_action"]["href"] == "/training/pattern/piece_safety"
     assert summary["review"] == {"label": "Look at this game",
                                  "href": "/game/coach_abc123"}
+
+
+def _black(decisions, **more):
+    return {**_game(decisions, moves=[
+        {"by": "coach", "move": "Nf3", "uci": "g1f3"},
+        {"by": "player", "move": "Nf6", "uci": "g8f6"},
+        {"by": "coach", "move": "Ng5", "uci": "f3g5"},
+        {"by": "player", "move": "Rg8", "uci": "h8g8"}]), "user_color": "black", **more}
+
+
+def _scored(key, text, before, after, **more):
+    """A decision with the scores as they are saved: from White's side."""
+    return {**_decision(key, text, cp=round(abs(after - before) * 100), before=before),
+            "eval_after": after, **more}
+
+
+def test_the_move_that_lost_the_game_leads_for_black_too():
+    out = coach.build_unified_postgame_summary(session_doc=_black([
+        _scored("1:g8f6", "That lets me take your knight on f6.", 0.2, 4.0),
+        _scored("3:h8g8", "Now I can force checkmate.", 9.0, 100.0)]))
+    # Already lost by then, however big the engine's number is.
+    assert out["story"] == "The move that cost you most was Nf6."
+
+
+def test_a_move_that_threw_a_won_game_leads():
+    out = coach.build_unified_postgame_summary(session_doc=_black([
+        _scored("1:g8f6", "That lets me take your knight on f6.", -9.0, -3.0),
+        _scored("3:h8g8", "Now I can force checkmate.", -2.0, 100.0)]))
+    assert out["story"] == "The move that cost you most was Rg8."
+
+
+def test_a_move_we_can_explain_is_not_called_the_worst():
+    out = coach.build_unified_postgame_summary(session_doc=_black([
+        _scored("1:g8f6", "Nc6 was better here.", 0.0, 5.0),
+        _scored("3:h8g8", "That lets me take your rook on g8.", 0.0, 4.0)]))
+    assert out["story"] == "The move to look at again is Rg8."
+    assert out["detail"] == "It let me take your rook on g8."
+
+
+def test_a_mistake_nothing_was_said_about_still_counts():
+    out = coach.build_unified_postgame_summary(session_doc=_black([
+        {**_scored("1:g8f6", None, 0.0, 6.0, layer="silent"), "best_move": "d5",
+         "caption_verified": False}]))
+    assert out["story"] == "The move that cost you most was Nf6."
+    assert out["detail"] == "d5 was better here."
+    assert out["evidence"]["verified_moments"] == 0
+
+
+def test_the_same_move_played_twice_says_which_one():
+    game = _black([_scored("3:h8g8", "Now I can force checkmate.", 0.0, 100.0)])
+    game["move_history"][1].update(move="Rg8")
+    out = coach.build_unified_postgame_summary(session_doc=game)
+    assert out["story"] == "The move that cost you most was Rg8 on move 2."
+
+
+def test_everything_the_coach_says_at_the_end_is_in_the_past():
+    for said, later in (
+        ("Your pawn was guarding the pawn on g6. Now I can take it.",
+         "Your pawn was guarding the pawn on g6. Then I could take it."),
+        ("Look back one move: you could take my bishop on g3 and you come out ahead.",
+         "You could have taken my bishop on g3 and come out ahead."),
+        ("After the trades on d4 you are a pawn down.",
+         "After the trades on d4 you were a pawn down."),
+        ("You could force checkmate here, starting with Rxf7.",
+         "You could have forced checkmate here, starting with Rxf7."),
+        ("d7 misses a forced win. Rxf4+ was better.", "d7 missed a forced win. Rxf4+ was better."),
+        ("Now I can take your bishop on e4.", "It let me take your bishop on e4."),
+    ):
+        assert coach._looking_back(said) == later
+
+
+def test_a_mate_in_one_is_not_called_the_start_of_one():
+    words = coach.plain_words("8/R7/5p1p/R4P1k/8/6PK/8/2B5 w - - 0 41", "a7a6", {
+        "best_move": "g4#", "eval_before": 100.0, "eval_after": 0.0,
+        "line_played": ["R7a6"], "line_best": ["g4#"]})
+    assert words["words"] == "You had checkmate here: g4#."
+    # Its arrow still shows.
+    assert coach._better_move_squares(
+        "8/R7/5p1p/R4P1k/8/6PK/8/2B5 w - - 0 41", "g4#", words["words"])
+
+
+def test_when_the_engine_fails_the_piece_really_lost_is_named():
+    board = chess.Board("6k1/3q1ppp/3p4/1ppP1B2/6P1/4Q2P/5PK1/8 b - - 1 31")
+    said = coach._degraded_advisory(board, board.parse_san("Qxf5"), {}, {})
+    assert said["coachingDecision"]["text"] == "Now I can take your queen on f5."
+    assert coach._degraded_advisory(chess.Board(), chess.Move.from_uci("e2e4"), {}, {}) is None
+
+
+def test_a_bare_caption_gives_way_to_plain_words():
+    fen = "4r1k1/5ppp/3qpn2/1R2Q3/2PP4/2R4P/3N1PPK/r7 b - - 6 31"
+    said = coach._as_said_at_the_board(
+        {"verified": True, "caption": "Qa6 was a bad mistake. Qxe5+ was better.", "rule_name": "x"},
+        fen_before=fen, uci="d6a6", eval_result={"best_move": "Qxe5+"})
+    assert not said["verified"]

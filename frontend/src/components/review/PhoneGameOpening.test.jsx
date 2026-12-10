@@ -1,11 +1,22 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
+import useGameOpening from "@/hooks/useGameOpening";
+
 import PhoneGameOpening from "./PhoneGameOpening";
 
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 
 const WORDS = ["You were winning this game, and it got away.", "Nxe5 lost a knight."];
+const MOMENTS = [{ move_number: 15, san: "Nxe5", side: "you" }];
+
+let seen;
+function Screen() {
+  seen = useGameOpening("g1", true);
+  return (
+    <PhoneGameOpening words={seen ? seen.words : null} start={<button>Start</button>}><p>The report</p></PhoneGameOpening>
+  );
+}
 
 describe("PhoneGameOpening", () => {
   let container, root;
@@ -19,16 +30,15 @@ describe("PhoneGameOpening", () => {
 
   const show = async (answer) => {
     global.fetch = jest.fn(answer);
-    await act(async () => {
-      root.render(<PhoneGameOpening gameId="g1" start={<button>Start</button>}><p>The report</p></PhoneGameOpening>);
-    });
+    await act(async () => { root.render(<Screen />); });
   };
   const ok = (body) => () => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
   const at = (id) => container.querySelector(`[data-testid="${id}"]`);
 
   test("says the coach's sentences, then Start, with the rest folded away", async () => {
-    await show(ok({ plan: { opening_words: WORDS } }));
+    await show(ok({ plan: { opening_words: WORDS, opening_moments: MOMENTS, opening_closing: "Look first." } }));
     expect(at("opening-words").textContent).toBe(WORDS.join(" "));
+    expect(seen).toEqual({ words: WORDS, moments: MOMENTS, closing: "Look first." });
     expect(container.textContent.indexOf(WORDS[0])).toBeLessThan(container.textContent.indexOf("Start"));
     expect(container.textContent).not.toContain("The report");
     expect(global.fetch.mock.calls[0][0]).toBe("https://api.test/games/g1/story?headline=0");
@@ -47,5 +57,6 @@ describe("PhoneGameOpening", () => {
     expect(at("opening-words")).toBeNull();
     expect(at("opening-words-loading")).toBeNull();
     expect(container.textContent).toContain("Start");
+    expect(seen.moments).toEqual([]);
   });
 });

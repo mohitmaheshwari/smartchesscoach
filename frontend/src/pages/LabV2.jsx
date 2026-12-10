@@ -353,6 +353,7 @@ const LabV2 = ({ user }) => {
   const { gameId } = useParams();
   const navigate = useNavigate();
   const reviewTwo = usePageTwo("review_2", user?.user_id);
+  const playTwo = usePageTwo("play_2", user?.user_id);
   const isPhone = useIsPhone();
   const [wantsNew, setWantsNew] = useRememberedChoice(
     user?.user_id ? `cg-phone-review-2:${user.user_id}` : null);
@@ -1484,6 +1485,7 @@ const LabV2 = ({ user }) => {
               coachReview={coachReview}
               onPlayBestLine={playBestLine}
               phoneTwo={phoneTwo}
+              playHref={playTwo ? "/play-with-coach-2" : "/play-with-coach"}
               reviewEnd={reviewEnd}
             />
           </div>

@@ -93,6 +93,48 @@ def _in_my_words(text: str) -> str:
     return re.sub(r"^It blocks\b", "That blocks", text)
 
 
+def _as_said_at_the_board(
+    caption: Mapping[str, Any], *, fen_before: str, uci: str, eval_result: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """The review's caption made fit to say in a game: its weak reasons put
+    right by the review's own filter, and the opponent called "I". A sentence
+    still written for somebody else goes, down to the bare better move."""
+    from services.card_reason import reword
+
+    text = str(caption.get("caption") or "")
+    rule = str(caption.get("rule_name") or "").lower()
+    if not text:
+        return dict(caption)
+    # Small lessons written ahead for the review, about "Black" and "White".
+    # One opens with "Good move", and the student has just made a mistake.
+    if rule.startswith("distilled"):
+        return {**caption, "verified": False, "caption": ""}
+    board = chess.Board(fen_before)
+    try:
+        again = reword(
+            text, fen_before=fen_before, played_san=board.san(chess.Move.from_uci(uci)),
+            best_san=eval_result.get("best_move") or "",
+            pv_after_played=eval_result.get("line_played") or [],
+            pv_after_best=eval_result.get("line_best") or [],
+        )
+        if again:
+            # New words bring their own arrows.
+            text = again.get("caption") or text
+            caption = {**caption, "arrows": again.get("arrows") or caption.get("arrows")}
+    except Exception as error:
+        logger.warning("[unified] caption not checked again: %s", str(error)[:160])
+    text = re.sub(rf"(?<=\. ){_SAN} takes your", "That lets me take your", text)
+    text = re.sub(rf"(?<=\. )It lets {_SAN} take your", "That lets me take your", text)
+    text = re.sub(r"\btheir\b", "my", re.sub(r"\bthey have\b", "I have", text))
+    someone = r"\b(?:they|them|opponent|enemy|Black|White)\b"
+    if re.search(someone, text):
+        text = re.sub(r"( was better) — .*", r"\1.", text)
+    if re.search(someone, text) or _NO_REASON.match(text):
+        # plain_words may have more to say than which move was better.
+        return {**caption, "verified": False, "caption": ""}
+    return {**caption, "caption": text}
+
+
 def real_reason_words(
     fen_before: str, uci: str, eval_result: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
@@ -122,7 +164,7 @@ def real_reason_words(
         prize = re.search(r"the \w+ on [a-h][1-8]", reason["better"])
         if not prize:
             return None
-        free = "for free" if "can't take back" in reason["better"] else "and you come out ahead"
+        free = "for free" if "can't take back" in reason["better"] else "and come out ahead"
         words = f"Look back one move: you could take my {prize.group(0)[len('the '):]} {free}."
     elif kind == "keeps_pin":
         pin = re.search(r"keeps (their .+?) pinned to the (\w+)", reason["better"])
@@ -238,6 +280,8 @@ def plain_words(
     if after_score <= -_MATE < before:
         return {"kind": "lets_mate", "words": "Now I can force checkmate."}
     if before >= _MATE > after_score and best_san:
+        if best_san.endswith("#"):
+            return {"kind": "missed_mate", "words": f"You had checkmate here: {best_san}."}
         return {"kind": "missed_mate", "words": f"You could force checkmate here, starting with {best_san}."}
 
     after = board.copy(stack=False)
@@ -267,7 +311,7 @@ def _better_move_squares(fen_before: str, best_san: Any, text: Any) -> Optional[
     """Where to point when the words name the better move."""
     named = re.escape(str(best_san or "").rstrip("+#"))
     if not named or not re.search(
-        rf"(?:^|\s){named}[+#]? was better|starting with {named}(?!\w)", str(text or "")
+        rf"(?:^|\s){named}[+#]? was better|(?:starting with|checkmate here:) {named}(?!\w)", str(text or "")
     ):
         return None
     try:
@@ -283,6 +327,12 @@ def _history_san(move_history: Sequence[Mapping[str, Any]]) -> list[str]:
         for item in move_history
         if str(item.get("move") or "").strip()
     ]
+
+
+# Says which move was better, and nothing about why.
+_NO_REASON = re.compile(
+    r"^(?:\S+ was (?:a (?:\w+ )?mistake|an inaccuracy)\. )?"
+    r"(?:\S+ was better(?: here)?\.|You played \S+; \S+ was stronger\.)$")
 
 
 def build_verified_caption(
@@ -628,7 +678,7 @@ def _guardian_stop(
         if blunder and _allows_checkmate(board_after):
             return {
                 "text": (
-                    f"Are you sure? After {san}, your opponent can checkmate "
+                    f"Are you sure? After {san}, I can checkmate "
                     "you on the next move. Look for it before you play."
                 ),
                 "category": "king_safety",
@@ -649,7 +699,7 @@ def _guardian_stop(
                 # thing.
                 return {
                     "text": (
-                        f"Are you sure? After {san}, your opponent can force "
+                        f"Are you sure? After {san}, I can force "
                         "checkmate. Look again before you play it."
                     ),
                     "category": "king_safety",
@@ -754,51 +804,20 @@ def _degraded_advisory(
     session_doc: Mapping[str, Any],
     eval_result: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
-    """Speak from the board when the engine could not speak from search.
-
-    `detect_signals_fast` is pure python-chess and documented to run in under
-    5ms, so this costs nothing on the path where it matters. It only fires on
-    the two signals legacy also trusts without an eval -- a piece left hanging,
-    or a threat ignored. Anything less certain stays quiet, because the point
-    is to stop losing the unmissable ones, not to guess.
+    """Speak from the board when the engine could not speak from search: the
+    most valuable piece this move leaves where I can win it. Anything less
+    certain stays quiet, because the point is to stop losing the unmissable
+    ones, not to guess.
     """
-    try:
-        from services.fast_eval_service import detect_signals_fast
-
-        board_after = board.copy(stack=False)
-        board_after.push(move)
-        user_color = (chess.WHITE
-                      if str(session_doc.get("user_color") or "white") == "white"
-                      else chess.BLACK)
-        signals = detect_signals_fast(
-            board, board_after, user_color, dict(eval_result),
-            session_doc.get("evaluations") or [],
-        )
-    except Exception as exc:
-        logger.warning("[unified] degraded fallback failed: %s", exc)
+    board_after = board.copy(stack=False)
+    board_after.push(move)
+    square = _piece_in_danger(board, move, board_after)
+    if square is None:
         return None
-
-    def proven(signal: Optional[Mapping[str, Any]]) -> bool:
-        name = str((signal or {}).get("square") or "")
-        return name in chess.SQUARE_NAMES and _in_danger(
-            board, move, board_after, chess.parse_square(name))
-
-    hung = signals.get("hung_piece")
-    missed = signals.get("missed_threat")
-    hung = hung if proven(hung) else None
-    missed = missed if proven(missed) else None
-    if hung:
-        piece = str(hung.get("piece") or "piece")
-        square = str(hung.get("square") or "")
-        where = f" on {square}" if square else ""
-        text = f"Your {piece}{where} can be taken."
-        concept = "hung_pieces"
-    elif missed:
-        piece = str(missed.get("piece") or "piece")
-        text = f"Check what your opponent is threatening — your {piece} is not safe."
-        concept = "missed_threat"
-    else:
-        return None
+    piece = chess.piece_name(board_after.piece_type_at(square))
+    # The page puts this in the past once I have replied.
+    text = f"Now I can take your {piece} on {chess.square_name(square)}."  # allow-noncentral-caption: board fact
+    concept = "hung_pieces"
 
     logger.info("[unified] engine unavailable; speaking from board heuristics: %s",
                 concept)
@@ -951,6 +970,8 @@ async def evaluate_unified_pending(
             move_history=session_doc.get("move_history") or [],
         ),
     )
+    caption = _as_said_at_the_board(
+        caption, fen_before=fen_before, uci=uci, eval_result=eval_result)
     reason = plain = None
     try:
         reason = real_reason_words(fen_before, uci, eval_result)
@@ -1184,33 +1205,51 @@ _A_REAL_MISTAKE = {"mistake", "blunder"}
 _STILL_A_GAME = -4.0
 
 
+def _given_up(item: Mapping[str, Any], user_color: str) -> float:
+    """How much of the game this move gave away, 0 to 1. The stored scores are
+    White's view. A lost game cannot be lost again, and missing a mate in a
+    won game costs little."""
+    from services.severity import win_prob_from_cp
+
+    side = -1 if str(user_color).lower() == "black" else 1
+    before = side * float(item.get("eval_before") or 0)
+    after = (side * float(item["eval_after"]) if item.get("eval_after") is not None
+             else before - int(item.get("cp_loss") or 0) / 100)
+    return win_prob_from_cp(round(before * 100)) - win_prob_from_cp(round(after * 100))
+
+
 def _moments_worth_a_look(session_doc: Mapping[str, Any]) -> list[Dict[str, Any]]:
-    """What the coach said about moves the student played, the one that decided
-    the game first. A stop they listened to is not one of them."""
+    """The moves the student played that are worth another look, the one that
+    cost most first. A stop they listened to is not one of them, and neither is
+    a move they took back."""
     moves = session_doc.get("move_history") or []
     found = []
     for item in session_doc.get("coaching_decisions") or []:
         text = str(item.get("text") or "").strip()
         stopped = item.get("layer") == "critical_interrupt"
-        if (
-            item.get("source") != UNIFIED_DECISION_SOURCE
-            or not text
-            or (stopped and item.get("outcome") != "overridden")
-            or (not stopped and not (item.get("layer") == "advisory"
-                                     and item.get("caption_verified")))
-        ):
+        spoken = bool(text) and (
+            item.get("outcome") == "overridden" if stopped
+            else item.get("layer") == "advisory" and item.get("caption_verified"))
+        # A mistake I had said enough to leave alone still counts.
+        unsaid = (not text and item.get("best_move")
+                  and item.get("move_quality") in _A_REAL_MISTAKE)
+        if item.get("source") != UNIFIED_DECISION_SOURCE or not (spoken or unsaid):
             continue
         index, _, uci = str(item.get("move_key") or "").partition(":")
         move = moves[int(index)] if index.isdigit() and int(index) < len(moves) else {}
+        if move.get("uci") != uci:
+            continue
+        if unsaid:
+            text = f"{item['best_move']} was better here."  # allow-noncentral-caption: engine move
         found.append({
-            **item, "stopped": stopped,
-            "san": move.get("move") if move.get("uci") == uci else None,
+            **item, "text": text, "stopped": stopped and spoken, "spoken": bool(spoken),
+            "san": move.get("move"),
+            "given_up": _given_up(item, session_doc.get("user_color") or "white"),
         })
     found.sort(
         key=lambda item: (
             item.get("move_quality") in _A_REAL_MISTAKE,
-            float(item.get("eval_before") or 0) > _STILL_A_GAME,
-            int(item.get("cp_loss") or 0),
+            item["given_up"],
             int(item.get("move_index") or 0),
         ),
         reverse=True,
@@ -1218,15 +1257,45 @@ def _moments_worth_a_look(session_doc: Mapping[str, Any]) -> list[Dict[str, Any]
     return found
 
 
+def _the_one_to_talk_about(found: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The move that cost most, or one that cost nearly as much and that the
+    coach can say why about: a better move with no reason teaches little."""
+    if not found:
+        return None
+    first = found[0]
+    if _NO_REASON.match(first["text"]):
+        for item in found[1:]:
+            if (item.get("move_quality") in _A_REAL_MISTAKE
+                    and item["given_up"] >= first["given_up"] / 2
+                    and not _NO_REASON.match(item["text"])):
+                return {**item, "cost_most": False}
+    return {**first, "cost_most": True}
+
+
 def _looking_back(text: str) -> str:
     """The coach's words about a move, once the game is over."""
     text = re.sub(r"^That lets me take", "It let me take", text)
+    text = re.sub(r"^That blocks\b", "It blocked", text)
     text = re.sub(r"^Now I can make your king move, and then you can't", "It let me make your king move, so you couldn't", text)
     text = re.sub(r"^Now I can", "It let me", text)
+    text = re.sub(r"^You could force checkmate here", "You could have forced checkmate here", text)
+    text = re.sub(r"^After the trades on ([a-h][1-8]) you are", r"After the trades on \1 you were", text)
+    text = re.sub(r"^(Your \w+ on [a-h][1-8]) is pinned", r"\1 was pinned", text)
+    text = re.sub(r"\bNow it is free again\b", "Then it was free again", text)
+    text = re.sub(r"\bmisses a forced win\b", "missed a forced win", text)
     text = re.sub(r"\band it has nowhere\b", "and it had nowhere", text)
     text = re.sub(r"\bit still is: I can\b", "it still was: I could", text)
-    text = re.sub(r"\b(so|Now) I can take it\b", r"\1 I could take it", text)
-    return re.sub(r"^Look back one move: you could take", "You could have taken", text)
+    text = re.sub(r"\bso I can take it\b", "so I could take it", text)
+    text = re.sub(r"\bNow I can take it\b", "Then I could take it", text)
+    back = re.match(r"^Look back one move: you could take (.+)$", text)
+    if back:
+        return "You could have taken " + back.group(1).replace("and you come out", "and come out")
+    return text
+
+
+def _move_number(session_doc: Mapping[str, Any], index: int) -> int:
+    fen = (session_doc.get("move_history") or [])[index].get("fen_before")
+    return chess.Board(fen).fullmove_number if fen else index // 2 + 1
 
 
 # The coach's own words on the Play screen.  # allow-noncentral-caption
@@ -1244,20 +1313,27 @@ def _closing_words(
                session_doc.get("coaching_decisions") or []):
         return ("Well played. You won this one." if won
                 else "Good game. Let's look back at it together."), None
-    if turning is None or not turning.get("san"):
+    if turning is None:
         if won:
             return "Well played. You won this one.", None
         return ("Good game. I didn't see one big mistake from you." if not big
                 else "Good game. Let's look back at it together."), None
 
     san = turning["san"]
+    # "hxg5 was a mistake." is about to be said.
+    text = re.sub(rf"(?:^|(?<=\. )){re.escape(san)} was an? (?:\w+ )?mistake\.\s*", "", str(turning["text"]))
+    moves = session_doc.get("move_history") or []
+    if sum(m.get("by") == "player" and m.get("move") == san for m in moves) > 1:
+        # The same move twice in one game: say which one.
+        index = int(str(turning["move_key"]).partition(":")[0])
+        san = f"{san} on move {_move_number(session_doc, index)}"
     if turning.get("move_quality") not in _A_REAL_MISTAKE:
         opening = "Well played." if won else "Good game."
         return (f"{opening} One small thing to look at again is {san}.",
                 _looking_back(str(turning["text"])))
     if won:
-        story = f"Well played. The one move to look at again is {san}."
-    elif result == "loss":
+        story = f"Well played. The move to look at again is {san}."
+    elif result == "loss" and turning["cost_most"]:
         story = f"The move that cost you most was {san}."
     else:
         story = f"The move to look at again is {san}."
@@ -1268,7 +1344,7 @@ def _closing_words(
             if danger else
             "I asked you to look again there, because I could checkmate you."
         )
-    return story, _looking_back(str(turning["text"]))
+    return story, _looking_back(text) or None
 
 
 def build_unified_postgame_summary(
@@ -1319,9 +1395,9 @@ def build_unified_postgame_summary(
     focus_label = str(primary.get("label") or "").strip() or None
     focus_topic = str(primary.get("topic_key") or "").strip() or None
     decisions = _moments_worth_a_look(session_doc)
-    turning = decisions[0] if decisions else None
+    turning = _the_one_to_talk_about(decisions)
     focus_moments = sum(
-        bool(focus_topic and item.get("category") == focus_topic)
+        bool(focus_topic and item["spoken"] and item.get("category") == focus_topic)
         for item in decisions
     )
     story, detail = _closing_words(session_doc, turning)
@@ -1350,7 +1426,7 @@ def build_unified_postgame_summary(
         # the button above is already that same review.
         "review": offer(step),
         "evidence": {
-            "verified_moments": len(decisions),
+            "verified_moments": sum(item["spoken"] for item in decisions),
             "focus_moments": focus_moments,
             "warnings_overridden": len(session_doc.get("guardian_overrides") or []),
         },

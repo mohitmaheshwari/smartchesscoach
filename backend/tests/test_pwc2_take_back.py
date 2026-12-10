@@ -8,7 +8,7 @@ import pytest
 from fastapi import HTTPException
 
 import routes.coach_play as play
-from services.pwc2_take_back import _what_took_it, take_back_offer
+from services.pwc2_take_back import _what_took_it, take_back_offer, what_i_took
 
 LOST = ["e4", "d5", "Nf3", "Nf6", "Bc4", "dxc4"]
 
@@ -45,6 +45,14 @@ def test_no_offer_without_a_real_loss():
 def test_only_for_the_first_loss_and_only_at_once():
     assert take_back_offer(game(LOST + ["Ne5", "Qd5"])) is None
     assert take_back_offer(game(LOST, taken_back={"moves": []})) is None
+
+
+def test_a_later_loss_is_said_and_not_offered():
+    doc = game(LOST, taken_back={"moves": []})
+    assert what_i_took(doc) == {"fen": doc["current_fen"], "text": "My pawn took your bishop on c4."}
+    assert what_i_took(game(LOST)) is None                      # the offer says it
+    assert what_i_took(game(LOST + ["Ne5", "Qd5"])) is None      # over
+    assert what_i_took(game(LOST, taken_back={"moves": []}, status="completed")) is None
 
 
 @pytest.mark.parametrize("extra", [

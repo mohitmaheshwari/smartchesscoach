@@ -158,3 +158,11 @@ def test_only_the_second_page_may_ask(monkeypatch):
     with pytest.raises(HTTPException) as refused:
         _ask(monkeypatch, "somebody@example.com", [])
     assert refused.value.status_code == 404
+
+
+def test_a_lost_position_is_judged_from_the_students_side():
+    fen, played, reply = LEAVES
+    # Scores are saved from White's side: this one says Black is far behind.
+    assert _words(fen, played, reply, before=9.0)
+    assert _words(fen, played, reply, before=9.0, user_color="black") is None
+    assert "user_color" in welcome.GAME_FIELDS

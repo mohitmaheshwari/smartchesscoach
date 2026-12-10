@@ -65,7 +65,8 @@ def _took(board: chess.Board, move: chess.Move, reply: chess.Move, now: chess.Bo
         return None
     if (legal_exchange_gain(board, move.to_square, me, first_move=move) >= 100
             and not any(m.to_square == move.to_square for m in after.legal_moves)):
-        return "won", f"You took my {taken}, and nothing of mine could take back."
+        # A piece is still news after a pawn was.
+        return f"won_{taken}", f"You took my {taken}, and nothing of mine could take back."
     return None
 
 

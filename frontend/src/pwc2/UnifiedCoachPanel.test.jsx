@@ -134,6 +134,15 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).toContain("That let me take your pawn on e4.");
   });
 
+  test("a pawn I could take next is spoken of in the past once I have moved", () => {
+    const stripMoment = { text: "Your king was guarding the pawn on d2. Now I can take it." };
+    const after = (uci) => [{ move: "Kf2", uci: "e1f2", by: "player" }, { move: "Q", uci, by: "coach" }];
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: after("b4d2") });
+    expect(container.textContent).toContain("pawn on d2. Then I took it.");
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: after("b4c5") });
+    expect(container.textContent).toContain("pawn on d2. I could have taken it.");
+  });
+
   test("a good move is explained, and gives way to anything more pressing", () => {
     const goodMove = "Your knight comes out and looks at my pawn on e5.";
     const moveHistory = [{ move: "Nf3", by: "player" }];

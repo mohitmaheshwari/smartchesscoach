@@ -39,8 +39,11 @@ def _could_be_saved(board: chess.Board, square: chess.Square) -> bool:
     return False
 
 
-def _what_took_it(player: Mapping[str, Any], reply: Mapping[str, Any]) -> Optional[str]:
-    """"My pawn took your bishop on c4." when the move really lost it."""
+def _what_took_it(
+    player: Mapping[str, Any], reply: Mapping[str, Any], *, blame: bool = True,
+) -> Optional[str]:
+    """"My pawn took your bishop on c4." when the piece is really lost, and
+    with ``blame`` only when another move would have kept it."""
     board = chess.Board(str(player.get("fen_before") or ""))
     move = board.parse_uci(str(player["uci"]))
     won = _won_by(board, move)
@@ -64,25 +67,43 @@ def _what_took_it(player: Mapping[str, Any], reply: Mapping[str, Any]) -> Option
     stood = move.from_square if took.to_square == move.to_square else took.to_square
     real = _won_by(board, took) - back - won
     if (real < A_PIECE or capture_backfires(board, took, real, lost.color)
-            or not _could_be_saved(before, stood)):
+            or blame and not _could_be_saved(before, stood)):
         return None
     return (f"My {mine} took your {chess.piece_name(lost.piece_type)} "
             f"on {chess.square_name(took.to_square)}.")
 
 
+def _coach_game(session_doc: Mapping[str, Any]) -> bool:
+    return bool(
+        session_doc.get("pwc2")
+        and session_doc.get("experience_version") == "unified_v1"
+        and session_doc.get("game_mode") == "coach"
+        and session_doc.get("status") == "active"
+        and session_doc.get("evidence_mode") != "checkpoint_unassisted"
+        and not session_doc.get("opening_practice")
+    )
+
+
+def what_i_took(session_doc: Mapping[str, Any]) -> Optional[Dict[str, str]]:
+    """What the coach's move on the board has just won, when it won a piece.
+    Nobody sits silent across the board after taking a rook."""
+    moves: List[Mapping[str, Any]] = session_doc.get("move_history") or []
+    if (not _coach_game(session_doc) or len(moves) < 2
+            or moves[-1].get("by") != "coach" or moves[-2].get("by") != "player"
+            or take_back_offer(session_doc)):
+        return None
+    try:
+        words = _what_took_it(moves[-2], moves[-1], blame=False)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {"fen": str(session_doc.get("current_fen") or ""), "text": words} if words else None
+
+
 def take_back_offer(session_doc: Mapping[str, Any]) -> Optional[Dict[str, str]]:
     """The offer for the position on the board, or None. It carries that
     position, so neither the page nor the server acts on an older one."""
-    if (
-        not session_doc.get("pwc2")
-        or session_doc.get("experience_version") != "unified_v1"
-        or session_doc.get("game_mode") != "coach"
-        or session_doc.get("status") != "active"
-        or session_doc.get("evidence_mode") == "checkpoint_unassisted"
-        or session_doc.get("opening_practice")
-        or session_doc.get("practice_mode")
-        or session_doc.get("taken_back")
-    ):
+    if (not _coach_game(session_doc) or session_doc.get("practice_mode")
+            or session_doc.get("taken_back")):
         return None
     moves: List[Mapping[str, Any]] = session_doc.get("move_history") or []
     bad = {

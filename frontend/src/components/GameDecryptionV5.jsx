@@ -64,10 +64,12 @@ import {
 } from "lucide-react";
 import { InlineFlag } from "@/components/shared/FlagMoveDialog";
 import { API } from "@/App";
+import useGameOpening from "@/hooks/useGameOpening";
 import useLineBoard from "@/hooks/useLineBoard";
 import useCoachingConversation from "@/hooks/useCoachingConversation";
 import PhoneGameOpening from "@/components/review/PhoneGameOpening";
 import PhoneMoveBar from "@/components/review/PhoneMoveBar";
+import { namedMoments, placeOnWalk } from "../lib/namedMoments";
 import { showMeLine } from "../lib/showMeLine";
 import LineBoardPanel, { LineBoardHint } from "@/components/review/LineBoardPanel";
 import CoachingConversationPanel from "@/components/review/CoachingConversationPanel";
@@ -83,7 +85,7 @@ import { reviewCoachLine } from "@/lib/reviewCoachLine";
 const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, reviewEnd = null }) => {
+const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, reviewEnd = null, playHref = "/play-with-coach" }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedReviewVariant = searchParams.get("review_variant");
@@ -1044,6 +1046,14 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // contradiction -- a capture that loses material on the square, which the
   // engine calls best anyway, because something is coming. An undefended
   // capture is not it: "Qxa1 ... this is exchanging queen, no tactic".
+  // The phone review goes to the moves the coach named before Start, and ends
+  // on one sentence. The arrows still go one move at a time.
+  const opening = useGameOpening(gameId, phoneTwo);
+  const named = useMemo(() => namedMoments(opening?.moments, decryptionData), [opening, decryptionData]);
+  const walk = placeOnWalk(named, currentMoveIndex);
+  const [walkDone, setWalkDone] = useState(false);
+  useEffect(() => { setWalkDone(false); }, [currentMoveIndex, gameId]);
+
   // A move the coach has a question about, on the new phone review: nothing
   // there may give the answer away first, the replayed line included.
   const cardHere = decryptionData?.[currentMoveIndex];
@@ -1371,6 +1381,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       ? () => openMove(currentMoveIndex + 1) : null,
     // His own line or the coach's question has the board.
     canShow: !lb.active && !questionOnBoard,
+    // While the walk is on, the wide button goes to the next named move.
+    onMain: !walk.walking ? undefined
+      : walk.next ? () => openMove(walk.next.index) : () => { openMove(currentMoveIndex); setWalkDone(true); },
+    mainLabel: !walk.walking ? undefined : walk.here ? "Next" : `Next: ${walk.next.san}`,
   } : null;
 
   const gameHighlights = !hasPersonalizedReview && (
@@ -1584,7 +1598,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
                   Answer or skip, and I'll tell you what I saw.
                 </p>
               )}
-              <PhoneMoveBar onBack={phoneMoves.onBack} onNext={phoneMoves.onNext} />
+              <PhoneMoveBar onBack={phoneMoves.onBack} onNext={phoneMoves.onNext}
+                            onMain={phoneMoves.onMain} nextLabel={phoneMoves.mainLabel} />
             </CardContent>
           </Card>
         ) : (
@@ -1975,14 +1990,21 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     <div ref={containerRef} className="scroll-mt-14 space-y-3 p-4 pt-3" data-testid="game-decryption-v5" data-layout="phone">
       {board}
       {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
-      {conversation}
-      {currentMoveIndex === -1 && !hasPersonalizedReview ? (
+      {walkDone ? (
+        <>
+          <p className="text-base leading-relaxed text-foreground" data-testid="walk-closing">{opening?.closing}</p>
+          <PhoneMoveBar onBack={() => setWalkDone(false)} onNext={phoneMoves.onNext}
+                        onMain={() => navigate(playHref)} nextLabel="Play a game" lead />
+          {moveList}
+        </>
+      ) : currentMoveIndex === -1 ? (
         <>
           <PhoneGameOpening
-            gameId={gameId}
+            words={opening ? opening.words : null}
             start={(
               <>
-                <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead />
+                <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead mainOff={!opening}
+                              onMain={named.length ? () => openMove(named[0].index) : undefined} />
                 {/* Said once, at the start: under a card it sat half behind the bottom menu. */}
                 {!lb.active && !showingFutureMoves && <LineBoardHint />}
               </>
@@ -1998,10 +2020,18 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         </>
       ) : (
         <>
+          {walk.here && (
+            // On their move there is no mistake of the student's to explain, so
+            // what the coach said of it is said again here.
+            <p className="text-base leading-relaxed text-foreground" data-testid="walk-line">
+              {[walk.here.got_there, walk.here.side === "them" && walk.here.says].filter(Boolean).join(" ")}
+            </p>
+          )}
+          {conversation}
           {/* Until the captions come there is no card to hold the arrows. */}
-          {(currentMoveIndex === -1 || captionsPending) && (
+          {captionsPending && (
             <PhoneMoveBar onBack={phoneMoves.onBack} onNext={phoneMoves.onNext}
-                          nextLabel={currentMoveIndex === -1 ? "Start" : "Next move"} lead />
+                          onMain={phoneMoves.onMain} nextLabel={phoneMoves.mainLabel} lead />
           )}
           {coachCard}
           {feedbackPanel}
@@ -3302,6 +3332,9 @@ const MoveCoachingCardV5 = ({
             <PhoneMoveBar
               onBack={phone.onBack}
               onNext={phone.onNext}
+              onMain={phone.onMain}
+              nextLabel={phone.mainLabel}
+              lead={Boolean(phone.onMain)}
               onShow={canShow ? showMe : null}
               showing={isCoachLinePlaying}
               onStopShowing={() => onCancelCoachLine?.(move.fen_after)}
