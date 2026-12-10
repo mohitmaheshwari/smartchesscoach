@@ -30,7 +30,14 @@ def set_db(database):
 
 
 class StartRequest(BaseModel):
-    concept: str
+    # Left optional on purpose. With nothing given, the pair is built from the
+    # student's own worst low-clock moment through
+    # services/pressure_moments.low_clock_misses, which
+    # smartchesscoach-93 owns -- one finder, called here, so the moment is
+    # never found two different ways. Passing a concept is for testing a kind
+    # deliberately, and for a caller that already has a moment in hand.
+    concept: Optional[str] = None
+    theme: Optional[str] = None
     tier: str = "mid"
 
 
@@ -50,11 +57,26 @@ PAIRS = "pressure_test_pairs"
 @router.post("/pressure-test/start")
 async def start_pair(req: StartRequest, user: User = Depends(get_current_user)):
     """Draw two different positions of one kind and serve the calm one."""
+    moment = None
+    concept, theme = req.concept, req.theme
+    if not concept:
+        moment = await _own_moment(user.user_id)
+        if not moment:
+            # No moment means no test. Inventing a kind would ask the student
+            # about something they have not got wrong under a clock.
+            raise HTTPException(
+                status_code=409,
+                detail="no low-clock mistake of a kind this test can ask about")
+        concept, theme = moment.get("concept"), moment.get("theme")
+
     try:
-        pair = await pt.build_pair(db, user.user_id, req.concept, req.tier)
+        pair = await pt.build_pair(db, user.user_id, concept, req.tier,
+                                   source_moment=moment, theme=theme)
     except pt.NoPairAvailable as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 
+    # This student's own hurry, not the average student's.
+    pair["clock_seconds"] = await pt.clock_budget_for(db, user.user_id)
     await db[PAIRS].insert_one(dict(pair))
     return {
         "pair_id": pair["pair_id"],
@@ -65,6 +87,36 @@ async def start_pair(req: StartRequest, user: User = Depends(get_current_user)):
         "clock_seconds": None,
         "puzzle": _board(pair["items"][pt.CALM]),
     }
+
+
+async def _own_moment(user_id: str) -> Optional[Dict[str, Any]]:
+    """The student's own worst low-clock mistake, from the one finder.
+
+    smartchesscoach-93 owns services/pressure_moments.low_clock_misses
+    (branch pressure-moments). Called, never re-implemented: two readers of
+    the same clock would eventually disagree about which moment this is, and
+    the moment is the evidence the coach quotes back.
+
+    Deliberately tolerant of the module not being merged yet, because the
+    explicit-concept path above must keep working either way.
+    """
+    try:
+        from services.pressure_moments import low_clock_misses
+    except Exception:                                          # noqa: BLE001
+        logger.info("[pressure_test] pressure_moments not available yet")
+        return None
+    try:
+        found = await low_clock_misses(db, user_id, limit=3)
+    except Exception:                                          # noqa: BLE001
+        logger.warning("[pressure_test] moment finder failed", exc_info=True)
+        return None
+    moments = (found or {}).get("moments") or []
+    for moment in moments:
+        # A kind with no pool concept is skipped, as 93's map says: a mistake
+        # about the student's own move has no puzzle that asks it.
+        if moment.get("concept"):
+            return moment
+    return None
 
 
 @router.post("/pressure-test/clock")
@@ -110,6 +162,18 @@ async def attempt(req: AttemptRequest, user: User = Depends(get_current_user)):
 @router.get("/pressure-test/result/{pair_id}")
 async def result(pair_id: str, user: User = Depends(get_current_user)):
     return await pt.pair_result(db, user.user_id, pair_id)
+
+
+@router.get("/pressure-test/student")
+async def student(concept: Optional[str] = None,
+                  user: User = Depends(get_current_user)):
+    """Every pair this student has played, and what may be said about them.
+
+    One pair is an observation, not a verdict: `settled` is False until
+    several pairs agree, and the coach must say only what it has seen so far
+    until then.
+    """
+    return await pt.student_result(db, user.user_id, concept)
 
 
 # --- the diagnostic's own board and checking ---------------------------------
