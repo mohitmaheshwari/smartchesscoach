@@ -147,7 +147,11 @@ async def derive_session_goal(db, user_id: str, user_rating: Optional[int] = Non
             # when it is available, so it is preferred over anything written
             # here (principle 3: reuse before you build).
             stored_instruction = (focus.get("instruction_text") or "").strip()
-            if stored_instruction:
+            principle = ((focus.get("teaching") or {}).get("principle") or "").strip()
+            if principle:
+                # The same sentence his lesson taught him.
+                text = "Today, one thing. %s" % principle
+            elif stored_instruction:
                 text = stored_instruction
             else:
                 text = _FOCUS_GOALS.get(topic) or _FOCUS_GOAL_FALLBACK

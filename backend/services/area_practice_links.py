@@ -155,6 +155,20 @@ async def practice_link(db, user_id: str, key: str) -> Optional[Dict[str, str]]:
     return None
 
 
+async def objective_practice_link(db, user_id: str, objective: Dict[str, Any]
+                                  ) -> Optional[Dict[str, str]]:
+    """Where to send him for what he is working on.
+
+    Teach first, puzzles later (Mohit, 2026-12-10): until he has met the idea
+    behind this focus, the link is the lesson. After it, the puzzles.
+    """
+    teaching = objective.get("teaching") or {}
+    if teaching.get("principle") and teaching.get("lesson_status") != "done":
+        return {"href": "/training/lesson", "label": "Learn this idea"}
+    topic = str(objective.get("topic_key") or "").strip()
+    return await practice_link(db, user_id, topic) if topic else None
+
+
 async def _rating_of(db, user_id: str):
     """The player's own rating, for choosing a difficulty band."""
     profile = await db.player_profiles.find_one(

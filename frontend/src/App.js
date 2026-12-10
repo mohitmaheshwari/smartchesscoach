@@ -61,6 +61,7 @@ import AuthCallback from "@/pages/AuthCallback";
 import UnifiedProgress from "@/pages/UnifiedProgress";  // Merged progress + journey
 import WatchGames from "@/pages/WatchGames";  // Watch with coach: recent games with ETA (2026-12-09)
 import WatchModel from "@/pages/WatchModel";  // A master game for an opening objective (section 16)
+import FocusLesson from "@/pages/FocusLesson";  // the idea behind the focus, before its puzzles
 import SafetyLesson from "@/pages/SafetyLesson";  // show-don't-ask piece-safety lesson
 import Reflect from "@/pages/Reflect";
 import Onboarding from "@/pages/Onboarding";
@@ -522,6 +523,11 @@ function AppRouter() {
       <Route path="/focus" element={
         <ProtectedRoute>
           {() => <Navigate to="/training?weakness=current" replace />}
+        </ProtectedRoute>
+      } />
+      <Route path="/training/lesson" element={
+        <ProtectedRoute>
+          {({ user }) => <FocusLesson user={user} />}
         </ProtectedRoute>
       } />
       <Route path="/training/safety" element={

@@ -125,6 +125,9 @@ class PracticeObjective:
     # Reads the chosen observation row and returns the one or more moves that
     # satisfy the objective, or None when the row does not name any.
     target_moves: Callable[[Mapping[str, Any]], Optional[List[str]]]
+    # Does this position show the one idea being taught? Only a lesson sets
+    # it (services/focus_lesson.py): the fork is not taught on a free piece.
+    fits: Optional[Callable[[Mapping[str, Any], Sequence[str]], bool]] = None
     # No `recall` field: the "which moment is this" sentence is built and
     # board-verified in the central caption layer, by objective key.
 
@@ -783,9 +786,13 @@ def _refusal(reason: str, detail: str, topic_key: Optional[str] = None) -> Dict[
 
 
 async def select_practice_situation(db, user_id: str,
-                                    focus: Optional[Mapping[str, Any]] = None
+                                    focus: Optional[Mapping[str, Any]] = None,
+                                    objective: Optional[PracticeObjective] = None,
                                     ) -> Dict[str, Any]:
     """One position from this student's own games for their current objective.
+
+    `objective` narrows the search to one idea within the focus. Without it
+    the focus's own objective is used, as before.
 
     Returns either a situation or a refusal naming why there is none. It never
     returns a position for an objective it cannot grade, and never invents one
@@ -813,7 +820,7 @@ async def select_practice_situation(db, user_id: str,
         reason, detail = NO_BOARD_SOURCE[topic_key]
         return _refusal(reason, detail, topic_key)
 
-    objective = practice_objective_for(topic_key)
+    objective = objective or practice_objective_for(topic_key)
     if objective is None:
         return _refusal("objective_not_mapped",
                         f"No practice situation is defined for {topic_key}.",
@@ -888,6 +895,9 @@ async def select_practice_situation(db, user_id: str,
             if _nameable_threat(row.get("fen_before")) is None:
                 skipped_no_threat += 1
                 continue
+        if objective.fits is not None and not objective.fits(row, targets or []):
+            skipped_irrelevant += 1
+            continue
         holds, why = comparative_claim_holds(objective.topic_key, row)
         if not holds:
             # The objective's own detector fired, but the evidence does not

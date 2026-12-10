@@ -437,18 +437,20 @@ async def _attach_objective_extras(user_id: str, out: Dict[str, Any]) -> None:
     checks there really is something to solve before it offers a link, so no
     button opens an empty page, and `time_management` correctly gets none.
     """
-    from services.area_practice_links import practice_link
+    from services.area_practice_links import objective_practice_link
     from services.coaching_objective import habit_is_about
 
     objective = out.get("objective")
     if not objective:
         return
     topic = str(objective.get("topic_key") or "").strip()
-    objective["examples_match"] = (
+    # His mistakes are not examples of an idea he is simply being taught next.
+    next_idea = (objective.get("teaching") or {}).get("kind") == "next_idea"
+    objective["examples_match"] = not next_idea and (
         str(objective.get("chosen_from") or "").startswith("game_read")
         or habit_is_about(out.get("habit"), topic))
     try:
-        objective["practice"] = await practice_link(db, user_id, topic) if topic else None
+        objective["practice"] = await objective_practice_link(db, user_id, objective)
     except Exception as exc:                               # noqa: BLE001
         logger.debug("objective practice unavailable for %s: %s", user_id, exc)
         objective["practice"] = None

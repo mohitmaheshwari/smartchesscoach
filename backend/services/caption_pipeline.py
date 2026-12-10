@@ -11084,10 +11084,12 @@ def _practice_recall_candidate(objective_key: str,
         square = fact.get("destination")
         reply = fact.get("opponent_reply_san")
         if piece and square and reply:
+            # `reply` is the engine's best answer, not what the opponent
+            # actually played, so this says what can happen, never what did.
             return (f"You played {played}, putting your {piece} on {square}, "
-                    f"and {reply} took it.")
+                    f"where {reply} takes it.")
         if reply:
-            return f"You played {played} and {reply} took the piece."
+            return f"You played {played}, and {reply} takes the piece."
         return None
 
     if objective_key == "missed_tactic":
