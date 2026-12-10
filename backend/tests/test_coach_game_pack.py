@@ -263,10 +263,10 @@ def test_the_selection_covers_different_shapes_and_never_repeats_a_game():
     assert sorted(ids) == sorted(g["game_id"] for g in games)
     assert len(ids) == len(set(ids))
     whys = {c["game"]["game_id"]: c["why"] for c in chosen}
-    assert whys["threw"] == "he was winning and lost it"
-    assert whys["saved"] == "he was losing and did not lose"
-    assert whys["rushed"] == "he was short of time"
-    assert whys["outmatched"] == "the opponent was stronger than him"
+    assert whys["threw"] == "the student was winning and lost it"
+    assert whys["saved"] == "the student was losing and did not lose"
+    assert whys["rushed"] == "the student was short of time"
+    assert whys["outmatched"] == "the opponent was stronger than the student"
 
 
 def test_the_selection_is_not_anchored_on_what_we_already_believe():
@@ -297,11 +297,11 @@ def test_the_games_are_read_oldest_first():
 # --- the text ----------------------------------------------------------------
 
 def test_a_game_block_says_why_it_was_picked_and_carries_no_game_id():
-    entry = {"game": game("secret_id", colour="white"), "why": "he lost"}
+    entry = {"game": game("secret_id", colour="white"), "why": "the student lost"}
     text = pack.game_text(entry, number=3)
-    assert text.startswith("GAME 3 -- picked because he lost")
+    assert text.startswith("GAME 3 -- picked because the student lost")
     assert "secret_id" not in text
-    assert "He played white, rated 1200, against 1200" in text
+    assert "The student played white, rated 1200, against 1200" in text
     assert "1. e4" in text and "4... Nxe4" in text
 
 
@@ -309,7 +309,7 @@ def test_the_clock_in_the_text_is_the_one_he_decided_with():
     # Computing the before-clock and then printing the after-clock would undo
     # the whole point: a mutation that swapped them passed every other test.
     # White's third move is made with 4:50 and leaves 4:44 behind.
-    entry = {"game": game(colour="white"), "why": "he lost"}
+    entry = {"game": game(colour="white"), "why": "the student lost"}
     text = pack.game_text(entry, number=1)
     assert "3. Bb5 (4:50 on the clock, took 6s)" in text
     # 4:12 and 4:25 are each side's clock AFTER its last move, so neither can
@@ -318,9 +318,37 @@ def test_the_clock_in_the_text_is_the_one_he_decided_with():
     assert "4:25 on the clock" not in text
 
 
+def test_nothing_the_ai_reads_calls_the_student_he():
+    # ad, 2026-12-10: the AI's own text says "the student" or "they". We do
+    # not know any student's pronouns, and a prompt that guesses wrong
+    # misgenders a real child in the one place the coach's voice comes from.
+    entry = {"game": game(colour="white"), "why": "the student lost"}
+    pieces = [
+        pack.HEADER.format(n=10),
+        pack.game_text(entry, number=1),
+        pack.student_text({"rating": 1150, "wants": "I keep losing.",
+                           "past_answers": ({"said": "too fast",
+                                             "about": "move 9"},),
+                           "known_difficulties": ("missing a check",),
+                           "game_read": {"games_read": 20, "plays": [
+                               {"side": "white", "line": "e4",
+                                "his_move": "Bc4", "better": "d4"}]}}),
+        pack.detector_text(
+            [{"game": game("g1", colour="white"), "why": "the student lost"}],
+            {"g1": [{"ply": 1, "detectors": {"fired": {"CG-01-01": {}}}}]},
+            {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}),
+    ]
+    for why in [w for _, w in pack.BUCKETS]:
+        pieces.append(why)
+    words = {"he", "him", "his", "she", "her", "hers"}
+    for piece in pieces:
+        found = words & {w.strip(".,;:\"'()[]").lower() for w in piece.split()}
+        assert not found, f"{found} in: {piece[:90]}"
+
+
 def test_the_opponents_moves_carry_no_engine_verdict():
     # We never analyse them, so a note on one would be invented.
-    entry = {"game": game(colour="white"), "why": "he lost"}
+    entry = {"game": game(colour="white"), "why": "the student lost"}
     analysis = {"stockfish_analysis": {"move_evaluations": [
         {"cp_loss": 0}, {"cp_loss": 400, "best_move": "Nf6",
                          "evaluation": "blunder"},
@@ -330,7 +358,7 @@ def test_the_opponents_moves_carry_no_engine_verdict():
 
 
 def test_the_detector_section_is_separate_and_says_it_may_be_wrong():
-    entries = [{"game": game("g1", colour="white"), "why": "he lost"}]
+    entries = [{"game": game("g1", colour="white"), "why": "the student lost"}]
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
     observations = {"g1": [{"ply": 7, "detectors": {"fired": {"CG-01-01": {}}}}]}
     text = pack.detector_text(entries, observations, moves)
@@ -341,12 +369,12 @@ def test_the_detector_section_is_separate_and_says_it_may_be_wrong():
 
 
 def test_nothing_found_means_no_section_at_all():
-    entries = [{"game": game("g1"), "why": "he lost"}]
+    entries = [{"game": game("g1"), "why": "the student lost"}]
     assert pack.detector_text(entries, {"g1": []}, {"g1": []}) == ""
 
 
 def test_an_unknown_detector_id_is_named_by_its_id_not_dropped():
-    entries = [{"game": game("g1", colour="white"), "why": "he lost"}]
+    entries = [{"game": game("g1", colour="white"), "why": "the student lost"}]
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
     observations = {"g1": [{"ply": 1, "detectors": {"fired": {"CG-99-99": {}}}}]}
     assert "CG-99-99" in pack.detector_text(entries, observations, moves)
@@ -372,9 +400,9 @@ def test_the_student_summary_only_repeats_what_he_actually_said():
     })
     assert "Rating about 1150" in said
     assert '"I lose games I should be winning."' in said
-    assert 'He said about move 21: "I moved too fast"' in said
+    assert 'They said about move 21: "I moved too fast"' in said
     assert "31 analysed games" in said
-    assert "As white he plays e4 Nf3" in said
+    assert "As white they play e4 Nf3" in said
 
 
 def test_an_empty_student_adds_no_section():
@@ -450,7 +478,7 @@ def test_end_to_end_gives_text_with_the_games_before_our_labels():
     # Order: the games, then what we believe, then what the software guessed.
     assert text.index("GAME 1") < text.index("THE STUDENT")
     assert text.index("THE STUDENT") < text.index("WHAT OUR SOFTWARE GUESSED")
-    assert "he was winning and lost it" in text
+    assert "the student was winning and lost it" in text
 
 
 def test_the_heavy_analyses_are_read_only_for_the_games_chosen():

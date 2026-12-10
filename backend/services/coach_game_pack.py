@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 #: How many games the reader is handed, unless asked for fewer.
 GAMES_FOR_A_READING = 10
 
-#: How many of his recent games the buckets choose from. Bounded so a student
+#: How many of the student's recent games the buckets choose from. Bounded so a student
 #: with 3,000 games costs the same as one with 40.
 SCAN_GAMES = 60
 
@@ -184,7 +184,7 @@ def _clock_pairs(pgn: str, increment: int) -> List[Dict[str, Any]]:
 
 
 def clock_text(before: Optional[float], spent: Optional[float]) -> str:
-    """"(4:12 on his clock, took 8s)" -- the clock he decided with, then the think."""
+    """"(4:12 on the clock, took 8s)" -- the clock they decided with, then the think."""
     bits = []
     if before is not None:
         minutes, seconds = divmod(int(before), 60)
@@ -198,14 +198,14 @@ def clock_text(before: Optional[float], spent: Optional[float]) -> str:
 
 #: The bucket key, and why a game in it was picked, in the coach's words.
 BUCKETS: Tuple[Tuple[str, str], ...] = (
-    ("threw_away_a_win", "he was winning and lost it"),
-    ("saved_it", "he was losing and did not lose"),
-    ("short_of_time", "he was short of time"),
-    ("plenty_of_time", "he had plenty of time and still went wrong"),
-    ("stronger_opponent", "the opponent was stronger than him"),  # allow-noncentral-caption
-    ("weaker_opponent", "the opponent was weaker than him"),
-    ("won", "he won"),
-    ("lost", "he lost"),
+    ("threw_away_a_win", "the student was winning and lost it"),
+    ("saved_it", "the student was losing and did not lose"),
+    ("short_of_time", "the student was short of time"),
+    ("plenty_of_time", "the student had plenty of time and still went wrong"),
+    ("stronger_opponent", "the opponent was stronger than the student"),  # allow-noncentral-caption
+    ("weaker_opponent", "the opponent was weaker than the student"),
+    ("won", "the student won"),
+    ("lost", "the student lost"),
 )
 
 
@@ -241,20 +241,20 @@ def outcome(game: Mapping[str, Any]) -> str:
 
 
 def ratings(game: Mapping[str, Any]) -> Tuple[Optional[int], Optional[int]]:
-    """(his rating, the opponent's), or Nones."""
+    """(the student's rating, the opponent's), or Nones."""
     white = user_is_white(game)
     if white is None:
         return None, None
     try:
-        his = game.get("white_rating") if white else game.get("black_rating")
+        mine = game.get("white_rating") if white else game.get("black_rating")
         theirs = game.get("black_rating") if white else game.get("white_rating")
-        return (int(his) if his else None, int(theirs) if theirs else None)
+        return (int(mine) if mine else None, int(theirs) if theirs else None)
     except (TypeError, ValueError):
         return None, None
 
 
 def _signal_pipeline(user_id: str, game_ids: Sequence[str]) -> List[Dict[str, Any]]:
-    """Per-game signals from his own observations. One pass, no eval scan."""
+    """Per-game signals from the student's own observations. One pass, no eval scan."""
     student_eval = {"$cond": [{"$eq": ["$color", "white"]},
                               "$eval_before",
                               {"$multiply": ["$eval_before", -1]}]}
@@ -310,11 +310,11 @@ def buckets_for(game: Mapping[str, Any], signal: Mapping[str, Any]) -> List[str]
         # Not merely a calm game: a calm game he still went wrong in, which is
         # the one that tells the coach it was not the clock.
         out.append("plenty_of_time")
-    his, theirs = ratings(game)
-    if his and theirs:
-        if theirs - his >= RATING_GAP:
+    student_rating, theirs = ratings(game)
+    if student_rating and theirs:
+        if theirs - student_rating >= RATING_GAP:
             out.append("stronger_opponent")
-        elif his - theirs >= RATING_GAP:
+        elif student_rating - theirs >= RATING_GAP:
             out.append("weaker_opponent")
     if result in ("won", "lost"):
         out.append(result)
@@ -346,7 +346,7 @@ def choose_games(games: Sequence[Mapping[str, Any]],
             break
         gid = str(game.get("game_id") or "")
         if gid and gid not in picked:
-            picked[gid] = {"game": game, "why": "one of his most recent games"}
+            picked[gid] = {"game": game, "why": "one of the student's most recent games"}
     order = {str(g.get("game_id")): i for i, g in enumerate(games)}
     return sorted(picked.values(),
                   key=lambda p: -order.get(str(p["game"].get("game_id")), 0))
@@ -399,7 +399,7 @@ def score_text(engine: Mapping[int, Mapping[str, Any]], ply: int,
 
 
 def punishment_line(row: Mapping[str, Any], how_many: int = 5) -> str:
-    """The engine's line after the move he played, in notation.
+    """The engine's line after the move the student played, in notation.
 
     This is the half that says WHY the move was bad, which the better move
     alone does not. The stored entries are not reliably SAN -- the shipped
@@ -476,7 +476,7 @@ def game_text(entry: Mapping[str, Any],
     """
     game = entry.get("game") or {}
     white = user_is_white(game)
-    his, theirs = ratings(game)
+    student_rating, theirs = ratings(game)
     if moves is None:
         moves = _clock_pairs(str(game.get("pgn") or ""),
                              increment_seconds(game.get("time_control")))
@@ -487,12 +487,12 @@ def game_text(entry: Mapping[str, Any],
     side = "white" if white else "black" if white is False else "an unknown colour"
     played = str(game.get("played_at_utc") or "")[:10]
     lines.append(
-        f"He played {side}"
-        + (f", rated {his}" if his else "")
+        f"The student played {side}"
+        + (f", rated {student_rating}" if student_rating else "")
         + (f", against {theirs}" if theirs else "")
         + (f". {game.get('time_control')}" if game.get("time_control") else "")
         + (f". {played}" if played else "")
-        + f". He {outcome(game)}"
+        + f". They {outcome(game)}"
         + (f" by {game.get('termination')}" if game.get("termination") else "")
         + "."
     )
@@ -560,23 +560,23 @@ def student_text(student: Any) -> str:
     if get("rating"):
         lines.append(f"Rating about {get('rating')}.")
     if get("wants"):
-        lines.append(f"He says: \"{get('wants')}\"")
+        lines.append(f"They say: \"{get('wants')}\"")
     for item in (get("past_answers") or ())[:6]:
         said = (item or {}).get("said")
         about = (item or {}).get("about")
         if said:
-            lines.append(f"He said about {about}: \"{said}\"")
+            lines.append(f"They said about {about}: \"{said}\"")
     for item in (get("known_difficulties") or ())[:4]:
-        lines.append(f"He has agreed before that he has trouble {item}.")
+        lines.append(f"They have agreed before to having trouble {item}.")
     read = get("game_read") or {}
     if read.get("games_read"):
-        lines.append(f"His file was built from {read['games_read']} analysed games.")
+        lines.append(f"Their file was built from {read['games_read']} analysed games.")
     for play in (read.get("plays") or [])[:4]:
         line = play.get("line")
         if line:
             lines.append(
-                f"As {play.get('side')} he plays {line}"
-                + (f"; there he played {play.get('his_move')} where "  # allow-noncentral-caption
+                f"As {play.get('side')} they play {line}"
+                + (f"; there they played {play.get('his_move')} where "  # allow-noncentral-caption
                    f"{play.get('better')} was better"  # allow-noncentral-caption
                    if play.get("his_move") else ""))
     if len(lines) == 1:
@@ -586,14 +586,14 @@ def student_text(student: Any) -> str:
 
 HEADER = (
     "What follows is {n} of one student's own games, chosen for variety, not "
-    "to fit anything already believed about him. Each game says why it was "
+    "to fit anything already believed about them. Each game says why it was "
     "picked. On every move: the clock that side had when it started thinking, "
     "how long it took, and in [ ] the score after the move from the STUDENT's "
-    "side. \"<-\" is the engine disagreeing with HIS move, with the move it "
-    "preferred and the line it then plays; his opponent's moves carry no "
+    "side. \"<-\" is the engine disagreeing with the STUDENT's move, with the "
+    "move it preferred and the line it then plays; the opponent's moves carry no "
     "engine verdict, because we never analyse them. Read the games first. "
-    "What we already believe about him comes after them, and so does what our "
-    "own software guessed."
+    "What we already believe about the student comes after them, and so does "
+    "what our own software guessed."
 )
 
 
@@ -602,11 +602,11 @@ HEADER = (
 async def gather_for_reading(db, user_id: str,
                              limit: int = GAMES_FOR_A_READING,
                              student: Any = None) -> Dict[str, Any]:
-    """About ten whole games of one student, as text, with who he is above them.
+    """About ten whole games of one student, as text, with who they are below them.
 
     `student` is an existing `StudentContext`; when it is not passed this
     reads it from the one place it already lives, so there is no second
-    answer to "what do we know about him".
+    answer to "what do we know about this student".
     """
     projection = {
         "_id": 0, "game_id": 1, "pgn": 1, "user_color": 1, "result": 1,
