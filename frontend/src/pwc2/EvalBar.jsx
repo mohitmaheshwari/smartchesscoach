@@ -7,9 +7,12 @@
  * - Can be hidden during pedagogical opponent moves (hide_eval mode)
  */
 
-const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false }) => {
+const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false, gameOver = false, fen = "" }) => {
   const { score, mate_in } = evaluation || { score: 0, mate_in: null };
   
+  // "M1" beside a finished game is about a move that will never be played.
+  const done = mate_in === 0 || (gameOver && mate_in !== null);
+
   // If hidden, show a mystery bar
   if (hidden) {
     return (
@@ -29,6 +32,8 @@ const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false 
   
   // Calculate percentage for the bar (50% = equal, >50% = white advantage)
   const getBarPercentage = () => {
+    // Mate in none: it has happened, to whoever is to move.
+    if (mate_in === 0) return String(fen).split(" ")[1] === "b" ? 100 : 0;
     if (mate_in !== null) {
       return mate_in > 0 ? 95 : 5;
     }
@@ -40,6 +45,7 @@ const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false 
   
   // Determine display text with sign
   const getEvalText = () => {
+    if (done) return "";
     if (mate_in !== null) {
       const sign = mate_in > 0 ? "+" : "-";
       return `${sign}M${Math.abs(mate_in)}`;
@@ -65,7 +71,7 @@ const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false 
       className="w-full h-full relative select-none"
       data-testid="eval-bar"
       data-orientation={orientation}
-      title={`Evaluation: ${getEvalText()}`}
+      title={done ? "Game over" : `Evaluation: ${getEvalText()}`}
     >
       <div className={`absolute inset-0 flex ${orientation === "black" ? "flex-col-reverse" : "flex-col"} rounded overflow-hidden border border-zinc-700`}>
         {/* Black portion: top, or bottom when Black sits at the bottom */}
@@ -85,7 +91,7 @@ const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false 
       <div 
         className="absolute inset-0 flex items-center justify-center pointer-events-none"
       >
-        <div 
+        {!done && <div 
           className={`shrink-0 px-0.5 py-1 rounded text-[11px] font-bold leading-none tabular-nums whitespace-nowrap shadow-md ${
             userWinning 
               ? "bg-green-500 text-white" 
@@ -96,7 +102,7 @@ const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false 
           data-testid="eval-text"
         >
           {getEvalText()}
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -240,7 +240,8 @@
   /* Resting, the sheet holds the coach's words and the box to answer in. */
   .pwc-unified { --pwc-sheet-peek: min(238px, 30vh); }
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open):not(.pwc-sheet-hold) .pwc-room-head,
-  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-today { display: none; }
+  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-today:not(.pwc-room-quiet),
+  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-spare { display: none; }
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-speech::before { display: none; }
   .pwc-unified .pwc-sheet-hold [data-testid="coach-chat"] { display: none; }
 }
@@ -256,6 +257,9 @@
 @media (min-width: 1024px) {
   /* The panel fills the column; the move list takes what the words leave. */
   .pwc-unified .pwc-coach-body > .pwc-room-panel { overflow: hidden; }
+  /* The answer gets half the column while they talk. */
+  .pwc-unified .pwc-coach-body > .pwc-room-talk { flex: 0 0 50%; }
+  .pwc-unified .pwc-coach-body:has(> .pwc-room-talk) > .pwc-room-panel { flex: 1 1 0; min-height: 0; }
   .pwc-unified .pwc-room-panel > :not(.pwc-room-moves) { flex: none; }
   .pwc-unified .pwc-room-moves { flex: 1 1 0; min-height: 6rem; }
   .pwc-unified .pwc-sheet-hold .pwc-room-head.pwc-hold-aside { display: flex; }

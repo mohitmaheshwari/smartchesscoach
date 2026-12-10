@@ -1896,11 +1896,7 @@ async def end_coach_play_session(
             })
             if ended_session:
                 if ended_session.get("experience_version") == "unified_v1":
-                    from services.unified_pwc_coaching import (
-                        attach_unified_postgame_to_end_result,
-                    )
-
-                    attach_unified_postgame_to_end_result(
+                    _unified_coaching(ended_session).attach_unified_postgame_to_end_result(
                         result=result,
                         session_doc=ended_session,
                     )
@@ -9988,6 +9984,10 @@ async def _unified_coach_turn(
                 coach_move_san = requested_reply
             except (ValueError, chess.InvalidMoveError, chess.IllegalMoveError):
                 coach_move_san = None
+        if not coach_move_san and session_doc.get("pwc2"):
+            from services.finish_the_game import finishing_move
+
+            coach_move_san = await _asyncio.to_thread(finishing_move, fen_after_user)
         if not coach_move_san:
             coach_move_san = await opponent.get_move(fen_after_user)
         if not coach_move_san:
@@ -12413,7 +12413,9 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
             "games_together": analysis.games_together,
         }
         if session.get("experience_version") == "unified_v1":
-            from services.unified_pwc_coaching import build_unified_postgame_summary
+            build_unified_postgame_summary = (
+                _unified_coaching(session).build_unified_postgame_summary
+            )
 
             response["unified_summary"] = build_unified_postgame_summary(
                 session_doc=session,
@@ -12440,7 +12442,9 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
             "games_together": 0,
         }
         if session.get("experience_version") == "unified_v1":
-            from services.unified_pwc_coaching import build_unified_postgame_summary
+            build_unified_postgame_summary = (
+                _unified_coaching(session).build_unified_postgame_summary
+            )
 
             response["unified_summary"] = build_unified_postgame_summary(
                 session_doc=session,

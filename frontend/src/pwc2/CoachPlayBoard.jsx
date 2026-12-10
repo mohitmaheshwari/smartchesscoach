@@ -34,11 +34,6 @@ import {
   VolumeX,
 } from "lucide-react";
 
-const clockText = (seconds) => {
-  const left = Math.max(0, Math.floor(seconds ?? 900));
-  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-};
-
 const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   {
     user,
@@ -142,7 +137,6 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 <span className="pwc-room-turn">{coachThinking ? "Thinking…" : "To move"}</span>
               )}
             </div>
-            <span className="pwc-room-clock">{clockText(session?.coach_time_remaining)}</span>
           </div>
         ) : (
           <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm">
@@ -187,6 +181,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               evaluation={evaluation}
               userColor={selectedColor}
               orientation={boardOrientation}
+              fen={currentFen}
+              gameOver={Boolean(gameOver)}
               hidden={false}
             />
           </div>
@@ -469,7 +465,6 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                   <Flag className="h-5 w-5" /><span>Resign</span>
                 </button>
               )}
-              <div className="pwc-room-clock">{clockText(session?.user_time_remaining)}</div>
             </div>
           </div>
         ) : (

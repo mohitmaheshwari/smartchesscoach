@@ -24,7 +24,7 @@ const STARTERS = {
  * one-tap questions: [{ label, onAsk, disabled }].
  */
 const CoachChat = ({
-  sessionId, open, onOpenChange, gameOver = false, fen, docked = false, quickAsks = [],
+  sessionId, open, onOpenChange, gameOver = false, won = false, fen, docked = false, quickAsks = [],
 }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -98,7 +98,9 @@ const CoachChat = ({
     }
   };
 
-  const log = messages.length > 0 || sending;
+  // Beside a game the talk folds away at the next move, so the coach's words
+  // about that move are not buried under it.
+  const log = (messages.length > 0 || sending) && (!docked || open);
   if (!open && !docked) {
     return (
       <button
@@ -116,7 +118,7 @@ const CoachChat = ({
   return (
     <section
       className={docked
-        ? `flex min-h-0 flex-col ${log ? "flex-1 border-t border-border" : "flex-none"}`
+        ? `flex min-h-0 flex-col ${log ? "pwc-room-talk flex-1 border-t border-border" : "flex-none"}`
         : "flex min-h-0 flex-1 flex-col border-t border-border lg:h-[56%] lg:flex-none"}
       aria-label="Ask your coach"
       data-testid="coach-chat"
@@ -219,7 +221,7 @@ const CoachChat = ({
                   {label}
                 </button>
               ))}
-              {STARTERS[gameOver ? "over" : "playing"].slice(0, 1).map((starter) => (
+              {STARTERS[gameOver ? "over" : "playing"].slice(won ? 1 : 0, won ? 2 : 1).map((starter) => (
                 <button key={starter} type="button" className="pwc-room-chip" onClick={() => ask(starter)} data-testid="coach-chat-starter">
                   {starter}
                 </button>
