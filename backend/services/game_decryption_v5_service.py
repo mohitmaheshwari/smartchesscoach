@@ -5040,7 +5040,7 @@ async def generate_game_decryption_v5(
                             if _said:
                                 caption_payload["caption"] = _said["caption"]
                                 caption_llm_polished = None
-                                if _said["arrows"]:
+                                if _said["kind"] or not caption_payload.get("arrows"):
                                     caption_payload["arrows"] = _said["arrows"]
                                 caption_payload["rule_name"] = (
                                     _rule_now + "→REASON_"

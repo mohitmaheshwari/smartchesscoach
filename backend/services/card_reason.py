@@ -550,7 +550,9 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
     bare = weak.sub(".", text).strip()
     reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best)
     if reason is None:
-        return {"kind": None, "caption": bare, "arrows": None}
+        before = chess.Board(fen_before)
+        best = _parse(before, best_san)
+        return {"kind": None, "caption": bare, "arrows": [_arrow(best, "blue")] if best else []}
     if reason.get("better"):
         said = weak.sub(f" — {reason['better']}.", text).strip()
     else:
