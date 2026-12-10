@@ -12,7 +12,7 @@
  * badged only because their captions contain "is an inaccuracy" and "is a
  * major blunder" for the text parse to catch.
  */
-import { BADGE_TIERS, resolveBadgeTier, tierFromCaption } from "./moveBadge";
+import { BADGE_TIERS, resolveBadgeTier, tierFromCaption, badgesForCard } from "./moveBadge";
 
 const opp = (over) => ({ is_user_move: false, ...over });
 
@@ -134,5 +134,26 @@ describe("the badge does not contradict the caption", () => {
       severity: "mistake",
       is_user_move: true,
     })).toBe("mistake");
+  });
+});
+
+describe("badgesForCard", () => {
+  const king = { kind: "topic", topic_key: "king_safety", label: "King safety" };
+  const time = { kind: "time", topic_key: "time_management", label: "Moved fast" };
+  const card = (card_reason) => ({ is_user_move: true, card_reason });
+
+  test("a tag about something the note does not say is dropped", () => {
+    expect(badgesForCard(card({ topics: ["piece_safety"] }), [king, time])).toEqual([time]);
+  });
+  test("a tag that matches the note stays", () => {
+    expect(badgesForCard(card({ topics: ["king_safety"] }), [king])).toEqual([king]);
+  });
+  test("a proved reason brings its own tag", () => {
+    const badge = { label: "Missed chance", subtype_short: "attack first" };
+    expect(badgesForCard(card({ topics: [], badge }), [king])).toEqual([{ kind: "topic", ...badge }]);
+  });
+  test("an older card keeps its tags, and the opponent's card has none", () => {
+    expect(badgesForCard(card(undefined), [king])).toEqual([king]);
+    expect(badgesForCard({ is_user_move: false }, [king])).toEqual([]);
   });
 });

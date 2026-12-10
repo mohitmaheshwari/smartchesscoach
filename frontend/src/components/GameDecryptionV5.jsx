@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
-import { resolveBadgeTier } from "../lib/moveBadge";
+import { badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
   from "../lib/moveSeverity";
@@ -661,10 +661,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       // 2026-07-03: attach focus_area badges to every move object. Cheap
       // second pass over perMoveData rather than threading through every
       // return branch in the caption merge above.
-      if (perMoveData && Object.keys(focusBadges).length > 0) {
+      if (perMoveData) {
         perMoveData = perMoveData.map((m) => {
-          const b = focusBadges[String(m.move_number)];
-          return b ? { ...m, _focus_badges: b } : m;
+          const b = badgesForCard(m, focusBadges[String(m.move_number)]);
+          return b.length ? { ...m, _focus_badges: b } : m;
         });
       }
 
@@ -2183,7 +2183,7 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows }) => {
         onArrows(
           data.arrows
             .filter((a) => a?.from && a?.to)
-            .map((a, i) => [a.from, a.to, i % 2 === 0 ? (missed ? "green" : "blue") : "red"]),
+            .map((a, i) => [a.from, a.to, a.color || (i % 2 === 0 ? (missed ? "green" : "blue") : "red")]),
         );
       }
     } catch (e) {
