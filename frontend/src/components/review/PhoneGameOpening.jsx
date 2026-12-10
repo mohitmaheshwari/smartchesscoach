@@ -34,9 +34,9 @@ export default function PhoneGameOpening({ gameId, start, children }) {
   return (
     <>
       {words === null ? (
-        // The height of three lines, so Start stays put when they arrive.
-        <div className="h-[78px] animate-pulse space-y-3 pt-1.5 motion-reduce:animate-none" data-testid="opening-words-loading" aria-hidden="true">
-          {["w-full", "w-11/12", "w-2/3"].map((w) => <div key={w} className={`h-3.5 rounded bg-foreground/10 ${w}`} />)}
+        // The height of four lines, so Start stays put when they arrive.
+        <div className="h-[104px] animate-pulse space-y-3 pt-1.5 motion-reduce:animate-none" data-testid="opening-words-loading" aria-hidden="true">
+          {["w-full", "w-11/12", "w-full", "w-2/3"].map((w) => <div key={w} className={`h-3.5 rounded bg-foreground/10 ${w}`} />)}
         </div>
       ) : words.length > 0 && (
         <p className="text-base leading-relaxed text-foreground" data-testid="opening-words">{words.join(" ")}</p>
