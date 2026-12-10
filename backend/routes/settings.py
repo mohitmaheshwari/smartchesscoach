@@ -407,11 +407,37 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     if not username:
         raise HTTPException(status_code=400, detail="Username is required")
     
-    # Validate and fetch games
+    # Does the account exist?
+    #
+    # This comment used to read "Validate and fetch games" above code that
+    # validated nothing: it fetched, ignored the result, and saved the name
+    # whatever came back. On 2026-12-09 that stored `chess_com_username = "p"`
+    # and `lichess_username = "u"` for a real student eleven seconds after
+    # they signed up. No game could import, every coaching surface is
+    # downstream of having games, so that account reached nothing -- and the
+    # student was never told why.
+    #
+    # The games list cannot answer this. Empty means "has not played
+    # recently", which is also true of a real newcomer, and refusing the
+    # newcomer would be worse than the bug. Existence is asked of the profile
+    # endpoint instead. See services/platform_account.py.
+    from services import platform_account as pa
+
+    existence = await pa.account_exists(username, platform)
+    not_found_message, unavailable_message = pa.messages(username, platform)
+    if existence == pa.NOT_FOUND:
+        # Refused, and nothing is written. A name that cannot exist must never
+        # reach the database, because quick_sync_loop then retries it for ever.
+        raise HTTPException(status_code=404, detail=not_found_message)
+
     # The newest games only: they are what the rating below is read from, and
     # the student is watching this run. The sync fetchers return the OLDEST
     # first, so the rating used to come from games months or years old.
-    games = await fetch_newest_games(username, platform, 20)
+    #
+    # Skipped when the platform is unreachable: there is nothing to fetch, and
+    # no reason to make the student wait out the same outage twice.
+    games = [] if existence == pa.UNAVAILABLE else await fetch_newest_games(
+        username, platform, 20)
     update_field = "chess_com_username" if platform == "chess.com" else "lichess_username"
     
     # Calculate performance rating from recent games
@@ -461,7 +487,11 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     # Update user
     update_data = {
         update_field: username,
-        "last_game_sync": None  # Trigger sync
+        "last_game_sync": None,  # Trigger sync
+        # Clear any "this name does not exist" marker the sync wrote earlier.
+        # The marker is name-scoped, so a corrected name is unblocked anyway;
+        # this covers re-linking the SAME name after the platform recovers.
+        pa.LINK_STATE_FIELD[platform]: None,
     }
     
     if assessed_rating:
@@ -473,7 +503,7 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     # callback instead, where the token is available. A failed lookup adds
     # nothing rather than writing null, so linking never regresses a country
     # the other platform already gave us.
-    if platform == "chess.com":
+    if platform == "chess.com" and existence != pa.UNAVAILABLE:
         from services.player_country import fetch_chesscom_country, country_update_fields
         update_data.update(
             country_update_fields(await fetch_chesscom_country(username), "chesscom")
@@ -483,10 +513,17 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
         {"user_id": user.user_id},
         {"$set": update_data}
     )
-    
-    return {
+
+    response = {
         "message": "Account linked successfully",
         "platform": platform,
         "username": username,
         "assessed_rating": assessed_rating
     }
+    if existence == pa.UNAVAILABLE:
+        # Saved, but unconfirmed. The student is told plainly rather than being
+        # shown an empty rating with no explanation; the sync picks the name up
+        # and confirms it when the platform answers again.
+        response["platform_unavailable"] = True
+        response["message"] = unavailable_message
+    return response
