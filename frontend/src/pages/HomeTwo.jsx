@@ -36,6 +36,9 @@ export default function HomeTwo({ user }) {
   const [which, setWhich] = useState("a");
   const [talk, setTalk] = useState(null);
   const [state, setState] = useState("loading");
+  /* Bumped by "Try again". Setting `which` to the value it already has does
+     not re-run the effect, so the button did nothing (ad, 10 Dec). */
+  const [tries, setTries] = useState(0);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
@@ -56,7 +59,7 @@ export default function HomeTwo({ user }) {
       })
       .catch((err) => { if (live) setState(err.message === "not-for-you" ? "hidden" : "failed"); });
     return () => { live = false; };
-  }, [which]);
+  }, [which, tries]);
 
   const onDone = useCallback(() => setDone(true), []);
 
@@ -109,7 +112,7 @@ export default function HomeTwo({ user }) {
                 Your coach isn{"’"}t answering just now.{" "}
                 <button
                   type="button"
-                  onClick={() => setWhich((w) => w)}
+                  onClick={() => setTries((n) => n + 1)}
                   className="font-semibold text-primary underline underline-offset-4"
                 >
                   Try again
