@@ -105,6 +105,9 @@ const UnifiedCoachPanel = ({
   onPostgameAction,
   moveHistory,
   userColor,
+  // Whether the board already shows the coach's answer. The student's own move
+  // is on it a moment before either move reaches moveHistory.
+  coachHasAnswered,
   // A position from one of the student's own games, opened to practise one decision.
   practiceObjective,
   practiceVerdict,
@@ -231,7 +234,7 @@ const UnifiedCoachPanel = ({
       ) : threat && !helpAnswer?.answer && !openingVoice?.speaking ? (
         <Speech words={threat} />
       ) : visibleMoment?.text && !helpAnswer?.answer ? (
-        <Speech words={afterMyReply(visibleMoment.text, (moveHistory || []).at(-1))} />
+        <Speech words={afterMyReply(visibleMoment.text, coachHasAnswered ? (moveHistory || []).at(-1) : null)} />
       ) : goal?.question && !helpAnswer?.answer ? (
         <div data-testid="unified-practice-goal">
           <p className="pwc-room-small mb-3">{goal.recall || "From one of your own games."}</p>

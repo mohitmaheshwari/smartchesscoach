@@ -4819,6 +4819,7 @@ const CoachPlay = ({ user }) => {
             summary={summary}
             moveHistory={session?.move_history}
             userColor={selectedColor}
+            coachHasAnswered={currentFen.split(" ")[1] === selectedColor[0]}
             practiceObjective={practiceMode ? practicePosition : null}
             practiceVerdict={practiceMode ? practiceVerdict : null}
             threat={

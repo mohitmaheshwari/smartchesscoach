@@ -109,9 +109,11 @@ describe("UnifiedCoachPanel", () => {
     const mine = { move: "Nf3", uci: "g1f3", by: "player" };
     renderPanel({ stripMoment, moveHistory: [mine] });
     expect(container.textContent).toContain("That lets me take your pawn on e4.");
-    renderPanel({ stripMoment, moveHistory: [mine, { move: "Nf6", uci: "g8f6", by: "coach" }] });
+    renderPanel({ stripMoment, moveHistory: [{ move: "d5", uci: "d7d5", by: "coach" }], coachHasAnswered: false });
+    expect(container.textContent).toContain("That lets me take your pawn on e4.");
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: [mine, { move: "Nf6", uci: "g8f6", by: "coach" }] });
     expect(container.textContent).toContain("I could have taken your pawn on e4.");
-    renderPanel({ stripMoment, moveHistory: [mine, { move: "dxe4", uci: "d5e4", by: "coach" }] });
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: [mine, { move: "dxe4", uci: "d5e4", by: "coach" }] });
     expect(container.textContent).toContain("That let me take your pawn on e4.");
   });
 
