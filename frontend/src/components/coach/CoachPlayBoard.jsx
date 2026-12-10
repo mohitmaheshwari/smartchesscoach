@@ -5,7 +5,7 @@
  * pre-move checklist, controls (flip, undo, resign, new game).
  */
 
-import { forwardRef, useEffect, useRef } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MOTION_TIMING } from "@/lib/motion";
 import LichessBoard from "@/components/LichessBoard";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { useBoardMuted, useMuteButtonShown } from "@/components/BoardSoundToggle";
 import { playSound } from "@/lib/chessSounds";
 import { Badge } from "@/components/ui/badge";
+import ResignConfirm from "@/components/coach/ResignConfirm";
 import PreMoveChecklist from "@/components/coach/PreMoveChecklist";
 import { OpeningCorrectionDialog } from "@/components/openings/OpeningCorrectionDialog";
 import {
@@ -95,6 +96,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   // One sound preference for the whole app, so this button and the menu's agree.
   const [soundOff, setSoundOff] = useBoardMuted();
   useMuteButtonShown();
+  const [askResign, setAskResign] = useState(false);
   // A game can end without a move (resigning, the clock). The board itself
   // sounds a mate; the two are heard once.
   const wasOver = useRef(Boolean(gameOver));
@@ -105,6 +107,11 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-2 md:p-4 overflow-auto">
+      <ResignConfirm
+        open={askResign && !gameOver}
+        onOpenChange={setAskResign}
+        onResign={resignGame}
+      />
       {/* Board column width drives the (CSS-responsive) board size. Caps by the
           available space: on mobile by viewport height minus chrome+coach peek;
           on desktop by the column width (no more 100vw-450px collapse). */}
@@ -458,7 +465,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 <RotateCcw className="h-5 w-5" /><span>Flip</span>
               </button>
               {!gameOver && (
-                <button type="button" className="pwc-room-tool" onClick={resignGame} data-testid="resign-btn" aria-label="Resign the game">
+                <button type="button" className="pwc-room-tool" onClick={() => setAskResign(true)} data-testid="resign-btn" aria-label="Resign the game">
                   <Flag className="h-5 w-5" /><span>Resign</span>
                 </button>
               )}
@@ -545,7 +552,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={resignGame}
+                  onClick={() => setAskResign(true)}
                   data-testid="resign-btn"
                   aria-label="Resign the game"
                   className="h-7 px-2.5 text-muted-foreground"
