@@ -186,7 +186,8 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).toContain("Today’s work: Piece safety");
     expect(container.textContent).toContain("1 verified moment");
     expect(container.textContent).not.toContain("Legacy summary");
-    expect(container.querySelectorAll("button")).toHaveLength(1);
+    const buttons = [...container.querySelectorAll("button")].map((b) => b.textContent);
+    expect(buttons).toEqual(["Practise this check", "Play again"]);
   });
 
   test("an answer the student asked for owns the panel", () => {

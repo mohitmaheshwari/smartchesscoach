@@ -86,9 +86,9 @@ def test_the_limit_on_talking_never_hides_a_blunder():
 
 def test_noncritical_cadence_is_at_most_two_in_recent_six():
     previous = [
-        {"source": UNIFIED_DECISION_SOURCE, "layer": "advisory"},
+        {"source": UNIFIED_DECISION_SOURCE, "layer": "advisory", "move_quality": "mistake"},
         {"source": UNIFIED_DECISION_SOURCE, "layer": "silent"},
-        {"source": UNIFIED_DECISION_SOURCE, "layer": "advisory"},
+        {"source": UNIFIED_DECISION_SOURCE, "layer": "advisory", "move_quality": "mistake"},
     ]
     mild_eval = {"eval_before": 0.2, "eval_after": -1.1, "cp_loss": 130}
     result = _select(eval_result=mild_eval, coaching_decisions=previous)
@@ -303,9 +303,12 @@ def test_unified_postgame_uses_verified_focus_moment_and_canonical_action():
                     "layer": "critical_interrupt",
                     "category": "piece_safety",
                     "caption_verified": True,
-                    "text": "Moving the bishop leaves your knight on e5 undefended.",
+                    "text": "Are you sure? After Bg5, your knight on e5 can be taken.",
                     "cp_loss": 320,
-                    "move_index": 12,
+                    "move_quality": "blunder",
+                    "outcome": "overridden",
+                    "move_key": "0:f4g5",
+                    "move_index": 0,
                 },
                 {
                     "source": "legacy",
@@ -316,10 +319,12 @@ def test_unified_postgame_uses_verified_focus_moment_and_canonical_action():
                 },
             ],
             "guardian_overrides": [{"move": "Bg5"}],
+            "move_history": [{"by": "player", "move": "Bg5", "uci": "f4g5"}],
+            "result": "loss",
         },
     )
-    assert result["story"] == "We found 1 clear moment where today's focus mattered."
-    assert result["detail"].startswith("Moving the bishop")
+    assert result["story"] == "The move that cost you most was Bg5."
+    assert result["detail"].startswith("I asked you to look again there")
     assert result["next_action"]["href"] == "/training/pattern/piece_safety"
     assert result["evidence"] == {
         "verified_moments": 1,
@@ -341,10 +346,7 @@ def test_unified_postgame_never_calls_no_observation_improvement():
             "coaching_decisions": [],
         },
     )
-    assert result["story"] == (
-        "I did not see a clear moment to measure this focus in this game, "
-        "so I am not claiming you have fixed it yet."
-    )
+    assert result["story"] == "Good game. Let's look back at it together."
     assert result["turning_point"] is None
 
 

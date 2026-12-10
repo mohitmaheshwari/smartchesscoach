@@ -136,6 +136,16 @@ const UnifiedCoachPanel = ({
         <Button className="h-12 w-full text-base" onClick={takeNextAction}>
           {actionLabel}
         </Button>
+        {unifiedSummary?.next_action?.href && (
+          <Button
+            variant="outline"
+            className="mt-2 h-12 w-full text-base"
+            data-testid="unified-play-again"
+            onClick={() => { onPostgameAction?.("new_game"); onNewGame(); }}
+          >
+            Play again
+          </Button>
+        )}
       </section>
     );
   }
@@ -201,19 +211,19 @@ const UnifiedCoachPanel = ({
         </div>
       ) : helpAnswer?.answer ? (
         <div>
-          {askedAbout && <p className="pwc-room-small mb-3">{askedAbout}</p>}
+          {askedAbout && <p className="pwc-room-small pwc-room-spare mb-3">{askedAbout}</p>}
           <Speech words={helpAnswer.answer} after={helpAnswer.instruction}>
-            <Button variant="ghost" size="sm" className="-ml-3 mt-2 h-11 text-base" onClick={onDismissHelp}>
+            <Button variant="ghost" size="sm" className="pwc-room-spare -ml-3 mt-2 h-11 text-base" onClick={onDismissHelp}>
               Got it
             </Button>
           </Speech>
         </div>
-      ) : !openingVoice?.practising && (
-        <Speech words={todaysWords || (isPlayerTurn ? "Take your time. What do you see?" : "Let me think about that one.")} />
+      ) : !openingVoice?.practising && myMoves === 0 && (
+        <Speech words={todaysWords || "Take your time. What do you see?"} />
       )}
 
-      {!openingVoice?.practising && primaryFocus?.label && (!quiet || todaysWords) && (
-        <p className="pwc-room-today pwc-hold-aside">
+      {!openingVoice?.practising && primaryFocus?.label && (!quiet || myMoves > 0 || todaysWords) && (
+        <p className={`pwc-room-today pwc-hold-aside${quiet && myMoves > 0 ? " pwc-room-quiet" : ""}`}>
           Today we’re working on <strong>{primaryFocus.label.charAt(0).toLowerCase() + primaryFocus.label.slice(1)}</strong>.
         </p>
       )}

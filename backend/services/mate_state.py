@@ -121,6 +121,35 @@ def mate_transition(ev: Dict[str, Any], user_color: str) -> Optional[str]:
     return MATE_INVOLVED
 
 
+def with_whites_eval_after(ev: Dict[str, Any], user_color: str) -> Dict[str, Any]:
+    """The row with `eval_after` from White's side, for a player with Black.
+
+    The engine writes a delivered mate as +10000 whoever delivered it, and
+    some older Black rows hold the mover's own mate score. Flipped as if it
+    were White's, a winning mate read as a lost one: a Black checkmate card
+    carried a loss of 19,990 and a "blunder". Returns the same object when
+    nothing needs changing; the stored row is never edited.
+    """
+    after = ev.get("eval_after")
+    if user_color == "white" or not isinstance(after, (int, float)) or (
+            abs(after) < MATE_SENTINEL_CP):
+        return ev
+    info = ev.get("mate_info")
+    mate = info.get("after") if isinstance(info, dict) else None
+    if mate == 0 or str(ev.get("move") or "").endswith("#"):
+        black_mates = True
+    elif mate:
+        black_mates = mate < 0
+    else:
+        # Nothing says whose mate it is. No loss, from a position Black was
+        # not worse in, is Black's own mate; anything else is left alone.
+        black_mates = after > 0 and not ev.get("cp_loss") and (ev.get("eval_before") or 0) <= 0
+        if not black_mates:
+            return ev
+    fixed = -abs(after) if black_mates else abs(after)
+    return ev if fixed == after else {**ev, "eval_after": fixed}
+
+
 def costs_the_player(transition: Optional[str]) -> bool:
     """Did this transition go against the player?
 

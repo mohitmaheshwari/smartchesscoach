@@ -98,7 +98,9 @@ const CoachChat = ({
     }
   };
 
-  const log = messages.length > 0 || sending;
+  // Beside a game the talk folds away at the next move, so the coach's words
+  // about that move are not buried under it.
+  const log = (messages.length > 0 || sending) && (!docked || open);
   if (!open && !docked) {
     return (
       <button
@@ -116,7 +118,7 @@ const CoachChat = ({
   return (
     <section
       className={docked
-        ? `flex min-h-0 flex-col ${log ? "flex-1 border-t border-border" : "flex-none"}`
+        ? `flex min-h-0 flex-col ${log ? "pwc-room-talk flex-1 border-t border-border" : "flex-none"}`
         : "flex min-h-0 flex-1 flex-col border-t border-border lg:h-[56%] lg:flex-none"}
       aria-label="Ask your coach"
       data-testid="coach-chat"

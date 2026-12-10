@@ -74,3 +74,12 @@ def test_every_legal_move_gets_a_plain_true_answer():
                                    for r in after.legal_moves)
             board.push(rng.choice(moves))
     assert seen > 1000
+
+
+def test_a_threat_the_student_can_simply_take_is_not_pointed_at():
+    from services.coach_move_answer import coach_threat
+    # The bishop that now hits the rook has landed where a pawn takes it.
+    board = chess.Board("r3k2r/p1n2pp1/b2qp3/2pp1np1/1p1P4/3QP1P1/PPP4P/R1B2RK1 b kq - 2 15")
+    assert coach_threat(board, board.parse_san("Bxd3")) is None
+    board = chess.Board("r1b1k2r/p1n2pp1/3qp3/2pp1np1/1p1P4/4P1P1/PPP4P/R1BQ1RK1 b kq - 0 14")
+    assert coach_threat(board, board.parse_san("Ba6")) == "I'm attacking your rook on f1 now."
