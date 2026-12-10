@@ -53,6 +53,7 @@ describe("the first lesson", () => {
     mockNavigate.mockReset();
     mockTrack.mockReset();
     window.localStorage.clear();
+    window.sessionStorage.clear();
     server = {
       "/onboarding/status": { needs_onboarding: true },
       "/auth/me": { user_id: "u1" },
@@ -72,9 +73,13 @@ describe("the first lesson", () => {
       if (Array.isArray(body)) body = body.length > 1 ? body.shift() : body[0];
       if (typeof body === "function") body = body(options);
       if (body === undefined || body.detail) {
-        return Promise.resolve({ ok: false, json: () => Promise.resolve(body || {}) });
+        return Promise.resolve({ ok: false, status: body?.status || 500, json: () => Promise.resolve(body || {}) });
       }
-      if (body.hang) return new Promise(() => {});
+      if (body.hang) {
+        return new Promise((_, reject) => {
+          options.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      }
       return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
     });
     container = document.createElement("div");
@@ -512,7 +517,9 @@ describe("the first lesson", () => {
 
   test("what they want is kept at once, without finishing onboarding", async () => {
     await toMoments();
-    expect(bodies("/settings/profile")).toEqual([{ player_motivation: "get_stronger", still_in_lesson: true }]);
+    const last = bodies("/settings/profile").pop();
+    expect(last).toMatchObject({ player_motivation: "get_stronger", still_in_lesson: true });
+    expect(finished()).toEqual([]);
   });
 
   // ── leaving and coming back ───────────────────────────────────────────
@@ -522,6 +529,160 @@ describe("the first lesson", () => {
     await reopen(<ActivationHub />);
     expect(el("scene-connect")).not.toBeNull();
     expect(mockTrack).toHaveBeenCalledWith("onboarding_started", { source: "welcome", resumed: true });
+  });
+
+  const readAlready = { needs_onboarding: true, reason: "lesson_in_progress",
+    lesson: { scene: "reading", game_id: "game_123", was_loss: true, found: 12, motivation: "get_stronger" } };
+
+  test("another device carries on at the same scene", async () => {
+    await toConnect();
+    await connect();
+    const kept = bodies("/settings/profile").pop();
+    expect(kept.still_in_lesson).toBe(true);
+    expect(kept.first_lesson).toMatchObject({ scene: "reading", game_id: "game_123", was_loss: true, found: 12 });
+
+    window.localStorage.clear();   // the other device has none of this
+    window.sessionStorage.clear();
+    mockTrack.mockReset();
+    server["/onboarding/status"] = { ...readAlready, lesson: { ...kept.first_lesson, motivation: "get_stronger" } };
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await reopen(<ActivationHub />);
+    expect(text()).toContain("I’ve read your first game");
+    expect(mockTrack).toHaveBeenCalledWith("onboarding_return_visit", { state: "reading" });
+    await click("open-first-game");
+    await click("idea-forgot");
+    await click("idea-next");
+    await click("moment-unsure");
+    await click("discovery-next");
+    expect(text()).toContain("I want to become a stronger player");
+  });
+
+  test("the account knows better than a device that was left behind", async () => {
+    await toMoments();             // this phone stopped at the positions
+    server["/onboarding/status"] = {                 // and they went on, on a laptop
+      ...readAlready, lesson: { ...readAlready.lesson, at: Date.now() + 1000 },
+    };
+    await reopen(<ActivationHub />);
+    expect(el("scene-reading")).not.toBeNull();
+  });
+
+  test("a device that got further than the account was told is believed", async () => {
+    await toConnect();             // the last save never arrived
+    server["/onboarding/status"] = { needs_onboarding: true, lesson: { scene: "moments", at: 1000 } };
+    await reopen(<ActivationHub />);
+    expect(el("scene-connect")).not.toBeNull();
+  });
+
+  test("a reload is not a return visit; a new sitting is", async () => {
+    const visits = () => mockTrack.mock.calls.filter(([e]) => e === "onboarding_return_visit").length;
+    await toConnect();
+    await reopen(<ActivationHub />);
+    expect(visits()).toBe(0);
+    window.sessionStorage.clear();
+    await reopen(<ActivationHub />);
+    expect(visits()).toBe(1);
+  });
+
+  test("a brand-new student is not a return visit", async () => {
+    await open();
+    expect(mockTrack).not.toHaveBeenCalledWith("onboarding_return_visit", expect.anything());
+  });
+
+  test("waiting started from /onboarding carries on at /welcome", async () => {
+    server["/onboarding/status"] = { needs_onboarding: false };
+    await open(<Onboarding />);
+    await connect();
+    expect(mockNavigate).toHaveBeenCalledWith("/welcome", { replace: true });
+    await reopen(<ActivationHub />);
+    expect(el("scene-reading")).not.toBeNull();
+  });
+
+  test("a look at /onboarding does not lose a game being read", async () => {
+    await toConnect();
+    await connect();
+    const saves = calls("/settings/profile").length;
+    await reopen(<Onboarding />);
+    expect(el("scene-connect")).not.toBeNull();
+    expect(calls("/settings/profile").length).toBe(saves);
+    await reopen(<ActivationHub />);
+    expect(el("scene-reading")).not.toBeNull();
+  });
+
+  // ── a long wait on a phone ────────────────────────────────────────────
+
+  const wake = async () => { act(() => { document.dispatchEvent(new Event("visibilitychange")); }); await flush(); };
+  const asked = () => calls("/analysis-status").length;
+
+  test("unlocking the phone asks at once, even if the last question froze", async () => {
+    await toConnect();
+    server["/games/game_123/analysis-status"] = { hang: true };
+    await connect();
+    expect(asked()).toBe(1);
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await wake();
+    expect(asked()).toBe(2);
+    expect(text()).toContain("I’ve read your first game");
+  });
+
+  test("a question that never ends is given up on", async () => {
+    await toConnect();
+    const timers = jest.spyOn(global, "setTimeout");
+    server["/games/game_123/analysis-status"] = { hang: true };
+    await connect();
+    const giveUp = timers.mock.calls.find(([, ms]) => ms === 12000)[0];
+    const polls = () => timers.mock.calls.filter(([, ms]) => ms === 2000).length;
+    expect(polls()).toBe(0);
+    act(() => giveUp());
+    await flush();
+    expect(polls()).toBe(1);       // it will ask again
+    timers.mockRestore();
+  });
+
+  test("a sign-in that ran out while waiting is asked for again", async () => {
+    await toConnect();
+    await connect();
+    mockNavigate.mockReset();
+    server["/games/game_123/analysis-status"] = { detail: "Not authenticated", status: 401 };
+    await wake();
+    expect(mockNavigate).toHaveBeenCalledWith("/login?redirect_to=%2Fwelcome", { replace: true });
+    expect(window.sessionStorage.getItem("post_auth_redirect")).toBe("/welcome");
+  });
+
+  test("signed out by another device while connecting, they are asked to sign in", async () => {
+    await toConnect();
+    server["/settings/link-account"] = { detail: "Not authenticated", status: 401 };
+    await connect();
+    expect(mockNavigate).toHaveBeenCalledWith("/login?redirect_to=%2Fwelcome", { replace: true });
+    expect(window.sessionStorage.getItem("post_auth_redirect")).toBe("/welcome");
+    expect(text()).not.toContain("Not authenticated");
+  });
+
+  test("a dropped connection changes nothing on the page", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing" };
+    await wake();
+    server["/games/game_123/analysis-status"] = { detail: "bad gateway", status: 502 };
+    await wake();
+    expect(text()).toContain("I’m reading it move by move now.");
+  });
+
+  test("a game that is gone offers another way to start", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { detail: "Game not found", status: 404 };
+    await wake();
+    expect(el("reading-start")).not.toBeNull();
+  });
+
+  test("five minutes is not called longer than usual; a quarter of an hour is, on any device", async () => {
+    const minutes = (n) => ({ ...readAlready, lesson: { ...readAlready.lesson, reading_since: Date.now() - n * 60000 } });
+    server["/onboarding/status"] = minutes(5);
+    await open();
+    expect(text()).not.toContain("longer than usual");
+    server["/onboarding/status"] = minutes(15);
+    await reopen(<ActivationHub />);
+    expect(text()).toContain("longer than usual");
   });
 
   test("coming back after the game was read carries on, and ends once", async () => {
