@@ -23,6 +23,8 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+from services import product_event_log as pel
+
 # Create router for settings endpoints
 router = APIRouter(tags=["Settings"])
 
@@ -393,6 +395,18 @@ async def update_profile_settings(req: ProfileSettingsRequest, user: User = Depe
     return {"message": "Profile updated successfully"}
 
 
+async def _record_connect(user_id: str, platform: str, result: str) -> None:
+    """One funnel row for the verdict on a typed username. Never raises, and
+    never carries the name itself."""
+    try:
+        await pel.record(db, pel.OnboardingEvent.CONNECT_RESULT,
+                         user_id=user_id,
+                         props={"platform": platform, "result": result})
+    except Exception:                                          # noqa: BLE001
+        logger.warning("[connect] could not record a connect result",
+                       exc_info=True)
+
+
 @router.post("/settings/link-account")
 async def settings_link_account(req: LinkAccountRequest, user: User = Depends(get_current_user)):
     """
@@ -429,6 +443,19 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
 
     existence = await pa.account_exists(username, platform)
     not_found_message, unavailable_message = pa.messages(username, platform)
+
+    # The verdict is recorded here, by the server, with its reason. The browser
+    # cannot be the witness: a refusal is the exact moment a student closes the
+    # tab. On 2026-12-09 one student's whole visit left a single row saying
+    # they had pressed the button, and nothing saying it had failed or why.
+    # The name itself is never recorded -- the platform and the verdict are
+    # what a funnel needs. See services/product_event_log.OnboardingEvent.
+    await _record_connect(
+        user.user_id, platform,
+        pel.ConnectResult.REFUSED_NOT_FOUND if existence == pa.NOT_FOUND
+        else pel.ConnectResult.SAVED_UNCONFIRMED if existence == pa.UNAVAILABLE
+        else pel.ConnectResult.LINKED)
+
     if existence == pa.NOT_FOUND:
         # Refused, and nothing is written. A name that cannot exist must never
         # reach the database, because quick_sync_loop then retries it for ever.

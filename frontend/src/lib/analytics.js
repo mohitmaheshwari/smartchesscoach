@@ -216,6 +216,11 @@ export const ANALYTICS_EVENTS = Object.freeze({
   WATCH_FINISHED: "watch_finished",
   WATCH_CLOSED: "watch_closed",
   WATCH_TRAP_LINE_SHOWN: "watch_trap_line_shown",
+  // Which page a student opened (2026-12-10). Only the browser can witness
+  // this, so it has to be a client event. Props: { path }, and the path is
+  // always a route PATTERN, never what is in the address bar -- see
+  // pageOpened() below for why that matters.
+  PAGE_OPENED: "page_opened",
 });
 
 const KNOWN_EVENT_IDS = new Set(Object.values(ANALYTICS_EVENTS));
@@ -352,6 +357,7 @@ const ANALYTICS_ALLOWED_PROP_KEYS = new Set([
   "occurrences",
   "origin",
   "outcome",
+  "path",
   "position_index",
   "presentation_variant",
   "puzzle_count",
@@ -537,6 +543,54 @@ export function track(event, props = {}) {
   } catch (_e) {
     /* analytics must never break the product */
   }
+}
+
+// ── Which page a student opened ────────────────────────────────────────
+// Every segment of the app's own route table, taken from App.js. Anything
+// else is an id, a token or a name, and becomes ":id".
+//
+// An allow-list and not a pattern match on purpose. A path can carry a game
+// id, a class invitation token or a username, and a regular expression that
+// tries to spot those is one new route away from storing one. Here the worst a
+// missing segment can do is put ":id" in a report; it can never leak.
+const KNOWN_PATH_SEGMENTS = new Set(
+  ("academy academy2 admin apply authoring authoring-review batch calculation-test captions " +
+   "challenge class coach coach2 consent contact daily-fix dashboard detector-review detectors " +
+   "diagnostic drafts drill endgames find focus game game-old games geometry geometry-gaps home " +
+   "home-v2 homework import instrument interactive-moment invite journey lab learn llm-cost lobby2 " +
+   "login maia-review mission model moments motif my-class onboarding opening-walkthrough openings " +
+   "openings-overview pattern plan-outcomes plateau-breaker play play-with-coach positional-reasons " +
+   "prescribed pricing privacy probe progress prototype quiz r reason-judge reasoning-trace recover " +
+   "reflect refund replay reply-check reset-password result2 review safety settings shell2 skill " +
+   "start student study terms theme theme2 today training traps v2 waitlist watch weaknesses welcome " +
+   "why-queue").split(" ")
+);
+
+/** A route pattern for a pathname: known segments kept, everything else ":id".
+ *  The query string and the hash are dropped whole -- a password-reset token
+ *  and a class invitation both live there. */
+export function routePattern(pathname) {
+  const path = String(pathname || "").split("?")[0].split("#")[0];
+  const parts = path.split("/").filter(Boolean);
+  if (!parts.length) return "/";
+  return "/" + parts.map((p) => (KNOWN_PATH_SEGMENTS.has(p) ? p : ":id")).join("/");
+}
+
+let lastPagePath = null;
+
+/** Record that a page was opened. Safe to call on every render: the same path
+ *  twice in a row is not a new page view, which is what React Router's repeat
+ *  renders would otherwise produce. */
+export function pageOpened(pathname) {
+  const path = routePattern(pathname);
+  if (path === lastPagePath) return;
+  lastPagePath = path;
+  track(ANALYTICS_EVENTS.PAGE_OPENED, { path });
+}
+
+/** For tests, and for a sign-out: the next page is a new one. */
+export function resetPageOpened() {
+  lastPagePath = null;
 }
 
 export function trackReviewValidation(event, props = {}) {
