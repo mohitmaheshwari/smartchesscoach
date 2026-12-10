@@ -172,3 +172,81 @@ def test_the_page_passes_the_clock_before_the_move():
     source = inspect.getsource(interactive)
     assert 'clock_remaining = tc.get("clock_before")' in source
     assert 'clock_remaining = tc.get("clock_after")' not in source
+
+
+# --- 3. the tag on a move in game review -------------------------------------
+
+class _Cursor:
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def __aiter__(self):
+        return self._gen()
+
+    async def _gen(self):
+        for row in self._rows:
+            yield row
+
+
+class _Observations:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def find(self, query, fields):
+        # A field the query forgets to ask for is one the code never sees.
+        return _Cursor([{k: v for k, v in r.items() if k in fields}
+                        for r in self.rows])
+
+
+def _tags(**row):
+    import asyncio
+    from types import SimpleNamespace
+
+    from services.focus_area_badges import get_badges_for_game
+    row = {"move_number": 20, "time_flag": "time_pressure_blunder", **row}
+    out = asyncio.run(get_badges_for_game(
+        SimpleNamespace(move_observations=_Observations([row])), "g", "u"))
+    return [b["subtype_key"] for b in out.get(20, [])]
+
+
+def test_the_tag_stays_when_the_clock_really_was_short():
+    assert _tags(time_left_seconds=8, time_spent_seconds=3) == ["time_pressure_blunder"]
+
+
+def test_a_long_think_ending_on_8_seconds_is_tagged_as_a_long_think():
+    assert _tags(time_left_seconds=8, time_spent_seconds=112) == ["slow_paralysis"]
+
+
+def test_neither_short_nor_long_gets_no_tag():
+    assert _tags(time_left_seconds=8, time_spent_seconds=40) == []
+
+
+def test_an_unknown_clock_gets_no_pressure_tag():
+    assert _tags(time_left_seconds=8) == []
+
+
+def test_the_other_tags_are_left_alone():
+    assert _tags(time_flag="slow_paralysis", time_left_seconds=300,
+                 time_spent_seconds=95) == ["slow_paralysis"]
+    assert _tags(time_flag="snap_decision", time_left_seconds=300,
+                 time_spent_seconds=1) == ["snap_decision"]
+
+
+# --- 4. what the student is told the focus is --------------------------------
+
+def test_the_focus_never_claims_there_was_no_time_to_think():
+    """The stored flag covers a long think that used the clock up, so the words
+    may say the clock ran low, never that the student was already out of time."""
+    from services import focus_recall_stats, focus_why, mission_scoreboard
+    from services import primary_weakness_picker as picker
+    key = "time_pressure_blunder"
+    said = [
+        focus_why.WHY_BY_SUBTYPE[key],
+        picker._PS_SUBTYPE_PHRASING[key],
+        picker._PS_SUBTYPE_PLURAL[key],
+        focus_recall_stats._SUBJECT_MAP[key],
+        mission_scoreboard._subject_for(key),
+    ]
+    for text in said:
+        for untrue in ("already", "under 30", "pressure", "rush", "no time"):
+            assert untrue not in text.lower(), text

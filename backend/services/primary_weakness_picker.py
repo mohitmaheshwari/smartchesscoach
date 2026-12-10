@@ -177,7 +177,7 @@ _SEVERITY_WEIGHT = {
 _PS_SUBTYPE_PHRASING = {
     # time_management subtypes (v9)
     "impulsive_critical":     "critical moments played in under 3 seconds that turned into mistakes",
-    "time_pressure_blunder":  "blunders you made under 30 seconds on the clock",
+    "time_pressure_blunder":  "big mistakes that came as your clock ran down",
     "slow_paralysis":         "routine moves you spent more than 90 seconds on and then blundered later",
     "chronic_timeout":        "games you lost on the clock instead of on the board",
     # piece_safety subtypes (from move_observation_deriver piece_safety classifier)
@@ -236,7 +236,7 @@ _PS_SUBTYPE_PHRASING = {
 
 _PS_SUBTYPE_PLURAL = {
     "impulsive_critical":     "impulsive critical-moment moves",
-    "time_pressure_blunder":  "time-pressure blunders",
+    "time_pressure_blunder":  "low-clock blunders",
     "slow_paralysis":         "slow-paralysis blunders",
     "chronic_timeout":        "games lost on time",
     "simple_hang":            "simple hangs",
