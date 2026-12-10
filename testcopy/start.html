@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChessGuru test copy</title>
+<style>
+:root{--bg:#faf8f4;--card:#fff;--fg:#1d1b18;--mut:#6a645b;--line:#e4dfd6;--go:#1f6f4a;--gofg:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141312;--card:#1e1c1a;--fg:#f1ede6;--mut:#a59e92;--line:#34302b;--go:#58b98a;--gofg:#0d1a13;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px;display:grid;gap:20px}
+h1{font-size:26px;line-height:1.2;margin:0}h2{font-size:19px;margin:0}p{margin:0}.m{color:var(--mut)}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;gap:12px}
+a.b{display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 18px;border-radius:999px;background:var(--go);color:var(--gofg);font-weight:600;text-decoration:none;text-align:center}
+a.b.q{background:none;color:var(--fg);border:1px solid var(--line)}
+a.b:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+ol{margin:0;padding-left:20px;display:grid;gap:4px}
+</style></head><body><main>
+<header><h1>ChessGuru test copy</h1><p class="m" style="margin-top:8px">New features that are not on the live site yet. The students and games here are made up, so click anything. Come back to this page to start again.</p></header>
+<section><h2>The new Home: a talk with your coach</h2>
+<p>The coach says what it noticed about a student, shows a moment from a game, and you answer. These are two practice talks from public games, about two different people.</p>
+<ol class="m"><li>In the first talk, play knight to e5, the move that lost the game. Then take it back and find a better one.</li><li>In the second, answer the question, then play the move you would choose.</li><li>Two things are not finished: the last buttons do nothing, and leaving the page for a while starts the talk again.</li></ol>
+<a class="b" href="/test/home?talk=practice_a">First student</a><a class="b" href="/test/home?talk=practice_b">Second student</a></section>
+<section><h2>Game review opens at once</h2>
+<p>Opens one of Asha's games that nobody has looked at yet.</p>
+<ol class="m"><li>The board and the moves are there straight away. You can step through them.</li><li>The coach's comments arrive by themselves a little later.</li></ol>
+<a class="b" href="/test/review-first-time">Open the game</a></section>
+<section><h2>The idea first, then the puzzles</h2>
+<p>The coach has found something Asha keeps missing. It teaches the idea before giving any puzzles.</p>
+<ol class="m"><li>Read the idea, then press Show me and Let me try.</li><li>Play a wrong move first: you get a nudge and another go.</li><li>Find the right move (the rook to d8). Puzzles come next, or a game when there is no puzzle on that idea.</li></ol>
+<a class="b" href="/test/lesson">Start the lesson</a></section>
+<section><h2>Watch starts while the coach is still writing</h2>
+<p>Only the top two games in the list have a lesson here. The others will say the coach could not prepare them.</p>
+<ol class="m"><li>Press Watch on the game against OpenFileOma. It starts at once, with no waiting screen.</li><li>The game plays on its own. The coach stops at move 12 and the later stops arrive while you watch.</li><li>The game against pawnstormer, just below it, is already finished: two stops.</li></ol>
+<a class="b" href="/test/watch">Open Watch</a></section>
+<section><h2>Play with Coach: the new screen</h2>
+<p>Light mode is the finished one. Press Light at the bottom left; on a phone it is in the menu.</p>
+<ol class="m"><li>Press Start with Coach and play. The coach speaks only when it has something to say.</li><li>Try giving your queen away, for example e4, then queen to h5, then take on h7. The coach asks "Are you sure?" first.</li><li>Press Resign. It now asks before ending the game.</li></ol>
+<a class="b" href="/test/play">Play a game</a></section>
+<section><h2>An opening lesson on the same board</h2>
+<p>The coach plays the other side, stops and asks you for the move. The game then carries on from the lesson.</p>
+<ol class="m"><li>Press Start and follow the Italian Game.</li></ol>
+<a class="b" href="/test/play?to=/play-with-coach%3Fmode%3Dlesson%26lesson%3Ditalian_game%26color%3Dwhite">Start the opening lesson</a></section>
+<section><h2>Progress: still the old version</h2>
+<p>The new one, the coach's story of one student, is not here yet.</p>
+<a class="b q" href="/test/as/test_asha?to=/progress">Open Progress</a></section>
+<!--FEATURES-->
+</main></body></html>

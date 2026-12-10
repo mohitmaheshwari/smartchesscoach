@@ -1,0 +1,445 @@
+{
+ "schema_version": 7,
+ "game_id": "10cef571-3024-434d-9c43-7f0c3740a428",
+ "user_id": "test_asha",
+ "user_color": "white",
+ "viewer_elo": 1010,
+ "moves_uci": [
+  "e2e4",
+  "e7e6",
+  "d2d4",
+  "d7d5",
+  "e4d5",
+  "e6d5",
+  "b1c3",
+  "c7c6",
+  "g1f3",
+  "d8e7",
+  "c1e3",
+  "c8e6",
+  "d1e2",
+  "e6f5",
+  "e1c1",
+  "b8a6",
+  "f3e5",
+  "e8c8",
+  "e5c6",
+  "b7c6",
+  "e2a6",
+  "e7b7",
+  "a6a4",
+  "f8b4",
+  "f1a6",
+  "b7a6",
+  "a4a6",
+  "c8b8",
+  "a6c6",
+  "g8e7",
+  "c6b5",
+  "b8a8",
+  "b5b4",
+  "e7g6",
+  "c3b5",
+  "g6h4",
+  "b5d6",
+  "d8b8",
+  "d6b5",
+  "h4g2",
+  "b5c7"
+ ],
+ "opening": {
+  "name": "French Defense: Exchange Variation",
+  "eco": "C01",
+  "ply": 6,
+  "family": "French Defense"
+ },
+ "opening_note": null,
+ "trap_to_know": null,
+ "status": "ready",
+ "stops": [
+  {
+   "ply": 17,
+   "move_number": 9,
+   "fen": "r3kbnr/pp2qppp/n1p5/3pNb2/3P4/2N1B3/PPP1QPPP/2KR1B1R b kq - 9 9",
+   "mover": "black",
+   "is_user": false,
+   "kinds": [
+    "played_vs_stronger"
+   ],
+   "weight": 207,
+   "levels": [
+    1010,
+    1410
+   ],
+   "best_san": "Nc7",
+   "branches": [
+    {
+     "label": "played",
+     "uci": "e8c8",
+     "san": "O-O-O",
+     "cp_for_mover": -312,
+     "happened": true,
+     "line_san": [
+      "O-O-O",
+      "Nxc6",
+      "bxc6",
+      "Qxa6+"
+     ],
+     "events": [
+      {
+       "i": 3,
+       "san": "Qxa6+",
+       "by": "other",
+       "motifs": [
+        "free piece"
+       ]
+      }
+     ],
+     "captures": [
+      {
+       "i": 1,
+       "san": "Nxc6",
+       "by": "other",
+       "took": "pawn"
+      },
+      {
+       "i": 2,
+       "san": "bxc6",
+       "by": "mover",
+       "took": "knight"
+      },
+      {
+       "i": 3,
+       "san": "Qxa6+",
+       "by": "other",
+       "took": "knight"
+      }
+     ],
+     "mover_lost": [
+      "pawn",
+      "knight"
+     ],
+     "other_lost": [
+      "knight"
+     ],
+     "material_for_mover": -1,
+     "ends_in_mate": false,
+     "end_fen": "2kr1bnr/p3qppp/Q1p5/3p1b2/3P4/2N1B3/PPP2PPP/2KR1B1R b - - 0 11",
+     "shown_plies": 4,
+     "takes_back_on": null,
+     "cp_at_end_for_mover": -259
+    },
+    {
+     "label": "best",
+     "uci": "a6c7",
+     "san": "Nc7",
+     "cp_for_mover": -85,
+     "happened": false,
+     "line_san": [
+      "Nc7",
+      "Re1",
+      "O-O-O",
+      "g4",
+      "Be6",
+      "f4"
+     ],
+     "events": [],
+     "captures": [],
+     "mover_lost": [],
+     "other_lost": [],
+     "material_for_mover": 0,
+     "ends_in_mate": false,
+     "end_fen": "2kr1bnr/ppn1qppp/2p1b3/3pN3/3P1PP1/2N1B3/PPP1Q2P/2K1RB1R b - - 0 12",
+     "shown_plies": 6,
+     "takes_back_on": null,
+     "cp_at_end_for_mover": -67
+    }
+   ],
+   "trap": null,
+   "capture_gain": null,
+   "script": {
+    "beats": [
+     {
+      "board": "position",
+      "upto": 0,
+      "say": "It is your opponent's move. What would you expect them to play?"
+     },
+     {
+      "board": "played",
+      "upto": 1,
+      "say": "Your opponent played O-O-O, getting their king safe."
+     },
+     {
+      "board": "played",
+      "upto": 4,
+      "say": "You answered Nxc6. Their pawn took your knight, and then Qxa6+ took their knight for free. You gave a knight, and you got a knight and a pawn."
+     },
+     {
+      "board": "best",
+      "upto": 1,
+      "say": "Suppose they play Nc7 instead. Their knight would be away from your queen, and you would be only a little better."
+     }
+    ],
+    "remember": "When they castle, look at your captures: here Nxc6 pulled away the pawn that was guarding their knight."
+   },
+   "packet": {
+    "move_number": 9,
+    "side_to_move": "your opponent (black)",
+    "position_fen": "r3kbnr/pp2qppp/n1p5/3pNb2/3P4/2N1B3/PPP1QPPP/2KR1B1R b kq - 9 9",
+    "line starting O-O-O (board: played)": {
+     "line": "O-O-O Nxc6 bxc6 Qxa6+",
+     "first move played by": "your opponent",
+     "named_patterns": [
+      "Qxa6+ by you is a free piece"
+     ],
+     "why moves in this line are played": [
+      "O-O-O by your opponent: getting their king safe",
+      "bxc6 by your opponent: so their queen on e7 is safe again",
+      "Qxa6+ by you: attacking their pawn on c6"
+     ],
+     "pieces your opponent lose in this line": [
+      "pawn",
+      "knight"
+     ],
+     "pieces you lose in this line": [
+      "knight"
+     ],
+     "captures in this line, in order": [
+      "Nxc6 by you takes their pawn",
+      "bxc6 by your opponent takes your knight",
+      "Qxa6+ by you takes their knight"
+     ],
+     "ends_in_checkmate": false,
+     "who is better at the end of this line": "you are better",
+     "this is what was played in the game, and the line is the real game": true
+    },
+    "line starting Nc7 (board: best)": {
+     "line": "Nc7 Re1 O-O-O g4 Be6 f4",
+     "first move played by": "your opponent",
+     "named_patterns": [
+      "none proved"
+     ],
+     "why moves in this line are played": [
+      "Re1 by you: putting your rook on the open e-file",
+      "O-O-O by your opponent: getting their king safe",
+      "g4 by you: attacking their bishop on f5",
+      "Be6 by your opponent: moving their bishop out of attack"
+     ],
+     "pieces your opponent lose in this line": [
+      "nothing"
+     ],
+     "pieces you lose in this line": [
+      "nothing"
+     ],
+     "captures in this line, in order": [
+      "none"
+     ],
+     "ends_in_checkmate": false,
+     "who is better at the end of this line": "you are a little better",
+     "the best move here (call it the best move or a better move; never say who plays it)": true
+    }
+   },
+   "status": "passed",
+   "cost_usd": 0,
+   "problems": []
+  },
+  {
+   "ply": 23,
+   "move_number": 12,
+   "fen": "2kr1bnr/pq3ppp/2p5/3p1b2/Q2P4/2N1B3/PPP2PPP/2KR1B1R b - - 2 12",
+   "mover": "black",
+   "is_user": false,
+   "kinds": [
+    "played_vs_stronger"
+   ],
+   "weight": 482,
+   "levels": [
+    1010,
+    1410
+   ],
+   "best_san": "Kb8",
+   "branches": [
+    {
+     "label": "played",
+     "uci": "f8b4",
+     "san": "Bb4",
+     "cp_for_mover": -814,
+     "happened": true,
+     "line_san": [
+      "Bb4",
+      "Ba6",
+      "Qxa6",
+      "Qxa6+"
+     ],
+     "events": [],
+     "captures": [
+      {
+       "i": 2,
+       "san": "Qxa6",
+       "by": "mover",
+       "took": "bishop"
+      },
+      {
+       "i": 3,
+       "san": "Qxa6+",
+       "by": "other",
+       "took": "queen"
+      }
+     ],
+     "mover_lost": [
+      "queen"
+     ],
+     "other_lost": [
+      "bishop"
+     ],
+     "material_for_mover": -6,
+     "ends_in_mate": false,
+     "end_fen": "2kr2nr/p4ppp/Q1p5/3p1b2/1b1P4/2N1B3/PPP2PPP/2KR3R b - - 0 14",
+     "shown_plies": 4,
+     "takes_back_on": null,
+     "cp_at_end_for_mover": -879
+    },
+    {
+     "label": "best",
+     "uci": "c8b8",
+     "san": "Kb8",
+     "cp_for_mover": -250,
+     "happened": false,
+     "line_san": [
+      "Kb8",
+      "Bd3",
+      "Bxd3",
+      "Rxd3",
+      "Ka8",
+      "Bg5"
+     ],
+     "events": [],
+     "captures": [
+      {
+       "i": 2,
+       "san": "Bxd3",
+       "by": "mover",
+       "took": "bishop"
+      },
+      {
+       "i": 3,
+       "san": "Rxd3",
+       "by": "other",
+       "took": "bishop"
+      }
+     ],
+     "mover_lost": [
+      "bishop"
+     ],
+     "other_lost": [
+      "bishop"
+     ],
+     "material_for_mover": 0,
+     "ends_in_mate": false,
+     "end_fen": "k2r1bnr/pq3ppp/2p5/3p2B1/Q2P4/2NR4/PPP2PPP/2K4R b - - 2 15",
+     "shown_plies": 6,
+     "takes_back_on": null,
+     "cp_at_end_for_mover": -235
+    }
+   ],
+   "trap": null,
+   "capture_gain": null,
+   "script": {
+    "beats": [
+     {
+      "board": "position",
+      "upto": 0,
+      "say": "It is your opponent's move. What would you expect them to play?"
+     },
+     {
+      "board": "played",
+      "upto": 1,
+      "say": "Your opponent played Bb4, bringing their bishop into the game."
+     },
+     {
+      "board": "played",
+      "upto": 4,
+      "say": "You answered Ba6, attacking their queen on b7. They took your bishop, and Qxa6+ took their queen. You gave a bishop and got a queen."
+     },
+     {
+      "board": "best",
+      "upto": 1,
+      "say": "Suppose they play Kb8 instead. You would still be better, but they would not lose their queen that way."
+     }
+    ],
+    "remember": "When their queen stands close to their king, look for a move that attacks it: here Ba6 won the queen."
+   },
+   "packet": {
+    "move_number": 12,
+    "side_to_move": "your opponent (black)",
+    "position_fen": "2kr1bnr/pq3ppp/2p5/3p1b2/Q2P4/2N1B3/PPP2PPP/2KR1B1R b - - 2 12",
+    "line starting Bb4 (board: played)": {
+     "line": "Bb4 Ba6 Qxa6 Qxa6+",
+     "first move played by": "your opponent",
+     "named_patterns": [
+      "none proved"
+     ],
+     "why moves in this line are played": [
+      "Bb4 by your opponent: bringing their bishop into the game",
+      "Ba6 by you: attacking their queen on b7",
+      "Qxa6+ by you: attacking their pawn on a7 and their pawn on c6"
+     ],
+     "pieces your opponent lose in this line": [
+      "queen"
+     ],
+     "pieces you lose in this line": [
+      "bishop"
+     ],
+     "captures in this line, in order": [
+      "Qxa6 by your opponent takes your bishop",
+      "Qxa6+ by you takes their queen"
+     ],
+     "ends_in_checkmate": false,
+     "who is better at the end of this line": "you are better",
+     "this is what was played in the game, and the line is the real game": true
+    },
+    "line starting Kb8 (board: best)": {
+     "line": "Kb8 Bd3 Bxd3 Rxd3 Ka8 Bg5",
+     "first move played by": "your opponent",
+     "named_patterns": [
+      "none proved"
+     ],
+     "why moves in this line are played": [
+      "Bd3 by you: attacking their bishop on f5",
+      "Bg5 by you: attacking their rook on d8"
+     ],
+     "pieces your opponent lose in this line": [
+      "bishop"
+     ],
+     "pieces you lose in this line": [
+      "bishop"
+     ],
+     "captures in this line, in order": [
+      "Bxd3 by your opponent takes your bishop",
+      "Rxd3 by you takes their bishop"
+     ],
+     "ends_in_checkmate": false,
+     "who is better at the end of this line": "you are better",
+     "the best move here (call it the best move or a better move; never say who plays it)": true
+    }
+   },
+   "status": "passed",
+   "cost_usd": 0,
+   "problems": []
+  }
+ ],
+ "dropped": [],
+ "counts": {
+  "positions": 29,
+  "silent": 14,
+  "stops": 2,
+  "shown": 2,
+  "held": 0
+ },
+ "seconds": {
+  "engine": 60,
+  "writer": 20
+ },
+ "cost_usd": 0,
+ "created_at": "2026-12-10T03:41:24.914942+00:00"
+}
