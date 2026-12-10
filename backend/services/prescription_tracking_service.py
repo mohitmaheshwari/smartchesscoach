@@ -19,6 +19,8 @@ import logging
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timezone, timedelta
 
+from services.helped_games import NOT_HELPED
+
 logger = logging.getLogger(__name__)
 
 # Thresholds for auto-close
@@ -58,7 +60,7 @@ async def calculate_gap_rate(
     """
     try:
         games = await db.games.find(
-            {"user_id": user_id},
+            {"user_id": user_id, **NOT_HELPED},
             {"_id": 0, "game_id": 1, "date_played": 1},
         ).to_list(None)
 

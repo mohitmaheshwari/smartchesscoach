@@ -9177,6 +9177,8 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
         or session.get("last_move_at")
         or session.get("created_at")
     ) or completed_at_iso
+    from services.helped_games import coach_named_threats
+
     game_doc = {
         "game_id": game_id,
         "user_id": user_id,
@@ -9190,6 +9192,10 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
         "analysis_status": "completed",
         "analyzed_at": completed_at,
         "coach_session_id": session_id,
+        # The coach named its threats in this game, so what the student saw
+        # here is not proof they see it alone. Kept off the progress counters
+        # (services/helped_games.py).
+        "coach_helped": coach_named_threats(session),
         "opponent_name": "Coach",
         "time_control": "untimed",
         "opening": opening_name.replace("_", " ").title() if opening_name else "",

@@ -47,6 +47,9 @@ class _FakeColl:
                 if isinstance(v, dict) and "$in" in v:
                     if d.get(k) not in v["$in"]:
                         ok = False
+                elif isinstance(v, dict) and "$ne" in v:
+                    if d.get(k) == v["$ne"]:
+                        ok = False
                 elif d.get(k) != v:
                     ok = False
             if ok:
