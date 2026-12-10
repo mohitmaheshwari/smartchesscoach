@@ -577,7 +577,8 @@ def student_text(student: Any) -> str:
             lines.append(
                 f"As {play.get('side')} he plays {line}"
                 + (f"; there he played {play.get('his_move')} where "  # allow-noncentral-caption
-                   f"{play.get('better')} was better" if play.get("his_move") else ""))
+                   f"{play.get('better')} was better"  # allow-noncentral-caption
+                   if play.get("his_move") else ""))
     if len(lines) == 1:
         return ""
     return "\n".join(lines)
