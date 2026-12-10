@@ -9,13 +9,15 @@ Admin:  Mohit reviews requests and invites with one click, which is the only
 See docs/invite_only_signup_scope.md.
 """
 import logging
+import re
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from routes.admin import require_super_admin
 from routes.auth import User
+from services.request_limits import RequestLimit, caller_address
 from services.signup_gate import (
     STATUS_INVITED,
     WAITLIST_COLLECTION,
@@ -28,6 +30,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Waitlist"])
 
 db = None
+
+# The longest address the mail rules allow.
+MAX_EMAIL = 320
+_EMAIL = re.compile(r"[^@\s]+@[^@\s.]+(\.[^@\s.]+)+")
+
+# A class of thirty behind one school address can each ask twice in ten
+# minutes before anyone is told to wait.
+WAITLIST_LIMIT = RequestLimit(limit=60, window_seconds=600)
+TOO_MANY = "Too many requests from here just now. Please wait ten minutes and try again."
 
 
 def set_db(database):
@@ -67,27 +78,29 @@ async def rating_journeys():
 
 
 @router.post("/waitlist")
-async def request_invite(req: InviteRequest):
-    """Public. Asking twice is fine and never downgrades an invited person."""
+async def request_invite(req: InviteRequest, request: Request):
+    """Public. Asking twice is fine and never changes the first request."""
+    if not WAITLIST_LIMIT.allow(caller_address(request)):
+        raise HTTPException(status_code=429, detail=TOO_MANY)
+
     email = normalise_email(req.email)
-    if "@" not in email or len(email) < 5:
+    if len(email) > MAX_EMAIL or not _EMAIL.fullmatch(email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address")
     if len(req.note or "") > 2000 or len(req.name or "") > 200:
         raise HTTPException(status_code=400, detail="That is longer than we can store")
 
-    result = await record_request(
+    await record_request(
         db,
         email=email,
         name=(req.name or "").strip(),
         note=(req.note or "").strip(),
         source=(req.source or "landing").strip()[:60],
     )
-    # Never reveal whether this email is already invited or already a user —
-    # the public form answers the same way for everyone.
+    # Never reveal whether this email is already on the list, invited, or a
+    # user: the public form answers the same way for everyone.
     return {
         "ok": True,
         "message": "Thanks — you are on the list. We will be in touch.",
-        "already_requested": result.get("already_requested", False),
     }
 
 

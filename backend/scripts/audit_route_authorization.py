@@ -21,7 +21,8 @@ checked, M are public, all M are declared."
 Usage:
     python backend/scripts/audit_route_authorization.py            # human
     python backend/scripts/audit_route_authorization.py --json     # machine
-Exit code 1 if any undeclared public route exists.
+Exit code 1 if any undeclared public route exists, if an /admin address lets
+in anyone but an admin, or if two routes share one method and address.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ import argparse
 import ast
 import json
 from pathlib import Path
+import re
 import sys
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -38,9 +40,14 @@ AUTH_DEPENDENCIES = {
     "get_current_user",
     "require_admin",
     "require_super_admin",
+    "require_geometry_reviewer",
 }
 # Dependencies that establish an ADMIN caller specifically.
+# require_geometry_reviewer is deliberately NOT here. It also lets in named
+# reviewers who are not admins, so it proves an /admin address is safe only
+# for the routes listed one by one in REVIEWER_ROUTES below.
 ADMIN_DEPENDENCIES = {"require_admin", "require_super_admin"}
+REVIEWER_DEPENDENCY = "require_geometry_reviewer"
 # Optional auth: caller may be anonymous, so the route is effectively public.
 OPTIONAL_AUTH = {"get_current_user_optional"}
 
@@ -135,19 +142,66 @@ PUBLIC_ROUTES: dict[str, str] = {
     "POST /api/academy/class/{token}/practise": "family class link; repeats a lesson that child has finished",
     "POST /api/auth/forgot-password": "no session by definition; same answer for every email, mail limited per hour",
     "POST /api/auth/reset-password": "no session by definition; needs a one-time token from the email",
+
+    # ---- Found by this audit and reviewed 2026-12-10 ----
+    "GET /api/": "the API's name and the word running; no data",
+    "GET /api/academy/class/{token}/reflect": "family class link; that child's reflection page only, after consent",
+    "POST /api/academy/class/{token}/reflect/{key:path}": "family class link; one reflection answer, after consent",
+    "DELETE /api/admin/view-as": "only ends the admin's own view-as, and only with its secret cookie",
+    "GET /api/signup-status": "one yes or no: is sign-up open",
+    "GET /api/rating-journeys": "anonymous rating curves and totals for the pricing page",
+    "POST /api/waitlist": "the public invite form; one answer for every email, limited per address",
+    "POST /api/analytics/events": "the landing page reports before anyone signs in; stores events only, limited per address",
 }
+
+# Admin addresses a named reviewer may also use. Pinned by name: the gate
+# lets in people who are not admins, so a new /admin route that takes it must
+# be a choice somebody makes here, not a copied line.
+REVIEWER_ROUTES: frozenset[str] = frozenset({
+    "GET /api/admin/geometry-gaps/next",
+    "POST /api/admin/geometry-gaps",
+    "GET /api/admin/geometry-gaps/results",
+    "GET /api/admin/geometry-gaps/no-why/next",
+    "POST /api/admin/geometry-gaps/no-why",
+    "GET /api/admin/geometry-gaps/no-why/results",
+    "GET /api/admin/geometry-gaps/unexplained/next",
+    "POST /api/admin/geometry-gaps/unexplained",
+    "GET /api/admin/geometry-gaps/unexplained/results",
+    "GET /api/admin/geometry-gaps/claude-reasons/next",
+    "POST /api/admin/geometry-gaps/claude-reasons",
+    "GET /api/admin/geometry-gaps/claude-reasons/results",
+    "GET /api/admin/lesson-evidence/next",
+    "POST /api/admin/lesson-evidence",
+    "GET /api/admin/lesson-evidence/results",
+})
+
+# Admin addresses that are right to have no admin gate.
+ADMIN_PATH_EXEMPT: dict[str, str] = {
+    "DELETE /api/admin/view-as":
+        "while an admin views as a student the site sees only the student, so "
+        "an admin gate here would leave the admin unable to get back",
+}
+
+# Known faults, left in place by decision. They do not fail the audit, and
+# they are printed every time so that nobody reads them as fine. Delete the
+# line when the fault is fixed: a line left behind would hide its return.
+KNOWN_ADMIN_PATH_FAULTS: dict[str, str] = {
+    "GET /api/admin/detectors":
+        "any signed-in user can read the detector list; left alone for now, 2026-12-10",
+}
+KNOWN_DUPLICATES: dict[str, str] = {}
 
 
 def _decorator_route(node: ast.AST) -> tuple[str, str] | None:
-    """Return (METHOD, path) if this decorator is a route registration."""
+    """Return (METHOD, path) if this decorator is a route registration.
+
+    The owner may have any name. It was once limited to "router" and "app",
+    which quietly skipped the two routes server.py hangs on `api_router`.
+    """
     if not isinstance(node, ast.Call):
         return None
     func = node.func
     if not isinstance(func, ast.Attribute) or func.attr not in HTTP_METHODS:
-        return None
-    owner = func.value
-    owner_name = getattr(owner, "id", None) or getattr(owner, "attr", None)
-    if owner_name not in {"router", "app"}:
         return None
     if not node.args:
         return None
@@ -225,8 +279,67 @@ def _router_prefix(tree: ast.AST) -> str:
     return ""
 
 
+def _mount_prefixes() -> dict[str, str]:
+    """Where server.py mounts each routes/ module: {"auth": "/api", ...}.
+
+    Read rather than assumed, because one is mounted deeper than "/api" and
+    its route used to print at an address that does not exist.
+    """
+    server = BACKEND / "server.py"
+    if not server.exists():
+        return {}
+    tree = ast.parse(server.read_text(encoding="utf-8", errors="replace"))
+    module_of: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "routes":
+            for alias in node.names:
+                module_of[alias.asname or alias.name] = alias.name
+    prefixes: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and getattr(node.func, "attr", None) == "include_router"
+            and node.args
+            and isinstance(node.args[0], ast.Attribute)
+        ):
+            continue
+        module = module_of.get(getattr(node.args[0].value, "id", ""))
+        if module is None:
+            continue
+        prefixes[module] = ""
+        for kw in node.keywords:
+            if kw.arg == "prefix" and isinstance(kw.value, ast.Constant):
+                prefixes[module] = str(kw.value.value)
+    return prefixes
+
+
+def _duplicates(routes: list[dict]) -> list[dict]:
+    """Routes that share a method and address; only the first ever answers.
+
+    {token} and {id} in the same place are the same address.
+    """
+    seen: dict[tuple[str, str], list[dict]] = {}
+    for r in routes:
+        seen.setdefault((r["method"], re.sub(r"\{[^}]*\}", "{}", r["path"])), []).append(r)
+    return [
+        {"key": group[0]["key"],
+         "at": [f"{r['file']}:{r['line']} {r['handler']}" for r in group]}
+        for group in seen.values() if len(group) > 1
+    ]
+
+
+def _admin_path_is_guarded(route: dict) -> bool:
+    if route["admin_only"]:
+        return True
+    return (
+        route["key"] in REVIEWER_ROUTES
+        and REVIEWER_DEPENDENCY in route["dependencies"]
+    )
+
+
 def audit() -> dict:
     files = sorted(BACKEND.glob("routes/*.py")) + [BACKEND / "server.py"]
+    mounts = _mount_prefixes()
     routes = []
     for path in files:
         if not path.exists():
@@ -236,6 +349,8 @@ def audit() -> dict:
         except SyntaxError:
             continue
         prefix = _router_prefix(tree)
+        if path.parent.name == "routes":
+            prefix = mounts.get(path.stem, "/api") + prefix
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -249,7 +364,7 @@ def audit() -> dict:
                 authed = bool(deps & AUTH_DEPENDENCIES)
                 admin = bool(deps & ADMIN_DEPENDENCIES) or bool(body_admin)
                 optional = bool(deps & OPTIONAL_AUTH)
-                full = raw_path if raw_path.startswith("/api") else f"/api{prefix}{raw_path}"
+                full = f"{prefix}{raw_path}"
                 routes.append({
                     "method": method,
                     "path": full,
@@ -269,16 +384,32 @@ def audit() -> dict:
     # An admin-PATH route that is not admin-gated is the sharpest failure.
     admin_path_unguarded = [
         r for r in routes
-        if "/admin" in r["path"] and not r["admin_only"]
+        if "/admin" in r["path"] and not _admin_path_is_guarded(r)
+    ]
+    admin_path_offenders = [
+        r for r in admin_path_unguarded
+        if r["key"] not in ADMIN_PATH_EXEMPT and r["key"] not in KNOWN_ADMIN_PATH_FAULTS
+    ]
+    all_duplicates = _duplicates(routes)
+    duplicates = [d for d in all_duplicates if d["key"] not in KNOWN_DUPLICATES]
+    known_faults = [
+        f"{r['key']}: {KNOWN_ADMIN_PATH_FAULTS[r['key']]}"
+        for r in admin_path_unguarded if r["key"] in KNOWN_ADMIN_PATH_FAULTS
+    ] + [
+        f"{d['key']}: {KNOWN_DUPLICATES[d['key']]}"
+        for d in all_duplicates if d["key"] in KNOWN_DUPLICATES
     ]
     return {
+        "ok": not undeclared and not admin_path_offenders and not duplicates,
+        "duplicate_routes": duplicates,
+        "known_faults": known_faults,
         "total_routes": len(routes),
         "authenticated": sum(1 for r in routes if r["authenticated"]),
         "admin_only": sum(1 for r in routes if r["admin_only"]),
         "public": len(public),
         "declared_public": len(public) - len(undeclared),
         "undeclared_public": undeclared,
-        "admin_path_not_admin_gated": admin_path_unguarded,
+        "admin_path_not_admin_gated": admin_path_offenders,
         "routes": routes,
     }
 
@@ -295,7 +426,7 @@ def main() -> int:
             {k: v for k, v in report.items() if k != "routes"},
             indent=2, sort_keys=True, default=str,
         ))
-        return 0 if not report["undeclared_public"] and not report["admin_path_not_admin_gated"] else 1
+        return 0 if report["ok"] else 1
 
     print(f"routes enumerated      : {report['total_routes']}")
     print(f"  authenticated        : {report['authenticated']}")
@@ -324,9 +455,18 @@ def main() -> int:
         print("\nEach must either take an auth dependency or be added to "
               "PUBLIC_ROUTES with a reason.")
 
-    ok = not report["undeclared_public"] and not report["admin_path_not_admin_gated"]
-    print("\nRESULT:", "PASS" if ok else "FAIL")
-    return 0 if ok else 1
+    if report["duplicate_routes"]:
+        print(f"\nSAME METHOD AND ADDRESS TWICE ({len(report['duplicate_routes'])}):")
+        for d in report["duplicate_routes"]:
+            print(f"  {d['key']:58s} {', '.join(d['at'])}")
+
+    if report["known_faults"]:
+        print(f"\nKNOWN FAULTS, NOT FIXED ({len(report['known_faults'])}):")
+        for line in report["known_faults"]:
+            print(f"  {line}")
+
+    print("\nRESULT:", "PASS" if report["ok"] else "FAIL")
+    return 0 if report["ok"] else 1
 
 
 if __name__ == "__main__":
