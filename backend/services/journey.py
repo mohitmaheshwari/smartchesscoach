@@ -146,7 +146,7 @@ def lately(charts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
             out.append(je.fact(
                 f"lately.{chart['key']}", "learning", "lately", chart["title"],
                 f"{chart['what_it_says']} In the {was['games']} games before that it was {was['part']} of "
-                f"{was['whole']}. It is too early to call that a change.", sure="wondering", weight=2))
+                f"{was['whole']}. It is early, so that could still be luck.", sure="wondering", weight=2))
     return out
 
 
@@ -181,10 +181,23 @@ def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Ro
             "moves": je.good_moves(games, rows)}
 
 
+_SITUATION = {
+    ("winning", "good"): "When you get on top, you finish", ("winning", "watch"): "Some winning games get away",
+    ("losing", "good"): "You keep fighting when you are behind",
+    ("after_a_mistake", "watch"): "One mistake can bring another",
+    ("stronger_opponents", "good"): "Stronger players don't put you off",
+    ("weaker_opponents", "watch"): "Lower-rated players give you trouble",
+    ("familiar_openings", "good"): "You do well when you know the start",
+    ("new_openings", "good"): "You cope well in new openings",
+    ("complicated", "watch"): "Busy positions are harder for you", ("quiet", "watch"): "Quiet positions catch you out",
+}
+
+
 def _as_insight(card: Mapping[str, Any]) -> Dict[str, Any]:
     return je.fact(
         f"situation.{card['key']}", "situations",
-        {"good": "strength", "watch": "difficulty"}.get(card["tone"], "noticed"), card["title"], card["what_i_see"],
+        {"good": "strength", "watch": "difficulty"}.get(card["tone"], "noticed"),
+        _SITUATION.get((card["key"], card["tone"]), card["title"]), card["what_i_see"],
         sure="wondering" if card["tone"] == "watch" else "likely", may_mean=card["what_it_may_mean"],
         counts=[je.count(card["title"], card["part"], card["whole"], card["tone"] == "good")] if card["whole"] else [],
         at=card["at"], weight=card["weight"],
@@ -211,8 +224,13 @@ def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
         strengths += [f for f in mine if f["kind"] == "strength" and f not in show]
     # Never praise the very thing the page says to work on.
     strengths = [f for f in strengths if not own or _topic(f["topic"]) != own]
+    if own == "piece_safety":          # good moves there are worth showing; they are not yet a habit of his
+        moves = [{**m, "kind": "moment", "headline": je.ONCE[m["id"]], "how_we_use_it": None,
+                  "text": m["at"][0][1], "at": m["at"][:1]} if m["id"] in je.ONCE else m for m in got["moves"]]
+    else:
+        moves = got["moves"]
     return {"insights": chosen, "situation_cards": [c for c in got["cards"] if c is not situation],
-            "strong_facts": strengths, "good_moves": got["moves"], "level": [e for e in earlier if e["kind"] == "level"],
+            "strong_facts": strengths, "good_moves": moves, "level": [e for e in earlier if e["kind"] == "level"],
             "moments": [e for e in earlier if e["kind"] == "moment"] if not got["moves"] else []}
 
 
@@ -329,7 +347,7 @@ def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Op
     seen = {f["id"] for f in got["facts"]}
     facts = [f for f in plan["insights"] + rest if f["id"] in seen] + [c for c in cards if c["id"] not in seen]
     facts += [je.fact(m["id"], "judgment", "strength", m["headline"],
-                      m["why_it_was_good"] if m["kind"] == "moment" else f"{m['headline']}. {m['text']}",
+                      f"{m['headline']}. {'I saw it in one of your games.' if m['kind'] == 'moment' else m['text']}",
                       weight=2) for m in plan["good_moves"]]
     facts += [je.fact(f"strength.level.{i}", "judgment", "strength", s["text"], s["text"], weight=2)
               for i, s in enumerate(plan["level"])]
@@ -346,6 +364,11 @@ def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Op
         for i, step in enumerate((current or {}).get(part) or []):
             if isinstance(step, Mapping) and step.get("text") and i < 2:
                 notes.append({"id": f"work.{part}.{i}", "kind": "learning", "sure": "likely", "text": step["text"]})
+    # Lane DEVELOPMENT's own shape: one entry per kind of evidence.
+    for kind in (current or {}).get("evidence") or []:
+        if (isinstance(kind, Mapping) and kind.get("text") and kind.get("state") not in ("nothing_yet", "unknown")
+                and kind.get("key") in ("understood", "with_help", "alone", "in_games")):
+            notes.append({"id": f"work.{kind['key']}", "kind": "learning", "sure": "likely", "text": kind["text"]})
     for a in answers:
         notes.append({"id": f"told.{a['insight']}", "kind": "told", "sure": "likely",
                       "text": f"You asked: \"{a['question']}\" They said: \"{a['said']}\""})
@@ -585,21 +608,27 @@ def _public_note(note: Optional[Mapping[str, Any]], updating: bool) -> Optional[
 
 async def for_page(db: Any, user_id: str, base: Mapping[str, Any]) -> Dict[str, Any]:
     """The contract's note, player, situations, strengths and charts. Never waits for the AI."""
-    if not (base.get("games") or {}).get("read"):
+    games = base.get("games")
+    if games and not games.get("read"):
         return dict(EMPTY)
     doc = await _coll(db).find_one({"user_id": user_id}, {"_id": 0, "journey": 1})
     saved = (doc or {}).get("journey")
     if saved and saved.get("version") != VERSION:
         saved = None
+    if not games and not saved:
+        return dict(EMPTY)
     answers = await _answers(db, user_id)
-    key = await evidence_key(db, user_id, base, answers)
-    if saved:
+    if not games:                                      # they could not be read just now: what is kept still holds
+        page, updating = saved, False
+    elif saved:
+        key = await evidence_key(db, user_id, base, answers)
         from services.progress_student import _when
 
         again = saved.get("retry_note_after")
         stale = saved.get("key") != key or bool(again and _when(again) < _now())
         page, updating = saved, _start(db, user_id, key) if stale else False
     else:
+        key = await evidence_key(db, user_id, base, answers)
         try:
             page = await asyncio.wait_for(_sections(db, user_id, base, answers, None), FIRST_LOOK_S)
             easy = jn.plain(page["brief"])

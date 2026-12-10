@@ -164,6 +164,11 @@ def times(n: int) -> str:
     return {0: "not once", 1: "once", 2: "twice"}.get(n, f"{n} times")
 
 
+def how_often(k: int, n: int) -> str:
+    """"about one move in 8", the way anybody would say it."""
+    return f"about one move in {round(n / k)}" if k else "almost never"
+
+
 def games_word(n: int) -> str:
     return f"{n} game" + ("" if n == 1 else "s")
 
@@ -236,7 +241,7 @@ def thinking(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
         luck = odds(fast, n, share)
         if luck < 0.1:
             out.append(fact(
-                "thinking.quick", "thinking", "difficulty", "Your quick moves cost you the most",
+                "thinking.quick", "thinking", "difficulty", "Your quick moves go wrong more often",
                 f"In your last {n_games} games you made {n} big mistakes, and {fast} of them were moves you "
                 "played much faster than you usually do.",
                 sure="likely" if luck < 0.02 else "wondering",
@@ -273,7 +278,7 @@ def thinking(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
             sure="clear" if len(good) * 4 >= n * 3 else "likely",
             may_mean="You seem to pay attention to what the other side does, and that is hard to teach.",
             counts=[count("Good answers to their mistakes", len(good), n, True)],
-            how="A big mistake is a move the engine calls a blunder. A good answer keeps what they gave you.",
+            how="A big mistake is a move that gives a lot away. A good answer keeps what they gave you.",
             at=[r for r in good if took_for_free(r)], weight=2))
     elif n >= 12 and len(let_off) * 2 >= n:
         out.append(fact(
@@ -283,7 +288,7 @@ def thinking(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
             may_mean="You may be busy with your own plan at the moment they give you something.",
             other="Some of those chances were hard for anybody to see.",
             counts=[count("Chances that got away", len(let_off), n, False)],
-            how="A big mistake is a move the engine calls a blunder.", at=let_off,
+            how="A big mistake is a move that gives a lot away.", at=let_off,
             ask=ask("After your opponent moves, do you look at what changed before going on with your plan?",
                     "Most of the time", "Not really"),
             next={"text": "After each of their moves, ask what it stopped protecting.", **_TACTICS},
@@ -386,8 +391,8 @@ def time_use(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
     short, usual = _rates(games, rows, _short_of_time)
     if short[1] >= 40 and usual[1] >= 100:
         base = usual[0] / usual[1]
-        text = (f"When your clock was nearly gone, you made a big mistake {times(short[0])} in {short[1]} moves. "
-                f"The rest of the time it was {times(usual[0])} in {usual[1]}.")
+        text = (f"When your clock was nearly gone, you made a big mistake {how_often(*short)}. "
+                f"The rest of the time it was {how_often(*usual)}.")
         counts = [count("With little time left", *short, False), count("The rest of the time", *usual, False)]
         if short[0] >= 5 and odds(short[0], short[1], base) < 0.05:
             out.append(fact(
@@ -642,8 +647,9 @@ def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List
         worse = soon[0] >= 5 and odds(soon[0], soon[1], usual[0] / usual[1]) < 0.05
         out.append(_card(
             "after_a_mistake", "After a mistake",
-            f"In the three moves after a big mistake you made another one {times(soon[0])} in {soon[1]} moves. The rest "
-            f"of the time it was {times(usual[0])} in {usual[1]}.",
+            f"In the three moves after a big mistake, {how_often(*soon)} was another one. The rest of the time it was "
+            f"{how_often(*usual)}." if soon[0] else
+            "In the three moves after a big mistake, I did not see you make another one.",
             part=soon[0], whole=soon[1], label="another big mistake", usual=usual, usual_label="the rest of the time",
             tone="watch" if worse else "neutral",
             may_mean=("It may take you a move or two to settle. The position is often harder then too." if worse else
@@ -706,8 +712,8 @@ def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List
         mine, theirs = (busy, calm) if p >= q else (calm, busy)
         out.append(_card(
             "complicated" if p >= q else "quiet", "In busy positions" if p >= q else "In quiet positions",
-            f"With lots of captures on the board you made a big mistake {times(busy[0])} in {busy[1]} moves. When it "
-            f"was quiet, {times(calm[0])} in {calm[1]}.", part=mine[0], whole=mine[1], label="big mistakes", usual=theirs,
+            f"With lots of captures on the board, {how_often(*busy)} was a big mistake. When it was quiet, it was "
+            f"{how_often(*calm)}.", part=mine[0], whole=mine[1], label="big mistakes", usual=theirs,
             usual_label="when it was quiet" if p >= q else "when it was busy", tone="watch" if notable else "neutral",
             may_mean=(("Keeping track of everything at once may be the hard part. Most players find that." if p >= q else
                        "When nothing is happening you may be a little less alert.") if notable else
@@ -784,6 +790,9 @@ def left_on_purpose(row: Row) -> Optional[str]:
     grade = grade_destination_safety_candidate(board.fen(), move.uci())
     if grade.get("status") != "fail" or not grade.get("proofs_agree"):
         return None
+    victim = board.piece_at(move.to_square)
+    if victim is not None and victim.piece_type in _PIECES:      # a trade: of course they take back
+        return None
     if _men(after, board.turn) - _men(after, not board.turn) > 1:
         return None
     return (f"Your {chess.piece_name(board.piece_at(move.from_square).piece_type)} on "
@@ -813,8 +822,8 @@ def saved_a_piece(row: Row) -> Optional[str]:
 # kind -> (headline when it keeps happening, when it happened once or twice, why, what we do with it)
 _STRENGTH = {
     "left": ("You know when a piece can stay where it is", "You put a piece where it could be taken, and it was right",
-             "Most players never look at a move like that. This time taking the piece would not have worked, so it was "
-             "strong, not careless.",
+             "It is easy to rule a move like that out. Taking the piece would not have worked, so it was strong, not "
+             "careless.",
              "That is a good eye. I'd like to give you more positions where the safe-looking move is not the best one."),
     "saved": ("You see it when they attack something", "You saw what was coming",
               "Your opponent's move carried a threat. You dealt with it before getting on with your own plan.",
@@ -823,6 +832,9 @@ _STRENGTH = {
              "A loose piece only helps you if you notice it. You noticed, and you checked that you could keep it.",
              "So we can spend our time on the harder part, which is making something loose in the first place."),
 }
+
+
+ONCE = {f"strength.{k}": _STRENGTH[k][1] for k in ("left", "saved")}
 
 
 def good_moves(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:

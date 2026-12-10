@@ -143,7 +143,9 @@ def known(brief: Mapping[str, Any]) -> str:
     """Everything in the notes, as one text to check a letter against."""
     work = brief.get("working_on") or {}
     parts = [f"{n['text']} {n.get('may_mean') or ''} {n.get('other') or ''}" for n in brief.get("notes") or []]
-    return " ".join(parts + [str(work.get("title") or ""), str(work.get("what") or "")])
+    text = " ".join(parts + [str(work.get("title") or ""), str(work.get("what") or "")])
+    # A note on moves "played much faster" is a note on playing quickly.
+    return text + (" quickly rush too fast hurry" if re.search(r"\b(?:quick|fast|faster|hurry\w*)\b", text, re.I) else "")
 
 
 # --------------------------------------------------------------------------
@@ -154,7 +156,7 @@ _NUMBERS = {w: i for i, w in enumerate(
     "seventeen eighteen nineteen twenty".split())}
 _NUMBER_RX = re.compile(r"(?<![\w.-])(\d+|" + "|".join(_NUMBERS) + r")(?![\w-])", re.I)
 _BANNED_RX = re.compile(
-    r"\b(?:data|counted|measur\w+|samples?|rates?|per ?cent|percentage\w*|statistic\w*|engine|rating|elo|"
+    r"\b(?:call(?:ing)? it yet|data|counted|measur\w+|samples?|rates?|per ?cent|percentage\w*|statistic\w*|engine|rating|elo|"
     r"centipawns?|analys\w+|detector\w*|patterns?|metrics?|evaluat\w+|eligible|opportunit\w+)\b|%", re.I)
 _LABEL_RX = re.compile(
     r"\byou(?:'re| are| can be| tend to be| seem| might be| may be)? (?:a |an |too |so |very |often |a bit |a little )*"
@@ -174,7 +176,7 @@ _BETTER_RX = re.compile(
     r"\bimprov\w+|\bmaster\w*|\bgetting (?:better|worse)\b", re.I)
 _WORKING_RX = re.compile(
     r"\bwork(?:ing)? on\b|\bour (?:focus|main thing|next step|job|goal)\b|\bwe(?:'re| are|'ll| will)? (?:going to )?"
-    r"(?:now |still )?(?:work\w*|train\w*|practi\w+|focus\w*|stay\w*|keep\w*|build\w*)\b", re.I)
+    r"(?:now |still |also |both )?(?:work\w*|train\w*|practi\w+|focus\w*|stay\w*|keep\w*|build\w*)\b", re.I)
 _PROMISE_RX = re.compile(
     r"\b(?:I'll|I will|I'm going to) (?:remind|send|check|watch|tell|let you know|prepare|keep (?:an eye|track))\b", re.I)
 _HE_RX = re.compile(r"\b(?:he|his|him|she|her|the student|this student|the player)\b", re.I)
@@ -377,12 +379,15 @@ async def write(brief: Mapping[str, Any], *, user_id: Optional[str] = None,
                     wrong = ["It could not be checked."]
                 else:
                     found = [w for w in verdict["wrong"] if isinstance(w, Mapping) and w.get("sentence")]
+                    # A judge that cannot copy a sentence is still objecting to something.
                     spoiled = {id for id, c in cards.items() for w in found
                                if str(w["sentence"]).strip().rstrip(".") in " ".join(c.values())}
                     cards = {id: c for id, c in cards.items() if id not in spoiled}
                     letter = _letter(payload, {})
                     wrong = [f"\"{w['sentence']}\" {w.get('why') or 'is in no note'}" for w in found
-                             if str(w["sentence"]).strip().rstrip(".") in letter]
+                             if str(w["sentence"]).strip().rstrip(".") in letter
+                             or not any(str(w["sentence"]).strip().rstrip(".") in " ".join(c.values())
+                                        for c in good_cards(payload, brief).values())]
                     if not wrong:
                         return {"title": str(payload["title"]).strip().rstrip("."),
                                 "paragraphs": [" ".join(str(p["text"]).split()) for p in payload["paragraphs"]],
@@ -394,6 +399,14 @@ async def write(brief: Mapping[str, Any], *, user_id: Optional[str] = None,
                           + "\n\nThat cannot be sent:\n" + "\n".join(f"- {w}" for w in wrong[:6])
                           + "\nWrite it again.")
     return None
+
+
+def _lead(how: str, note: Mapping[str, Any]) -> str:
+    """One note as a coach would open with it. The counts are on the card below."""
+    if not note.get("may_mean") or not note.get("headline"):
+        return note["text"]
+    head = str(note["headline"]).rstrip(".")
+    return f"{how}: {head[:1].lower()}{head[1:]}. {note['may_mean']}"
 
 
 def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -410,19 +423,19 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
               f"I've read {games} of your games so far, so I'm only just getting to know you." if games > 1 else
               "I've read one of your games so far, so I'm only just getting to know you." if games else "")
     if good:
-        opener = f"{opener} {good['text']} {good.get('may_mean') or ''}".strip()
+        opener = f"{opener} {_lead('What I like most so far', good)}".strip()
     if opener:
         paragraphs.append(opener)
     if trouble:
-        paragraphs.append(f"{trouble['text']} {trouble.get('may_mean') or ''}".strip())
+        paragraphs.append(_lead("What I keep coming back to", trouble))
     if work:
         title = str(work["title"])
-        paragraphs.append(f"Right now we're working on this: {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
+        paragraphs.append(f"Right now we're working on one thing: {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
     elif games:
         paragraphs.append("I haven't settled on one thing for us to work on yet.")
     if not paragraphs:
         return None
-    return {"title": (trouble or good or {}).get("headline"), "paragraphs": [" ".join(p.split()) for p in paragraphs],
+    return {"title": (good or trouble or {}).get("headline"), "paragraphs": [" ".join(p.split()) for p in paragraphs],
             "from": [n["id"] for n in (good, trouble) if n], "cards": {}}
 
 
