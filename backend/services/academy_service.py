@@ -591,21 +591,20 @@ def render_report(week: Mapping[str, Any], *, child_name: str, batch_name: str =
         question = words["home_question"]
     elif count and not int(games.get("analysed") or 0):
         # Imported but not read yet: saying "nothing stood out" would be a
-        # claim about games nobody has looked at.
+        # claim about games nobody has looked at. The eyebrow says what this
+        # is -- a state of the week, not a habit we saw.
         out["sections"].append({
-            "kind": "habit", "eyebrow": "The habit we saw this week",
+            "kind": "habit", "eyebrow": "This week's games",
             "headline": "The games are still being read.",
             "lines": ["They will be in the next report."],
             "boards": [],
         })
         question = "Before you move, can that piece be taken?"
     else:
-        out["sections"].append({
-            "kind": "habit", "eyebrow": "The habit we saw this week",
-            "headline": "No habit stood out this week.",
-            "lines": ["We only name a habit when it shows up in more than one game."],
-            "boards": [],
-        })
+        # No habit showed up in more than one game. There is nothing to teach
+        # here, so the report says nothing rather than filling the space with
+        # "no habit stood out" under an eyebrow promising one (ad, 10 Dec).
+        # The question below still gives the family something to do.
         question = "Before you move, can that piece be taken?"
 
     # The coach's plan, once the coach has approved it (scope 2d and
