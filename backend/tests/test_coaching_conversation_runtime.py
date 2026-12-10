@@ -23,12 +23,14 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from services.coaching_conversation import StudentReply  # noqa: E402
+from services.coaching_conversation import ActKind, CoachAct, StudentReply  # noqa: E402
 from services.coaching_conversation_runtime import (  # noqa: E402
     REFLECTION_KIND,
     build_student_context,
+    engine_says_fine,
     legal_demonstration_moves,
     open_conversation,
+    quiet_outcome,
     record_turn,
     select_moments,
 )
@@ -371,6 +373,31 @@ def test_no_engine_means_nothing_to_say_rather_than_an_error(monkeypatch):
                 "fen_before": MISTAKE_FEN, "stored": {}}))
     assert result["available"] is False
     assert result["act"]["kind"] == "silent"
+    assert result["outcome"] == "failed"          # the page offers a retry
+
+
+def test_a_silent_coach_says_whether_it_failed_or_chose_to():
+    """Until 2026-12-10 both reached the student as "this move was fine"."""
+    quiet = CoachAct(kind=ActKind.SILENT, rationale="nothing happened")
+    down = CoachAct(kind=ActKind.SILENT, rationale="model unavailable: Timeout")
+    held = CoachAct(kind=ActKind.SILENT, rationale="held: ...", held=True)
+    spent = CoachAct(kind=ActKind.SILENT, rationale="budget spent (3/3)")
+    assert [quiet_outcome(a) for a in (quiet, down, held, spent)] == [
+        "quiet", "failed", "failed", "quiet"]
+
+
+@pytest.mark.parametrize("stored, fine", [
+    ({"cp_loss": 0, "evaluation": "best"}, True),
+    ({"cp_loss": 25, "evaluation": "good"}, True),
+    ({"cp_loss": 60, "evaluation": "inaccuracy"}, False),
+    ({"cp_loss": 8, "evaluation": "blunder"}, False),   # a missed mate
+    ({"cp_loss": 300, "evaluation": "good"}, False),
+    ({"evaluation": "best"}, False),
+    ({"cp_loss": 0}, False),
+    ({}, False),
+])
+def test_only_the_engine_can_call_a_move_fine(stored, fine):
+    assert engine_says_fine({"stored": stored}) is fine
 
 
 # --------------------------------------------------------------- demonstration

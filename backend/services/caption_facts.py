@@ -9674,7 +9674,22 @@ def _is_outpost(board: chess.Board, move: chess.Move) -> bool:
     (allowed rim files, so it called Na4/Nh4 'outposts'). Reuse, don't re-derive."""
     try:
         from services.shape_detectors import simulate_knight_outpost
-        return bool(simulate_knight_outpost(board.fen(), board.san(move)))
+        if not simulate_knight_outpost(board.fen(), board.san(move)):
+            return False
+        # The words built on this say no pawn can chase the knight, so that has
+        # to be true. The detector only asks whether a pawn attacks it NOW,
+        # which made a plain Nf3 or Nc6 "a strong square the opponent can't
+        # easily challenge" (34 of ~600 opening cards, 2026-12-10).
+        us, to = board.turn, move.to_square
+        if (chess.square_rank(to) if us == chess.WHITE else 7 - chess.square_rank(to)) < 3:
+            return False
+        for pawn in board.pieces(chess.PAWN, not us):
+            if abs(chess.square_file(pawn) - chess.square_file(to)) != 1:
+                continue
+            ahead = chess.square_rank(pawn) - chess.square_rank(to)
+            if (ahead if us == chess.WHITE else -ahead) >= 1:
+                return False
+        return True
     except Exception:
         return False
 

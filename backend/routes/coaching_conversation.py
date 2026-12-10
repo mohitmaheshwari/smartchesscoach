@@ -200,12 +200,14 @@ async def conversation_open(body: OpenRequest, user: User = Depends(get_current_
         raise
     except Exception as exc:                               # noqa: BLE001
         logger.warning("conversation open failed: %s", exc)
-        return {"enabled": True, **SILENT, "reason": "analysis unavailable"}
+        return {"enabled": True, **SILENT, "reason": "analysis unavailable",
+                "outcome": "failed"}
 
     moment = next((m for m in moments
                    if int(m["move_number"]) == int(body.move_number)), None)
     if moment is None:
-        return {"enabled": True, **SILENT, "reason": "not a selected moment"}
+        return {"enabled": True, **SILENT, "reason": "not a selected moment",
+                "outcome": "quiet"}
 
     try:
         with usage_context(surface="coaching_conversation",
@@ -216,7 +218,8 @@ async def conversation_open(body: OpenRequest, user: User = Depends(get_current_
     except Exception as exc:                               # noqa: BLE001
         # Ordinary review must survive anything that happens in here.
         logger.exception("conversation open error: %s", exc)
-        return {"enabled": True, **SILENT, "reason": "coach unavailable"}
+        return {"enabled": True, **SILENT, "reason": "coach unavailable",
+                "outcome": "failed"}
     return {"enabled": True, **result}
 
 

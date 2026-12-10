@@ -639,10 +639,12 @@ async def set_student_login(student_id: str, payload: Dict[str, Any], user: User
     await db.users.update_one({"user_id": student["child_user_id"]}, {"$set": {
         "username": username, "password_hash": pwd_context.hash(password),
         "login_set_by": user.user_id, "login_set_at": _now()}})
+    # Whoever had the old password is signed out, as when an adult resets one.
+    await db.user_sessions.delete_many({"user_id": student["child_user_id"]})
     return {"username": username}
 
 
-@router.get("/me")
+@router.get("/my-class")
 async def my_academy_class(user: User = Depends(get_current_user)):
     """Where a signed-in child goes: his own classes."""
     if user.role != "student":

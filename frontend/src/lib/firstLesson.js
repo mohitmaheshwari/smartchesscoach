@@ -127,8 +127,8 @@ export function readingState(status) {
 
 // ── the server ──────────────────────────────────────────────────────────
 
-// An account is signed in on one device at a time, so picking up a laptop signs
-// the phone out. The lesson listens for this, whichever scene it is on.
+// A session can end mid-lesson: it expired, or the password was changed on
+// another device. The lesson listens for this, whichever scene it is on.
 export const SIGNED_OUT = "first-lesson:signed-out";
 
 export async function callApi(path, body, { signal } = {}) {

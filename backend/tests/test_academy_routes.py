@@ -1007,6 +1007,11 @@ def test_the_coach_sets_a_login_only_after_consent_and_it_is_hashed(db):
     child = next(u for u in db.users.rows if u["user_id"] == student["child_user_id"])
     assert child["username"] == "rohan_7" and child["password_hash"] != "secret1"
     assert "email" not in child   # still no email: no email job can reach a child
+    # Setting it again is a password reset: the child is signed out everywhere, and only the child.
+    run(db.user_sessions.insert_one({"user_id": child["user_id"], "session_token": "old"}))
+    run(db.user_sessions.insert_one({"user_id": COACH.user_id, "session_token": "coach"}))
+    run(routes.set_student_login(student["student_id"], {"username": "rohan_7", "password": "secret2"}, user=COACH))
+    assert [s["session_token"] for s in db.user_sessions.rows] == ["coach"]
     with pytest.raises(HTTPException) as e:
         run(routes.set_student_login(student["student_id"], {"username": "rohan", "password": "secret1"}, user=STRANGER))
     assert e.value.status_code == 403
