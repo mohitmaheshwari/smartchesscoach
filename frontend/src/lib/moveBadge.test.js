@@ -40,6 +40,14 @@ describe("the reported card", () => {
   });
 });
 
+describe("a serious mistake is badged", () => {
+  // Ne4: won before, only a draw after it. The server grades it "serious".
+  test("on our card and on theirs", () => {
+    expect(resolveBadgeTier({ is_user_move: true, severity: "serious", severity_practical: "blunder" })).toBe("mistake");
+    expect(resolveBadgeTier(opp({ severity: "opp_serious", cp_loss: 300 }))).toBe("mistake");
+  });
+});
+
 describe("an opponent move that was fine still says so", () => {
   test("a near-best move reads as best", () => {
     expect(resolveBadgeTier(opp({ severity: "context", cp_loss: 2 }))).toBe("best");

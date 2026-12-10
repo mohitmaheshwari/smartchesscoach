@@ -44,6 +44,10 @@ export function resolveBadgeTier(move) {
   if (typeof severity === "string" && severity.startsWith("opp_")) {
     severity = severity.slice(4);
   }
+  // The server has a grade between mistake and blunder (severity.py TIER_ORDER)
+  // that the board has no icon for, so those cards drew nothing: a won game
+  // given away as a draw (Ne4, Bh2+ and Bf4 repeating) had no badge at all.
+  if (severity === "serious") severity = "mistake";
 
   // Nothing usable on an opponent card: say how the move went from its cost,
   // rather than leaving the player unable to tell good from bad.
