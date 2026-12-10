@@ -102,3 +102,67 @@ def test_the_moves_to_walk_through_are_the_ones_just_named():
 def test_a_game_with_no_named_move_has_nothing_to_walk_through():
     said = opening({"outcome": "win", "curve": [0, 400, 1000], "events": [], "finish": {}}, [], "white")
     assert said["words"] and said["moments"] == []
+
+
+def gift(number, san, answer, fen, before, after):
+    return {"kind": "their_mistake", "move_number": number, "san": san, "fen_before": fen, "side": "them",
+            "eval_before": before, "eval_after": after, "taken": True, "your_answer": answer,
+            "tier": "blunder", "evidence": {"your_best": answer}}
+
+
+def test_a_comeback_is_the_trouble_and_then_the_gift():
+    """Told only by what the opponent did wrong, there was nothing to practise."""
+    trouble = fen_after("Nf3", "d6", "Nc3", "a6")
+    queen = fen_after("e4", "e5", "Nf3")
+    said = opening(
+        {"outcome": "win", "curve": [0, -600, 900], "finish": {}, "events": [
+            slip(3, "Ne5", "dxe5", trouble), gift(4, "Qh4", "Nxh4", queen, -600, 700)]},
+        [row(3, "Ne5", trouble, ["dxe5", "e4"])], "white")
+    assert said["words"] == [
+        "You were losing this game, and you came back to win it.",
+        "Ne5 lost a knight. Then Qh4 left their queen loose, and you took it with Nxh4.",
+        "Before you move, check what they can take."]
+    assert [(m["san"], m["side"]) for m in said["moments"]] == [("Ne5", "you"), ("Qh4", "them")]
+
+
+def test_a_fork_is_told_by_what_it_costs():
+    fen = "rnb1kb1r/pppp3p/5P2/8/4B3/3P2q1/PPP5/RNBQ1K1R b kq - 0 12"
+    e = {**slip(12, "Bc5", "Bg2", fen), "danger": {"kind": "chance", "reply": "Qh5+"}}
+    said = opening({**EMPTY, "events": [e]},
+                   [row(12, "Bc5", fen, ["Qh5+", "Kd8", "Qxc5", "d6"])], "black")
+    assert said["words"][1:] == ["After Bc5 they could have won your bishop with Qh5+.",
+                                 "Before you move, look at every check they have."]
+    # A check that wins nothing in the line is not a reason.
+    said = opening({**EMPTY, "events": [e]},
+                   [row(12, "Bc5", fen, ["Qh5+", "Kd8", "Nc3", "d6"])], "black")
+    assert "bishop" not in said["words"][1]
+
+
+def test_a_won_position_that_was_drawn_says_so():
+    missed = {"kind": "missed_mate", "move_number": 59, "san": "g4", "side": "you",
+              "eval_before": 1000, "eval_after": 1000, "evidence": {"best": "b7"}}
+    ledger = {"outcome": "draw", "curve": [0, 1000], "events": [missed], "finish": {"termination": "draw_agreement"}}
+    said = opening(ledger, [], "white")
+    assert said["words"][0] == "You were winning when this game ended in a draw."
+    assert said["closing"] == "When you are winning, play on."
+    stalemate = {**ledger, "finish": {"termination": "stalemate"}}
+    assert opening(stalemate, [], "white")["closing"] != "When you are winning, play on."
+
+
+def test_what_else_repeats_nothing_and_is_never_empty():
+    first = fen_after("Nf3", "d6", "Nc3", "a6")
+    bare = {**slip(9, "h3", "Bxh3", chess.STARTING_FEN, -900, -1000), "tier": "blunder", "danger": {}}
+    mates = [{"kind": "missed_mate", "move_number": n, "san": s, "side": "you", "eval_before": 1000,
+              "eval_after": 1000, "evidence": {"best": "Qg7"}} for n, s in ((20, "a3"), (21, "a4"), (22, "a5"))]
+    said = opening({**EMPTY, "events": [slip(3, "Ne5", "dxe5", first), bare, *mates]},
+                   [row(3, "Ne5", first, ["dxe5", "e4"])], "white")
+    texts = [m["text"] for m in said["more"]]
+    assert "Ne5 lost a knight." in said["words"] and not any("Ne5" in t for t in texts)
+    assert "Nf3 was better than h3." in texts
+    assert sum("forced mate" in t for t in texts) == 1
+
+
+def test_every_walk_ends_on_something_to_do():
+    e = {**slip(9, "h3", "Bxh3", chess.STARTING_FEN), "danger": {}}
+    said = opening({**EMPTY, "events": [e]}, [], "white")
+    assert said["moments"] and said["closing"].startswith("In your next game")

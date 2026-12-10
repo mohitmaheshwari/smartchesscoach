@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import chess
 
+from services.game_story_plan import choose_events, event_text
+
 WINNING = 300
 EDGE = 150
 DECIDED = 200          # already this far behind (or ahead), a move decides nothing
@@ -30,10 +32,14 @@ _NEXT_TIME = {
     "mate": "Before you move, look at every check they have.",
     "queen": "Before you move, check that your queen has a safe square.",
     "rook": "Before you move, check that your rook has a safe square.",
+    "check": "Before you move, look at every check they have.",
     "missed_mate": "When you attack, look at every check first.",
 }
-_DONE = "That is what I wanted you to see."
+# Where nothing above was earned, the habit every coach starts with.
+_HABIT = "In your next game, look at every check and every capture before you move."
 _COUNT = ("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+_MORE = 4
+_PLAY_ON = "When you are winning, play on."
 _LOOK = "Play through it and see which move you would change."
 
 
@@ -81,6 +87,34 @@ def _lost_by(e: Mapping[str, Any], row: Mapping[str, Any]) -> Optional[str]:
     return piece_taken_for_good(board, line[0], line[1] if len(line) > 1 else None, won)
 
 
+def _lost_to_a_check(e: Mapping[str, Any], row: Mapping[str, Any]) -> Optional[Tuple[str, str]]:
+    """(piece, check) when the engine's line checks and then takes a piece for
+    good: a fork, told by what it costs."""
+    line = [str(s) for s in row.get("pv_after_played") or []]
+    if len(line) < 3:
+        return None
+    try:
+        board = chess.Board(e["fen_before"])
+        move = board.parse_san(e["san"])
+        won = _VALUE.get(board.piece_type_at(move.to_square), 0)
+        board.push(move)
+        check = board.parse_san(line[0])
+        if board.is_capture(check):
+            return None
+        board.push(check)
+        if not board.is_check():
+            return None
+        reply = board.parse_san(line[1])
+        won += _VALUE.get(board.piece_type_at(reply.to_square), 0)
+        board.push(reply)
+        if board.parse_san(line[2]).from_square != check.to_square:
+            return None
+    except (ValueError, KeyError):
+        return None
+    piece = piece_taken_for_good(board, line[2], line[3] if len(line) > 3 else None, won)
+    return (piece, line[0]) if piece else None
+
+
 def _my_mistake(e: Mapping[str, Any], row: Mapping[str, Any]) -> Tuple[str, str]:
     """(what it was, the sentence) for a mistake or a missed mate of the player's."""
     san = e["san"]
@@ -106,6 +140,11 @@ def _my_mistake(e: Mapping[str, Any], row: Mapping[str, Any]) -> Tuple[str, str]
         if found:
             return "piece", f"{san} lost {_A[lost]}."
         return "piece", f"{san} left your {lost} there to be taken, and they missed it."
+    forked = _lost_to_a_check(e, row)
+    if forked:
+        piece, check = forked
+        return "check", (f"{san} let them win your {piece} with {check}." if check == theirs
+                         else f"After {san} they could have won your {piece} with {check}.")
     if kind in ("queen_trapped", "rook_trapped"):
         piece = kind.split("_")[0]
         return piece, (f"{san} let {reply} trap your {piece}." if found
@@ -176,6 +215,13 @@ def _biggest(events, test) -> Optional[Mapping[str, Any]]:
     return max((e for e in events if test(e)), key=_swing, default=None)
 
 
+def _drawn_while_winning(ledger: Mapping[str, Any]) -> bool:
+    # How it was drawn is not said: an imported "agreement" can be a repetition.
+    return (ledger.get("outcome") == "draw"
+            and (ledger.get("finish") or {}).get("termination") != "stalemate"
+            and list(ledger.get("curve") or [0])[-1] >= WINNING)
+
+
 def _how_it_went(ledger: Mapping[str, Any], main: Optional[Mapping[str, Any]]) -> str:
     curve = list(ledger.get("curve") or [0])
     hi, lo, final = max(curve), min(curve), curve[-1]
@@ -189,6 +235,8 @@ def _how_it_went(ledger: Mapping[str, Any], main: Optional[Mapping[str, Any]]) -
             return "You won this game, and you were never in trouble."
         return "You won this game, but it was close."
     if outcome == "draw":
+        if _drawn_while_winning(ledger):
+            return "You were winning when this game ended in a draw."
         if hi >= WINNING:
             return "You were winning this game, and it ended in a draw."
         if lo <= -WINNING:
@@ -247,6 +295,9 @@ def opening(
         if min(curve) > -EDGE:
             main = next((e for e in mine if (e.get("evidence") or {}).get("quicker")), None)
         main = main or _biggest(gifts, lambda e: (e.get("eval_before") or 0) < DECIDED)
+    elif _drawn_while_winning(ledger):
+        main = next((e for e in reversed(mine) if e.get("kind") == "missed_mate"), None)
+        main = main or _biggest(mine, lambda e: (e.get("eval_before") or 0) > -DECIDED)
     elif outcome == "draw" and max(curve) < WINNING and min(curve) <= -WINNING:
         main = _biggest(gifts, lambda e: (e.get("eval_before") or 0) < -EDGE)
     else:
@@ -255,7 +306,7 @@ def opening(
     clock = (ledger.get("finish") or {}).get("termination") == "timeout"
     if outcome in ("win", "loss") and not events and not clock and max(map(abs, curve)) < EDGE:
         # Won or lost, and nothing stored says how.
-        return {"words": [], "moments": [], "closing": None}
+        return {"words": [], "moments": [], "closing": None, "more": []}
 
     words = [_how_it_went(ledger, main)]
     kind = None
@@ -264,16 +315,34 @@ def opening(
         number = main.get("move_number")
         answer = next((r for (n, san), r in rows.items() if san == main.get("your_answer")
                        and n in (number, (number or 0) + 1)), {})
-        words.append(_their_mistake(main, answer, player_is_white))
-        named = [(main, words[-1])]
+        text = _their_mistake(main, answer, player_is_white)
+        named = [(main, text)]
+        own = _how_they_got_there(events, mine, main, row_of) if min(curve) <= -WINNING else None
+        if own:
+            trouble, kind, said = own
+            if kind == "mate" and "missed" not in said:
+                said = f"{said.rstrip('.')}, and they missed it."   # the game was won
+            named.insert(0, (trouble, said))
+            # "They missed it" and "they could have taken it" are one thing.
+            same = text.startswith("They could have") and events.index(main) - events.index(trouble) == 1
+            if same:
+                named.pop()
+            text = said if same else f"{said} Then {'t' if text.startswith('They') else text[0]}{text[1:]}"
+        words.append(text)
     elif main is not None:
         kind, text = _my_mistake(main, row_of(main))
         named = [(main, text)]
         if kind == "piece":
             text, named = _and_again(main, text, mine, row_of)
         words.append(text)
+        found = _found(gifts, events, main, rows) if outcome == "win" and kind == "missed_mate" else None
+        if found:
+            words[0] = f"You won this game, and you found {found['san']} when they went wrong."
+            words[1] = f"You could have won it sooner: {text}"
+            named.insert(0, (found, ""))
+            mine = [*mine, found]
 
-    lesson = _NEXT_TIME.get(kind or "")
+    lesson = _PLAY_ON if _drawn_while_winning(ledger) else _NEXT_TIME.get(kind or "")
     # The move that decided it was theirs: the habit to take away is the one the
     # player's own mistakes share, and only when two or more share it.
     if lesson is None and kind is None:
@@ -289,7 +358,79 @@ def opening(
             "side": "you" if e in mine else "them",
             "got_there": _got_there(e, named[i - 1][0] if i else None),
         })
-    return {"words": words, "moments": moments, "closing": lesson or _DONE}
+    return {"words": words, "moments": moments, "closing": lesson or (_HABIT if moments else None),
+            "more": _what_else(ledger, rows, row_of, named, player_is_white)}
+
+
+def _what_else(ledger, rows, row_of, named, player_is_white) -> List[Dict[str, Any]]:
+    """What else happened, for a student who asks: nothing already said, no
+    move without something said about it, and no one thing said twice."""
+    said = {(e.get("move_number"), e.get("san")) for e, _ in named}
+    kinds = {_my_mistake(e, row_of(e))[0] for e, _ in named if e.get("kind") in ("your_mistake", "missed_mate")}
+    lines = []
+    for e in choose_events(ledger):
+        answer = next(((n, san) for (n, san) in rows if san == e.get("your_answer")
+                       and n in (e.get("move_number"), (e.get("move_number") or 0) + 1)), None)
+        if (e.get("move_number"), e.get("san")) in said or answer in said:
+            continue
+        text = None
+        if e.get("kind") in ("your_mistake", "missed_mate"):
+            kind, text = _my_mistake(e, row_of(e))
+            best = (e.get("evidence") or {}).get("best")
+            if kind == "move":
+                text = f"{best} was better than {e['san']}." if best and best != e["san"] else None
+            elif kind in ("mate", "missed_mate"):
+                # The same thing five times over is one thing.
+                text = None if kind in kinds else text
+            kinds.add(kind)
+        elif e.get("kind") == "their_mistake":
+            text = _their_mistake(e, rows.get(answer) or {}, player_is_white)
+            if text == f"They went wrong with {e['san']}.":
+                best = (e.get("evidence") or {}).get("your_best")
+                text = f"They went wrong with {e['san']}, and {best} was the answer." if best else None
+        elif e.get("kind") == "you_boxed_in":
+            text = event_text(e, {})
+        if text:
+            lines.append({"move_number": e.get("move_number"), "san": e.get("san"),
+                          "side": e.get("side"), "text": text})
+    return lines[:_MORE]
+
+
+def _how_they_got_there(events, mine, gift, row_of):
+    """(event, kind, sentence): the worst mistake of the player's before the
+    gift that saved them, where the stored line shows what it cost."""
+    best = None
+    for e in mine:
+        if e.get("kind") != "your_mistake" or events.index(e) > events.index(gift):
+            continue
+        kind, said = _my_mistake(e, row_of(e))
+        if kind in _NEXT_TIME and (best is None or _swing(e) > _swing(best[0])):
+            best = (e, kind, said)
+    return best
+
+
+def _found(gifts, events, before, rows) -> Optional[Dict[str, Any]]:
+    """The player's good answer to the biggest gift they took, as a move to look at."""
+    number = before.get("move_number") or 0
+    good = {e.get("san") for e in events if e.get("kind") == "your_good_move"}
+    gift = _biggest(gifts, lambda e: e.get("taken") and e.get("your_answer") in good
+                    and e["your_answer"] == (e.get("evidence") or {}).get("your_best")
+                    and (e.get("move_number") or 0) < number and (e.get("eval_before") or 0) < WINNING)
+    if gift is None:
+        return None
+    at = next((n for (n, san) in rows if san == gift["your_answer"]
+               and n in (gift["move_number"], gift["move_number"] + 1) and n < number), None)
+    if at is None:
+        return None
+    return {"move_number": at, "san": gift["your_answer"], "side": "you", "eval_before": gift.get("eval_after")}
+
+
+def _state(stood: int) -> str:
+    if abs(stood) < EDGE:
+        return "the game was level"
+    if stood > 0:
+        return "you were winning" if stood >= WINNING else "you had the better position"
+    return "you were losing" if stood <= -WINNING else "they had the better position"
 
 
 def _got_there(e: Mapping[str, Any], earlier: Optional[Mapping[str, Any]]) -> str:
@@ -298,13 +439,12 @@ def _got_there(e: Mapping[str, Any], earlier: Optional[Mapping[str, Any]]) -> st
     if stood is None:
         return f"This is move {number}."
     level = abs(stood) < EDGE
-    state = ("the game was level" if level else
-             "you were winning" if stood >= WINNING else
-             "you had the better position" if stood > 0 else
-             "you were losing" if stood <= -WINNING else "they had the better position")
+    state = _state(stood)
     gap = (number or 0) - (earlier.get("move_number") or 0) if earlier else 0
     if 0 < gap < len(_COUNT):
-        return f"{_COUNT[gap]} {'move' if gap == 1 else 'moves'} later, {state}."
+        later = f"{_COUNT[gap]} {'move' if gap == 1 else 'moves'} later"
+        same = earlier.get("eval_before") is not None and _state(earlier["eval_before"]) == state
+        return f"{later}." if same else f"{later}, {state}."
     return f"{'At' if level else 'By'} move {number} {state}."
 
 

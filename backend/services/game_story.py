@@ -75,7 +75,7 @@ from services.severity import classify_severity_practical
 #
 # v9, 2026-12-10: a win that let a quicker mate go by is no longer titled
 # "A clean win".
-SCHEMA_VERSION = "game_story.v12"
+SCHEMA_VERSION = "game_story.v13"
 
 MAX_MOMENTS = 3          # the headline plus two
 MAX_SPANS = 2
@@ -616,6 +616,7 @@ def attach_plan(
         story["plan"]["opening_words"] = said["words"]
         story["plan"]["opening_moments"] = said["moments"]
         story["plan"]["opening_closing"] = said["closing"]
+        story["plan"]["opening_more"] = said["more"]
         story["tags"] = derive_game_tags(ledger, story["plan"], game=game, observations=observations)
     except Exception:
         import logging

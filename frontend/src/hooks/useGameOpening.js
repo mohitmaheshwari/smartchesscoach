@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { API } from "@/App";
 
-const NOTHING = { words: [], moments: [], closing: null };
+const NOTHING = { words: [], moments: [], closing: null, more: [] };
 
 /**
  * What the coach says before opening a game, the moves those sentences name,
@@ -31,6 +31,7 @@ export default function useGameOpening(gameId, enabled) {
           words: plan?.opening_words || [],
           moments: plan?.opening_moments || [],
           closing: plan?.opening_closing || null,
+          more: plan?.opening_more || [],
         };
       } catch {
         /* Said above. */

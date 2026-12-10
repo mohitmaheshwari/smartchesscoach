@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 
 /**
  * The phone review before its first move: what the coach says about the game,
@@ -27,5 +27,24 @@ export default function PhoneGameOpening({ words, start, children }) {
       </button>
       {open && <div className="space-y-3" data-testid="more-about-game-content">{children}</div>}
     </>
+  );
+}
+
+/** What else the coach could say about this game: nothing said above Start. */
+export function PhoneGameMore({ opening, onOpenMove }) {
+  const more = opening?.more || [];
+  if (!more.length) return null;
+  return (
+    <div className="rounded-xl border border-border" data-testid="more-lines">
+      {more.map((line) => (
+        <button key={`${line.move_number}-${line.side}-${line.san}`} type="button" data-testid="more-line"
+                onClick={() => onOpenMove?.({ move_number: line.move_number, move_san: line.san, side: line.side })}
+                className="flex min-h-[48px] w-full items-center gap-3 border-b border-border px-4 py-2.5 text-left text-sm leading-snug text-foreground last:border-b-0">
+          <span className="w-8 shrink-0 font-mono text-muted-foreground">{line.move_number}.</span>
+          <span className="min-w-0 flex-1">{line.text}</span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
+      ))}
+    </div>
   );
 }
