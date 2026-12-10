@@ -85,3 +85,75 @@ class TestTheOtherPartsFollow:
         assert not cr.same_reason(self.BISHOP, "Rf8 hits your rook on f1.", **kw)
         assert cr.same_reason(self.BISHOP, "The bishop on b6 is attacked.", **kw)
         assert cr.same_reason("a5 was better.", "Rf8 hits your rook on f1.", **kw)
+
+
+class TestTheWhyButton:
+    """GET /coach/why: the card's own reason, or nothing."""
+
+    @staticmethod
+    def _ask(monkeypatch, card, live):
+        import asyncio
+        from types import SimpleNamespace
+
+        import routes.coach as coach
+        from services import rating_resolver, why_differential, why_queue
+
+        docs = {
+            "games": {"game_id": "g"},
+            "game_analyses": {
+                "stockfish_analysis": {"move_evaluations": [{
+                    "move_number": 23, "move": "Qc3", "fen_before": PIRC,
+                    "best_move": "a5", "evaluation": "mistake"}]},
+                "decryption_v5_data": [dict(card, move_number=23, move_san="Qc3",
+                                            is_user_move=True)]},
+        }
+
+        class _Db:
+            def __getattr__(self, name):
+                async def find_one(*a, **k):
+                    return docs.get(name)
+                return SimpleNamespace(find_one=find_one)
+
+        async def nothing(*a, **k):
+            return None
+
+        asked = []
+
+        def engine(*a, **k):
+            asked.append(a)
+            return {"found": True}
+
+        async def words(*a, **k):
+            return None
+
+        monkeypatch.setattr(coach, "db", _Db())
+        monkeypatch.setattr(coach, "_attach_words", words)
+        monkeypatch.setattr(why_queue, "known_answer", nothing)
+        monkeypatch.setattr(rating_resolver, "resolve_coaching_rating", nothing)
+        monkeypatch.setattr(why_differential, "WHY_DIFFERENTIAL_ENABLED", True)
+        monkeypatch.setattr(why_differential, "explain", engine)
+        monkeypatch.setattr(why_differential, "to_response",
+                            lambda d: {"found": True, "text": live})
+        user = SimpleNamespace(user_id="u", is_reviewer=False)
+        out = asyncio.run(coach.get_move_why("g", 23, san="Qc3", opponent=False, user=user))
+        return out, asked
+
+    def test_a_proved_reason_answers_at_once(self, monkeypatch):
+        r = cr.free_move(PIRC, "Qc3", "a5", ["Rf8"])
+        out, asked = self._ask(monkeypatch, {
+            "caption": r["caption"], "caption_arrows": r["arrows"],
+            "card_reason": {"why": r["why"]}}, "something else")
+        assert (out["text"], out["arrows"], asked) == (r["why"], r["arrows"], [])
+
+    def test_a_different_reason_is_not_shown(self, monkeypatch):
+        out, _ = self._ask(monkeypatch, {
+            "caption": "a5 was better — it attacks the bishop on b6."},
+            "After Rxf5, you lose a rook.")
+        assert (out["found"], out["reason"]) == (False, "nothing_more")
+        assert "text" not in out
+
+    def test_the_same_reason_is_shown(self, monkeypatch):
+        out, _ = self._ask(monkeypatch, {
+            "caption": "a5 was better — it attacks the bishop on b6."},
+            "The bishop on b6 has to move.")
+        assert out["text"] == "The bishop on b6 has to move."

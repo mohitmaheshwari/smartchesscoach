@@ -245,12 +245,12 @@ def same_reason(caption: Optional[str], other: Optional[str], *,
     return not (a and b) or bool(a & b)
 
 
-def why_answer(card: Dict[str, Any], *, played_san: str, best_san: Optional[str],
-               move_number: int, fen_before: str) -> Dict[str, Any]:
+def why_answer(text: str, *, arrows: Optional[List[Dict[str, Any]]], played_san: str,
+               best_san: Optional[str], move_number: int, fen_before: str) -> Dict[str, Any]:
     """The card's own reason, in the shape the Why button reads."""
     return {
-        "found": True, "engine": "card", "text": card["text"],
+        "found": True, "engine": "card", "text": text,
         "better_move": best_san, "direction": "card",
-        "arrows": card.get("arrows") or [],
+        "arrows": arrows or [],
         "move_number": move_number, "played_san": played_san, "fen_before": fen_before,
     }

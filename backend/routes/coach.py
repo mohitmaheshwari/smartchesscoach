@@ -1539,8 +1539,8 @@ async def get_move_why(
         return {"found": False, "reason": "no_position"}
 
     # The card already gave its reason; the Why must be that reason. A proved
-    # one answers straight away, and a live answer about something else gives
-    # way to it (services/card_reason.py).
+    # one answers straight away, and a live answer about something else is not
+    # shown (services/card_reason.py).
     from services import card_reason
     card = next(
         (c for c in ((analysis or {}).get("decryption_v5_data") or [])
@@ -1550,20 +1550,19 @@ async def get_move_why(
     card_caption = (card.get("caption") or "").strip()
     _better = target.get("best_move")
 
-    def _card_answer(text: str) -> dict:
-        return card_reason.why_answer(
-            {"text": text, "arrows": card.get("caption_arrows")},
-            played_san=played_san, best_san=_better,
-            move_number=move_number, fen_before=fen_before)
-
-    def _agrees(answer: dict) -> bool:
-        return opponent or not card_caption or card_reason.same_reason(
-            card_caption, answer.get("text"),
-            played_san=played_san, best_san=_better)
+    def _if_it_agrees(answer: dict) -> dict:
+        if opponent or not card_caption or card_reason.same_reason(
+                card_caption, answer.get("text"),
+                played_san=played_san, best_san=_better):
+            return answer
+        return {"found": False, "reason": "nothing_more", "move_number": move_number,
+                "played_san": played_san, "fen_before": fen_before}
 
     _proved_why = (card.get("card_reason") or {}).get("why")
     if _proved_why:
-        return _card_answer(_proved_why)
+        return card_reason.why_answer(
+            _proved_why, arrows=card.get("caption_arrows"), played_san=played_san,
+            best_san=_better, move_number=move_number, fen_before=fen_before)
 
     import asyncio
 
@@ -1629,7 +1628,7 @@ async def get_move_why(
             result["played_san"] = played_san
             result["fen_before"] = fen_before
             await _attach_words(result, result.get("facts"), rating=rating)
-            return result if _agrees(result) else _card_answer(card_caption)
+            return _if_it_agrees(result)
         if differential and differential.get("reason") in NO_FALLBACK_REASONS:
             # The differential has a verdict the old path would contradict:
             # the move is the engine's own choice, or the better move allows
@@ -1732,7 +1731,7 @@ async def get_move_why(
         facts = build_resolver_facts(SimpleNamespace(**punishment), played_san,
                                      mover_is_user=not opponent)
         await _attach_words(result, facts, rating=rating)
-    return result if _agrees(result) else _card_answer(card_caption)
+    return _if_it_agrees(result)
 
 
 async def _attach_words(result: dict, facts, *, rating) -> None:

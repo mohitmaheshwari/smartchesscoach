@@ -2219,6 +2219,10 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows }) => {
     );
   }
 
+  // Anything it could add would be a different reason from the note's, or the
+  // note again. Neither helps, so the box goes (services/card_reason.py).
+  if (result?.reason === "nothing_more") return null;
+
   if (!result?.found) {
     // Deliberately blunt. See the note at the top of this component. The
     // engine's own choice is a true thing we can still show (2026-10-31, the
