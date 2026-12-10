@@ -32,7 +32,8 @@ import chess
 
 from services.severity import classify_severity_practical
 
-LEDGER_VERSION = "game_ledger.v3"  # v2: boxed-in pieces; v3: rook traps
+# v2: boxed-in pieces; v3: rook traps; v4: whether a missed mate was quicker
+LEDGER_VERSION = "game_ledger.v4"
 
 CLAMP = 1000  # mate scores and runaway evals flatten here, both sides
 
@@ -529,8 +530,14 @@ def build_ledger(
             info = row.get("mate_info") if isinstance(row.get("mate_info"), dict) else {}
             mine = lambda v: isinstance(v, int) and v != 0 and (v > 0) == player_is_white  # noqa: E731
             if mine(info.get("before")) and not mine(info.get("after")):
+                # Mate in N from move M ends on move M + N - 1. Only a game
+                # that ran past that could have been won sooner.
+                mate_in = abs(info["before"])
                 events.append({**base, "kind": "missed_mate", "happened": False,
-                               "evidence": {"best": row.get("best_move")}})
+                               "evidence": {"best": row.get("best_move"),
+                                            "mate_in": mate_in,
+                                            "quicker": (timeline[-1].get("move_number") or 0)
+                                            > (point.get("move_number") or 0) + mate_in - 1}})
                 continue
             if practical.practical_tier in _EVENT_TIERS:
                 punished = None

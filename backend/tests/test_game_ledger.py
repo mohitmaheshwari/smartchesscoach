@@ -130,6 +130,15 @@ class TestMissedMate:
                               outcome="win")
         e = _event(ledger, "you", "Ng5")
         assert e["kind"] == "missed_mate" and e["happened"] is False
+        # Mate in 3 from move 16 ends on move 18, the last move played.
+        assert e["evidence"]["quicker"] is False
+
+    def test_a_mate_the_game_ran_past_was_a_quicker_win(self):
+        rows = _rows()
+        rows[0] = {**rows[0], "mate_info": {"before": -2, "after": None}}
+        ledger = build_ledger(move_evaluations=rows, observations=[], user_color="black",
+                              outcome="win")
+        assert _event(ledger, "you", "Ng5")["evidence"]["quicker"] is True
 
 
 class TestAllowedMate:

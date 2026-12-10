@@ -190,7 +190,7 @@ def _main_point(story: Mapping[str, Any]) -> Optional[str]:
         return "the student was worse and came back to win"
     if outcome == "win" and made_them_pay:
         return "the student won by making the opponent pay for their mistakes"
-    if outcome == "win" and kind == "clean_win":
+    if outcome == "win" and kind in ("clean_win", "missed_quicker_win"):
         return "the student kept control and won without real trouble"
     if outcome == "loss" and kind == "slipped_away":
         return "the student had a winning position and lost it"
