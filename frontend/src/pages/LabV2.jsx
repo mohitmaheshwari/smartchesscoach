@@ -77,6 +77,7 @@ import CanonicalReviewFocus from "@/components/experience/CanonicalReviewFocus";
 import WatchWithCoach from "@/components/review/WatchWithCoach";
 import useIsPhone from "@/hooks/useIsPhone";
 import usePageTwo from "@/pwc2/usePageTwo";
+import useRememberedChoice from "@/hooks/useRememberedChoice";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -353,6 +354,8 @@ const LabV2 = ({ user }) => {
   const navigate = useNavigate();
   const reviewTwo = usePageTwo("review_2", user?.user_id);
   const isPhone = useIsPhone();
+  const [wantsNew, setWantsNew] = useRememberedChoice(
+    user?.user_id ? `cg-phone-review-2:${user.user_id}` : null);
   
   // Sound effects
   const { playSuccessSound, playMoveSound, playErrorSound } = useChessSounds();
@@ -1307,7 +1310,9 @@ const LabV2 = ({ user }) => {
   // provides all coaching inline with the moves.
 
   // Layout B of the review (Mohit, 2026-12-10): a phone, and the page-2 account.
-  const phoneTwo = reviewTwo === true && isPhone && viewMode === "decrypt";
+  // It is a second page, so the review he knows opens until he asks for it.
+  const phoneTwoOffered = reviewTwo === true && isPhone && viewMode === "decrypt";
+  const phoneTwo = phoneTwoOffered && wantsNew;
 
   const doneButton = !game?.reviewed && (
                 <Button
@@ -1371,6 +1376,16 @@ const LabV2 = ({ user }) => {
   return (
     <Layout user={user} hideNav>
       <div className="experience-page experience-review-page h-screen flex flex-col overflow-hidden bg-background">
+        {phoneTwoOffered && (
+          <button
+            type="button"
+            className="min-h-11 shrink-0 px-4 text-right text-note text-muted-foreground underline underline-offset-4"
+            onClick={() => { setWantsNew(!wantsNew); window.scrollTo(0, 0); }}
+            data-testid="phone-review-switch"
+          >
+            {phoneTwo ? "Back to the usual review" : "Try the new phone review"}
+          </button>
+        )}
         {/* Top Bar */}
         {phoneTwo ? (
         <div className="experience-review-header flex shrink-0 items-center gap-2 border-b border-border px-1" data-testid="phone-review-header">

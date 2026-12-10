@@ -1136,6 +1136,18 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     return stopLinePlayback;
   }, [askedHere, currentMoveIndex, decryptionData, playBestLine, stopLinePlayback]);
 
+  // Switching between the two reviews puts up a new board: whatever was playing
+  // on the old one is over, and the move he was on is what the new one shows.
+  const layoutRef = useRef(phoneTwo);
+  useEffect(() => {
+    if (layoutRef.current === phoneTwo) return;
+    layoutRef.current = phoneTwo;
+    stopLinePlayback();
+    setCoachLinePlaybackIdx(-1);
+    setCoachLineStepIndex(-1);
+    goToMove(currentMoveIndex);
+  }, [phoneTwo, stopLinePlayback, goToMove, currentMoveIndex]);
+
   const resetToCurrentMove = useCallback(() => {
     if (!decryptionData || currentMoveIndex < 0) return;
     setBoardFen(decryptionData[currentMoveIndex].fen_after);
