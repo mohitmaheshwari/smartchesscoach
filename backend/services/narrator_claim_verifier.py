@@ -440,6 +440,8 @@ def _check_forced_reply(caption: str, facts: Dict[str, Any]) -> List[Dict[str, s
         return [{"check": "forced_reply",
                  "detail": "forced-reply claim could not be verified"}]
 
+    if base.legal_moves.count() == 1:
+        return []                        # the move played was itself the only one
     anchors = _forced_reply_anchors(caption, facts, base)
     if not anchors:
         return [{"check": "forced_reply",

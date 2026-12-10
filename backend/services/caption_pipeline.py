@@ -3684,6 +3684,10 @@ def update_trap_recognition_state(
                     "completed_by_user": active_trap_setup_completed_by_user,
                     "this_move_by_user": bool(is_user),
                     "next_expected_move": hit["trap_line"][0] if hit["trap_line"] else None,
+                    # The way out of the trap can begin with the same move.
+                    "next_move_is_the_defense": (
+                        (hit.get("trap_line") or [None])[:1]
+                        == (hit.get("defense_line") or [])[:1]),
                     "trap_color": hit.get("trap_color"),
                     "user_is_victim": _user_is_victim,
                     "success_message": hit.get("success_message"),
@@ -4749,7 +4753,9 @@ def apply_promotion_ladder_dispatch(
             "this_move_by_user": bool((trap_record or {}).get("this_move_by_user")),
             "trap_name_slug": tn.lower().replace(" ", "_") if tn else "",
             "trap_user_is_victim": bool((trap_record or {}).get("user_is_victim")),
-            "trap_next_expected_move": (trap_record or {}).get("next_expected_move") or "",
+            "trap_next_expected_move": (
+                "" if (trap_record or {}).get("next_move_is_the_defense")
+                else (trap_record or {}).get("next_expected_move") or ""),
             "trap_color": (trap_record or {}).get("trap_color") or "",
             # Mohit 2026-05-28: per-step trap teaching. The trap_line_steps
             # in traps.json carry an `explanation` per move; this surfaces
@@ -9388,7 +9394,28 @@ def build_move_teaching_decision(
                 elif ("the line costs you material" in _dc[0]
                       and " loses to " in (caption_payload.get("caption") or "")):
                     _dc = None           # the caption in hand names the line
-            if _dc and not _distilled_may_replace(
+            # A capture is read as a capture first: "Pins the pawn on f2" was
+            # all the card said about a bishop that had just taken a rook.
+            _lined_up = (_dc and "x" in (inputs.played_san or "")
+                         and str(_dc[1] or "").startswith("facts:")
+                         and (caption_payload.get("rule_name") or "") == "R03_aligned_pieces")
+            # "Rxc5+ takes your pawn, but your king can take back" hid the whole
+            # point: the rook skewers the king and the rook behind it.
+            if _lined_up and str(_dc[1]).endswith("sacrifice"):
+                _dc = None
+            _safe_there = False
+            if _lined_up and _dc:
+                import chess as _ch
+                _bd = _ch.Board(inputs.fen_before)
+                _cm = _bd.push_san(inputs.played_san)
+                _safe_there = not any(m.to_square == _cm.to_square for m in _bd.legal_moves)
+            if _safe_there:
+                _line = (caption_payload.get("caption") or "").partition(". ")[2]
+                if _line.startswith(("Pins ", "Skewers ", "Lines up ")):
+                    # the lesson at the end gives way to what the board shows
+                    _dc = (_dc[0].rpartition(". ")[0] + ". It also "
+                           + _line[0].lower() + _line[1:], _dc[1])
+            if _dc and not _lined_up and not _distilled_may_replace(
                     caption_payload.get("caption") or "", _dc[0] or "",
                     inputs.played_san or ""):
                 _dc = None
