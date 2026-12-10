@@ -167,5 +167,13 @@ def test_new_words_the_board_cannot_play_go_back_to_the_writer():
     assert "Qxh7" in board_problem(PIRC_STOP, BAD_STOP["script"]["beats"])
 
 
+def test_a_hidden_stop_does_not_move_where_a_part_written_lesson_waits():
+    from services.watch_session.view import partial_session
+    later = _stop(Q, ply=40)
+    out = partial_session({**_doc("part", PIRC_STOP, BAD_STOP, later), "written": [PIRC_STOP, BAD_STOP]})
+    assert [s["ply"] for s in out["stops"]] == [20]
+    assert out["partial"] and out["next_ply"] == 40
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

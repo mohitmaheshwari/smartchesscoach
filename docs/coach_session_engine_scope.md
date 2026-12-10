@@ -907,3 +907,22 @@ that says "mistake" with no reason proved, or that never says the reason.
 **What is dropped.** A punishment that was never played and shows no such reason is no
 longer a stop. A costly move whose own game line is shown stays a stop, quiet or not
 (Mohit, 2026-12-08); the coach says only which move was stronger.
+
+## 20. The engine in the background, the words when Watch is opened (Mohit, 2026-12-10)
+
+Mohit: part 1 runs in the background for every game; part 2 runs only when the student
+opens the game, from the saved analysis, never a new engine run.
+
+- The worker's automatic builds now stop after the engine half. The stops and their lines
+  are saved in `watch_prepared` and the queue row says `prepared`. They cost no AI, so the
+  $40 cap in section 17 has nothing to count.
+- Opening Watch asks for the words. No engine runs again. A game nobody had prepared gets
+  both halves, as before.
+- The student does not wait for all of them. The board starts playing at once, up to the
+  first stop, and each stop is shown as soon as it is written. If the board gets there
+  first, it waits and says "Your coach is getting this stop ready."
+- A game opened while it is being prepared goes straight on to its words, ahead of
+  everyone's background work.
+- `WATCH_WORDS_AHEAD=1` on the worker puts it back as it was: words for automatic games too.
+- Lines saved under older stop rules are not used: the game is read again.
+- The finished session in `watch_sessions` is unchanged, and old ones still open.

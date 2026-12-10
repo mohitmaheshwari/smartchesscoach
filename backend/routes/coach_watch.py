@@ -6,8 +6,9 @@ GET  /api/coach/watch/{game_id}      the session, or where it is: preparing / no
 POST /api/coach/watch/{game_id}      ask for a session (queues the game; the worker builds it)
 POST /api/coach/watch/{game_id}/try  the viewer's own move at a stop: Stockfish reads it (scope section 12)
 
-Sessions are built off the request path by backend/scripts/watch_session_worker.py.
-These handlers only read watch_sessions and write one watch_queue row.
+Sessions are built off the request path by backend/scripts/watch_session_worker.py, in two
+halves: the engine half in the background (watch_prepared), the words when the student opens
+Watch (watch_sessions). These handlers only read those two and write one watch_queue row.
 """
 from __future__ import annotations
 
@@ -26,7 +27,8 @@ from routes.auth import User, get_current_user
 from services.access_scope import user_scope_filter
 from services.standard_chess import without_variants
 from services.watch_session import SCHEMA_VERSION, progress
-from services.watch_session.view import COUNT_FIELDS, known_count, public_session, shown_count, with_steps
+from services.watch_session.view import (COUNT_FIELDS, known_count, partial_session, public_session,
+                                         shown_count, with_steps)
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +110,11 @@ async def _state(game_id: str) -> Dict[str, Any]:
         state = "ready" if session["stops"] else ("no_lesson" if doc.get("stops") else "no_moment")
         return {"state": state, "session": session, "old_rules": _stale(doc)}
     if status in ("queued", "running"):
-        return {"state": "preparing", "progress": await _progress(q)}
+        out = {"state": "preparing", "progress": await _progress(q)}
+        prepared = await db.watch_prepared.find_one({"game_id": game_id, "schema_version": SCHEMA_VERSION}, {"_id": 0})
+        if prepared:
+            out["session"] = partial_session(prepared)   # the game can start while the words are written
+        return out
     if status == "failed":
         return {"state": "failed"}
     if status == "unsupported":
@@ -191,7 +197,12 @@ async def watch_games(user: User = Depends(get_current_user)):
         else:
             row.update(state="not_started")
         if row["state"] == "not_started" or row.get("old_rules"):
-            row["predicted"] = progress.predict(_plies(g.get("pgn") or ""), worker, speed, busy)
+            # "prepared": the engine half is done, so pressing only waits for the words.
+            ready_stops = q.get("ready_stops") if status == "prepared" else None
+            row["predicted"] = progress.predict(_plies(g.get("pgn") or ""), worker, speed, busy,
+                                                ready_stops=ready_stops)
+            if status == "prepared" and row["state"] == "not_started":
+                row["prepared"] = True
         out.append(row)
     return {"games": out}
 
@@ -300,7 +311,18 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
             {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None,
                       "attempts": 0}})
         return await _state(game_id)
-    if current["state"] in ("ready", "no_moment", "no_lesson", "preparing", "unsupported"):
+    if current["state"] == "preparing":
+        # It is being prepared in the background. The student is here now, so it is written
+        # too, and before anyone's background work.
+        await db.watch_queue.update_one(
+            {"game_id": game_id, "status": {"$in": ["queued", "running"]}, "source": {"$ne": "pressed"}},
+            {"$set": {"source": "pressed", "pressed_at": now}})
+        # The worker may have put it down as prepared in between: ask for the words.
+        await db.watch_queue.update_one(
+            {"game_id": game_id, "status": "prepared"},
+            {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None}})
+        return current
+    if current["state"] in ("ready", "no_moment", "no_lesson", "unsupported"):
         return current
     await db.watch_queue.update_one(
         {"game_id": game_id},
@@ -348,7 +370,9 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
             raise HTTPException(status_code=404, detail="Not available")
         await _owned_game(game_id, user)
         doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
-        stop = next((s for s in (doc or {}).get("stops") or []
+        # Or a stop already shown while the coach is still writing the later ones.
+        part = await db.watch_prepared.find_one({"game_id": game_id}, {"_id": 0, "written": 1})
+        stop = next((s for s in ((doc or {}).get("stops") or []) + ((part or {}).get("written") or [])
                      if s.get("ply") == body.ply and s.get("status") == "passed"), None)
         if not stop:
             raise HTTPException(status_code=404, detail="No stop at this move")

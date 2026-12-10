@@ -70,7 +70,8 @@ function describe(g) {
       return { line: offline ? "Waiting for your coach's computer" : timeLeft(g.progress?.eta_seconds),
                button: "Open", icon: Play, primary: false, fraction: g.progress?.fraction ?? 0.04, offline };
     case "not_started":
-      return { line: readyIn(g.predicted?.eta_seconds), button: "Watch", icon: Play, primary: true, offline };
+      // "prepared": the coach has read the game, so it starts as soon as it is opened.
+      return { line: g.prepared && !offline ? "Ready to watch" : readyIn(g.predicted?.eta_seconds), button: "Watch", icon: Play, primary: true, offline };
     case "failed":
       return { line: "Your coach could not prepare this game", button: "Try again", icon: RefreshCw, primary: false };
     case "unsupported":
