@@ -246,6 +246,10 @@ def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
     for game in games or []:
         for row in (game.get("moves") or []):
             played.add(str(row.get("san")))
+        # The engine's own suggestions count as real moves to mention: a
+        # letter saying "Nxe5 would have won it back" is quoting the better
+        # move we gave the coach, not inventing one (ad, 2026-12-10).
+        played.update(str(m) for m in (game.get("engine_moves") or []))
     out: List[Dict[str, Any]] = []
     for move in san_in(letter):
         if move in on_the_list or move in played:

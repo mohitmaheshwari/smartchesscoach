@@ -27,8 +27,8 @@ game was picked, so the reader can see the selection rather than trust it.
 """
 from __future__ import annotations
 
-import csv
 import io
+import json
 import logging
 import re
 from pathlib import Path
@@ -74,32 +74,61 @@ CONSECUTIVE_GAMES = 4
 
 # --------------------------------------------------------------- detector names
 
-_NAMES: Optional[Dict[str, str]] = None
+_SENTENCES: Optional[Dict[str, Any]] = None
 
 
-def detector_names() -> Dict[str, str]:
-    """detector_id -> its short name, from the catalogue CSV.
+def detector_sentences() -> Dict[str, Any]:
+    """The plain sentence for each detector, from data/detector_sentences.json.
 
-    The CSV rather than the registry: it covers all 523 rows, including the
-    ones that are registered but not allowed to speak to a student. For a
-    READING every fire is evidence -- the gate that keeps 210 detectors in
-    shadow is about what we publish, not about what the coach may think with.
+    Mohit's brief asks for every detector's finding to reach the AI, and asked
+    where the behavioural ones are. They reach it as SENTENCES, never as
+    catalogue names: "Overconfidence" and "Rating intimidation" are motives,
+    and a model handed a motive repeats it as though someone had observed it.
+    Each sentence says what was seen at that move, which a coach can check
+    against the board above.
+
+    A detector with no sentence yet is still pointed at -- the move, the
+    clock, the engine's disagreement -- but is not named, because a name we
+    have not turned into an observation is exactly the thing we are avoiding.
     """
-    global _NAMES
-    if _NAMES is None:
-        built: Dict[str, str] = {}
+    global _SENTENCES
+    if _SENTENCES is None:
+        loaded: Dict[str, Any] = {}
         try:
-            path = Path(__file__).resolve().parents[1] / "data" / "detector_catalogue_v1.csv"
-            with io.open(path, encoding="utf-8-sig", newline="") as handle:
-                for row in csv.DictReader(handle):
-                    did = str(row.get("detector_id") or "").strip()
-                    name = str(row.get("detector") or "").strip()
-                    if did and name:
-                        built[did] = name
+            path = Path(__file__).resolve().parents[1] / "data" / "detector_sentences.json"
+            loaded = json.loads(path.read_text(encoding="utf-8"))
         except Exception as exc:                           # noqa: BLE001
-            logger.debug("detector catalogue unavailable: %s", exc)
-        _NAMES = built
-    return _NAMES
+            logger.warning("detector sentences unavailable: %s", exc)
+        _SENTENCES = loaded
+    return _SENTENCES
+
+
+def _behaviour_first(detector_id: str) -> int:
+    """Sort key: the behaviour families lead, as ad asked."""
+    order = detector_sentences().get("_behaviour_first") or []
+    for i, prefix in enumerate(order):
+        if detector_id.startswith(prefix):
+            return i
+    return len(order)
+
+
+def what_each_detector_saw(observation: Mapping[str, Any]) -> List[str]:
+    """One plain sentence per detector that fired here, behaviour ones first."""
+    fired = ((observation.get("detectors") or {}) or {}).get("fired") or {}
+    if not isinstance(fired, Mapping):
+        return []
+    sentences = detector_sentences().get("sentences") or {}
+    found = []
+    for did in fired:
+        said = sentences.get(str(did))
+        if said:
+            found.append((_behaviour_first(str(did)), str(did), said))
+    found.sort()
+    out: List[str] = []
+    for _, _, said in found:
+        if said not in out:
+            out.append(said)
+    return out
 
 
 def fired_count(observation: Mapping[str, Any]) -> int:
@@ -467,6 +496,28 @@ def score_text(engine: Mapping[str, Mapping[str, Any]], move: Mapping[str, Any],
         else f"  [{cp / 100:+.1f}]"
 
 
+def engine_moves(analysis: Optional[Mapping[str, Any]]) -> List[str]:
+    """Every move the ENGINE named in this game: its choices and its lines.
+
+    The letter is allowed to mention these. A coach writing "Nxe5 would have
+    won the pawn back" is quoting the engine's own suggestion, and a check
+    that only knew moves actually PLAYED would call that an invention and
+    throw away a true letter (ad, 2026-12-10).
+    """
+    out: List[str] = []
+    rows = ((analysis or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        best = str(row.get("best_move") or "").strip()
+        if best and best not in out:
+            out.append(best)
+        for san in punishment_line(row).split():
+            if san and san not in out:
+                out.append(san)
+    return out
+
+
 def punishment_line(row: Mapping[str, Any], how_many: int = 5) -> str:
     """The engine's line after the move the student played, in notation.
 
@@ -626,10 +677,15 @@ def detector_text(entries: Sequence[Mapping[str, Any]],
             move = by_ply.get(ply) or {}
             where = (f"{move.get('move_number')}{'.' if move.get('white') else '...'} "
                      f"{move.get('san')}" if move.get("san") else f"ply {ply}")
-            seen = what_was_seen(
+            said = what_each_detector_saw(rows[ply])
+            facts = what_was_seen(
                 rows[ply], move,
                 engine.get(_position(move.get("fen_before"))) if move else None)
-            found_here.append(f"  {where}" + (f": {seen}" if seen else ""))
+            if said:
+                found_here.append(f"  {where}: " + "; ".join(said)
+                                  + (f" ({facts})" if facts else ""))
+            else:
+                found_here.append(f"  {where}" + (f": {facts}" if facts else ""))
         if found_here:
             any_found = True
             lines.append(f"Game {i}:")
@@ -782,5 +838,8 @@ async def gather_for_reading(db, user_id: str,
                        "spent_seconds": m["spent_seconds"]}
                       for m in move_rows.get(str(c["game"].get("game_id")), [])],
             "student_is_white": user_is_white(c["game"]),
+            # What the engine itself proposed here, so a letter quoting the
+            # better move is not mistaken for an invented one.
+            "engine_moves": engine_moves(analyses.get(str(c["game"].get("game_id")))),
         } for c in chosen],
     }

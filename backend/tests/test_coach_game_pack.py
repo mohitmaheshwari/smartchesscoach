@@ -429,6 +429,46 @@ def test_the_move_is_pointed_at_with_what_the_board_and_clock_say():
     assert seen == "took 32s, the engine wanted a different move"
 
 
+def test_each_detector_says_what_it_saw_with_the_behaviour_one_first():
+    # ad, 2026-12-10: every detector's finding reaches the AI, as a sentence.
+    said = pack.what_each_detector_saw(
+        {"detectors": {"fired": {"CG-20-01": {}, "CG-02-01": {}}}})
+    assert said == ["moved quickly in a position that needed a longer look",
+                    "left a piece where it could be taken"]
+
+
+def test_no_sentence_states_a_motive():
+    # The reason the names are not used. A sentence that says WHY has decided
+    # for the coach; these may only say what was seen.
+    motives = ("overconfiden", "intimidat", "impulsiv", "complacen", "underestimat",
+               "careless", "impatien", "respect", "lazy", "afraid", "fear",
+               "panic", "arrogan", "tilt")
+    for did, said in (pack.detector_sentences().get("sentences") or {}).items():
+        low = said.lower()
+        for word in motives:
+            assert word not in low, f"{did}: {said}"
+
+
+def test_the_sentences_really_loaded():
+    # A positive control: without it every detector test below would pass by
+    # falling back to the no-sentence path.
+    sentences = pack.detector_sentences().get("sentences") or {}
+    assert len(sentences) >= 40
+    assert sentences["CG-01-09"].startswith("was clearly ahead")
+
+
+def test_the_behaviour_families_come_first():
+    order = pack.detector_sentences().get("_behaviour_first") or []
+    assert order and order[0] == "CG-02"
+
+
+def test_a_detector_with_no_sentence_yet_is_pointed_at_but_not_named():
+    # A name we have not turned into an observation is the thing we are
+    # avoiding, so it is left out rather than printed raw.
+    said = pack.what_each_detector_saw({"detectors": {"fired": {"CG-99-99": {}}}})
+    assert said == []
+
+
 def test_a_flagged_move_we_know_nothing_else_about_is_still_pointed_at():
     entries = [{"game": game("g1", colour="white"), "why": "the student lost"}]
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}

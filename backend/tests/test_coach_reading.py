@@ -402,6 +402,21 @@ def test_a_move_in_the_letter_that_was_played_is_fine():
     assert cr.check_letter("Ng5 was the moment.", pack_games(), []) == []
 
 
+def test_the_engines_own_better_move_may_be_named_in_the_letter():
+    # It was never played, but we gave it to the coach as the better move.
+    # Checking only PLAYED moves would throw away a true letter.
+    games = pack_games()
+    games[0]["engine_moves"] = ["Nxe5"]
+    assert cr.check_letter("Nxe5 would have won the pawn back.", games, []) == []
+
+
+def test_a_move_in_neither_the_game_nor_the_engines_lines_is_still_caught():
+    games = pack_games()
+    games[0]["engine_moves"] = ["Nxe5"]
+    bad = cr.check_letter("I liked Qh5 there.", games, [])
+    assert len(bad) == 1
+
+
 def test_a_letter_with_no_notation_in_it_is_fine():
     assert cr.check_letter("You play for the attack.", pack_games(), []) == []
 
