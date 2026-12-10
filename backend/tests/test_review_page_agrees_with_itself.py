@@ -77,3 +77,27 @@ def test_black_is_not_ahead_when_white_is():
            "fen_before": "r1b3k1/pp1p3p/8/2Bp2pB/5p2/2qP4/P4PPP/2RQ1K1R b - - 1 22"}
     assert infer_mistake_type_from_eval(row) == "material_blunder"
     assert infer_mistake_type_from_eval({**row, "eval_before": -712, "eval_after": 200}) == "blunder_when_ahead"
+
+
+def test_the_list_is_in_the_order_the_moves_were_played():
+    """The student is Black: 5.d3 comes before 5...Nd6, which answered it."""
+    theirs = {**_mv("d3", "opp_blunder"), "is_user_move": False}
+    out = build_move_scoreboard([theirs, _mv("Nd6", "blunder")])
+    assert [m["move_san"] for m in out["moments"]] == ["d3", "Nd6"]
+
+
+def test_a_mate_allowed_once_in_a_lost_game_is_not_why_it_was_lost():
+    from services.game_coach_summary import compute_game_summary
+
+    fen = "5rk1/4bppp/P7/8/4q3/6P1/3n1PKP/5R2 w - - 3 29"
+    quiet = {"cp_loss": 0, "best_move": "h4", "is_opponent_move": False, "fen_before": fen}
+    moves = [{**quiet, "move": "Nxe5", "move_number": 15, "cp_loss": 240, "eval_before": 352,
+              "eval_after": 112},
+             {**quiet, "move": "Qa4+", "move_number": 22, "cp_loss": 389, "eval_before": -430,
+              "eval_after": -814},
+             {**quiet, "move": "Kg1", "move_number": 29, "cp_loss": 900, "eval_before": -991,
+              "eval_after": -9950, "mate_info": {"before": None, "after": -4}},
+             {**quiet, "move": "a7", "move_number": 30, "eval_before": -9940,
+              "eval_after": -9940, "mate_info": {"before": -4, "after": -3}}]
+    out = compute_game_summary(moves, "0-1", "white", "", termination="resignation")
+    assert out["diagnosis"] != "MATE_BLIND", out

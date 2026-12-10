@@ -157,6 +157,8 @@ def _extract_facts(move_evaluations: List[Dict], user_color: str) -> Dict:
             "best_move": best_move,
             "phase": _phase_from_move_number(move_number),
             "user_mate_after": user_mate_after,
+            "user_mate_before": (mate_info.get("before") * sign) if isinstance(mate_info, dict)
+            and mate_info.get("before") is not None else None,
             # P2: same mate provenance as the opponent rows above, so the
             # blunder partition can be mate-aware without re-deriving it.
             "mate_related": mate_related,
@@ -441,7 +443,9 @@ def _summarize_loss(profile: Dict, opening_name: str, termination: str) -> Dict:
         )
 
     # 1. Real short mate — engine confirms opponent had mate ≤ 5 moves.
-    # One mate allowed in a game already lost is not why it was lost.
+    # One mate allowed in a game already lost is not why it was lost. A mate
+    # that was already there before the move was not allowed by that move.
+    short_mate_moves = [m for m in short_mate_moves if (m.get("user_mate_before") or 0) >= 0]
     if len(short_mate_moves) > 1 or any(
             (m.get("eval_before") or 0) > -500 for m in short_mate_moves):
         m = short_mate_moves[0]

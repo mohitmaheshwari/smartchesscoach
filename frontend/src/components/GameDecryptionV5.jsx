@@ -2127,8 +2127,10 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
   
   // Build story hook from available data
   const storyHook = coachSummary?.opening_line || reviewCoachLine(coachSummary);
-  const lessonLabel = coreLesson?.short_label || null;
-  const lessonText = coreLesson?.lesson || null;
+  // Not on the phone: one of six fixed labels ("Positional wanderer") under a
+  // story that has just said what happened in this game.
+  const lessonLabel = (!phone && coreLesson?.short_label) || null;
+  const lessonText = (!phone && coreLesson?.lesson) || null;
   const takeaway = coachSummary?.actionable_takeaway || null;
   
   return (
