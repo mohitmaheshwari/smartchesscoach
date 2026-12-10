@@ -16,7 +16,7 @@ notation except the played move, the better move and the reader's own answer.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import chess
 
@@ -87,8 +87,23 @@ def pick_tag(tags: List[Dict[str, Any]], story: Optional[str]) -> Optional[Dict[
     return None
 
 
+def _how_it_ends(board: chess.Board, line: Sequence[str]) -> str:
+    """": the line ends with Qg7, checkmate" when the saved line gets there."""
+    probe = board.copy(stack=False)
+    for san in line:
+        try:
+            probe.push_san(san)
+        except ValueError:
+            return ""
+        if probe.is_checkmate():
+            ours = probe.turn != board.turn
+            return f": the line ends with {san.rstrip('#')}, checkmate" if ours else ""
+    return ""
+
+
 def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
              mover_is_user: bool, better_san: Optional[str] = None,
+             line: Sequence[str] = (),
              ) -> Tuple[Optional[str], List[Dict[str, Any]]]:
     """(sentence, arrows) for one tag, or (None, []) when the facts do not
     carry what the sentence needs. Arrows are drawn on the board the card
@@ -148,7 +163,8 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
         check = " with check" if tafter.is_check() else ""
         body = (f"{own} {mover_piece} comes to {to}, and it is checkmate{how}"
                 if tafter.is_checkmate() else
-                f"{own} {mover_piece} comes to {to}{check}, and mate{how} cannot be stopped")
+                f"{own} {mover_piece} comes to {to}{check}, and mate{how} cannot be stopped"
+                + _how_it_ends(tboard, line))
         arrows = [_arrow(frm, to, "blue" if reader_plays_it else "red")]
     elif motif == "discovered_attack":
         slider_sq = facts.get("slider_square")
