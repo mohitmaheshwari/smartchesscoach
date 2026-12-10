@@ -7,8 +7,10 @@ starts to read a setting that neither travels nor is given to both alike.
 """
 import ast
 import asyncio
+import json
 import os
 import re
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -224,8 +226,22 @@ def _given(service):
                 compose["services"][service]["environment"] if "=" in line)
 
 
+def _go_through_afresh():
+    """In a process of its own: what other tests loaded, replaced or left
+    behind must not decide which code this one sees run."""
+    done = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve())], cwd=BACKEND,
+        env={**os.environ, "PYTHONPATH": str(BACKEND)},
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=240,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    read, ran = json.loads(done.stdout.splitlines()[-1])
+    return set(read), {tuple(where) for where in ran}
+
+
 def test_both_read_a_finished_coach_game_with_the_same_settings():
-    read, ran = _go_through()
+    read, ran = _go_through_afresh()
     read |= _could_read(ran)
     website, worker = _given("backend"), _given("analysis-worker")
     alike = {name for name in worker if worker[name] == website.get(name)}
@@ -275,3 +291,7 @@ def test_the_worker_uses_them_for_that_game_and_no_other(monkeypatch):
     assert started["timeout"] < queue.LEASE.total_seconds()
     # An imported game, read next by the same worker, is read as before.
     assert dict(os.environ) == before
+
+
+if __name__ == "__main__":
+    print(json.dumps([sorted(part) for part in _go_through()]))
