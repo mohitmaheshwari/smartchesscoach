@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { callApi, readingState } from "@/lib/firstLesson";
 import Stage from "./Stage";
 import useMoment from "./useMoment";
 import { MomentAnswer, MomentBoard, momentQuestion } from "./Moment";
 
-const POLL_MS = 5000;
-const SLOW_MS = 3 * 60 * 1000;
+const POLL_MS = 2000;
+// A request that a locked phone froze may never end. Give up and ask again.
+const GIVE_UP_MS = 12 * 1000;
+// Real first games took 2 to 98 minutes, half of them over 8 (prod, 2026-12-09).
+const SLOW_MS = 10 * 60 * 1000;
 
 const NOW = {
   waiting: "It’s waiting its turn.",
@@ -18,7 +21,7 @@ const Line = ({ done, children }) => (
 );
 
 /** Scene 5. Says only what the queue says. No percentages: nothing measures one. */
-export default function ReadingScene({ gameId, wasLoss, found, onOpen, onStart, onHome, onSkip }) {
+export default function ReadingScene({ gameId, wasLoss, found, since, onOpen, onStart, onHome, onSkip }) {
   const [status, setStatus] = useState(null);
   const [slow, setSlow] = useState(false);
   const [trying, setTrying] = useState(false);
@@ -29,25 +32,48 @@ export default function ReadingScene({ gameId, wasLoss, found, onOpen, onStart, 
   const ready = state === "ready";
   const failed = state === "failed";
 
-  useEffect(() => {
-    if (ready) return undefined;
-    let stop = false;
-    let timer;
-    const ask = async () => {
-      try {
-        const s = await callApi(`/games/${gameId}/analysis-status`);
-        if (!stop) setStatus(s);
-      } catch { /* a dropped request says nothing about the game; ask again */ }
-      if (!stop) timer = setTimeout(ask, POLL_MS);
-    };
-    ask();
-    return () => { stop = true; clearTimeout(timer); };
-  }, [gameId, ready]);
+  const began = useRef(since || Date.now());
 
   useEffect(() => {
-    const t = setTimeout(() => setSlow(true), SLOW_MS);
-    return () => clearTimeout(t);
-  }, []);
+    if (ready) return undefined;
+    let current = null;
+    let timer;
+    const ask = async () => {
+      clearTimeout(timer);
+      current?.abort();
+      const mine = new AbortController();
+      current = mine;
+      const giveUp = setTimeout(() => mine.abort(), GIVE_UP_MS);
+      let status;
+      try {
+        status = await callApi(`/games/${gameId}/analysis-status`, undefined, { signal: mine.signal });
+      } catch (err) {
+        // Any other trouble says nothing about the game, unless it is gone.
+        if (err.status === 404) status = { status: "failed" };
+      } finally {
+        clearTimeout(giveUp);
+      }
+      if (current !== mine) return;
+      if (status) setStatus(status);
+      setSlow(Date.now() - began.current > SLOW_MS);
+      timer = setTimeout(ask, POLL_MS);
+    };
+    // The page was asleep: a locked phone, another tab, a lost connection.
+    const wake = () => { if (document.visibilityState !== "hidden") ask(); };
+    ask();
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      const last = current;
+      current = null;
+      last?.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("pageshow", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, [gameId, ready]);
 
   const which = wasLoss ? "your most recent loss" : "your latest game";
   const title = ready ? "I’ve read your first game."
@@ -55,8 +81,8 @@ export default function ReadingScene({ gameId, wasLoss, found, onOpen, onStart, 
       : "I’m reading your games.";
   const lead = ready ? `It’s ${which}. Let’s look at it together.`
     : failed ? "That one’s on me, not on you. We can start another way."
-      : slow ? "This one is taking longer than usual. You can leave. I’ll keep reading."
-        : "This usually takes a few minutes. You can leave. I’ll keep reading.";
+      : slow ? "This one is taking longer than usual. You can close this page. I’ll keep reading, and we’ll carry on when you come back."
+        : "This can take a few minutes. You can close this page. I’ll keep reading, and we’ll carry on when you come back.";
 
   return (
     <Stage
