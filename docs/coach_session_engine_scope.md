@@ -872,6 +872,8 @@ need no rewriting:
 - A named move that is not legal there, is in none of the lines, or could mean two
   different things hides the stop. The count, the dots and the closing card follow what is
   shown. Each hidden stop is logged once (`watch_stop_dropped`).
+- "You played X" and "they played X" mean the line that really happened, when X could mean
+  more than one. "If you played X" does not.
 - A game whose stops are all hidden says so ("no_lesson"), never "no mistakes to stop for".
 - With the voice off, the words come out at reading speed and wait for their moves; with it
   on, the voice leads, as in section 11. This replaces section 11's rule that a named move

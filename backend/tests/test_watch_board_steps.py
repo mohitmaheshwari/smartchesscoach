@@ -95,6 +95,26 @@ def test_a_move_two_lines_give_differently_is_not_guessed():
         board_steps(chess.STARTING_FEN, lines, [{"say": "?"}, {"say": "Then Nf3.", "board": "position", "upto": 0}])
 
 
+# Nf3 is what was played, and also comes up later in the better line.
+TWO_WAYS = {"played": {"moves": ["Nf3", "d5"], "happened": True},
+            "stronger": {"moves": ["e4", "e5", "Nf3"], "happened": False}}
+
+
+@pytest.mark.parametrize("say", ["Instead, you played Nf3 and missed the chance.",
+                                 "But they really played Nf3.", "Your opponent played Nf3 here."])
+def test_a_move_the_words_say_was_played_is_the_one_that_happened(say):
+    beats = board_steps(chess.STARTING_FEN, TWO_WAYS, [
+        {"say": "?"}, {"say": "Suppose you play e4.", "board": "stronger", "upto": 1},
+        {"say": say, "board": "position", "upto": 0}])
+    assert beats[2]["board"] == "played" and beats[2]["steps"][-1]["move"] == ["g1", "f3"]
+
+
+@pytest.mark.parametrize("say", ["If you played Nf3, what then?", "Had they played Nf3, it was lost.", "Then Nf3."])
+def test_a_move_that_is_only_supposed_is_still_not_guessed(say):
+    with pytest.raises(Unplayable):
+        board_steps(chess.STARTING_FEN, TWO_WAYS, [{"say": "?"}, {"say": say, "board": "position", "upto": 0}])
+
+
 def test_squares_are_not_moves():
     assert moves_named("Your bishop on f4 hits the e5 pawn and attacks d6.") == []
     assert [m["san"] for m in moves_named("You play e5, then O-O and cxd4.")] == ["e5", "O-O", "cxd4"]
