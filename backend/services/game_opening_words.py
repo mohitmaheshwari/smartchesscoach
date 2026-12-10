@@ -32,6 +32,8 @@ _NEXT_TIME = {
     "rook": "Before you move, check that your rook has a safe square.",
     "missed_mate": "When you attack, look at every check first.",
 }
+_DONE = "That is what I wanted you to see."
+_COUNT = ("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
 _LOOK = "Play through it and see which move you would change."
 
 
@@ -214,6 +216,19 @@ def opening_words(
     user_color: str,
 ) -> List[str]:
     """Two or three sentences, in the order a coach would say them."""
+    return opening(ledger, move_evaluations, user_color)["words"]
+
+
+def opening(
+    ledger: Mapping[str, Any],
+    move_evaluations: Sequence[Mapping[str, Any]],
+    user_color: str,
+) -> Dict[str, Any]:
+    """The sentences, the moves they name in order, and the one to end on.
+
+    The phone walks the student through exactly the moves the coach has just
+    named, so both come from here and cannot name different ones.
+    """
     player_is_white = str(user_color or "white").lower() == "white"
     side = "w" if player_is_white else "b"
     rows: Dict[Tuple[Any, Any], Mapping[str, Any]] = {
@@ -239,18 +254,24 @@ def opening_words(
 
     clock = (ledger.get("finish") or {}).get("termination") == "timeout"
     if outcome in ("win", "loss") and not events and not clock and max(map(abs, curve)) < EDGE:
-        return []   # won or lost, and nothing stored says how
+        # Won or lost, and nothing stored says how.
+        return {"words": [], "moments": [], "closing": None}
 
     words = [_how_it_went(ledger, main)]
     kind = None
+    named: List[Tuple[Mapping[str, Any], str]] = []
     if main is not None and main.get("kind") == "their_mistake":
         number = main.get("move_number")
         answer = next((r for (n, san), r in rows.items() if san == main.get("your_answer")
                        and n in (number, (number or 0) + 1)), {})
         words.append(_their_mistake(main, answer, player_is_white))
+        named = [(main, words[-1])]
     elif main is not None:
         kind, text = _my_mistake(main, row_of(main))
-        words.append(_and_again(main, text, mine, row_of) if kind == "piece" else text)
+        named = [(main, text)]
+        if kind == "piece":
+            text, named = _and_again(main, text, mine, row_of)
+        words.append(text)
 
     lesson = _NEXT_TIME.get(kind or "")
     # The move that decided it was theirs: the habit to take away is the one the
@@ -261,11 +282,37 @@ def opening_words(
         words.append(lesson)
     elif len(words) < 2:
         words.append(_LOOK)
-    return words
+    moments = []
+    for i, (e, says) in enumerate(named):
+        moments.append({
+            "move_number": e.get("move_number"), "san": e.get("san"),
+            "side": "you" if e in mine else "them",
+            "got_there": _got_there(e, named[i - 1][0] if i else None),
+            "says": says,
+        })
+    return {"words": words, "moments": moments, "closing": lesson or _DONE}
 
 
-def _and_again(main, text: str, mine, row_of) -> str:
-    """Two or three pieces lost the same way are one sentence, in order."""
+def _got_there(e: Mapping[str, Any], earlier: Optional[Mapping[str, Any]]) -> str:
+    """One line on how the game stood when the student came to this move."""
+    number, stood = e.get("move_number"), e.get("eval_before")
+    if stood is None:
+        return f"This is move {number}."
+    level = abs(stood) < EDGE
+    state = ("the game was level" if level else
+             "you were winning" if stood >= WINNING else
+             "you had the better position" if stood > 0 else
+             "you were losing" if stood <= -WINNING else "they had the better position")
+    gap = (number or 0) - (earlier.get("move_number") or 0) if earlier else 0
+    if 0 < gap < len(_COUNT):
+        return f"{_COUNT[gap]} {'move' if gap == 1 else 'moves'} later, {state}."
+    return f"{'At' if level else 'By'} move {number} {state}."
+
+
+def _and_again(main, text: str, mine, row_of) -> Tuple[str, List[Tuple[Mapping[str, Any], str]]]:
+    """Two or three pieces lost the same way are one sentence, in order, and
+    each is a move to look at."""
+    which = []
     lost = []
     for e in mine:
         if e.get("kind") != "your_mistake":
@@ -273,17 +320,20 @@ def _and_again(main, text: str, mine, row_of) -> str:
         kind, said = _my_mistake(e, row_of(e))
         if kind == "piece" and said.startswith(f"{e['san']} lost "):
             lost.append(said.rstrip("."))
-    if len(lost) < 2 or text.rstrip(".") not in lost:
-        return text
-    at = lost.index(text.rstrip("."))
-    lost = lost[max(0, min(at, len(lost) - 3)):][:3]
+            which.append(e)
+    if len(lost) < 2 or main not in which:
+        return text, [(main, text)]
+    at = which.index(main)
+    cut = max(0, min(at, len(lost) - 3))
+    lost, which = lost[cut:][:3], which[cut:][:3]
     for i, said in enumerate(lost):
         piece = said.split(" lost ")[1]
         if any(earlier.endswith(f" lost {piece}") for earlier in lost[:i]):
             lost[i] = said.replace(" lost a ", " lost another ")
+    named = [(e, f"{said}.") for e, said in zip(which, lost)]
     if len(lost) == 2:
-        return f"{lost[0]}, and then {lost[1]}."
-    return f"{lost[0]}, then {lost[1]}, then {lost[2]}."
+        return f"{lost[0]}, and then {lost[1]}.", named
+    return f"{lost[0]}, then {lost[1]}, then {lost[2]}.", named
 
 
 def _most_common_lesson(mine, row_of) -> Optional[str]:

@@ -3,7 +3,7 @@ import chess
 import pytest
 
 from services.game_ledger import CLAMP, build_timeline
-from services.game_opening_words import opening_words, piece_taken_for_good
+from services.game_opening_words import opening, opening_words, piece_taken_for_good
 
 EMPTY = {"outcome": "loss", "curve": [0, -20, -400], "events": [], "finish": {}}
 
@@ -81,3 +81,24 @@ def test_a_checkmate_by_black_ends_the_curve_won():
     point = build_timeline([{"move_number": 2, "move": "Qh4#", "fen_before": fen, "fen_after": fen_after("f3", "e5", "g4", "Qh4#"),
                              "eval_before": -900, "eval_after": 10000, "cp_loss": 0}], "black")[-1]
     assert point["eval_after"] == CLAMP
+
+
+def test_the_moves_to_walk_through_are_the_ones_just_named():
+    first = fen_after("Nf3", "d6", "Nc3", "a6")
+    second = fen_after("Nf3", "d6", "Ne5", "dxe5", "Nc3", "a6")
+    unnamed = slip(9, "h3", "Bxh3", chess.STARTING_FEN, -900, -1000)
+    said = opening(
+        {**EMPTY, "events": [slip(3, "Ne5", "dxe5", first), slip(4, "Nd5", "Qxd5", second, -350), unnamed]},
+        [row(3, "Ne5", first, ["dxe5", "e4"]), row(4, "Nd5", second, ["Qxd5", "e4"])], "white")
+    assert [(m["san"], m["side"], m["got_there"], m["says"]) for m in said["moments"]] == [
+        ("Ne5", "you", "At move 3 the game was level.", "Ne5 lost a knight."),
+        ("Nd5", "you", "One move later, you were losing.", "Nd5 lost another knight."),
+    ]
+    assert said["closing"] == said["words"][-1]
+    for m in said["moments"]:
+        assert m["san"] in said["words"][1]
+
+
+def test_a_game_with_no_named_move_has_nothing_to_walk_through():
+    said = opening({"outcome": "win", "curve": [0, 400, 1000], "events": [], "finish": {}}, [], "white")
+    assert said["words"] and said["moments"] == []
