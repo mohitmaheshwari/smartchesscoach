@@ -7,7 +7,7 @@
  * - Can be hidden during pedagogical opponent moves (hide_eval mode)
  */
 
-const EvalBar = ({ evaluation, userColor, hidden = false }) => {
+const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false }) => {
   const { score, mate_in } = evaluation || { score: 0, mate_in: null };
   
   // If hidden, show a mystery bar
@@ -64,16 +64,17 @@ const EvalBar = ({ evaluation, userColor, hidden = false }) => {
     <div 
       className="w-full h-full relative select-none"
       data-testid="eval-bar"
+      data-orientation={orientation}
       title={`Evaluation: ${getEvalText()}`}
     >
-      <div className="absolute inset-0 flex flex-col rounded overflow-hidden border border-zinc-700">
-        {/* Black portion (top) */}
+      <div className={`absolute inset-0 flex ${orientation === "black" ? "flex-col-reverse" : "flex-col"} rounded overflow-hidden border border-zinc-700`}>
+        {/* Black portion: top, or bottom when Black sits at the bottom */}
         <div
           className="bg-zinc-800 transition-all duration-500 ease-out"
           style={{ height: `${100 - whitePercent}%` }}
         />
 
-        {/* White portion (bottom) */}
+        {/* White portion */}
         <div
           className="bg-zinc-200 transition-all duration-500 ease-out"
           style={{ height: `${whitePercent}%` }}
