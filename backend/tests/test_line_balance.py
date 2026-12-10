@@ -67,6 +67,12 @@ def test_two_knights_traded_and_a_pawn_gone_is_not_a_knight_lost():
     assert lost_or_not(fen, line) == (NOT_LOST, "knight")
 
 
+def test_a_trade_is_a_trade_whatever_is_given_up_next():
+    fen = "r5kr/pp2bn2/2p1N1b1/q2pn1p1/4p2p/1BN4P/PPP2PPB/R2Q1RK1 w - - 0 20"
+    line = ["Bxe5", "Nxe5", "Bxd5", "cxd5", "Nxd5", "Kf7", "b4", "Qa6", "Nec7"]
+    assert lost_or_not(fen, line) == (NOT_LOST, "bishop")
+
+
 def test_a_piece_there_for_the_taking():
     loose = fen_after("e4", "e5", "Nf3")
     assert taken_for_nothing(loose, ["Qh4", "Nxh4"]) == "queen"
