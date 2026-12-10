@@ -29,8 +29,14 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # The idea has to be ON the board he is shown. A focus on tactics serves free
 # pieces and checkmates, so teaching the fork there would stick a sentence on
-# a position it is not about. A principle names its `position` in the library;
-# one without a name fits every position of its focus.
+# a position it is not about. A principle names its `position` in the library:
+#
+#   (none)      every position of its focus shows it
+#   "example"   we cannot find it in his games yet, so it has only its example
+#   anything else is a key of IDEA_POSITIONS below
+#
+# When his own games have no position, the principle's `example` is shown, and
+# the student is told it is an example.
 # ---------------------------------------------------------------------------
 
 
@@ -68,19 +74,6 @@ def _king_in_danger(row: Mapping[str, Any], _targets: Sequence[str]) -> bool:
     return (_nameable_threat(row.get("fen_before")) or {}).get("threat_kind") == "mate_in_one"
 
 
-def _starts_a_run_of_captures(row: Mapping[str, Any], targets: Sequence[str]) -> bool:
-    """The move to find is a capture they can take back."""
-    for uci in targets:
-        board = _board(row)
-        move = chess.Move.from_uci(uci)
-        if board is None or not board.is_capture(move):
-            continue
-        board.push(move)
-        if any(reply.to_square == move.to_square for reply in board.legal_moves):
-            return True
-    return False
-
-
 def _proved(motif: str):
     def moves(row: Mapping[str, Any]) -> Optional[List[str]]:
         from services import tactic_opportunity
@@ -99,7 +92,6 @@ IDEA_POSITIONS: Dict[str, PracticeObjective] = {
     "unguarded": dataclasses.replace(OBJECTIVES["piece_safety"], fits=_landed_unguarded),
     "capture": dataclasses.replace(OBJECTIVES["piece_safety"], fits=_took_something),
     "king": dataclasses.replace(OBJECTIVES["opponent_threats"], fits=_king_in_danger),
-    "run_of_captures": dataclasses.replace(_TACTIC, fits=_starts_a_run_of_captures),
     "fork": dataclasses.replace(
         _TACTIC, question="One move here attacks two things at once. Can you find it?",
         selector={"tactic_opportunity.fork.coachable": True},
@@ -118,12 +110,46 @@ def _objective(focus: Mapping[str, Any], teaching: Mapping[str, Any]
     kind = (principle(teaching.get("principle_id")) or {}).get("position")
     return IDEA_POSITIONS.get(kind) if kind else practice_objective_for(focus.get("topic_key"))
 
+
+def example_situation(principle_id: Optional[str], topic_key: Optional[str] = None
+                      ) -> Optional[Dict[str, Any]]:
+    """The library's own position for an idea, in the same shape as his."""
+    from services.principle_library import principle
+
+    row = principle(principle_id) or {}
+    example = row.get("example")
+    if not example:
+        return None
+    if example.get("answer"):
+        objective = IDEA_POSITIONS.get(row.get("position")) or _TACTIC
+    else:
+        objective = practice_objective_for(row.get("practice_topic") or topic_key)
+    if objective is None:
+        return None
+    answer = list(example.get("answer") or [])
+    return {
+        "topic_key": objective.topic_key,
+        "position_id": EXAMPLE + row["id"],
+        "fen": example["fen"],
+        "to_move": "white" if " w " in example["fen"] else "black",
+        "question": objective.question,
+        "recall": example["show"],
+        "played_before_uci": example.get("avoid"),
+        "reply_uci": example.get("reply"),
+        "target_moves": answer,
+        "accepted_moves": [],
+    }
+
 _INTRO = {
     "next_idea": "Here is the next idea for you.",
     "doesnt_know": "Before the puzzles, here is the idea.",
     "didnt_see": "You may know this one. The hard part is doing it on every move.",
 }
-_NO_POSITION = "I don't have a good position from your games for this yet, so go straight to practice."
+_NO_POSITION = "I don't have a good position for this yet, so go straight to practice."
+EXAMPLE = "example_"
+# The grader reads knights, bishops, rooks and queens, so ask for one.
+_SAFE_SQUARE = ("Put a knight, bishop, rook or queen on a square where "
+                "they can't win it.")
 
 
 async def _focus(db, user_id: str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
@@ -172,7 +198,11 @@ async def build(db, user_id: str) -> Dict[str, Any]:
     if situation.get("has_practice"):
         out["position"] = _position(situation)
     else:
-        out["no_position"] = _NO_POSITION
+        situation = example_situation(teaching["principle_id"], topic)
+        if situation:
+            out["position"] = _position(situation)
+        else:
+            out["no_position"] = _NO_POSITION
     try:
         out["next"] = await practice_link(db, user_id, topic)
     except Exception as exc:                                   # noqa: BLE001
@@ -182,20 +212,23 @@ async def build(db, user_id: str) -> Dict[str, Any]:
 
 
 def _position(situation: Mapping[str, Any]) -> Dict[str, Any]:
-    """His own position, ready to show. The answer stays on the server."""
-    moment = None
-    if situation.get("topic_key") == "piece_safety":
+    """The position, ready to show. The answer stays on the server."""
+    example = situation["position_id"].startswith(EXAMPLE)
+    safety = situation.get("topic_key") == "piece_safety"
+    reply = situation.get("reply_uci")
+    if safety and not example:
         from services.show_dont_ask_lesson import build_moment
-        moment = build_moment(situation["fen"], situation.get("played_before") or "")
+        reply = (build_moment(situation["fen"], situation.get("played_before") or "")
+                 or {}).get("reply_uci")
     return {
         "position_id": situation["position_id"],
+        "from_your_game": not example,
         "fen": situation["fen"],
         "to_move": situation.get("to_move"),
-        "played_uci": situation.get("played_before_uci"),
-        "reply_uci": (moment or {}).get("reply_uci"),
-        "arrows": (moment or {}).get("arrows") or [],
+        "shown_uci": situation.get("played_before_uci"),
+        "reply_uci": reply,
         "line": situation.get("recall"),
-        "question": situation.get("question"),
+        "question": _SAFE_SQUARE if safety else situation.get("question"),
     }
 
 
@@ -231,11 +264,16 @@ async def attempt(db, user_id: str, position_id: str, move: str,
     focus, teaching = await _focus(db, user_id)
     if not teaching:
         return None
-    situation = await _stored_position(db, user_id, position_id,
-                                       _objective(focus, teaching))
+    if str(position_id) == EXAMPLE + teaching["principle_id"]:
+        situation = example_situation(teaching["principle_id"],
+                                      str(focus.get("topic_key") or ""))
+    else:
+        situation = await _stored_position(db, user_id, position_id,
+                                           _objective(focus, teaching))
     if situation is None:
         return None
-    if situation["topic_key"] == "missed_tactic":
+    example = str(position_id).startswith(EXAMPLE)
+    if situation["topic_key"] == "missed_tactic" and not example:
         wins = op._moves_that_actually_win(situation["fen"], situation["target_moves"])
         verdict = await asyncio.to_thread(op.endorse_target, situation["fen"], wins) if wins else {}
         if verdict.get("status") == "endorsed":
@@ -251,10 +289,15 @@ async def attempt(db, user_id: str, position_id: str, move: str,
     if graded["verdict"] == "not_met" and situation["topic_key"] == "missed_tactic" and tries < 2:
         # The verdict names the move. He gets a nudge first.
         said = op.practice_hint(situation)
+    elif graded["verdict"] == "not_met" and example and situation["target_moves"]:
+        said = "The move is %s. Play it and see." % op._as_san(
+            situation["fen"], situation["target_moves"][0])
     helped = op.ASSIST_HINT if tries > 1 else op.ASSIST_NONE
     try:
-        await db.training_solve_attempts.insert_one(
-            op.attempt_record(user_id, situation, move, graded, assistance=helped))
+        # An example is not evidence about his own games, so it is not kept.
+        if not example:
+            await db.training_solve_attempts.insert_one(op.attempt_record(
+                user_id, situation, move, graded, assistance=helped))
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("focus_lesson: could not record (%s)", str(exc)[:120])
     return {"accepted": accepted, "verdict": graded["verdict"], "coaching": said}

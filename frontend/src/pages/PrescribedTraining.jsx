@@ -11,7 +11,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ANALYTICS_EVENTS, track, trackCurriculum } from "@/lib/analytics";
 import { buildTrainingFeedbackView } from "@/lib/trainingFeedback";
-import { useNavigate, useSearchParams, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import LichessBoard from "@/components/LichessBoard";
 import ChessLoader from "@/components/ChessLoader";
@@ -127,6 +127,22 @@ export default function PrescribedTraining({ user = null }) {
   
   // [PART C] Module and prescription state
   const planId = searchParams.get("plan");
+
+  // Teach first, puzzles later: "train my focus" opens the idea behind it
+  // until the student has met it. Any failure leaves this page as it was.
+  const [lessonWaiting, setLessonWaiting] = useState(false);
+  const mayHaveLesson = weakness === "current" && !personalizedLesson && !planId;
+  useEffect(() => {
+    if (!mayHaveLesson) return undefined;
+    let cancelled = false;
+    fetch(`${API}/training/focus-lesson/status`, { credentials: "include" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.pending === true) setLessonWaiting(true);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [mayHaveLesson]);
   const [modules, setModules] = useState(null);
   const [selectedModule, setSelectedModule] = useState(null);
   const [modulesLoading, setModulesLoading] = useState(false);
@@ -804,6 +820,10 @@ export default function PrescribedTraining({ user = null }) {
     return (
       <ChessLoader fullPage />
     );
+  }
+
+  if (mayHaveLesson && lessonWaiting) {
+    return <Navigate to="/training/lesson" replace />;
   }
 
   if (picProjection) {
