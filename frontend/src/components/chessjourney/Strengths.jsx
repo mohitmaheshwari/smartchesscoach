@@ -5,10 +5,16 @@ import { ArrowRight } from "lucide-react";
 import Replay from "./Replay";
 
 function Words({ item }) {
+  // `headline` is the short line; `text` is what actually happened -- the move
+  // and the piece for a good decision seen once, the count for a recurring
+  // one. Drawing `headline || text` meant the specific half never showed: a
+  // good move he made once was praised without saying which move it was.
+  const said = item.headline && item.text && item.text !== item.headline ? item.text : null;
   return (
     <>
       {item.kind_text && <p className="jy-kind" data-kind={item.kind}>{item.kind_text}</p>}
       <h3>{item.headline || item.text}</h3>
+      {said && <p className="jy-well-said">{said}</p>}
       {item.why_it_was_good && <p>{item.why_it_was_good}</p>}
       {item.how_we_use_it && <p className="jy-use">{item.how_we_use_it}</p>}
     </>

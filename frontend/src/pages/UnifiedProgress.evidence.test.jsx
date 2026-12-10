@@ -308,6 +308,23 @@ test("the first version of the endpoint still fills the page", async () => {
   expect(container.textContent).not.toContain("Too few to say.");
 });
 
+test("a good move keeps the move it was, not only the praise", async () => {
+  // `headline` is the praise and `text` is what happened. Drawing one or the
+  // other meant a good decision was praised without saying which move it was.
+  await showStudent({
+    ...EMPTY,
+    strengths: [{
+      id: "strength.left", kind: "moment", kind_text: "A good decision",
+      headline: "You put a piece where it could be taken, and it was right",
+      text: "After Nxe5, your knight on e5 could be taken by the bishop, and taking it would have cost them.",
+      why_it_was_good: null, how_we_use_it: null, examples: [], href: "/game/g2?move=8",
+    }],
+  });
+  const said = el("progress-strengths").textContent;
+  expect(said).toContain("You put a piece where it could be taken");
+  expect(said).toContain("your knight on e5 could be taken by the bishop");
+});
+
 test.each([["http", undefined], ["network", new Error("offline")], ["malformed", {}]])(
   "a %s failure is explicit and can be retried", async (_name, body) => {
     await show({ "/progress/student": body });

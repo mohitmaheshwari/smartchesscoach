@@ -70,6 +70,9 @@ Warm, honest, and never gushing.
 wonder if", "it looks like". Notes that say "not sure" are things you are still wondering about.
 - If a note is marked NEW, that is what you have just learned. If you wrote a letter before, carry on from it \
 and do not say the same thing again in the same way.
+- A note marked BACKGROUND is true of nearly every student. It is not wrong and you may use it to fill in a \
+picture, but it is not news about THIS student: never open with one, and never make one the idea of the letter. \
+If the only notes you have are BACKGROUND ones, say plainly that you are still getting to know them.
 
 What you may not do
 - Say any chess that is not in a note: no move, square, piece, opening, tactic or game.
@@ -135,6 +138,8 @@ def told(brief: Mapping[str, Any]) -> str:
         tags = [_KIND.get(note["kind"], "NOTICED")]
         if note.get("sure") == "wondering":
             tags.append("NOT SURE")
+        if note.get("background"):
+            tags.append("BACKGROUND")
         if note.get("card"):
             tags.append("CARD")
         if note.get("new"):
@@ -238,9 +243,20 @@ def sentences(text: str) -> List[str]:
     return [s.strip() for s in re.findall(r"[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*", text or "") if s.strip()]
 
 
+_MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December")
+# A move number and a calendar date are not counts of anything. Moment notes
+# say both ("you played Nxe5 at move 13", "On 8 December"), and once those
+# numerals counted, a letter still quoting last week's "one move in 13" looked
+# fresh because some unrelated game was played on the 13th -- while a letter
+# that named the day of a game looked stale for saying so. Neither side counts
+# them now, so both agree.
+_NOT_A_COUNT_RX = re.compile(r"\bmove \d+|\b\d{1,2} (?:" + _MONTHS + r")\b|\b(?:" + _MONTHS + r") \d{1,2}\b", re.I)
+
+
 def numbers(text: str) -> set:
     """Every count in a sentence. "One" and "two" are ordinary words."""
     out = set()
+    text = _NOT_A_COUNT_RX.sub(" ", text or "")
     for m in _NUMBER_RX.finditer(re.sub(r"\b\d+\.+(?=[A-Za-z])", "", text)):      # "1.e4" is a move
         n = int(m.group(1)) if m.group(1).isdigit() else _NUMBERS[m.group(1).lower()]
         if n > 2 or m.group(1).isdigit():
@@ -550,27 +566,51 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     work, paragraphs = brief.get("working_on"), []
 
     def first(*kinds: str) -> Optional[Mapping[str, Any]]:
-        return next((n for n in notes if n["kind"] in kinds and n.get("text")), None)
+        """The first note of these kinds that is about THIS student.
+
+        A background note is not opened with, and not fallen back to either: an
+        opening line that is true of everyone is worse than no opening line,
+        and the paragraph about the objective still follows.
+        """
+        return next((n for n in notes if n["kind"] in kinds and n.get("text") and not n.get("background")), None)
+
+    def moment(*which: str) -> Optional[Mapping[str, Any]]:
+        """One real game of his. This is what keeps `plain` from being a form
+        letter: it is sent exactly when the model could not be trusted, so it
+        has to stand on its own, and a dated game in a named opening does that
+        where "you take what they leave" does not."""
+        for id in which:
+            got = next((n for n in notes if n["id"] == id and n.get("text")), None)
+            if got:
+                return got
+        return None
 
     good, trouble = first("strength", "preference"), first("difficulty")
+    well, went = moment("moment.good", "moment.comeback"), moment("moment.turning", "moment.objective")
     games = brief.get("games_read") or 0
     opener = (f"I've read {games} of your games, so I'm starting to know how you play." if games >= 10 else
               f"I've read {games} of your games so far, so I'm only just getting to know you." if games > 1 else
               "I've read one of your games so far, so I'm only just getting to know you." if games else "")
-    if good:
+    if well:                             # a game of his, not a line that fits anyone
+        opener = f"{opener} Something I liked: {well['text']}".strip()
+    elif good:
         opener = f"{opener} {_lead('What I like most so far', good)}".strip()
     if opener:
         paragraphs.append(opener)
     if trouble:
-        paragraphs.append(_lead("What I keep coming back to", trouble))
+        paragraphs.append(_lead("What I keep coming back to", trouble)
+                          + (f" {went['text']}" if went else ""))
+    elif went:
+        paragraphs.append(f"One I keep thinking about: {went['text']}")
     if work:
         title = str(work["title"])
         start = "The next thing I'd like to show you is:" if work.get("next_idea") else "Right now we're working on one thing:"
         paragraphs.append(f"{start} {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
     if not paragraphs:
         return None
-    return {"title": next((n["headline"] for n in (good, trouble) if n and n.get("headline")), None), "paragraphs": [" ".join(p.split()) for p in paragraphs],
-            "from": [n["id"] for n in (good, trouble) if n], "cards": {}}
+    return {"title": next((n["headline"] for n in (good, trouble, well, went) if n and n.get("headline")), None),
+            "paragraphs": [" ".join(p.split()) for p in paragraphs],
+            "from": [n["id"] for n in (good, trouble, well, went) if n], "cards": {}}
 
 
 def note_id(note: Mapping[str, Any]) -> str:

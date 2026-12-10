@@ -747,6 +747,63 @@ def test_the_next_idea_is_never_called_a_problem():
     assert "NEXT IDEA" not in jn.told(weakness) and j.words_key(weakness) != j.words_key(brief)
 
 
+def test_a_moment_note_names_one_real_game_of_his():
+    """The whole of "make it personal". `make_brief` hands the coach a note's
+    words and nothing else, so a note about fast moves can only become a letter
+    about fast moves -- true of him and of thousands of others. A note that says
+    what happened on a named day in a named opening can only be about him.
+
+    Every part of the sentence comes off the board or the game row: the date,
+    the colour, the opening (lichess_openings_local, no network), the
+    opponent's last move (from the PGN), the move he played, the result.
+    """
+    games, rows = student()
+    found = {m["id"]: m for m in je.moments(je.with_moves(games, rows), rows, SAFETY)}
+    assert set(found) == {"moment.turning", "moment.objective", "moment.good", "moment.comeback"}
+    for id, note in found.items():
+        said = note["text"]
+        assert re.match(r"On \d+ \w+, as (?:White|Black)(?: in the .+?)?, you played \S+ at move \d+\.", said), said
+        assert re.search(r"In the end (?:you won it|you lost it|it was drawn)\.$", said), said
+        assert note["at"] and note["sure"] == "clear", id
+    assert "They had just played" in found["moment.turning"]["text"]
+    # One game each, and the one the loss turned on is a loss.
+    assert found["moment.turning"]["text"].endswith("you lost it.")
+    # One game is not a habit: never a difficulty (which owes another reading
+    # and a question) and never a strength (which owes more than one game).
+    assert {m["kind"] for m in found.values()} == {"noticed"}
+    # "moments" is not one of je.DIMENSIONS, so these stay off the page and
+    # exist for the coach's letter.
+    assert {m["dimension"] for m in found.values()} == {"moments"}
+    assert "moments" not in {k for k, _ in je.DIMENSIONS}
+    _, _, page, _ = thought()
+    assert not [i for i in insights(page) if i["id"].startswith("moment.")]
+    # A new game must not buy a new letter.
+    _, _, _, brief = thought()
+    assert any(n["id"].startswith("moment.") for n in brief["notes"])
+    moved = copy.deepcopy(brief)
+    for n in moved["notes"]:
+        if n["id"].startswith("moment."):
+            n["text"] = "On 1 April, as Black, you played e5 at move 3. In the end you won it."
+    assert j.words_key(moved) == j.words_key(brief)
+
+
+def test_the_letter_is_told_which_notes_are_true_of_everyone():
+    """Six of the eight notes in the average letter were the same for every
+    student. They stay, they go last, and the coach is told."""
+    _, got, _, brief = thought()
+    ids = [n["id"] for n in brief["notes"]]
+    background = [n["id"] for n in brief["notes"] if n.get("background")]
+    assert background and ids[:len(ids) - len(background)] == [i for i in ids if i not in background]
+    assert all(i.startswith("situation.") or i in ("preferences.style", "preferences.openings",
+                                                   "strength.saved", "strength.took") for i in background)
+    assert not brief["notes"][0].get("background")           # never led with
+    assert "(BACKGROUND" in jn.told(brief) or ", BACKGROUND" in jn.told(brief)
+    assert "never open with one" in jn.SYSTEM
+    # `plain` opens on a real moment, not on a line that fits anyone.
+    first = jn.plain(brief)["paragraphs"][0]
+    assert "I've read 60 of your games" in first and re.search(r"On \d+ \w+, as (?:White|Black)", first)
+
+
 DIAGNOSTIC = {"topic_key": "missed_tactic", "title": "Pins", "chosen_from": "diagnostic", "since": None,
               "what_to_do": "Look for a piece that cannot move without losing something behind it."}
 
@@ -1086,7 +1143,8 @@ def test_something_new_to_say_does():
 def test_a_count_moving_by_one_is_nothing_new():
     _, _, _, brief = thought()
     moved = copy.deepcopy(brief)
-    moved["notes"][0]["text"] = moved["notes"][0]["text"].replace("11", "12")
+    counted = next(n for n in moved["notes"] if n["id"] == "thinking.quick")   # the note with the count in it
+    counted["text"] = counted["text"].replace("11", "12")
     assert moved != brief
     assert j.words_key(brief) == j.words_key(moved)
 

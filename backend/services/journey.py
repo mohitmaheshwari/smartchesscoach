@@ -176,7 +176,8 @@ def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Ro
     facts = learning(objective, practice, change) + lately(charts)
     if len(games) >= FEW_GAMES:
         facts += (losses(games, rows) + je.thinking(games, rows) + je.time_use(games, rows)
-                  + je.judgment(games, rows) + je.preferences(games, rows))
+                  + je.judgment(games, rows) + je.preferences(games, rows)
+                  + je.moments(games, rows, objective))
     cards = sorted(je.situations(games, rows, listed), key=lambda c: -c["weight"])
     facts += je.style(style, facts)
     if objective:
@@ -189,6 +190,22 @@ def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Ro
     return {"facts": sorted(facts, key=lambda f: -f["weight"]), "charts": charts,
             "cards": cards,
             "moves": je.good_moves(games, rows)}
+
+
+# Notes that say something true of almost any student. Measured across 25
+# students: six of the eight notes in the average letter were word for word
+# the same for everyone, which is how six letters came out interchangeable.
+# They are not wrong and they stay on the page -- they are just not news about
+# THIS student, so they go last and the letter may not be built on one.
+_BACKGROUND = {"preferences.style", "preferences.openings", "strength.saved", "strength.took"}
+
+
+def is_background(fact: Mapping[str, Any]) -> bool:
+    """Is this note true of almost anyone? Every situation card is: with the
+    cards neutral, each one is a plainly-said count of a kind of position that
+    every student has, and the page prints all of them anyway."""
+    return (fact["id"] in _BACKGROUND or fact["dimension"] == "situations"
+            or fact["id"].startswith("work.in_games"))
 
 
 def _as_insight(card: Mapping[str, Any]) -> Dict[str, Any]:
@@ -378,10 +395,11 @@ def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Op
                       weight=2.2 if m["kind"] == "recurring" else 1) for m in plan["good_moves"]]
     facts += [je.fact(f"strength.level.{i}", "judgment", "strength", "", s["text"], weight=2)
               for i, s in enumerate(plan["level"])]
-    facts.sort(key=lambda f: -f["weight"])
+    facts.sort(key=lambda f: (is_background(f), -f["weight"]))
     old = (before or {}).get("heard") or {}
     notes = [{"id": f["id"], "kind": f["kind"], "headline": f["headline"], "text": f["text"], "sure": f["sure"],
               "may_mean": f["may_mean"], "other": f["other"], "card": f["id"] in on_card,
+              "background": is_background(f),
               "new": bool(old) and f["id"] not in old} for f in facts[:MOST_NOTES]]
     if noticed:
         notes.append({"id": "noticed.habit", "kind": "noticed", "sure": "likely", "text": noticed})
@@ -436,9 +454,16 @@ _COUNTS_RX = re.compile(r"\b(?:\d+(?: times?)?|once|twice)\b")
 
 
 def words_key(brief: Mapping[str, Any]) -> str:
-    """Changes when what the coach would SAY changes, not when a count moves by one."""
+    """Changes when what the coach would SAY changes, not when a count moves by one.
+
+    A moment note is left out altogether. It names one dated game, so it changes
+    every time he plays, and keying on it would buy a new letter every evening --
+    a bill, and a letter that says the same thing about a different Tuesday.
+    What the coach would say changes when the counts and habits change; which
+    game he reaches for to show it does not.
+    """
     said = [[n["id"], n["kind"], n.get("headline"), n.get("sure")] for n in brief["notes"]
-            if not n["id"].startswith(("told.", "work."))]
+            if not n["id"].startswith(("told.", "work.", "moment."))]
     heard = [_COUNTS_RX.sub("#", n["text"]) for n in brief["notes"] if n["id"].startswith(("told.", "work."))]
     work = brief["working_on"] or {}
     return hashlib.sha256(json.dumps([sorted(said, key=str), heard, work.get("topic"), work.get("what"), *(["next"] if work.get("next_idea") else [])],
@@ -454,6 +479,9 @@ def needs_a_letter(saved: Optional[Mapping[str, Any]], brief: Mapping[str, Any],
     if games_read - (saved.get("letter_games") or 0) >= NEW_GAMES_FOR_A_LETTER:
         return True
     # A count in the letter must still be the count on the card below it.
+    # `jn.numbers` counts neither a move number nor a date, so a moment note
+    # cannot make a stale count look fresh, and a letter that names the day of
+    # a game does not look stale for saying so.
     return bool(jn.numbers(" ".join(note["paragraphs"])) - jn.numbers(jn.known(brief)))
 
 
@@ -529,7 +557,13 @@ async def _sections(db: Any, user_id: str, base: Mapping[str, Any], answers: Seq
     page = await asyncio.to_thread(draw, plan, games, better, {a["insight"]: a["answer"] for a in answers})
     doc = await _coll(db).find_one({"user_id": user_id}, {"_id": 0, "habit": 1})
     brief = make_brief(plan, got, objective=objective, development=base.get("development"),
-                       noticed=noticed_habit(doc, objective), games_read=(base.get("games") or {}).get("read") or 0,
+                       # The number the letter may claim is the number of games
+                       # whose moves were actually read (je.GAMES_READ caps it at
+                       # 60), not every game on the account. A student with 890
+                       # imported games was being told "I've read 890 of your
+                       # games" by a coach who had looked at 60. The letter-due
+                       # logic below keeps using the total, or it would freeze.
+                       noticed=noticed_habit(doc, objective), games_read=len(games),
                        answers=[a for a in answers if a.get("answer") != "unsure"], before=saved)
     return {**page, "charts": got["charts"], "brief": brief}
 

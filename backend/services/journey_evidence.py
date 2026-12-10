@@ -1018,6 +1018,151 @@ def good_moves(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------
+# moments: one real position, told in words
+# --------------------------------------------------------------------------
+_ENDED = {"win": "you won it", "loss": "you lost it", "draw": "it was drawn"}
+
+
+def _opening_of(game: Row, rows: Sequence[Row]) -> Optional[str]:
+    """What Lichess calls the opening of this game, from the board. No network."""
+    from services.lichess_openings_local import name_for_fen
+
+    best = None
+    for row in rows[:24]:                      # the deepest named position wins
+        fen = row.get("fen_before")
+        if fen:
+            got = name_for_fen(str(fen))
+            if got:
+                best = got[0]
+    return best
+
+
+def _told_as_a_moment(game: Row, row: Row, what: str, opening: Optional[str] = None) -> Optional[str]:
+    """One position of his, in a sentence: when, which colour, which opening,
+    what the opponent had just done, what he played, how the game ended.
+
+    This is the whole point of a moment note. `make_brief` hands the model a
+    note's words and nothing else, so a note that says "a good many of your big
+    mistakes come on fast moves" can only ever become a letter about fast
+    moves in general -- true of the student, and true of thousands of others.
+    A note that says what happened on a Tuesday in a Caro-Kann can only become
+    a letter about him. Every part of it comes off the board or the game row;
+    none of it is the model's.
+    """
+    from services.progress_student import _day, _when
+
+    got = _moved(row)
+    if not got:
+        return None
+    board, move, _ = got
+    when = _day(_when(game.get("played_at_utc")))
+    colour = "White" if str(game.get("user_color") or "").lower().startswith("w") else "Black"
+    # Lichess opening names carry their own colons ("Italian Game: Giuoco
+    # Piano"), so the sentence runs on commas and never puts one of its own
+    # next to theirs.
+    where = f"as {colour} in the {opening}" if opening else f"as {colour}"
+    said = f"On {when}, {where}" if when else f"In one game, {where}"
+    # The opponent's last move is not stored on the row; it comes off the PGN,
+    # which `replay_to` already walks to this exact position.
+    frames = replay_to(game.get("pgn"), row, moves=2)
+    theirs = next((f["san"] for f in frames if f["by"] == "opponent" and not f["key"]), None)
+    before = f" They had just played {theirs}." if theirs else ""
+    end = _ENDED.get(user_outcome(game))
+    return (f"{said}, you played {board.san(move)} at move {row.get('move_number')}."
+            f"{before} {what}" + (f" In the end {end}." if end else "")).strip()
+
+
+def moments(games: Sequence[Row], rows: Moves, objective: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """A few real positions of his, each told in words, newest first.
+
+    Four kinds, because four are enough to make a letter his and few enough
+    that the coach still has room to choose: the move a loss turned on, a slip
+    on the very thing he is working on, a good move we can prove, and a game he
+    brought back. Each is one game, named and dated, never a count.
+
+    These notes are deliberately kept out of `words_key` (services.journey): a
+    new game would otherwise buy a new letter every time, which is both a bill
+    and a letter that says the same thing about a different Tuesday.
+    """
+    from services.student_evidence import turning_points
+
+    out: List[Dict[str, Any]] = []
+    looked = list(games[:GAMES_READ])
+    by_id = {g["game_id"]: g for g in looked}
+    named: Dict[str, Optional[str]] = {}        # the opening, worked out once per game we use
+
+    def put(id: str, kind: str, headline: str, game: Row, row: Row, what: str, weight: float) -> None:
+        """`kind` says only which way the board reads, "good" or not.
+
+        Every moment is `kind="noticed"`: one game is not a habit (the brief --
+        one sound move or one wrong answer is an example). Called a difficulty
+        it would owe another reading and a question, which is what a claim
+        about a tendency owes; called a strength it would owe more than one
+        game, which is what "something you do well" owes. It is neither. And
+        its dimension is "moments", which is deliberately not in `DIMENSIONS`,
+        so `arrange` leaves it off the page: these notes exist to give the
+        coach's letter one real position to write about, and the page already
+        shows its boards in its own sections.
+        """
+        key = str(game.get("game_id"))
+        if key not in named:
+            named[key] = _opening_of(game, rows.get(key) or [])
+        said = _told_as_a_moment(game, row, what, named[key])
+        if said:
+            out.append(fact(id, "moments", "noticed", headline, said, sure="clear",
+                            at=[shown(row, said, kind == "good")], weight=weight))
+
+    # The move one loss turned on. NOT gated on `one_cause`: that gate asks
+    # whether a single thing explains most of his losses, which is a claim
+    # about all of them. This is a claim about one game, and the game turned
+    # where it turned whether or not the rest of them did.
+    _, found = turning_points(looked, rows)
+    turned = {str((row or {}).get("game_id")): row for rows_of in found.values() for row, _ in rows_of if row}
+    for game in looked:                         # newest first, as they are read
+        row = turned.get(str(game.get("game_id")))
+        if row is not None:
+            put("moment.turning", "turn", "The move this one turned on", game, row,
+                "That was where it got away.", 3.2)
+            break
+
+    # A slip on the very thing he is working on. The topic of a move comes from
+    # `student_evidence._topic_of`, which reads the stored quality_id -- the
+    # same resolver the loss study uses. There is no `cognitive_gap` on these
+    # rows (checked: the move rows carry cp_loss, destination_safety_exact,
+    # responded_to_threat and the rest, and no gap field at all), so keying on
+    # one would have quietly never fired.
+    topic = (objective or {}).get("topic_key")
+    if topic:
+        from services.student_evidence import _topic_of
+
+        for game in looked:
+            slip = next((r for r in rows.get(game["game_id"]) or []
+                         if big_mistake(r) and _topic_of(r) == topic), None)
+            if slip is not None:
+                # Where the board and both exchange provers agree what went
+                # wrong, say that instead of "this is the one we work on".
+                loose = loose_piece(slip)
+                put("moment.objective", "slip", "The thing we are working on, in a game", game, slip,
+                    loose[1] if loose else "That is the one we are working on, in a real game.", 3.1)
+                break
+
+    for good in good_moves(looked, rows):
+        row, text = (good.get("at") or [(None, "")])[0]
+        if row is not None and row.get("game_id") in by_id:
+            put("moment.good", "good", str(good.get("headline") or "A good decision"),
+                by_id[row["game_id"]], row, text, 3.0)
+            break
+
+    for game in reversed(_saved([g for g in looked if user_outcome(g) in ("win", "draw")], rows)):
+        shown_row = _behind(game, rows)
+        if shown_row:
+            put("moment.comeback", "good", "A game you brought back", game, shown_row,
+                "You were clearly behind here and did not let go of it.", 2.9)
+            break
+    return out
+
+
+# --------------------------------------------------------------------------
 # charts
 # --------------------------------------------------------------------------
 def _safe_chance(r: Row) -> bool:
