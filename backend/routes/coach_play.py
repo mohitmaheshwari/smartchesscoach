@@ -673,6 +673,24 @@ async def get_coach_play_experience(
     return await build_experience_config(db, user.user_id)
 
 
+async def _review_of_this_game(session_id: str) -> Optional[str]:
+    """Where this coach game is reviewed, or None while it is not there yet.
+
+    The row is written when the game finishes (`coach_session_id` on `games`),
+    so this asks rather than assumes: a link to a review that does not exist
+    is worse than no link (ad, 10 Dec).
+    """
+    if db is None or not session_id:
+        return None
+    try:
+        game = await db.games.find_one(
+            {"coach_session_id": session_id}, {"_id": 0, "game_id": 1})
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach_play: no review for %s (%s)", session_id, str(exc)[:160])
+        return None
+    return f"/game/{game['game_id']}" if game and game.get("game_id") else None
+
+
 @router.get("/welcome")
 async def get_coach_welcome(user: User = Depends(get_current_user)):
     """What the coach says on the second page before a game; often nothing."""
@@ -12484,6 +12502,7 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
 
             response["unified_summary"] = build_unified_postgame_summary(
                 session_doc=session,
+                review_href=await _review_of_this_game(session_id),
             )
         return response
 
@@ -12513,6 +12532,7 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
 
             response["unified_summary"] = build_unified_postgame_summary(
                 session_doc=session,
+                review_href=await _review_of_this_game(session_id),
             )
         return response
 

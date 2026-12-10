@@ -177,6 +177,23 @@ const UnifiedCoachPanel = ({
             Play again
           </Button>
         )}
+        {/* The game he has just played. The panel already says "we can look
+            back over it together afterwards", and until now nothing here
+            did (ad, 10 Dec). The server sends this only once the review is
+            really written. */}
+        {unifiedSummary?.review?.href && (
+          <button
+            type="button"
+            className="pwc-room-small mt-3 w-full text-center underline underline-offset-4 hover:text-foreground"
+            data-testid="unified-review-this-game"
+            onClick={() => {
+              onPostgameAction?.("review_this_game");
+              navigate(unifiedSummary.review.href);
+            }}
+          >
+            {unifiedSummary.review.label || "Look at this game"}
+          </button>
+        )}
       </section>
     );
   }

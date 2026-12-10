@@ -140,7 +140,13 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
         {"id": PLAY, "kind": "ask",
          "text": "Shall we put it to work?",
          "input": "choice",
-         "choices": [{"id": "play", "label": "Play a game", "href": "/play-with-coach-2"}]},
+         # And, once, where the rest of it is. Progress 2 is the whole
+         # picture; this page is one moment out of one game (ad, 10 Dec).
+         "choices": [
+             {"id": "play", "label": "Play a game", "href": "/play-with-coach-2"},
+             {"id": "whole", "label": "See what I think of your chess",
+              "href": "/progress-2"},
+         ]},
     ]
 
 

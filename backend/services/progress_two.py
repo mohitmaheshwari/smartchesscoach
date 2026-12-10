@@ -425,11 +425,14 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
                         "Tell me what you remember thinking.",
             "placeholder": "A few words is plenty.",
         },
+        # One step off this page, and it is a game: the board above already
+        # carries "Open your game on ...", so the thing left to offer is the
+        # place to practise what we just talked about (ad, 10 Dec).
         "next": {
             "text": (f"Next time, {what_to_do}. " if what_to_do else "")
-                    + "Open that game and look at the position again, just before your move.",
-            "href": shown["href"],
-            "label": "Open the game",
+                    + "The place to practise that is a game.",
+            "href": "/play-with-coach-2",
+            "label": "Play a game",
         },
     }
 
