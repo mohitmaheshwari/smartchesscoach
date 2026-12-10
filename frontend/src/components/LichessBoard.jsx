@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, forwardRef, useImperativeHandle } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, forwardRef, useImperativeHandle } from "react";
 import { Chessground } from "chessground";
 import { Chess } from "chess.js";
 import { motion } from "framer-motion";
@@ -245,6 +245,7 @@ const LichessBoard = forwardRef(({
   // Ensure fen is never null/undefined
   const fen = fenProp || "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
   
+  const hostRef = useRef(null);
   const boardRef = useRef(null);
   const groundRef = useRef(null);
   const chessRef = useRef(chessFor(fen));
@@ -873,6 +874,48 @@ const LichessBoard = forwardRef(({
     applyShapes();
   }, [arrows, circles, highlights, disableArrows, vividArrows]);
 
+  /* Chessground floors the board to a whole number of squares: given a
+     358px box it sets cg-container to 352 and leaves 6px of the host
+     showing down the right edge and along the bottom. Every page that
+     noticed painted over it (three copies of
+     `[&_.board-stage-board]:!bg-transparent`), which hides the strip and
+     keeps the board 6px smaller than its frame.
+
+     Snap the host to a whole number of squares instead, so chessground's floor is a
+     no-op and the board fills its own box exactly. Everything anchored to
+     the host -- the coordinates overlay, the classification icon -- stays
+     in register, which it would not if only the inner board shrank. */
+  const [snappedWidth, setSnappedWidth] = useState(null);
+
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    const parent = host?.parentElement;
+    if (!host || !parent) return undefined;
+
+    const measure = () => {
+      const style = window.getComputedStyle(parent);
+      const inner =
+        parent.clientWidth -
+        (parseFloat(style.paddingLeft) || 0) -
+        (parseFloat(style.paddingRight) || 0);
+      if (!(inner > 0)) return;
+      // Chessground floors in real screen pixels, so a page zoomed to 125%
+      // needs the same sum or the strip comes back. The sliver added to a
+      // fractional width stops the browser's own rounding (1/64px) from
+      // dropping the board a whole step below it.
+      const dpr = window.devicePixelRatio || 1;
+      const fit = (Math.floor((inner * dpr) / 8) * 8) / dpr;
+      const next = Math.max(8, Number.isInteger(fit) ? fit : fit + 0.02);
+      setSnappedWidth((prev) => (prev === next ? prev : next));
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+
   // Compute icon position for move classification
   const classIcon = moveClassification && CLASSIFICATION_ICONS[moveClassification.type];
   const classSquare = moveClassification?.square;
@@ -893,7 +936,11 @@ const LichessBoard = forwardRef(({
   }
 
   return (
-    <div className="board-stage-board relative w-full aspect-square" style={{ maxWidth: "100%" }}>
+    <div
+      ref={hostRef}
+      className="board-stage-board relative w-full aspect-square"
+      style={{ maxWidth: "100%", width: snappedWidth ? `${snappedWidth}px` : undefined, marginInline: "auto" }}
+    >
       <div
         ref={boardRef}
         className="w-full h-full rounded-lg overflow-hidden"
