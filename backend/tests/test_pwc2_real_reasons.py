@@ -94,7 +94,7 @@ def test_a_dropped_piece_is_named():
 def test_a_missed_mate_is_named():
     fen = "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1"
     said = _plain(fen, "h2h3", eval_before=100.0, eval_after=5.0, best_move="Re8#")
-    assert said["words"] == "You could force checkmate here, starting with Re8#."
+    assert said["words"] == "You had checkmate here: Re8#."
     assert u._better_move_squares(fen, "Re8#", said["words"]) == {"from": "e1", "to": "e8"}
 
 

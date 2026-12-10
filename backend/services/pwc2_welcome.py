@@ -11,7 +11,7 @@ from typing import Any, Mapping, Optional
 import chess
 
 from coach_play.coach_blunder_guard import see_gain
-from services.unified_pwc_coaching_2 import _A_REAL_MISTAKE, _STILL_A_GAME
+from services.unified_pwc_coaching_2 import _A_REAL_MISTAKE, _STILL_A_GAME, _given_up
 
 # "Last time" is not something a coach says about a game months ago.
 RECENT = timedelta(days=30)
@@ -21,7 +21,7 @@ _VALUE = {chess.PAWN: 100, chess.KNIGHT: 300, chess.BISHOP: 300,
           chess.ROOK: 500, chess.QUEEN: 900, chess.KING: 0}
 
 GAME_FIELDS = {
-    "_id": 0, "result": 1, "game_mode": 1, "experience_version": 1,
+    "_id": 0, "result": 1, "user_color": 1, "game_mode": 1, "experience_version": 1,
     "created_at": 1, "move_history.move": 1, "move_history.uci": 1,
     "move_history.by": 1, "move_history.fen_before": 1, "coaching_decisions": 1,
 }
@@ -95,19 +95,21 @@ def _mistakes(game: Mapping[str, Any]) -> list:
     first. The coach need not have spoken then: what is said now is proved on
     the board again."""
     moves = game.get("move_history") or []
+    color = str(game.get("user_color") or "white")
+    side = -1 if color == "black" else 1  # scores are saved from White's side
     found = []
     for item in game.get("coaching_decisions") or []:
         number, _, uci = str(item.get("move_key") or "").partition(":")
         if (
             item.get("move_quality") not in _A_REAL_MISTAKE
             or item.get("outcome") not in {"continued", "overridden"}
-            or float(item.get("eval_before") or 0) <= _STILL_A_GAME
+            or side * float(item.get("eval_before") or 0) <= _STILL_A_GAME
             or not number.isdigit() or int(number) + 1 >= len(moves)
         ):
             continue
         index = int(number)
         if moves[index].get("uci") == uci and moves[index + 1].get("by") == "coach":
-            found.append((int(item.get("cp_loss") or 0), index))
+            found.append((_given_up(item, color), index))
     return [index for _, index in sorted(found, reverse=True)]
 
 
