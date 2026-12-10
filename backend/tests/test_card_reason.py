@@ -625,7 +625,8 @@ class TestACardThatOnlyNamesTheBetterMove:
             "Nd5 was a mistake. h4 was better.",
             "r2qr1k1/1bp1npb1/pp1p1n1p/4p1p1/4P1P1/P1NPBB1P/1PPQ1P1N/R4RK1 w - - 0 15",
             "Nd5", "h4", ["Nexd5", "exd5", "Bxd5", "Bxd5"],
-            ["gxh4", "g5", "hxg5", "Bxg5"]) is None
+            ["gxh4", "g5", "hxg5", "Bxg5"],
+        ) == ("Nd5 was a mistake. After the trades on d5 you are a pawn down. h4 was better.")
 
     def test_a_bishop_won_straight_back_is_not_lost(self):
         assert self.say(
@@ -697,6 +698,15 @@ class TestVaguePraise:
             ["h6", "Nf3", "dxe4", "Ne5"], ["dxe4", "Nxe4", "Nf6", "Qe2"],
         ) == ("Ng5 lets h6 attack the knight on g5. Nc3 was better — it guards the pawn on "
               "e4.")
+
+    def test_the_knight_gets_away(self):
+        assert self.say(
+            "Bc4 lets hxg5 win your knight on g5. Nf3 was better — it puts your knight on a "
+            "square where your queen on d1 defends it and no enemy pawn attacks it.",
+            "rnbqkb1r/ppp2pp1/3p1n1p/4p1N1/4P3/8/PPPP1P1P/RNBQKBR1 w Qkq - 0 7", "Bc4", "Nf3",
+            ["hxg5", "d4", "Nc6", "d5"], ["c5", "Bc4", "Bg4", "Nc3"],
+        ) == ("Bc4 lets hxg5 win your knight on g5. Nf3 was better — it moves your knight to "
+              "safety.")
 
     def test_the_bishop_steps_out_of_the_fork(self):
         assert self.say(

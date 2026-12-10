@@ -802,7 +802,7 @@ def _better_guards(before, played, best, pv_after_played) -> Optional[Dict[str, 
         take = _parse(boards[ply], line[ply])
         sq = take.to_square
         if (not boards[ply].is_capture(take) or boards[ply].is_en_passant(take)
-                or sq in (played.to_square, best.to_square)
+                or sq in (played.to_square, best.to_square, best.from_square)
                 or before.piece_at(sq) is None or before.piece_at(sq).color != us
                 or sq in before.attacks(best.from_square)
                 or sq not in instead.attacks(best.to_square)
@@ -811,7 +811,7 @@ def _better_guards(before, played, best, pv_after_played) -> Optional[Dict[str, 
             continue
         # They could take it there too, and would win nothing by it.
         same = next((m for m in instead.legal_moves if m.to_square == sq
-                     and instead.piece_type_at(m.from_square)
+                     and instead.is_capture(m) and instead.piece_type_at(m.from_square)
                      == boards[ply].piece_type_at(take.from_square)), None)
         if same is not None and legal_exchange_gain(instead, sq, not us, first_move=same) < 100:
             return {"kind": "guards", "better": f"it guards the {_at(before, sq)}",
@@ -1031,7 +1031,7 @@ def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_p
     grade = (said["grade"] if said else None) or f"You played {before.san(played)}"
     reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
                          last_capture)
-    if reason and _same_either_way(reason, before, played, best, pv_after_played):
+    if reason and _same_either_way(reason, before, played, best):
         return text, None
     if reason and reason.get("better"):
         lead = f"{grade}. " if said and said["grade"] else ""
@@ -1071,20 +1071,10 @@ def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_p
             [_arrow(reply, "red"), _arrow(best, "blue")])
 
 
-def _same_either_way(reason, before, played, best, pv_after_played) -> bool:
-    """Nothing separates the two moves: both take the same man, or their taking it is a trade."""
-    if reason.get("better"):
-        return before.is_capture(played) and played.to_square == best.to_square
-    if reason["kind"] != "reply_wins":
-        return False
-    boards = _after(before, played, list(pv_after_played or [])[:3])
-    if len(boards) < 2 or before.is_capture(played):
-        return False
-    reply = _parse(boards[0], list(pv_after_played)[0])
-    # "takes your knight" when the knight's loss is mostly won back is a trade, not a loss.
-    return (reply.to_square == played.to_square and _worth(boards[0], reply.to_square) >= 300
-            and legal_exchange_gain(boards[0], reply.to_square, not before.turn,
-                                    first_move=reply) < 200)
+def _same_either_way(reason, before, played, best) -> bool:
+    """Both moves take the same man, so taking it does not tell them apart."""
+    return bool(reason.get("better")) and before.is_capture(played) and (
+        played.to_square == best.to_square)
 
 
 # "it puts your rook on a line where none of your own pawns are in the way."
@@ -1403,6 +1393,7 @@ def _reword(caption: Optional[str], *, fen_before: str, played_san: str,
         return {"kind": None, "caption": f"{weak.sub('.', text).strip()} {tip}",
                 "arrows": [_arrow(best, "blue")] if best else []}
     if reason is None and (weak is _DEVELOP or weak is _CENTER and best is not None
+                           and before.fullmove_number <= 20
                            and before.piece_type_at(best.from_square) == chess.PAWN):
         return None if text == (caption or "") else {
             "kind": "tidied", "caption": text, "arrows": None}
