@@ -1070,6 +1070,61 @@ class TestWhatACheckDoes:
         assert "center" not in said["caption"]
 
 
+class TestAWeakWhyIsSaidAgain:
+    """What the better move does, when the card only had a filler for it."""
+
+    def say(self, text, fen, played, best, line=(), line_best=()):
+        said = cr.reword(text, fen_before=fen, played_san=played, best_san=best,
+                         pv_after_played=list(line), pv_after_best=list(line_best))
+        return said["caption"] if said else text
+
+    CHECK = " was better \u2014 it gives check, forcing your opponent to respond."
+
+    def test_a_check_that_takes(self):
+        assert self.say("d7 was a mistake. Rxf4+" + self.CHECK,
+                        "8/1p6/p2P2p1/2P2k1p/1P2Rb2/P7/6K1/7R w - - 1 37", "d7", "Rxf4+",
+                        ["Bc7"], ["Ke6", "Re1+"]).endswith("it takes the bishop on f4 with check.")
+
+    def test_a_check_and_then_a_pawn(self):
+        assert self.say("Kxg8 was a mistake. Rh3+" + self.CHECK,
+                        "6N1/5k2/3p4/p5p1/2P1PpPr/1r1P1K2/8/3R4 b - - 1 50", "Kxg8", "Rh3+",
+                        ["e5"], ["Kg2", "Rhxd3", "Rxd3", "Rxd3"]).endswith(
+            "it gives check, and then Rhxd3 wins the pawn on d3.")
+
+    def test_a_check_that_pushes_a_passed_pawn(self):
+        assert self.say("Kg6 was a mistake. d3+" + self.CHECK,
+                        "8/2p2p1k/5p1p/1RPr4/3p4/8/1P2KPP1/8 b - - 1 32", "Kg6", "d3+",
+                        ["Kd3"], ["Kd2", "c6"]).endswith("it pushes your passed pawn with check.")
+
+    def test_out_of_danger_either_way_is_no_difference(self):
+        assert self.say("Rh4 was a mistake. Rgg8 was better \u2014 it moves your rook out of danger.",
+                        "r6k/7n/p2p1p1B/4p2N/2P1P1r1/3P3P/5PP1/5RK1 b - - 0 36", "Rh4", "Rgg8",
+                        ["Bg7+"], ["Ra1"]) == "Rh4 was a mistake. Rgg8 was better."
+
+    def test_out_of_danger_and_the_other_move_left_it_there(self):
+        text = "Rg8 was a mistake. Qb4 was better \u2014 it moves your queen out of danger."
+        assert self.say(text, "2r2b1r/ppkb1Npp/3qp3/3p3Q/8/8/PB3PPP/3R1RK1 b - - 8 19", "Rg8",
+                        "Qb4", ["Be5"], ["Be5+"]) == text
+
+    def test_a_line_opened_for_a_losing_check_is_no_reason(self):
+        assert self.say("Bd6 was a mistake. Qc6 was better \u2014 it opens the line, and your rook "
+                        "can then play Re1+ to chase the king on g1.",
+                        "2r1rbk1/5p1p/pp2qnp1/2p5/2Pp1B2/3P1RNP/PP4P1/R1Q3K1 b - - 0 22", "Bd6",
+                        "Qc6", ["Bxd6"], ["Qf1"]) == "Bd6 was a mistake. Qc6 was better."
+
+    def test_a_line_opened_to_take_a_rook(self):
+        assert self.say("a3 was a mistake. Ng4 was better \u2014 it opens the line, and your rook can "
+                        "then play Rxe8+ to chase the king on g8.",
+                        "2r1r1k1/1pq2pp1/3b1n1p/p2pNQ2/3P4/5N1P/PP2RPP1/4R1K1 w - - 2 21", "a3",
+                        "Ng4", ["Bxe5"], ["Rxe2"]).endswith(
+            "it opens the line, so your rook can take the rook on e8.")
+
+    def test_once_is_enough(self):
+        assert self.say("Qd5+ was a small mistake. f5+ was better \u2014 it gives check and wins the "
+                        "queen on g4, because the check has to be answered first. It wins the queen.",
+                        "6k1/8/8/8/8/8/8/6K1 w - - 0 1", "Qd5+", "f5+").count("wins the queen") == 1
+
+
 class TestABlackPlayersOwnMate:
     """`eval_after` is +10000 for any delivered mate; a Black one is not a loss."""
 

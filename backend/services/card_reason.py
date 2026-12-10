@@ -1360,6 +1360,8 @@ def already_decided(caption: Optional[str], better: Optional[int], played: Optio
         return None
     if min(better, played) >= DECIDED_CP:
         return f"{text} You were still winning after both moves, so this changed little."
+    if max(better, played) <= -MATE_SCORE_CP:
+        return f"{text} You were already being mated, so this changed little."
     if max(better, played) <= -DECIDED_CP:
         return f"{text} You were losing after both moves, so this changed little."
     return None
@@ -1367,7 +1369,8 @@ def already_decided(caption: Optional[str], better: Optional[int], played: Optio
 
 # Reasons too small to leave on a card whose move let a forced mate go.
 _SMALL_BESIDE_MATE = re.compile(
-    r"out of danger|gives check, forcing|comes straight back|runs into|come in with check")
+    r"out of danger|gives check, forcing|comes straight back|runs into|come in with check"
+    r"|keeps checking|passed pawn with check")
 
 
 def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Optional[int], *,
@@ -1838,6 +1841,123 @@ def _settle_check(text: str, *, fen_before, played_san, best_san, pv_after_playe
     return out, arrows
 
 
+_WEAK_WHY = re.compile(
+    r"(?P<lead>(?P<san>\S+) was (?:better|stronger)) ?(?:\u2014|:) (?P<why>"
+    r"it gives check, forcing your opponent to respond"
+    r"|it moves your \w+ out of danger"
+    r"|it opens the line, and your \w+ can then play (?P<then>\S+) to chase the king on [a-h][1-8]"
+    r"|it clears the line for your \w+ to attack [a-h][1-8])\.")
+
+
+def _passed_pawn(board: chess.Board, square: int, us: chess.Color) -> bool:
+    """None of their pawns can stop it: not on its file, not on the ones beside it."""
+    file, rank = chess.square_file(square), chess.square_rank(square)
+    return not any(abs(chess.square_file(sq) - file) <= 1
+                   and (chess.square_rank(sq) > rank if us == chess.WHITE
+                        else chess.square_rank(sq) < rank)
+                   for sq in board.pieces(chess.PAWN, not us))
+
+
+def _check_gains(before, best, pv_after_best) -> Optional[Dict[str, Any]]:
+    """What a checking move gets: what it takes, or what the next move takes or checks."""
+    if not before.gives_check(best):
+        return None
+    us, line, show = before.turn, _line(before, best, pv_after_best)[:2], [_arrow(best, "blue")]
+    boards = _after(before, best, line)
+    back = _parse(boards[0], line[0]) if len(boards) > 1 else None
+    if before.is_capture(best) and not before.is_en_passant(best) and (
+            (back is not None and back.to_square != best.to_square)
+            or legal_exchange_gain(before, best.to_square, us, first_move=best) > 0):
+        return {"kind": "check_takes", "arrows": show,
+                "better": f"it takes the {_at(before, best.to_square)} with check"}
+    if before.piece_type_at(best.from_square) == chess.PAWN and _passed_pawn(
+            boards[0], best.to_square, us):
+        return {"kind": "check_pushes", "arrows": show,
+                "better": "it pushes your passed pawn with check"}
+    if len(boards) < 3 or back.to_square == best.to_square:
+        return None
+    then, at = _parse(boards[1], line[1]), boards[1]
+    if at.is_capture(then) and not at.is_en_passant(then) and legal_exchange_gain(
+            at, then.to_square, us, first_move=then) >= 100:
+        return {"kind": "check_takes", "arrows": show + [_arrow(then, "blue")],
+                "better": f"it gives check, and then {at.san(then)} wins the "
+                          f"{_at(at, then.to_square)}"}
+    if at.gives_check(then):
+        return {"kind": "check_again", "arrows": show + [_arrow(then, "blue")],
+                "better": f"it keeps checking their king: after {boards[0].san(back)}, "
+                          f"{at.san(then)} is check again"}
+    return None
+
+
+def _still_true(why: str, then_san: Optional[str], before, played, best):
+    """The weak why as the board bears it out, or None."""
+    us = before.turn
+    after, instead = _after(before, played)[0], _after(before, best)[0]
+    if "out of danger" in why:
+        if played.from_square == best.from_square:
+            return None                          # both moves take it out of danger
+        hit = [m for m in after.generate_pseudo_legal_captures()
+               if m.to_square == best.from_square]
+        return why if hit and (after.is_check() or _capture_threats(after, not us).get(
+            best.from_square, 0) >= 100) else None
+    if then_san and not instead.is_check():
+        ours = _passed(instead)
+        then = _parse(ours, then_san)
+        if then is None or _exchange_outcome(ours, then) < 0:
+            return None                          # it would only lose the piece
+        if ours.is_capture(then):
+            mine = _name(ours, then.from_square)
+            return (f"it opens the line, so your {mine} can take the "
+                    f"{_at(ours, then.to_square)}")
+        return why
+    return why if "clears the line" in why else None
+
+
+def _exchange_outcome(board: chess.Board, move: chess.Move) -> int:
+    """What the exchange there comes to for the side to move, a loss included."""
+    prize = _worth(board, move.to_square)
+    mover = _worth(board, move.from_square)
+    after = _after(board, move)[0]
+    lost = legal_exchange_gain(after, move.to_square, after.turn)
+    return prize - min(lost, mover) if lost > 0 else prize
+
+
+def _settle_weak_why(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                     pv_after_best, last_capture=None):
+    """(caption, arrows or None): a weak "X was better — it ..." said as what X really does."""
+    said = _WEAK_WHY.search(text)
+    if said is None:
+        return text, None
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None or played == best or (
+            _parse(before, said["san"]) != best):
+        return text, None
+    pv_after_played = list(pv_after_played or [])[:LINE_MOVES]
+    pv_after_best = list(pv_after_best or [])[:LINE_MOVES]
+    kept = _still_true(said["why"], said["then"], before, played, best)
+    if "out of danger" in said["why"] and kept and not any(
+            before.piece_type_at(sq) == chess.QUEEN
+            and before.color_at(sq) != before.turn
+            for sq in _after(before, best)[0].attacks(best.to_square)):
+        return text, None
+    reason = _check_gains(before, best, pv_after_best) or _better_reason(
+        before, played, best, pv_after_played, pv_after_best, last_capture)
+    better = (reason or {}).get("better")
+    if reason and reason["kind"] == "saves":
+        better = None                            # that is the weak why itself
+    arrows = reason["arrows"] if better else [_arrow(best, "blue")]
+    better = better or kept
+    if better == said["why"]:
+        return text, None
+    why = f" \u2014 {better}." if better else "."
+    return text[:said.start()] + said["lead"] + why + text[said.end():], arrows
+
+
+# "f5+ was better — it wins the queen on g4. It wins the queen."
+_SAID_TWICE = re.compile(r"( wins the (\w+)\b.*?) It wins the \2\.")
+
+
 def reword(caption: Optional[str], *, fen_before: str, played_san: str,
            best_san: Optional[str], pv_after_played: Sequence[str],
            pv_after_best: Sequence[str],
@@ -1846,15 +1966,17 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
     facts = dict(fen_before=fen_before, played_san=played_san, best_san=best_san,
                  pv_after_played=pv_after_played, pv_after_best=pv_after_best,
                  last_capture=last_capture)
-    started = _COUNTS_THE_MIDDLE.sub("", caption or "")
+    started = _SAID_TWICE.sub(r"\1", _COUNTS_THE_MIDDLE.sub("", caption or ""))
     said = _reworded(started, **facts)
     text = said["caption"] if said else started
     try:
         final, arrows = _settle_check(text, **facts)
+        final, pointed = _settle_weak_why(final, **facts)
     except ValueError:
-        final, arrows = text, None
+        final, arrows, pointed = text, None, None
     if final != text:
-        return {"kind": "check", "caption": final, "arrows": arrows}
+        kept = said["arrows"] if said and said["kind"] else None
+        return {"kind": "check", "caption": final, "arrows": arrows or pointed or kept}
     if said is None and started != (caption or ""):
         return {"kind": None, "caption": started, "arrows": None}
     return said
