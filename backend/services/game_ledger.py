@@ -35,7 +35,8 @@ from services.severity import classify_severity_practical
 # v2: boxed-in pieces; v3: rook traps; v4: whether a missed mate was quicker
 # v5: the mating move is not a missed mate, and a strong move is never one that
 # walked into mate or was not the engine's move.
-LEDGER_VERSION = "game_ledger.v5"
+# v6: a checkmate is worth the same to the player whichever colour gave it.
+LEDGER_VERSION = "game_ledger.v6"
 
 CLAMP = 1000  # mate scores and runaway evals flatten here, both sides
 
@@ -165,6 +166,10 @@ def build_timeline(
             continue
         before = _player_pov(_clamp(row.get("eval_before")), player_is_white)
         after = _player_pov(_clamp(row.get("eval_after")), player_is_white)
+        if str(row.get("move") or "").endswith("#"):
+            # Stored as +10000 for either side, so every game Black won by mate
+            # ended the curve lost, and the story said "you came back".
+            after = CLAMP
         points.append({
             "side": "you",
             "move_number": row.get("move_number"),

@@ -274,6 +274,7 @@ def test_route_module_imports_names_that_exist():
     """
     import ast
     import importlib
+    import importlib.util
     import os
 
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -294,8 +295,11 @@ def test_route_module_imports_names_that_exist():
             continue
         module = importlib.import_module(node.module)
         for alias in node.names:
-            assert hasattr(module, alias.name), (
-                f"{node.module} has no {alias.name}")
+            # `from services import card_reason` names a module, which is not an
+            # attribute of the package until something has imported it.
+            found = hasattr(module, alias.name) or importlib.util.find_spec(
+                f"{node.module}.{alias.name}") is not None
+            assert found, f"{node.module} has no {alias.name}"
             checked += 1
     assert checked > 0, "no deferred imports found -- test is vacuous"
 
