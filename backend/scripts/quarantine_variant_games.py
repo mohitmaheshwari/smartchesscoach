@@ -45,7 +45,7 @@ DERIVED = [
     ("user_pattern_events", "game_id"), ("user_teaching_memory", "game_id"),
     ("thinking_scores", "game_id"), ("coaching_summaries", "game_id"), ("detector_claims", "game_id"),
     ("endgame_move_verdicts", "game_id"), ("game_headlines", "game_id"), ("game_tag_index", "game_id"),
-    ("watch_queue", "game_id"), ("watch_sessions", "game_id"),
+    ("watch_queue", "game_id"), ("watch_sessions", "game_id"), ("watch_prepared", "game_id"),
 ]
 GAMES = ("games", "game_id")
 

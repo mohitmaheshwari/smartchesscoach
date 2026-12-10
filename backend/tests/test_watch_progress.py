@@ -109,7 +109,7 @@ class _DB:
 def test_route_returns_progress_for_a_waiting_game(monkeypatch):
     from routes import coach_watch as r
     now = datetime.now(timezone.utc)
-    db = _DB(watch_sessions=[], watch_worker=[{"_id": "pc", "last_pass_at": now.isoformat(), "every_s": 300}],
+    db = _DB(watch_sessions=[], watch_prepared=[], watch_worker=[{"_id": "pc", "last_pass_at": now.isoformat(), "every_s": 300}],
              watch_queue=[{"game_id": "g", "status": "running", "stage": "writing",
                            "stage_at": now.isoformat(), "stops": 2}])
     monkeypatch.setattr(r, "db", db)

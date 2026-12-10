@@ -58,6 +58,7 @@ HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parent
 sys.path.insert(0, str(BACKEND))
 
+from services.watch_session import SCHEMA_VERSION  # noqa: E402
 from services.watch_session.picker import UnsupportedGame  # noqa: E402
 
 SSH = os.environ.get("WATCH_SSH", "root@72.60.204.176")
@@ -74,6 +75,10 @@ LATEST_N = 5
 # 65-170 games). A game a student presses is always built and never counts against the cap.
 DAILY_CAP_USD = float(os.environ.get("WATCH_DAILY_CAP_USD") or 40)
 ACTIVE_DAYS = int(os.environ.get("WATCH_ACTIVE_DAYS") or 7)
+# 2026-12-10, Mohit: the engine half runs in the background, the words only when the student
+# opens Watch. So an automatic build stops at "prepared" and costs no AI. Set to 1 to write
+# the words of automatic games ahead of time as well, as it was before.
+WORDS_AHEAD = (os.environ.get("WATCH_WORDS_AHEAD") or "0") == "1"
 LEASE_MINUTES = 60
 EVERY_S = int(os.environ.get("WATCH_EVERY_S") or 300)   # the Task Scheduler interval, for the waiting card's estimate
 MODEL_TRIES = 4
@@ -152,9 +157,12 @@ for row in cands[:limit] if not gid else cands[:1]:
                                      "$inc": {"attempts": 1}})
     if res.modified_count != 1 and not gid:
         continue
+    # The engine half, when it is already done under the current stop rules.
+    prepared = db.watch_prepared.find_one({"game_id": row["game_id"], "schema_version": PAYLOAD["schema_version"]},
+                                          {"_id": 0, "written": 0})
     game = db.games.find_one({"game_id": row["game_id"]},
                              {"_id": 0, "game_id": 1, "user_id": 1, "pgn": 1, "user_color": 1})
-    rows.append({"queue": row, "game": game})
+    rows.append({"queue": row, "game": game, "prepared": prepared})
 emit({"rows": rows, "queued_latest": queued_latest, "active": len(active), "spent_today": round(spent, 2),
       "auto_open": auto_open})
 '''
@@ -187,10 +195,33 @@ doc = db[PAYLOAD["collection"]].find_one({"user_id": PAYLOAD["user_id"]}, {"_id"
 emit({"doc": doc})
 '''
 
+# The engine half is done. A game nobody has opened stops here ("prepared"); one the student
+# pressed, even while it was being read, goes straight on to the words.
+_REMOTE_PREPARED = _REMOTE_PRELUDE + r'''
+p = PAYLOAD["prepared"]
+db.watch_prepared.create_index("game_id", unique=True)
+db.watch_prepared.replace_one({"game_id": p["game_id"]}, p, upsert=True)
+waits = False
+if PAYLOAD["may_wait"]:
+    waits = db.watch_queue.update_one(
+        {"game_id": p["game_id"], "status": "running", "source": "latest"},
+        {"$set": {"status": "prepared", "finished_at": now(), "lease_until": None, "last_error": None,
+                  "attempts": 0, "ready_stops": len(p["stops"])}}).modified_count == 1
+emit({"waits": waits})
+'''
+
+# The stops written so far, for a student already watching. Never creates the row: the
+# finished session removes it, and a late report must not bring it back.
+_REMOTE_STOPS = _REMOTE_PRELUDE + r'''
+db.watch_prepared.update_one({"game_id": PAYLOAD["game_id"]}, {"$set": {"written": PAYLOAD["written"]}})
+emit({"ok": True})
+'''
+
 _REMOTE_WRITE = _REMOTE_PRELUDE + r'''
 s = PAYLOAD["session"]
 s["written_at"] = now()
 db.watch_sessions.replace_one({"game_id": s["game_id"]}, s, upsert=True)
+db.watch_prepared.delete_one({"game_id": s["game_id"]})
 row = db.watch_queue.find_one_and_update(
     {"game_id": s["game_id"], "status": {"$ne": "done"}},
     {"$set": {"status": "done", "finished_at": now(), "lease_until": None, "last_error": None}},
@@ -528,6 +559,16 @@ def report_stage(game_id: str, stage: str, **counts: Any) -> None:
     _stage_lane.submit(send)
 
 
+def report_stops(game_id: str, written: List[Dict[str, Any]]) -> None:
+    """The stops written so far, for a student already watching. Beside the build, like report_stage."""
+    def send() -> None:
+        try:
+            remote(_REMOTE_STOPS, {"game_id": game_id, "written": written})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("written stops for %s not reported: %s", game_id, str(exc)[:200])
+    _stage_lane.submit(send)
+
+
 def student_slice(user_id: Optional[str]) -> Optional[Dict[str, Any]]:
     """What the coach understands about this player: read ONCE per game, not per stop.
 
@@ -544,17 +585,22 @@ def student_slice(user_id: Optional[str]) -> Optional[Dict[str, Any]]:
         return None
 
 
-def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
-    from services.watch_session import build_session
+def prepare(game: Dict[str, Any], tools: Tools) -> Dict[str, Any]:
+    """The engine half of one game. No AI."""
+    from services.watch_session import prepare_session
     color = (game.get("user_color") or "").lower()
     if color not in ("white", "black"):
         raise ValueError("game has no user_color")
     elo = viewer_elo(game.get("pgn") or "", color)
     if elo is None:
         raise ValueError("no rating for the player in the PGN")
-    student = student_slice(game.get("user_id"))
-    return build_session(game, elo, tools.natural, None, ask, on_stage=on_stage, pool=tools.fresh_pool(),
-                         student=student)
+    return prepare_session(game, elo, tools.natural, None, pool=tools.fresh_pool())
+
+
+def write(prepared: Dict[str, Any], on_stops=None) -> Dict[str, Any]:
+    """The words of a prepared game. No engine."""
+    from services.watch_session import write_session
+    return write_session(prepared, ask, student=student_slice(prepared.get("user_id")), on_stops=on_stops)
 
 
 def send_one(path: Path) -> bool:
@@ -699,7 +745,8 @@ def active_students() -> List[str]:
 def claim(limit: int, game_id: Optional[str], every_s: int) -> List[Dict[str, Any]]:
     claimed = remote(_REMOTE_CLAIM, {"limit": limit, "game_id": game_id, "daily_cap_usd": DAILY_CAP_USD,
                                      "active_ids": [] if game_id else active_students(), "latest_n": LATEST_N,
-                                     "lease_minutes": LEASE_MINUTES, "every_s": every_s})
+                                     "lease_minutes": LEASE_MINUTES, "every_s": every_s,
+                                     "schema_version": SCHEMA_VERSION})
     rows = claimed.get("rows") or []
     if rows or claimed.get("queued_latest"):
         log.info("queued %s latest game(s) of %s active student(s); claimed %d; automatic builds today $%.2f of $%.0f%s",
@@ -717,12 +764,22 @@ def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -
         try:
             if not game:
                 raise ValueError("game not found")
-            on_stage = None
+            prepared = row.get("prepared")
+            if not prepared:
+                if not dry_run:
+                    from services.watch_session.picker import game_moves
+                    report_stage(gid, "reading", plies=len(game_moves(game.get("pgn") or "")))
+                prepared = prepare(game, tools)
+                if not dry_run:
+                    # A game with no stops has no words to wait for: it is finished below.
+                    may_wait = bool(prepared["stops"]) and not WORDS_AHEAD
+                    if remote(_REMOTE_PREPARED, {"prepared": prepared, "may_wait": may_wait}).get("waits"):
+                        log.info("%s prepared: %d stops, %ss engine, words when it is opened", gid,
+                                 len(prepared["stops"]), prepared["seconds"]["engine"])
+                        continue
             if not dry_run:
-                from services.watch_session.picker import game_moves
-                report_stage(gid, "reading", plies=len(game_moves(game.get("pgn") or "")))
-                on_stage = lambda stage, **c: report_stage(gid, stage, **c)  # noqa: E731
-            session = build(game, tools, on_stage=on_stage)
+                report_stage(gid, "writing", stops=len(prepared["stops"]))
+            session = write(prepared, on_stops=None if dry_run else lambda done: report_stops(gid, done))
         except UnsupportedGame as exc:
             log.info("%s unsupported: %s", gid, exc)
             if not dry_run:

@@ -45,6 +45,8 @@ import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./
 const GAME_STEP_MS = 420;
 const LINE_STEP_MS = 750;
 const POLL_MS = 5000;
+// While the viewer is watching and the coach is still writing the stops ahead.
+const WRITING_POLL_MS = 2500;
 const MAX_MISSES = 5;
 const NOTE_MS = 4000;
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -367,9 +369,32 @@ export default function WatchWithCoach({ gameId, userColor }) {
   );
 }
 
+/**
+ * Is there something to watch yet? A finished session, or (2026-12-10) a game the coach has
+ * read and is now writing up: the board can play to the first stop meanwhile. Not when the
+ * coach's computer is off, since then nothing more is coming.
+ */
+function watchable(body) {
+  if (!body?.session) return false;
+  if (body.state === "ready" || body.state === "no_moment") return true;
+  if (body.state !== "preparing" || !body.session.partial) return false;
+  return body.progress?.worker_online !== false || body.session.stops.length > 0;
+}
+
+/** Has nothing new been written since the last look? */
+function sameSession(a, b) {
+  return Boolean(a?.partial && b.partial) && a.stops.length === b.stops.length && a.next_ply === b.next_ply;
+}
+
+/** A session nothing more will be added to. */
+const closed = (s) => (s?.partial ? { ...s, partial: false, next_ply: null } : s);
+
 export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to the review" }) {
   const [data, setData] = useState(null); // {state, session?}
   const [error, setError] = useState(false);
+  // What the viewer is watching. Set once there is something to watch and only replaced by
+  // more of the same game, so an answer without a session never takes the board away.
+  const [session, setSession] = useState(null);
   useScrollLock();
 
   useEffect(() => {
@@ -384,15 +409,22 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
         if (!alive) return;
         misses = 0;
         setData(body);
-        if (body.state === "preparing") timer = setTimeout(() => load("GET"), POLL_MS);
+        if (watchable(body)) setSession((was) => (sameSession(was, body.session) ? was : body.session));
+        // It can't be finished: the game plays on with the stops that were written.
+        else if (body.state === "failed") setSession(closed);
+        if (body.state === "preparing") {
+          timer = setTimeout(() => load("GET"), body.session?.partial ? WRITING_POLL_MS : POLL_MS);
+        }
       } catch {
         if (!alive) return;
         // A slow server answers 504 now and then; one bad answer must not freeze the
         // card for good (2026-12-07: polling stopped at the first 504). A failed
         // press is retried as a press (the route returns the state if already queued).
         misses += 1;
-        if (misses >= MAX_MISSES) setError(true);
-        else timer = setTimeout(() => load(method), POLL_MS * 2);
+        if (misses >= MAX_MISSES) {
+          setError(true);
+          setSession(closed);
+        } else timer = setTimeout(() => load(method), POLL_MS * 2);
       }
     };
     load("POST");
@@ -405,7 +437,6 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const ready = data && (data.state === "ready" || data.state === "no_moment") && data.session;
   const preparing = !error && (!data || data.state === "preparing");
 
   return (
@@ -413,8 +444,9 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
     <div className={`fixed inset-0 z-[100] flex flex-col bg-background text-foreground ${EXPERIENCE_V1_ENABLED ? "experience-v1" : ""}`}
          role="dialog" aria-modal="true" aria-label="Watch with coach" data-testid="watch-overlay">
       <MotionConfig reducedMotion="user">
-      {ready ? (
-        <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} backLabel={backLabel} />
+      {session ? (
+        <WatchPlayer session={session} userColor={userColor} onClose={onClose} backLabel={backLabel}
+                     offline={data?.progress?.worker_online === false} />
       ) : (
         <>
           <TopBar onClose={onClose} />
@@ -564,8 +596,10 @@ function ProgressTrack({ ply, lastPly, stops, stopIdx, phase }) {
   );
 }
 
-function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review" }) {
+function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review", offline = false }) {
   const stops = session.stops || [];
+  // The move the board must not pass yet: the first stop the coach is still writing.
+  const holdPly = session.partial && session.next_ply != null ? session.next_ply : null;
   const model = session.model || null;
   const game = useMemo(() => replayUci(null, session.moves || []), [session.moves]);
   const lastPly = game.fens.length - 1;
@@ -611,7 +645,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
 
   useEffect(() => {
     track(ANALYTICS_EVENTS.WATCH_STARTED, { stop_count: stops.length });
-  }, [stops.length]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once: more stops may still arrive
 
   // The opening note: the board waits on it for a moment while the game plays.
   useEffect(() => {
@@ -628,8 +662,9 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
       setNoteActive(true);
       return undefined;
     }
-    const target = stop ? stop.ply : lastPly;
+    const target = stop ? stop.ply : (holdPly ?? lastPly);
     if (ply >= target) {
+      if (!stop && holdPly != null) return undefined;   // the coach is still writing this stop
       if (stop) {
         setPhase("stop");
         setBeatIdx(0);
@@ -647,7 +682,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     }
     const t = setTimeout(() => setPly((p) => p + 1), GAME_STEP_MS);
     return () => clearTimeout(t);
-  }, [phase, paused, noteActive, ply, stop, stopIdx, lastPly, stops.length, note]);
+  }, [phase, paused, noteActive, ply, stop, stopIdx, lastPly, stops.length, note, holdPly]);
 
   // The closing card's trap line plays from the start position.
   useEffect(() => {
@@ -822,7 +857,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
       noteDone.current = true;
       return;
     }
-    setPly(stop ? stop.ply : lastPly);
+    setPly(stop ? stop.ply : (holdPly ?? lastPly));
   };
 
   const showTrapLine = () => {
@@ -839,7 +874,10 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
 
   // ── The actions for this moment: one row, pinned to the bottom on a phone ──
   let actions = null;
-  if (phase === "running") {
+  const waiting = phase === "running" && !stop && holdPly != null && ply >= holdPly && !noteActive;
+  if (waiting) {
+    actions = null;
+  } else if (phase === "running") {
     actions = (
       <>
         <Button variant="outline" onClick={() => setPaused((p) => !p)} className={`${PILL} flex-1 lg:flex-none`}
@@ -848,7 +886,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
           {paused ? "Play" : "Pause"}
         </Button>
         <Button onClick={skip} className={`${PILL} flex-[2] lg:flex-none`} data-testid="watch-skip">
-          {stop ? "Skip to the stop" : "Skip to the end"} <SkipForward className="w-4 h-4" />
+          {stop || holdPly != null ? "Skip to the stop" : "Skip to the end"} <SkipForward className="w-4 h-4" />
         </Button>
       </>
     );
@@ -895,7 +933,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
             <RotateCcw className="w-4 h-4" /> Replay
           </Button>
           <Button onClick={nextStop} className={`${PILL} flex-[2] lg:flex-none`} data-testid="watch-next-stop">
-            {stopIdx + 1 < stops.length ? "Next stop" : "Finish the game"} <ArrowRight className="w-4 h-4" />
+            {stopIdx + 1 < stops.length || holdPly != null ? "Next stop" : "Finish the game"} <ArrowRight className="w-4 h-4" />
           </Button>
         </>
       );
@@ -983,15 +1021,21 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
               <motion.div className="space-y-5" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
                 <div className="flex items-center gap-2">
                   <span className={`h-2 w-2 rounded-full ${paused ? "bg-muted-foreground" : "animate-pulse bg-primary"}`} />
-                  <Eyebrow>{paused ? "Paused" : "Playing the game"}</Eyebrow>
+                  <Eyebrow>{waiting ? "Your coach is thinking" : paused ? "Paused" : "Playing the game"}</Eyebrow>
                 </div>
                 {!(noteActive && note) && (
                   <div data-testid="watch-running">
                     <Reveal className="font-serif text-title"
-                            text={stops.length === 0
+                            text={waiting
+                              ? (offline
+                                ? "Your coach's computer is off right now. This stop will be ready when it is back on."
+                                : "Your coach is getting this stop ready.")
+                              : !stop && holdPly != null
+                              ? "Your coach is getting the next stop ready while the game plays."
+                              : stops.length === 0
                               ? "This game had no moment worth stopping for. You played what stronger players play."
                               : stop
-                                ? `Stop ${stopIdx + 1} of ${stops.length} is coming up at move ${stop.move_number}.`
+                                ? `Stop ${stopIdx + 1}${session.partial ? "" : ` of ${stops.length}`} is coming up at move ${stop.move_number}.`
                                 : "Playing on to the end of the game."} />
                   </div>
                 )}
@@ -1011,7 +1055,9 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                           initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.9, duration: 0.4 }}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Chip className="bg-primary text-primary-foreground">Stop {stopIdx + 1} of {stops.length}</Chip>
+                  <Chip className="bg-primary text-primary-foreground">
+                    Stop {stopIdx + 1}{session.partial ? "" : ` of ${stops.length}`}
+                  </Chip>
                   <Chip className="bg-muted text-muted-foreground">Move {stop.move_number}</Chip>
                   {(stop.kinds || []).map((k) => STOP_KIND[k]).filter(Boolean).map((label) => (
                     <Chip key={label} className="bg-muted text-muted-foreground">{label}</Chip>
