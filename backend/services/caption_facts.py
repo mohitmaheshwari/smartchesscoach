@@ -1290,6 +1290,27 @@ def _promotion_gain_for_move(move: chess.Move) -> int:
     return PIECE_VALUE_CP.get(move.promotion, 0) - PIECE_VALUE_CP[chess.PAWN]
 
 
+def ways_out_of_check(board: chess.Board) -> List[str]:
+    """What the side in check can really do, read off its legal moves:
+    any of "move the king", "block the check", "take the <checker>"."""
+    ways: List[str] = []
+    checkers = board.checkers()
+    for move in board.legal_moves:
+        taken = move.to_square
+        if board.is_en_passant(move):
+            taken = chess.square(chess.square_file(move.to_square),
+                                 chess.square_rank(move.from_square))
+        if taken in checkers:
+            way = f"take the {PIECE_TYPE_NAMES[board.piece_type_at(taken)]}"
+        elif board.piece_type_at(move.from_square) == chess.KING:
+            way = "move the king"
+        else:
+            way = "block the check"
+        if way not in ways:
+            ways.append(way)
+    return sorted(ways, key=lambda w: (w != "move the king", w != "block the check", w))
+
+
 def legal_exchange_gain(
     board: chess.Board,
     target_sq: int,
