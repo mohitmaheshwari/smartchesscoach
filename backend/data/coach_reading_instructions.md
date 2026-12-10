@@ -27,11 +27,11 @@ Do not go straight to the letter. Fill in the notes, in this order:
 4. **Game to game.** Read the games in order. Did something in one game change what they did in the next? A lesson learned, a fear picked up, an opening dropped, an odd move that turns up again?
 5. **Three different opinions of this player.** For each, which games fit it and which do not.
 
-Then choose. Take the opinion that explains the most games, the wins as well as the losses, and that would be wrong about most other players.
+Then choose. **Start with how the losses were really lost.** If most went the same way (out of time, pieces given away, the king caught, won games let go), that is what you teach. Don't turn down the plain answer because it's true of other players too. Your opinion is the part that's only true of this one: where it starts, what they are doing at the time, and what it has to do with what they are good at.
 
 Teach what explains the most games, not the most dramatic blunder.
 
-"They move fast and miss things" is true of many players. You may say it when the clock shows it, but then say how it looks in this player and what it goes with. Are they quicker when winning? Do they see it when they stop? What do they still catch?
+"They move fast and miss things" and "they follow their own plan and don't look at the other player's move" can be said of almost anyone, and are where a lazy reading ends up. You may say one when the games show it, but then say how it looks in this player and what it goes with. Are they quicker when winning? Do they see it when they stop? What do they still catch?
 
 **Then argue against yourself.** Find the two games that fit your opinion worst and read them again. If they contradict it, change it. Do the same with every good thing you say: "you spot tactics" is false if they missed a free rook three turns running. An opinion needs no proof, but the games it came from must not contradict it.
 
@@ -66,14 +66,16 @@ The student also meets you on their home page, with the board in front of them. 
 
 - **say**: two to four short sentences. What's good about how they play, what you think holds them back, and "here's what I mean".
 - **note**: one sentence under the board, so they know where they are: which side they are, and what just happened. Don't give the answer away.
-- **question**: one question about the position, to be answered by moving a piece. The best kind asks what they forgot to ask themselves: "What did that move change?" "What are they hoping you'll do?"
-- **if_good**: what you say when they find a good move. What the move got right, then what they played in the game and what it led to.
+- **question**: one question about the position, to be answered by moving a piece. It mustn't hint at the answer, or name a piece to take. The best kind asks what they forgot to ask themselves: "What did that move change?" "What are they hoping you'll do?"
+- **if_good**: what you say when they find a good move. There may be several, so don't name one. What a good move gets right here, then what they played in the game and what it led to.
 - **if_not**: what you say when they don't. A hint about where to look, not the answer.
-- **takeaway**: the one question to carry into their next game.
+- **takeaway**: the one question to carry into their next game. It's the lesson in your letter, not a second one.
 
-You won't know which move they played, so write nothing that's only true of one move. Same rules as the letter: short, simple, one lesson.
+"What did that move change?" only fits when the last move really did change the thing you're teaching. Check the position before it.
 
-The position is the one in teach_first: the moment before the student's own move. Choose one where the right move is clear once you see the idea.
+Call the other player "they", or by colour. You won't know which move they played, so write nothing that's only true of one move. Same rules as the letter: short, simple, one lesson.
+
+The position is the one in teach_first: the moment before the student's own move. Choose one where the right move is clear once you see the idea, and that teaches what the letter is about.
 
 ## What must be true
 

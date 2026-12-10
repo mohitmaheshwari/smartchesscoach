@@ -114,6 +114,39 @@ _SAN = re.compile(r"\b(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|"
 #: Words that say whose move a claim is about.
 _THEIRS = ("opponent", "their opponent", "the other player", "white's", "black's")
 
+#: Words that make a number in a claim a rating rather than anything else.
+_RATING_WORDS = ("rated", "rating", "elo")
+
+#: The range a number has to be in before we will treat it as a rating at all.
+#: "200 points higher" and "move 12" fall outside it and are left alone.
+_RATING_RANGE = (400, 3500)
+
+#: A rating must match the one we hold for that game EXACTLY. Deliberately
+#: no tolerance: the pack prints the real number in the game's own header, so
+#: a different one was either rounded or invented, and the retry message names
+#: the real one. The cost is that "rated about 1700" in a 1704 game spends a
+#: retry. 93 owns the instructions and can trade this for a tolerance here.
+_RATING_SLACK = 0
+
+
+def ratings_in(claim: str) -> List[int]:
+    """Every number in this claim that is being used as a rating.
+
+    Only when the claim says so in words. A bare number is left alone --
+    there are game numbers, move numbers and piece counts in this prose, and
+    treating one of those as a rating would reject a true fact.
+    """
+    text = str(claim or "")
+    if not any(word in text.lower() for word in _RATING_WORDS):
+        return []
+    low, high = _RATING_RANGE
+    out: List[int] = []
+    for found in re.findall(r"\b(\d{3,4})\b", text):
+        value = int(found)
+        if low <= value <= high and value not in out:
+            out.append(value)
+    return out
+
 
 def san_in(claim: str) -> List[str]:
     """Every move written in notation in this claim.
@@ -158,8 +191,28 @@ def check_fact(fact: Mapping[str, Any],
         return {"claim": claim, "verdict": "wrong",
                 "why": f"game {number} has no move {move_number}"}
 
+    # A rating, when the claim names one. 93's second Sonnet run called the
+    # student "1693 or lower" in a game whose header says 1704. A rating is
+    # the one number in this prose a program can settle outright, and it has
+    # to be settled: a student who is told their own rating wrongly stops
+    # believing the rest of the letter.
+    held = [r for r in (game.get("student_rating"), game.get("opponent_rating"))
+            if isinstance(r, int)]
+    checked_a_rating = False
+    for value in ratings_in(claim):
+        if not held:
+            continue                     # We hold no rating for this game.
+        if any(abs(value - r) <= _RATING_SLACK for r in held):
+            checked_a_rating = True
+            continue
+        return {"claim": claim, "verdict": "wrong",
+                "why": (f"game {number} was played at "
+                        f"{' and '.join(str(r) for r in held)}, not {value}")}
+
     named = san_in(claim)
     if not named:
+        if checked_a_rating:
+            return {"claim": claim, "verdict": "right"}
         return {"claim": claim, "verdict": "unverified",
                 "why": "no move written in notation to check"}
     played = {str(r.get("san")) for r in rows}
@@ -240,13 +293,70 @@ def the_moment(teach_first: Any,
     return None
 
 
+#: The two lines the student hears AFTER they have moved, so written before
+#: we know what they played.
+_AFTER_THEY_MOVE = ("if_good", "if_not")
+
+
+def check_the_answer_lines(talk: Any,
+                           games: Sequence[Mapping[str, Any]],
+                           teach_first: Any) -> List[Dict[str, Any]]:
+    """`if_good` and `if_not` may name only the move the student really played.
+
+    These two are written before the student moves. 93's two Sonnet runs on
+    draft 6 both praised one particular move in `if_good`, and the student may
+    well find a different good one -- then the coach is congratulating them on
+    a move they did not make. Their correction, after the first note: do not
+    refuse every move here, because `if_good` is meant to say what they played
+    in the game. So the move played at the teaching position is allowed, and
+    the moves that followed it in that same game, which is what "what it led
+    to" means.
+
+    What this proves, exactly: these two lines name no move from outside this
+    game's own continuation. It does NOT prove they name no good move -- a
+    good move that happens to be played later in the same game passes, and
+    only a reader or an engine would catch that. Named for what it checks.
+    """
+    if not isinstance(talk, Mapping):
+        return []
+    moment = the_moment(teach_first, games)
+    if moment is None:
+        return []                 # Nothing resolved; the reader bins it anyway.
+    game = next((g for g in games
+                 if str(g.get("game_id")) == str(moment.get("game_id"))), None)
+    if game is None:
+        return []
+    allowed = {str(moment.get("played_san"))}
+    after = False
+    for row in (game.get("moves") or []):
+        if after:
+            allowed.add(str(row.get("san")))
+        if (int(row.get("move_number") or 0) == moment["move_number"]
+                and str(row.get("san")) == moment.get("played_san")):
+            after = True
+    wrong: List[Dict[str, Any]] = []
+    for key in _AFTER_THEY_MOVE:
+        for move in san_in(talk.get(key)):
+            if move in allowed:
+                continue
+            wrong.append({
+                "claim": f"{key} says {move}",
+                "verdict": "wrong",
+                "why": (f"{key} is written before the student moves, so it "
+                        f"may name only {moment.get('played_san')}, the move "
+                        f"they played, or what followed it -- not {move}"),
+            })
+    return wrong
+
+
 def check_talk(talk: Any, games: Sequence[Mapping[str, Any]],
-               facts: Any = ()) -> List[Dict[str, Any]]:
+               facts: Any = (), teach_first: Any = None) -> List[Dict[str, Any]]:
     """The same check over everything in `talk` the student will hear.
 
     93 asked for this, and it is the right ask: `talk` is spoken to the
     student move by move, so an invented move there is worse than one in the
-    letter, not better. Every string in it is checked, lists included.
+    letter, not better. Every string in it is checked, lists included, and
+    `if_good`/`if_not` get the tighter rule on top.
     """
     if not isinstance(talk, Mapping):
         return []
@@ -262,6 +372,7 @@ def check_talk(talk: Any, games: Sequence[Mapping[str, Any]],
             item["claim"] = item["claim"].replace("the letter says",
                                                   "the talk says")
             wrong.append(item)
+    wrong.extend(check_the_answer_lines(talk, games, teach_first))
     return wrong
 
 
@@ -479,7 +590,7 @@ async def write_reading(
         in_letter = check_letter(out.get("letter"), bundle.get("games") or [],
                                  out.get("facts"))
         in_letter += check_talk(out.get("talk"), bundle.get("games") or [],
-                                out.get("facts"))
+                                out.get("facts"), out.get("teach_first"))
         if in_letter:
             facts["checked"] = list(facts["checked"]) + in_letter
             facts["wrong"] = list(facts["wrong"]) + in_letter
@@ -508,6 +619,14 @@ async def write_reading(
                         again_letter = check_letter(out_again.get("letter"),
                                                     bundle.get("games") or [],
                                                     out_again.get("facts"))
+                        # The rewrite has to pass the SAME gate, talk
+                        # included. It did not before, which left the one
+                        # path that can reach the student with an unchecked
+                        # talk -- a hole around the whole check.
+                        again_letter += check_talk(out_again.get("talk"),
+                                                   bundle.get("games") or [],
+                                                   out_again.get("facts"),
+                                                   out_again.get("teach_first"))
                         if again["ok"] and not again_letter:
                             out, facts = out_again, again
                         else:

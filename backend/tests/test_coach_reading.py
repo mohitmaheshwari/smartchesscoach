@@ -39,7 +39,8 @@ def pack_games():
                         "fen_before": m["fen_before"],
                         "before_seconds": m["before_seconds"],
                         "spent_seconds": m["spent_seconds"]} for m in moves],
-             "student_is_white": True}]
+             "student_is_white": True,
+             "student_rating": 1704, "opponent_rating": 1690}]
 
 
 def answer(**over):
@@ -647,3 +648,118 @@ def test_an_empty_first_answer_still_gets_a_second_try():
     out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
     assert out["ok"] and out["attempts"] == 2
     assert "Your last answer was empty" in ai.calls[1]["prompt"]
+
+
+# --- draft 6: the rating, and the two lines written before the student moves --
+
+def test_a_rating_we_do_not_hold_is_caught():
+    # 93's second Sonnet run on draft 6 put the student at "1693 or lower" in
+    # a game whose own header says 1704. A rating is the one number in this
+    # prose a program can settle outright, and a student told their own
+    # rating wrongly stops believing the rest of the letter.
+    games = pack_games()
+    out = cr.check_fact({"claim": "They were rated 1693 or lower here",
+                         "game": 1, "move": 4}, games)
+    assert out["verdict"] == "wrong"
+    assert "1704" in out["why"] and "1693" in out["why"]
+
+
+def test_the_rating_we_do_hold_passes_and_counts_as_checked():
+    games = pack_games()
+    for value in (1704, 1690):            # the student's, and the opponent's
+        out = cr.check_fact({"claim": f"Both were rated about {value}",
+                             "game": 1, "move": 4}, games)
+        assert out["verdict"] == "right", (value, out)
+
+
+def test_a_number_that_is_not_a_rating_is_left_alone():
+    # The prose is full of numbers. Treating one of them as a rating would
+    # reject a true fact, which is worse than leaving it unchecked.
+    games = pack_games()
+    for claim in ("They had 1200 seconds left",          # no rating word
+                  "Their rating gap was 200 points",     # below the range
+                  "They were rated higher than me"):     # no number
+        out = cr.check_fact({"claim": claim, "game": 1, "move": 4}, games)
+        assert out["verdict"] != "wrong", claim
+
+
+def test_a_rating_claim_is_not_blocked_when_we_hold_no_rating():
+    # Plenty of imported games carry no rating at all. Silence is not a
+    # contradiction, and binning a reading over what we never stored would be
+    # our failure dressed up as the model's.
+    games = pack_games()
+    games[0]["student_rating"] = None
+    games[0]["opponent_rating"] = None
+    out = cr.check_fact({"claim": "They were rated 1693 here",
+                         "game": 1, "move": 4}, games)
+    assert out["verdict"] != "wrong"
+
+
+def test_if_good_may_not_name_a_move_the_student_did_not_play():
+    # Both of 93's draft-6 runs praised one particular move in `if_good`.
+    # The student may find a different good one, and then the coach is
+    # congratulating them on a move they never made.
+    #
+    # Bb5 on purpose, not an invented move: Bb5 IS played in this game, so
+    # the older letter check lets it through and only this rule can catch it.
+    # An invented move would have made the test pass either way.
+    games = pack_games()
+    teach = {"game": 1, "move": 4, "side": "white"}
+    wrong = cr.check_the_answer_lines(
+        {"if_good": "Bb5 keeps the knight defended."}, games, teach)
+    assert len(wrong) == 1
+    assert "Bb5" in wrong[0]["claim"] and "Ng5" in wrong[0]["why"]
+
+
+def test_if_good_may_still_say_what_they_played_in_the_game():
+    # 93's own correction: do not refuse every move here, because `if_good`
+    # is meant to say what they played and what it led to. Ng5 is the move at
+    # the teaching position; Nxe4 is what followed it.
+    games = pack_games()
+    teach = {"game": 1, "move": 4, "side": "white"}
+    assert cr.check_the_answer_lines(
+        {"if_good": "In the game they played Ng5 and Nxe4 answered it."},
+        games, teach) == []
+
+
+def test_if_not_is_held_to_the_same_rule():
+    games = pack_games()
+    teach = {"game": 1, "move": 4, "side": "white"}
+    wrong = cr.check_the_answer_lines({"if_not": "Try Bb5 instead."},
+                                      games, teach)
+    assert len(wrong) == 1 and "if_not" in wrong[0]["claim"]
+
+
+def test_a_good_move_named_in_the_talk_bins_the_whole_reading():
+    # End to end, because a check nothing calls is not a check.
+    db = FakeDB()
+    talk = {"say": ["Look at this knight."], "note": "n", "question": "q",
+            "if_good": "Bb5 was the move here.", "if_not": "b",
+            "takeaway": "t"}
+    ai = fake_ai(answer(talk=talk), answer(talk=talk))
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"]
+    assert db._file.updates == [], "nothing may be stored when the check fails"
+
+
+def test_the_rewrite_is_held_to_the_same_gate_as_the_first_letter():
+    # The rewrite path checked the letter and not `talk`, so the one route
+    # that can reach a student could carry an unchecked talk. A hole around
+    # the check is worse than no check, because the tests all pass.
+    db = FakeDB()
+    bad = {"say": ["s"], "note": "n", "question": "q",
+           "if_good": "Bb5 was the move.", "if_not": "b", "takeaway": "t"}
+    first = answer()
+    ai = fake_ai(first, critic_says("g1", "g1"), answer(talk=bad), critic_says())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"], out["reason"]
+    assert out["reading"]["talk"]["if_good"] == "g", (
+        "the rewrite's unchecked talk reached the student")
+
+
+def test_the_model_is_never_told_which_draft_it_is_reading():
+    # The file in backend/data is the body only: 93's drafting header names
+    # drafts, dates and sessions, and none of that is the coach's business.
+    told = cr.instructions()
+    for word in ("Draft 6", "smartchesscoach", "COACH_KNOWS_THE_PERSON"):
+        assert word not in told, word

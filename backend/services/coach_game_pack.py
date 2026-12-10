@@ -843,6 +843,12 @@ async def gather_for_reading(db, user_id: str,
                        "spent_seconds": m["spent_seconds"]}
                       for m in move_rows.get(str(c["game"].get("game_id")), [])],
             "student_is_white": user_is_white(c["game"]),
+            # Both ratings, because the text prints them and so the AI can
+            # quote them. 93's second Sonnet run put the student at "1693 or
+            # lower" in a game whose header says 1704; without the number
+            # here the checker has nothing to compare against (2026-12-10).
+            "student_rating": ratings(c["game"])[0],
+            "opponent_rating": ratings(c["game"])[1],
             # What the engine itself proposed here, so a letter quoting the
             # better move is not mistaken for an invented one.
             "engine_moves": engine_moves(analyses.get(str(c["game"].get("game_id")))),
