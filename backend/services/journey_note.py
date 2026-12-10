@@ -43,7 +43,12 @@ logger = logging.getLogger(__name__)
 MODEL = os.environ.get("JOURNEY_NOTE_MODEL") or os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
 EFFORT = os.environ.get("JOURNEY_NOTE_EFFORT", "medium")
 MAX_TOKENS = 6000           # a reasoning model bills its thinking here too
-TRIES = 2
+# Four, not two. The letter now owes the student more than it used to -- their
+# own move, the clock where it ran out, no comfort the notes do not support --
+# and on six real students two tries landed one letter in six. The standard is
+# right; two samples of it was the wrong budget. This runs behind the page, so
+# the student waits for none of it.
+TRIES = 4
 LONGEST_LETTER, SHORTEST_LETTER = 190, 45      # words
 COPIED_RUN = 9              # words in a row taken from a note
 RECITED_MOMENT = 24         # ...except a moment note, which the letter must name

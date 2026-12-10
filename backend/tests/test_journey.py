@@ -996,12 +996,12 @@ def test_what_the_judge_finds_is_put_right():
 
 
 def test_one_bad_sentence_costs_that_sentence_and_not_the_letter():
-    """The judge objects to the same sentence twice. The rest of the letter is sent."""
+    """The judge objects to the same sentence every time. The rest is sent."""
     _, _, _, brief = thought()
     spare = "Plenty of players take years to get there, so hold on to it."
     assert spare in GOOD["paragraphs"][0]["text"]
     complaint = {"wrong": [{"sentence": spare, "why": "no note says anything about years"}]}
-    out = asyncio.run(jn.write(brief, llm=fake(GOOD, complaint, GOOD, complaint)))
+    out = asyncio.run(jn.write(brief, llm=fake(*([GOOD, complaint] * jn.TRIES))))
     assert out and spare not in " ".join(out["paragraphs"])
     assert out["title"] == GOOD["title"] and len(out["paragraphs"]) == 3
     assert "how quickly you pounce when the other side slips" in out["paragraphs"][0]

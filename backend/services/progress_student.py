@@ -50,6 +50,10 @@ SCHEMA_VERSION = "progress_student.v2"
 # Games each side of the start date before a comparison is attempted. The same
 # 20 that services.player_coach_habit.PROGRESS_NOW already uses for "now".
 ENOUGH_GAMES = 20
+# Chances, not games: seven games holding seventy chances says something, two
+# games holding twelve says nothing at all, and only the second is a score we
+# should refuse to print.
+ENOUGH_CHANCES = 30
 # How far back "before we started" reaches. Wide on purpose: the objective was
 # picked BECAUSE the recent games looked bad, so a short baseline would make
 # ordinary luck afterwards look like improvement.
@@ -516,6 +520,18 @@ def change_section(objective: Optional[Mapping[str, Any]],
     too_few = "That is too few to say whether it is changing."
     if not fact or seen != played:
         too_few = f"You have played {_n(played, 'game')} since {day}. {too_few}"
+
+    # A score off a dozen chances is a number pretending to be a finding. One
+    # of six students read on 2026-12-10 was shown "fine 11 times, and once it
+    # would have cost you" -- 12 chances in 2 games -- under a heading that
+    # already said there was not enough to go on. Say the size instead.
+    chances = sum(int(g.get("chances") or 0) for g in rows)
+    if chances < ENOUGH_CHANCES:
+        return say("not_enough", "Too early to tell.",
+                   f"I will look again when you have played a few more since {day}.",
+                   (f"In {_n(played, 'game')} since {day} I have seen {_n(chances, 'chance')}. "
+                    "That is too few for me to say anything about it yet." if chances else None),
+                   game)
 
     if topic not in VERDICT_ALLOWED:
         if seen < ENOUGH_GAMES:

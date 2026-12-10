@@ -301,3 +301,20 @@ def test_no_engine_numbers_or_rating_words_reach_the_student():
     for text in said:
         for word in ("centipawn", "cp", "%", "rating", "Elo", "eval"):
             assert word not in text.replace("recap", "")
+
+
+def test_a_dozen_chances_is_a_size_not_a_score():
+    """One of six students read on 2026-12-10 was shown "fine 11 times, and
+    once it would have cost you" -- 12 chances in 2 games -- under a heading
+    that already said there was not enough to go on."""
+    out = change(since=2, counts={"since": games(2, 1, chances=6), "before": games(40, 1)})
+    assert out["status"] == "not_enough" and out["headline"] == "Too early to tell."
+    assert "12 chances" in out["fact"] and "too few" in out["fact"]
+    assert "fine" not in out["fact"] and "cost you" not in out["fact"]
+
+
+def test_seven_games_holding_seventy_chances_still_says_what_was_counted():
+    """The floor is chances, not games: this one says something and keeps its count."""
+    out = change(since=7)
+    assert out["status"] == "not_enough"
+    assert "it was fine 63 times" in out["fact"].lower()
