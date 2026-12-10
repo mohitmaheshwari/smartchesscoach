@@ -75,7 +75,8 @@ def set_db(database):
 
 class User(BaseModel):
     user_id: str
-    email: str
+    # An academy child has none, on purpose: no email job may reach a child.
+    email: Optional[str] = None
     name: str
     picture: Optional[str] = None
     created_at: Optional[datetime] = None
@@ -1105,6 +1106,9 @@ async def delete_account(req: DeleteAccountRequest, request: Request, response: 
         raise HTTPException(status_code=404, detail="Account not found.")
     if doc.get("role") == "admin":
         raise HTTPException(status_code=409, detail="An admin account cannot be deleted here.")
+    if doc.get("role") == "student":
+        # A child's parent decides this, from the link they were given.
+        raise HTTPException(status_code=409, detail="Ask your parent or your coach to do this.")
     email = (doc.get("email") or "").strip().lower()
     if (req.confirm_email or "").strip().lower() != email:
         raise HTTPException(status_code=400, detail="Type your email to confirm.")
