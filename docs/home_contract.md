@@ -4,6 +4,9 @@ Owner: smartchesscoach-93 (branch `home-brain`). Reader: UI AND UX (branch `home
 Made-up students: **`HOME_fixture.json`** in this folder, written by the real code (`backend/scripts/home_fixture.py`). Field names won't change without a line in the change log.
 
 Change log (newest first)
+- 10 Dec, 7:30 pm: `GET /api/home/coach` can carry `conversation` `{id, sample_wording, turns}`, and there is `POST /api/home/conversation/answer`
+  `{conversation_id, turn_id, move | choice | said}` giving `{turns}` (none means the talk is over; 409 means it's out of date). Turns are UI AND UX's shape.
+  It's absent unless the test copy sets `HOME_TALK_PRACTICE` to `practice_a` or `practice_b`. A turn id may end in `~1`: send it back as it came.
 - 10 Dec, later still: no field names changed. The first release has no AI, so `updating` is always false and `decided_by` is always `plain`. A position now
   asks first: what the student played in the game comes in the `say` of the answer, never before it. The fixture is now made by the real code, and some of its
   made-up students and answers are new.
