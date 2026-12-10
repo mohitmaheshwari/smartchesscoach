@@ -218,6 +218,65 @@ def quiet(w: Dict[str, Any]) -> bool:
     return not named(w) and abs(w["material_for_mover"]) < 2 and not w["ends_in_mate"]
 
 
+def cost_reasons(bad: Dict[str, Any], better: Optional[Dict[str, Any]], mover: str = "you",
+                 other: str = "your opponent") -> List[Dict[str, Any]]:
+    """Why `bad`'s first move costs its side something, proved on the board (scope section 19).
+
+    Both are branches from the same position; `better` is the line of the better move, or
+    None. Each reason is {"why", "moves", "words"}: the fact, and the moves and words that
+    name it. Who stands better at the end is never a reason. An empty list means nothing is
+    proved, so the move is never called a mistake."""
+    out: List[Dict[str, Any]] = []
+    first = {w["san"].rstrip("+#") for w in (bad, better) if w}
+
+    def add(why: str, moves: Sequence[str], words: Sequence[str]) -> None:
+        # Naming the move that was played, or the better one, is not a reason.
+        out.append({"why": why, "words": sorted(set(words)),
+                    "moves": sorted({m.rstrip("+#") for m in moves} - first)})
+
+    def taken(w: Dict[str, Any], by: str) -> List[Dict[str, Any]]:
+        return [c for c in w.get("captures") or [] if c["by"] == by]
+
+    def listed(names: Sequence[str]) -> str:
+        return ", ".join(names) or "nothing"
+
+    net = bad["material_for_mover"]
+    if bad["ends_in_mate"] and len(bad["line_san"]) % 2 == 0:      # the other side plays the last move
+        add(f"it allows mate: {bad['line_san'][-1]} by {other}", bad["line_san"][-1:], ["mate", "checkmate"])
+    if net < 0:
+        caps = [c["san"] for c in taken(bad, "other")]
+        add(f"in its line {mover} lose more than {mover} get: {mover} lose {listed(bad['mover_lost'])}"
+            f"{' to ' + ', '.join(caps) if caps else ''}, and get {listed(bad['other_lost'])}", caps, bad["mover_lost"])
+    for e in named(bad, by="other"):
+        # A trapped piece the line has not taken yet is counted as lost.
+        traps = [t["piece"] for t in e.get("trapped") or []
+                 if net - (VALUE[t["piece"]] if t["piece"] not in bad["mover_lost"] else 0) <= 0]
+        got = [c["took"] for c in taken(bad, "other") if c["i"] == e["i"]]
+        for m in e["motifs"]:
+            if m in ("fork", "skewer") and net <= 0:
+                add(f"it lets {other} play {e['san']}, a {m}", [e["san"]], [m] + got)
+            elif m == "trapped piece" and traps:
+                add(f"it lets {other} play {e['san']}, which traps the {' and the '.join(traps)}",
+                    [e["san"]], ["trap", "trapped"] + traps)
+    if better:
+        if better["material_for_mover"] > max(0, net):
+            add(f"{better['san']} instead leaves {mover} with more: {mover} take {listed(better['other_lost'])} "
+                f"and lose {listed(better['mover_lost'])}", [c["san"] for c in taken(better, "mover")],
+                better["other_lost"])
+        # A tactic both lines have is nothing the move played gave up.
+        had = {m for e in named(bad, by="mover") for m in e["motifs"]}
+        for e in named(better, by="mover"):
+            got = [c["took"] for c in taken(better, "mover") if c["i"] == e["i"]]
+            for m in e["motifs"]:
+                if m not in had and (m == "mate" or (m in ("fork", "skewer", "free piece")
+                                                     and better["material_for_mover"] >= net)):
+                    say = f"takes a free {got[0]}" if m == "free piece" and got else f"is a {m}"
+                    add(f"{better['san']} instead leads to {e['san']} by {mover}, which {say}" if e["i"]
+                        else f"{better['san']} instead {say}", [e["san"]],
+                        got + ["mate", "checkmate"] if m == "mate" else got + m.split()[:1])
+    return out
+
+
 def end_cp(eng: chess.engine.SimpleEngine, w: Dict[str, Any], mover: chess.Color) -> int:
     """Who is better at the end of the shown line, for the mover."""
     b = chess.Board(w["end_fen"])

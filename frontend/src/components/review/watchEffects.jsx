@@ -144,13 +144,13 @@ export function CaptureTray({ baseFen, fen, userColor }) {
 }
 
 /** The coach's words fade in one by one. textContent stays the full sentence. */
-export function Reveal({ text, className = "", delay = 0 }) {
+export function Reveal({ text, className = "", delay = 0, as: Tag = "p" }) {
   const reduce = useReducedMotion();
   const words = useMemo(() => (text || "").split(/(\s+)/), [text]);
-  if (reduce) return <p className={className}>{text}</p>;
+  if (reduce) return <Tag className={className}>{text}</Tag>;
   let n = 0;
   return (
-    <p className={className}>
+    <Tag className={className}>
       {words.map((w, i) => {
         if (/^\s+$/.test(w)) return w;
         n += 1;
@@ -163,7 +163,7 @@ export function Reveal({ text, className = "", delay = 0 }) {
           </motion.span>
         );
       })}
-    </p>
+    </Tag>
   );
 }
 

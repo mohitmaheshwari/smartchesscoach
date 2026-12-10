@@ -852,3 +852,56 @@ Mohit, 2026-12-09: no per-user gates. The coordinator set the bounds on what it 
   `pressed_usd`, `pressed_games`. A game is counted once, when its queue row is finished.
 - The worker log says, at each pass that queues or claims, how many students are active
   and what automatic builds have cost today against the cap.
+
+## 18. The board plays what the coach says (Mohit, 2026-12-10)
+
+Mohit, on 93caa134 move 11: the coach said "suppose you answered with g3 ... Nxf4 would
+take it" and nothing moved; f6-h5 stayed lit from the sentence before.
+
+Was: the writer gave each beat a line and a number of moves, beside the words, and nothing
+compared them with the words. A wrong pair passed every check and the board stayed still.
+
+Now, when a lesson is opened (`services/watch_session/board_steps.py`), so saved lessons
+need no rewriting:
+
+- Every move a beat names is found in the stop's own lines, replayed by the rules, and
+  played when it is named, one at a time, the moves in between included. Going to another
+  line takes the board back to what the two lines share first.
+- A move named as not played ("instead of Nxe5", "why didn't you play Qxb2") stays off the
+  board.
+- A named move that is not legal there, is in none of the lines, or could mean two
+  different things hides the stop. The count, the dots and the closing card follow what is
+  shown. Each hidden stop is logged once (`watch_stop_dropped`).
+- A game whose stops are all hidden says so ("no_lesson"), never "no mistakes to stop for".
+- With the voice off, the words come out at reading speed and wait for their moves; with it
+  on, the voice leads, as in section 11. This replaces section 11's rule that a named move
+  off the board's line moves nothing.
+- The marks of the last move clear when the board goes back.
+
+## 19. What the coach may call missed, and what it may call a mistake (2026-12-10)
+
+Two faults in a live lesson, fixed for new lessons. Saved lessons keep their words: the
+session schema is not raised.
+
+**"Missed" is checked.** A stop on a move that was not punished shows Stockfish's
+punishment, and the coach said the other side "missed this" whatever they had played. Now
+the game's own moves are compared with that line, up to the first move that differs
+(saved as `game_line_san`):
+
+- The other side left the line: they missed it only if Stockfish says the move they
+  really played gave back a clear amount (the 150 bar of section 3). If not, the coach
+  does not say they missed anything.
+- The player of the costly move left it first: the other side did punish it, and the
+  facts say so.
+- The game played the whole line: it is told as the real game.
+
+**A mistake comes with its reason.** A move is called a mistake, a blunder, an error or a
+bad move only when its lines prove a reason: it loses material in the end, it allows mate,
+it allows a fork, a skewer or a trapped piece and does not come out ahead, or the better
+move wins more or has its own fork, skewer, free piece or mate (one the played line does
+not have too). "Who is better at the end" is not a reason. A code check holds a script
+that says "mistake" with no reason proved, or that never says the reason.
+
+**What is dropped.** A punishment that was never played and shows no such reason is no
+longer a stop. A costly move whose own game line is shown stays a stop, quiet or not
+(Mohit, 2026-12-08); the coach says only which move was stronger.
