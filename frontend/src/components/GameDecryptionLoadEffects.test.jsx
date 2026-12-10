@@ -96,9 +96,9 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     jest.restoreAllMocks();
   });
 
-  const renderReview = async (gameId) => {
+  const renderReview = async (gameId, props = {}) => {
     await act(async () => root.render(
-      <GameDecryptionV5 gameId={gameId} userColor="white" />
+      <GameDecryptionV5 gameId={gameId} userColor="white" {...props} />
     ));
   };
 
@@ -365,6 +365,53 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(board()).toBe(START);      // the question, on its own move
     step("btn-go-forward");
     expect(board()).toBe(AFTER_E5);
+  });
+
+  test("on the new phone review, what was wrong waits until the question is answered or skipped", async () => {
+    const card = { ...payload("Game", { severity: "mistake" }).decryption_data[0],
+      narrative: "d4 was better.", caption: "d4 was better.",
+      caption_arrows: [{ from: "d2", to: "d4", color: "green" }] };
+    let question = { kind: "ask", input_mode: "text", text: "What were you after?", if_skipped: "The middle." };
+    global.fetch = jest.fn((url) => {
+      if (url.includes("/conversation/game-1/moments")) {
+        return Promise.resolve(response({ enabled: true, moments: [{ move_number: 1 }] }));
+      }
+      if (url.includes("/conversation/open")) {
+        return Promise.resolve(response({ outcome: "spoke", act: question, facts: { fen_before: START } }));
+      }
+      if (url.includes("/conversation/reply")) return Promise.resolve(response({ act: { kind: "silent" } }));
+      if (url.includes("/coach/decryption/v5/")) return Promise.resolve(response({ decryption_data: [card] }));
+      return Promise.resolve(response({}));
+    });
+    const el = (id) => container.querySelector(`[data-testid="${id}"]`);
+    const click = (id) => act(() => el(id).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    const start = async (props) => {
+      act(() => root.unmount());
+      root = createRoot(container);
+      await renderReview("game-1", props);
+      await flush();
+      click(props.phoneTwo ? "phone-next-wide" : "btn-go-forward");
+      await flush();
+    };
+    await start({ phoneTwo: true });
+    expect(el("answer-waiting")).not.toBeNull();
+    expect(container.textContent).not.toContain("d4 was better.");
+    expect(el("review-board").dataset.arrows).toBe("[]");
+    click("coaching-conversation-skip");
+    await flush();
+    expect(el("answer-waiting")).toBeNull();
+    expect(container.textContent).toContain("d4 was better.");
+
+    // Nothing asked of him: nothing to wait for.
+    question = { kind: "explain", input_mode: "none", text: "Here is why." };
+    await start({ phoneTwo: true });
+    expect(container.textContent).toContain("d4 was better.");
+
+    // Everyone else's review is as it was.
+    question = { kind: "ask", input_mode: "text", text: "What were you after?" };
+    await start({});
+    expect(el("coaching-conversation")).not.toBeNull();
+    expect(container.textContent).toContain("d4 was better.");
   });
 
   describe("one move's answer stays with that move", () => {
