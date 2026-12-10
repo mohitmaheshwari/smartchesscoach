@@ -223,4 +223,5 @@ const UnifiedCoachPanel = ({
 };
 
 
+export { Head, Moves, Speech };
 export default UnifiedCoachPanel;

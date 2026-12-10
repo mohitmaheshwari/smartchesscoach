@@ -38,6 +38,7 @@ import { useCoachFlow, INTERACTION_STATES, CLOCK_STATES } from "@/coachFlow";
 import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
 import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
+import OpeningLessonRoom from "@/components/coach/OpeningLessonRoom";
 import { openingPracticeFromSearch } from "@/lib/openingPractice";
 import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
@@ -110,6 +111,14 @@ const CoachPlay = ({ user }) => {
   // his own games. Read from the URL rather than from practiceMode state,
   // because the active-session check below runs before that state is set.
   const practiceFromUrl = searchParams.get("mode") === "practice";
+  // An opening lesson on this board, before any game starts.
+  const lessonFromUrl = searchParams.get("mode") === "lesson" ? searchParams.get("lesson") : null;
+  const [openingLesson, setOpeningLesson] = useState(() => (lessonFromUrl ? {
+    key: lessonFromUrl,
+    color: searchParams.get("color"),
+    objective: searchParams.get("objective"),
+  } : null));
+  const [startAfterLesson, setStartAfterLesson] = useState(false);
   // The game this URL names. `actuallyStartGame` stamps ?session=<id> into the
   // address bar the moment a game starts, so a reload, a bookmark or a link
   // the student sends himself names one specific game. Honoured below.
@@ -1542,6 +1551,7 @@ const CoachPlay = ({ user }) => {
           && !openingFromUrl
           && !trapFromUrl
           && !practiceFromUrl
+          && !lessonFromUrl
         ) {
           // Resume existing session -- but NOT when the player arrived here to
           // do one specific thing: an opening, a trap, or one position out of
@@ -1822,6 +1832,25 @@ const CoachPlay = ({ user }) => {
   const startGame = async (options) => {
     await actuallyStartGame(options);
   };
+
+  // From the lesson straight into a game that opens on it.
+  const playTheLesson = ({ fen, userColor, lesson, objective }) => {
+    setPracticeMode(true);
+    setPracticePosition({
+      fen, userColor, source: "opening_practice", gameId: null,
+      openingPractice: { lesson, objective },
+    });
+    setSelectedColor(userColor);
+    setGameMode("coach");
+    setStartAfterLesson(true);
+  };
+  useEffect(() => {
+    if (!startAfterLesson) return;
+    setStartAfterLesson(false);
+    // A game that could not start leaves the student on the start screen,
+    // which is where the reason is shown.
+    startGameRef.current?.({ gameMode: "coach" }).finally(() => setOpeningLesson(null));
+  }, [startAfterLesson]);
 
   // Long-lived listeners and timers call only callbacks from the latest
   // committed render. Publishing here avoids both first-render closures and
@@ -4389,6 +4418,19 @@ const CoachPlay = ({ user }) => {
           Setting up your trap practice…
         </div>
       </Layout>
+    );
+  }
+
+  if (!gameStarted && openingLesson && unifiedExperience) {
+    return (
+      <OpeningLessonRoom
+        user={user}
+        lessonKey={openingLesson.key}
+        color={openingLesson.color}
+        objective={openingLesson.objective}
+        onExit={() => setOpeningLesson(null)}
+        onPlay={playTheLesson}
+      />
     );
   }
 
