@@ -48,7 +48,7 @@ class Google:
         return False
 
     async def post(self, *_, **__):
-        return Reply({"access_token": "t"})
+        return Reply({"access_token": "t", "aud": auth.OUR_GOOGLE_CLIENTS[1]})
 
     async def get(self, *_, **__):
         return Reply(dict(Google.says))

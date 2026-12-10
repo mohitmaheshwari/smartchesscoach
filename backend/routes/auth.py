@@ -1241,6 +1241,41 @@ async def reset_game_history(user: User = Depends(get_current_user)):
     }
 
 
+# The app hands us a token it got from Google, and any site that offers "Sign in
+# with Google" holds the same kind of token for the people who use it. So a
+# token counts only if Google gave it to us. Only the Expo app (Chesss-Guru)
+# signs in this way; the website and the Capacitor app never hand us a token.
+OUR_GOOGLE_CLIENTS = (
+    # Android: the project in Chesss-Guru/google-services.json. Each signing key
+    # has its own client there, and only the project's owner can add one.
+    "889695197064-",
+    # iOS, from Chesss-Guru/src/context/GoogleAuthContext.js.
+    "661715330732-krp7j6t365f81un5thpfml8iauen10bo.apps.googleusercontent.com",
+)
+
+
+def _is_our_google_client(client_id: str) -> bool:
+    # GOOGLE_APP_CLIENT_IDS lets one be added without a release.
+    extra = [c.strip() for c in os.environ.get("GOOGLE_APP_CLIENT_IDS", "").split(",") if c.strip()]
+    ours = [*OUR_GOOGLE_CLIENTS, *extra]
+    website = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    return bool(client_id) and (client_id == website or any(
+        client_id.startswith(c) if c.endswith("-") else client_id == c for c in ours))
+
+
+async def _refuse_another_apps_token(client_http, access_token: str) -> None:
+    """Ask Google who this token was given to. Anyone but us is refused."""
+    # In the body, not the address: httpx writes every address to the log.
+    resp = await client_http.post("https://oauth2.googleapis.com/tokeninfo", data={"access_token": access_token})
+    if resp.status_code != 200:
+        raise HTTPException(status_code=401, detail="Invalid Google access token")
+    given_to = str(resp.json().get("aud") or "")
+    if not _is_our_google_client(given_to):
+        # Says which app, so a real student refused by mistake can be found.
+        logger.warning("app sign-in refused, the Google token belongs to another app: %s", given_to or "unknown")
+        raise HTTPException(status_code=401, detail="Invalid Google access token")
+
+
 @router.post("/google/mobile")
 async def mobile_google_auth(request: MobileAuthRequest, background_tasks: BackgroundTasks = None):
     """
@@ -1255,6 +1290,7 @@ async def mobile_google_auth(request: MobileAuthRequest, background_tasks: Backg
     
     try:
         async with httpx.AsyncClient() as client_http:
+            await _refuse_another_apps_token(client_http, request.access_token.strip())
             resp = await client_http.get(
                 "https://www.googleapis.com/oauth2/v2/userinfo",
                 headers={"Authorization": f"Bearer {request.access_token}"}
@@ -1323,7 +1359,8 @@ async def mobile_google_auth(request: MobileAuthRequest, background_tasks: Backg
         }
         await db.user_sessions.insert_one(session_doc)
         
-        user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+        # The app keeps this on the phone, so never the password's hash.
+        user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
         
         return {
             "user": user_doc,
