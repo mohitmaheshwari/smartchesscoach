@@ -294,6 +294,65 @@ class TestTheRealReason:
                          best_san="a5", pv_after_played=[], pv_after_best=[]) is None
 
 
+class TestItTakes:
+    MESS = (" After they take back, the attacker is gone AND their pawns are left in a mess.")
+    FREE = (" Before every move, look for a free piece to take — being a piece up makes "
+            "everything easier.")
+    WORSE = " Even after they take back, the trade leaves them worse off."
+
+    def test_two_rooks_for_a_queen_is_not_a_free_piece(self):
+        now = cr.reword("Be3 was a small mistake. Qxe8 was better — it takes the rook on e8."
+                        + self.FREE,
+                        fen_before="4rrk1/ppp2p1p/5qp1/8/6b1/3P1N2/PPP1QPPK/R1B1R3 w - - 2 16",
+                        played_san="Be3", best_san="Qxe8", pv_after_played=["Re5", "Kg3"],
+                        pv_after_best=["Rxe8", "Rxe8+", "Kg7", "Re3"])
+        assert now["caption"] == ("Be3 was a small mistake. Qxe8 was better — you get two rooks "
+                                  "for your queen.")
+
+    def test_a_piece_that_is_free_is_left_alone(self):
+        assert cr.reword("Re1+ was a mistake. hxg6 was better — it takes the knight on g6."
+                         + self.FREE,
+                         fen_before="4r3/ppp4p/1b1p1QNk/8/3P4/2P5/PP4PP/6K1 b - - 0 25",
+                         played_san="Re1+", best_san="hxg6", pv_after_played=["Kf2"],
+                         pv_after_best=["h4"]) is None
+
+    def test_rooks_come_off_and_no_pawn_moves(self):
+        now = cr.reword("Rc1 was a bad mistake. Rxd2 was better — it takes the rook that was "
+                        "attacking your pawn on d6." + self.MESS,
+                        fen_before="3R4/5pkp/3P2p1/p7/P7/5P1P/r2r4/3R2K1 w - - 6 37",
+                        played_san="Rc1", best_san="Rxd2", pv_after_played=["Rxa4", "d7"],
+                        pv_after_best=["Rxd2", "Kf1", "Kf6", "Ra8"])
+        assert now["caption"] == "Rc1 was a bad mistake. Rxd2 was better — it trades rooks."
+
+    def test_the_knight_that_was_about_to_take(self):
+        now = cr.reword("Rb8 loses to Nxf6+. Bxd5 was better — it takes the knight that was "
+                        "attacking your pawn on b4." + self.MESS,
+                        fen_before="r2q1r2/4bppk/p1npbn1p/2pNp3/Pp2P3/3PBN1P/BPPQ1PP1/1K1R3R b - - 0 14",
+                        played_san="Rb8", best_san="Bxd5", pv_after_played=["Nxf6+", "Bxf6"],
+                        pv_after_best=["Bxd5", "Nxd5", "exd5", "Na7"])
+        assert now["caption"].endswith("it takes the knight on d5 before it can play Nxf6+.")
+
+    def test_the_attacked_bishop_is_traded_off(self):
+        now = cr.reword("Ba4 lets b5 attack the bishop on a4. Bxc6+ was better — it takes the "
+                        "knight that was attacking your pawn on d4." + self.MESS,
+                        fen_before="r1bqkbnr/1p3ppp/p1n5/1Bpp4/3P4/5N2/PPP2PPP/RNBQK2R w KQkq - 0 7",
+                        played_san="Ba4", best_san="Bxc6+", pv_after_played=["b5", "c4"],
+                        pv_after_best=["bxc6", "O-O"])
+        assert now["caption"].endswith(
+            "your bishop was under attack, and this trades it for their knight.")
+
+    def test_with_nothing_more_to_say_only_the_promise_goes(self):
+        now = cr.reword("Nd7 was a mistake. axb5 was better — it takes the pawn on b5." + self.WORSE,
+                        fen_before="r1q2rk1/1p2bppp/p3pn2/nP1p4/P2P1B2/2PB1Q1P/3N1PP1/R1R3K1 b - - 4 16",
+                        played_san="Nd7", best_san="axb5", pv_after_played=["c4", "dxc4"],
+                        pv_after_best=["axb5", "Qd8", "g4", "Ne8"])
+        assert now["caption"] == "Nd7 was a mistake. axb5 was better — it takes the pawn on b5."
+
+    def test_a_trade_written_the_same_for_both_sides(self):
+        assert cr.better_line("3R4/5pkp/3P2p1/p7/P7/5P1P/r2r4/3R2K1 w - - 6 37", "Rxd2",
+                              ["Rxd2", "Kf1", "Kf6"]) == ["Rxd2", "Rxd2", "Kf1", "Kf6"]
+
+
 # ── the real game loop ──────────────────────────────────────────────────
 
 class _NoRows:
