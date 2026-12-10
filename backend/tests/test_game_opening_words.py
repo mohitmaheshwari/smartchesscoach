@@ -3,7 +3,7 @@ import chess
 import pytest
 
 from services.game_ledger import CLAMP, build_timeline
-from services.game_opening_words import opening, opening_words, piece_taken_for_good
+from services.game_opening_words import opening, opening_words
 
 EMPTY = {"outcome": "loss", "curve": [0, -20, -400], "events": [], "finish": {}}
 
@@ -41,14 +41,11 @@ def test_the_same_piece_lost_twice_is_another_one():
     second = fen_after("Nf3", "d6", "Ne5", "dxe5", "Nc3", "a6")  # Nd5 Qxd5
     words = opening_words(
         {**EMPTY, "events": [slip(3, "Ne5", "dxe5", first), slip(4, "Nd5", "Qxd5", second, -150)]},
-        [row(3, "Ne5", first, ["dxe5", "e4"]), row(4, "Nd5", second, ["Qxd5", "e4"])], "white")
+        [row(3, "Ne5", first, ["dxe5", "a3"]), row(4, "Nd5", second, ["Qxd5", "a3"])], "white")
     assert words[1] == "Ne5 lost a knight, and then Nd5 lost another knight."
 
 
 def test_a_piece_that_is_taken_back_was_not_lost():
-    board = chess.Board(fen_after("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"))
-    assert piece_taken_for_good(board, "Bxc6", "dxc6") is None
-    assert piece_taken_for_good(board, "Bxc6") is None          # any legal recapture counts
     words = opening_words(
         {**EMPTY, "events": [slip(3, "Qxe5+", "Nxe5", QUEEN_GIVEN)]}, [], "white")
     assert "lost" not in words[1]                                # no stored line, no claim
@@ -56,12 +53,12 @@ def test_a_piece_that_is_taken_back_was_not_lost():
 
 
 def test_their_mistake_is_the_gift_it_was():
-    fen = fen_after("e4", "d5", "e5")
+    fen = fen_after("e4", "e5", "Nf3", "Qh4")
     words = opening_words(
         {"outcome": "win", "curve": [0, -400, 600], "finish": {}, "events": [{
             "kind": "their_mistake", "move_number": 4, "san": "Qh4", "fen_before": fen_after("e4", "e5", "Nf3"),
             "eval_before": -100, "eval_after": 700, "taken": True, "your_answer": "Nxh4", "evidence": {}}]},
-        [row(5, "Nxh4", fen, [])], "white")
+        [row(5, "Nxh4", fen, ["Nc6", "Nf3"])], "white")
     assert words[:2] == ["You were losing this game, and you came back to win it.",
                          "Qh4 left their queen loose, and you took it with Nxh4."]
 
@@ -89,7 +86,7 @@ def test_the_moves_to_walk_through_are_the_ones_just_named():
     unnamed = slip(9, "h3", "Bxh3", chess.STARTING_FEN, -900, -1000)
     said = opening(
         {**EMPTY, "events": [slip(3, "Ne5", "dxe5", first), slip(4, "Nd5", "Qxd5", second, -350), unnamed]},
-        [row(3, "Ne5", first, ["dxe5", "e4"]), row(4, "Nd5", second, ["Qxd5", "e4"])], "white")
+        [row(3, "Ne5", first, ["dxe5", "a3"]), row(4, "Nd5", second, ["Qxd5", "a3"])], "white")
     assert [(m["san"], m["side"], m["got_there"]) for m in said["moments"]] == [
         ("Ne5", "you", "At move 3 the game was level."),
         ("Nd5", "you", "One move later, you were losing."),
@@ -117,7 +114,7 @@ def test_a_comeback_is_the_trouble_and_then_the_gift():
     said = opening(
         {"outcome": "win", "curve": [0, -600, 900], "finish": {}, "events": [
             slip(3, "Ne5", "dxe5", trouble), gift(4, "Qh4", "Nxh4", queen, -600, 700)]},
-        [row(3, "Ne5", trouble, ["dxe5", "e4"])], "white")
+        [row(3, "Ne5", trouble, ["dxe5", "e4"]), row(5, "Nxh4", queen.replace(" b ", " w "), ["Nc6", "Nf3"])], "white")
     assert said["words"] == [
         "You were losing this game, and you came back to win it.",
         "Ne5 lost a knight. Then Qh4 left their queen loose, and you took it with Nxh4.",
@@ -129,7 +126,7 @@ def test_a_fork_is_told_by_what_it_costs():
     fen = "rnb1kb1r/pppp3p/5P2/8/4B3/3P2q1/PPP5/RNBQ1K1R b kq - 0 12"
     e = {**slip(12, "Bc5", "Bg2", fen), "danger": {"kind": "chance", "reply": "Qh5+"}}
     said = opening({**EMPTY, "events": [e]},
-                   [row(12, "Bc5", fen, ["Qh5+", "Kd8", "Qxc5", "d6"])], "black")
+                   [row(12, "Bc5", fen, ["Qh5+", "Kd8", "Qxc5", "h6", "Nc3"])], "black")
     assert said["words"][1:] == ["After Bc5 they could have won your bishop with Qh5+.",
                                  "Before you move, look at every check they have."]
     # A check that wins nothing in the line is not a reason.
@@ -166,3 +163,28 @@ def test_every_walk_ends_on_something_to_do():
     e = {**slip(9, "h3", "Bxh3", chess.STARTING_FEN), "danger": {}}
     said = opening({**EMPTY, "events": [e]}, [], "white")
     assert said["moments"] and said["closing"].startswith("In your next game")
+
+
+def test_a_knight_that_costs_them_a_rook_was_not_lost():
+    """A real game. Nxe5 was told as "lost a knight": the best play after it
+    wins a rook for it, and what went was most of a won position."""
+    first = "r2qk2r/4bppp/2n2n2/1Rp1p3/8/P2P1NP1/4PPBP/2BQ1RK1 w kq - 1 15"
+    second = "r2qk2r/4bppp/5n2/1Rp1n3/8/P2P2P1/4PPBP/2BQ1RK1 w kq - 0 16"
+    events = [{**slip(15, "Nxe5", "Nxe5", first, 334, 124), "evidence": {"best": "Bb2", "their_reply": "Nxe5"}},
+              {**slip(16, "Rxc5", "Bxc5", second, 120, -304), "evidence": {"best": "Bf4", "their_reply": "Bxc5"}}]
+    said = opening({**EMPTY, "curve": [0, 334, -900], "events": events}, [
+        row(15, "Nxe5", first, ["Nxe5", "Bb2", "Ned7", "Bxf6", "Bxf6", "Bxa8", "Qxa8", "Qb3", "Qc6"]),
+        row(16, "Rxc5", second, ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5", "Bxe5", "Qb3", "O-O"])], "white")
+    assert said["words"] == [
+        "You were winning this game, and it got away.",
+        "Nxe5 gave away most of your advantage, then Rxc5 turned the game their way. Bf4 was better."]
+    assert [m["san"] for m in said["moments"]] == ["Nxe5", "Rxc5"]
+    assert said["about"] is None and said["closing"].startswith("In your next game")
+
+
+@pytest.mark.parametrize("lesson, about", [(True, "piece_safety"), (False, None)])
+def test_what_the_lesson_is_about_travels_with_it(lesson, about):
+    line = ["Nxe5", "Nf3"] if lesson else []
+    said = opening({**EMPTY, "events": [slip(3, "Qxe5+", "Nxe5", QUEEN_GIVEN)]},
+                   [row(3, "Qxe5+", QUEEN_GIVEN, line)], "white")
+    assert said["about"] == about
