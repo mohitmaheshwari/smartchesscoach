@@ -63,13 +63,6 @@ async def play(to: str = "/play-with-coach"):
     return await signed_in(ASHA, here(to))
 
 
-@app.get("/test/home")
-async def home_talk(talk: str = "practice_a"):
-    """Home with one of the two practice talks (services/home_talk.py)."""
-    os.environ["HOME_TALK_PRACTICE"] = talk if talk in ("practice_a", "practice_b") else ""
-    return await signed_in(ASHA, "/home")
-
-
 @app.get("/test/review-first-time")
 async def review_first_time():
     """A game that has been read, but whose cards nobody has opened yet."""
