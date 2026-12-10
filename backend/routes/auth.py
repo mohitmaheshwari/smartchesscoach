@@ -377,6 +377,17 @@ async def _drop_expired_sessions(user_id: str) -> None:
 # can open an account on someone else's. Google and a reset link do check. Until
 # one of them has (`email_proven_at`), the password may be a stranger's.
 
+def email_is_confirmed(user: dict) -> bool:
+    """Is this account's email really its owner's?
+
+    Ask before an email gives someone access to other people. No password means
+    Google is the only way in, so Google has already checked it.
+    """
+    if not user.get("email") or user.get("is_demo"):
+        return False
+    return bool(user.get("email_proven_at")) or not user.get("password_hash")
+
+
 def _google_has_checked(google_data: dict) -> None:
     """Google proves an email is yours only once it has checked it itself."""
     if google_data.get("verified_email") is False:
@@ -1028,6 +1039,73 @@ async def _send_password_removed(email: str) -> None:
         "Want a password too? Press Forgot password on the sign-in page and choose a new one."))
 
 
+# ---- confirm your email -----------------------------------------------------
+# The link only works for whoever is signed in to the account it was sent for.
+# So if a stranger signed up with your email, opening the link (or a mail
+# scanner opening it) does not confirm the stranger's account.
+
+CONFIRM_EMAIL_HOURS = 24
+MAX_CONFIRMS_PER_HOUR = 3
+
+
+class ConfirmEmailRequest(BaseModel):
+    code: str
+
+
+async def _account_email(user: User) -> dict:
+    return await db.users.find_one(
+        {"user_id": user.user_id},
+        {"_id": 0, "email": 1, "email_proven_at": 1, "password_hash": 1, "is_demo": 1}) or {}
+
+
+@router.post("/send-confirm-email")
+async def send_confirm_email(user: User = Depends(get_current_user)):
+    from services.digest_email_service import _send_smtp
+
+    account = await _account_email(user)
+    if not account.get("email"):
+        raise HTTPException(status_code=409, detail="This account has no email.")
+    if email_is_confirmed(account):
+        return {"confirmed": True}
+    now = datetime.now(timezone.utc)
+    recent = await db.email_confirmations.count_documents(
+        {"user_id": user.user_id, "created_at": {"$gte": now - timedelta(hours=1)}})
+    if recent >= MAX_CONFIRMS_PER_HOUR:
+        raise HTTPException(status_code=429, detail="We have sent you a few already. Look in your spam folder, or try again later.")
+    token = secrets.token_urlsafe(32)
+    row = {"token_hash": _reset_hash(token), "user_id": user.user_id, "created_at": now,
+           "expires_at": now + timedelta(hours=CONFIRM_EMAIL_HOURS)}
+    await db.email_confirmations.insert_one(dict(row))
+    link = f"{_site()}/settings?confirm_email={token}"
+    sent = await _send_smtp(account["email"], "Confirm your email for ChessGuru", _mail_page(
+        "You asked to confirm your email for ChessGuru.",
+        f'<a href="{link}">Confirm my email</a>',
+        "Open it where you are signed in to ChessGuru. The link works for one day. "
+        "If this was not you, you can ignore this email."))
+    if not sent:
+        # Not their fault, so it must not use up one of their tries.
+        await db.email_confirmations.delete_one({"token_hash": row["token_hash"]})
+        raise HTTPException(status_code=502, detail="We could not send the email. Please try again.")
+    return {"confirmed": False, "sent": True}
+
+
+@router.post("/confirm-email")
+async def confirm_email(req: ConfirmEmailRequest, user: User = Depends(get_current_user)):
+    if email_is_confirmed(await _account_email(user)):
+        return {"confirmed": True}          # pressed twice, or Google got there first
+    now = datetime.now(timezone.utc)
+    row = await db.email_confirmations.find_one(
+        {"user_id": user.user_id, "token_hash": _reset_hash(req.code or "")})
+    expires = (row or {}).get("expires_at")
+    if expires is not None and expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)  # Motor hands back naive dates
+    if not expires or expires <= now:
+        raise HTTPException(status_code=400, detail="This link is old or is for another account. Send yourself a new one.")
+    await db.users.update_one({"user_id": user.user_id}, {"$set": {"email_proven_at": now.isoformat()}})
+    await db.email_confirmations.delete_many({"user_id": user.user_id})
+    return {"confirmed": True}
+
+
 @router.post("/forgot-password")
 async def forgot_password(req: ForgotPasswordRequest, background: BackgroundTasks):
     """The answer never says whether the email has an account."""
@@ -1145,8 +1223,10 @@ async def get_me(request: Request, user: User = Depends(get_current_user)):
     """
     payload = user.model_dump()
     # Settings offers a password change only to someone who has a password.
-    pw = await db.users.find_one({"user_id": user.user_id, "password_hash": {"$exists": True}}, {"_id": 1})
-    payload["has_password"] = pw is not None
+    account = await _account_email(user)
+    payload["has_password"] = "password_hash" in account
+    # None for a child, who has no email to confirm.
+    payload["email_confirmed"] = email_is_confirmed(account) if account.get("email") else None
     session = getattr(request.state, "view_as", None)
     if session:
         payload["viewing_as"] = session

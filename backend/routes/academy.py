@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional
 import chess
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from routes.auth import User, get_current_user
+from routes.auth import User, email_is_confirmed, get_current_user
 from services import academy_service as svc
 from services.account_deletion import delete_user_rows
 from services import first_steps as fs
@@ -420,9 +420,13 @@ async def add_coach(academy_id: str, payload: Dict[str, Any] = Body(...),
     email = _clean(payload.get("email"), 120).lower()
     if "@" not in email:
         raise HTTPException(400, "Enter the coach's email.")
-    coach = await db.users.find_one({"email": email}, {"_id": 0, "user_id": 1, "name": 1, "email": 1})
+    coach = await db.users.find_one({"email": email}, {"_id": 0, "user_id": 1, "name": 1, "email": 1, "is_demo": 1,
+                                                       "email_proven_at": 1, "password_hash": 1})
     if not coach:
         raise HTTPException(404, "No ChessGuru account uses that email. Ask the coach to sign in once first.")
+    # Anyone can sign up with the coach's email, and a coach sees the children.
+    if not email_is_confirmed(coach):
+        raise HTTPException(409, "Ask the coach to confirm their email first. They can do it in Settings.")
     await db[svc.STAFF].update_one(
         {"academy_id": academy_id, "user_id": coach["user_id"]},
         {"$setOnInsert": {"academy_id": academy_id, "user_id": coach["user_id"],

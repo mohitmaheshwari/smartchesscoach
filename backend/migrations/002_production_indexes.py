@@ -81,6 +81,9 @@ INDEXES = [
     # Password resets: looked up by the hash, gone an hour after they expire.
     ("password_resets", [("token_hash", 1)], "pr_token_hash", {"unique": True}),
     ("password_resets", [("expires_at", 1)], "pr_expiry", {"expireAfterSeconds": 3600}),
+    # Confirm-your-email links: looked up by the account, gone once expired.
+    ("email_confirmations", [("user_id", 1)], "ec_user", {}),
+    ("email_confirmations", [("expires_at", 1)], "ec_expiry", {"expireAfterSeconds": 0}),
     # Detector and curriculum queries filter by subtype. Partial because only
     # 9.6% of rows carry one -- the rest do not belong in the index.
     # The filter MUST be $exists, not $type: see note 2 above.

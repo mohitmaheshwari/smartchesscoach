@@ -20,6 +20,7 @@ import { useNavigate } from "react-router-dom";
 import { API } from "@/App";
 import { Switch } from "@/components/ui/switch";
 import Layout from "@/components/Layout";
+import ConfirmEmail from "@/components/ConfirmEmail";
 import { useTheme } from "@/context/ThemeContext";
 import { toast } from "sonner";
 import { Loader2, Send } from "lucide-react";
@@ -350,6 +351,7 @@ const Settings = ({ user }) => {
               {user?.email || "—"}
             </span>
           </Row>
+          <ConfirmEmail user={user} />
         </Section>
 
         {/* ─── Game imports ─── */}

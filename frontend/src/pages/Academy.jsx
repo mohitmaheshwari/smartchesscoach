@@ -114,6 +114,7 @@ export function AcademyHome() {
   const [form, setForm] = useState({ name: "", city: "" });
   const [batchName, setBatchName] = useState({});
   const [coachEmail, setCoachEmail] = useState({});
+  const [coachReply, setCoachReply] = useState({});   // shown beside the form that was pressed
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
 
@@ -209,12 +210,16 @@ export function AcademyHome() {
                 {a.staff.map((s) => <li key={s.user_id}>{s.name || s.email} · {s.role}</li>)}
               </ul>
               <CoachesThisWeek academyId={a.academy_id} />
-              <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+              <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
                 e.preventDefault();
-                run(async () => {
+                setCoachReply({});
+                try {
                   const out = await call(`/academy/${a.academy_id}/coaches`, { method: "POST", body: { email: coachEmail[a.academy_id] || "" } });
-                  setNote(`${out.name || "The coach"} can now open this academy.`);
-                });
+                  setCoachReply({ [a.academy_id]: { text: `${out.name || "The coach"} can now open this academy.` } });
+                  reload();
+                } catch (err) {
+                  setCoachReply({ [a.academy_id]: { text: err.message, bad: true } });
+                }
               }}>
                 <label className="grid gap-1.5 text-sm" htmlFor={`coach-email-${a.academy_id}`}>
                   <span className="font-medium">Coach's ChessGuru email</span>
@@ -225,6 +230,12 @@ export function AcademyHome() {
                 </label>
                 <button className={`${secondary} min-h-[44px]`} type="submit">Add coach</button>
               </form>
+              {coachReply[a.academy_id] && (
+                <p role="status" data-testid="add-coach-reply"
+                  className={coachReply[a.academy_id].bad ? "text-red-600" : "text-emerald-700"}>
+                  {coachReply[a.academy_id].text}
+                </p>
+              )}
             </Card>
           )}
         </div>
