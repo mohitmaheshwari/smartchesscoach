@@ -445,6 +445,12 @@ def _better_attacks(before, best, pv_after_best) -> Optional[Dict[str, Any]]:
     if len(hit) == 2 and _worth(after, hit[0]) >= 500 and _worth(after, hit[1]) < 300:
         hit = hit[:1]                            # a queen and a pawn: the queen
     names = _and([f"the {_at(after, sq)}" for sq in hit])
+    if len(hit) == 1 and after.is_pinned(not us, hit[0]) and best.to_square in chess.SquareSet(
+            after.pin(not us, hit[0])):
+        return {"kind": "better_attacks", "squares": [chess.square_name(hit[0])],
+                "better": f"it pins {names} to their king",
+                "arrows": [_arrow(best, "blue"),
+                           _arrow(chess.Move(best.to_square, hit[0]), "blue")]}
     return {"kind": "better_attacks", "squares": [chess.square_name(sq) for sq in hit],
             "better": f"it attacks {names}" + (" at once" if len(hit) > 1 else ""),
             "arrows": [_arrow(best, "blue")] + [
@@ -811,7 +817,75 @@ def _tidy(text: str, before: chess.Board, best: Optional[chess.Move]) -> str:
     return text.strip()
 
 
+# "Your rook comes straight back to e8. The move loses time."
+_BACK = re.compile(r"^(?:\S+(?: or \S+)* chases the \w+ away, so it goes back to [a-h][1-8]\."
+                   r"|Your \w+ comes straight back to [a-h][1-8]\.) The move loses time\.\s*")
+
+
+def _came_back_at_once(before, played, best, pv_after_played, better: Optional[Dict]) -> bool:
+    """One move there, the next move home, nothing taken: the time really was lost."""
+    line = list(pv_after_played or [])
+    boards = _after(before, played, line[:2])
+    if len(boards) < 3 or before.is_capture(played) or _name(before, played.from_square) == "king":
+        return False
+    home = _parse(boards[1], line[1])
+    if home.from_square != played.to_square or home.to_square != played.from_square:
+        return False
+    # A check that had to be tried is not the point when something better was there.
+    return not (before.gives_check(played) and better)
+
+
+def _only_the_better_move(before, played, best, reason: Optional[Dict[str, Any]]) -> str:
+    """The whole caption of a mistake about which nothing else was said."""
+    best_san = before.san(best)
+    if reason and not reason.get("better"):
+        return f"{reason['played']} {best_san} was better."
+    why = f" — {reason['better']}" if reason else ""
+    return f"You played {before.san(played)}; {best_san} was stronger{why}."
+
+
+def _settle_going_back(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                       pv_after_best, last_capture) -> str:
+    """Keep "the move loses time" only when that is what went wrong."""
+    said = _BACK.match(text)
+    if not said and text.strip():
+        return text
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None or played == best:
+        return text
+    reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                         last_capture)
+    if not said:
+        return _only_the_better_move(before, played, best, reason)
+    better = reason if reason and reason.get("better") else None
+    rest = text[said.end():]
+    best_san = before.san(best)
+    if _came_back_at_once(before, played, best, pv_after_played, better):
+        return text if best_san.rstrip("+#") in rest else f"{text.strip()} {best_san} was better."
+    return rest or _only_the_better_move(before, played, best, reason)
+
+
 def reword(caption: Optional[str], *, fen_before: str, played_san: str,
+           best_san: Optional[str], pv_after_played: Sequence[str],
+           pv_after_best: Sequence[str],
+           last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """A caption that gives a weak reason said again, or None when nothing needs saying again."""
+    facts = dict(fen_before=fen_before, played_san=played_san, best_san=best_san,
+                 pv_after_played=pv_after_played, pv_after_best=pv_after_best,
+                 last_capture=last_capture)
+    try:
+        settled = _settle_going_back(caption or "", **facts)
+    except ValueError:
+        return None
+    said = _reword(settled, **facts)
+    if said is None and settled != (caption or ""):
+        best = _parse(chess.Board(fen_before), best_san)
+        return {"kind": None, "caption": settled, "arrows": [_arrow(best, "blue")] if best else []}
+    return said
+
+
+def _reword(caption: Optional[str], *, fen_before: str, played_san: str,
            best_san: Optional[str], pv_after_played: Sequence[str],
            pv_after_best: Sequence[str],
            last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:

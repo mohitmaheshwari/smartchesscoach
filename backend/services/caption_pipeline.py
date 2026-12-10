@@ -7561,6 +7561,8 @@ def move_is_undone(fen_before, played_san, pv_after_played, within=6):
     piece = board.piece_at(move.from_square)
     if piece is None:
         return None
+    if board.is_capture(move):
+        return None                        # it took something: the trip paid for itself
     home = move.from_square
     standing_on = move.to_square
     board.push(move)
@@ -7572,6 +7574,8 @@ def move_is_undone(fen_before, played_san, pv_after_played, within=6):
         if step.to_square == standing_on:
             return None                    # it was captured; it never went home
         if step.from_square == standing_on:
+            if board.is_capture(step):
+                return None                # it took something on the way
             if step.to_square == home:
                 return {
                     "piece": chess.piece_name(piece.piece_type),
