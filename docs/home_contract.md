@@ -42,7 +42,7 @@ All use the login cookie. `POST /api/coach/play/chat` `{"session_id": null, "mes
 | `teach` | What to show on the board, or `null` | Two types, below. When null, show no board. |
 | `focus` | `{title, what_to_do, why, since, href}` or `null` | What we're working on. `why`, `since`, `href` may be null. |
 | `news` | 0 to 3 of `{text, href}` | "Since we last met". Leave the section out when empty. |
-| `noticed` | 0 to 2 of `{kind, text, href}`; kind is `good` or `habit`; `href` may be null | Put `good` first. Leave out when empty. |
+| `noticed` | 0 to 2 of `{kind, text, href}`; kind is `good` or `habit`; `href` may be null | Put `good` first. Leave out when empty. A student who played in the last 30 days has at least one line here or in `news`. |
 | `more` | 2 to 4 of `{key, label, href}` | The quiet links. `key: "talk"` has no `href`: open the chat. |
 | `updating` | Always false in the first release (no AI) | Nothing to do. If it's ever true, ask again ONCE after 15 seconds, and never while the student is in the middle of a board. |
 | `decided_by` | Always `plain` in the first release | Don't print. |

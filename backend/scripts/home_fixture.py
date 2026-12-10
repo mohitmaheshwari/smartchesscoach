@@ -43,6 +43,23 @@ def asha(**game):
     return db
 
 
+def noticed():
+    """The same student, who also did something good in that game."""
+    db = asha()
+    t.good_move(db)
+    return db
+
+
+def back_again():
+    """Here two days ago, and has won a game since."""
+    db = noticed()
+    db.games.rows.append({**db.games.rows[0], "game_id": "g2", "result": "1-0", "user_color": "black",
+                          "played_at_utc": t.NOW - t.timedelta(hours=3)})
+    db.games.rows[-1]["result"] = "0-1"                # won, with Black
+    db.users.rows[0]["home_coach"]["seen_at"] = (t.NOW - t.timedelta(days=2)).isoformat()
+    return db
+
+
 def pins(**pool):
     db = fresh()
     t.missed(db, "pin")
@@ -60,12 +77,13 @@ def steps(db, *answers, pid="game_g1_m4"):
 
 def homes():
     db = fresh(); t.student(db)
-    out = {"beginner_no_games": t.home(db), "regular_student": t.home(asha())}
+    out = {"beginner_no_games": t.home(db), "regular_student": t.home(noticed())}
     db = asha(); t.run(hc.position_hint(db, "asha", "game_g1_m4")); steps(db, ("move", {"move": "d1e2"}))
     out["just_finished"] = t.home(db)
     db = fresh(); t.student(db, self_assessed_level="plays_regularly"); out["plays_but_no_games_yet"] = t.home(db)
     out["from_the_diagnostic"] = t.home(pins())
     out["a_game_just_played"] = t.home(asha(days=0.1, result="1-0"))
+    out["back_after_two_days"] = t.home(back_again())
     return out
 
 
@@ -73,7 +91,7 @@ def position_answers():
     play, reply, thought = (lambda m: ("move", {"move": m})), (lambda m: ("reply", {"move": m})), ("thought", {"choice": "miscounted"})
     dx = dict(pid="dx:pin:pin1")
     return {
-        "right": steps(asha(), play("d1e2")),
+        "right": steps(asha(), play("f3g1")),
         "not_yet_then_play_their_reply": steps(asha(), play("f3d4")),
         "the_same_move_as_in_the_game": steps(asha(), play("f3g5")),
         "reply_found_then_one_question": steps(asha(), play("f3g5"), reply("d8g5")),

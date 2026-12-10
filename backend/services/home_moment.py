@@ -35,10 +35,7 @@ SAFETY, THREATS, TACTIC = "piece_safety", "opponent_threats", "missed_tactic"
 
 ABOUT = {SAFETY: "Keeping your pieces safe", THREATS: "Seeing what they threaten",
          TACTIC: "Spotting what you can win"}
-# Asked before anything is given away: not what they played in the game, and not
-# what was wrong with it. Help is for the hint, and the story comes after they move.
-ASK = {SAFETY: "Pick a knight, bishop, rook or queen. Where would you move it?"}
-HINT = {SAFETY: "Pick a piece, then look hard at the square it's going to. Could anything of theirs take it there?",
+HINT = {SAFETY: "Look hard at the square your piece is going to. Could anything of theirs take it there?",
         TACTIC: "Check every capture first, then every check."}
 
 # What each tap means. "unsure" is a real answer and means we don't know.
@@ -150,9 +147,29 @@ def _legal(fen: Optional[str]) -> bool:
 # ---------------------------------------------------------------------------
 # drawing it
 # ---------------------------------------------------------------------------
+def _ask(s: Mapping[str, Any]) -> str:
+    """Why we're looking at this one, without giving it away: which piece they
+    moved, but not where to, and not what was wrong with it. Help is for the
+    hint, and the story comes after they move."""
+    board = chess.Board(s["fen"])
+    uci = op._as_uci(s["fen"], s.get("played_before_uci") or s.get("played_before") or "")
+    if not uci:
+        return "What would you play?"
+    if s["topic_key"] != SAFETY:
+        return "I'd have played something else here. What would you play?"
+    piece = board.piece_at(chess.parse_square(uci[:2]))
+    name = chess.piece_name(piece.piece_type)
+    which = f"your {name}" if len(board.pieces(piece.piece_type, piece.color)) == 1 else f"your {name} from {uci[:2]}"
+    for m in board.legal_moves:                        # is there somewhere else to put it?
+        if m.uci()[:2] == uci[:2] and m.uci()[2:4] != uci[2:4] \
+                and op.grade_attempt({"topic_key": SAFETY, "fen": s["fen"]}, m.uci())["verdict"] == "met":
+            return f"You moved {which}. I'd have put it somewhere else. Where would you put it?"
+    return f"You moved {which}. I'd have left it where it was. What would you play?"
+
+
 def _first_step(s: Mapping[str, Any]) -> Dict[str, Any]:
     board = chess.Board(s["fen"])
-    return {"step": "move", "ask": dt.ask(s) if s.get("diagnostic") else ASK.get(s["topic_key"], "What would you play?"),
+    return {"step": "move", "ask": dt.ask(s) if s.get("diagnostic") else _ask(s),
             "fen": s["fen"],
             "side_to_move": _colour(board.turn), "input": "move", "choices": None}
 

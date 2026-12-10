@@ -370,6 +370,65 @@ def test_news_is_only_what_is_new(db):
     assert home(db)["news"]                           # still news a moment later, on the same visit
 
 
+def good_move(db, uid="asha", game="g1", n=9):
+    """Their rook stood unguarded on d5, and Asha's bishop took it."""
+    db.move_observations.rows.append({
+        "user_id": uid, "game_id": game, "move_number": n, "fen_before": LOOSE_ROOK, "move_san": "Bxd5",
+        "move_uci": "c4d5", "color": "white", "derived_at": NOW, "punished_opponent_blunder": True})
+
+
+LOOSE_ROOK = "r5k1/ppp2ppp/8/3r4/2B5/8/PPP2PPP/R3R1K1 w - - 0 18"
+
+
+def test_a_good_move_of_theirs_is_noticed(db):
+    student(db); with_game(db, days=9); good_move(db)
+    assert home(db)["noticed"] == [{"kind": "good", "text": "You spotted that their rook was loose and took it.",
+                                    "href": "/game/g1?move=9"}]
+
+
+def test_a_guarded_piece_was_not_loose():
+    from services.caption_pipeline import build_strength_note
+    note = build_strength_note("punished_opponent_blunder", {
+        "fen_before": "r5k1/pp3ppp/2p5/3r4/2B5/8/PPP2PPP/R3R1K1 w - - 0 18", "move_san": "Bxd5", "move_uci": "c4d5"})
+    assert "loose" not in note["text"]
+
+
+@pytest.mark.parametrize("game,line", [
+    ({"result": "1-0"}, "You won your last game, with White."),
+    ({"result": "1/2-1/2"}, "You drew your last game, with White."),
+    ({"result": "0-1"}, "You lost your last game, with White. I've read it, so we can look at it together.")])
+def test_a_student_with_recent_games_always_gets_one_true_personal_line(db, game, line):
+    student(db); with_game(db, days=3, **game)
+    got = home(db)
+    assert [n["text"] for n in got["noticed"]] == [line]                      # first visit, nothing else to say
+    db.users.rows[0]["home_coach"]["seen_at"] = (NOW - timedelta(days=2)).isoformat()
+    got = home(db)
+    assert got["noticed"] or got["news"]                                       # back again, with nothing new
+
+
+def test_the_greeting_says_which_games_were_read(db):
+    student(db); with_game(db, days=3); with_game(db, days=2, game_id="g2")
+    assert home(db)["greeting"] == "Good to see you, Asha. I've read your last two games."
+    db.users.rows[0]["home_coach"]["seen_at"] = (NOW - timedelta(days=1)).isoformat()
+    assert home(db)["greeting"] == "Good to see you, Asha."                    # said once, not every visit
+
+
+def test_a_game_not_read_yet_is_not_called_read(db):
+    student(db); with_game(db, days=3); with_game(db, days=2, game_id="g2", is_analyzed=False)
+    assert home(db)["greeting"] == "Good to see you, Asha."
+
+
+def test_the_question_says_which_piece_and_nothing_more():
+    def ask(fen, played):
+        return hm.view(_moment(hm.SAFETY, fen, played_before_uci=played))["step"]["ask"]
+    assert ask(FEN, "f3g5") == "You moved your knight from f3. I'd have put it somewhere else. Where would you put it?"
+    one = FEN.replace("RNBQK2R", "R1BQK2R")
+    assert ask(one, "f3g5") == "You moved your knight. I'd have put it somewhere else. Where would you put it?"
+    # Every square it can reach loses it, so "where would you put it?" has no answer.
+    assert ask("4k3/8/8/8/p7/3p4/8/N3K3 w - - 0 1", "a1b3") == (
+        "You moved your knight. I'd have left it where it was. What would you play?")
+
+
 def test_enough_for_now(db):
     student(db); with_game(db, days=9)
     now = NOW
