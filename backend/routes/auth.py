@@ -1180,8 +1180,20 @@ async def get_me(request: Request, user: User = Depends(get_current_user)):
     """
     payload = user.model_dump()
     # Settings offers a password change only to someone who has a password.
-    pw = await db.users.find_one({"user_id": user.user_id, "password_hash": {"$exists": True}}, {"_id": 1})
-    payload["has_password"] = pw is not None
+    # The link states ride along in the same read rather than costing a second.
+    from services import platform_account as pa
+
+    doc = await db.users.find_one(
+        {"user_id": user.user_id},
+        {"_id": 0, "password_hash": 1, **pa.LINK_STATE_PROJECTION},
+    ) or {}
+    payload["has_password"] = "password_hash" in doc
+    # The platforms whose stored name we already know is not there. The connect
+    # form fills itself in from the stored names and treats a stored name as
+    # already checked, so without this a student whose saved name is wrong is
+    # never told: they only ever see an import fail. See
+    # services/platform_account.dead_links.
+    payload["dead_links"] = pa.dead_links(doc)
     session = getattr(request.state, "view_as", None)
     if session:
         payload["viewing_as"] = session

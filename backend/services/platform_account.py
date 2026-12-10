@@ -71,6 +71,50 @@ LINK_STATE_FIELD = {
     LICHESS: "lichess_link_state",
 }
 
+#: The stored username each platform's link state belongs to.
+USERNAME_FIELD = {
+    CHESSCOM: ("chess_com_username", "chesscom_username"),
+    LICHESS: ("lichess_username",),
+}
+
+#: What the projection needs to answer dead_links().
+LINK_STATE_PROJECTION = {
+    "chesscom_link_state": 1, "lichess_link_state": 1,
+    "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1,
+}
+
+
+def stored_username(user_doc: dict, platform: str) -> Optional[str]:
+    for field in USERNAME_FIELD.get(platform, ()):
+        value = (user_doc or {}).get(field)
+        if value:
+            return value
+    return None
+
+
+def dead_links(user_doc: dict) -> list:
+    """The platforms whose stored name the platform itself says is not there.
+
+    Why the page needs this (2026-12-09): one student had "p" and "u" saved
+    before anything checked them. The connect form fills itself from the
+    stored names, treats a name it already has as linked, and so skips the
+    check entirely -- the student pressed the button and learned nothing
+    except that an import had failed. A name we KNOW is not there has to be
+    said plainly, before any import runs.
+
+    Name-scoped like the sync's own gate: a state left over from a name the
+    student has since changed means nothing.
+    """
+    out = []
+    for platform, field in LINK_STATE_FIELD.items():
+        state = (user_doc or {}).get(field) or {}
+        if state.get("state") != NOT_FOUND:
+            continue
+        stored = stored_username(user_doc, platform)
+        if stored and str(state.get("username") or "").lower() == stored.lower():
+            out.append(platform)
+    return out
+
 # Short on purpose. A student is watching this run before anything else can
 # happen, and the fallback on a slow platform is UNAVAILABLE, which keeps their
 # name rather than losing it.

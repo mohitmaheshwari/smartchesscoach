@@ -150,6 +150,9 @@ export default function ActivationHub({ startAt = "welcome" }) {
     const reading = {
       scene: "reading", gameId: first.game_id, wasLoss: first.was_loss,
       found: got.found, detected: got.detected, readingSince: Date.now(),
+      // One site imported and the other saved name is not there. The student
+      // sees their games plus a line about the dead name, never a failure.
+      note: got.note || "",
     };
     update(reading);
     // /onboarding always opens on the games. From here on the lesson lives at
@@ -230,6 +233,7 @@ export default function ActivationHub({ startAt = "welcome" }) {
           gameId={lesson.gameId}
           wasLoss={lesson.wasLoss}
           found={lesson.found}
+          note={lesson.note}
           since={lesson.readingSince}
           onOpen={() => update({ scene: "discovery" })}
           onStart={() => update({ scene: "start" })}

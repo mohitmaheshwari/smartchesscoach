@@ -220,7 +220,17 @@ _WEAK = (
                r" The same piece on a square that attacks more things is the better move\."
                r"(?: You attack [a-h][1-8] (?:as often as|more often than) they defend it\."
                r"(?: One more attacker wins it\.| That is how a weak pawn falls\.)?)?"),
+    # a square described, and nothing said about what the move does from there
+    re.compile(r" — it puts your knight on a square where (?:your \w+ on [a-h][1-8] defends it and"
+               r" no enemy pawn attacks it|no pawn can chase it away)\."),
+    re.compile(r" — it trades their \w+\."),
 )
+
+# Good habits, said about any move that fits: only when nothing more is proved.
+_CENTER = re.compile(r" — it moves into the middle, where it takes squares away from their pieces\.")
+_DEVELOP = re.compile(r" — it brings a new piece into the game\.")
+_SLOW_PAWN = re.compile(r" — (?P<tip>In the opening, a slow pawn move wastes time — bring a piece out "
+                        r"toward the middle instead\.)")
 
 
 # "it attacks the X on Y": true, but Y has to be what is really under threat.
@@ -287,7 +297,11 @@ def _reply_wins(before, played, best, pv_after_played, pv_after_best=()) -> Opti
     reply_san, lost = after.san(reply), _at(after, target)
     held = before.attackers(us, target)
     still = after.attackers(us, target)
-    if target == played.to_square:
+    if target == played.to_square and 100 <= gain < 200 and _worth(after, target) >= 300:
+        text = f"After the trades on {chess.square_name(target)} you are a pawn down."
+        if before.is_capture(played):
+            return None
+    elif target == played.to_square:
         text = f"{reply_san} takes your {lost}."
     elif played.from_square in held and played.to_square not in still:
         text = (f"Your {_name(before, played.from_square)} was guarding the {lost}. "
@@ -340,6 +354,24 @@ def _better_takes(before, best, pv_after_best=(), last_capture=None) -> Optional
 def _material(board: chess.Board, side: chess.Color) -> int:
     return sum(len(board.pieces(kind, side)) * PIECE_VALUE_CP.get(kind, 0)
                for kind in chess.PIECE_TYPES)
+
+
+def _why_trade(before: chess.Board, sq: int) -> Optional[str]:
+    """Why trading off their piece there helps; None when the board does not say."""
+    us, prize = before.turn, _name(before, sq)
+    if not before.is_check():
+        passed = _passed(before)
+        for move in passed.legal_moves:
+            if move.from_square != sq:
+                continue
+            passed.push(move)
+            mate = passed.is_checkmate()
+            passed.pop()
+            if mate:
+                return f". Their {prize} was threatening checkmate"
+    if prize in ("queen", "rook") and _material(before, us) - _material(before, not us) >= 100:
+        return ". You are ahead, so trading helps you"
+    return None
 
 
 def _better_trade(before, best, pv_after_best, last_capture=None) -> Optional[Dict[str, Any]]:
@@ -404,12 +436,10 @@ def _better_trade(before, best, pv_after_best, last_capture=None) -> Optional[Di
             return said("doubles_pawns",
                         f"it takes the {prize}{back}. After {retake_san}, "
                         f"they have two pawns stuck on one file")
-    ahead = _material(before, us) - _material(before, not us)
     if prize != "pawn" and mine != "pawn" and not back:
         words = f"it trades {prize}s" if prize == mine else f"it trades your {mine} for their {prize}"
-        if ahead >= 100 and prize in ("queen", "rook"):
-            words += ". You are ahead, so trading helps you"
-        return said("trade", words)
+        why = _why_trade(before, sq)
+        return said("trade", words + why) if why else None
     return said("takes_back", f"it takes the {prize} back") if back else None
 
 
@@ -449,6 +479,17 @@ def _better_attacks(before, best, pv_after_best) -> Optional[Dict[str, Any]]:
             after.pin(not us, hit[0])):
         return {"kind": "better_attacks", "squares": [chess.square_name(hit[0])],
                 "better": f"it pins {names} to their king",
+                "arrows": [_arrow(best, "blue"),
+                           _arrow(chess.Move(best.to_square, hit[0]), "blue")]}
+    same = after.piece_type_at(best.to_square)
+    if (same != chess.PAWN and len(hit) == 1 and after.piece_type_at(hit[0]) == same
+            and after.attackers(us, best.to_square)
+            and best.to_square in after.attacks(hit[0])):
+        why = _why_trade(before, hit[0])
+        if why is None:
+            return None
+        return {"kind": "better_attacks", "squares": [chess.square_name(hit[0])],
+                "better": f"it offers to trade {chess.piece_name(same)}s{why}",
                 "arrows": [_arrow(best, "blue"),
                            _arrow(chess.Move(best.to_square, hit[0]), "blue")]}
     return {"kind": "better_attacks", "squares": [chess.square_name(sq) for sq in hit],
@@ -746,7 +787,69 @@ def _better_reason(before, played, best, pv_after_played, pv_after_best,
             or _check_answered(before, played, best, pv_after_played, pv_after_best)
             or _better_attacks(before, best, pv_after_best)
             or _keeps_pin(before, played, best)
+            or _better_guards(before, played, best, pv_after_played)
+            or _moves_to_safety(before, played, best)
             or _better_hits_a_pawn(before, best))
+
+
+def _better_guards(before, played, best, pv_after_played) -> Optional[Dict[str, Any]]:
+    """In the stored line they win something the better move would have guarded."""
+    us, line = before.turn, list(pv_after_played or [])[:3]
+    boards, instead = _after(before, played, line), _after(before, best)[0]
+    for ply in (0, 2):
+        if len(boards) <= ply + 1:
+            break
+        take = _parse(boards[ply], line[ply])
+        sq = take.to_square
+        if (not boards[ply].is_capture(take) or boards[ply].is_en_passant(take)
+                or sq in (played.to_square, best.to_square, best.from_square)
+                or before.piece_at(sq) is None or before.piece_at(sq).color != us
+                or sq in before.attacks(best.from_square)
+                or sq not in instead.attacks(best.to_square)
+                or before.piece_at(sq) != boards[ply].piece_at(sq)
+                or legal_exchange_gain(boards[ply], sq, not us, first_move=take) < 100):
+            continue
+        # They could take it there too, and would win nothing by it.
+        same = next((m for m in instead.legal_moves if m.to_square == sq
+                     and instead.is_capture(m) and instead.piece_type_at(m.from_square)
+                     == boards[ply].piece_type_at(take.from_square)), None)
+        if same is not None and legal_exchange_gain(instead, sq, not us, first_move=same) < 100:
+            return {"kind": "guards", "better": f"it guards the {_at(before, sq)}",
+                    "arrows": [_arrow(best, "blue"), _arrow(chess.Move(best.to_square, sq), "blue")]}
+    return None
+
+
+def _moves_to_safety(before, played, best) -> Optional[Dict[str, Any]]:
+    """The better move rescues a piece they could take; the move played does not."""
+    us, kind = before.turn, before.piece_type_at(best.from_square)
+    if kind in (chess.PAWN, chess.KING) or before.is_check() or before.is_capture(best):
+        return None
+    if _capture_threats(before, not us).get(best.from_square, 0) < MIN_THREAT_CP:
+        return None
+    after, instead = _after(before, played)[0], _after(before, best)[0]
+    here = played.to_square if played.from_square == best.from_square else best.from_square
+    if (_capture_threats(instead, not us).get(best.to_square, 0) >= 100
+            or _capture_threats(after, not us).get(here, 0) < MIN_THREAT_CP):
+        return None
+    return {"kind": "saves", "better": f"it moves your {chess.piece_name(kind)} to safety",
+            "arrows": [_arrow(best, "blue")]}
+
+
+def _castles_next(before, best, pv_after_best) -> Optional[Dict[str, Any]]:
+    """The better move clears the way to castle, and the engine's own line then castles."""
+    us, kind = before.turn, before.piece_type_at(best.from_square)
+    if kind not in (chess.BISHOP, chess.KNIGHT) or not before.has_castling_rights(us):
+        return None
+    home = 0 if us == chess.WHITE else 7
+    if chess.square_rank(best.from_square) != home:
+        return None
+    line = _line(before, best, pv_after_best)
+    castles = any(san.startswith("O-O") for san in line[1::2])
+    ready = any(before.is_castling(m) for m in before.legal_moves)
+    if not castles or ready:
+        return None
+    return {"kind": "castles_next", "better": "it gets your king ready to castle",
+            "arrows": [_arrow(best, "blue")]}
 
 
 _FORK = re.compile(r"forking your \w+ on ([a-h][1-8]) and \w+ on ([a-h][1-8])")
@@ -868,10 +971,50 @@ def _only_the_better_move(before, played, best, reason: Optional[Dict[str, Any]]
     return f"You played {before.san(played)}; {best_san} was stronger{why}."
 
 
+# True of the position, and not why the move was a mistake: "Your rook on f1 has very
+# little room" on a card about h3.
+_BESIDE = re.compile(
+    r" ?(?:Your \w+ on (?P<sq>[a-h][1-8]) (?:has very little room|is out alone — your other "
+    r"pieces haven't joined the fight|is alone in opponent territory with no defender)"
+    r"|Your king on [a-h][1-8] has lost \d of its pawn shelter"
+    r"|Their rooks can see each other; yours cannot yet"
+    r"|The [a-h]-file is open and opponent's \w+ controls it"
+    r"|\d+ of your pieces are still on your side of the board)\.")
+
+
+def _drop_what_is_beside_the_point(text: str, *, fen_before, played_san, best_san,
+                                   pv_after_played, pv_after_best, last_capture=None):
+    """(caption, arrows or None) without a fact that has nothing to do with the mistake."""
+    found = _BESIDE.search(text)
+    if not found:
+        return text, None
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None or played == best:
+        return text, None
+    facts = dict(fen_before=fen_before, played_san=played_san, best_san=best_san,
+                 pv_after_played=pv_after_played, pv_after_best=pv_after_best,
+                 last_capture=last_capture)
+    mine, better = before.san(played), before.san(best)
+    rest = re.sub(r"\s+", " ", _BESIDE.sub("", text)).strip()
+    # "Ng6. Rxf1+ was better — it trades rooks." reads as two moves in a row.
+    rest = re.sub(rf"^{re.escape(mine)}\. (?={re.escape(better)} was better)", "", rest)
+    rest = re.sub(rf"(?<=\.) {re.escape(mine)}\.$", "", rest)
+    if rest == f"{better} was better.":
+        rest = f"You played {mine}; {better} was stronger."
+    if not rest or rest == f"{mine}.":
+        rest = f"You played {mine}; {better} was stronger."
+    filled, arrows = _fill_a_bare_card(rest, **facts)
+    if filled == rest and _BARE.match(rest) and found["sq"] and (
+            chess.parse_square(found["sq"]) == played.to_square):
+        return text, None                        # the move put the piece there: that is why
+    return filled, arrows
+
+
 # A card that only names the better move: "Nd5 was a mistake. h4 was better."
 _BARE = re.compile(
-    r"^(?:(?P<grade>(?P<san>\S+) was (?:a (?:big |serious )?mistake|the mistake here"
-    r"|not the best move))\. (?P<b1>\S+) was better\."
+    r"^(?:(?P<grade>(?P<san>\S+) (?:was|is) (?:a (?:\w+ )?mistake|an inaccuracy"
+    r"|the mistake here|not the best move))\. (?P<b1>\S+) was better\."
     r"|You played \S+; (?P<b2>\S+) was (?:stronger|the stronger move here)\.)$")
 
 
@@ -888,7 +1031,7 @@ def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_p
     grade = (said["grade"] if said else None) or f"You played {before.san(played)}"
     reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
                          last_capture)
-    if reason and _same_either_way(reason, before, played, best, pv_after_played):
+    if reason and _same_either_way(reason, before, played, best):
         return text, None
     if reason and reason.get("better"):
         lead = f"{grade}. " if said and said["grade"] else ""
@@ -928,20 +1071,10 @@ def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_p
             [_arrow(reply, "red"), _arrow(best, "blue")])
 
 
-def _same_either_way(reason, before, played, best, pv_after_played) -> bool:
-    """Nothing separates the two moves: both take the same man, or their taking it is a trade."""
-    if reason.get("better"):
-        return before.is_capture(played) and played.to_square == best.to_square
-    if reason["kind"] != "reply_wins":
-        return False
-    boards = _after(before, played, list(pv_after_played or [])[:3])
-    if len(boards) < 2 or before.is_capture(played):
-        return False
-    reply = _parse(boards[0], list(pv_after_played)[0])
-    # "takes your knight" when the knight's loss is mostly won back is a trade, not a loss.
-    return (reply.to_square == played.to_square and _worth(boards[0], reply.to_square) >= 300
-            and legal_exchange_gain(boards[0], reply.to_square, not before.turn,
-                                    first_move=reply) < 200)
+def _same_either_way(reason, before, played, best) -> bool:
+    """Both moves take the same man, so taking it does not tell them apart."""
+    return bool(reason.get("better")) and before.is_capture(played) and (
+        played.to_square == best.to_square)
 
 
 # "it puts your rook on a line where none of your own pawns are in the way."
@@ -1094,6 +1227,10 @@ def _what_follows(before, played, best, pv_after_played, pv_after_best):
             more = legal_exchange_gain(at, then.to_square, not us, first_move=then)
             if then.to_square == played.to_square:
                 more -= _worth(before, then.to_square)
+            ours = _parse(boards[1], line[1])
+            if (ours.to_square == then.to_square and boards[1].is_capture(ours)
+                    and _takes_net(before, boards) < 200):
+                more = 0                         # they are only taking back
         if more > max(gain, 99) and _takes_net(before, boards) >= max(gain, 0) + 100:
             return (f"{lead} After {_plain_san(boards[1], line[1])}, "
                     f"{at.san(then).rstrip('+#')} takes your {_at(at, then.to_square)}."), True
@@ -1181,7 +1318,9 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
                  pv_after_played=pv_after_played, pv_after_best=pv_after_best,
                  last_capture=last_capture)
     try:
-        settled, shown = _settle_open_line(caption or "", **facts)
+        stripped, shown = _drop_what_is_beside_the_point(caption or "", **facts)
+        settled, line_shown = _settle_open_line(stripped, **facts)
+        shown = line_shown or shown
         settled = _name_the_better_move(_settle_going_back(settled, **facts), **facts)
     except ValueError:
         return None
@@ -1198,7 +1337,8 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
     if said is None and settled != (caption or ""):
         best = _parse(chess.Board(fen_before), best_san)
         if shown:
-            return {"kind": "open_line", "caption": settled, "arrows": shown}
+            return {"kind": "open_line" if line_shown else "filled", "caption": settled,
+                    "arrows": shown}
         return {"kind": None, "caption": settled, "arrows": [_arrow(best, "blue")] if best else []}
     return said
 
@@ -1217,6 +1357,8 @@ def _reword(caption: Optional[str], *, fen_before: str, played_san: str,
     text = _tidy(text, before, best)
     weak = next((rx for rx in _WEAK if rx.search(text)), None)
     if weak is None:
+        weak = next((rx for rx in (_CENTER, _DEVELOP, _SLOW_PAWN) if rx.search(text)), None)
+    if weak is None:
         weak = _ATTACKS if _misses_the_point(
             text, before, played_san, best_san, pv_after_played, pv_after_best) else None
     if weak is None and best is not None and _overpromises(text, before, best):
@@ -1227,15 +1369,34 @@ def _reword(caption: Optional[str], *, fen_before: str, played_san: str,
     if weak is _TAKES:
         # What it takes is true; only the promise after it is not.
         bare = _TAKES.sub(lambda m: f"{m['lead']}{m['check'] or ''}.", text).strip()
+        if ("that was attacking" not in text
+                and before.piece_type_at(best.to_square) != chess.PAWN) and any(
+                m.to_square == best.to_square for m in _after(before, best)[0].legal_moves):
+            bare = weak.sub(".", text).strip()   # a trade, and no word on why it helps
     else:
         bare = weak.sub(".", text).strip()
     reason = (_answers_it(text, before, played, best, pv_after_played)
               if played and best else None) or real_reason(
         fen_before, played_san, best_san, pv_after_played, pv_after_best, last_capture)
-    if reason and weak is _TAKES and not reason.get("better") and _PLAYED_SAID.search(text):
+    if reason and not reason.get("better") and _PLAYED_SAID.search(text):
         # The caption already says what the move played lost.
-        reason = (_better_takes(before, best, pv_after_best, last_capture)
-                  or _better_trade(before, best, pv_after_best, last_capture))
+        if weak is _TAKES:
+            reason = (_better_takes(before, best, pv_after_best, last_capture)
+                      or _better_trade(before, best, pv_after_best, last_capture))
+        elif weak is not _ATTACKS and weak is not _WEAK[0]:
+            reason = _better_reason(before, played, best, pv_after_played, pv_after_best,
+                                    last_capture)
+    if reason is None and weak in (_CENTER, _DEVELOP, _SLOW_PAWN) and best is not None:
+        reason = _castles_next(before, best, pv_after_best)
+    if reason is None and weak is _SLOW_PAWN:
+        tip = weak.search(text)["tip"]
+        return {"kind": None, "caption": f"{weak.sub('.', text).strip()} {tip}",
+                "arrows": [_arrow(best, "blue")] if best else []}
+    if reason is None and (weak is _DEVELOP or weak is _CENTER and best is not None
+                           and before.fullmove_number <= 20
+                           and before.piece_type_at(best.from_square) == chess.PAWN):
+        return None if text == (caption or "") else {
+            "kind": "tidied", "caption": text, "arrows": None}
     if reason is None:
         return {"kind": None, "caption": bare, "arrows": [_arrow(best, "blue")] if best else []}
     if reason.get("better"):
