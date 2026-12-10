@@ -75,7 +75,7 @@ from services.severity import classify_severity_practical
 #
 # v9, 2026-12-10: a win that let a quicker mate go by is no longer titled
 # "A clean win".
-SCHEMA_VERSION = "game_story.v9"
+SCHEMA_VERSION = "game_story.v10"
 
 MAX_MOMENTS = 3          # the headline plus two
 MAX_SPANS = 2
