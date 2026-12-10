@@ -1125,6 +1125,38 @@ class TestAWeakWhyIsSaidAgain:
                         "6k1/8/8/8/8/8/8/6K1 w - - 0 1", "Qd5+", "f5+").count("wins the queen") == 1
 
 
+class TestAMoveLateAndAPawnThatRuns:
+    def test_the_bishop_gets_there_a_move_late(self):
+        said = cr.real_reason("rnbqk2r/pp2bp2/2p2p1p/3p4/3P4/2N2N2/PPP1QPPP/2KR1B1R b kq - 1 9",
+                              "Bf5", "Be6", ["Nh4", "Be6", "f4", "Qd6"], ["Nh4", "Nd7", "Qf3"])
+        assert said["played"] == "After Nh4, your bishop goes to e6 anyway, so you lost a move."
+
+    def test_the_rook_stood_in_front_of_its_own_pawn(self):
+        said = cr.real_reason("6k1/5p1p/2N5/1p1p1p2/3R4/p5KP/2P2PP1/r7 b - - 0 34", "a2", "Rb1",
+                              ["Nb4", "Rc1", "Kh2", "Kg7"], ["Rxd5", "a2", "Rd8+", "Kg7"])
+        assert said["better"] == "it gets your rook out of the way, so your pawn on a3 can run"
+
+
+class TestAwayWithCheck:
+    FEN = "1r3rk1/p1pnqpp1/b1N1p2p/3pP3/2p5/1PN1P3/P1PQ1PPP/2KR3R b - - 3 16"
+
+    def test_the_queen_leaves_with_check_and_saves_the_rook(self):
+        said = cr.reword("Qg5 was a big mistake. Qa3+ was better. After Qg5, the exchange on b8 "
+                         "costs you a rook for a knight. You attack a2 as often as they defend it. "
+                         "One more attacker wins it.", fen_before=self.FEN, played_san="Qg5",
+                         best_san="Qa3+", pv_after_played=["f4", "Qh4", "g3", "Qh5"],
+                         pv_after_best=["Kb1", "Rb6", "Nd4", "c5"])
+        assert said["caption"] == (
+            "Qg5 was a big mistake. Qa3+ was better \u2014 it moves your queen away with check, so "
+            "you have time to save the rook on b8. After Qg5, the exchange on b8 costs you a rook "
+            "for a knight.")
+
+    def test_no_second_piece_to_save(self):
+        assert cr._gets_away_with_check(
+            chess.Board(self.FEN.replace("1r3rk1", "5rk1")), chess.Move.from_uci("e7g5"),
+            chess.Move.from_uci("e7a3"), ["Kb1", "Kh8"]) is None
+
+
 class TestABlackPlayersOwnMate:
     """`eval_after` is +10000 for any delivered mate; a Black one is not a loss."""
 
