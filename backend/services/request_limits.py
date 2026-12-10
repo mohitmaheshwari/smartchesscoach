@@ -19,8 +19,6 @@ from typing import Any, Callable, Optional
 # Every address costs a few hundred bytes; past this the oldest is forgotten.
 MAX_CALLERS = 10_000
 
-UNKNOWN_CALLER = "unknown"
-
 
 def _as_caller(address: Any) -> Optional[str]:
     """A network address in one spelling, or None when it is not one."""
@@ -37,20 +35,26 @@ def _as_caller(address: Any) -> Optional[str]:
     return str(ipaddress.ip_network((int(ip), 64), strict=False))
 
 
-def caller_address(request: Any) -> str:
+def caller_address(request: Any) -> Optional[str]:
     """The address our own web server saw.
 
     nginx sets X-Real-IP to $remote_addr on every /api call, replacing
     whatever was sent. X-Forwarded-For is never read: nginx only appends to
     it, so its first entry is whatever the caller typed.
+
+    None when nobody told us who is calling. Without X-Real-IP every call
+    comes from nginx's own address, and counting those together would shut
+    the form for everyone at once.
     """
     headers = getattr(request, "headers", None) or {}
     client = getattr(request, "client", None)
-    return (
-        _as_caller(headers.get("x-real-ip"))
-        or _as_caller(getattr(client, "host", None))
-        or UNKNOWN_CALLER
-    )
+    seen = _as_caller(headers.get("x-real-ip"))
+    if seen:
+        return seen
+    host = _as_caller(getattr(client, "host", None))
+    if host is None or ipaddress.ip_network(host).is_private:
+        return None
+    return host
 
 
 class RequestLimit:
@@ -70,7 +74,9 @@ class RequestLimit:
         # caller -> [window start, used]; oldest window first.
         self._used: "OrderedDict[str, list]" = OrderedDict()
 
-    def allow(self, caller: str, cost: int = 1) -> bool:
+    def allow(self, caller: Optional[str], cost: int = 1) -> bool:
+        if caller is None:
+            return True
         now = self._clock()
         entry = self._used.get(caller)
         if entry is None or now - entry[0] >= self.window_seconds:

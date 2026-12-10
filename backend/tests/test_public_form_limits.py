@@ -221,10 +221,12 @@ def test_a_caller_whose_window_restarts_is_not_the_oldest():
 @pytest.mark.parametrize("headers, host, expected", [
     ({"x-real-ip": "203.0.113.7"}, "172.18.0.1", "203.0.113.7"),
     ({"x-real-ip": "203.0.113.7", "x-forwarded-for": "1.2.3.4"}, None, "203.0.113.7"),
-    ({"x-forwarded-for": "1.2.3.4"}, "172.18.0.1", "172.18.0.1"),
-    ({"x-real-ip": "not an address"}, "172.18.0.1", "172.18.0.1"),
+    ({"x-forwarded-for": "1.2.3.4"}, "172.18.0.1", None),
+    ({"x-real-ip": "not an address"}, "172.18.0.1", None),   # only our own nginx
+    ({}, "127.0.0.1", None),
+    ({}, "8.8.8.8", "8.8.8.8"),
     ({"x-real-ip": "::ffff:203.0.113.7"}, None, "203.0.113.7"),
-    ({}, None, "unknown"),
+    ({}, None, None),
 ])
 def test_the_caller_is_the_address_our_own_web_server_saw(headers, host, expected):
     from services.request_limits import caller_address
@@ -248,7 +250,16 @@ def test_one_home_connection_is_one_caller_on_the_newer_addresses_too():
 def test_a_request_with_no_address_at_all_still_works():
     from services.request_limits import caller_address
 
-    assert caller_address(SimpleNamespace()) == "unknown"
+    assert caller_address(SimpleNamespace()) is None
+
+
+def test_if_nginx_stops_saying_who_is_calling_the_form_stays_open(client, db):
+    """One shared limit would shut the form for every family at once."""
+    codes = {
+        client.post("/api/waitlist", json={"email": f"child{n}@example.com"}).status_code
+        for n in range(70)
+    }
+    assert codes == {200}
 
 
 def test_the_api_is_still_one_process():
