@@ -1047,6 +1047,16 @@ const CoachPlay = ({ user }) => {
   // Ignored at >=1024px where the coach is a static side column.
   const [coachSheetOpen, setCoachSheetOpen] = useState(false);
 
+  // After a real loss the coach offers the move back, once (take_back in the
+  // state read). "Play on" puts the offer away.
+  const [takeBackBusy, setTakeBackBusy] = useState(false);
+  const [takeBackDeclined, setTakeBackDeclined] = useState(null);
+  const takeBack = (
+    unifiedExperience && isPlayerTurn && !gameOver
+    && session?.take_back?.fen === currentFen
+    && takeBackDeclined !== session.session_id
+  ) ? session.take_back : null;
+
   // On phones the coach is a collapsed bottom sheet. A verified warning is
   // an explicit choice that blocks the previewed move, so reveal that choice
   // immediately instead of leaving it clipped behind the peek state.
@@ -1059,8 +1069,11 @@ const CoachPlay = ({ user }) => {
       practiceWarnedRef.current = true;
     }
   }, [unifiedExperience, coachFlow.activeCoachingMoment, gameOver]);
+  useEffect(() => {
+    if (takeBack) setCoachSheetOpen(true);
+  }, [takeBack]);
   const unifiedHold = Boolean(
-    unifiedExperience && coachFlow.activeCoachingMoment && !gameOver
+    unifiedExperience && (coachFlow.activeCoachingMoment || takeBack) && !gameOver
   );
   
   // Pedagogical state (not in hooks)
@@ -3781,6 +3794,47 @@ const CoachPlay = ({ user }) => {
     }
   };
 
+  const playOnAfterLoss = () => {
+    setTakeBackDeclined(session?.session_id);
+    setCoachSheetOpen(false);
+  };
+
+  const takeBackMove = async () => {
+    const sessionId = session?.session_id;
+    if (!takeBack || takeBackBusy) return;
+    setTakeBackBusy(true);
+    try {
+      const done = await fetch(`${API}/coach/play/take-back`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ session_id: sessionId, fen: takeBack.fen }),
+      });
+      if (!done.ok) throw new Error("take-back refused");
+      const read = await fetch(`${API}/coach/play/state/${sessionId}`, { credentials: "include" });
+      const data = await read.json();
+      if (currentSessionIdRef.current !== sessionId) return;
+      cancelFlowPendingMove();
+      setSession(data.session);
+      setCurrentFen(data.current_fen);
+      setIsPlayerTurn(data.is_player_turn);
+      if (data.evaluation) setEvaluation(data.evaluation);
+      applyV5Coaching(null);
+      setUnifiedHelp(null);
+      setUserLastMoveSquare(null);
+      const last = data.session?.move_history?.at(-1)?.uci;
+      setLastMove(last ? [last.slice(0, 2), last.slice(2, 4)] : null);
+      setMoveStartTime(Date.now());
+    } catch (error) {
+      console.error("take-back failed:", error);
+      toast.error("I couldn’t take that move back. Let’s play on.");
+      setTakeBackDeclined(sessionId);
+    } finally {
+      setTakeBackBusy(false);
+      setCoachSheetOpen(false);
+    }
+  };
+
   const playUnifiedMoveAnyway = async () => {
     if (!flowPendingMove) return;
     const timeSpent = moveStartTime ? (Date.now() - moveStartTime) / 1000 : 0;
@@ -4826,6 +4880,10 @@ const CoachPlay = ({ user }) => {
               isPlayerTurn && session?.coach_threat?.fen === currentFen
                 ? session.coach_threat.text : null
             }
+            takeBack={takeBack}
+            takeBackBusy={takeBackBusy}
+            onTakeBack={takeBackMove}
+            onPlayOn={playOnAfterLoss}
             goodMove={
               isPlayerTurn && session?.good_move?.fen === currentFen
                 ? session.good_move.text : null
