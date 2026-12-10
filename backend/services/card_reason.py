@@ -25,6 +25,10 @@ from services.caption_facts import PIECE_VALUE_CP, legal_exchange_gain
 # A threat worth less than this is not a threat a student would feel.
 MIN_THREAT_CP = 200
 
+# A game's saved lines run to a dozen moves; these proofs were written and
+# checked on the first four, and the moves after that decide nothing here.
+LINE_MOVES = 4
+
 
 # ── what a sentence is about ────────────────────────────────────────────
 
@@ -764,6 +768,8 @@ def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
                 last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The first reason that holds up: what they win, what we could have won,
     what we could have attacked."""
+    pv_after_played = list(pv_after_played or [])[:LINE_MOVES]
+    pv_after_best = list(pv_after_best or [])[:LINE_MOVES]
     try:
         before = chess.Board(fen_before)
     except ValueError:
@@ -1315,7 +1321,8 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
            last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """A caption that gives a weak reason said again, or None when nothing needs saying again."""
     facts = dict(fen_before=fen_before, played_san=played_san, best_san=best_san,
-                 pv_after_played=pv_after_played, pv_after_best=pv_after_best,
+                 pv_after_played=list(pv_after_played or [])[:LINE_MOVES],
+                 pv_after_best=list(pv_after_best or [])[:LINE_MOVES],
                  last_capture=last_capture)
     try:
         stripped, shown = _drop_what_is_beside_the_point(caption or "", **facts)
