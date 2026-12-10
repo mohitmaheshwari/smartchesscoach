@@ -60,7 +60,7 @@ describe("CanonicalReviewFocus", () => {
       },
       surface_context: {
         focus_evidence_state: "not_observed",
-        message: "This game did not give us a verified chance to test your focus. That does not mean the problem is fixed.",
+        message: "What you're working on didn't come up in this game. That does not mean the problem is fixed, so keep doing the same check in your next games.",
         primary_matches: [],
       },
     };
@@ -70,6 +70,23 @@ describe("CanonicalReviewFocus", () => {
     expect(container.textContent).toContain("does not mean the problem is fixed");
     expect(container.textContent.toLowerCase()).not.toContain("you improved");
     expect(container.textContent.toLowerCase()).not.toContain("you followed");
+  });
+
+  test("shows nothing to a student with no focus yet", () => {
+    act(() => root.render(
+      <CanonicalReviewFocus
+        context={{
+          primary_focus: null,
+          surface_context: {
+            focus_evidence_state: "unavailable",
+            message: "I need a verified focus before comparing this game against it.",
+            primary_matches: [],
+          },
+        }}
+      />
+    ));
+
+    expect(container.textContent).toBe("");
   });
 });
 

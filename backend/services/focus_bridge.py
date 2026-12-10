@@ -901,7 +901,8 @@ def _no_focus_surface_context(
             "focus_evidence_state": "unavailable",
             "primary_matches": [],
             "supporting_matches": [],
-            "message": "I haven't picked one thing for you to work on yet, so there is nothing to compare this game with.",
+            # No focus, nothing to compare: the spot on the page stays empty.
+            "message": None,
         }
     if surface == "training":
         return {
