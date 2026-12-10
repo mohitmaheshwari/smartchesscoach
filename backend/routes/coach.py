@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Depends, Body, Query, Response
 from pydantic import BaseModel
 from typing import Optional, List, Dict
 from datetime import datetime, timezone
+import json
 import logging
 import os
 import uuid
@@ -1486,7 +1487,13 @@ async def get_move_why(
         {"game_id": game_id},
         {"_id": 0,
          "stockfish_analysis.move_evaluations": 1,
-         "stockfish_analysis.opponent_move_evaluations": 1},
+         "stockfish_analysis.opponent_move_evaluations": 1,
+         "decryption_v5_data.move_number": 1,
+         "decryption_v5_data.move_san": 1,
+         "decryption_v5_data.is_user_move": 1,
+         "decryption_v5_data.caption": 1,
+         "decryption_v5_data.caption_arrows": 1,
+         "decryption_v5_data.card_reason": 1},
     )
     _sf = (analysis or {}).get("stockfish_analysis") or {}
 
@@ -1531,6 +1538,45 @@ async def get_move_why(
     played_san = target.get("move")
     if not fen_before or not played_san:
         return {"found": False, "reason": "no_position"}
+
+    # The card already gave its reason; the Why must be that reason. A proved
+    # one answers straight away. A live answer about something else gives way to
+    # what is certainly true, the better move and its line
+    # (services/card_reason.py), and is logged: that list is what to fix next.
+    from services import card_reason
+    card = next(
+        (c for c in ((analysis or {}).get("decryption_v5_data") or [])
+         if isinstance(c, dict) and c.get("move_number") == move_number
+         and c.get("move_san") == played_san
+         and bool(c.get("is_user_move")) != bool(opponent)), None) or {}
+    card_caption = (card.get("caption") or "").strip()
+    _better = target.get("best_move")
+
+    async def _if_it_agrees(answer: dict) -> dict:
+        if opponent or not card_caption or card_reason.same_reason(
+                card_caption, answer.get("text"),
+                played_san=played_san, best_san=_better):
+            return answer
+        logger.warning("[why_differs] %s", json.dumps({
+            "game_id": game_id, "move_number": move_number, "played": played_san,
+            "better": _better, "fen": fen_before, "card": card_caption,
+            "why": answer.get("text")}, ensure_ascii=False))
+        from services.why_queue import note_differs
+        await note_differs(
+            db, fen_before=fen_before, played_san=played_san, game_id=game_id,
+            move_number=move_number, user_id=user.user_id, better=_better,
+            card=card_caption, why=answer.get("text"))
+        return {"found": False, "reason": "differs_from_card", "better_move": _better,
+                "line": card_reason.better_line(
+                    fen_before, _better, target.get("pv_after_best") or []),
+                "move_number": move_number,
+                "played_san": played_san, "fen_before": fen_before}
+
+    _proved_why = (card.get("card_reason") or {}).get("why")
+    if _proved_why:
+        return card_reason.why_answer(
+            _proved_why, arrows=card.get("caption_arrows"), played_san=played_san,
+            best_san=_better, move_number=move_number, fen_before=fen_before)
 
     import asyncio
 
@@ -1596,7 +1642,7 @@ async def get_move_why(
             result["played_san"] = played_san
             result["fen_before"] = fen_before
             await _attach_words(result, result.get("facts"), rating=rating)
-            return result
+            return await _if_it_agrees(result)
         if differential and differential.get("reason") in NO_FALLBACK_REASONS:
             # The differential has a verdict the old path would contradict:
             # the move is the engine's own choice, or the better move allows
@@ -1699,7 +1745,7 @@ async def get_move_why(
         facts = build_resolver_facts(SimpleNamespace(**punishment), played_san,
                                      mover_is_user=not opponent)
         await _attach_words(result, facts, rating=rating)
-    return result
+    return await _if_it_agrees(result)
 
 
 async def _attach_words(result: dict, facts, *, rating) -> None:

@@ -44,6 +44,12 @@ def public_session_document(session_payload: Dict[str, Any]) -> Dict[str, Any]:
             else decision
             for decision in decisions
         ]
+    if isinstance(visible.get("coaching_context"), dict):
+        from services.focus_bridge import student_view_of_context
+
+        visible["coaching_context"] = student_view_of_context(
+            visible["coaching_context"]
+        )
     return visible
 
 

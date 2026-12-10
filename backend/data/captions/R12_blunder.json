@@ -1255,7 +1255,7 @@
     "why_user_missed_discovered_vacating_check": "it wins a piece with check AND clears the way for your {discovered_vac_slider_piece} to take the {discovered_vac_exposed_piece} on {discovered_vac_exposed_square}.",
     "why_user_missed_discovered_attack": "it steps your {missed_discovery_blocker_piece} out of the way of your {missed_discovery_slider_piece} on {missed_discovery_slider_square}, which is looking straight down that line at their {missed_discovery_target_piece} on {missed_discovery_target_square}.",
     "why_user_knight_on_rim": "Knights on the rim are weak — in the opening, knights belong near the center, not the edge.",
-    "why_user_missed_pawn_kicks_piece": "it attacks the {pawn_kicks_piece_type} on {pawn_kicks_piece_square}, forcing it to move. A pawn that pokes an enemy piece wins you time — they have to stop and answer it.",
+    "why_user_missed_pawn_kicks_piece": "it attacks the {pawn_kicks_piece_type} on {pawn_kicks_piece_square}. When a pawn attacks a piece, they have to stop and answer it.",
     "why_user_missed_king_pawn_pressure": "it makes things harder for your opponent around {shape_pattern_target_square}.",
     "why_user_position_already_losing_since_known": "This spot got hard a few moves ago, around move {losing_since_move}. {best_move_san} holds on longer — but the real fix is earlier.",
     "why_user_queen_chased": "Your queen gets chased — their {queen_chaser_piece} hits it and it must move, losing time. Keep the queen safe from cheap attacks.",

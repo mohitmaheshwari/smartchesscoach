@@ -281,6 +281,37 @@ describe("the first lesson", () => {
     expect(el("chesscom-input").disabled).toBe(false);
   });
 
+  test("a name Chess.com does not have is refused in the server's own words", async () => {
+    // What a real student sees now. The name is never saved, so no coaching
+    // surface is left waiting on games that can never arrive.
+    server["/settings/link-account"] = {
+      detail: "We can't find that name on Chess.com. Please check the spelling and try again.",
+      status: 404,
+    };
+    await toConnect();
+    await connect();
+    expect(el("connect-problem").textContent).toBe(
+      "We can't find that name on Chess.com. Please check the spelling and try again.");
+    expect(calls("/import-games")).toHaveLength(0);
+    expect(el("chesscom-input").disabled).toBe(false);
+  });
+
+  test("when Chess.com is down the name is kept and nobody is told to check their spelling", async () => {
+    // The server saved the name and said it could not confirm it. Going on to
+    // the import would fail on the same outage and blame the spelling of a
+    // name that is correct.
+    server["/settings/link-account"] = {
+      platform_unavailable: true,
+      message: "Chess.com isn't answering right now. We've saved your name and we'll try again shortly.",
+    };
+    await toConnect();
+    await connect();
+    expect(el("connect-problem").textContent).toBe(
+      "Chess.com isn't answering right now. We've saved your name and we'll try again shortly.");
+    expect(el("connect-problem").textContent).not.toMatch(/spelling/);
+    expect(calls("/import-games")).toHaveLength(0);
+  });
+
   test("a failed import is shown, can be retried, and finishes nothing", async () => {
     server["/import-games"] = { detail: "Chess.com is temporarily unavailable" };
     await toConnect();

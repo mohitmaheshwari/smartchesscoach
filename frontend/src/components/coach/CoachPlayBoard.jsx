@@ -157,7 +157,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               hide_eval, and that is what the April removal note was guarding
               ("coach doesn't give away the position") -- he chose the plain
               bar over that. One prop to put the masking back. */}
-          <div className="w-5 md:w-6 shrink-0" data-testid="coach-play-eval-bar">
+          <div className="w-6 shrink-0" data-testid="coach-play-eval-bar">
             <EvalBar
               evaluation={evaluation}
               userColor={selectedColor}
