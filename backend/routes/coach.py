@@ -47,6 +47,7 @@ def set_llm(llm_func):
 from routes.auth import User, get_current_user
 from routes.admin import require_admin
 from db_filters import ACTIVE_GAMES_FILTER
+from routes.game_access import require_game_access
 from services.access_scope import user_scope_filter
 
 
@@ -664,7 +665,10 @@ async def get_game_decryption(
         }
     """
     global db
-    
+
+    # Outside the try below, which would turn the refusal into a 200.
+    await require_game_access(db, user, game_id)
+
     try:
         logger.info(f"[DECRYPTION] Looking for analysis for game_id: {game_id}")
         analysis = await db.game_analyses.find_one(
@@ -886,15 +890,7 @@ async def get_game_decryption_v5(
             {"_id": 0, "feature_flags.personalized_game_review_coach": 1},
         ) or {}
         review_access = personalized_game_review_access(review_user_doc)
-        # A review belongs to the student who played the game. Everything below
-        # reads and rewrites it by game id alone, so this comes first. Reviewers
-        # read any game; an academy coach has routes/academy_games.py.
-        own_game = await db.games.find_one(
-            {"game_id": game_id, **user_scope_filter(user)},
-            {"_id": 0, "game_id": 1},
-        )
-        if not own_game:
-            raise HTTPException(status_code=404, detail="Game not found")
+        await require_game_access(db, user, game_id)
         active_variant = None
         try:
             if review_access.comparison_allowed or review_variant is not None:
@@ -1930,6 +1926,7 @@ async def get_per_move_captions(
     keeps the per-move slot intact and switches its source.
     """
     global db
+    await require_game_access(db, user, game_id)
     analysis = await db.game_analyses.find_one(
         {"game_id": game_id},
         {
@@ -2071,6 +2068,7 @@ async def get_per_move_facts(
     Used by GameDecryptionV5.jsx when ?show_facts=1 is set on the URL.
     """
     global db
+    await require_game_access(db, user, game_id)
     analysis = await db.game_analyses.find_one(
         {"game_id": game_id},
         {"_id": 0, "game_id": 1, "decryption_v5_data": 1, "user_id": 1},
