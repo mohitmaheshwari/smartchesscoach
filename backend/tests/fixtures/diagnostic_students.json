@@ -989,6 +989,263 @@
      }
     ]
    }
+  },
+  {
+   "name": "Dilip",
+   "who": "Never opened the diagnostic or the first lesson.",
+   "saved": {
+    "sessions": [],
+    "probes": [],
+    "analyzed_games": 0
+   },
+   "reading": {
+    "answered": 0,
+    "run": "none",
+    "leads": false,
+    "next": null,
+    "ideas": [
+     {
+      "key": "threat_response",
+      "name": "Answering threats",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/ignore_threat",
+      "last_at": null
+     },
+     {
+      "key": "piece_safety",
+      "name": "Keeping pieces safe",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/piece_safety",
+      "last_at": null
+     },
+     {
+      "key": "mate_patterns",
+      "name": "Checkmates",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/forced_mate",
+      "last_at": null
+     },
+     {
+      "key": "fork",
+      "name": "Forks",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/fork",
+      "last_at": null
+     },
+     {
+      "key": "pin",
+      "name": "Pins",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/pin",
+      "last_at": null
+     },
+     {
+      "key": "skewer",
+      "name": "Skewers",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/skewer",
+      "last_at": null
+     },
+     {
+      "key": "discovered_attack",
+      "name": "Discovered attacks",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/missed_discovery",
+      "last_at": null
+     },
+     {
+      "key": "opponent_reply",
+      "name": "Their best reply",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": null,
+      "last_at": null
+     },
+     {
+      "key": "calculation",
+      "name": "Thinking ahead",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/calculation_depth",
+      "last_at": null
+     },
+     {
+      "key": "opening",
+      "name": "Opening play",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/opening_knowledge",
+      "last_at": null
+     },
+     {
+      "key": "endgame",
+      "name": "Endgames",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/endgame_technique",
+      "last_at": null
+     },
+     {
+      "key": "winning_technique",
+      "name": "Winning when ahead",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/failed_conversion",
+      "last_at": null
+     }
+    ]
+   }
   }
  ]
 }

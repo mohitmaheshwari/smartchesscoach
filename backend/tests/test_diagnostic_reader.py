@@ -1,4 +1,4 @@
-"""What the diagnostic has seen a student do: the rules, and three students.
+"""What the diagnostic has seen a student do: the rules, and four students.
 
 The students are made up and live in tests/fixtures/diagnostic_students.json,
 saved answers in and reading out, so Home and Progress can build on them.
@@ -212,7 +212,7 @@ def test_it_reads_one_student_and_writes_nothing():
     json.dumps(r)
 
 
-# ── three made-up students ────────────────────────────────────────────────
+# ── the made-up students ──────────────────────────────────────────────────
 
 def _students():
     return json.loads(FIXTURE.read_text(encoding="utf-8"))["students"]
@@ -225,9 +225,9 @@ def _read(student):
                               s["analyzed_games"])
 
 
-def test_the_three_students_read_as_published():
+def test_the_students_read_as_published():
     students = _students()
-    assert [s["name"] for s in students] == ["Asha", "Ben", "Chitra"]
+    assert [s["name"] for s in students] == ["Asha", "Ben", "Chitra", "Dilip"]
     for s in students:
         assert _read(s) == s["reading"], s["name"]
 
@@ -263,6 +263,8 @@ def _rebuild():
                                          ("missed_tactic", "intermediate"), ("missed_tactic", "advanced"),
                                          ("opening_knowledge", "beginner")])]}],
                    "probes": [], "analyzed_games": 10}},
+        {"name": "Dilip", "who": "Never opened the diagnostic or the first lesson.",
+         "saved": {"sessions": [], "probes": [], "analyzed_games": 0}},
     ]
     for s in students:
         s["reading"] = _read(s)
