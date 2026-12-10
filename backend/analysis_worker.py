@@ -51,6 +51,7 @@ from services.opening_deviation import (
     detect_opening_deviation, OPENING_DEVIATION_VERSION,
 )
 from services.llm_caption import captions_wanted
+from services.coach_game_queue import go_through_one
 from services.rating_resolver import resolve_game_user_rating
 from config import STOCKFISH_DEPTH
 from analysis.intent_recognition_service import recognize_intent, get_game_phase
@@ -3423,6 +3424,12 @@ def run_worker():
                 logger.info(f"[STATS] Processed: {jobs_processed}, Failed: {jobs_failed}, Pending: {pending_count}, Processing: {processing_count}")
                 last_stats_log = current_time
             
+            # A coach game that has just ended: seconds, not minutes, and the
+            # student is still there. The express worker stays free for a new
+            # student's first game.
+            if not MIN_PRIORITY and go_through_one(db):
+                continue
+
             # Try to claim a job
             job = claim_next_job(db)
             

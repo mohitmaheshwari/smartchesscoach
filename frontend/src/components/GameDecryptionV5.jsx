@@ -1050,6 +1050,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // on one sentence. The arrows still go one move at a time.
   const opening = useGameOpening(gameId, phoneTwo);
   const named = useMemo(() => namedMoments(opening?.moments, decryptionData), [opening, decryptionData]);
+  // What the page puts under the move list, told the game's own lesson.
+  const end = typeof reviewEnd === "function" ? reviewEnd(opening) : reviewEnd;
   const walk = placeOnWalk(named, currentMoveIndex);
   const [walkDone, setWalkDone] = useState(false);
   useEffect(() => { setWalkDone(false); }, [currentMoveIndex, gameId]);
@@ -2035,7 +2037,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             {!wide && evalGraph}
             {reviewExtras}
             {gameHighlights}
-            {reviewEnd}
+            {end}
           </PhoneGameOpening>
           {moveList}
         </>
@@ -2057,7 +2059,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           {moveList}
           {reviewExtras}
           {gameHighlights}
-          {reviewEnd}
+          {end}
         </>
       )}
       </div>
@@ -2149,7 +2151,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         <div className="text-xs text-gray-400 text-center">
           Arrow keys: left/right navigate • Click moves in explanation to see on board
         </div>
-        {reviewEnd}
+        {end}
       </div>
     </div>
     </>

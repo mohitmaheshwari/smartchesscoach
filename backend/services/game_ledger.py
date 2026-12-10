@@ -30,13 +30,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import chess
 
+from services.line_balance import piece_lost
 from services.severity import classify_severity_practical
 
 # v2: boxed-in pieces; v3: rook traps; v4: whether a missed mate was quicker
 # v5: the mating move is not a missed mate, and a strong move is never one that
 # walked into mate or was not the engine's move.
 # v6: a checkmate is worth the same to the player whichever colour gave it.
-LEDGER_VERSION = "game_ledger.v6"
+# v7: a queen is lost only when services.line_balance says so.
+LEDGER_VERSION = "game_ledger.v7"
 
 CLAMP = 1000  # mate scores and runaway evals flatten here, both sides
 
@@ -247,26 +249,21 @@ def _queen_trapped_after(board: chess.Board, owner: chess.Color) -> bool:
     return _piece_trapped_after(board, owner, chess.QUEEN)
 
 
-def _queen_lost_in_line(board: chess.Board, line: Sequence[str], owner: chess.Color,
+def _queen_lost_in_line(fen_before: str, line: Sequence[str], owner: chess.Color,
                         plies: int = 6) -> bool:
-    """Replaying the stored line, the owner's queen comes off and does not come
-    back as material: the opponent ends at least a rook's worth up on it."""
-    probe = board.copy(stack=False)
-
-    def material(color):
-        return sum(_PIECE_VALUE[p.piece_type] for p in probe.piece_map().values()
-                   if p.color == color)
-
-    start = material(owner) - material(not owner)
-    had_queen = bool(probe.pieces(chess.QUEEN, owner))
-    for san in list(line or [])[:plies]:
+    """The owner's queen comes off in the first moves of `line` (the move
+    played, then the stored answer) and is really lost there."""
+    board = chess.Board(fen_before)
+    for i, san in enumerate(list(line)[:plies + 1]):
         try:
-            probe.push_san(str(san))
+            move = board.parse_san(str(san))
         except ValueError:
             return False
-    if not had_queen or probe.pieces(chess.QUEEN, owner):
-        return False
-    return (material(owner) - material(not owner)) - start <= -500
+        taken = board.piece_at(move.to_square)
+        if taken and taken.color == owner and taken.piece_type == chess.QUEEN:
+            return piece_lost(fen_before, line, taken_at=i) == "queen"
+        board.push(move)
+    return False
 
 
 def _danger(point: Mapping[str, Any], player_is_white: bool) -> Optional[Dict[str, Any]]:
@@ -289,7 +286,7 @@ def _danger(point: Mapping[str, Any], player_is_white: bool) -> Optional[Dict[st
         return None
     if _queen_trapped_after(reply_board, owner):
         return {"kind": "queen_trapped", "reply": line[0]}
-    if _queen_lost_in_line(board, line, owner):
+    if _queen_lost_in_line(point["fen_before"], [point["san"], *line], owner):
         return {"kind": "queen_lost", "reply": line[0]}
     # A trapped rook, proved the same way. Measured over 2,000 games on
     # 2026-10-22: 106 games, 30 of them with the opponent missing it.

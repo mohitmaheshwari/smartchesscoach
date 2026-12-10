@@ -74,6 +74,7 @@ import CoachSession from "@/components/coach/CoachSession";
 import CoachAction from "@/components/Lab/CoachAction";
 import CoachMovePanel from "@/components/coach/CoachMovePanel";
 import CanonicalReviewFocus from "@/components/experience/CanonicalReviewFocus";
+import focusAgreesWith from "@/lib/focusAgreesWith";
 import WatchWithCoach from "@/components/review/WatchWithCoach";
 import useIsPhone from "@/hooks/useIsPhone";
 import usePageTwo from "@/pwc2/usePageTwo";
@@ -1344,7 +1345,7 @@ const LabV2 = ({ user }) => {
                 </Button>
               );
 
-  const coachWords = (
+  const coachWords = (opening) => (
     <>
           {/* One coach sentence leads; detailed analysis stays behind the game.
               The new phone review opens with its own. */}
@@ -1358,7 +1359,7 @@ const LabV2 = ({ user }) => {
               </p>
             </div>
           )}
-          {coachingContext && (
+          {coachingContext && (!phoneTwo || focusAgreesWith(opening, coachingContext)) && (
             <div className="px-5 pb-4 pt-1 max-w-[900px]">
               <CanonicalReviewFocus
                 context={coachingContext}
@@ -1373,9 +1374,9 @@ const LabV2 = ({ user }) => {
   );
 
   // In the new review the game comes first, so this waits under the move list.
-  const reviewEnd = phoneTwo ? (
+  const reviewEnd = phoneTwo ? (opening) => (
     <div className={isPhone ? "-mx-4 pt-2" : "-mx-5 pt-2"} data-testid="review-end">
-      {coachWords}
+      {coachWords(opening)}
       <div className="flex items-center gap-3 px-5 [&>*]:h-11 [&>*]:flex-1">
         <Button size="sm" variant="outline" onClick={() => { setViewMode("habits"); window.scrollTo(0, 0); }}
                 className="text-xs gap-1.5" data-testid="habits-view-btn">
@@ -1467,7 +1468,7 @@ const LabV2 = ({ user }) => {
             </div>
           </div>
           
-          {coachWords}
+          {coachWords()}
         </div>
         )}
 
