@@ -353,6 +353,52 @@ class TestItTakes:
                               ["Rxd2", "Kf1", "Kf6"]) == ["Rxd2", "Rxd2", "Kf1", "Kf6"]
 
 
+class TestComesStraightBack:
+    LOST = "Your {} comes straight back to {}. The move loses time."
+
+    def test_out_and_home_at_once_is_lost_time(self):
+        now = cr.reword(self.LOST.format("knight", "d7"),
+                        fen_before="rb3rk1/1pqn1ppp/2p1p1b1/p7/2NP4/2P1BBP1/PP2QPP1/3RR1K1 b - - 0 16",
+                        played_san="Nf6", best_san="a4", pv_after_played=["Ne5", "Nd7"],
+                        pv_after_best=["Qd2", "h6"])
+        assert now["caption"] == self.LOST.format("knight", "d7") + " a4 was better."
+
+    def test_a_move_that_took_a_pawn_did_not_lose_time(self):
+        now = cr.reword(self.LOST.format("queen", "d7"),
+                        fen_before="4r1k1/1p1q1ppp/4pn2/1P6/2RP4/2P1Q2P/r2N1PP1/2R3K1 b - - 2 25",
+                        played_san="Qxb5", best_san="Nd5", pv_after_played=["Rc5", "Qd7"],
+                        pv_after_best=["Qd3", "Rb2"])
+        assert now["caption"] == (
+            "You played Qxb5; Nd5 was stronger — it attacks the queen on e3.")
+
+    def test_the_missed_pin_is_the_point(self):
+        now = cr.reword(self.LOST.format("queen", "c7"),
+                        fen_before="6k1/2Q5/6p1/3q3p/7P/3P2P1/7K/8 w - - 26 69",
+                        played_san="Qc8+", best_san="Qc4",
+                        pv_after_played=["Kh7", "Qc4", "Qf3", "Qc7+"],
+                        pv_after_best=["Qxc4", "dxc4"])
+        assert now["caption"].endswith("Qc4 was stronger — it pins the queen on d5 to their king.")
+
+    def test_the_rest_of_the_caption_is_kept(self):
+        now = cr.reword(self.LOST.format("king", "g7") + " Kg8 loses to Nh6+. Kh8 was better.",
+                        fen_before="2r1r3/3n1pkp/pp4p1/2p1qNQ1/2Pp4/3P1R1P/PP4P1/R5K1 b - - 7 27",
+                        played_san="Kg8", best_san="Kh8", pv_after_played=["Nh6+", "Kg7"],
+                        pv_after_best=["Nh6", "Re7"])
+        assert now["caption"] == "Kg8 loses to Nh6+. Kh8 was better."
+
+    def test_a_mistake_with_no_caption_still_names_the_better_move(self):
+        now = cr.reword("", fen_before="4r1k1/1p1q1ppp/4pn2/1P6/2RP4/2P1Q2P/r2N1PP1/2R3K1 b - - 2 25",
+                        played_san="Qxb5", best_san="Nd5", pv_after_played=["Rc5", "Qd7"],
+                        pv_after_best=["Qd3", "Rb2"])
+        assert now["caption"] == (
+            "You played Qxb5; Nd5 was stronger — it attacks the queen on e3.")
+
+    def test_a_capture_is_never_called_undone(self):
+        from services.caption_pipeline import move_is_undone
+        assert move_is_undone("r6r/pk5p/2pq1p2/3pbQ2/1Np5/2P5/PP3PPP/R3R1K1 b - - 6 22",
+                              "Bxh2+", ["Kh1", "Be5"]) is None
+
+
 # ── the real game loop ──────────────────────────────────────────────────
 
 class _NoRows:
