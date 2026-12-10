@@ -23,6 +23,17 @@ jest.mock("@/components/LichessBoard", () => (props) => {
   return null;
 }, { virtual: true });
 
+jest.mock("@/components/ui/alert-dialog", () => {
+  const Box = ({ children }) => <div>{children}</div>;
+  const Btn = ({ children, ...p }) => <button {...p}>{children}</button>;
+  return {
+    AlertDialog: ({ open, children }) => (open ? <div>{children}</div> : null),
+    AlertDialogContent: Box, AlertDialogHeader: Box, AlertDialogFooter: Box,
+    AlertDialogTitle: Box, AlertDialogDescription: Box,
+    AlertDialogCancel: Btn, AlertDialogAction: Btn,
+  };
+}, { virtual: true });
+
 const LIVE_GAME = {
   playing: true,
   seeking: false,
@@ -170,6 +181,23 @@ describe("while the Lichess game is live", () => {
     expect(lastBoardProps.showCoordinates).toBe(false);
     expect(lastBoardProps.edgeCoordinates).toBe(true);
   });
+});
+
+it("asks before it resigns a live game", async () => {
+  mockApi([
+    ["/time-controls", () => ({ body: { options: ["10+5"], default: "10+5" } })],
+    ["/resign", () => ({ body: {} })],
+    ["/state", () => ({ body: LIVE_GAME })],
+  ]);
+  const { host } = await render(<PlayVsHuman onExit={() => {}} />);
+  const resigned = () => global.fetch.mock.calls.some(([url]) => String(url).includes("/resign"));
+
+  await act(async () => host.querySelector('[data-testid="live-resign"]').click());
+  expect(host.textContent).toContain("Resign this game?");
+  expect(resigned()).toBe(false);
+
+  await act(async () => host.querySelector('[data-testid="resign-confirm-yes"]').click());
+  expect(resigned()).toBe(true);
 });
 
 describe("stepping back through the moves", () => {
