@@ -1084,8 +1084,14 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // contradiction -- a capture that loses material on the square, which the
   // engine calls best anyway, because something is coming. An undefended
   // capture is not it: "Qxa1 ... this is exchanging queen, no tactic".
+  // A move the coach has a question about, on the new phone review: nothing
+  // there may give the answer away first, the replayed line included.
+  const cardHere = decryptionData?.[currentMoveIndex];
+  const askedHere = Boolean(phoneTwo && cc.enabled && cardHere?.is_user_move
+    && cc.hasMoment(cardHere.move_number));
   useEffect(() => {
     stopLinePlayback();
+    if (askedHere) return;
     // ...and only the FIRST card in this game carrying that recommendation.
     // Mohit's other finding: Rxf4 is the engine's move at moves 31, 32 and
     // 35 of one game because he kept missing it, so the identical line
@@ -1094,7 +1100,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     const card = decryptionData[currentMoveIndex];
     playBestLine(card);
     return stopLinePlayback;
-  }, [currentMoveIndex, decryptionData, playBestLine, stopLinePlayback]);
+  }, [askedHere, currentMoveIndex, decryptionData, playBestLine, stopLinePlayback]);
 
   const resetToCurrentMove = useCallback(() => {
     if (!decryptionData || currentMoveIndex < 0) return;
@@ -1367,6 +1373,13 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
 
   // The review's pieces, laid out twice below: side by side, or down a phone.
   const phoneLayout = phoneTwo && !hasPersonalizedReview;
+  // The coach's question waits for him: what was wrong stays back until he has
+  // answered or skipped. Hidden while the question is on its way too, or the
+  // answer would show first and then go.
+  const turnHere = Number(cc.turn?.moveNumber) === Number(currentMove?.move_number) ? cc.turn : null;
+  const answerHidden = phoneLayout && askedHere && !(turnHere && (
+    cc.follow || cc.error || turnHere.silent || turnHere.failed
+    || !turnHere.act?.input_mode || turnHere.act.input_mode === "none"));
   // Whatever changes the board on a phone brings the board back into sight.
   const seeBoard = () => {
     const page = containerRef.current;
@@ -1435,8 +1448,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               : questionOnBoard ? questionLastMove : lb.active ? lb.lastMove
               : !currentMove ? NO_MARKS   // the start of the game: no move has been made
               : (!showingFutureMoves ? getLastMoveSquares(currentMove) : null)}
-            arrows={questionOnBoard ? NO_MARKS : lb.active ? lb.arrows : arrows}
-            highlights={questionOnBoard || lb.active ? NO_MARKS : highlights}
+            arrows={questionOnBoard || (answerHidden && !lb.active) ? NO_MARKS : lb.active ? lb.arrows : arrows}
+            highlights={questionOnBoard || answerHidden || lb.active ? NO_MARKS : highlights}
             moveClassification={(() => {
               if (!currentMove || questionOnBoard || lb.active || showingFutureMoves || lineOnBoard) return null;
               const squares = getLastMoveSquares(currentMove);
@@ -1574,6 +1587,21 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               if (i >= 0) goToMove(i);
             }}
           />
+        ) : answerHidden ? (
+          <Card data-testid="answer-waiting">
+            <CardContent className="space-y-3 p-4">
+              <div className="flex items-center gap-2">
+                <span className="text-lg font-bold text-foreground">{currentMove.move_san}</span>
+                <Badge className="text-xs">Your move</Badge>
+              </div>
+              {turnHere && (
+                <p className="text-sm text-muted-foreground">
+                  Answer or skip, and I'll tell you what I saw.
+                </p>
+              )}
+              <PhoneMoveBar onBack={phoneMoves.onBack} onNext={phoneMoves.onNext} />
+            </CardContent>
+          </Card>
         ) : (
           <MoveCoachingCardV5
             // One card per move. Kept from move to move, the answer to "Why was
