@@ -28,8 +28,13 @@ def test_the_coach_is_not_they():
     assert say("Rc8 lets the enemy rook in.") is None
 
 
-def test_a_caption_with_no_reason_left_never_means_silence():
-    """The reason goes, and the coach's own plain words speak instead."""
+@pytest.mark.parametrize("plain, text", [
+    ({"kind": "can_take", "words": "Now I can take your knight on e5."},
+     "Now I can take your knight on e5."),
+    # Nothing to show on the board either: a bare move is not a lesson.
+    (None, None),
+])
+def test_a_caption_with_no_reason_left_gives_way_to_plain_words(plain, text):
     result = {"eval_before": 0.0, "eval_after": 5.0, "cp_loss": 500, "best_move": "Nf6",
               "line_played": ["Bxe5"], "line_best": ["Nf6"], "depth": 12, "move_quality": "blunder"}
     caption = coach._as_said_at_the_board(
@@ -39,8 +44,8 @@ def test_a_caption_with_no_reason_left_never_means_silence():
     said = coach.select_unified_decision(
         game_mode="coach", eval_result=result, eval_valid=True, caption=caption,
         coaching_decisions=[], user_color="black", user_rating=1200, coaching_context=None,
-        plain=coach.plain_words(FEN, "d8c8", result))
-    assert said["layer"] == "advisory" and said["text"]
+        plain=plain)
+    assert said["text"] == text and said["layer"] == ("advisory" if text else "silent")
 
 
 @pytest.mark.parametrize("text", ["Good move. You moved your rook to a calm, safe spot."])

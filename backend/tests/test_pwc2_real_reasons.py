@@ -126,7 +126,7 @@ def test_the_board_points_only_at_a_move_the_words_named():
     assert u._better_move_squares(chess.STARTING_FEN, "e4", "a3 was a mistake. e4 was better.") == {"from": "e2", "to": "e4"}
 
 
-def test_a_real_mistake_is_never_met_with_silence():
+def test_a_real_mistake_is_spoken_about_when_the_board_shows_anything():
     decision = u.select_unified_decision(
         game_mode="coach", eval_valid=True,
         eval_result={"eval_before": 0.0, "eval_after": -3.0, "depth": 10},

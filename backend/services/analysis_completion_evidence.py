@@ -322,8 +322,8 @@ async def complete_analyzed_game_evidence(
 ) -> Dict[str, Any]:
     """Async Play With Coach entrypoint; safe to call repeatedly."""
     # Reading every move of a game is seconds of pure thinking. Done here on the
-    # event loop it froze the whole server for every student -- 16.6 s for a
-    # forty-move game (measured 2026-12-10) -- and the one whose game had just
+    # event loop it froze the whole server for every student -- 8 s for a
+    # forty-move game on a quiet PC (2026-12-10) -- and the one whose game had just
     # ended waited for the coach's last words behind it. It only reads what it
     # is handed, so it can think on a thread of its own.
     prepared = await asyncio.to_thread(
