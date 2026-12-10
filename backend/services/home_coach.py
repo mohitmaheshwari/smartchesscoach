@@ -43,6 +43,7 @@ EFFORT = os.environ.get("HOME_COACH_EFFORT", "low")
 USE_AI = False
 VISIT_GAP = timedelta(minutes=30)        # away this long and it's a new visit
 LONG_AWAY = timedelta(days=7)
+RECENT_GAME = timedelta(days=30)
 TRY_AGAIN_S = 3600.0
 BEGINNER_LEVELS = ("learning_moves", "know_rules")
 
@@ -128,9 +129,27 @@ def greeting(stage: str, user: Mapping[str, Any], events: Sequence[Mapping[str, 
         return f"Last time we did “{title}”{who}. Let's build on that."
     if last_seen is None and stage in ("beginner", "no_games"):
         return f"Welcome{who}. I'm your coach."
+    read = _read_since(events, last_seen) if stage == "ready" else ""
     if last_seen and now - last_seen > LONG_AWAY:
-        return f"It's good to have you back{who}."
-    return f"Good to see you{who}."
+        return f"It's good to have you back{who}.{read}"
+    return f"Good to see you{who}.{read}"
+
+
+def _read_since(events: Sequence[Mapping[str, Any]], since: Optional[datetime]) -> str:
+    """Which of their newest games I've read since they were last here."""
+    n = 0
+    for e in events:
+        if e["kind"] != "game":
+            continue
+        if not e.get("read") or (since and e["at"] <= since):
+            break
+        n += 1
+    if not n:
+        return ""
+    if n == 1:
+        return " I've read your last game."
+    many = {2: "last two", 3: "last three", 4: "last four", 5: "last five"}.get(n, "latest")
+    return f" I've read your {many} games."
 
 
 def news(events: Sequence[Mapping[str, Any]], since: Optional[datetime],
@@ -150,6 +169,24 @@ def news(events: Sequence[Mapping[str, Any]], since: Optional[datetime],
         if applied and e["kind"] == "game" and e["key"] == applied["game_id"]:
             out.append({"text": applied["text"], "href": applied["href"]})
     return out[:3]
+
+
+def personal_line(events: Sequence[Mapping[str, Any]], applied: Optional[Mapping[str, Any]],
+                  now: datetime) -> Optional[Dict[str, Any]]:
+    """One true thing about them, for when nothing else on the page is: what
+    we're working on going well in their last game, or how that game ended."""
+    if applied and applied["went_well"]:
+        return {"kind": "good", "text": applied["text"], "href": applied["href"]}
+    last = next((e for e in events if e["kind"] == "game"), None)
+    if not last or now - last["at"] > RECENT_GAME:
+        return None
+    text = last["text"].replace(" a game", " your last game", 1)
+    if text.startswith("You lost"):
+        together = " I've read it, so we can look at it together." if last.get("read") else ""
+        return {"kind": "habit", "text": text + together, "href": last["href"]}
+    if text.startswith(("You won", "You drew")):
+        return {"kind": "good", "text": text, "href": last["href"]}
+    return None
 
 
 MORE = {
@@ -265,7 +302,9 @@ async def _noticed(db, user_id: str) -> List[Dict[str, Any]]:
     for s in await recent_strengths(db, user_id, limit=1):
         src = s.get("source") or {}
         href = f"/game/{src['game_id']}?move={src['move_number']}" if src.get("game_id") and src.get("move_number") else None
-        out.append({"kind": "good", "text": s["text"], "href": href})
+        # The line was written for a page about that game. Here it stands alone.
+        text = s["text"].replace("In that game you", "In one of your games you", 1)
+        out.append({"kind": "good", "text": text, "href": href})
     return out
 
 
@@ -452,6 +491,13 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
                             "at": now.isoformat()}
         await _safe(_save(db, user_id, keep), None, "keeping the visit")
 
+    lately = news(events, last_visit, applied)
+    if stage == "ready" and not lately and not any(n["kind"] == "good" for n in noticed):
+        told = applied if applied and applied["text"] not in choice["why"] else None
+        line = personal_line(events, told, now)
+        if line:
+            noticed = sorted([line] + noticed, key=lambda n: n["kind"] != "good")
+
     teach = None
     if choice["where"] == "here" and choice["kind"] == "lesson" and lesson:
         teach = {"type": "lesson", "title": lesson["view"]["title"], "session": lesson["view"]}
@@ -460,7 +506,7 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
     return {
         "schema_version": VERSION, "stage": stage,
         "greeting": (saved.get("greeting") if mine else None) or greeting(stage, user, events, last_visit, now),
-        "news": news(events, last_visit, applied),
+        "news": lately,
         "do_next": {**{k: choice[k] for k in ("id", "kind", "title", "why", "button", "where", "href")},
                     "same_as_before": same},
         "teach": teach,

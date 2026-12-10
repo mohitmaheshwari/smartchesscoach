@@ -11152,6 +11152,27 @@ _STRENGTH_LINES = {
 }
 
 
+def _took_a_loose_piece(observation: Mapping[str, Any]) -> Optional[str]:
+    """The knight, bishop, rook or queen this move took, when nothing of
+    theirs could take back. None for anything else. The board decides."""
+    import chess as _chess
+    try:
+        board = _chess.Board(str(observation.get("fen_before")))
+        move = board.parse_san(str(observation.get("move_san")))
+    except ValueError:
+        return None
+    taken = board.piece_at(move.to_square)
+    if not taken or taken.piece_type == _chess.PAWN:
+        return None
+    board.push(move)
+    if any(reply.to_square == move.to_square for reply in board.legal_moves):
+        return None
+    # Guarded by a piece that is pinned is still guarded, to the student.
+    if board.attackers(board.turn, move.to_square):
+        return None
+    return _chess.piece_name(taken.piece_type)
+
+
 def build_strength_note(kind: str,
                         observation: Mapping[str, Any]) -> Dict[str, Any]:
     """One verified sentence appreciating something the student actually did.
@@ -11166,10 +11187,14 @@ def build_strength_note(kind: str,
         return {"text": "", "verified": False,
                 "violations": [{"check": "no_candidate", "detail": str(kind)}]}
     fact = observation.get("destination_safety_exact") or {}
+    loose = (_took_a_loose_piece(observation)
+             if kind in ("found_best_in_critical", "punished_opponent_blunder") else None)
+    if loose:
+        template = "You spotted that their {piece} was loose and took it."
     try:
         candidate = template.format(
             move=played,
-            piece=fact.get("moved_piece") or "piece",
+            piece=loose or fact.get("moved_piece") or "piece",
             square=fact.get("destination") or "")
     except (KeyError, IndexError):
         return {"text": "", "verified": False,
