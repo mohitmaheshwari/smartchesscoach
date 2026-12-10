@@ -99,8 +99,16 @@
    instead, so the leftover reads as frame. The real fix is to hand the board
    a host that is already a multiple of 8; that lives in the shared
    LichessBoard and is not ours to move. */
-.cg-coach-surface .experience-board-stage .board-stage-board {
+.cg-coach-surface .board-stage-board {
   background: transparent;
+}
+
+/* In the conversation the board is not framed. There is no border, no
+   padding and no shadow around it, because a frame makes it an exhibit and
+   this one is meant to be played. It takes the full width of the column on
+   a phone, which is the whole point: an indented board is a small board. */
+.cg-coach-surface .cg-talk-board {
+  max-width: 34rem;
 }
 
 /* Two shared classes paint themselves from literals rather than from the
@@ -132,12 +140,12 @@
    this (styles/first-lesson.css:223-233): sit them inside the edge squares
    and colour each against the square it is on. Same answer here, because a
    student reading "g5" in a sentence has to be able to find g5. */
-.cg-coach-surface .experience-board-stage .cg-wrap coords {
+.cg-coach-surface .cg-wrap coords {
   opacity: 1;
   font: 700 10px/1 'Manrope VF', system-ui, sans-serif;
 }
 
-.cg-coach-surface .experience-board-stage .cg-wrap coords.files {
+.cg-coach-surface .cg-wrap coords.files {
   left: 0;
   bottom: 2px;
   height: 10px;
@@ -145,17 +153,17 @@
   text-align: right;
 }
 
-.cg-coach-surface .experience-board-stage .cg-wrap coords.files coord {
+.cg-coach-surface .cg-wrap coords.files coord {
   flex: 1 1 0;
   padding-right: 3px;
 }
 
-.cg-coach-surface .experience-board-stage .cg-wrap coords.ranks {
+.cg-coach-surface .cg-wrap coords.ranks {
   left: 3px;
   top: 0;
 }
 
-.cg-coach-surface .experience-board-stage .cg-wrap coords.ranks coord {
+.cg-coach-surface .cg-wrap coords.ranks coord {
   flex: 1 1 0;
   padding-top: 3px;
   transform: none;
