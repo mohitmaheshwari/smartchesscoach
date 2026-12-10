@@ -1094,8 +1094,8 @@ def _focus_handled_in_game(
             return {
                 "move": None,
                 "found": (
-                    "Every piece you moved to a square where it could be "
-                    "taken was safe there."
+                    "Every time you moved a piece where it could be taken, "
+                    "taking it won your opponent nothing."
                 ),
             }
     return None
