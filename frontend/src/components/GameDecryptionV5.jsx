@@ -3182,7 +3182,7 @@ const ClickableMoves = ({ text, moves, onMoveClick }) => {
   }
   
   // Parse text and make moves clickable
-  const movePattern = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|O-O-O|O-O)\b/g;
+  const movePattern = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|(?:O-O-O|O-O)[+#]*)(?!\w)/g;
   const parts = [];
   let lastIndex = 0;
   let moveIndex = 0;
