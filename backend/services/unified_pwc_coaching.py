@@ -60,29 +60,20 @@ _DESCRIBES_THE_MOVE = ("r_fallback", "r15_", "r16_", "r03_")
 _CRITICISES_THE_MOVE = ("r12_", "r_tier3")
 
 
-# "Kf2 was a mistake. g3 was better." is a verdict with nothing to learn in it,
-# and a pin somewhere else on the board in front of it does not change that.
-_ONLY_A_VERDICT = re.compile(
-    r"(?:Your \w+ on [a-h][1-8] is pinned to your \w+ by [^.]+\. )?"
-    r"\S+ was an? (?:\w+ )?(?:mistake|blunder|inaccuracy)\.(?: \S+ was better\.)?")
-
-
-def _gives_no_reason(text: str) -> bool:
-    return bool(_ONLY_A_VERDICT.fullmatch(text.strip()))
-
-
 def _worth_saying(caption: Mapping[str, Any], quality: str) -> bool:
     """Whether this tells the student anything they did not just do themselves.
 
     "Bg4. Moves the bishop to g4 and attacks the knight on e2" is true, and it
     is the student's own move read back to them. On a small slip only a sentence
-    that says what was wrong is worth their attention.
+    that says what was wrong is worth their attention; "g3 was better" is not a
+    reason to stop a game.
     """
-    if _gives_no_reason(str(caption.get("caption") or "")):
-        return False
     rule = str(caption.get("rule_name") or "").lower()
     if quality == "inaccuracy":
-        return rule.startswith(_CRITICISES_THE_MOVE)
+        text = str(caption.get("caption") or "").strip()
+        return (rule.startswith(_CRITICISES_THE_MOVE)
+                and " was better" not in text
+                and not text.endswith(" mistake."))
     return not rule.startswith(_DESCRIBES_THE_MOVE)
 
 
@@ -280,22 +271,23 @@ def select_unified_decision(
         or recent_noncritical >= limit
     ):
         return {**silent, "move_quality": quality}
+    # A reason proved on the board comes before any caption.
+    if reason:
+        return {
+            **silent,
+            "layer": "advisory",
+            "text": reason["words"],
+            "category": caption.get("category"),
+            "move_quality": quality,
+            "proof": {"caption_verified": True, "board_verified": True,
+                      "rule_name": f"reason_{reason['kind']}"},
+        }
     if not (
         caption.get("verified")
         and caption.get("has_teaching_content")
         and _worth_saying(caption, quality)
     ):
-        # The caption has nothing to teach here. Say the real reason instead.
-        if not reason:
-            return {**silent, "move_quality": quality}
-        return {
-            **silent,
-            "layer": "advisory",
-            "text": reason["words"],
-            "move_quality": quality,
-            "proof": {"caption_verified": True, "board_verified": True,
-                      "rule_name": f"reason_{reason['kind']}"},
-        }
+        return {**silent, "move_quality": quality}
     layer = "advisory"
 
     primary = (coaching_context or {}).get("primary_focus") or {}
