@@ -70,8 +70,13 @@ def add_line_speech(opening_key: str, chapter: Dict[str, Any]) -> None:
         mine = said[i] if i < len(said) and said[i]["move"] == step["move"] else None
         whole = whole and mine is not None
         step["speak"] = mine["speak"] if mine else spoken(step.get("say"))
-        if step.get("ask"):
-            step["question"] = (mine or {}).get("question") or spoken(step["ask"])
+        if (mine or {}).get("question"):
+            # Some lines in the library have no question of their own, and a
+            # lesson that asks nothing cannot be given on the board.
+            step["question"] = mine["question"]
+            step["ask"] = step.get("ask") or mine["question"]
+        elif step.get("ask"):
+            step["question"] = spoken(step["ask"])
     # The closing words are about the last position, so they need the same line.
     chapter["speak_end"] = written.get("end") if whole else None
 

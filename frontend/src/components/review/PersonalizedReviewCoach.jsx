@@ -98,7 +98,7 @@ export function EngineReason({ gameId, move, onShowVisual }) {
 
   if (state.status === "loading") {
     return (
-      <p className="mt-3 flex items-center gap-2 text-[15px] text-slate-500" data-testid="engine-reason-loading">
+      <p className="mt-3 flex items-center gap-2 text-[15px] text-slate-500 dark:text-zinc-400" data-testid="engine-reason-loading">
         <Loader2 className="h-4 w-4 animate-spin" />
         Working out why...
       </p>
@@ -107,13 +107,13 @@ export function EngineReason({ gameId, move, onShowVisual }) {
   const data = state.data || {};
   if (data.found && data.text) {
     return (
-      <p className="mt-3 text-[17px] leading-8 text-slate-800" data-testid="engine-reason-text">
+      <p className="mt-3 text-[17px] leading-8 text-slate-800 dark:text-zinc-200" data-testid="engine-reason-text">
         {data.text}
       </p>
     );
   }
   return (
-    <p className="mt-3 text-[17px] leading-8 text-slate-800" data-testid="engine-reason-none">
+    <p className="mt-3 text-[17px] leading-8 text-slate-800 dark:text-zinc-200" data-testid="engine-reason-none">
       {data.better_move
         ? `${data.better_move} was the stronger move here. I can't put the reason into words yet.`
         : "I can't put the reason for this one into words yet."}
@@ -290,20 +290,20 @@ export default function PersonalizedReviewCoach({
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-[28px] border border-emerald-900/10 bg-gradient-to-br from-[#f7fbf5] via-white to-[#f6f1ff] p-6 md:p-8 shadow-[0_24px_70px_-36px_rgba(32,69,56,0.45)]"
+        className="relative overflow-hidden rounded-[28px] border border-emerald-900/10 dark:border-white/10 bg-gradient-to-br from-[#f7fbf5] dark:from-emerald-950/40 via-white dark:via-card to-[#f6f1ff] dark:to-violet-950/40 p-6 md:p-8 shadow-[0_24px_70px_-36px_rgba(32,69,56,0.45)]"
         data-testid="personalized-review-intro"
       >
-        <div className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-violet-200/30 blur-3xl" />
-        <div className="absolute -bottom-20 -left-12 h-48 w-48 rounded-full bg-emerald-200/35 blur-3xl" />
+        <div className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-violet-200/30 dark:bg-violet-500/15 blur-3xl" />
+        <div className="absolute -bottom-20 -left-12 h-48 w-48 rounded-full bg-emerald-200/35 dark:bg-emerald-500/15 blur-3xl" />
         <div className="relative">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-emerald-800/10 bg-white/75 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-800">
+          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-emerald-800/10 dark:border-white/10 bg-white/75 dark:bg-white/5 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-300">
             <Sparkles className="h-3.5 w-3.5" />
             Your coach's game plan
           </div>
-          <h2 className="max-w-xl font-serif text-3xl leading-tight tracking-[-0.025em] text-slate-950 md:text-[42px]">
+          <h2 className="max-w-xl font-serif text-3xl leading-tight tracking-[-0.025em] text-slate-950 dark:text-zinc-100 md:text-[42px]">
             {plan.opening}
           </h2>
-          <p className="mt-5 max-w-xl text-[17px] leading-8 text-slate-600">
+          <p className="mt-5 max-w-xl text-[17px] leading-8 text-slate-600 dark:text-zinc-400">
             {plan.game_arc}
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -315,13 +315,13 @@ export default function PersonalizedReviewCoach({
                 });
                 showChapter(0);
               }}
-              className="group inline-flex min-h-12 items-center gap-3 rounded-full bg-slate-950 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-slate-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
+              className="group inline-flex min-h-12 items-center gap-3 rounded-full bg-slate-950 dark:bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-slate-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-900 dark:hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
               data-testid="personalized-review-start"
             >
               Review this game with me
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
             </button>
-            <span className="text-sm text-slate-500">
+            <span className="text-sm text-slate-500 dark:text-zinc-400">
               {chapters.length === 1 ? "One useful moment" : `${chapters.length} useful moments`}
             </span>
           </div>
@@ -335,16 +335,16 @@ export default function PersonalizedReviewCoach({
       <motion.section
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        className="rounded-[28px] border border-emerald-900/10 bg-gradient-to-br from-[#f4faf1] to-white p-6 md:p-8 shadow-[0_24px_70px_-38px_rgba(32,69,56,0.45)]"
+        className="rounded-[28px] border border-emerald-900/10 dark:border-white/10 bg-gradient-to-br from-[#f4faf1] dark:from-emerald-950/40 to-white dark:to-card p-6 md:p-8 shadow-[0_24px_70px_-38px_rgba(32,69,56,0.45)]"
         data-testid="personalized-review-takeaway"
       >
-        <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-900 text-white shadow-lg shadow-emerald-900/20">
+        <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-900 dark:bg-emerald-700 text-white shadow-lg shadow-emerald-900/20">
           <Check className="h-5 w-5" />
         </div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800 dark:text-emerald-300">
           What I want you to take forward
         </p>
-        <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.02em] text-slate-950">
+        <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.02em] text-slate-950 dark:text-zinc-100">
           {plan.takeaway}
         </h2>
         <div className="mt-8 flex flex-wrap gap-3">
@@ -358,7 +358,7 @@ export default function PersonalizedReviewCoach({
                 });
                 onNavigate?.(plan.next_action.href);
               }}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-emerald-900 px-5 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-emerald-900 dark:bg-emerald-700 px-5 py-3 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-emerald-800 dark:hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
               data-testid="personalized-review-next-action"
             >
               Practise this idea
@@ -371,7 +371,7 @@ export default function PersonalizedReviewCoach({
               setActiveIndex(-1);
               onReplay?.();
             }}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-slate-200 dark:border-white/10 bg-white dark:bg-card px-5 py-3 text-sm font-semibold text-slate-700 dark:text-zinc-300 transition hover:border-slate-300 dark:hover:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2"
             data-testid="personalized-review-replay"
           >
             <RotateCcw className="h-4 w-4" />
@@ -416,19 +416,19 @@ export default function PersonalizedReviewCoach({
 
   return (
     <section
-      className="rounded-[28px] border border-slate-200/80 bg-white p-5 md:p-7 shadow-[0_24px_70px_-42px_rgba(15,23,42,0.55)]"
+      className="rounded-[28px] border border-slate-200/80 dark:border-white/10 bg-white dark:bg-card p-5 md:p-7 shadow-[0_24px_70px_-42px_rgba(15,23,42,0.55)]"
       data-testid="personalized-review-chapter"
     >
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800 dark:text-emerald-300">
             {ROLE_LABELS[chapter.role] || "A moment worth understanding"}
           </p>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-500 dark:text-zinc-400">
             Move {event.move.number} · {event.move.san}
           </p>
         </div>
-        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">
+        <span className="rounded-full bg-slate-100 dark:bg-white/10 px-3 py-1 text-xs font-medium text-slate-500 dark:text-zinc-400">
           {activeIndex + 1} of {chapters.length}
         </span>
       </div>
@@ -466,15 +466,15 @@ export default function PersonalizedReviewCoach({
             exit={{ opacity: 0, x: -8 }}
           >
             {event.teaching?.headline && (
-              <div className="mb-6 rounded-2xl border border-amber-200/70 bg-gradient-to-br from-amber-50 to-white px-5 py-4">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-800">
+              <div className="mb-6 rounded-2xl border border-amber-200/70 dark:border-amber-500/30 bg-gradient-to-br from-amber-50 dark:from-amber-500/10 to-white dark:to-card px-5 py-4">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-800 dark:text-amber-300">
                   Your position
                 </p>
-                <h2 className="mt-2 font-serif text-2xl leading-snug text-slate-950">
+                <h2 className="mt-2 font-serif text-2xl leading-snug text-slate-950 dark:text-zinc-100">
                   {event.teaching.headline}
                 </h2>
                 {event.teaching.practical_lead && (
-                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                  <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-zinc-400">
                     {event.teaching.practical_lead}
                   </p>
                 )}
@@ -491,7 +491,7 @@ export default function PersonalizedReviewCoach({
               />
             ) : (
             <>
-            <h2 className="font-serif text-2xl leading-snug text-slate-950 md:text-[30px]">
+            <h2 className="font-serif text-2xl leading-snug text-slate-950 dark:text-zinc-100 md:text-[30px]">
               {prompt.question}
             </h2>
             <div className="mt-6 grid gap-2.5" role="group" aria-label={prompt.question}>
@@ -501,7 +501,7 @@ export default function PersonalizedReviewCoach({
                   key={option.id}
                   disabled={submitting}
                   onClick={() => submitReflection(event, prompt, option.id)}
-                  className="group flex min-h-12 w-full items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-left text-sm font-medium text-slate-700 transition hover:-translate-y-0.5 hover:border-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
+                  className="group flex min-h-12 w-full items-center justify-between rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 px-4 py-3 text-left text-sm font-medium text-slate-700 dark:text-zinc-300 transition hover:-translate-y-0.5 hover:border-emerald-300 dark:hover:border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
                   data-testid={`personalized-reflection-option-${option.id}`}
                 >
                   <span>{option.label}</span>
@@ -514,7 +514,7 @@ export default function PersonalizedReviewCoach({
               ))}
             </div>
             {error && (
-              <p className="mt-3 text-sm text-rose-700" role="alert">
+              <p className="mt-3 text-sm text-rose-700 dark:text-rose-300" role="alert">
                 {error}
               </p>
             )}
@@ -529,11 +529,11 @@ export default function PersonalizedReviewCoach({
           >
             {event.teaching?.headline && (
               <div className="mb-5">
-                <h2 className="font-serif text-3xl leading-tight text-slate-950">
+                <h2 className="font-serif text-3xl leading-tight text-slate-950 dark:text-zinc-100">
                   {event.teaching.headline}
                 </h2>
                 {event.teaching.practical_lead && (
-                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                  <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-zinc-400">
                     {event.teaching.practical_lead}
                   </p>
                 )}
@@ -541,44 +541,44 @@ export default function PersonalizedReviewCoach({
             )}
             {tapAnswer?.summary?.length > 0 && (
               <div
-                className="mb-5 rounded-2xl border border-violet-100 bg-violet-50/70 px-4 py-3"
+                className="mb-5 rounded-2xl border border-violet-100 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-500/10 px-4 py-3"
                 data-testid="personalized-tap-summary"
               >
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-violet-700">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-violet-700 dark:text-violet-300">
                   What you told me
                 </p>
                 {tapAnswer.summary.map((line) => (
-                  <p key={line} className="mt-1 text-sm text-violet-950">{line}</p>
+                  <p key={line} className="mt-1 text-sm text-violet-950 dark:text-violet-300">{line}</p>
                 ))}
               </div>
             )}
             {!tapAnswer && selectedLabel && (
-              <div className="mb-5 rounded-2xl border border-violet-100 bg-violet-50/70 px-4 py-3">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-violet-700">
+              <div className="mb-5 rounded-2xl border border-violet-100 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-500/10 px-4 py-3">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-violet-700 dark:text-violet-300">
                   What you told me
                 </p>
-                <p className="mt-1 text-sm text-violet-950">{selectedLabel}</p>
+                <p className="mt-1 text-sm text-violet-950 dark:text-violet-300">{selectedLabel}</p>
               </div>
             )}
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800 dark:text-emerald-300">
               What actually happened
             </p>
             {fromEngine ? (
               <EngineReason gameId={gameId} move={event.move} onShowVisual={onShowVisual} />
             ) : (
-              <p className="mt-3 text-[17px] leading-8 text-slate-800">
+              <p className="mt-3 text-[17px] leading-8 text-slate-800 dark:text-zinc-200">
                 {event.teaching.caption}
               </p>
             )}
             {keepLine && keepLine !== event.teaching.caption && (
               <div
-                className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-4 py-4"
+                className="mt-5 rounded-2xl border border-emerald-100 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 px-4 py-4"
                 data-testid="personalized-keep-line"
               >
-                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-800">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-300">
                   Keep this with you
                 </p>
-                <p className="mt-1.5 text-sm leading-6 text-emerald-950">
+                <p className="mt-1.5 text-sm leading-6 text-emerald-950 dark:text-emerald-300">
                   {keepLine}
                 </p>
               </div>
@@ -604,7 +604,7 @@ export default function PersonalizedReviewCoach({
                   });
                   onShowVisual?.(visual);
                 }}
-                className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
+                className="mt-5 inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 dark:border-white/10 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-zinc-300 transition hover:border-emerald-300 dark:hover:border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
                 data-testid="personalized-review-show-visual"
               >
                 <Eye className="h-4 w-4" />
@@ -616,12 +616,12 @@ export default function PersonalizedReviewCoach({
       </AnimatePresence>
 
       {canReveal && (
-        <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5">
+        <div className="mt-8 flex items-center justify-between border-t border-slate-100 dark:border-white/10 pt-5">
           <button
             type="button"
             disabled={activeIndex === 0}
             onClick={() => showChapter(activeIndex - 1)}
-            className="inline-flex min-h-10 items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-slate-500 transition hover:bg-slate-100 disabled:invisible"
+            className="inline-flex min-h-10 items-center gap-2 rounded-full px-3 py-2 text-sm font-medium text-slate-500 dark:text-zinc-400 transition hover:bg-slate-100 dark:hover:bg-white/10 disabled:invisible"
           >
             <ArrowLeft className="h-4 w-4" />
             Previous
@@ -638,7 +638,7 @@ export default function PersonalizedReviewCoach({
                 setActiveIndex(chapters.length);
               }
             }}
-            className="group inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-950 px-5 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
+            className="group inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-950 dark:bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-emerald-900 dark:hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2"
             data-testid="personalized-review-continue"
           >
             {activeIndex + 1 < chapters.length ? "Next moment" : "What to take forward"}

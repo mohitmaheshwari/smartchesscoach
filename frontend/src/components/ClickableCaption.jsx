@@ -17,8 +17,10 @@ import React, { useMemo } from "react";
 import { Chess } from "chess.js";
 
 // Same SAN pattern ClickableLine uses; matches piece moves, captures,
-// promotions, castling, and check/mate markers.
-const SAN_PATTERN = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|O-O-O|O-O)\b/g;
+// promotions, castling, and check/mate markers. The end is "no letter or
+// digit next", not \b: there is no word boundary between "+" and a space, so
+// \b gave the check sign back and the card read "Qg3 +".
+const SAN_PATTERN = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|(?:O-O-O|O-O)[+#]*)(?!\w)/g;
 
 /**
  * Parse caption text into alternating text/move parts, validating each

@@ -26,6 +26,7 @@ import HomePageNew from "@/pages/HomePageNew";  // NEW focused homepage (2026-07
 // Page 2 (10 Dec 2026): the coach as a conversation, for the one account the
 // server's /api/page-two lets in. Lazy, so nobody else downloads it.
 const HomeTwo = lazy(() => import("@/pages/HomeTwo"));
+const ProgressTwo = lazy(() => import("@/pages/ProgressTwo"));
 import PersonalCurriculum from "@/pages/PersonalCurriculum";
 import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.learn_page
 import { TrapSchoolHome, TrapSchoolTrap } from "@/pages/TrapSchool";
@@ -553,6 +554,17 @@ function AppRouter() {
       <Route path="/progress" element={
         <ProtectedRoute>
           {({ user }) => <UnifiedProgress user={user} />}
+        </ProtectedRoute>
+      } />
+      {/* Progress 2. /api/progress-2 is gated server-side, so an account
+          outside the gate gets the page's "nothing here" state and no data. */}
+      <Route path="/progress-2" element={
+        <ProtectedRoute>
+          {({ user }) => (
+            <Suspense fallback={null}>
+              <ProgressTwo user={user} />
+            </Suspense>
+          )}
         </ProtectedRoute>
       } />
       <Route path="/watch/model" element={
