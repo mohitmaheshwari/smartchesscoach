@@ -6958,9 +6958,9 @@
         "trigger_move": "Nxe4",
         "our_reply": "Qh5",
         "description": "Black grabs the e4 pawn. It is not a blunder, but after Qh5 almost every natural reply is checkmate on the spot.",
-        "trap_idea": "Qh5 attacks the knight on e4 and threatens Qxf7 mate at the same time. Black has 32 legal moves here and 24 of them are checkmate in one. Only Nd6 really holds, and the two moves club players reach for first, Nf6 and Nxc3, are both mate.",
+        "trap_idea": "Qh5 threatens Qxf7 mate, and your knight can still take theirs. Black has 32 legal moves here and 24 of them are checkmate in one. Only Nd6 really holds, and the two moves club players reach for first, Nf6 and Nxc3, are both mate.",
         "how_to_avoid": "As Black, leave the e4 pawn alone unless you know the Nd6 line by heart. Bc5 is the safe move.",
-        "simple_lesson": "When you win a pawn, check whether one enemy move can attack two things at once.",
+        "simple_lesson": "When you grab a pawn, check what their pieces can do next.",
         "total_reply_count": 32,
         "mate_reply_count": 24,
         "safest_reply": "Nd6"
@@ -7025,15 +7025,15 @@
                 "responses": {
                   "Nxe4": {
                     "name": "The e4 Pawn Grab",
-                    "idea_opponent": "They take your e-pawn. It looks free, because if you take back they simply trade knights.",
+                    "idea_opponent": "They take your e-pawn. If you take their knight, their d-pawn attacks your knight and your bishop at once.",
                     "next": "Qh5",
-                    "hint": "Their knight is out on its own, and f7 is thin. One move hits both.",
-                    "right_feedback": "Qh5. The queen attacks the knight on e4 and threatens Qxf7 mate at the same time. Black has 32 legal moves here, and 24 of them are checkmate in one.",
-                    "wrong_feedback": "Taking back with Nxe4 lets Black off with an even game. Qh5 is far stronger: it hits the knight and threatens mate on f7 in one move, and only one Black reply holds.",
+                    "hint": "Your bishop is looking at f7. Bring in a second piece and threaten mate.",
+                    "right_feedback": "Qh5. The queen threatens Qxf7 mate, and your knight can still take theirs. Black has 32 legal moves here, and 24 of them are checkmate in one.",
+                    "wrong_feedback": "Taking with Nxe4 lets their d-pawn attack your knight and your bishop at once. Qh5 is stronger: it threatens mate on f7, and your knight can still take theirs.",
                     "responses": {
                       "Nd6": {
                         "name": "The Only Move",
-                        "idea_opponent": "The knight comes back to cover f7. This is the single move that does not lose on the spot.",
+                        "idea_opponent": "The knight comes back to cover f7, and attacks your bishop. It is their best move.",
                         "next": "Qxe5+",
                         "hint": "f7 is covered now, so the mate is gone. But something else of theirs is sitting there undefended.",
                         "right_feedback": "Qxe5+. You win the e5 pawn with check, so Black has to answer you instead of catching up on development.",
@@ -7043,9 +7043,9 @@
                             "name": "Offering the Trade",
                             "idea_opponent": "They block the check and offer to swap queens.",
                             "next": "Qxe7+",
-                            "hint": "Take the trade. Count what you have gained before you go looking for more.",
-                            "right_feedback": "Qxe7+. Queens come off, you are a clean pawn up, and Black has to recapture with the king, so it never gets to castle.",
-                            "wrong_feedback": "Avoiding the trade lets Black catch up. Qxe7+ keeps it simple: a pawn ahead, and their king stuck in the middle.",
+                            "hint": "Take the trade. You already have your pawn back.",
+                            "right_feedback": "Qxe7+. Queens come off and you have your pawn back. When they take your queen, move your bishop away from their knight.",
+                            "wrong_feedback": "Qxe7+ keeps it simple. Queens come off with check, and then you have time to move your bishop.",
                             "responses": {}
                           }
                         }
