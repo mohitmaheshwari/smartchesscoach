@@ -47,7 +47,12 @@
   --border: var(--cg-light-border);
   --input: var(--cg-light-border);
   --ring: var(--cg-cobalt);
-  background-color: hsl(var(--background));
+  /* No background here. This element is the page's content column, not the
+     page, so painting it drew a paler rectangle with hard edges down the
+     middle of the screen. The tokens still reach every card, border, label
+     and button inside it; the page itself stays the app's own surface,
+     which is within 2% of warm ivory in light and darker than navy in
+     dark. */
   color: hsl(var(--foreground));
   /* "Manrope for interface and conversational copy" (F1). Self-hosted as
      'Manrope VF' in public/fonts/fonts.css. tailwind.config.js asks for
@@ -119,4 +124,50 @@
 
 .dark .cg-coach-surface .cg-eyebrow {
   color: hsl(166 56% 58%);
+}
+
+/* Coordinates. Chessground ships the layout but no colour, and its offsets
+   expect an outer frame we do not draw, so unstyled they are a faint smudge
+   under the pieces on the first rank. The first-lesson page already solved
+   this (styles/first-lesson.css:223-233): sit them inside the edge squares
+   and colour each against the square it is on. Same answer here, because a
+   student reading "g5" in a sentence has to be able to find g5. */
+.cg-coach-surface .experience-board-stage .cg-wrap coords {
+  opacity: 1;
+  font: 700 10px/1 'Manrope VF', system-ui, sans-serif;
+}
+
+.cg-coach-surface .experience-board-stage .cg-wrap coords.files {
+  left: 0;
+  bottom: 2px;
+  height: 10px;
+  text-transform: none;
+  text-align: right;
+}
+
+.cg-coach-surface .experience-board-stage .cg-wrap coords.files coord {
+  flex: 1 1 0;
+  padding-right: 3px;
+}
+
+.cg-coach-surface .experience-board-stage .cg-wrap coords.ranks {
+  left: 3px;
+  top: 0;
+}
+
+.cg-coach-surface .experience-board-stage .cg-wrap coords.ranks coord {
+  flex: 1 1 0;
+  padding-top: 3px;
+  transform: none;
+}
+
+/* a1 is dark and h8 is dark, but the labels always read a to h. */
+.cg-coach-surface .cg-wrap.orientation-white coords :nth-child(odd),
+.cg-coach-surface .cg-wrap.orientation-black coords :nth-child(even) {
+  color: var(--cg-sq-light);
+}
+
+.cg-coach-surface .cg-wrap.orientation-white coords :nth-child(even),
+.cg-coach-surface .cg-wrap.orientation-black coords :nth-child(odd) {
+  color: rgb(110 86 63);
 }

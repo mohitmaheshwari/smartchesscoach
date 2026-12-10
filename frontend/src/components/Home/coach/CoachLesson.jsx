@@ -56,7 +56,7 @@ function Demonstration({ item, onWatched }) {
 
   return (
     <>
-      <div className="experience-board-stage w-full max-w-[24rem]">
+      <div className="experience-board-stage w-full max-w-[22rem] sm:max-w-[34rem]">
         <LichessBoard
           key={`${item.id}-${at}`}
           fen={step.fen || item.fen}
@@ -64,8 +64,9 @@ function Demonstration({ item, onWatched }) {
           circles={(step.marks || []).map((square) => [square, "green"])}
           lastMove={step.last_move || undefined}
           vividArrows
-          squareTags
-                    viewOnly
+          showCoordinates={false}
+          edgeCoordinates
+          viewOnly
           interactive={false}
           showDests={false}
         />
@@ -234,9 +235,9 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch, onConflic
           onWatched={async () => { await answer({ watched: true }); await step("next"); }}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] xl:items-start xl:gap-8 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] 2xl:gap-10">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 2xl:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] 2xl:items-start 2xl:gap-10">
           {item.fen && (
-          <div className="order-2 experience-board-stage w-full max-w-[24rem] xl:order-1 2xl:max-w-[30rem]">
+          <div className="order-2 experience-board-stage w-full max-w-[22rem] sm:max-w-[34rem] 2xl:order-1">
             <LichessBoard
               fen={item.fen}
               arrows={flash.length ? flash : item.arrows || []}
@@ -246,10 +247,9 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch, onConflic
                 ...(pick ? [[pick, "yellow"]] : []),
               ]}
               vividArrows
-          squareTags
-                        squareTags
-                          squareTags
-                          /* Taps, not drags. `selectionOnly` is the one mode that makes
+              showCoordinates={false}
+              edgeCoordinates
+              /* Taps, not drags. `selectionOnly` is the one mode that makes
                  chessground report a square without offering moves -- with
                  plain `interactive={false}` the select event never fires. */
               selectionOnly
@@ -260,7 +260,7 @@ export default function CoachLesson({ teach, onFinished, onFirstTouch, onConflic
           </div>
           )}
 
-          <div className="order-1 min-w-0 xl:order-2">
+          <div className="order-1 min-w-0 2xl:order-2">
             <h3 className="font-heading text-xl font-semibold leading-snug tracking-tight text-foreground">
               {item.say}
             </h3>

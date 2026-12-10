@@ -126,17 +126,17 @@ export default function CoachMoment({ teach, onFinished, onConflict, onFirstTouc
       {/* On a phone the question comes first, so the thing to do is on screen
           without scrolling past a board. On a wide screen the board takes the
           room and the coach talks beside it. */}
-      <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] xl:items-start xl:gap-8 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] 2xl:gap-10">
-        <div className="order-2 experience-board-stage w-full max-w-[24rem] xl:order-1 2xl:max-w-[30rem]">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 2xl:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] 2xl:items-start 2xl:gap-10">
+        <div className="order-2 experience-board-stage w-full max-w-[22rem] sm:max-w-[34rem] 2xl:order-1">
           <LichessBoard
             fen={showing.fen}
             orientation={teach.orientation === "black" ? "black" : "white"}
             lastMove={result?.last_move || undefined}
             arrows={result?.arrows || []}
             vividArrows
-          squareTags
-                      squareTags
-                        interactive={canMove}
+            showCoordinates={false}
+            edgeCoordinates
+            interactive={canMove}
             viewOnly={!canMove}
             showDests={canMove}
             movableColor={canMove ? step.side_to_move : null}
@@ -144,7 +144,7 @@ export default function CoachMoment({ teach, onFinished, onConflict, onFirstTouc
           />
         </div>
 
-        <div className="order-1 min-w-0 xl:order-2">
+        <div className="order-1 min-w-0 2xl:order-2">
           {teach.about && <p className="cg-eyebrow">{teach.about}</p>}
           {teach.say && (
             <p className="mt-1.5 text-body leading-relaxed text-foreground sm:mt-2">{teach.say}</p>
