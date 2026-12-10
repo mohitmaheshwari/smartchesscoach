@@ -180,6 +180,19 @@ def test_a_win_summary_says_nothing_unchecked_about_the_opponent():
     from services.game_coach_summary import _summarize_win
 
     move = {"cp_loss": 300, "san": "Qd4", "move_number": 9, "mate_related": False}
-    words = _summarize_win({"user_moves": [move], "blunders": [move], "worst_move": move,
-                            "total_cp_loss": 300, "opponent_blunders": []})
+    words = _summarize_win({"user_moves": [move], "blunders": [move], "mistakes": [],
+                            "worst_move": move, "total_cp_loss": 300, "opponent_blunders": []})
     assert words["subline"] == "You had 1 blunder along the way."
+
+
+def test_a_win_with_a_mistake_is_not_called_accurate_throughout():
+    from services.game_coach_summary import compute_game_summary
+
+    def rows(loss):
+        return [{"move": "e4", "san": "e4", "move_number": n, "cp_loss": c, "eval_before": 50,
+                 "eval_after": 50 - c, "is_user_move": True} for n, c in ((10, 0), (10, 0), (11, loss), (11, 0))]
+
+    clean = compute_game_summary(rows(0), "1-0", "white", "")
+    assert (clean["root_cause"], clean["subline"]) == ("Clean win.", "You played accurately throughout.")
+    one = compute_game_summary(rows(150), "1-0", "white", "")
+    assert (one["root_cause"], one["subline"]) == ("Solid win.", "No blunders, but 1 mistake along the way.")
