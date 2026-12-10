@@ -274,6 +274,7 @@ export default function useCoachFlow({
             category: decision.category,
             conceptKey: decision.conceptKey,
             gamePhase: decision.gamePhase,
+            betterMove: result.visual?.betterMove || null,
           });
           // Timeline: ONLY advisory and above. Never ambient.
           if (layer === "advisory" || layer === "critical_interrupt") {

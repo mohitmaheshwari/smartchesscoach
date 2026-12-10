@@ -79,10 +79,9 @@ def test_a_caption_about_a_blunder_waits_until_the_move_is_played():
     assert result["proof"]["caption_verified"] is True
 
 
-def test_a_blunder_may_speak_once_more_than_the_usual_limit():
+def test_the_limit_on_talking_never_hides_a_blunder():
     said = {"source": UNIFIED_DECISION_SOURCE, "layer": "advisory"}
-    assert _select(coaching_decisions=[said] * 2)["layer"] == "advisory"
-    assert _select(coaching_decisions=[said] * 3)["layer"] == "silent"
+    assert _select(coaching_decisions=[said] * 6)["layer"] == "advisory"
 
 
 def test_noncritical_cadence_is_at_most_two_in_recent_six():
