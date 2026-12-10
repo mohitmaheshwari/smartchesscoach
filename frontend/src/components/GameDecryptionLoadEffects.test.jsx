@@ -414,6 +414,23 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(container.textContent).toContain("d4 was better.");
   });
 
+  test("a game with a plan of chapters still opens the new phone review", async () => {
+    const plan = { ...payload("Game"), teachable_events: [{ event_id: "e1" }],
+      game_teaching_plan: { plan_id: "p", chapters: [{ event_id: "e1" }] } };
+    global.fetch = jest.fn((url) => Promise.resolve(response(
+      url.includes("/coach/decryption/v5/") ? plan : {})));
+    const el = (id) => container.querySelector(`[data-testid="${id}"]`);
+    await renderReview("game-1");
+    await flush();
+    expect(el("game-decryption-v5").dataset.layout).toBeUndefined();
+    expect(el("btn-go-forward")).toBeNull();          // the chapters have the page
+    await renderReview("game-1", { phoneTwo: true });
+    await flush();
+    expect(el("game-decryption-v5").dataset.layout).toBe("phone");
+    act(() => el("phone-next-wide").dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(el("move-coaching-card-v5")).not.toBeNull();
+  });
+
   describe("one move's answer stays with that move", () => {
     const AFTER_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
     const mistake = {

@@ -1102,6 +1102,18 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     return stopLinePlayback;
   }, [askedHere, currentMoveIndex, decryptionData, playBestLine, stopLinePlayback]);
 
+  // Switching between the two reviews puts up a new board: whatever was playing
+  // on the old one is over, and the move he was on is what the new one shows.
+  const layoutRef = useRef(phoneTwo);
+  useEffect(() => {
+    if (layoutRef.current === phoneTwo) return;
+    layoutRef.current = phoneTwo;
+    stopLinePlayback();
+    setCoachLinePlaybackIdx(-1);
+    setCoachLineStepIndex(-1);
+    goToMove(currentMoveIndex);
+  }, [phoneTwo, stopLinePlayback, goToMove, currentMoveIndex]);
+
   const resetToCurrentMove = useCallback(() => {
     if (!decryptionData || currentMoveIndex < 0) return;
     setBoardFen(decryptionData[currentMoveIndex].fen_after);
@@ -1272,7 +1284,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   }, [rawCurrentMove]);
 
   const orientation = userColor === "black" ? "black" : "white";
-  const hasPersonalizedReview = Boolean(
+  // The new phone review is the move cards, for every game. A game can carry a
+  // plan of chapters too, and while those won the layout it was never seen.
+  const hasPersonalizedReview = !phoneTwo && Boolean(
     gameTeachingPlan
     && gameTeachingPlan.chapters?.length
     && teachableEvents.length
@@ -1372,7 +1386,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   );
 
   // The review's pieces, laid out twice below: side by side, or down a phone.
-  const phoneLayout = phoneTwo && !hasPersonalizedReview;
+  const phoneLayout = phoneTwo;
   // The coach's question waits for him: what was wrong stays back until he has
   // answered or skipped. Hidden while the question is on its way too, or the
   // answer would show first and then go.
