@@ -1380,21 +1380,34 @@ async def class_home(token: str):
 
 @router.post("/class/{token}/start")
 async def class_start(token: str):
-    student = await _class_child(token)
+    return await start_class(await _class_child(token))
+
+
+# The four class actions, once the student is known. The class link finds the
+# student by token; Home (services/home_lesson.py) finds the signed-in one.
+async def start_class(student: Dict[str, Any], first: Optional[str] = None) -> Dict[str, Any]:
     sessions = await _sessions(student["student_id"])
     open_ = next((s for s in reversed(sessions) if not s.get("finished_at")), None)
     if open_:
         return _session_view(open_)
-    level = (student.get("first_steps") or {}).get("level")
+    planned = plan_class((student.get("first_steps") or {}).get("level"), sessions, first)
+    if planned is None:
+        raise HTTPException(409, "Every class is done. Time for real games!")
+    return await _new_session(student, *planned)
+
+
+def plan_class(level: Optional[int], sessions: List[Dict[str, Any]], first: Optional[str] = None):
+    """(kind, class_id, title, items) of the next class, or None when all are done.
+    `first` asks for one class by name, if it isn't done yet."""
     if level is None:
         placement = fs.load_content()["placement"]
         refs = [{"owner": "placement", "item_id": i["id"], "part": i["part"]} for i in placement["items"]]
         kind, class_id, title = "placement", None, placement["title"]
     else:
         passed = _passed(sessions)
-        cls = fs.next_class(level, passed)
+        cls = (fs.class_by_id(first) if first and first not in passed else None) or fs.next_class(level, passed)
         if cls is None:
-            raise HTTPException(409, "Every class is done. Time for real games!")
+            return None
         prev_cls = next((c for c in reversed(fs.classes())
                          if c["order"] < cls["order"] and c["id"] in passed), None)
         prev_session = next((s for s in reversed(sessions)
@@ -1405,7 +1418,7 @@ async def class_start(token: str):
         refs += [{"owner": cls["id"], "item_id": i["id"], "part": i["part"]}
                  for i in cls["items"] if not i.get("recall_only")]
         kind, class_id, title = "class", cls["id"], cls["title"]
-    return await _new_session(student, kind, class_id, title, refs)
+    return kind, class_id, title, refs
 
 
 async def _new_session(student: Dict[str, Any], kind: str, class_id: Optional[str], title: str,
@@ -1447,7 +1460,10 @@ async def _open_session(student: Dict[str, Any], session_id: Any) -> Dict[str, A
 
 @router.post("/class/{token}/answer")
 async def class_answer(token: str, payload: Dict[str, Any] = Body(...)):
-    student = await _class_child(token)
+    return await answer_class(await _class_child(token), payload)
+
+
+async def answer_class(student: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     session = await _open_session(student, payload.get("session_id"))
     ref = session["items"][session["index"]]
     if payload.get("item_id") != ref["item_id"]:
@@ -1520,7 +1536,10 @@ async def class_answer(token: str, payload: Dict[str, Any] = Body(...)):
 @router.post("/class/{token}/retry")
 async def class_retry(token: str, payload: Dict[str, Any] = Body(...)):
     """Play a stars level or a game again. Earlier tries stay counted."""
-    student = await _class_child(token)
+    return await retry_class(await _class_child(token), payload)
+
+
+async def retry_class(student: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     session = await _open_session(student, payload.get("session_id"))
     ref = session["items"][session["index"]]
     item = _item_content(ref)
@@ -1536,7 +1555,10 @@ async def class_retry(token: str, payload: Dict[str, Any] = Body(...)):
 
 @router.post("/class/{token}/next")
 async def class_next(token: str, payload: Dict[str, Any] = Body(...)):
-    student = await _class_child(token)
+    return await next_class(await _class_child(token), payload)
+
+
+async def next_class(student: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     session = await _open_session(student, payload.get("session_id"))
     ref = session["items"][session["index"]]
     if not (session["item_state"].get(ref["item_id"]) or {}).get("finished"):
