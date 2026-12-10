@@ -1,0 +1,136 @@
+{
+ "5": {
+  "23": {
+   "beats": [
+    [
+     "position",
+     0,
+     "It is your opponent's move. What would you expect them to play?"
+    ],
+    [
+     "played",
+     1,
+     "Your opponent played Bxb5, moving their bishop out of attack."
+    ],
+    [
+     "played",
+     4,
+     "You took that bishop with Nxb5. You gave a knight and a pawn, you got a bishop and a pawn back, and you are better."
+    ],
+    [
+     "stronger",
+     2,
+     "Suppose they take with the pawn instead. After axb5, their bishop on c6 would be safe again."
+    ]
+   ],
+   "remember": "When they take back, see which piece they use: here taking with the pawn would have kept their bishop safe."
+  },
+  "30": {
+   "beats": [
+    [
+     "position",
+     0,
+     "What would you play here?"
+    ],
+    [
+     "played",
+     2,
+     "You played Rxc5 and took a pawn. But a bishop was guarding it, and Bxc5 took your rook."
+    ],
+    [
+     "played",
+     4,
+     "Then you took their rook, and their queen took your bishop. You gave a rook and a bishop for a rook and a pawn, so your opponent is better."
+    ],
+    [
+     "stronger",
+     2,
+     "Suppose you play Bxa8 first. Your bishop would take their rook, and their queen would take it back."
+    ],
+    [
+     "stronger",
+     3,
+     "Then Bb2 would bring your other bishop out, attacking their knight on e5. You would be a little better."
+    ]
+   ],
+   "remember": "Before you take a pawn, check what is guarding it: here their bishop took your rook."
+  },
+  "42": {
+   "beats": [
+    [
+     "position",
+     0,
+     "What would you play here?"
+    ],
+    [
+     "played",
+     2,
+     "You played Qa4+, a check. But their queen was on the same line, and Qxa4 took your queen for free."
+    ],
+    [
+     "stronger",
+     1,
+     "Suppose you play d5 instead. Your queen would stay safe, and your pawn on e4 would not be under attack any more."
+    ],
+    [
+     "stronger",
+     4,
+     "Your opponent would still be better, but you would have a game to play."
+    ]
+   ],
+   "remember": "Before you give a check, look at what can take that piece: here their queen took yours."
+  }
+ },
+ "15": {
+  "17": {
+   "beats": [
+    [
+     "position",
+     0,
+     "It is your opponent's move. What would you expect them to play?"
+    ],
+    [
+     "played",
+     1,
+     "Your opponent played O-O-O, getting their king safe."
+    ],
+    [
+     "played",
+     4,
+     "You answered Nxc6. Their pawn took your knight, and then Qxa6+ took their knight for free. You gave a knight, and you got a knight and a pawn."
+    ],
+    [
+     "best",
+     1,
+     "Suppose they play Nc7 instead. Their knight would be away from your queen, and you would be only a little better."
+    ]
+   ],
+   "remember": "When they castle, look at your captures: here Nxc6 pulled away the pawn that was guarding their knight."
+  },
+  "23": {
+   "beats": [
+    [
+     "position",
+     0,
+     "It is your opponent's move. What would you expect them to play?"
+    ],
+    [
+     "played",
+     1,
+     "Your opponent played Bb4, bringing their bishop into the game."
+    ],
+    [
+     "played",
+     4,
+     "You answered Ba6, attacking their queen on b7. They took your bishop, and Qxa6+ took their queen. You gave a bishop and got a queen."
+    ],
+    [
+     "best",
+     1,
+     "Suppose they play Kb8 instead. You would still be better, but they would not lose their queen that way."
+    ]
+   ],
+   "remember": "When their queen stands close to their king, look for a move that attacks it: here Ba6 won the queen."
+  }
+ }
+}
