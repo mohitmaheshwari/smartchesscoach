@@ -118,3 +118,12 @@ def test_losing_some_other_way_does_not_count_as_a_clock_problem():
 def test_a_missing_termination_is_not_a_timeout():
     assert lost_on_time({"result": "1-0", "user_color": "black"}) is False
     assert lost_on_time({}) is False
+
+
+def test_misses_with_no_name_are_not_called_focus_moments():
+    from services.focus_recall_stats import build_recall_sentence
+
+    stats = {"lifetime_events": 8, "lifetime_games": 40}
+    assert build_recall_sentence(dict(stats, dominant_subtype="brand_new")) is None
+    assert "8 missed checkmates" in build_recall_sentence(
+        dict(stats, dominant_subtype="missed_mate"))

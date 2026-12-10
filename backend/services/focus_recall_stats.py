@@ -240,6 +240,10 @@ def build_recall_sentence(stats: Dict[str, Any]) -> Optional[str]:
 
     dom = stats.get("dominant_subtype") or ""
     subject = _subject_phrase(dom)
+    if not subject:
+        # These are counts of misses. Without a name for them the sentence said
+        # "You've had 8 focus moments", which sounds like chances, not misses.
+        return None
 
     lifetime = stats["lifetime_events"]
     lifetime_games = stats.get("lifetime_games") or 0
@@ -279,6 +283,8 @@ _SUBJECT_MAP = {
     "slow_paralysis":         "slow-paralysis blunders",
     "chronic_timeout":        "games lost on time",
     "simple_hang":            "simple hangs",
+    "destination_safety_exact": "pieces moved to squares where they could be taken",
+    "missed_mate":            "missed checkmates",
     "threat_ignored":         "ignored opponent threats",
     "tactical_seq_loss":      "tactical-sequence losses",
     "quiet_blunder":          "quiet-position blunders",
@@ -301,5 +307,5 @@ _SUBJECT_MAP = {
 }
 
 
-def _subject_phrase(subtype: str) -> str:
-    return _SUBJECT_MAP.get(subtype, "focus moments")
+def _subject_phrase(subtype: str) -> Optional[str]:
+    return _SUBJECT_MAP.get(subtype)

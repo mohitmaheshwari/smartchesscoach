@@ -549,7 +549,7 @@ class TestTwoConsecutiveSessionsIntegration:
             "user_id": "user_real_123",
             "status": "completed",
             "ended_at": "2026-08-07T10:00:00+00:00",
-            "result": "user_won",
+            "result": "win",
             "mission_scoreboard": {
                 "instruction_id": self.FOCUS["instruction_id"],
                 "matched_moments": 2, "handled_correctly": 2, "handled_incorrectly": 0,
@@ -565,6 +565,49 @@ class TestTwoConsecutiveSessionsIntegration:
         assert "Same instruction as last time" in greeting["text"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("board, says", [
+        # Only hangs are ever counted for this focus: 0 of 1 was not a score.
+        ({"focus_subtype": "simple_hang", "matched_moments": 1,
+          "events": [{"outcome": "handled"}]}, "you won."),
+        ({"focus_subtype": "simple_hang", "matched_moments": 1,
+          "events": [{"outcome": "missed"}]}, "Last game, you left a piece hanging."),
+        ({"focus_subtype": "destination_safety_exact", "matched_moments": 2,
+          "moves_not_read": 0, "events": [
+              {"outcome": "handled", "safe": True},
+              {"outcome": "handled", "safe": True}]}, "won your opponent nothing."),
+        ({"focus_subtype": "destination_safety_exact", "matched_moments": 2,
+          "moves_not_read": 0, "events": [
+              {"outcome": "handled", "safe": True}, {"outcome": "missed"}]},
+         "Last game, you moved a piece where it could be taken."),
+        # Saved before the safe squares were recorded.
+        ({"focus_subtype": "destination_safety_exact", "matched_moments": 2,
+          "events": [{"outcome": "handled"}]}, "you won."),
+        ({"focus_subtype": "ignored_king_attack", "matched_moments": 9,
+          "handled_correctly": 3, "events": [{"outcome": "missed"}]}, "you won."),
+        ({}, "you won."),
+    ])
+    async def test_the_greeting_says_only_what_last_game_proved(self, board, says):
+        db = _TwoSessionFakeDB(self.FOCUS, {"role": "admin"}, [{
+            "user_id": "user_real_123", "status": "completed", "result": "win",
+            "ended_at": "2026-08-07T10:00:00+00:00", "mission_scoreboard": board,
+        }])
+        text = (await build_session_greeting(db, "user_real_123"))["text"]
+        assert says in text
+        assert "focus moments" not in text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("result, says", [
+        ("win", "you won"), ("loss", "you lost"), ("draw", "you drew"),
+        ("ongoing", None), (None, None)])
+    async def test_the_greeting_knows_how_last_game_ended(self, result, says):
+        db = _TwoSessionFakeDB(self.FOCUS, {"role": "admin"}, [{
+            "user_id": "user_real_123", "status": "completed", "result": result,
+            "ended_at": "2026-08-07T10:00:00+00:00"}])
+        text = (await build_session_greeting(db, "user_real_123"))["text"]
+        assert "game ended" not in text
+        assert (says in text) if says else ("Last time" not in text)
+
+    @pytest.mark.asyncio
     async def test_session_two_greeting_not_carried_forward_when_instruction_differs(self, monkeypatch):
         # Session one was under a DIFFERENT (now-resolved) instruction --
         # the current one must NOT be framed as carried forward.
@@ -573,7 +616,7 @@ class TestTwoConsecutiveSessionsIntegration:
             "user_id": "user_real_123",
             "status": "completed",
             "ended_at": "2026-08-01T10:00:00+00:00",
-            "result": "user_won",
+            "result": "win",
             "mission_scoreboard": {"instruction_id": "inst_some_other_old_one"},
         }
         db = _TwoSessionFakeDB(self.FOCUS, {"role": "admin"}, [session_one])

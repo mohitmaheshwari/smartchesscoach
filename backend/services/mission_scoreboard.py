@@ -440,6 +440,33 @@ def rebuild_scoreboard_from_history(
     return rebuilt
 
 
+def proved_focus_events(
+    mission_scoreboard: Optional[Dict[str, Any]],
+) -> tuple[Optional[str], list]:
+    """What one game's scoreboard proves: ("missed", those moments),
+    ("handled", all the moments), or (None, []) when it proves neither.
+
+    The one reader of good and bad moments. A focus moment by itself is only a
+    chance, and the moments another focus counts are guesses about the position.
+    """
+    sb = mission_scoreboard or {}
+    subtype = sb.get("focus_subtype")
+    if subtype not in ("simple_hang", "destination_safety_exact"):
+        return None, []
+    events = [e for e in (sb.get("events") or []) if isinstance(e, dict)]
+    missed = [e for e in events if e.get("outcome") == "missed"]
+    if missed:
+        return "missed", missed
+    if (
+        subtype == "destination_safety_exact"
+        and events
+        and sb.get("moves_not_read") == 0
+        and all(e.get("safe") is True for e in events)
+    ):
+        return "handled", events
+    return None, []
+
+
 def build_instruction_verdict(mission_scoreboard: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """Sprint 2 (docs/one_surviving_instruction_scope.md) -- the ACTUAL
     visible postgame verdict for the surviving instruction, built from
@@ -472,45 +499,35 @@ def build_instruction_verdict(mission_scoreboard: Optional[Dict[str, Any]]) -> O
     if not instruction_id or not instruction_text:
         return None
 
-    subtype = sb.get("focus_subtype")
-    events = [e for e in (sb.get("events") or []) if isinstance(e, dict)]
+    outcome, moments = proved_focus_events(sb)
     verdict: Dict[str, Any] = {
         "instruction_id": instruction_id,
         "instruction_text": instruction_text,
         "has_measured_outcome": False,
         "message": instruction_text,
     }
-    if subtype not in ("simple_hang", "destination_safety_exact"):
-        return verdict
-
-    missed = [e for e in events if e.get("outcome") == "missed"]
-    if missed:
-        move_number = missed[0].get("move_number")
+    if outcome == "missed":
+        move_number = moments[0].get("move_number")
         move_clause = f" on move {move_number}" if move_number else ""
         what = (
             "The piece you moved could be taken"
-            if subtype == "destination_safety_exact"
+            if sb.get("focus_subtype") == "destination_safety_exact"
             else "A piece was left hanging"
         )
         verdict.update(
             has_measured_outcome=True,
             outcome="missed",
-            matched_moments=len(missed),
+            matched_moments=len(moments),
             message=(
                 f"{what}{move_clause}. "
                 f"Same instruction next game: {instruction_text}"
             ),
         )
-    elif (
-        subtype == "destination_safety_exact"
-        and events
-        and sb.get("moves_not_read") == 0
-        and all(e.get("safe") is True for e in events)
-    ):
+    elif outcome == "handled":
         verdict.update(
             has_measured_outcome=True,
             outcome="handled",
-            matched_moments=len(events),
+            matched_moments=len(moments),
             message=(
                 "Every time you moved a piece where it could be taken, taking "
                 "it won your opponent nothing. That is what you are working on."
