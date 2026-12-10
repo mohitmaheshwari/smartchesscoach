@@ -86,4 +86,9 @@ def test_a_trade_under_attack_says_why():
         "moment": {"type": "material"},
     }, datetime(2026, 12, 9, 6, tzinfo=timezone.utc), NOW)
     said = chapter["play"][-1]["speak"]
-    assert said == "Yes, that’s the move. Your bishop was under attack, so you took the knight with it."
+    assert said == "Yes, that’s the move. Their pawn was attacking your bishop. So you swap it for their knight and lose nothing."
+
+
+def test_a_game_that_starts_at_move_one_is_offered_as_a_game():
+    from services import opening_practice_play as op
+    assert op._ask({"fen": chess.STARTING_FEN, "user_color": "white"}) == "Let’s play it. I’m Black."

@@ -1757,7 +1757,7 @@ const CoachPlay = ({ user }) => {
   }, [openingCorrectionCount, session?.session_id]);
   
   // Trigger coach to make a move (used after resume when it's coach's turn)
-  const triggerCoachMove = async (sessionId) => {
+  const triggerCoachMove = async (sessionId, fenBefore = null) => {
     setCoachThinking(true);
     setThinkingMessage("Coach is thinking...");
     
@@ -1775,6 +1775,13 @@ const CoachPlay = ({ user }) => {
         if (data.success) {
           setCurrentFen(data.current_fen);
           setIsPlayerTurn(data.is_player_turn);
+
+          if (fenBefore && data.coach_move) {
+            try {
+              const played = new Chess(fenBefore).move(data.coach_move);
+              highlightMove(played.from + played.to);
+            } catch { /* the board is right either way */ }
+          }
           
           if (data.coach_move && data.message) {
             toast.success(data.message || `Coach played ${data.coach_move}`);
@@ -2107,7 +2114,7 @@ const CoachPlay = ({ user }) => {
 
       // A lesson can hand over a position where the coach is the one to move.
       if (data.session?.experience_version === "unified_v1" && practiceMode && !data.is_player_turn) {
-        triggerCoachMove(data.session.session_id);
+        triggerCoachMove(data.session.session_id, validFen);
       }
 
       // Clear all coaching state at game start (especially important for Play Mode)

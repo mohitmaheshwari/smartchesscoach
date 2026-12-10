@@ -118,20 +118,39 @@ def add_own_game_speech(chapter: Dict[str, Any], obj: Mapping[str, Any],
         words = f"Now your {allowed['piece']} is safe."
     elif fact.get("type") == "move":
         words = ""      # "it puts your queen on b6": they just did that
-    elif fact.get("type") == "capture" and _attacked(fen, better):
-        words = f"Your {_attacked(fen, better)} was under attack, so you took the {fact['piece']} with it."  # allow-noncentral-caption: board fact
+    elif fact.get("type") == "capture":
+        words = _swap(fen, better) or _as_this(fact["text"])
     else:
         words = _as_this(fact.get("text") or "")
     last["speak"] = f"Yes, that’s the move. {words}".strip()
 
 
-def _attacked(fen: str, san: str) -> Optional[str]:
-    """The piece making this move, when the opponent was attacking it."""
+# What a student counts with. A bishop and a knight are worth the same.
+_WORTH = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+
+
+def _swap(fen: str, san: str) -> Optional[str]:
+    """A capture they can take back, said as the swap it is. None when they
+    can't take back, or when the swap gives up more than it wins."""
     board = chess.Board(fen)
-    start = board.parse_san(san).from_square
-    if not board.is_attacked_by(not board.turn, start):
+    move, them = board.parse_san(san), not board.turn
+    mine, taken = board.piece_type_at(move.from_square), board.piece_type_at(move.to_square)
+    attackers = [board.piece_type_at(s) for s in board.attackers(them, move.from_square)]
+    board.push(move)
+    can_take_back = any(m.to_square == move.to_square for m in board.legal_moves)
+    if not (can_take_back and mine in _WORTH and taken in _WORTH):
         return None
-    return chess.piece_name(board.piece_type_at(start))
+    if _WORTH[taken] < _WORTH[mine]:
+        return None
+    mine_name, taken_name = chess.piece_name(mine), chess.piece_name(taken)
+    if _WORTH[taken] > _WORTH[mine]:
+        swap = f"swap your {mine_name} for their {taken_name}, and come out ahead"
+    else:
+        swap = f"swap your {mine_name} for their {taken_name} and lose nothing"
+    if not attackers:
+        return f"You {swap}."  # allow-noncentral-caption: board fact
+    threat = chess.piece_name(min(attackers))
+    return f"Their {threat} was attacking your {mine_name}. So you {swap.replace('your ' + mine_name, 'it')}."  # allow-noncentral-caption: board fact
 
 
 def _did(words: Optional[str]) -> str:

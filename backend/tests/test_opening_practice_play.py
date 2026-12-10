@@ -270,12 +270,12 @@ def test_the_lessons_words_stay_on_the_lessons_side():
     assert op.position_note(doc, doc["opening_practice"]) is None
 
 
-def test_an_answer_met_before_is_named_as_such():
+def test_meeting_a_reply_again_is_not_news_to_the_student():
     after = fen_after("e4", "e5", "Bc4")
     doc, _ = game(START, "Bc4", "a6", replies=[
         {"pos": " ".join(after.split()[:4]), "uci": "a7a6", "n": 1}])
     note = op.position_note(doc, doc["opening_practice"])
-    assert note.startswith("You have met this reply in your own games.") and "past the lesson" in note
+    assert "past the lesson" in note and "met" not in note
 
 
 def test_a_capture_comes_before_any_lesson():
