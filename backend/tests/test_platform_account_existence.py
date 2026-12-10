@@ -61,6 +61,63 @@ def test_unknown_platform_and_empty_name_have_no_url():
     assert pa.profile_url("   ", pa.CHESSCOM) is None
 
 
+# --- the name goes into the URL safely ---------------------------------------
+
+@pytest.mark.parametrize("platform", [pa.CHESSCOM, pa.LICHESS])
+def test_a_capitalised_name_is_asked_about_in_lower_case(platform):
+    """Measured 2026-12-10: api.chess.com answers 301 for "Hikaru" and 200 for
+    "hikaru". A student typing their own name with capitals is ordinary, and a
+    301 read as UNAVAILABLE would stop a perfectly good name."""
+    assert pa.profile_url("HiKaRu", platform) == pa.profile_url("hikaru", platform)
+    assert "HiKaRu" not in pa.profile_url("HiKaRu", platform)
+
+
+@pytest.mark.parametrize("name", ["hikaru/stats", "thibault/activity", "a\\b", "a?b", "a#b", "a%2Fb", "two words"])
+@pytest.mark.parametrize("platform", [pa.CHESSCOM, pa.LICHESS])
+def test_a_name_that_could_address_another_endpoint_is_refused_unasked(name, platform):
+    """Measured 2026-12-10: /pub/player/hikaru/stats answers 200 and
+    /api/user/thibault/activity answers 200, so a name with a slash would have
+    been reported as an existing account. No username can hold these."""
+    assert pa.profile_url(name, platform) is None
+
+
+@pytest.mark.parametrize("name", ["hikaru/stats", "two words"])
+def test_such_a_name_is_not_found_and_no_request_goes_out(name):
+    client = FakeClient(FakeResponse(200, {"username": "hikaru"}))
+    assert asyncio.run(pa.account_exists(name, pa.CHESSCOM, client=client)) == pa.NOT_FOUND
+    assert client.calls == []
+
+
+@pytest.mark.parametrize("name", ["hikaru", "magnus-c", "a_b", "Player99"])
+@pytest.mark.parametrize("platform", [pa.CHESSCOM, pa.LICHESS])
+def test_an_ordinary_name_is_still_asked_about(name, platform):
+    """The shape test refuses only what cannot be a username. Being stricter
+    than that would refuse a real student."""
+    assert pa.profile_url(name, platform) is not None
+
+
+def test_the_owned_client_follows_redirects():
+    """chess.com's 301 has to be followed, and the test client cannot show it."""
+    import inspect
+    src = inspect.getsource(pa.account_exists)
+    assert "follow_redirects=True" in src
+
+
+def test_a_body_that_is_not_a_profile_never_raises():
+    """A lichess endpoint that is not a profile answers a JSON list, and
+    `.get` on it raised out of a function that promises never to -- a 500 on
+    the student's link request. Measured 2026-12-10 on /api/user/x/activity."""
+    client = FakeClient(FakeResponse(200, [{"games": 1}]))
+    assert asyncio.run(pa.account_exists("x", pa.LICHESS, client=client)) == pa.EXISTS
+
+
+def test_410_gone_counts_as_not_found():
+    """The other clean 'there is nothing here'. As UNAVAILABLE it would save
+    the name and retry it for ever."""
+    client = FakeClient(FakeResponse(410))
+    assert asyncio.run(pa.account_exists("gone", pa.CHESSCOM, client=client)) == pa.NOT_FOUND
+
+
 # --- the three answers -------------------------------------------------------
 
 @pytest.mark.parametrize("platform", [pa.CHESSCOM, pa.LICHESS])

@@ -47,7 +47,9 @@ their own username is wrong.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Optional, Tuple
+from urllib.parse import quote
 
 import httpx
 
@@ -78,12 +80,31 @@ TIMEOUT_SECONDS = 8.0
 # generic client name with no personal details in it.
 _HEADERS = {"User-Agent": "ChessCoachAI/1.0"}
 
+# A name holding one of these cannot be a username on either platform -- every
+# URL the platforms build from a name would break -- and left in the path it
+# would address a different endpoint entirely. Measured 2026-12-10:
+# /pub/player/hikaru/stats answers 200 and /api/user/thibault/activity answers
+# 200, so "hikaru/stats" would have been reported as an existing account.
+# Percent-quoting the name stops that, and this refuses it outright so no junk
+# name is saved and then retried for ever. Deliberately only the characters
+# that cannot appear in any username, not a guess at each platform's rules: a
+# shape test that is too strict would refuse a real student.
+_IMPOSSIBLE = re.compile(r"[/\\?#%\s]")
+
 
 def profile_url(username: str, platform: str) -> Optional[str]:
-    """The endpoint that answers about the ACCOUNT, not about its games."""
+    """The endpoint that answers about the ACCOUNT, not about its games.
+
+    The name is lower-cased and percent-quoted. Lower-cased because chess.com
+    answers 301 to a capitalised name (measured 2026-12-10: "Hikaru" -> 301,
+    "hikaru" -> 200), and a student typing their own name with capitals is
+    ordinary. Both platforms match a name without regard to case -- verified on
+    lichess, where "Thibault" and "thibault" both answer 200.
+    """
     name = (username or "").strip()
-    if not name:
+    if not name or _IMPOSSIBLE.search(name):
         return None
+    name = quote(name.lower(), safe="")
     if platform == CHESSCOM:
         return f"https://api.chess.com/pub/player/{name}"
     if platform == LICHESS:
@@ -103,13 +124,19 @@ async def account_exists(username: str, platform: str,
     """
     url = profile_url(username, platform)
     if url is None:
-        # An empty name or an unknown platform is not something to ask about.
+        # An empty name, a name holding a character no username can hold, or an
+        # unknown platform. None of them is something to ask about.
         return NOT_FOUND
     try:
         if client is not None:
             response = await client.get(url, headers=_HEADERS)
         else:
-            async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as owned:
+            # follow_redirects: chess.com answers 301 for a name whose spelling
+            # is not its canonical one. The name is lower-cased above, which is
+            # the case it redirects to, but following it costs nothing and a
+            # 301 treated as UNAVAILABLE would stop a perfectly good name.
+            async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS,
+                                         follow_redirects=True) as owned:
                 response = await owned.get(url, headers=_HEADERS)
     except Exception as exc:                                   # noqa: BLE001
         # A student must not be told their name is wrong because we could not
@@ -119,7 +146,11 @@ async def account_exists(username: str, platform: str,
         return UNAVAILABLE
 
     status = getattr(response, "status_code", None)
-    if status == 404:
+    if status in (404, 410):
+        # 410 Gone is the other clean "there is nothing here": chess.com
+        # answers it for a path that cannot be a player (measured 2026-12-10 on
+        # a quoted slash). Treating it as UNAVAILABLE would save the name and
+        # retry it for ever, which is the bug this module exists to close.
         return NOT_FOUND
     if status == 200:
         # Lichess answers 200 with {"closed": true} for a closed account, and
@@ -129,6 +160,12 @@ async def account_exists(username: str, platform: str,
             try:
                 body = response.json() or {}
             except Exception:                                  # noqa: BLE001
+                return EXISTS
+            if not isinstance(body, dict):
+                # A lichess endpoint that is not a profile answers a JSON list,
+                # and `.get` on it raised straight out of a function whose
+                # contract is that it never does -- a 500 on the link request.
+                # Measured 2026-12-10 on /api/user/<name>/activity.
                 return EXISTS
             if body.get("closed") is True or body.get("disabled") is True:
                 return NOT_FOUND
