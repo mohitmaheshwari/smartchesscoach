@@ -629,6 +629,14 @@ def preferences(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
 # How long a player keeps going in lost positions is mostly how often he is lost.
 _POSITION_NOT_PLAYER = {"plays_on_when_lost"}
 
+# behaviour_profile's "balanced" line is the one it emits when every trait sits
+# inside the middle half -- that is, when it has nothing to say. Its sentence,
+# "Nothing about how you play stands out at either end", is one of the lines the
+# brief names (C3). A student who is told that has been given a paragraph to
+# say we measured him and found him unremarkable. Silence is the honest answer,
+# and the page has plenty else to say.
+_SAYS_NOTHING = {"balanced"}
+
 
 def style(lines: Sequence[Mapping[str, str]], facts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     """What the "How you play" card used to say (services.behaviour_profile), as one insight.
@@ -637,7 +645,8 @@ def style(lines: Sequence[Mapping[str, str]], facts: Sequence[Mapping[str, Any]]
     left out where the page already says it, or where it is really about the
     positions he gets.
     """
-    said = [str(line["sentence"]) for line in lines if line["trait"] not in _POSITION_NOT_PLAYER
+    said = [str(line["sentence"]) for line in lines
+            if line["trait"] not in _POSITION_NOT_PLAYER and line["trait"] not in _SAYS_NOTHING
             and not (line["trait"] == "moves_fast" and any(f["id"] == "thinking.quick" for f in facts))]
     if not said:
         return []

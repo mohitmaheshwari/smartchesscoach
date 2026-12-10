@@ -207,7 +207,11 @@ _WORSE_RX = re.compile(
     r"\bnot as (?:good|sharp|careful)\b|\bsettle\b", re.I)
 _A_PROBLEM_RX = re.compile(
     r"\b(?:problem|trouble|weak\w*|struggl\w*|mistakes?|slips?|miss(?:es|ed|ing)?|goes wrong|going wrong|holding you back|"
-    r"gets? in your way|let(?:s|ting)? you down|cost\w*|better at|worse|less often|more often|fix\w*)\b", re.I)
+    r"gets? in your way|let(?:s|ting)? you down|cost\w*|better at|worse|less often|more often|fix\w*)\b|"
+    # "You get pins wrong a lot" is how anyone would actually say it, and it was
+    # the one way of saying it this list did not have. Only the next-idea check
+    # reads this, so it cannot make an ordinary difficulty harder to talk about.
+    r"\b(?:gets?|got|getting|keeps? getting) (?:\w+ ){0,3}wrong\b", re.I)
 _LOST_RX = re.compile(r"\b(?:lost|loses|losing|costs?|costing) you (?:the |some |a |several |many )?games?\b", re.I)
 _BETTER_RX = re.compile(
     r"\b(?:less often than|more often than) (?:before|you used to)\b|\bused to\b|\byou(?:'ve| have) (?:become|grown|"
@@ -245,12 +249,19 @@ def numbers(text: str) -> set:
 
 
 def _speaks_of(work: Mapping[str, Any], sentence: str) -> bool:
-    """Is this sentence about the objective?"""
+    """Is this sentence about the objective?
+
+    Its own advice counts, not only its name. "Pins" told in words is "look for
+    a piece that cannot move without losing something behind it", and a letter
+    whose second paragraph said exactly that was being sent back for resting on
+    no note -- the one thing it rested on was the objective.
+    """
     topic = _SAME_TOPIC.get(str(work.get("topic")), str(work.get("topic")))
     if topic in _TOPIC_WORDS and _TOPIC_WORDS[topic].search(sentence):
         return True
     said = {w[:5] for w in _words(sentence)}
-    return any(w[:5] in said for w in _words(str(work.get("title") or "")) if len(w) > 3 and w not in _STOP)
+    mine = _words(str(work.get("title") or "")) + _words(str(work.get("what") or ""))
+    return any(w[:5] in said for w in mine if len(w) > 3 and w not in _STOP)
 
 
 def _of_another_topic(work: Optional[Mapping[str, Any]], sentence: str) -> bool:

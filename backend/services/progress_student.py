@@ -141,8 +141,20 @@ def title_for(objective: Mapping[str, Any]) -> str:
 def is_next_idea(objective: Optional[Mapping[str, Any]]) -> bool:
     """The coach is teaching him something new, not fixing something he gets
     wrong (`objective.teaching`, from services.focus_choice). His mistakes are
-    not counted under it, and nothing says it is going better or worse."""
-    return ((objective or {}).get("teaching") or {}).get("kind") == "next_idea"
+    not counted under it, and nothing says it is going better or worse.
+
+    A focus the diagnostic chose is one of these whatever `teaching` says. It
+    reaches a student with under ten analysed games (services.coaching_objective
+    active_objective, home-brain), so the thing it names has not been seen going
+    wrong in his games at all -- a few diagnostic answers are not a habit, and
+    "what we are working on" would be a claim about a history he does not have.
+    `chosen_from` is the field that says so, and `since: None` that nothing has
+    been worked on yet.
+    """
+    got = objective or {}
+    if got.get("chosen_from") == "diagnostic" and not got.get("since"):
+        return True
+    return (got.get("teaching") or {}).get("kind") == "next_idea"
 
 
 # --------------------------------------------------------------------------

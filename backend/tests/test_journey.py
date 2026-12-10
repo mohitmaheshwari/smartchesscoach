@@ -387,6 +387,24 @@ def test_the_page_never_says_the_situation_is_why():
     assert not je.style([{"trait": "plays_on_when_lost", "sentence": "You keep playing when it has gone wrong."}], [])
 
 
+def test_a_line_that_says_we_found_nothing_is_not_a_line():
+    """behaviour_profile's answer when every trait is unremarkable. The brief
+    (C3) names this sentence: a student must not be given a paragraph whose
+    content is that we looked at him and found nothing."""
+    from services.behaviour_profile import MIN_MOVES, MIN_TIMED_MOVES, build_profile
+
+    # Every trait at the middle of its range is what makes behaviour_profile
+    # emit it, so the sentence comes from there and not from a copy here.
+    from services.behaviour_profile import CUTS
+
+    middle = {k: (low + high) / 2 for k, (low, high) in CUTS.items()}
+    lines = build_profile(middle, MIN_MOVES, MIN_TIMED_MOVES)["lines"]
+    assert [l["trait"] for l in lines] == ["balanced"] and "stands out" in lines[0]["sentence"]
+    assert not je.style(lines, [])
+    kept = je.style(lines + [{"trait": "thinks_long", "sentence": "You take your time."}], [])
+    assert kept and "stands out" not in kept[0]["text"]      # the real line still gets through
+
+
 def meet(won, lost, gap):
     """Games against players rated `gap` below him."""
     return [{"game_id": f"x{gap}{i}", "result": "1-0" if (i < won) == (i % 2 == 0) else "0-1",
@@ -727,6 +745,47 @@ def test_the_next_idea_is_never_called_a_problem():
         assert any("next idea" in v for v in jn.violations(spoiled, brief)), bad
     weakness = thought(objective={**IDEA, "teaching": {**IDEA["teaching"], "kind": "weakness"}})[3]
     assert "NEXT IDEA" not in jn.told(weakness) and j.words_key(weakness) != j.words_key(brief)
+
+
+DIAGNOSTIC = {"topic_key": "missed_tactic", "title": "Pins", "chosen_from": "diagnostic", "since": None,
+              "what_to_do": "Look for a piece that cannot move without losing something behind it."}
+
+
+@pytest.mark.parametrize("n", [0, 2, 9])
+def test_a_focus_the_diagnostic_chose_is_the_next_idea_and_not_a_history(n):
+    """C13, and smartchesscoach-93's active_objective on home-brain: a student
+    with under ten analysed games can be given a focus the diagnostic picked.
+    Nothing has gone wrong in his games under it, so the page must not say "we
+    are working on this" -- there is no "we" and no history yet."""
+    from services.progress_student import is_next_idea
+
+    assert is_next_idea(DIAGNOSTIC)
+    assert not is_next_idea({**DIAGNOSTIC, "since": datetime(2026, 12, 1, tzinfo=timezone.utc)})
+    assert not is_next_idea(SAFETY)                 # an ordinary focus is untouched
+    _, got, page, brief = thought(n=n, objective=DIAGNOSTIC, practice=None)
+    assert "WORKING ON (NEXT IDEA): Pins." in jn.told(brief)
+    assert jn.plain(brief)["paragraphs"][-1].startswith("The next thing I'd like to show you is: pins.")
+    # Nothing counted against it, and no letter may call it a problem.
+    assert not any(f["topic"] == "missed_tactic" and f["kind"] != "strength" for f in got["facts"])
+    said = {"title": "Something new to look for", "paragraphs": [
+        {"text": "I've only just started reading your games, so I won't pretend to know you yet. The next thing I'd "
+                 "like to show you is pins, and I think you will enjoy them.", "from": []},
+        {"text": "Look for a piece that cannot move without losing something behind it. Bring me a game once you "
+                 "have tried it and we will look together.", "from": []}]}
+    assert jn.violations(said, brief) == []
+    spoiled = copy.deepcopy(said)
+    spoiled["paragraphs"][1]["text"] += " You get pins wrong a lot."
+    assert any("next idea" in v for v in jn.violations(spoiled, brief))
+
+
+def test_the_objectives_own_advice_counts_as_speaking_of_it():
+    """A paragraph that gives the objective's advice without naming it rests on
+    the objective, not on nothing."""
+    _, _, _, brief = thought(objective=DIAGNOSTIC, practice=None)
+    work = brief["working_on"]
+    assert jn._speaks_of(work, "Look for a piece that cannot move without losing something behind it.")
+    assert jn._speaks_of(work, "Pins are the idea.")
+    assert not jn._speaks_of(work, "You take your time over the first few moves.")
 
 
 def test_a_true_number_in_the_wrong_place_is_caught():
