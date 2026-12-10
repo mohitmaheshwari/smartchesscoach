@@ -1,0 +1,122 @@
+/**
+ * The approved ChessGuru palette (spec part F1), as variables.
+ *
+ * Scoped to `.cg-coach-surface`, never to :root. The app's own tokens in
+ * index.css are shared by every page and are not ours to move, so a coaching
+ * page opts in by putting this class on its outermost element and keeps using
+ * the ordinary bg-card / text-foreground / bg-primary classes. Progress can
+ * import this same file and add its own class to the selector list below --
+ * one definition, no second copy to drift.
+ *
+ * Values are the part F1 hex codes converted to the `H S% L%` triplets the
+ * app's hsl(var(--x)) tokens expect:
+ *   warm ivory #F6F3EC   white #FFFFFF        parchment #EAE5DA
+ *   royal cobalt #263CDB soft periwinkle #D9E2FF
+ *   midnight navy #101725 deep jade #147D64   burnt copper #C86B43
+ *   primary ink #171C26  secondary text #555B65  light border #D8D3C9
+ */
+
+.cg-coach-surface {
+  --cg-ivory: 42 36% 95%;
+  --cg-white: 0 0% 100%;
+  --cg-parchment: 41 28% 89%;
+  --cg-cobalt: 233 72% 50%;
+  --cg-periwinkle: 226 100% 93%;
+  --cg-navy: 220 40% 10%;
+  --cg-jade: 166 72% 28%;
+  --cg-copper: 18 55% 52%;
+  --cg-ink: 220 25% 12%;
+  --cg-secondary-text: 218 9% 36%;
+  --cg-light-border: 40 16% 82%;
+
+  /* The app tokens, re-pointed at the palette for this surface only. */
+  --background: var(--cg-ivory);
+  --foreground: var(--cg-ink);
+  --card: var(--cg-white);
+  --card-foreground: var(--cg-ink);
+  --popover: var(--cg-white);
+  --popover-foreground: var(--cg-ink);
+  --primary: var(--cg-cobalt);
+  --primary-foreground: var(--cg-white);
+  --secondary: var(--cg-parchment);
+  --secondary-foreground: var(--cg-ink);
+  --muted: var(--cg-parchment);
+  --muted-foreground: var(--cg-secondary-text);
+  --accent: var(--cg-jade);
+  --accent-foreground: var(--cg-white);
+  --border: var(--cg-light-border);
+  --input: var(--cg-light-border);
+  --ring: var(--cg-cobalt);
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  /* "Manrope for interface and conversational copy" (F1). Self-hosted as
+     'Manrope VF' in public/fonts/fonts.css. tailwind.config.js asks for
+     plain 'Manrope', which nothing loads, so every page is on system-ui
+     today; setting it here fixes this surface without restyling the app. */
+  font-family: 'Manrope VF', 'Manrope', system-ui, sans-serif;
+}
+
+/* Dark is a requirement of F1, not an afterthought: midnight navy carries
+   the page, ivory carries the words, and cobalt lifts to periwinkle because
+   #263CDB on #101725 is 2.0:1 and unreadable. */
+.dark .cg-coach-surface {
+  --background: var(--cg-navy);
+  --foreground: var(--cg-ivory);
+  --card: 220 32% 14%;
+  --card-foreground: var(--cg-ivory);
+  --popover: 220 32% 14%;
+  --popover-foreground: var(--cg-ivory);
+  --primary: 226 86% 72%;
+  --primary-foreground: var(--cg-navy);
+  --secondary: 220 26% 18%;
+  --secondary-foreground: var(--cg-ivory);
+  --muted: 220 26% 18%;
+  --muted-foreground: 220 16% 70%;
+  --accent: 166 56% 46%;
+  --accent-foreground: var(--cg-navy);
+  --border: 220 22% 24%;
+  --input: 220 22% 24%;
+  --ring: 226 86% 72%;
+}
+
+/* "Newsreader selectively for editorial coach statements and important
+   headings" (F1). Selectively: the coach's own sentences, nothing else. */
+.cg-coach-surface .cg-editorial {
+  font-family: 'Newsreader VF', 'Fraunces', Georgia, serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
+}
+
+/* A dark strip down the right edge and along the bottom, inside the frame.
+   Chessground snaps cg-board to a multiple of 8 device pixels (measured 352
+   inside a 358 host), and the leftover showed the near-black that
+   index.css:726 paints behind every board. Here the frame shows through
+   instead, so the leftover reads as frame. The real fix is to hand the board
+   a host that is already a multiple of 8; that lives in the shared
+   LichessBoard and is not ours to move. */
+.cg-coach-surface .experience-board-stage .board-stage-board {
+  background: transparent;
+}
+
+/* Two shared classes paint themselves from literals rather than from the
+   theme tokens -- .cg-primary-action from --cg-accent (a green), .cg-eyebrow
+   from #287a61 -- so re-pointing the tokens above left the main button and
+   every label off the palette. Pointed at it here, on this surface only.
+   The shared definitions in index.css are untouched. */
+.cg-coach-surface .cg-primary-action {
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.cg-coach-surface .cg-primary-action:hover {
+  background: hsl(var(--primary) / 0.88);
+}
+
+.cg-coach-surface .cg-eyebrow {
+  color: hsl(var(--cg-jade));
+}
+
+.dark .cg-coach-surface .cg-eyebrow {
+  color: hsl(166 56% 58%);
+}
