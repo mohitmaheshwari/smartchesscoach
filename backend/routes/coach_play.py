@@ -1228,6 +1228,12 @@ async def get_coach_play_state(
     if session_doc.get("pwc2"):
         try:
             if isinstance(state.get("session"), dict):
+                # The board in `state` was read after session_doc. The coach's
+                # move can land in between, and the page does not ask again:
+                # what the coach has to say about that move would be lost.
+                if state["session"].get("current_fen") != session_doc.get("current_fen"):
+                    session_doc = await db.coach_sessions.find_one(
+                        {"session_id": session_id}) or session_doc
                 state["session"]["coach_threat"] = (
                     _unified_coaching(session_doc).coach_threat_for_player(session_doc)
                 )
