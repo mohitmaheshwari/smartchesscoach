@@ -291,6 +291,18 @@ def test_something_to_win_gets_a_second_look_before_it_is_shown():
     assert out["verdict"] == "right" and row["assistance"] == "hint_shown"
 
 
+def test_a_reason_still_stands_after_a_second_try(db):
+    student(db); with_game(db); with_mistake(db); home(db)
+    answer(db, "move", move="f3g5"); answer(db, "reply", move="d8g5"); answer(db, "thought", choice="miscounted")
+    answer(db, "move", move="d1e2")                   # got it the second time, with help
+    assert home(db)["do_next"]["href"] == "/calculation-test"
+
+
+def test_mate_is_said_in_words():
+    out, _, _ = hm.play(_moment(hm.TACTIC, "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", target_moves=["d1d8"]), "move", move="d1d8")
+    assert out["say"] == "Yes! Rd8, checkmate."
+
+
 # ---------------------------------------------------------------------------
 # the recommendation
 # ---------------------------------------------------------------------------

@@ -124,7 +124,8 @@ def play_option(stage: str) -> Dict[str, Any]:
     if stage == "no_games":
         return _option("play", "first", "Play your first game with me",
                        "I haven't seen you play yet. One game shows me where to start.", "Play", href="/play-with-coach", rank=58)
-    return _option("play", "new", "Play a game with me", "Let's try it in a real game.", "Play",
+    return _option("play", "new", "Play a game with me", "Let's play one while I read yours." if stage == "reading"
+                   else "Let's try it in a real game.", "Play",
                    href="/play-with-coach", rank=44)
 
 
@@ -165,12 +166,12 @@ def rank(options: List[Dict[str, Any]], events: Sequence[Mapping[str, Any]], *,
             _set(options, lambda o: o["kind"] == "position", -15, "You found the last one on your own. Here's another.")
             _set(options, lambda o: o["kind"] == "play" and o["key"] == "new", 40,
                  "You found that on your own. Now see if it holds up in a game.")
-        elif last["outcome"] == ha.HELP:
+        elif last["outcome"] == ha.HELP and cause in (None, "unknown"):
             _set(options, lambda o: o["kind"] == "position", 5,
                  "You got there with help last time. Let's see you find one alone.")
             _set(options, lambda o: o["kind"] == "practice" and o["key"] != "calculation", 25,
                  "You got there with help. Let's see you find some alone.")
-        elif last["outcome"] == ha.TRIED:
+        elif last["outcome"] in (ha.HELP, ha.TRIED):
             if cause == "miscounted":
                 _set(options, lambda o: o["key"] == "calculation", 60,
                      "You saw it, and the counting went wrong. So let's practise working it out to the end.")

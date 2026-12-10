@@ -70,6 +70,10 @@ async def _positions(db, user_id):
                        ["position_id", "objective_key", "verdict", "assistance", "attempted_at", "cause", "thought"],
                        "attempted_at", 30)
     seen, out = set(), []
+    why = {}                                           # a reason they gave still stands after a second try
+    for r in rows:
+        if r.get("cause"):
+            why.setdefault(r.get("position_id"), r["cause"])
     for r in rows:                                     # newest first: the last answer is the one that counts
         ref = r.get("position_id")
         if ref in seen:
@@ -86,7 +90,7 @@ async def _positions(db, user_id):
                 TRIED: f"You worked on a position from your own game{about}.",
                 NOT_SCORED: f"You tried a position from your own game{about}."}[outcome]
         out.append(_event("position", r.get("attempted_at"), outcome, text, key=str(ref or ""),
-                          topic=r.get("objective_key"), cause=r.get("cause")))
+                          topic=r.get("objective_key"), cause=why.get(ref) if outcome != ALONE else None))
     return out
 
 

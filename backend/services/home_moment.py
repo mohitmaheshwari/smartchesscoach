@@ -255,6 +255,12 @@ def _punished(fen_after: str, uci: str) -> str:
     return f"their {who} takes your {chess.piece_name(taken.piece_type)} on {to}, {tail}"
 
 
+def _named(san: Optional[str]) -> str:
+    """Rd8# reads as code. "Rd8, checkmate" is what a coach says."""
+    san = str(san or "")
+    return f"{san[:-1]}, checkmate" if san.endswith("#") else san.rstrip("+")
+
+
 def _cap(text: str) -> str:
     return text[:1].upper() + text[1:]
 
@@ -328,7 +334,7 @@ def _move(moment, text):
         else:
             say = {SAFETY: f"Yes. Your {piece} is safe on {squares[1]}.",
                    THREATS: "Yes. That deals with what they wanted.",
-                   TACTIC: f"Yes! {san} is the move."}.get(topic, "Yes.")
+                   TACTIC: f"Yes! {_named(san)}."}.get(topic, "Yes.")
             out = _answer("right", say, after.fen(), last_move=squares, finished=True)
         return out, record(out), None
 
@@ -342,9 +348,9 @@ def _move(moment, text):
         target = str((s.get("target_moves") or [""])[0])
         want = op._as_san(s["fen"], target)
         moment["waiting"] = "thought"
-        out = _answer("shown", f"The move I was looking for is {want}.", s["fen"],
+        out = _answer("shown", f"The move I was looking for is {_named(want)}.", s["fen"],
                       arrows=[[target[:2], target[2:4], "green"]],
-                      next=_thought_step(s, s["fen"], f"What happened with {want}?"))
+                      next=_thought_step(s, s["fen"], f"What happened with {want.rstrip('#+')}?"))
         return out, record(out), None
 
     fen_after, punish = replies(s, played)
