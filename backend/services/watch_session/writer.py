@@ -14,7 +14,8 @@ Checks, in order (docs/coach_session_engine_scope.md section 3):
      and on the remember line;                                          (code)
   5. framing: a beat's "you are better" / "they are better" / "level"
      matches that line's facts, and no pattern the facts prove is
-     denied ("not really free");                                        (code)
+     denied ("not really free"); a move is called a mistake only with a
+     reason the board proves, and a beat says that reason;              (code)
   6. framing, the rest: a second model, not the writer, lists any
      sentence that gets who moves, who wins or loses what, or whether a
      move is good or bad, against the facts.                            (model)
@@ -31,6 +32,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import chess
 
 from services.narrator_claim_verifier import verify_caption
+from services.watch_session.lines import cost_reasons
 from services.watch_session.purpose import line_purposes_san
 
 # 2026-12-09 Mohit chose gpt-6-luna after a five-round trial on 22 stops (8 games): with STYLE below
@@ -78,8 +80,9 @@ Hard rules:
 - OPENING stops (the facts have "opening at this position" and a line marked as a main move): name the opening exactly as the facts write it, then show the main move and what was played, and where each line leads, as the facts say. Call it "a main move", never "the usual move" or "the most common move". Never explain an opening's plans, ideas or history: say only what the facts say.
 - KNOWN TRAP stops (the facts have "known trap"): name the trap exactly as the facts write it. Say who could set it, which tempting move falls into it, and what the trap line wins, only as the facts say. If it did not happen in the game, tell it with "if" or "suppose".
 - Never name an opening or a trap that is not written in the facts.
-- MISSED PUNISHMENT (the played line says it did NOT happen and how the other side could have punished it): say the move was a mistake, show what the other side could have played, told with "could" or "if", and say that side played the move the facts give instead and missed it. Then show the better move. Never tell the punishment as if it happened.
-- OPPONENT'S MISTAKE (the side to move is your opponent): the stop is about their mistake, and the lesson is still for the viewer. Say what your opponent played and the stronger move they had. If the played line happened in the game, say how you took the chance, as the facts say. If it is a missed punishment, say you could have punished it and played the move the facts give instead. The "remember" line uses the "When they ..." shape.
+- MISTAKE: call a move a mistake, a blunder, an error or a bad move only when the fact "why ... cost something" gives a reason, and say that reason in the same beat or the next one. When that fact says no reason is proved, say only which move was stronger. Who is better at the end is never the reason.
+- MISSED PUNISHMENT (the played line says the rest of it did NOT happen and how the other side could have punished it): show what the other side could have played, told with "could" or "if". Say that side missed it only when the facts say the move they really played missed it; otherwise never say anybody missed anything. Then show the better move. Never tell the punishment as if it happened.
+- OPPONENT'S COSTLY MOVE (the side to move is your opponent): the stop is about their move, and the lesson is still for the viewer. Say what your opponent played and the stronger move they had. If the played line happened in the game, say how you took the chance, as the facts say. If it is a missed punishment, say how you could have punished it, and the move the facts say you really played. The "remember" line uses the "When they ..." shape.
 - WHY A MOVE IS PLAYED: "why moves in this line are played" gives the reason for some moves, proved on the board. Every move you name that has a reason there gets its reason in the same sentence, in simple words and only as written (for example "Your opponent answers a6, getting ready to push the pawn to b5, where it would attack your bishop on c4." / "Then you play Be2, moving your bishop away before the pawn comes to b5 and hits it."). Say a next move a reason looks ahead to only as it is written there: a piece going to a square, never as a move name. A move with no reason there gets none: never invent a plan, threat or reason for it. These reasons are for the beats: "remember" never repeats a reason of a move by the other side.
 - NO PATTERN NAMED (every line says "none proved" for named patterns): say which move was better and who is better at the end of each line, and the reasons from "why moves in this line are played", as the facts say. Give no other reason, plan or threat.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
@@ -116,7 +119,7 @@ STYLE RULES. These are as strict as the hard rules above. Read every beat agains
    <check this> must name ONE concrete thing the viewer can look at on the board, and it must come from the facts: a piece that can take (as in "if a pawn can just take it"), a piece left without a guard, a check, or the pieces each side gives up. Never write a check that points at nothing, such as "check who is better after the reply", "think about the position", "be careful", "look at the whole board" or "calculate first". If the lesson is about trades, the check is counting them: "Before you start a trade, count the pieces each side gives up: here you gave a rook for a bishop and a pawn."
    Never write "Before you ..." about a move the opponent would play. It must NOT replay the line move by move. It must not start with "Remember". It names at most two moves.
 
-7. Call the played move a mistake ONLY when the played line ends with the side that played it worse, or the facts call it a mistake. When the played line ends about level or better for the side that played it, never call it a mistake or bad: say the other move was stronger, using the facts' words for who is better at the end.
+7. Call a move a mistake ONLY when the fact "why ... cost something" gives a reason, and give that reason in the same beat or the next one: "That was a mistake, because their bishop takes your rook." When that fact says no reason is proved, never call it a mistake or bad: say only that the other move was stronger, using the facts' words for who is better at the end.
 
 8. The stronger move gets its own beat that says what it DOES (takes a piece, gives check, forks, keeps a piece safe), as the facts say, and then who is better at the end.
 
@@ -152,7 +155,7 @@ SCHEMA = {
 
 CHECKER_SYSTEM = """You check a chess coach's script against the FACTS it was written from. You do not judge style. You list only sentences that are FALSE against the facts in one of these ways:
 - WHO: the sentence says the wrong side plays a move, or the wrong side wins or loses a piece. The side to move plays the first move of every line; the sides then alternate. "you" is the viewer, "they" / "your opponent" is the other side.
-- VERDICT: the sentence says who is better, or calls a move good, a good try, a mistake or bad, against "who is better at the end of this line" in the facts.
+- VERDICT: the sentence says who is better, or calls a move good, a good try, a mistake or bad, against "who is better at the end of this line" in the facts. A move may be called a mistake when the fact "why ... cost something" gives a reason, however its line ends; never when that fact says no reason is proved.
 - DENIAL: the sentence denies a pattern the facts name (for example "not really free" when the facts say free piece).
 - HAPPENED: the sentence tells a move or line that did not happen in the game as if it did (for example "Rxe7 took the queen" when only the line marked as played in the game happened), or tells the game's own moves as if they had not happened. The "remember" line is checked too.
 - NAME: the sentence names an opening or a trap that is not written in the facts, or explains an opening's plans, ideas or history beyond the facts.
@@ -312,6 +315,83 @@ def student_facts(student: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]
     return out
 
 
+def _shared(a: List[str], b: List[str]) -> int:
+    """How many moves two lines share from the start."""
+    return next((i for i, (x, y) in enumerate(zip(a, b)) if x.rstrip("+#") != y.rstrip("+#")), min(len(a), len(b)))
+
+
+def _punishment_facts(b: Dict[str, Any], mover_is_user: bool) -> Dict[str, Any]:
+    """A played line that did not happen, beside what the game really did (scope section 19).
+    Rows saved before section 19 hold only game_reply_san, the game's next move."""
+    mover, other, line = _who(mover_is_user), _who(not mover_is_user), b["line_san"]
+    reply = b.get("game_reply_san")
+    game = b.get("game_line_san") or ([b["san"], reply] if reply else [b["san"]])
+    n = _shared(game, line)                           # the game and the line part at move n
+    out: Dict[str, Any] = {}
+    if n <= 1:
+        out[f"{b['san']} was played in the game, but the rest of this line did NOT happen: it is how "
+            f"{other} could have punished it. Tell it with 'could' or 'if'"] = True
+    else:
+        out[f"the game followed this line as far as {' '.join(line[:n])}. The rest of this line did NOT happen: "
+            f"tell it with 'could' or 'if'"] = True
+    if not reply:
+        return out
+    if n == len(game) or n % 2 == 0:                  # the other side never left the line first
+        out[f"what {other} really played next in the game"] = (
+            f"{game[1]}, which is the move of this line, so {other} did start to punish {b['san']}: "
+            f"never say anything was missed")
+        if n < len(game):
+            out[f"what {mover} then played in the game instead of {line[n]}"] = game[n]
+        return out
+    where = "next" if n <= 1 else f"after {line[n - 1]}"
+    out[f"what {other} really played {where} in the game"] = reply + (
+        ", which missed this" if b.get("game_reply_missed", True) else
+        ". It is not proved that it missed anything: never say it did")
+    return out
+
+
+def _bad_and_better(stop: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """The line of the move this stop says costs something, and the line of the better move."""
+    lines = lines_by_board(stop)
+    played = lines.get("played")
+    if "looks_free" in lines:
+        return lines["looks_free"], played
+    if "known_trap" in lines:                         # the trap's line: the victim's move, or not a better one
+        return (lines["known_trap"], played) if stop["known_trap"]["kind"] == "avoided" else (played, None)
+    return played, lines.get("stronger") or lines.get("best") or lines.get("book")
+
+
+def _reasons(stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    bad, better = _bad_and_better(stop)
+    return cost_reasons(bad, better, _who(stop["is_user"]), _who(not stop["is_user"])) if bad else []
+
+
+_MISTAKE = re.compile(r"\b(?:mistake\w*|blunder\w*|errors?|(?:bad|wrong) moves?)\b", re.I)
+_NOT_ONE = re.compile(r"(?:\bno|(?:\bnot|n['\u2019]t|\bnever)(?: really| quite| actually)?(?: an?)?)\s+$", re.I)
+
+
+def mistake_problems(ans: Dict[str, Any], stop: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A move is called a mistake only with a proved reason, and a beat gives that reason."""
+    beats = ans.get("beats", [])
+    texts = [(i, b["say"]) for i, b in enumerate(beats)] + [("remember", ans.get("remember", ""))]
+    called = [(where, m.group(0)) for where, text in texts for m in _MISTAKE.finditer(text)
+              if not _NOT_ONE.search(text[:m.start()])]
+    if not called:
+        return []
+    reasons = _reasons(stop)
+    if not reasons:
+        return [{"beat": where, "check": "mistake_without_reason",
+                 "detail": f"says {word!r}; no reason is proved, so say only which move was stronger"}
+                for where, word in called]
+    moves = {m for r in reasons for m in r["moves"]}
+    words = re.compile(r"\b(?:" + "|".join(w for r in reasons for w in r["words"]) + r")s?\b", re.I)
+    for b in beats:
+        if moves & {m.group(0).rstrip("+#") for m in SAN_RE.finditer(b["say"])} or words.search(b["say"]):
+            return []
+    return [{"beat": called[0][0], "check": "mistake_reason_not_said",
+             "detail": "say why: " + "; or ".join(r["why"] for r in reasons)}]
+
+
 def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     mover_is_user = stop["is_user"]
     p: Dict[str, Any] = {"move_number": stop["move_number"],
@@ -324,11 +404,7 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
             d[f"{b['san']} takes back on {b['takes_back_on']}: {_who(not mover_is_user)} had just taken a piece "
               f"there, so it is a trade, not a piece won. Never call it free or say a piece was won"] = True
         if "played" in tags and b.get("missed"):
-            d[f"{b['san']} was played in the game, but the rest of this line did NOT happen: it is how "
-              f"{_who(not mover_is_user)} could have punished it. Tell it with 'could' or 'if'"] = True
-            if b.get("game_reply_san"):
-                d[f"what {_who(not mover_is_user)} really played next in the game"] = (
-                    f"{b['game_reply_san']}, which missed this")
+            d.update(_punishment_facts(b, mover_is_user))
         elif "played" in tags:
             d["this is what was played in the game, and the line is the real game"] = True
         if "your_level" in tags or "your_level_2" in tags:
@@ -356,6 +432,11 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
                 d["this capture looks like a fair trade: on the board it loses nothing at once, but it was "
                   "not played in the game. This line shows why it fails. Never call it free"] = True
         p[f"line starting {b['san']} (board: {b['label']})"] = d
+    bad, _ = _bad_and_better(stop)
+    if bad:
+        p[f"why {bad['san']} {'cost' if 'played' == bad['label'] else 'would cost'} something"] = (
+            [r["why"] for r in _reasons(stop)]
+            or "no reason is proved: never call it a mistake, say only which move was stronger")
     if (stop.get("opening") or {}).get("name"):
         p["opening at this position"] = stop["opening"]["name"]
     kt = stop.get("known_trap")
@@ -400,6 +481,7 @@ def _moves_in_packet(stop: Dict[str, Any]) -> set:
     ms = set()
     for b in stop["branches"] + ([stop["trap"]] if stop.get("trap") else []):
         ms.update(b["line_san"])
+        ms.update(b.get("game_line_san") or [])
         if b.get("game_reply_san"):
             ms.add(b["game_reply_san"])
         ms.update(_follow_ups(stop.get("fen"), b, stop["is_user"]))
@@ -594,6 +676,7 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     problems += [{"beat": "remember", **x} for x in v]
     problems += framing_problems(ans, stop)
     problems += name_problems(ans, stop)
+    problems += mistake_problems(ans, stop)
     return problems
 
 

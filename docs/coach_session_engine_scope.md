@@ -852,3 +852,31 @@ Mohit, 2026-12-09: no per-user gates. The coordinator set the bounds on what it 
   `pressed_usd`, `pressed_games`. A game is counted once, when its queue row is finished.
 - The worker log says, at each pass that queues or claims, how many students are active
   and what automatic builds have cost today against the cap.
+
+## 19. What the coach may call missed, and what it may call a mistake (2026-12-10)
+
+Two faults in a live lesson, fixed for new lessons. Saved lessons keep their words: the
+session schema is not raised.
+
+**"Missed" is checked.** A stop on a move that was not punished shows Stockfish's
+punishment, and the coach said the other side "missed this" whatever they had played. Now
+the game's own moves are compared with that line, up to the first move that differs
+(saved as `game_line_san`):
+
+- The other side left the line: they missed it only if Stockfish says the move they
+  really played gave back a clear amount (the 150 bar of section 3). If not, the coach
+  does not say they missed anything.
+- The player of the costly move left it first: the other side did punish it, and the
+  facts say so.
+- The game played the whole line: it is told as the real game.
+
+**A mistake comes with its reason.** A move is called a mistake, a blunder, an error or a
+bad move only when its lines prove a reason: it loses material in the end, it allows mate,
+it allows a fork, a skewer or a trapped piece and does not come out ahead, or the better
+move wins more or has its own fork, skewer, free piece or mate (one the played line does
+not have too). "Who is better at the end" is not a reason. A code check holds a script
+that says "mistake" with no reason proved, or that never says the reason.
+
+**What is dropped.** A punishment that was never played and shows no such reason is no
+longer a stop. A costly move whose own game line is shown stays a stop, quiet or not
+(Mohit, 2026-12-08); the coach says only which move was stronger.

@@ -35,7 +35,8 @@ import chess.engine
 import chess.pgn
 
 from coach_play.coach_blunder_guard import see_gain
-from services.watch_session.lines import best, branch, clip, loss_shows_early, quiet, score_move
+from services.watch_session.lines import (best, branch, clip, cost_reasons, loss_shows_early, quiet,
+                                          score_move)
 
 SCREEN_DEPTH = 14
 LINE_DEPTH = 18
@@ -193,6 +194,35 @@ def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Opti
     return sorted(stops, key=lambda s: s["ply"]), dropped
 
 
+def _beside_the_game(eng: chess.engine.SimpleEngine, board: chess.Board, line: Sequence[str],
+                     game: Sequence[chess.Move]) -> Dict[str, Any]:
+    """What the game really did beside a punishment line (scope section 19).
+
+    missed             the line did not happen: the words tell it with "could" or "if";
+    game_line_san      the game's moves from the stop, to the first one that leaves the line;
+    game_reply_san     what the other side really played where it left the line (their first
+                       reply, when it was the mover who left it);
+    game_reply_missed  that move gave back at least FAIL, so it may be said to miss the punishment.
+    """
+    b, real = board.copy(), []
+    for i, mv in enumerate(game):
+        if i == len(line) or mv not in b.legal_moves:
+            break
+        real.append(b.san(mv))
+        if real[-1] != line[i]:
+            out = {"missed": True, "game_line_san": real, "game_reply_san": real[1], "game_reply_missed": False}
+            if i % 2 == 1:               # the other side left the line
+                top, top_cp, _ = best(eng, b, LINE_DEPTH)
+                back = 0 if mv == top else clip(top_cp) - clip(score_move(eng, b, mv, LINE_DEPTH)[0])
+                out.update(game_reply_san=real[-1], game_reply_missed=back >= FAIL)
+            return out
+        b.push(mv)
+    if len(real) == len(line):
+        return {"happened": True, "game_line_san": real}      # the game played the whole line
+    return {"missed": True, "game_line_san": real, "game_reply_san": real[1] if len(real) > 1 else None,
+            "game_reply_missed": False}                       # the game ended inside the line
+
+
 def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[chess.Move],
            took: Dict[int, int]) -> Tuple[str, Dict[str, Any]]:
     """One candidate at line depth: ("stop", stop) or ("drop", why it was dropped)."""
@@ -226,11 +256,11 @@ def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[che
         # shows the punishment that was there, told as what could have happened.
         missed = branch(eng, board, chess.Move.from_uci(r["played"]), "played", LINE_DEPTH,
                         took_on=took_on)
-        after = board.copy()
-        after.push(chess.Move.from_uci(r["played"]))
-        nxt = game[r["ply"] + 1] if r["ply"] + 1 < len(game) else None
-        missed["missed"] = True
-        missed["game_reply_san"] = after.san(nxt) if nxt is not None and nxt in after.legal_moves else None
+        missed.update(_beside_the_game(eng, board, missed["line_san"], game[r["ply"]:]))
+        # A punishment that shows nothing taken, mated or lost has nothing to teach
+        # (section 19). A costly move whose own game line is shown stays, quiet or not.
+        if missed.get("missed") and not cost_reasons(missed, alt):
+            why = "the punishment that was missed shows no cost the board can prove"
         played = missed
     # A costly move with no capture, check or fork in either line is still a stop
     # (was dropped as "nothing the board can name"): the words then say only
