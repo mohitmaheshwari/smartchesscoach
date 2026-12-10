@@ -1272,7 +1272,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   }, [rawCurrentMove]);
 
   const orientation = userColor === "black" ? "black" : "white";
-  const hasPersonalizedReview = Boolean(
+  // The new phone review is the move cards, for every game. A game can carry a
+  // plan of chapters too, and while those won the layout it was never seen.
+  const hasPersonalizedReview = !phoneTwo && Boolean(
     gameTeachingPlan
     && gameTeachingPlan.chapters?.length
     && teachableEvents.length
@@ -1372,7 +1374,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   );
 
   // The review's pieces, laid out twice below: side by side, or down a phone.
-  const phoneLayout = phoneTwo && !hasPersonalizedReview;
+  const phoneLayout = phoneTwo;
   // The coach's question waits for him: what was wrong stays back until he has
   // answered or skipped. Hidden while the question is on its way too, or the
   // answer would show first and then go.
