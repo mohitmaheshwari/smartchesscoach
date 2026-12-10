@@ -40,6 +40,14 @@ describe("the reported card", () => {
   });
 });
 
+describe("a serious mistake is badged", () => {
+  // Ne4: won before, only a draw after it. The server grades it "serious".
+  test("on our card and on theirs", () => {
+    expect(resolveBadgeTier({ is_user_move: true, severity: "serious", severity_practical: "blunder" })).toBe("mistake");
+    expect(resolveBadgeTier(opp({ severity: "opp_serious", cp_loss: 300 }))).toBe("mistake");
+  });
+});
+
 describe("an opponent move that was fine still says so", () => {
   test("a near-best move reads as best", () => {
     expect(resolveBadgeTier(opp({ severity: "context", cp_loss: 2 }))).toBe("best");
@@ -147,6 +155,12 @@ describe("badgesForCard", () => {
   });
   test("a tag that matches the note stays", () => {
     expect(badgesForCard(card({ topics: ["king_safety"] }), [king])).toEqual([king]);
+  });
+  test("the right topic with the wrong tactic is dropped", () => {
+    const fork = { kind: "topic", topic_key: "missed_tactic", subtype_key: "missed_fork", label: "Tactical" };
+    const reason = { topics: ["missed_tactic"], hide_tags: ["missed_fork"] };
+    expect(badgesForCard(card(reason), [fork, time])).toEqual([time]);
+    expect(badgesForCard(card({ topics: ["missed_tactic"], hide_tags: [] }), [fork])).toEqual([fork]);
   });
   test("a proved reason brings its own tag", () => {
     const badge = { label: "Missed chance", subtype_short: "attack first" };

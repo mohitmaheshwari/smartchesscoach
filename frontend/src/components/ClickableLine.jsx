@@ -18,7 +18,7 @@ export function parseLineText(text) {
   
   // Pattern to match chess moves (SAN notation)
   // Matches: e4, Nf3, Bxc6, O-O, O-O-O, exd5, Qh5+, Bb5++, etc.
-  const movePattern = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|O-O-O|O-O)\b/g;
+  const movePattern = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|(?:O-O-O|O-O)[+#]*)(?!\w)/g;
   
   const parts = [];
   let lastIndex = 0;
@@ -74,7 +74,7 @@ export function extractMovesFromText(text) {
   const lineText = lineMatch[1];
   
   // Extract all moves
-  const movePattern = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|O-O-O|O-O)\b/g;
+  const movePattern = /\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]*|(?:O-O-O|O-O)[+#]*)(?!\w)/g;
   const moves = [];
   let match;
   
