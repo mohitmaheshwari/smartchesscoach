@@ -292,7 +292,7 @@ def tier23_caption(facts: Dict[str, Any], flagged_mistake: bool = False) -> Tupl
 
     # ── Tier 3 — never-silence floor (gated so we don't praise a real slip) ─
     if pt == "king" and cp < _GOOD_CP:
-        return (f"{sub} tidy{'' if sub=='You' else 's'} up the king, keeping it safe."
+        return (f"{sub} {'tidy' if sub=='You' else 'tidies'} up the king, keeping it safe."
                 + _suf + _eval_suffix(facts), "R_TIER3_king_safety")
 
     if cp < _GOOD_CP:

@@ -478,6 +478,48 @@ class TestWhatTheirReplyDoes:
                         "Kc7", "Be8", ["Nf7", "Qe7", "Rc1+", "Kb6"], ["Qg5+", "Qe7"]) == caption
 
 
+class TestAnOpenLine:
+    LINE = " — it puts your rook on a line where none of your own pawns are in the way."
+    AGAIN = ("Again you pass up {} (taking the open file) — it's still the strongest move here. "
+             "Look for it before you move.")
+
+    def test_a_mate_threat_is_the_point(self):
+        now = cr.reword("You played Re1+. Re2 was stronger" + self.LINE.replace(" —", ":"),
+                        fen_before="1k2r3/pp3p1p/2p3p1/8/3P2Q1/2q2P2/P5PP/1K5R b - - 1 24",
+                        played_san="Re1+", best_san="Re2", pv_after_played=["Rxe1", "Qxe1+"],
+                        pv_after_best=["Qf4+", "Kc8"])
+        assert now["caption"].endswith("Re2 was stronger: it threatens checkmate with Qb2.")
+
+    def test_an_open_file_is_named(self):
+        now = cr.reword("Nf3 was a small mistake. Rfe1 was better" + self.LINE,
+                        fen_before="r1b2r1k/pp3pp1/3q4/3p4/5n2/3B4/PPQN1PPP/R4RK1 w - - 2 22",
+                        played_san="Nf3", best_san="Rfe1", pv_after_played=["Bg4", "Ne1"],
+                        pv_after_best=["Qf6", "Bf1"])
+        assert now["caption"].endswith("Rfe1 was better — it puts your rook on the open e-file.")
+
+    def test_two_rooks_on_one_file(self):
+        now = cr.reword("Rb8 was a big mistake. Rdh8 was better" + self.LINE,
+                        fen_before="3r4/8/pN1p2k1/4p1p1/2P1P1Pr/3P2K1/5P2/5R2 b - - 9 44",
+                        played_san="Rb8", best_san="Rdh8", pv_after_played=["c5", "dxc5"],
+                        pv_after_best=["d4", "Rh2"])
+        assert now["caption"].endswith("it puts both your rooks on the h-file.")
+
+    def test_a_rook_already_on_the_line_did_not_take_it(self):
+        now = cr.reword("Kf7 was a small mistake. Rh5 was better" + self.LINE,
+                        fen_before="6k1/8/p7/2p1r3/P1R5/5K1P/6P1/8 b - - 1 43",
+                        played_san="Kf7", best_san="Rh5", pv_after_played=["g4", "Kf6"],
+                        pv_after_best=["Kg4", "Re5"])
+        assert now["caption"] == "Kf7 was a small mistake. Rh5 was better."
+
+    def test_a_capture_did_not_take_the_open_file(self):
+        now = cr.reword(self.AGAIN.format("Rxe6+"),
+                        fen_before="r3kr2/pb1q2pp/1p2p3/n2P2N1/8/B7/P1P2PPP/R2QR1K1 w q - 3 17",
+                        played_san="Bxf8", best_san="Rxe6+", pv_after_played=["Bxd5", "Qh5+"],
+                        pv_after_best=["Kd8", "Bxf8"])
+        assert now["caption"] == ("Again you pass up Rxe6+. It was better — it wins the pawn "
+                                  "on e6.")
+
+
 # ── the real game loop ──────────────────────────────────────────────────
 
 class _NoRows:
