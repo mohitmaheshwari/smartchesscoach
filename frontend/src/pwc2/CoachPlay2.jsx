@@ -2162,8 +2162,9 @@ const CoachPlay = ({ user }) => {
         setEvaluation(data.evaluation);
       }
       
-      // If playing black, coach already made first move
-      if (selectedColor === "black" && data.session.move_history?.length > 0) {
+      // The coach may have moved first: White in a full game, either side
+      // from a practice position.
+      if (data.session.move_history?.length > 0) {
         const coachMove = data.session.move_history[0];
         if (coachMove.uci) {
           setLastMove([coachMove.uci.slice(0, 2), coachMove.uci.slice(2, 4)]);

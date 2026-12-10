@@ -8064,6 +8064,41 @@ async def opening_practice_card(
 # MIGRATED FROM server.py — Start, Move, and Process Move
 # ══════════════════════════════════════════════════════════════════════
 
+async def _coach_plays_first(session) -> bool:
+    """Make the coach's opening move in a new unified game, and keep it.
+
+    It goes through ``_unified_coach_turn``, so the move is stored before the
+    student sees it and comes from the same opponent as every later one.
+    Returns whether it is now the student's turn; when the move could not be
+    made the page asks for it again, as it does for any interrupted turn.
+    """
+    if chess.Board(session.current_fen).is_game_over():
+        return False
+    await _unified_coach_turn(
+        session_id=session.session_id,
+        user_move="",
+        fen_after_user=session.current_fen,
+        user_rating=int(session.user_rating or 1200),
+        move_number=0,
+        game_over=False,
+        expected_action_revision=int(session.action_revision or 0),
+    )
+    stored = await db.coach_sessions.find_one(
+        {"session_id": session.session_id},
+        {"_id": 0, "current_fen": 1, "move_history": 1, "fen_history": 1,
+         "last_coach_move": 1, "action_revision": 1},
+    ) or {}
+    if not stored.get("move_history"):
+        return False
+    session.current_fen = stored["current_fen"]
+    session.move_history = stored["move_history"]
+    session.fen_history = stored.get("fen_history") or session.fen_history
+    session.last_coach_move = stored.get("last_coach_move")
+    session.action_revision = int(stored.get("action_revision") or 0)
+    turn = "white" if chess.Board(session.current_fen).turn == chess.WHITE else "black"
+    return turn == session.user_color
+
+
 @router.post("/start")
 @_trace_pwc_endpoint("POST /coach/play/start", _pwc_get_db)
 async def start_play_with_coach(
@@ -8649,6 +8684,11 @@ async def start_play_with_coach(
                 welcome_message = canonical_primary["instruction_text"]
             elif visible_coaching_context.get("evidence", {}).get("message"):
                 welcome_message = visible_coaching_context["evidence"]["message"]
+
+        if experience_version == UNIFIED_V1_EXPERIENCE and not is_player_turn:
+            is_player_turn = await _coach_plays_first(session)
+            if is_player_turn:
+                eval_score, mate_in = await opponent.get_evaluation(session.current_fen)
 
         session_dict = session.to_public_dict()
         from services.focus_bridge import coaching_session_payload_for_mode
