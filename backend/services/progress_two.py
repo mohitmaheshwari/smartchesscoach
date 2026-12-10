@@ -62,6 +62,28 @@ _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
 
 _WORST_FIRST = {"critical": 0, "moderate": 1, "minor": 2}
 
+# When the note can say nothing about the move itself.
+GENERAL = "This is a move I would like you to look at again."
+
+# Labels that are the same thing to a student, so a moment can be matched to
+# the topic the paragraph above it just named.
+_SAME_AS = {"fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_tactic",
+            "missed_fork": "missed_tactic", "opponent_threats": "king_safety"}
+
+
+def same_topic(a: Any, b: Any) -> bool:
+    one, two = str(a or ""), str(b or "")
+    return bool(one) and bool(two) and _SAME_AS.get(one, one) == _SAME_AS.get(two, two)
+
+
+def named_topic(page: Mapping[str, Any], evidence: Mapping[str, Any]) -> str:
+    """What the coach has just named: why he loses if a reader proved one,
+    otherwise the thing being worked on."""
+    cause = ((evidence.get("losses") or {}).get("cause")) or {}
+    if cause.get("topic"):
+        return str(cause["topic"])
+    return str((page.get("working_on") or {}).get("topic_key") or "")
+
 
 # --------------------------------------------------------------------------
 # small helpers
@@ -95,6 +117,14 @@ def _left_loose(board: chess.Board, played: chess.Move) -> Optional[str]:
     for nothing. None when the board does not show that."""
     from services.first_steps import is_hanging
 
+    from services.first_steps import VALUE
+
+    mine = board.piece_at(played.from_square)
+    took = board.piece_at(played.to_square)
+    # A trade is not a loose piece. He took something worth as much as what he
+    # moved, so "it could be taken" would be describing an exchange (ad, 10 Dec).
+    if mine and took and VALUE.get(took.piece_type, 0) >= VALUE.get(mine.piece_type, 0):
+        return None
     nxt = board.copy(stack=False)
     nxt.push(played)
     if not is_hanging(nxt, played.to_square):
@@ -141,7 +171,7 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
     else:
         # A detector flagged the move, which is why this moment is here. What
         # exactly went wrong is not something this line may claim.
-        note = "This is a move I would like you to look at again."
+        note = GENERAL
 
     when = _day(_when(game.get("played_at_utc")))
     number = row.get("move_number")
@@ -149,6 +179,10 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
     return {
         "id": mid,
         "fen": fen,
+        # What the detector said went wrong, raw, so a sentence can check that
+        # the board under it is about the thing the sentence just named.
+        "pattern": str(row.get("missed_pattern") or ""),
+        "plain": note != GENERAL,
         "orientation": "black" if (row.get("color") or game.get("user_color")) == "black" else "white",
         "played": {"uci": str(uci), "san": san},
         "note": note,
@@ -161,34 +195,49 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
 
 def moments_from(games: Sequence[Mapping[str, Any]],
                  rows: Sequence[Mapping[str, Any]],
-                 most: int = MOST_MOMENTS) -> List[Dict[str, Any]]:
-    """At most one moment per game, worst first inside a game, newest game
-    first. Pure, so the wording can be tested without a database."""
+                 most: int = MOST_MOMENTS,
+                 topic: str = "") -> List[Dict[str, Any]]:
+    """At most one moment per game, newest game first.
+
+    `topic` is what the words above the board will have named. A moment about
+    that thing comes first, and so does one whose note can say something:
+    otherwise "it happened again" sits over a board that has nothing to do
+    with it (ad, 10 Dec). Pure, so the wording can be tested without a
+    database."""
     by_game: Dict[str, List[Mapping[str, Any]]] = {}
     for row in rows:
         by_game.setdefault(str(row.get("game_id")), []).append(row)
     for moves in by_game.values():
         moves.sort(key=lambda r: r.get("ply") or r.get("move_number") or 0)
 
-    out: List[Dict[str, Any]] = []
-    for game in games:
-        if len(out) >= most:
-            break
+    found: List[Dict[str, Any]] = []
+    for age, game in enumerate(games):
         moves = by_game.get(str(game.get("game_id"))) or []
         wrong = sorted(
             (m for m in moves if m.get("missed_pattern")),
-            key=lambda r: (_WORST_FIRST.get(str(r.get("severity")), 3), -(r.get("cp_loss") or 0)),
+            key=lambda r: (not same_topic(r.get("missed_pattern"), topic),
+                           _WORST_FIRST.get(str(r.get("severity")), 3),
+                           -(r.get("cp_loss") or 0)),
         )
         for row in wrong:
             nxt = next((m for m in moves if (m.get("ply") or 0) > (row.get("ply") or 0)), None)
-            one = moment(row, nxt, game, f"m{len(out) + 1}")
+            one = moment(row, nxt, game, "m?")
             if one:
-                out.append(one)
+                one["about"] = same_topic(one["pattern"], topic)
+                found.append((age, one))
                 break
+
+    # Across games: the ones about the named thing first, then the ones whose
+    # note says something, then the newest.
+    found.sort(key=lambda pair: (not pair[1]["about"], not pair[1]["plain"], pair[0]))
+    out = [one for _, one in found[:most]]
+    for i, one in enumerate(out, start=1):
+        one["id"] = f"m{i}"
     return out
 
 
-async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS) -> List[Dict[str, Any]]:
+async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
+                       topic: str = "") -> List[Dict[str, Any]]:
     """His newest read games, and what went wrong in them. Bounded reads only:
     `games` by date, then `move_observations` for those game ids."""
     from services.player_coach_file import dedupe_games
@@ -206,7 +255,7 @@ async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS) -> List[
     ).to_list(None)
     colour = {g["game_id"]: g.get("user_color") for g in games}
     mine = [r for r in rows if r.get("color") in (None, colour.get(r.get("game_id")))]
-    return moments_from(games, mine, most)
+    return moments_from(games, mine, most, topic)
 
 
 # --------------------------------------------------------------------------
@@ -215,13 +264,24 @@ async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS) -> List[
 def _opinion(page: Mapping[str, Any], evidence: Mapping[str, Any]) -> List[List[Any]]:
     """What the coach thinks, before any board. Only what a reader proved."""
     out: List[List[Any]] = []
-    cause = ((evidence.get("losses") or {}).get("cause")) or None
+    losses = evidence.get("losses") or {}
+    cause = losses.get("cause") or None
     why = WHY_HE_LOSES.get(str((cause or {}).get("topic"))) if cause else None
     if cause and why:
-        out.append([
-            "I have been back through your games. The ones you lost mostly go the "
-            f"same way: {why}. That was {cause['in_games']} of them.",
-        ])
+        # `student_evidence.losses` fires at one lost game in five
+        # (`len(details) * 5 >= len(lost)`), so "mostly" is only true when it
+        # is more than half of them, and the sentence says which it is
+        # (ad, 10 Dec). Both numbers are the reader's own.
+        same, lost = int(cause["in_games"]), int(losses.get("lost") or 0)
+        if lost and same * 2 > lost:
+            out.append(["I have been back through your games. The ones you lost mostly go "
+                        f"the same way: {why}. That was {same} of {lost}."])
+        elif lost:
+            out.append([f"I have been back through your games. In {same} of your last "
+                        f"{lost} losses, the game turned on the same thing: {why}."])
+        else:
+            out.append(["I have been back through your games. This keeps turning up in the "
+                        f"ones you lost: {why}. I have seen it in {same} of them."])
 
     working = page.get("working_on") or {}
     if working.get("status") == "ready":
@@ -237,26 +297,49 @@ def _opinion(page: Mapping[str, Any], evidence: Mapping[str, Any]) -> List[List[
     return out
 
 
+def _tap(n: int, again: bool = False) -> str:
+    """The second time, short: the student has just been told what a tap does."""
+    which = "it" if n == 1 else ("either one" if n == 2 else "any of them")
+    return f" Tap {which}." if again else f" Tap {which} and I will show you the position."
+
+
+def _those(moments: Sequence[Mapping[str, Any]], lead: str, again: bool = False) -> List[Any]:
+    """"... in your game on 8 December and in your game on 6 December." """
+    line: List[Any] = [lead]
+    for i, one in enumerate(moments):
+        if i:
+            line.append(" and in " if i == len(moments) - 1 else ", ")
+        line.append({"words": one["words"], "moment": one["id"]})
+    line.append("." + _tap(len(moments), again))
+    return line
+
+
 def _moment_words(moments: Sequence[Mapping[str, Any]]) -> List[List[Any]]:
     """The sentence that points at the boards. The first one is open below it;
-    the others are words you tap."""
+    the others are words you tap.
+
+    "It happened again" is said only of a moment about the same thing the
+    paragraph above just named. A moment about something else is introduced as
+    what it is -- another position, not another instance (ad, 10 Dec)."""
     if not moments:
         return []
     first, rest = moments[0], list(moments[1:])
-    line: List[Any] = [
-        "Here is one of them, from ",
+    opening = ("Here is one of them, from " if first.get("about")
+               else "Here is a position I would like to look at with you, from ")
+    out = [[
+        opening,
         {"words": first["words"], "moment": first["id"]},
         f". {first['note']} You played {first['played']['san']}.",
-    ]
-    out = [line]
-    if rest:
-        tail: List[Any] = ["It happened again in "]
-        for i, one in enumerate(rest):
-            if i:
-                tail.append(" and in " if i == len(rest) - 1 else ", ")
-            tail.append({"words": one["words"], "moment": one["id"]})
-        tail.append(". Tap either one and I will show you the position.")
-        out.append(tail)
+    ]]
+    same = [one for one in rest if one.get("about")]
+    other = [one for one in rest if not one.get("about")]
+    if same:
+        out.append(_those(same, "It happened again in "))
+    if other:
+        out.append(_those(other, "There is another position I would like to look at with "
+                                 "you, in " if len(other) == 1 else
+                                 "There are others I would like to look at with you, in ",
+                          again=bool(same)))
     return out
 
 
@@ -277,6 +360,10 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
     """
     if not moments:
         return None
+    # The words and the boards must agree about what has just been named.
+    named = named_topic(page, evidence)
+    for one in moments:
+        one["about"] = same_topic(one.get("pattern"), named)
     said = _opinion(page, evidence)
     if not said:
         return None
@@ -381,7 +468,7 @@ async def story(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: evidence unavailable (%s)", str(exc)[:160])
     try:
-        moments = await read_moments(db, user_id)
+        moments = await read_moments(db, user_id, topic=named_topic(page, evidence))
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: moments unavailable (%s)", str(exc)[:160])
     return compose(page, evidence, moments)

@@ -130,7 +130,7 @@ def test_the_story_says_why_he_loses_and_what_we_are_working_on():
                        CAUSE, p2.moments_from([GAME], [ROW]))
     whole = json.dumps(story)
     assert "a piece was sitting where it could be taken" in whole
-    assert "That was 11 of them" in whole
+    assert "That was 11 of 18" in whole
     assert "keeping your pieces safe" in whole           # the objective, in a sentence
     assert "9 times" in whole                            # a plain count is allowed
     assert story["sample"] is False
@@ -164,6 +164,74 @@ def test_the_coach_never_says_counted_or_measured():
     ).lower()
     for word in ("counted", "measured", "opportunity rate", "centipawn", "sample", "cp loss"):
         assert word not in spoken
+
+
+# -- what the words may claim ----------------------------------------------
+def test_mostly_is_only_said_when_it_is_more_than_half_of_the_losses():
+    """student_evidence.losses fires at one lost game in five, so "mostly"
+    would be false far more often than it is true."""
+    few = {"losses": {"lost": 20, "cause": {**CAUSE["losses"]["cause"], "in_games": 4}}}
+    story = p2.compose({"working_on": WORKING}, few, p2.moments_from([GAME], [ROW]))
+    first = story["said"][0][0]
+    assert "mostly" not in first
+    assert "In 4 of your last 20 losses" in first
+    assert "a piece was sitting where it could be taken" in first
+
+
+def test_mostly_survives_when_it_really_is_most_of_them():
+    many = {"losses": {"lost": 18, "cause": {**CAUSE["losses"]["cause"], "in_games": 11}}}
+    first = p2.compose({"working_on": WORKING}, many,
+                       p2.moments_from([GAME], [ROW]))["said"][0][0]
+    assert "mostly go the same way" in first and "11 of 18" in first
+
+
+def test_again_is_only_said_of_a_moment_about_the_same_thing():
+    """The second board is a different kind of mistake. Saying "it happened
+    again" over it would be untrue of the student."""
+    other = {**GAME, "game_id": "g0", "played_at_utc": datetime(2026, 12, 1, tzinfo=timezone.utc)}
+    rows = [ROW, {**ROW, "game_id": "g0", "ply": 7, "move_number": 4,
+                  "missed_pattern": "endgame_technique", "subtype": None}]
+    story = p2.compose({"working_on": WORKING}, CAUSE,
+                       p2.moments_from([GAME, other], rows, topic="piece_safety"))
+    words = " ".join(x for para in story["said"] for x in para if isinstance(x, str))
+    assert "happened again" not in words
+    assert "another position I would like to look at with you" in words
+
+
+def test_again_is_said_when_it_really_is_the_same_thing():
+    other = {**GAME, "game_id": "g0", "played_at_utc": datetime(2026, 12, 1, tzinfo=timezone.utc)}
+    rows = [ROW, {**ROW, "game_id": "g0", "ply": 7, "move_number": 4}]
+    story = p2.compose({"working_on": WORKING}, CAUSE,
+                       p2.moments_from([GAME, other], rows, topic="piece_safety"))
+    words = " ".join(x for para in story["said"] for x in para if isinstance(x, str))
+    assert "It happened again in " in words
+    assert "Tap it and I will show you the position." in words   # one, not "either one"
+
+
+def test_the_moment_about_the_named_thing_is_the_one_on_the_board():
+    """A newer game with a different kind of mistake does not take the board
+    away from the thing the coach has just named."""
+    newer = {**GAME, "game_id": "g9", "played_at_utc": datetime(2026, 12, 9, tzinfo=timezone.utc)}
+    rows = [{**ROW, "game_id": "g9", "missed_pattern": "endgame_technique", "subtype": None},
+            {**ROW, "fen_before": OPEN, "move_uci": "f3e5"}]
+    out = p2.moments_from([newer, GAME], rows, topic="piece_safety")
+    assert out[0]["pattern"] == "piece_safety"
+    assert out[0]["id"] == "m1"
+
+
+def test_a_trade_is_not_a_loose_piece():
+    """Qxd5 exd5 is an exchange of queens. The queen stands where it can be
+    taken, so `is_hanging` alone would call it loose, and the coach would be
+    telling the student off for a trade (ad, 10 Dec)."""
+    swap = "rnb1kbnr/ppp2ppp/4p3/3q4/3Q4/8/PPP2PPP/RNB1KBNR w KQkq - 0 5"
+    row = {**ROW, "fen_before": swap, "move_uci": "d4d5"}
+    import chess as _c
+    assert _c.Board(swap).san(_c.Move.from_uci("d4d5")) == "Qxd5"
+    assert "could be taken" not in p2.moment(row, None, GAME, "m1")["note"]
+    # The same board, a piece given for a pawn: that is loose, and is said.
+    cheap = {**ROW, "fen_before": OPEN, "move_uci": "f3e5"}      # Nxe5, a pawn for a knight
+    assert p2.moment(cheap, None, GAME, "m1")["note"] == (
+        "Your knight on e5 could be taken here.")
 
 
 # -- the example -----------------------------------------------------------
