@@ -842,6 +842,56 @@ class TestAlreadyWonOrLost:
             "so this changed little.")
 
 
+class TestTheGameWasAlreadyDecided:
+    """Coordinator, 2026-12-10: a card that gives a reason still says so."""
+
+    MATED = ("Kg3 allows a forced mate: their queen comes to g2 with check, and mate cannot be "
+             "stopped. Ke3 was better. Look at every check first: one of them can end the game.")
+
+    def test_already_being_mated(self):
+        assert cr.it_was_already_decided(self.MATED, -9870, -9990) == self.MATED.replace(
+            "Ke3 was better.",
+            "Ke3 was better. You were already being mated, so this changed little.")
+
+    def test_already_losing(self):
+        assert "Ke3 was better. You were already losing here. Look" in (
+            cr.it_was_already_decided(self.MATED, -900, -9990))
+
+    def test_still_winning(self):
+        assert cr.it_was_already_decided(
+            "You missed a free piece: with Rxg3, your rook takes it. Before every move, look.",
+            869, 722) == ("You missed a free piece: with Rxg3, your rook takes it. "
+                          "You were still winning. Before every move, look.")
+
+    @pytest.mark.parametrize("better,played", [
+        (-300, -9990), (700, 200), (None, None), (9900, -900)])
+    def test_not_when_it_is_not_clear(self, better, played):
+        assert cr.it_was_already_decided(self.MATED, better, played) is None
+
+    @pytest.mark.parametrize("said", [
+        "You were still winning.", "You had this won.", "It doesn't change much.",
+        "You were losing after both moves, so this changed little."])
+    def test_once_is_enough(self, said):
+        assert cr.it_was_already_decided("c5 was better. " + said, 900, 700) is None
+
+    def test_a_sentence_about_the_better_move_stays_with_it(self):
+        assert cr.it_was_already_decided("f5+ was better. It wins the queen.", 900, 700) == (
+            "f5+ was better. It wins the queen. You were still winning.")
+
+    def test_a_queen_that_cannot_be_taken_back(self):
+        said, arrows = cr.a_stalemate_trap(
+            fen_before="8/5r2/7k/1q4p1/6R1/8/Q4PP1/5RK1 w - - 0 41", played_san="Qxf7",
+            best_san="Qe6+", pv_after_played=["Qxf1+", "Kh2"])
+        assert said == ("Qxf7 lets Qxf1+ take your rook, and taking back is stalemate, so the "
+                        "game would be a draw. Qe6+ was better.")
+        assert [a["color"] for a in arrows] == ["red", "blue"]
+
+    def test_a_plain_capture_is_no_stalemate_trap(self):
+        assert cr.a_stalemate_trap(
+            fen_before="7k/5r2/7p/1q4p1/6R1/8/Q4PP1/5RK1 w - - 0 41", played_san="Qxf7",
+            best_san="Qe6", pv_after_played=["Qxf1+"]) is None
+
+
 class TestAMateIsNeverABareCard:
     FEN = "6k1/pp4p1/2p5/4P3/PP2pP2/4P1Pp/3r4/2R2K2 w - - 1 38"
 

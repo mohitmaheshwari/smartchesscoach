@@ -1269,6 +1269,60 @@ def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Opti
     return None
 
 
+_SAYS_IT_ALREADY = re.compile(
+    r"\b(winning|losing|this won|being mated|changed little|change much|draw|stalemate)\b", re.I)
+_SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better|was stronger|stronger move)\b")
+
+
+def it_was_already_decided(caption: Optional[str], better: Optional[int],
+                           played: Optional[int]) -> Optional[str]:
+    """The same card, told that the game was won (or lost) either way.
+
+    "You were already being mated" only when the saved engine had the mate
+    before the move; otherwise the saved score proves losing, and no more.
+    """
+    text = (caption or "").strip()
+    if not text or better is None or played is None or _SAYS_IT_ALREADY.search(text):
+        return None
+    if better <= -MATE_SCORE_CP and played <= -MATE_SCORE_CP:
+        extra = "You were already being mated, so this changed little."
+    elif max(better, played) <= -DECIDED_CP:
+        extra = "You were already losing here."
+    elif min(better, played) >= DECIDED_CP:
+        extra = "You were still winning."
+    else:
+        return None
+    said = re.split(r"(?<=[.!?])\s+", text)
+    at = next((i for i, s in enumerate(said) if _SAYS_WHICH_WAS_BETTER.search(s)), 0)
+    while at + 1 < len(said) and said[at + 1].startswith("It "):
+        at += 1                         # "It wins the queen." belongs to the move before it
+    return " ".join(said[:at + 1] + [extra] + said[at + 1:])
+
+
+def a_stalemate_trap(*, fen_before: str, played_san: str, best_san: Optional[str],
+                     pv_after_played: Sequence[str] = ()):
+    """(caption, arrows) when their reply takes a man and taking back is stalemate."""
+    try:
+        before = chess.Board(fen_before)
+    except ValueError:
+        return None
+    mine, best = _parse(before, played_san), _parse(before, best_san)
+    if mine is None or best is None or mine == best:
+        return None
+    board = _after(before, mine)[0]
+    reply = _parse(board, (list(pv_after_played or []) or [None])[0])
+    if reply is None or not board.is_capture(reply):
+        return None
+    name, prize = board.san(reply), board.piece_at(reply.to_square)
+    board = _after(board, reply)[0]
+    back = [m for m in board.legal_moves if m.to_square == reply.to_square]
+    if not back or prize is None or not all(_after(board, m)[0].is_stalemate() for m in back):
+        return None
+    return (f"{played_san} lets {name} take your {chess.piece_name(prize.piece_type)}, and taking "
+            f"back is stalemate, so the game would be a draw. {best_san} was better.",
+            [_arrow(reply, "red"), _arrow(best, "blue")])
+
+
 def _same_either_way(reason, before, played, best) -> bool:
     """Both moves take the same man, so taking it does not tell them apart."""
     return bool(reason.get("better")) and before.is_capture(played) and (
