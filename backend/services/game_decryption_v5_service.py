@@ -3303,6 +3303,7 @@ async def generate_game_decryption_v5(
         active_trap_setup_completed_by_user: Optional[bool] = None
         active_trap_step_cursor: int = 0
 
+        _prev_user_line = None
         for idx, move in enumerate(moves):
             # Defensive: a small share of corpus games have PGN ↔
             # move_evaluations drift where the next mainline move
@@ -3935,6 +3936,7 @@ async def generate_game_decryption_v5(
                         full_move_number=full_move_number,
                         move_history_san=cap_history,
                         prev_move_san=(cap_history[-1] if cap_history else None),
+                        prev_user_line=None if is_user else _prev_user_line,
                         best_move_san=best_move,
                         eval_before_cp=_eb,
                         eval_after_cp=_ea,
@@ -3962,6 +3964,8 @@ async def generate_game_decryption_v5(
                             "candidate_caption_evidence"
                         ),
                     )
+                    if is_user:
+                        _prev_user_line = (fen_before, [move_san, *(pv_after_played or [])])
                     _state = _CaptionCrossMoveState(
                         fired_principles=set(principles_fired_this_game),
                         fired_state_keys=set(state_keys_fired_this_game),
@@ -4994,7 +4998,9 @@ async def generate_game_decryption_v5(
                     _tg_grade = str(severity_canonical or severity or "").replace("opp_", "", 1)
                     if _tg_grade in ("mistake", "serious", "blunder") and _inputs is not None:
                         from services.move_observation_deriver import _tactic_tags_for
-                        from services.tactic_caption import LESSON, describe, pick_tag
+                        from services.tactic_caption import (
+                            LESSON, describe, pick_tag, what_the_capture_costs,
+                            without_false_free_pieces, without_false_piece_losses)
                         from services.caption_pipeline import _ends_with_lesson
                         _tg_tags = _tactic_tags_for({
                             "fen_before": fen_before, "move": move_san,
@@ -5003,7 +5009,34 @@ async def generate_game_decryption_v5(
                             "pv_after_played": list(_inputs.pv_after_played or []),
                             "cp_loss": _inputs.cp_loss,
                         })
+                        _tg_all = _tg_tags
+                        _tg_tags = without_false_free_pieces(
+                            _tg_all, fen_before=fen_before, played_san=move_san,
+                            best_san=_inputs.best_move_san or best_move,
+                            pv_after_played=list(_inputs.pv_after_played or []),
+                            pv_after_best=list(_inputs.pv_after_best or []))
                         _tg = pick_tag(_tg_tags, (caption_facts or {}).get("move_story"))
+                        if is_user:
+                            caption_payload["caption"] = without_false_piece_losses(
+                                caption_payload.get("caption") or "",
+                                fen_before=fen_before, played_san=move_san,
+                                pv_after_played=list(_inputs.pv_after_played or []))
+                        if _tg is None and is_user and any(
+                                t.get("motif") == "free_piece" and t.get("kind") == "allowed"
+                                and t.get("at_ply") == 0 for t in _tg_all or []):
+                            # The free piece was not free: say what it costs.
+                            _cost = what_the_capture_costs(
+                                fen_before, move_san, list(_inputs.pv_after_played or []))
+                            _then = _inputs.best_move_san or best_move
+                            if _cost and _then:
+                                _old = str(caption_payload.get("caption") or "")
+                                _at = _old.find(f"{_then} was better")
+                                caption_payload["caption"] = (
+                                    f"{_cost} " + (_old[_at:] if _at >= 0
+                                                   else f"{_then} was better."))
+                                caption_payload["rule_name"] = (
+                                    (caption_payload.get("rule_name") or "")
+                                    + "→WHAT_IT_COSTS")
                         if _tg is not None:
                             _tg_sentence, _tg_arrows = describe(
                                 _tg, fen_before=fen_before, played_san=move_san,

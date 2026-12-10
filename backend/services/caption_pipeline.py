@@ -258,6 +258,8 @@ class MoveInputs:
     full_move_number: int
     move_history_san: List[str]
     prev_move_san: Optional[str] = None  # last opponent move (for opening context)
+    # (board before it, the student's last move and the stored line after it)
+    prev_user_line: Optional[Tuple[str, List[str]]] = None
 
     # ─── Engine truth ────────────────────────────────────────────
     best_move_san: Optional[str] = None
