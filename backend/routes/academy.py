@@ -523,8 +523,13 @@ def _row_for_table(student, week, homework_status) -> Dict[str, Any]:
         habit_words = "In lessons" if classes.get("learnt") or classes.get("practised") else "No games this week"
     elif not analysed:
         habit_words = "Games still being read"
+    elif (week or {}).get("good_moment"):
+        # Nothing repeated, but the games hold something worth showing in
+        # class. "Nothing stood out" was banned (Mohit, 10 Dec) and it also
+        # hid this.
+        habit_words = "A good moment to show"
     else:
-        habit_words = "Nothing stood out"
+        habit_words = "No habit in two or more games"
     return {
         "student_id": student["student_id"],
         "name": student["display_name"],
