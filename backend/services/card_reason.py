@@ -451,6 +451,14 @@ def _better_attacks(before, best, pv_after_best) -> Optional[Dict[str, Any]]:
                 "better": f"it pins {names} to their king",
                 "arrows": [_arrow(best, "blue"),
                            _arrow(chess.Move(best.to_square, hit[0]), "blue")]}
+    same = after.piece_type_at(best.to_square)
+    if (same != chess.PAWN and len(hit) == 1 and after.piece_type_at(hit[0]) == same
+            and after.attackers(us, best.to_square)
+            and best.to_square in after.attacks(hit[0])):
+        return {"kind": "better_attacks", "squares": [chess.square_name(hit[0])],
+                "better": f"it offers to trade {chess.piece_name(same)}s",
+                "arrows": [_arrow(best, "blue"),
+                           _arrow(chess.Move(best.to_square, hit[0]), "blue")]}
     return {"kind": "better_attacks", "squares": [chess.square_name(sq) for sq in hit],
             "better": f"it attacks {names}" + (" at once" if len(hit) > 1 else ""),
             "arrows": [_arrow(best, "blue")] + [
@@ -868,10 +876,50 @@ def _only_the_better_move(before, played, best, reason: Optional[Dict[str, Any]]
     return f"You played {before.san(played)}; {best_san} was stronger{why}."
 
 
+# True of the position, and not why the move was a mistake: "Your rook on f1 has very
+# little room" on a card about h3.
+_BESIDE = re.compile(
+    r" ?(?:Your \w+ on (?P<sq>[a-h][1-8]) (?:has very little room|is out alone — your other "
+    r"pieces haven't joined the fight|is alone in opponent territory with no defender)"
+    r"|Your king on [a-h][1-8] has lost \d of its pawn shelter"
+    r"|Their rooks can see each other; yours cannot yet"
+    r"|The [a-h]-file is open and opponent's \w+ controls it"
+    r"|\d+ of your pieces are still on your side of the board)\.")
+
+
+def _drop_what_is_beside_the_point(text: str, *, fen_before, played_san, best_san,
+                                   pv_after_played, pv_after_best, last_capture=None):
+    """(caption, arrows or None) without a fact that has nothing to do with the mistake."""
+    found = _BESIDE.search(text)
+    if not found:
+        return text, None
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None or played == best:
+        return text, None
+    facts = dict(fen_before=fen_before, played_san=played_san, best_san=best_san,
+                 pv_after_played=pv_after_played, pv_after_best=pv_after_best,
+                 last_capture=last_capture)
+    mine, better = before.san(played), before.san(best)
+    rest = re.sub(r"\s+", " ", _BESIDE.sub("", text)).strip()
+    # "Ng6. Rxf1+ was better — it trades rooks." reads as two moves in a row.
+    rest = re.sub(rf"^{re.escape(mine)}\. (?={re.escape(better)} was better)", "", rest)
+    rest = re.sub(rf"(?<=\.) {re.escape(mine)}\.$", "", rest)
+    if rest == f"{better} was better.":
+        rest = f"You played {mine}; {better} was stronger."
+    if not rest or rest == f"{mine}.":
+        rest = f"You played {mine}; {better} was stronger."
+    filled, arrows = _fill_a_bare_card(rest, **facts)
+    if filled == rest and _BARE.match(rest) and found["sq"] and (
+            chess.parse_square(found["sq"]) == played.to_square):
+        return text, None                        # the move put the piece there: that is why
+    return filled, arrows
+
+
 # A card that only names the better move: "Nd5 was a mistake. h4 was better."
 _BARE = re.compile(
-    r"^(?:(?P<grade>(?P<san>\S+) was (?:a (?:big |serious )?mistake|the mistake here"
-    r"|not the best move))\. (?P<b1>\S+) was better\."
+    r"^(?:(?P<grade>(?P<san>\S+) (?:was|is) (?:a (?:\w+ )?mistake|an inaccuracy"
+    r"|the mistake here|not the best move))\. (?P<b1>\S+) was better\."
     r"|You played \S+; (?P<b2>\S+) was (?:stronger|the stronger move here)\.)$")
 
 
@@ -1094,6 +1142,10 @@ def _what_follows(before, played, best, pv_after_played, pv_after_best):
             more = legal_exchange_gain(at, then.to_square, not us, first_move=then)
             if then.to_square == played.to_square:
                 more -= _worth(before, then.to_square)
+            ours = _parse(boards[1], line[1])
+            if (ours.to_square == then.to_square and boards[1].is_capture(ours)
+                    and _takes_net(before, boards) < 200):
+                more = 0                         # they are only taking back
         if more > max(gain, 99) and _takes_net(before, boards) >= max(gain, 0) + 100:
             return (f"{lead} After {_plain_san(boards[1], line[1])}, "
                     f"{at.san(then).rstrip('+#')} takes your {_at(at, then.to_square)}."), True
@@ -1181,7 +1233,9 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
                  pv_after_played=pv_after_played, pv_after_best=pv_after_best,
                  last_capture=last_capture)
     try:
-        settled, shown = _settle_open_line(caption or "", **facts)
+        stripped, shown = _drop_what_is_beside_the_point(caption or "", **facts)
+        settled, line_shown = _settle_open_line(stripped, **facts)
+        shown = line_shown or shown
         settled = _name_the_better_move(_settle_going_back(settled, **facts), **facts)
     except ValueError:
         return None
@@ -1198,7 +1252,8 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
     if said is None and settled != (caption or ""):
         best = _parse(chess.Board(fen_before), best_san)
         if shown:
-            return {"kind": "open_line", "caption": settled, "arrows": shown}
+            return {"kind": "open_line" if line_shown else "filled", "caption": settled,
+                    "arrows": shown}
         return {"kind": None, "caption": settled, "arrows": [_arrow(best, "blue")] if best else []}
     return said
 

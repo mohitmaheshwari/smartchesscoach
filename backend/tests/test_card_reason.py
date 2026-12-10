@@ -418,7 +418,8 @@ class TestTheBetterMoveIsNamed:
                                   "queen on e3.")
 
     def test_a_caption_that_names_it_is_left_alone(self):
-        assert cr.reword("Qxb5 was a small mistake. Nd5 was better.", fen_before=self.FEN,
+        assert cr.reword("Qxb5 was a small mistake and it costs a pawn. Nd5 was better.",
+                         fen_before=self.FEN,
                          played_san="Qxb5", best_san="Nd5", **self.LINES) is None
 
 
@@ -636,6 +637,34 @@ class TestACardThatOnlyNamesTheBetterMove:
             "Qe5 was not the best move. Qe6 was better.",
             "2r1r1k1/3n1p1p/pp1q2p1/2p2NQ1/2Pp4/3P1R1P/PP4P1/R5K1 b - - 3 25", "Qe5", "Qe6",
             ["Nh6+", "Kg7", "Rxf7+", "Kh8"], ["Nh6+", "Kg7", "Rxf7+", "Kh8"]) is None
+
+
+class TestAFactBesideThePoint:
+    """"Your rook on f8 has very little room" is true and is not why c4 was a mistake."""
+
+    say = staticmethod(TestACardThatOnlyNamesTheBetterMove.say)
+
+    def test_the_proved_reason_takes_its_place(self):
+        assert self.say(
+            "Qh5 was a small mistake. Qh3 was better. Your queen on h5 is out alone — your "
+            "other pieces haven't joined the fight.",
+            "5rk1/5pp1/1q6/8/6QR/8/r4PPP/5RK1 w - - 2 32", "Qh5", "Qh3", [], [],
+        ) == ("Qh5 was a small mistake. Qh3 was better — it threatens checkmate with Rh8.")
+
+    def test_it_goes_when_another_reason_is_there(self):
+        assert self.say(
+            "Nd5. Your rook on f1 has very little room. Qd6 was better — it attacks the queen "
+            "on c7.", "r1b2rk1/ppq1npbp/4p1p1/8/2P5/2N2N2/PP2BPPP/R2Q1RK1 w - - 0 14",
+            "Nd5", "Qd6", [], []) == "Qd6 was better — it attacks the queen on c7."
+
+    def test_it_stays_when_the_move_itself_did_it(self):
+        text = ("Qh5 was a small mistake. h3 was better. Your queen on h5 is out alone — "
+                "your other pieces haven't joined the fight.")
+        assert self.say(text, "6k1/5pp1/7p/8/8/8/3Q1PPP/6K1 w - - 0 1", "Qa5", "h3", [], []
+                        ) != text
+        text = text.replace("h5", "a5")
+        assert self.say(text, "6k1/5pp1/7p/8/8/8/3Q1PPP/6K1 w - - 0 1", "Qa5", "h3", [], []
+                        ) is None
 
 
 class TestAnOpponentsKingMove:
