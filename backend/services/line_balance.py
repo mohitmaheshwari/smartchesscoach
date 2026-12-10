@@ -18,9 +18,11 @@ import chess
 
 _VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 
-# How far down, in pawns, that side must stay before the piece was lost. A
-# knight for a pawn is a knight lost; a rook for a bishop is not a rook lost.
-_STAYS_DOWN = {"knight": 2, "bishop": 2, "rook": 3, "queen": 5}
+# How far down that side must stay before the piece was lost, in pawns: first
+# counting everything, then counting pieces without pawns. A knight for two
+# pawns is a knight lost. A rook for a bishop is not a rook lost, and two
+# knights traded and a pawn gone is not a knight lost.
+_STAYS_DOWN = {"knight": (1, 3), "bishop": (1, 3), "rook": (3, 4), "queen": (5, 5)}
 
 
 # This few moves from the capture on, counting it, a line can stop just before
@@ -28,9 +30,20 @@ _STAYS_DOWN = {"knight": 2, "bishop": 2, "rook": 3, "queen": 5}
 _SHORT = 4
 
 
-def _ahead(board: chess.Board, side: chess.Color) -> int:
-    return sum(_VALUE.get(p.piece_type, 0) * (1 if p.color == side else -1)
-               for p in board.piece_map().values())
+def _ahead(board: chess.Board, side: chess.Color) -> Tuple[int, int]:
+    """(everything, pieces without pawns): how far ahead `side` is, in pawns."""
+    everything = pieces = 0
+    for p in board.piece_map().values():
+        worth = _VALUE.get(p.piece_type, 0) * (1 if p.color == side else -1)
+        everything += worth
+        pieces += 0 if p.piece_type == chess.PAWN else worth
+    return everything, pieces
+
+
+def _is_down(start: Tuple[int, int], now: Tuple[int, int], name: str, won_back: int = 0) -> bool:
+    everything, pieces = _STAYS_DOWN[name]
+    return (start[0] - now[0] - won_back >= everything
+            and start[1] - now[1] - won_back >= pieces)
 
 
 def _can_win_now(board: chess.Board) -> int:
@@ -83,9 +96,8 @@ def lost_or_not(
     except ValueError:
         return CANNOT_TELL, None
 
-    name = side = None
-    start = {color: _ahead(board, color) for color in chess.COLORS}
-    down = []
+    name = side = start = None
+    at_first = board.copy(stack=False)
     for i, (move, _) in enumerate(played):
         if i == taken_at:
             taken = board.piece_at(move.to_square)
@@ -95,24 +107,47 @@ def lost_or_not(
             if mate:
                 return CANNOT_TELL, name      # a mate is not about the piece
             side = taken.color
+            start = _ahead(at_first, side)
         board.push(move)
         if side is None or i <= taken_at or i == len(played) - 1:
             continue
         # Settled: that side has just moved, and nothing is taken in reply.
-        if board.turn != side and not played[i + 1][1]:
-            down.append(start[side] - _ahead(board, side))
+        if board.turn != side and not played[i + 1][1] and not _is_down(start, _ahead(board, side), name):
+            return NOT_LOST, name
 
-    need = _STAYS_DOWN[name]
-    at_the_end = start[side] - _ahead(board, side)
-    if down and min(down) < need:
-        return NOT_LOST, name
-    if at_the_end < need:
+    now = _ahead(board, side)
+    if not _is_down(start, now, name):
         # The line stops on that side's own capture, and it can be answered.
-        answered = board.turn != side and at_the_end + _can_win_now(board) >= need
+        answered = board.turn != side and _is_down(start, now, name, -_can_win_now(board))
         return (CANNOT_TELL if answered else NOT_LOST), name
     # The line stops there, and something is about to be taken back.
     if board.turn != side and len(played) - taken_at <= _SHORT and not board.is_check():
         board.push(chess.Move.null())
-    if board.turn == side and at_the_end - _can_win_now(board) < need:
+    if board.turn == side and not _is_down(start, now, name, _can_win_now(board)):
         return CANNOT_TELL, name
     return LOST, name
+
+
+def taken_for_nothing(fen_before: str, moves: Sequence[str]) -> Optional[str]:
+    """The piece the last of `moves` takes, when nothing on the board can be
+    taken back for it.
+
+    Weaker than `piece_lost`, for one case: the engine stores no line after a
+    move that was its own choice. It proves the piece was there for the taking
+    and no more, so use it only for a move the engine chose.
+    """
+    try:
+        board = chess.Board(fen_before)
+        first = board.copy(stack=False)
+        taken = None
+        for san in moves:
+            move = board.parse_san(str(san))
+            taken = board.piece_at(move.to_square)
+            board.push(move)
+    except ValueError:
+        return None
+    name = chess.piece_name(taken.piece_type) if taken else None
+    if name not in _STAYS_DOWN or board.is_game_over():
+        return None
+    side = taken.color
+    return name if _is_down(_ahead(first, side), _ahead(board, side), name, _can_win_now(board)) else None

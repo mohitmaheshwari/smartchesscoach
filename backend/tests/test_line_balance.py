@@ -1,7 +1,7 @@
 """A piece is lost only when the best play after the move leaves them down."""
 import chess
 
-from services.line_balance import CANNOT_TELL, LOST, NOT_LOST, lost_or_not, piece_lost
+from services.line_balance import CANNOT_TELL, LOST, NOT_LOST, lost_or_not, piece_lost, taken_for_nothing
 
 
 def fen_after(*moves):
@@ -46,6 +46,35 @@ def test_an_even_trade_is_not_a_loss():
 def test_one_pawn_for_the_knight_is_still_a_knight_lost():
     fen = fen_after("e4", "e5", "Nf3", "Nc6")
     assert piece_lost(fen, ["Nxe5", "Nxe5", "d4", "Nc6"]) == "knight"
+
+
+def test_a_knight_for_two_pawns_is_a_knight_lost():
+    fen = "r1bqk1nr/pppp1ppp/2n5/4p3/1bB1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
+    line = ["Nxe5", "Nxe5", "a3", "Be7", "Bb3", "d5", "Qe2", "Nc6", "Bxd5", "Nf6", "Bxc6+", "bxc6", "Nc3"]
+    assert piece_lost(fen, line) == "knight"
+
+
+def test_a_rook_for_a_bishop_and_a_pawn_gone_is_not_a_rook_lost():
+    # Rxd5 cxd5 takes the rook for the bishop it took, and a pawn goes later.
+    fen = "3r2k1/p4p1p/2p3p1/3b4/8/P5P1/5P1P/3R2K1 w - - 0 1"
+    line = ["Rxd5", "cxd5", "Kf1", "Rc8", "Ke2", "Rc2+", "Kd3", "Rxf2", "Kd4", "Rxh2"]
+    assert lost_or_not(fen, line) == (NOT_LOST, "rook")
+
+
+def test_two_knights_traded_and_a_pawn_gone_is_not_a_knight_lost():
+    fen = fen_after("e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6")
+    line = ["Nd5", "Nxd5", "exd5", "Nd4", "Nxd4", "exd4", "Qe2+", "Qe7"]
+    assert lost_or_not(fen, line) == (NOT_LOST, "knight")
+
+
+def test_a_piece_there_for_the_taking():
+    loose = fen_after("e4", "e5", "Nf3")
+    assert taken_for_nothing(loose, ["Qh4", "Nxh4"]) == "queen"
+    assert taken_for_nothing(fen_after("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), ["Bxc6"]) is None
+    # They took a bishop first, and this only takes it back.
+    trade = fen_after("e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Bxc6")
+    assert taken_for_nothing(trade, ["dxc6", "Nxe5"]) is None
+    assert taken_for_nothing(trade, ["nonsense"]) is None
 
 
 def test_the_piece_can_be_taken_later_in_the_line():
