@@ -11,12 +11,11 @@ session to the ongoing focus + the last time they showed up.
 
 Example outputs:
 
-  "Welcome back — day 4 of your king-safety focus. Last game you
-   handled 3/5 focus moments cleanly. Let's push for 4/5 today."
+  "Welcome back. We are still working on keeping your pieces safe. Last
+   game, you moved a piece where it could be taken."
 
-  "Day 7 already — halfway through your time-management focus. Last
-   game you played move 22 in 1.2 seconds; watch the clock on
-   critical moments today."
+  "Welcome back. We are still working on spotting what you can win. Last
+   time (yesterday), you won."
 """
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -136,24 +135,28 @@ async def _last_session_summary(db, user_id: str) -> tuple[Optional[str], Option
 
     sb = last.get("mission_scoreboard") or {}
     prior_instruction_id = sb.get("instruction_id")
-    matched = sb.get("matched_moments", 0)
-    handled = sb.get("handled_correctly", 0)
-    if matched > 0:
-        if handled == matched:
-            return f"Last game you handled all {matched} focus moments cleanly — let's keep it going.", prior_instruction_id
-        elif handled >= matched * 0.7:
-            return f"Last game you handled {handled}/{matched} focus moments cleanly.", prior_instruction_id
-        else:
-            return (f"Last game you handled only {handled}/{matched} focus moments cleanly — "
-                    f"let's watch for the pattern today."), prior_instruction_id
+    # Only what that game proves. This used to say "you handled only 0/1 focus
+    # moments cleanly" of counts that, for some focuses, hold nothing but misses.
+    from services.mission_scoreboard import proved_focus_events
 
-    # No scoreboard hits — use game outcome instead
+    outcome, _ = proved_focus_events(sb)
+    if outcome == "handled":
+        return ("Last game, every time you moved a piece where it could be "
+                "taken, taking it won your opponent nothing."), prior_instruction_id
+    if outcome == "missed":
+        return ("Last game, you moved a piece where it could be taken."
+                if sb.get("focus_subtype") == "destination_safety_exact"
+                else "Last game, you left a piece hanging."), prior_instruction_id
+
+    # Nothing proved — use the game's result instead
     result = last.get("result")
     ended_at = last.get("ended_at") or last.get("last_move_at")
     when = _relative_time(ended_at)
-    if result and when:
-        outcome = {"user_won": "you won", "coach_won": "you lost", "draw": "you drew"}.get(result, "game ended")
-        return f"Last time ({when}), {outcome}.", prior_instruction_id
+    # The stored words are GameResult's. This read "user_won" and "coach_won",
+    # which nothing writes, so every game came back as "game ended".
+    how = {"win": "you won", "loss": "you lost", "draw": "you drew"}.get(result)
+    if how and when:
+        return f"Last time ({when}), {how}.", prior_instruction_id
     return None, prior_instruction_id
 
 
