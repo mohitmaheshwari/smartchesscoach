@@ -52,3 +52,9 @@ if __name__ == "__main__":
                 print("FAIL", name)
                 traceback.print_exc()
     raise SystemExit(1 if failed else 0)
+
+
+def test_the_phone_review_is_behind_the_same_gate():
+    from routes.page_two import PAGE_TWO_SURFACES
+
+    assert "review_2" in PAGE_TWO_SURFACES

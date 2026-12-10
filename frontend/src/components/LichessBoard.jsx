@@ -36,6 +36,14 @@ const CLASSIFICATION_ICONS = {
   miss:         { symbol: "Miss",     bg: "bg-red-400",     text: "text-white" },
 };
 
+// The same grades as a mark small enough to sit where four squares meet, the
+// one place a piece never reaches (`moveClassification.corner`). On a phone a
+// square is 37px and the word is 62px, so the word hides the piece that moved.
+const CORNER_MARKS = {
+  brilliant: "!!", best: "\u2605", excellent: "!", good: "\u2713", book: "\u2261",
+  inaccuracy: "?!", mistake: "?", blunder: "??", miss: "\u00d7",
+};
+
 // ONE mapping from our [from, to, color, label] tuple to a chessground shape.
 //
 // There were two, and they had drifted. The INIT path handled paleGrey and
@@ -877,7 +885,10 @@ const LichessBoard = forwardRef(({
   const classIcon = moveClassification && CLASSIFICATION_ICONS[moveClassification.type];
   const classSquare = moveClassification?.square;
 
+  const cornerMark = moveClassification?.corner ? CORNER_MARKS[moveClassification.type] : null;
+
   let iconStyle = null;
+  let cornerStyle = null;
   if (classIcon && classSquare && classSquare.length === 2) {
     const file = classSquare.charCodeAt(0) - 97; // a=0, h=7
     const rank = parseInt(classSquare[1]) - 1;    // 1=0, 8=7
@@ -890,6 +901,12 @@ const LichessBoard = forwardRef(({
       left: `${x * 12.5}%`,
       top: `${y * 12.5}%`,
     };
+    // The top right corner, or the other one where that is the board's edge.
+    cornerStyle = {
+      left: `${(x === 7 ? x : x + 1) * 12.5}%`,
+      top: `${(y === 0 ? y + 1 : y) * 12.5}%`,
+      width: "5.4%",
+    };
   }
 
   return (
@@ -899,7 +916,17 @@ const LichessBoard = forwardRef(({
         className="w-full h-full rounded-lg overflow-hidden"
       />
       {showCoordinates && <BoardCoordinates orientation={orientation} tagged={squareTags} />}
-      {classIcon && iconStyle && (
+      {cornerMark && cornerStyle && (
+        <div
+          className={`absolute z-10 flex aspect-square -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full ${classIcon.bg} ${classIcon.text} pointer-events-none shadow ring-1 ring-white/70`}
+          style={{ ...cornerStyle, fontSize: "9px", lineHeight: 1, fontWeight: 800 }}
+          aria-hidden="true"
+          data-testid="corner-mark"
+        >
+          {cornerMark}
+        </div>
+      )}
+      {classIcon && iconStyle && !cornerMark && (
         <div
           className="absolute pointer-events-none"
           style={{
