@@ -19,6 +19,7 @@ from services.caption_facts import (
     PIECE_VALUE_CP,
     _capture_is_refuted_elsewhere,
     _captured_value_for_legal_move,
+    _promotion_gain_for_move,
     legal_exchange_gain,
 )
 
@@ -33,6 +34,51 @@ _HOME_MINOR = {
 
 def _name(board: chess.Board, square: chess.Square) -> str:
     return chess.piece_name(board.piece_at(square).piece_type)
+
+
+def capture_backfires(
+    board: chess.Board, capture: chess.Move, gain: int, owner: chess.Color,
+) -> bool:
+    """Does taking the piece hand ``owner`` more than it wins? By a capture
+    somewhere else, by checkmate, by a new queen, or by a check that wins
+    something next move."""
+    if _capture_is_refuted_elsewhere(board, capture, gain, owner):
+        return True
+    # These answers come in place of taking back, so it is all the capture
+    # took that they have to beat.
+    took = (_captured_value_for_legal_move(board, capture)
+            + _promotion_gain_for_move(capture))
+    after = board.copy(stack=False)
+    after.push(capture)
+    for reply in list(after.legal_moves):
+        work = after.copy(stack=False)
+        work.push(reply)
+        if work.is_checkmate():
+            return True
+        won = (_captured_value_for_legal_move(after, reply)
+               + _promotion_gain_for_move(reply))
+        if reply.promotion and (
+            won - legal_exchange_gain(work, reply.to_square, work.turn) > took
+        ):
+            return True
+        if work.is_check() and won + _least_won_after(work, owner) > took:
+            return True
+    return False
+
+
+def _least_won_after(checked: chess.Board, owner: chess.Color) -> int:
+    """What ``owner`` surely wins next move, whatever answers the check."""
+    least = None
+    for answer in list(checked.legal_moves):
+        work = checked.copy(stack=False)
+        taken = _captured_value_for_legal_move(checked, answer)
+        work.push(answer)
+        most = max((legal_exchange_gain(work, move.to_square, owner, first_move=move)
+                    for move in list(work.legal_moves) if work.is_capture(move)),
+                   default=0)
+        net = max(most, 0) - taken
+        least = net if least is None else min(least, net)
+    return least or 0
 
 
 def material_lost_on(
@@ -57,8 +103,8 @@ def material_lost_on(
         )
         if gain <= best:
             continue
-        if _capture_is_refuted_elsewhere(
-            board_after, capture, gain, piece.color,
+        if capture_backfires(
+            board_after, capture, gain - already_won_cp, piece.color,
         ):
             continue
         best = gain
@@ -156,7 +202,30 @@ def coach_threat(board: chess.Board, move: chess.Move) -> Optional[str]:
         f"your {_name(after, square)} on {chess.square_name(square)}"
         for square in hit[:2]
     )
+    # I was in check, and have been attacking this since before it.
+    if board.is_check() and all(
+        after.attackers(me, square) == board.attackers(me, square)
+        for square in hit[:2]
+    ):
+        return f"I'm still attacking {named}."
     return f"I'm attacking {named} now."
+
+
+def _most_to_take(board: chess.Board) -> int:
+    """The most the side to move can win by taking something, in cp."""
+    return max(material_lost_on(board, square)
+               for square in chess.SquareSet(board.occupied_co[not board.turn]))
+
+
+def student_chance(after: chess.Board) -> bool:
+    """Does the student, to move, have checkmate, or as much to take as I am
+    threatening to take? My threat alone would point them away from it."""
+    if _can_mate(after):
+        return True
+    mine = _as_if_to_move(after, not after.turn)
+    theirs = _most_to_take(after)
+    return bool(mine and theirs and not _can_mate(mine)
+                and theirs >= _most_to_take(mine))
 
 
 # These are the coach's words about its own move on the Play screen, not a
@@ -257,4 +326,5 @@ def coach_move_answer(
                f"{chess.square_name(target)}.")
 
 
-__all__ = ["REAL_LOSS_CP", "coach_move_answer", "coach_threat", "material_lost_on"]
+__all__ = ["REAL_LOSS_CP", "capture_backfires", "coach_move_answer", "coach_threat",
+           "material_lost_on", "student_chance"]

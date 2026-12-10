@@ -224,7 +224,7 @@ def plain_words(
     it name the better move, and then the board points at it.
     """
     from services.caption_facts import PIECE_VALUE_CP
-    from services.coach_move_answer import coach_threat, material_lost_on
+    from services.coach_move_answer import coach_threat
 
     board = chess.Board(fen_before)
     move = chess.Move.from_uci(uci)
@@ -240,12 +240,10 @@ def plain_words(
     if before >= _MATE > after_score and best_san:
         return {"kind": "missed_mate", "words": f"You could force checkmate here, starting with {best_san}."}
 
-    took = board.piece_at(move.to_square) if board.is_capture(move) else None
-    won = PIECE_VALUE_CP.get(took.piece_type, 0) if took else 0
     after = board.copy(stack=False)
     after.push(move)
     lost = [s for s in chess.SquareSet(after.occupied_co[me])
-            if after.piece_type_at(s) != chess.KING and material_lost_on(after, s, won)]
+            if after.piece_type_at(s) != chess.KING and _in_danger(board, move, after, s)]
     if lost:
         square = max(lost, key=lambda s: PIECE_VALUE_CP.get(after.piece_type_at(s), 0))
         piece = chess.piece_name(after.piece_type_at(square))
@@ -256,7 +254,7 @@ def plain_words(
         threat = coach_threat(after, after.parse_san(reply)) if reply else None
     except ValueError:
         threat = None
-    if threat:
+    if threat and "still" not in threat:
         words = threat.replace("Careful: I'm threatening", "Now I can threaten")
         words = words.replace("I'm attacking", "Now I can attack").replace(" now.", ".")
         return {"kind": "can_attack", "words": words}
@@ -555,11 +553,14 @@ def _in_danger(
     is pinned, will stop listening. So this counts everything that can be taken
     back, and what this very move has already won.
     """
-    from services.caption_facts import _captured_value_for_legal_move
+    from services.caption_facts import (
+        _captured_value_for_legal_move,
+        _promotion_gain_for_move,
+    )
     from services.coach_move_answer import material_lost_on
 
-    won = (_captured_value_for_legal_move(board, move)
-           if board.is_capture(move) else 0)
+    # A new queen that is taken costs the pawn it was.
+    won = _captured_value_for_legal_move(board, move) + _promotion_gain_for_move(move)
     return material_lost_on(board_after, square, won) > 0
 
 
@@ -635,9 +636,26 @@ def _guardian_stop(
                 "catastrophe": True,
             }
 
+        side = 1 if board.turn == chess.WHITE else -1
+        lets_mate = blunder and (
+            side * float(eval_result.get("eval_after") or 0) <= -_MATE
+            < side * float(eval_result.get("eval_before") or 0))
+
         def taken(square: chess.Square, category: str, catastrophe: bool):
             if not _in_danger(board, move, board_after, square):
                 return None
+            if lets_mate:
+                # Naming the piece would send the student to save the wrong
+                # thing.
+                return {
+                    "text": (
+                        f"Are you sure? After {san}, your opponent can force "
+                        "checkmate. Look again before you play it."
+                    ),
+                    "category": "king_safety",
+                    "concept_key": "allows_checkmate",
+                    "catastrophe": True,
+                }
             name = PIECE_NAMES[board_after.piece_at(square).piece_type]
             return {
                 "text": (
@@ -1035,7 +1053,7 @@ def coach_threat_for_player(
     ):
         return None
     try:
-        from services.coach_move_answer import coach_threat
+        from services.coach_move_answer import coach_threat, student_chance
 
         last = (session_doc.get("move_history") or [])[-1]
         if last.get("by") != "coach":
@@ -1049,6 +1067,8 @@ def coach_threat_for_player(
         fen = str(session_doc.get("current_fen") or "")
         if not text or fen.split()[:2] != board.fen().split()[:2]:
             return None
+        if student_chance(board):
+            text += " But look for your own chance first."
         return {"fen": fen, "text": text}
     except (IndexError, ValueError):
         return None
