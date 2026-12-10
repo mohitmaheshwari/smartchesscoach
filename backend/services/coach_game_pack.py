@@ -677,6 +677,17 @@ async def gather_for_reading(db, user_id: str,
         "text": text,
         "chars": len(text),
         "game_ids": ids,
-        "games": [{"game_id": str(c["game"].get("game_id")), "why": c["why"]}
-                  for c in chosen],
+        # `moves` is what the fact checker reads. It must be the SAME rows the
+        # text was rendered from, or the check would be against a second
+        # reading of the game rather than against what the AI was shown.
+        "games": [{
+            "game_id": str(c["game"].get("game_id")),
+            "why": c["why"],
+            "moves": [{"move_number": m["move_number"], "white": m["white"],
+                       "san": m["san"],
+                       "before_seconds": m["before_seconds"],
+                       "spent_seconds": m["spent_seconds"]}
+                      for m in move_rows.get(str(c["game"].get("game_id")), [])],
+            "student_is_white": user_is_white(c["game"]),
+        } for c in chosen],
     }

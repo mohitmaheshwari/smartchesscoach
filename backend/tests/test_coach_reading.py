@@ -1,0 +1,363 @@
+"""The coach's reading: the model answers, and the code checks its facts.
+
+No real model and no live data. The AI here is a fake that returns whatever a
+test hands it, which is the only way to test the thing that matters: what
+happens when the coach writes something that is not in the games.
+"""
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from services import coach_game_pack as gp  # noqa: E402
+from services import coach_reading as cr  # noqa: E402
+
+PGN = (
+    '[Event "Test"]\n[Result "0-1"]\n[TimeControl "300"]\n\n'
+    '1. e4 {[%clk 0:04:58]} e5 {[%clk 0:04:57]} '
+    '2. Nf3 {[%clk 0:04:50]} Nc6 {[%clk 0:04:40]} '
+    '3. Bb5 {[%clk 0:04:44]} Nf6 {[%clk 0:04:30]} '
+    '4. Ng5 {[%clk 0:04:12]} Nxe4 {[%clk 0:04:25]} 0-1\n'
+)
+
+
+def pack_games():
+    """The pack's own `games`, built the way gather_for_reading builds it."""
+    game = {"game_id": "g1", "pgn": PGN, "user_color": "white",
+            "result": "0-1", "white_rating": 1200, "black_rating": 1200,
+            "time_control": "300", "played_at_utc": "2026-12-01T10:00:00Z"}
+    moves = gp._clock_pairs(PGN, 0)
+    return [{"game_id": "g1", "why": "the student lost",
+             "moves": [{"move_number": m["move_number"], "white": m["white"],
+                        "san": m["san"], "before_seconds": m["before_seconds"],
+                        "spent_seconds": m["spent_seconds"]} for m in moves],
+             "student_is_white": True}]
+
+
+def answer(**over):
+    out = {
+        "notes": {"games": ["one line"], "white_and_black": "x",
+                  "good_and_bad": "y", "game_to_game": "z",
+                  "opinions": [{"opinion": "o", "fits": "f", "does_not_fit": "d"}]},
+        "letter": "You play for the attack, and I like that.",
+        "connection": "They attack early, and that is also why they lose pieces.",
+        "teach_first": {"idea": "look at what the knight was doing",
+                        "game": 1, "move": 4, "side": "white"},
+        "would_change_my_mind": "if they showed me a quiet game",
+        "facts": [{"claim": "They played Ng5 with the knight", "game": 1, "move": 4}],
+    }
+    out.update(over)
+    return json.dumps(out)
+
+
+def fake_ai(*answers):
+    """An AI that gives these answers in order. Records what it was asked."""
+    said = list(answers)
+    calls = []
+
+    async def ask(system, prompt, model=None, max_tokens=None):
+        calls.append({"system": system, "prompt": prompt, "model": model})
+        return said.pop(0) if said else said_last
+    said_last = answers[-1] if answers else "{}"
+    ask.calls = calls
+    return ask
+
+
+# --- reading a move out of a claim ------------------------------------------
+
+def test_a_move_in_notation_is_recognised():
+    assert cr.san_in("They played Ng5 too early") == ["Ng5"]
+    assert cr.san_in("after exd5 and O-O") == ["exd5", "O-O"]
+    assert cr.san_in("Qxh7+ ends it") == ["Qxh7+"]
+
+
+def test_prose_with_no_move_in_it_names_nothing():
+    assert cr.san_in("They attack early and lose material") == []
+    assert cr.san_in("") == []
+
+
+# --- checking one fact -------------------------------------------------------
+
+def test_a_fact_that_matches_the_game_is_right():
+    out = cr.check_fact(
+        {"claim": "They played Ng5", "game": 1, "move": 4}, pack_games())
+    assert out["verdict"] == "right"
+
+
+def test_a_move_that_was_never_played_there_is_wrong():
+    out = cr.check_fact(
+        {"claim": "They played Qh5 here", "game": 1, "move": 4}, pack_games())
+    assert out["verdict"] == "wrong"
+    assert "was Ng5 and Nxe4, not Qh5" in out["why"]
+
+
+def test_a_game_that_does_not_exist_is_wrong():
+    out = cr.check_fact(
+        {"claim": "They played Ng5", "game": 7, "move": 4}, pack_games())
+    assert out["verdict"] == "wrong"
+    assert "no game 7" in out["why"]
+
+
+def test_a_move_number_past_the_end_of_the_game_is_wrong():
+    out = cr.check_fact(
+        {"claim": "They played Ng5", "game": 1, "move": 30}, pack_games())
+    assert out["verdict"] == "wrong"
+    assert "no move 30" in out["why"]
+
+
+def test_a_fact_with_no_game_or_move_is_wrong():
+    out = cr.check_fact({"claim": "They played Ng5"}, pack_games())
+    assert out["verdict"] == "wrong"
+
+
+def test_the_students_own_move_called_the_opponents_is_wrong():
+    # The failure mode this check exists for: a letter that tells a student
+    # their opponent did something the student did themself.
+    out = cr.check_fact(
+        {"claim": "Their opponent played Ng5", "game": 1, "move": 4},
+        pack_games())
+    assert out["verdict"] == "wrong"
+    assert "the student's own move" in out["why"]
+
+
+def test_the_opponents_move_called_the_opponents_is_right():
+    out = cr.check_fact(
+        {"claim": "Their opponent answered Nxe4", "game": 1, "move": 4},
+        pack_games())
+    assert out["verdict"] == "right"
+
+
+def test_an_opinion_with_no_move_in_it_is_unverified_not_wrong():
+    # A program cannot check "they like attacking". Reported, never blocking:
+    # a checker that rejected what it cannot verify would reject the coaching.
+    out = cr.check_fact(
+        {"claim": "They go for the attack early", "game": 1, "move": 4},
+        pack_games())
+    assert out["verdict"] == "unverified"
+
+
+def test_the_whole_list_blocks_only_on_a_wrong_one():
+    games = pack_games()
+    ok = cr.check_facts([
+        {"claim": "They played Ng5", "game": 1, "move": 4},
+        {"claim": "They like attacking", "game": 1, "move": 4},
+    ], games)
+    assert ok["ok"] and ok["right"] == 1 and ok["unverified"] == 1
+    bad = cr.check_facts([
+        {"claim": "They played Ng5", "game": 1, "move": 4},
+        {"claim": "They played Qh5", "game": 1, "move": 4},
+    ], games)
+    assert not bad["ok"] and len(bad["wrong"]) == 1
+
+
+def test_no_facts_at_all_does_not_block():
+    assert cr.check_facts([], pack_games())["ok"]
+
+
+# --- reading the model's answer ---------------------------------------------
+
+def test_json_in_a_code_fence_is_still_read():
+    out = cr._parse("```json\n" + answer() + "\n```")
+    assert out and out["letter"].startswith("You play")
+
+
+def test_an_answer_that_is_not_json_is_not_half_used():
+    assert cr._parse("I think this student is impatient.") is None
+    assert cr._parse("") is None
+    assert cr._parse("[1, 2]") is None
+
+
+def test_an_answer_missing_the_letter_is_refused():
+    out = json.dumps({"notes": {}, "connection": "x", "facts": [],
+                      "teach_first": {}})
+    assert cr._parse(out) is None
+
+
+# --- the whole reading ------------------------------------------------------
+
+class FakeCursor:
+    def __init__(self, rows): self._rows = rows
+    def sort(self, *a, **k): return self
+    def limit(self, *a, **k): return self
+    async def to_list(self, length=None): return list(self._rows)
+
+
+class FakeAggregate:
+    def __init__(self, rows): self._rows = rows
+    async def to_list(self, length=None): return list(self._rows)
+
+
+class FakeCollection:
+    def __init__(self, rows, aggregate_rows=None, doc=None):
+        self._rows, self._aggregate, self._doc = rows, aggregate_rows or [], doc
+        self.updates = []
+
+    def find(self, query, projection=None): return FakeCursor(self._rows)
+    def aggregate(self, pipeline): return FakeAggregate(self._aggregate)
+
+    async def find_one(self, query, projection=None): return self._doc
+
+    async def update_one(self, query, update, upsert=False):
+        self.updates.append((query, update, upsert))
+
+
+class FakeDB:
+    def __init__(self, games=None, coach_file=None):
+        self.games = FakeCollection(games if games is not None else [GAME])
+        self.move_observations = FakeCollection([], [])
+        self.game_analyses = FakeCollection([])
+        self._file = FakeCollection([], doc=coach_file)
+
+    def __getitem__(self, name):
+        if name == cr.COACH_FILE:
+            return self._file
+        return getattr(self, name)
+
+
+GAME = {"game_id": "g1", "pgn": PGN, "user_color": "white", "result": "0-1",
+        "white_rating": 1200, "black_rating": 1200, "time_control": "300",
+        "played_at_utc": "2026-12-01T10:00:00Z"}
+
+
+def test_a_good_reading_is_written_and_stored_on_the_coach_file():
+    db = FakeDB()
+    ai = fake_ai(answer())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert out["ok"] and out["attempts"] == 1
+    reading = out["reading"]
+    assert reading["letter"].startswith("You play")
+    assert reading["facts_right"] == 1
+    assert reading["game_ids"] == ["g1"]
+    # Stored as ONE FIELD on the file the coach pages already read, never as a
+    # ninth store. A $set on one field also leaves the builder's keys alone.
+    query, update, upsert = db._file.updates[0]
+    assert query == {"user_id": "u1"}
+    assert set(update.keys()) == {"$set"}
+    assert set(update["$set"].keys()) == {cr.FIELD, "user_id"}
+    assert upsert is True
+
+
+def test_the_instructions_and_the_games_both_reach_the_model():
+    db = FakeDB()
+    ai = fake_ai(answer())
+    asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    system, prompt = ai.calls[0]["system"], ai.calls[0]["prompt"]
+    assert "experienced chess coach" in system
+    assert "JSON only" in system
+    assert "GAME 1" in prompt and "1. e4" in prompt
+
+
+def test_the_model_used_is_the_one_the_product_already_uses():
+    db = FakeDB()
+    ai = fake_ai(answer())
+    asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert ai.calls[0]["model"] == cr.DEFAULT_MODEL
+
+
+def test_a_wrong_fact_buys_one_more_try_and_the_second_one_can_pass():
+    db = FakeDB()
+    wrong = answer(facts=[{"claim": "They played Qh5", "game": 1, "move": 4}])
+    ai = fake_ai(wrong, answer())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert out["ok"] and out["attempts"] == 2
+    assert len(db._file.updates) == 1          # only the good one was stored
+
+
+def test_the_second_try_is_told_exactly_which_facts_were_wrong():
+    db = FakeDB()
+    wrong = answer(facts=[{"claim": "They played Qh5", "game": 1, "move": 4}])
+    ai = fake_ai(wrong, answer())
+    asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    second = ai.calls[1]["prompt"]
+    assert "did not check out" in second
+    assert '"They played Qh5"' in second
+    assert "was Ng5 and Nxe4, not Qh5" in second
+
+
+def test_wrong_twice_keeps_the_old_letter_and_stores_nothing():
+    # A stale reading beats a wrong one. Nothing is deleted either.
+    db = FakeDB(coach_file={cr.FIELD: {"letter": "the old letter",
+                                       "version": cr.READING_VERSION}})
+    wrong = answer(facts=[{"claim": "They played Qh5", "game": 1, "move": 4}])
+    ai = fake_ai(wrong, wrong)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"]
+    assert out["reason"] == "the facts did not check out"
+    assert out["attempts"] == 2
+    assert db._file.updates == []
+    kept = asyncio.run(cr.read_reading(db, "u1"))
+    assert kept["letter"] == "the old letter"
+
+
+def test_a_model_that_will_not_answer_is_not_a_crash():
+    db = FakeDB()
+
+    async def refuses(*a, **k):
+        raise RuntimeError("upstream timed out")
+
+    out = asyncio.run(cr.write_reading(db, "u1", llm=refuses, store=True))
+    assert not out["ok"] and out["reason"] == "the model did not answer"
+    assert db._file.updates == []
+
+
+def test_an_unreadable_answer_twice_stores_nothing():
+    db = FakeDB()
+    ai = fake_ai("not json", "still not json")
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"]
+    assert out["reason"] == "the model's answer could not be read"
+    assert db._file.updates == []
+
+
+def test_a_student_with_no_analysed_games_is_never_sent_to_the_model():
+    db = FakeDB(games=[])
+    ai = fake_ai(answer())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"] and out["reason"] == "no analysed games to read"
+    assert ai.calls == []
+
+
+# --- paying once ------------------------------------------------------------
+
+def test_a_student_with_no_reading_needs_one():
+    assert asyncio.run(cr.needs_reading(FakeDB(coach_file=None), "u1")) is True
+
+
+def test_a_student_who_has_not_played_since_keeps_the_one_they_have():
+    # The whole point: a page opening must never pay for a model call.
+    db = FakeDB(coach_file={cr.FIELD: {"game_ids": ["g1"],
+                                       "version": cr.READING_VERSION}})
+    assert asyncio.run(cr.needs_reading(db, "u1")) is False
+
+
+def test_a_new_analysed_game_earns_a_new_reading():
+    db = FakeDB(games=[{"game_id": "g_new"}],
+                coach_file={cr.FIELD: {"game_ids": ["g1"],
+                                       "version": cr.READING_VERSION}})
+    assert asyncio.run(cr.needs_reading(db, "u1")) is True
+
+
+def test_a_reading_from_an_older_version_is_redone():
+    db = FakeDB(coach_file={cr.FIELD: {"game_ids": ["g1"], "version": 0}})
+    assert asyncio.run(cr.needs_reading(db, "u1")) is True
+
+
+def test_the_instructions_are_the_ones_93_wrote():
+    # If the prompt drifts from COACH_READING_instructions.md, the reading
+    # stops being the thing that was agreed. These are the load-bearing lines.
+    for line in ("Play through every game from the first move to the last",
+                 "they move fast and miss what the other player can do",
+                 "120 to 180 words",
+                 "Opinions are yours. Facts are not.",
+                 "would_change_my_mind"):
+        assert line in cr.SYSTEM, line
+
+
+def test_nothing_the_model_is_told_calls_the_student_he():
+    words = {"he", "him", "his", "she", "her", "hers"}
+    found = words & {w.strip('.,;:"\'()[]').lower() for w in cr.SYSTEM.split()}
+    assert not found, found
