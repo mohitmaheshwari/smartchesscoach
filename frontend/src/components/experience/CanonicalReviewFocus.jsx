@@ -5,7 +5,11 @@ export default function CanonicalReviewFocus({ context, onMoveSelect }) {
   const primary = context.primary_focus;
   if (!primary) return null;
   const review = context.surface_context;
-  const matches = review.primary_matches || [];
+  const missed = review.primary_matches || [];
+  const matches = missed.length > 0 ? missed : review.handled_matches || [];
+  // With nothing known about this game, the box is only a reminder.
+  const aboutThisGame = Boolean(review.message) || matches.length > 0;
+  if (!aboutThisGame && !primary.instruction_text) return null;
 
   return (
     <section
@@ -13,7 +17,7 @@ export default function CanonicalReviewFocus({ context, onMoveSelect }) {
       data-testid="canonical-review-focus"
     >
       <p className="text-meta uppercase tracking-[0.2em] text-violet-600 dark:text-violet-400 font-semibold mb-1.5">
-        Your focus in this game
+        {aboutThisGame ? "Your focus in this game" : "Your focus"}
       </p>
       {primary?.instruction_text && (
         <p className="text-note leading-relaxed text-foreground mb-1.5">
