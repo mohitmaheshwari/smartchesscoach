@@ -122,16 +122,21 @@ def mate_transition(ev: Dict[str, Any], user_color: str) -> Optional[str]:
 
 
 def with_whites_eval_after(ev: Dict[str, Any], user_color: str) -> Dict[str, Any]:
-    """The row with `eval_after` from White's side, for a player with Black.
+    """The row with `eval_after` from White's side, when Black made the move.
 
     The engine writes a delivered mate as +10000 whoever delivered it, and
     some older Black rows hold the mover's own mate score. Flipped as if it
     were White's, a winning mate read as a lost one: a Black checkmate card
     carried a loss of 19,990 and a "blunder". Returns the same object when
     nothing needs changing; the stored row is never edited.
+
+    Who moved is read from `fen_before`: some stored games keep the opponent's
+    rows among the player's own, so `user_color` is only the fallback.
     """
     after = ev.get("eval_after")
-    if user_color == "white" or not isinstance(after, (int, float)) or (
+    fen = str(ev.get("fen_before") or "").split()
+    mover = {"w": "white", "b": "black"}.get(fen[1]) if len(fen) > 1 else user_color
+    if mover != "black" or not isinstance(after, (int, float)) or (
             abs(after) < MATE_SENTINEL_CP):
         return ev
     info = ev.get("mate_info")
