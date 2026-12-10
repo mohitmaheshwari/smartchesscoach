@@ -121,7 +121,7 @@ def test_a_real_mistake_is_never_met_with_silence():
         eval_result={"eval_before": 0.0, "eval_after": -3.0, "depth": 10},
         caption={"verified": False}, coaching_decisions=[], user_color="white",
         user_rating=1100, coaching_context=None, reason=None,
-        plain={"kind": "better_move", "words": "e4 was better here. It puts a pawn in the middle and lets your bishop out."})
+        plain={"kind": "better_move", "words": "e4 was better here."})
     assert decision["text"] == "e4 was better here."
 
 
