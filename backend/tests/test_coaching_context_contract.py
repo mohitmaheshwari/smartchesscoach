@@ -321,7 +321,10 @@ def test_missing_instruction_is_evidence_pending_not_invented(monkeypatch):
     # test: no verified instruction is claimed and no improvement is asserted.
     assert context["state"] == "evidence_pending"
     assert context["primary_focus"]["instruction_id"] is None
-    assert "verified instruction" in context["evidence"]["message"].lower()
+    assert context["evidence"]["eligibility"] == "verified_focus_missing_instruction"
+    # Our note about that is ours. Until 2026-12-10 it was printed to the
+    # student (tests/test_no_staff_notes_reach_a_student.py).
+    assert context["evidence"]["message"] is None
 
     # Changed 2026-12-09. `next_action["type"]` used to be asserted as
     # "review", sending the student to /lab. That was not an anti-fabrication
