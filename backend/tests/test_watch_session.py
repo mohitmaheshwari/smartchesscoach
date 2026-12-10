@@ -356,6 +356,10 @@ def test_a_looks_free_stop_may_say_not_free_and_name_the_square():
     assert "denied_pattern" not in checks and "move_not_in_facts" not in checks
 
 
+PAWN_LOST = {"captures": [{"i": 1, "san": "exd4", "by": "other", "took": "pawn"}], "mover_lost": ["pawn"],
+             "material_for_mover": -1}
+
+
 def test_a_costly_move_the_opponent_did_not_punish_shows_the_punishment(monkeypatch):
     # 8d8b53b1 move 18 (Rf1) and 227b774d 15...Qxe7: the move cost at depth, but the
     # game's line did not show it. Mohit 2026-12-08: teach every mistake. The stop
@@ -372,12 +376,12 @@ def test_a_costly_move_the_opponent_did_not_punish_shows_the_punishment(monkeypa
             cp, end = 300, -300         # the punishment that was there
         else:
             cp, end = 500, -62
-        return _line(label, board.san(move), [board.san(move)], end, cp_for_mover=cp, captures=[],
-                     happened=game_line is not None,
-                     events=[{"i": 0, "san": "x", "by": "mover", "motifs": ["free piece"]}])
+        return _line(label, board.san(move), [board.san(move)] + (["exd4"] if label == "played" else []), end,
+                     cp_for_mover=cp, happened=game_line is not None, **PAWN_LOST if label == "played" else {})
 
     monkeypatch.setattr(picker, "branch", fake_branch)
     monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500, []))
+    monkeypatch.setattr(picker, "score_move", lambda eng, board, move, depth: (0, [move]))
     row = _row(0, True, "d2d4", {"f1c4": 0, "d2d4": 200})
     game = [chess.Move.from_uci("d2d4"), chess.Move.from_uci("d7d5")]
     stops, dropped = picker.pick_stops([row], game, None)
@@ -413,6 +417,158 @@ def test_a_missed_punishment_is_told_as_not_happened_and_its_reply_is_allowed():
     assert not any("the line is the real game" in k for k in played)
     assert any("did NOT happen" in k for k in played)
     assert "Kh1" in _moves_in_packet(stop)
+
+
+# --- Section 19: what may be said about a missed punishment, and about a mistake ---
+
+LINE = ["d4", "exd4", "Nxd4", "Bc5"]             # the punishment the engine shows after White's d4 (from FEN)
+
+
+def _unpunished(monkeypatch, game_sans, reply_cp=-400, best_cp=100, **line_kw):
+    """pick_stops on one costly move (d4) whose real game line does not show the cost."""
+    from services.watch_session import picker
+
+    def fake_branch(eng, board, move, label, depth, game_line=None, took_on=None):
+        cp, end = (500, 100) if label != "played" else (300, 587 if game_line is not None else -300)
+        moves = LINE if label == "played" else [board.san(move)]
+        return _line(label, board.san(move), moves, end, cp_for_mover=cp, happened=game_line is not None,
+                     **(line_kw if label == "played" else {}))
+
+    # The stop position is White's and is worth 500; the reply's position is Black's.
+    monkeypatch.setattr(picker, "branch", fake_branch)
+    monkeypatch.setattr(picker, "best", lambda eng, board, depth: (None, 500 if board.turn else best_cp, []))
+    monkeypatch.setattr(picker, "score_move", lambda eng, board, move, depth: (reply_cp, [move]))
+    board, game = chess.Board(FEN), []
+    for san in game_sans:
+        game.append(board.push_san(san))
+    stops, dropped = picker.pick_stops([_row(0, True, "d2d4", {"f1c4": 0, "d2d4": 200})], game, None)
+    return (stops[0] if stops else None), dropped
+
+
+def _played_facts(stop):
+    return next(v for k, v in packet(stop).items() if k.startswith(f"line starting {stop['branches'][0]['san']}"))
+
+
+def test_a_real_miss_is_told_as_a_miss(monkeypatch):
+    stop, _ = _unpunished(monkeypatch, ["d4", "d6", "Bc4"], **PAWN_LOST)
+    played = stop["branches"][0]
+    assert played["missed"] and played["game_line_san"] == ["d4", "d6"] and played["game_reply_missed"]
+    assert _played_facts(stop)["what your opponent really played next in the game"] == "d6, which missed this"
+
+
+def test_a_reply_that_gave_nothing_back_is_never_told_as_a_miss(monkeypatch):
+    stop, _ = _unpunished(monkeypatch, ["d4", "d6"], reply_cp=80, **PAWN_LOST)
+    facts = _played_facts(stop)
+    assert stop["branches"][0]["game_reply_missed"] is False
+    assert "missed this" not in str(facts) and "never say it did" in str(facts)
+
+
+def test_a_miss_later_in_the_line_is_the_move_that_left_it(monkeypatch):
+    stop, _ = _unpunished(monkeypatch, ["d4", "exd4", "Nxd4", "h6", "Bc4"], **PAWN_LOST)
+    played = stop["branches"][0]
+    assert played["game_line_san"] == ["d4", "exd4", "Nxd4", "h6"] and played["game_reply_san"] == "h6"
+    assert _played_facts(stop)["what your opponent really played after Nxd4 in the game"] == "h6, which missed this"
+    assert "h6" in _moves_in_packet(stop)
+
+
+def test_when_the_mover_leaves_the_line_the_other_side_did_punish_it(monkeypatch):
+    stop, _ = _unpunished(monkeypatch, ["d4", "exd4", "Bc4", "Bc5"], **PAWN_LOST)
+    played = stop["branches"][0]
+    assert played["game_line_san"] == ["d4", "exd4", "Bc4"] and played["game_reply_missed"] is False
+    facts = str(_played_facts(stop))
+    assert "did start to punish d4" in facts and "missed this" not in facts
+    assert "instead of Nxd4': 'Bc4'" in facts
+    assert "Bc4" in _moves_in_packet(stop)
+
+
+def test_a_line_the_game_played_to_its_end_is_the_real_game(monkeypatch):
+    stop, _ = _unpunished(monkeypatch, LINE + ["Be3"], **PAWN_LOST)
+    played = stop["branches"][0]
+    assert played["happened"] is True and not played.get("missed") and played["game_line_san"] == LINE
+    assert _played_facts(stop)["this is what was played in the game, and the line is the real game"] is True
+
+
+def test_a_missed_punishment_that_shows_no_cost_is_dropped(monkeypatch):
+    stop, dropped = _unpunished(monkeypatch, ["d4", "d6"])
+    assert stop is None and "no cost the board can prove" in dropped[0]["why"]
+    # The same when the line ends with the student ahead (the live Pirc lesson: a bishop for a knight and a pawn).
+    stop, dropped = _unpunished(monkeypatch, ["d4", "exd4", "Bc4"], mover_lost=["bishop"],
+                                other_lost=["pawn", "knight"], material_for_mover=1)
+    assert stop is None and len(dropped) == 1
+
+
+PIRC = "rnbqkb1r/ppp2ppp/3p1n2/4p3/4PB2/2N2N2/PPP2PPP/R2QKB1R w KQkq - 0 6"
+
+
+def test_a_saved_row_whose_reply_starts_the_line_never_says_it_was_missed():
+    # The live Pirc lesson: "Your opponent played Nh5 ... but missed the chance", and the line began Nxe5 Nh5.
+    line = _line("played", "Nxe5", ["Nxe5", "Nh5", "g3", "Nxf4", "gxf4"], 0, happened=False, missed=True,
+                 game_reply_san="Nh5", mover_lost=["bishop"], other_lost=["pawn", "knight"], material_for_mover=1,
+                 captures=[{"i": 0, "san": "Nxe5", "by": "mover", "took": "pawn"},
+                           {"i": 3, "san": "Nxf4", "by": "other", "took": "bishop"},
+                           {"i": 4, "san": "gxf4", "by": "mover", "took": "knight"}])
+    stop = {**_stop(), "fen": PIRC, "branches": [line, _line("stronger", "Bg3", ["Bg3"], 60)]}
+    facts = str(_played_facts(stop))
+    assert "missed this" not in facts and "never say anything was missed" in facts
+    assert "no reason is proved" in packet(stop)["why Nxe5 cost something"]
+    # Any other saved reply reads as it did before.
+    line["game_reply_san"] = "d5"
+    assert _played_facts(stop)["what your opponent really played next in the game"] == "d5, which missed this"
+
+
+def _mistakes(stop, say, remember="Look at Bc4 first."):
+    ans = _ans(("What would you play here?", "position", 0), (say, "played", 2), remember=remember)
+    return [p["check"] for p in code_checks(ans, stop, "white") if p["check"].startswith("mistake")]
+
+
+def test_mistake_without_a_proved_reason_fails():
+    stop = _stop()                                   # worse at the end, and nothing else: not a reason
+    for say in ("Nc3 was a mistake.", "That was a blunder.", "Nc3 was a bad move.", "That was an error."):
+        assert _mistakes(stop, say) == ["mistake_without_reason"]
+    assert _mistakes(stop, "Bc4 was stronger.", remember="When they make a mistake, look for Bc4."
+                     ) == ["mistake_without_reason"]
+    assert _mistakes(stop, "Bc4 was stronger. Nc3 was not a mistake.") == []
+
+
+def test_mistake_passes_only_when_a_beat_gives_the_reason():
+    stop = _stop()
+    stop["branches"][0].update(captures=[{"i": 1, "san": "Nxe4", "by": "other", "took": "pawn"}],
+                               line_san=["Nc3", "Nxe4"], mover_lost=["pawn"], material_for_mover=-1)
+    assert packet(stop)["why Nc3 cost something"] == [
+        "in its line you lose more than you get: you lose pawn to Nxe4, and get nothing"]
+    assert _mistakes(stop, "Nc3 was a mistake.") == ["mistake_reason_not_said"]
+    assert _mistakes(stop, "Nc3 was a mistake. You lose a pawn.") == []
+    assert _mistakes(stop, "Nc3 was a mistake, because of Nxe4.") == []
+    assert _mistakes(stop, "Bc4 was stronger.") == []
+
+
+def test_the_reasons_come_only_from_the_lines():
+    from services.watch_session.lines import cost_reasons
+    plain, better = _line("played", "Nc3", ["Nc3", "Nf6"], -300), _line("stronger", "Bc4", ["Bc4", "Bc5"], 40)
+
+    def whys(p=None, b=None):
+        return [r["why"] for r in cost_reasons({**plain, **(p or {})}, {**better, **(b or {})})]
+
+    def ev(by, motif, **kw):
+        return [{"i": 1, "san": "Nd4", "by": by, "motifs": [motif], **kw}]
+
+    assert whys() == []
+    assert whys({"ends_in_mate": True, "line_san": ["Nc3", "Qh4#"]}) == ["it allows mate: Qh4# by your opponent"]
+    assert whys({"ends_in_mate": True, "line_san": ["Qh5#"]}) == []                   # the mover gives mate
+    assert whys({"events": ev("other", "fork")}) == ["it lets your opponent play Nd4, a fork"]
+    assert whys({"events": ev("other", "fork"), "material_for_mover": 2}) == []       # ahead all the same
+    assert whys({"events": ev("other", "trapped piece", trapped=[{"piece": "queen", "square": "b2"}]),
+                 "material_for_mover": 1}) == ["it lets your opponent play Nd4, which traps the queen"]
+    assert whys({"events": ev("mover", "fork")}) == []
+    assert whys(b={"events": ev("mover", "skewer")}) == ["Bc4 instead leads to Nd4 by you, which is a skewer"]
+    assert whys({"events": ev("mover", "skewer")}, {"events": ev("mover", "skewer")}) == []   # in both lines
+    assert whys(b={"material_for_mover": 3, "other_lost": ["knight"]}) == [
+        "Bc4 instead leaves you with more: you take knight and lose nothing"]
+    assert whys({"material_for_mover": 3}, {"material_for_mover": 3, "other_lost": ["knight"]}) == []
+
+
+def test_a_looks_free_stop_gives_the_captures_reason():
+    assert packet(_looks_free_stop())["why hxg5 would cost something"] == ["it allows mate: Qh7# by you"]
 
 
 def test_a_looks_free_remember_line_is_checked_on_the_capture_line():

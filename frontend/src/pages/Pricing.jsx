@@ -170,7 +170,8 @@ function PlanRows({ tier }) {
  */
 function NotifyMe() {
   const [email, setEmail] = useState("");
-  const [state, setState] = useState("idle"); // idle | sending | done | error
+  const [state, setState] = useState("idle"); // idle | sending | done | error | busy
+  const [busyText, setBusyText] = useState("");
 
   if (state === "done") {
     return (
@@ -196,6 +197,13 @@ function NotifyMe() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, source: "pricing_pro" }),
       });
+      if (res.status === 429) {
+        // Nothing is wrong with the address, so do not say it is.
+        const { detail } = await res.json();
+        setBusyText(detail);
+        setState("busy");
+        return;
+      }
       setState(res.ok ? "done" : "error");
     } catch (_) {
       setState("error");
@@ -213,7 +221,7 @@ function NotifyMe() {
         value={email}
         onChange={(e) => {
           setEmail(e.target.value);
-          if (state === "error") setState("idle");
+          if (state === "error" || state === "busy") setState("idle");
         }}
         placeholder="you@example.com"
         className="min-h-[48px] w-full rounded-control border border-white/10 bg-white/5 px-4 text-note text-white transition-colors placeholder:text-gray-600 focus:border-amber-500/60 focus:bg-white/10 focus:outline-none"
@@ -229,6 +237,11 @@ function NotifyMe() {
       {state === "error" && (
         <p className="text-meta normal-case tracking-normal text-red-400">
           That didn&rsquo;t go through. Check the address and try again.
+        </p>
+      )}
+      {state === "busy" && (
+        <p className="text-meta normal-case tracking-normal text-red-400" data-testid="notify-busy">
+          {busyText}
         </p>
       )}
     </form>
