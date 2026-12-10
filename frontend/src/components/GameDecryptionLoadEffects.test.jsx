@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import GameDecryptionV5 from "./GameDecryptionV5";
 
+let mockLine = null;   // the last line the page asked the board to play
 let mockSearchParams = new URLSearchParams();
 const mockSetSearchParams = jest.fn();
 jest.mock("react-router-dom", () => ({
@@ -13,12 +14,16 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("@/components/LichessBoard", () => {
   const ReactModule = require("react");
-  return ReactModule.forwardRef(({ fen }, ref) => {
+  return ReactModule.forwardRef(({ fen, arrows, lastMove, moveClassification }, ref) => {
     ReactModule.useImperativeHandle(ref, () => ({
       cancelVariation: jest.fn(),
-      playVariation: jest.fn(),
+      setPosition: jest.fn(),
+      playVariation: (from, moves, options) => { mockLine = { from, moves, ...options }; },
     }));
-    return <div data-testid="review-board">{fen}</div>;
+    return (
+      <div data-testid="review-board" data-badge={moveClassification?.type || ""}
+           data-last={(lastMove || []).join("")} data-arrows={JSON.stringify(arrows || [])}>{fen}</div>
+    );
   });
 }, { virtual: true });
 jest.mock("@/components/EvalBar", () => () => null, { virtual: true });
@@ -360,5 +365,63 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(board()).toBe(START);      // the question, on its own move
     step("btn-go-forward");
     expect(board()).toBe(AFTER_E5);
+  });
+
+  describe("one move's answer stays with that move", () => {
+    const AFTER_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    const mistake = {
+      ...payload("Game", { severity: "mistake" }).decryption_data[0],
+      coach_line_moves: ["e4", "e5"], coach_line_length_hint: 2,
+    };
+    const el = (id) => container.querySelector(`[data-testid="${id}"]`);
+    const click = (id) => act(() => el(id).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    const open = async (why) => {
+      global.fetch = jest.fn((url) => {
+        if (url.includes("/coach/why/")) return why;
+        if (url.includes("/coach/decryption/v5/")) {
+          return Promise.resolve(response({ decryption_data: [mistake, {
+            ...mistake, move_san: "e5", is_user_move: false, severity: "opp_mistake",
+            fen_before: AFTER_E4, fen_after: AFTER_E5, coach_line_moves: null,
+          }] }));
+        }
+        return Promise.resolve(response({}));
+      });
+      await renderReview("game-1");
+      await flush();
+      click("btn-go-forward");
+    };
+    const answer = response({ found: true, text: "It leaves the king alone.", arrows: [{ from: "e2", to: "e4" }] });
+
+    test("the next mistake asks again instead of showing the last answer", async () => {
+      await open(Promise.resolve(answer));
+      click("why-btn");
+      await flush();
+      expect(container.textContent).toContain("It leaves the king alone.");
+      click("btn-go-forward");
+      expect(container.textContent).not.toContain("It leaves the king alone.");
+      expect(el("why-btn")).not.toBeNull();
+    });
+
+    test("an answer that comes after he has moved on draws nothing", async () => {
+      const slow = deferred();
+      await open(slow.promise);
+      click("why-btn");
+      click("btn-go-forward");
+      slow.resolve(answer);
+      await flush();
+      expect(el("review-board").dataset.arrows).toBe("[]");
+      expect(container.textContent).not.toContain("It leaves the king alone.");
+    });
+
+    test("while a line plays, the grade and the squares are not the played move's", async () => {
+      await open(Promise.resolve(answer));
+      expect(el("review-board").dataset).toMatchObject({ badge: "mistake", last: "e2e4" });
+      click("play-this-line-btn");
+      expect(el("review-board").dataset).toMatchObject({ badge: "", last: "" });
+      act(() => mockLine.onStep(1, { from: "e7", to: "e5" }));
+      expect(el("review-board").dataset).toMatchObject({ badge: "", last: "e7e5" });
+      click("btn-go-forward");
+      expect(el("review-board").dataset).toMatchObject({ badge: "mistake", last: "e7e5" });
+    });
   });
 });

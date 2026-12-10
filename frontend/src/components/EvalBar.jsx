@@ -63,7 +63,7 @@ export default function EvalBar({ evalCp = null, mateIn = null, orientation = "w
       // align-items happens to be.
       className="relative self-stretch min-h-[120px] w-6 md:w-7 rounded-md overflow-hidden border border-zinc-700 bg-gradient-to-b from-zinc-800 via-zinc-700 to-zinc-800 select-none"
       data-testid="eval-bar"
-      title={`Engine eval: ${label} (${label.startsWith("-") ? "Black" : "White"} better)`}
+      title={`${label}: ${label.startsWith("-") ? "Black" : "White"} is better`}
     >
       {/* White fill */}
       <div

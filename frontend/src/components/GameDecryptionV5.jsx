@@ -303,6 +303,11 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   const [coachLineLastMove, setCoachLineLastMove] = useState(null); // the last move that line played
   const [coachLineStepIndex, setCoachLineStepIndex] = useState(-1);
 
+  const onLineStep = useCallback((idx, step) => {
+    setCoachLineStepIndex(idx);
+    setCoachLineLastMove(step ? [step.from, step.to] : null);
+  }, []);
+
   const playCandidateComparison = useCallback((comparison, startFen, moveIndex) => {
     const board = boardRef.current;
     const played = comparison?.played?.moves || [];
@@ -317,19 +322,26 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     const playStronger = () => {
       board.playVariation(startFen, stronger, {
         stepDelayMs: 1500,
-        onStep: (idx) => setCoachLineStepIndex(idx),
+        onStep: onLineStep,
+        // Hold the last position a moment, then give the game back.
         onComplete: () => {
-          setCoachLinePlaybackIdx(-1);
-          setCoachLineStepIndex(-1);
+          lineTimerRef.current = setTimeout(() => {
+            lineTimerRef.current = null;
+            const card = decryptionData?.[moveIndex];
+            if (card) board.setPosition?.(card.fen_after);
+            applyCaptionArrows(card);
+            setCoachLinePlaybackIdx(-1);
+            setCoachLineStepIndex(-1);
+          }, 1800);
         },
       });
     };
     board.playVariation(startFen, played, {
       stepDelayMs: 1500,
-      onStep: (idx) => setCoachLineStepIndex(idx),
+      onStep: onLineStep,
       onComplete: playStronger,
     });
-  }, [decryptionData]);
+  }, [decryptionData, applyCaptionArrows, onLineStep]);
 
   // TESTER: Claude-gold captions for side-by-side evaluation. Keyed by
   // "{move_number}:{move_san}". Empty for games that haven't been gold-baked,
@@ -1348,9 +1360,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     const page = containerRef.current;
     if (page && page.getBoundingClientRect().top < 50) page.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  // While the coach's line is on a phone's board, its marks are that line's: the
+  // While the coach's line is on the board, the marks are that line's: the
   // played move's grade and squares would sit on pieces that are not there.
-  const lineOnPhone = phoneLayout && coachLinePlaybackIdx !== -1 && coachLinePlaybackIdx === currentMoveIndex;
+  const lineOnBoard = coachLinePlaybackIdx !== -1 && coachLinePlaybackIdx === currentMoveIndex;
   const openMove = (i) => { stopLinePlayback(); goToMove(i); seeBoard(); };
   const phoneMoves = phoneLayout ? {
     onBack: currentMoveIndex >= 0 ? () => openMove(currentMoveIndex - 1) : null,
@@ -1407,14 +1419,14 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             onMove={(m) => (questionOnBoard
                 ? cc.demoPlay(m.from, m.to, m.promotion)
                 : lb.play(boardFen, m.from, m.to, m.promotion))}
-            lastMove={lineOnPhone ? (coachLineLastMove || NO_MARKS)
+            lastMove={lineOnBoard ? (coachLineLastMove || NO_MARKS)
               : questionOnBoard ? questionLastMove : lb.active ? lb.lastMove
               : !currentMove ? NO_MARKS   // the start of the game: no move has been made
               : (!showingFutureMoves ? getLastMoveSquares(currentMove) : null)}
             arrows={questionOnBoard ? NO_MARKS : lb.active ? lb.arrows : arrows}
             highlights={questionOnBoard || lb.active ? NO_MARKS : highlights}
             moveClassification={(() => {
-              if (!currentMove || questionOnBoard || lb.active || showingFutureMoves || lineOnPhone) return null;
+              if (!currentMove || questionOnBoard || lb.active || showingFutureMoves || lineOnBoard) return null;
               const squares = getLastMoveSquares(currentMove);
               if (!squares) return null;
               const tier = resolveBadgeTier(currentMove);
@@ -1551,8 +1563,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           />
         ) : (
           <MoveCoachingCardV5
-            // A phone's card starts fresh on every move; the wide one is kept.
-            key={phoneLayout ? currentMoveIndex : "card"}
+            // One card per move. Kept from move to move, the answer to "Why was
+            // this bad?" stayed on screen under the next mistake.
+            key={currentMoveIndex}
             phone={phoneMoves}
             move={currentMove}
             gameId={gameId}
@@ -1594,10 +1607,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
                 lineMoves,
                 {
                   stepDelayMs: 2000,
-                  onStep: (idx, step) => {
-                    setCoachLineStepIndex(idx);
-                    setCoachLineLastMove(step ? [step.from, step.to] : null);
-                  },
+                  onStep: onLineStep,
                 },
               );
             }}
@@ -2250,6 +2260,11 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
 const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = false }) => {
   const [state, setState] = useState("idle"); // idle | loading | done
   const [result, setResult] = useState(null);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; };
+  }, []);
 
   const ask = async () => {
     setState("loading");
@@ -2261,6 +2276,8 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = 
         { credentials: "include" },
       );
       const data = await res.json();
+      // He has moved on: the arrows would land on another move's board.
+      if (gone.current) return;
       setResult(data);
       setState("done");
       if (data?.found && data.arrows?.length && onArrows) {
@@ -2310,7 +2327,7 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = 
     return (
       <div className="mt-3 flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300" data-testid="why-loading">
         <Loader2 className="w-4 h-4 animate-spin text-sky-700 dark:text-sky-300" />
-        <span>Checking the position with the engine. This can take up to a minute&hellip;</span>
+        <span>Looking at the position. This can take up to a minute&hellip;</span>
       </div>
     );
   }
@@ -2358,8 +2375,9 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = 
       >
         {result?.better_move ? (
           <>
-            No single tactic to point at here. The engine simply prefers{" "}
-            <span className="font-mono font-semibold text-gray-900 dark:text-zinc-100">{result.better_move}</span>.
+            There is no single tactic to point at here.{" "}
+            <span className="font-mono font-semibold text-gray-900 dark:text-zinc-100">{result.better_move}</span>{" "}
+            was the better move.
           </>
         ) : (
           "We can’t show a clear reason for this one."
@@ -2452,7 +2470,7 @@ const ArrowNarration = ({ move }) => {
 
 const GRADE_WORDS = {
   brilliant: "Brilliant", best: "Best move", excellent: "Excellent", good: "Good", book: "Theory",
-  inaccuracy: "Inaccuracy", mistake: "Mistake", blunder: "Blunder", miss: "Miss",
+  inaccuracy: "Inaccuracy", mistake: "Mistake", blunder: "Blunder", miss: "Miss", checkmate: "Checkmate",
 };
 
 const MoveCoachingCardV5 = ({
@@ -2930,7 +2948,7 @@ const MoveCoachingCardV5 = ({
                         : lineKind === "trap" ? "Trap line"
                         : lineKind === "punishment"
                           ? (isUser ? "What happens next" : "Why it works")
-                        : "Engine line"}
+                        : "The better line"}
                     </span>
                     <button
                       onClick={() => onCancelCoachLine && onCancelCoachLine(move.fen_after)}
