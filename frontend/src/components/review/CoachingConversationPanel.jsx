@@ -19,14 +19,14 @@ const ACT_LABEL = {
   appreciate: "Worth noticing",
 };
 
-function CoachSays({ act }) {
+function CoachSays({ act, compact }) {
   return (
     <>
       <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-800 dark:text-emerald-300">
         {ACT_LABEL[act.kind] || "Your coach"}
       </p>
       <h2
-        className="mt-2 font-serif text-2xl leading-snug text-slate-950 dark:text-zinc-100"
+        className={`font-serif leading-snug text-slate-950 dark:text-zinc-100 ${compact ? "mt-1 text-lg" : "mt-2 text-2xl"}`}
         data-testid="coaching-conversation-text"
       >
         {act.text}
@@ -35,7 +35,8 @@ function CoachSays({ act }) {
   );
 }
 
-export default function CoachingConversationPanel({ cc, moveNumber }) {
+/** compact: on a phone, where the board and the next move have to stay close. */
+export default function CoachingConversationPanel({ cc, moveNumber, compact = false }) {
   const { turn, follow, busy, error } = cc;
 
   if (busy && !turn) {
@@ -104,7 +105,7 @@ export default function CoachingConversationPanel({ cc, moveNumber }) {
     return (
       <div className="space-y-4" data-testid="coaching-conversation-follow">
         <div className="rounded-2xl border border-emerald-200/70 dark:border-emerald-500/30 bg-gradient-to-br from-emerald-50 dark:from-emerald-500/10 to-white dark:to-card px-5 py-4">
-          <CoachSays act={act} />
+          <CoachSays act={act} compact={compact} />
         </div>
 
         {follow.skipped ? (
@@ -184,27 +185,29 @@ export default function CoachingConversationPanel({ cc, moveNumber }) {
 
   // ------------------------------------------------------- waiting on him
   return (
-    <div className="space-y-4" data-testid="coaching-conversation">
-      <div className="rounded-2xl border border-emerald-200/70 dark:border-emerald-500/30 bg-gradient-to-br from-emerald-50 dark:from-emerald-500/10 to-white dark:to-card px-5 py-4">
-        <CoachSays act={act} />
+    <div className={compact ? "space-y-3" : "space-y-4"} data-testid="coaching-conversation">
+      <div className={`rounded-2xl border border-emerald-200/70 dark:border-emerald-500/30 bg-gradient-to-br from-emerald-50 dark:from-emerald-500/10 to-white dark:to-card ${compact ? "px-4 py-3" : "px-5 py-4"}`}>
+        <CoachSays act={act} compact={compact} />
       </div>
 
       {mode === "board" && demo && (
         <div
-          className="rounded-2xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/50 dark:bg-sky-500/10 px-5 py-4"
+          className={`rounded-2xl border border-sky-200 dark:border-sky-500/30 bg-sky-50/50 dark:bg-sky-500/10 ${compact ? "px-4 py-3" : "px-5 py-4"}`}
           data-testid="coaching-conversation-board"
         >
           <p className="text-sm font-medium text-sky-900 dark:text-sky-300">
             Play it out on the board — your move and the reply you were expecting.
           </p>
-          <p className="mt-1 text-xs leading-5 text-sky-800 dark:text-sky-300">
-            Nothing answers back. This is your line, not a game against the
-            engine, so play both sides exactly as you saw it.
-          </p>
-          <p className="mt-3 min-h-6 font-mono text-sm text-slate-900 dark:text-zinc-100">
+          {!compact && (
+            <p className="mt-1 text-xs leading-5 text-sky-800 dark:text-sky-300">
+              Nothing answers back. This is your line, not a game against the
+              engine, so play both sides exactly as you saw it.
+            </p>
+          )}
+          <p className={`${compact ? "mt-1.5" : "mt-3"} min-h-6 font-mono text-sm text-slate-900 dark:text-zinc-100`}>
             {demo.moves.length ? demo.moves.join("  ") : "—"}
           </p>
-          <div className="mt-3 flex gap-2">
+          <div className={`${compact ? "mt-1.5 [&>button]:min-h-11" : "mt-3"} flex gap-2`}>
             <button
               type="button"
               onClick={cc.demoUndo}
@@ -229,7 +232,7 @@ export default function CoachingConversationPanel({ cc, moveNumber }) {
         <textarea
           value={cc.text}
           onChange={(event) => cc.setText(event.target.value)}
-          rows={3}
+          rows={compact && mode === "board" ? 1 : 3}
           placeholder={
             mode === "board"
               ? "Anything you want to add? (optional)"
@@ -258,7 +261,7 @@ export default function CoachingConversationPanel({ cc, moveNumber }) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={`flex flex-wrap items-center gap-2 ${compact ? "[&>button]:min-h-11" : ""}`}>
         {mode !== "options" && (
           <button
             type="button"
