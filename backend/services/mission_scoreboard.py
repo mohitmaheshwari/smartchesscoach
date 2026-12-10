@@ -638,7 +638,7 @@ def _subject_for(subtype: str) -> str:
     return {
         "snap_decision":          "move played fast for you",
         "impulsive_critical":     "move played fast",
-        "time_pressure_blunder":  "time-pressure blunder",
+        "time_pressure_blunder":  "low-clock blunder",
         "slow_paralysis":         "slow-paralysis moment",
         "simple_hang":            "simple hang",
         "destination_safety_exact":"destination-safety miss",

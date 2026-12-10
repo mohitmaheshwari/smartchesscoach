@@ -95,7 +95,7 @@ import AdminCaptionDrafts from "@/pages/AdminCaptionDrafts";
 import OpeningsOverview from "@/pages/OpeningsOverview";
 import VerifiedEndgameLesson from "@/pages/VerifiedEndgameLesson";
 import CoachReplay from "@/pages/CoachReplay";  // Guided behavioral game review
-import { configureAnalyticsContext, resetAnalyticsContext } from "@/lib/analytics";
+import { configureAnalyticsContext, resetAnalyticsContext, pageOpened } from "@/lib/analytics";
 
 // V1 Plateau Breaker Mode (Enforced Learning)
 import PlateauBreakerDashboard from "@/pages/PlateauBreakerDashboard";
@@ -352,6 +352,15 @@ function AppRouter() {
   const location = useLocation();
   const navigate = useNavigate();
   const experienceFamily = getExperienceFamily(location.pathname);
+
+  // Which page a student opened. One line, in the one place every route
+  // change passes through, so no page can be missed by forgetting to add it.
+  // pageOpened queues into the existing batch and swallows its own errors, so
+  // it cannot slow or break a render, and the path it records is a route
+  // pattern: game ids and class tokens never leave the browser.
+  useEffect(() => {
+    pageOpened(location.pathname);
+  }, [location.pathname]);
 
   // Listen for native deep links when opened in Android APK
   useEffect(() => {

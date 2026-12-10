@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from routes import settings  # noqa: E402
 
-ME = SimpleNamespace(user_id="u1")
+ME = SimpleNamespace(user_id="u1", role="user")
 READING = {"scene": "reading", "game_id": "g1", "was_loss": True, "found": 12}
 
 

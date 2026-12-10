@@ -23,6 +23,8 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+from services import product_event_log as pel
+
 # Create router for settings endpoints
 router = APIRouter(tags=["Settings"])
 
@@ -217,6 +219,10 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     """
     global db
 
+    # An academy child goes to their classes, never the adult onboarding.
+    if user.role == "student":
+        return {"needs_onboarding": False}
+
     user_doc = await db.users.find_one(
         {"user_id": user.user_id},
         {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1, "onboarding_completed": 1,
@@ -389,6 +395,18 @@ async def update_profile_settings(req: ProfileSettingsRequest, user: User = Depe
     return {"message": "Profile updated successfully"}
 
 
+async def _record_connect(user_id: str, platform: str, result: str) -> None:
+    """One funnel row for the verdict on a typed username. Never raises, and
+    never carries the name itself."""
+    try:
+        await pel.record(db, pel.OnboardingEvent.CONNECT_RESULT,
+                         user_id=user_id,
+                         props={"platform": platform, "result": result})
+    except Exception:                                          # noqa: BLE001
+        logger.warning("[connect] could not record a connect result",
+                       exc_info=True)
+
+
 @router.post("/settings/link-account")
 async def settings_link_account(req: LinkAccountRequest, user: User = Depends(get_current_user)):
     """
@@ -407,11 +425,50 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     if not username:
         raise HTTPException(status_code=400, detail="Username is required")
     
-    # Validate and fetch games
+    # Does the account exist?
+    #
+    # This comment used to read "Validate and fetch games" above code that
+    # validated nothing: it fetched, ignored the result, and saved the name
+    # whatever came back. On 2026-12-09 that stored `chess_com_username = "p"`
+    # and `lichess_username = "u"` for a real student eleven seconds after
+    # they signed up. No game could import, every coaching surface is
+    # downstream of having games, so that account reached nothing -- and the
+    # student was never told why.
+    #
+    # The games list cannot answer this. Empty means "has not played
+    # recently", which is also true of a real newcomer, and refusing the
+    # newcomer would be worse than the bug. Existence is asked of the profile
+    # endpoint instead. See services/platform_account.py.
+    from services import platform_account as pa
+
+    existence = await pa.account_exists(username, platform)
+    not_found_message, unavailable_message = pa.messages(username, platform)
+
+    # The verdict is recorded here, by the server, with its reason. The browser
+    # cannot be the witness: a refusal is the exact moment a student closes the
+    # tab. On 2026-12-09 one student's whole visit left a single row saying
+    # they had pressed the button, and nothing saying it had failed or why.
+    # The name itself is never recorded -- the platform and the verdict are
+    # what a funnel needs. See services/product_event_log.OnboardingEvent.
+    await _record_connect(
+        user.user_id, platform,
+        pel.ConnectResult.REFUSED_NOT_FOUND if existence == pa.NOT_FOUND
+        else pel.ConnectResult.SAVED_UNCONFIRMED if existence == pa.UNAVAILABLE
+        else pel.ConnectResult.LINKED)
+
+    if existence == pa.NOT_FOUND:
+        # Refused, and nothing is written. A name that cannot exist must never
+        # reach the database, because quick_sync_loop then retries it for ever.
+        raise HTTPException(status_code=404, detail=not_found_message)
+
     # The newest games only: they are what the rating below is read from, and
     # the student is watching this run. The sync fetchers return the OLDEST
     # first, so the rating used to come from games months or years old.
-    games = await fetch_newest_games(username, platform, 20)
+    #
+    # Skipped when the platform is unreachable: there is nothing to fetch, and
+    # no reason to make the student wait out the same outage twice.
+    games = [] if existence == pa.UNAVAILABLE else await fetch_newest_games(
+        username, platform, 20)
     update_field = "chess_com_username" if platform == "chess.com" else "lichess_username"
     
     # Calculate performance rating from recent games
@@ -461,7 +518,11 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     # Update user
     update_data = {
         update_field: username,
-        "last_game_sync": None  # Trigger sync
+        "last_game_sync": None,  # Trigger sync
+        # Clear any "this name does not exist" marker the sync wrote earlier.
+        # The marker is name-scoped, so a corrected name is unblocked anyway;
+        # this covers re-linking the SAME name after the platform recovers.
+        pa.LINK_STATE_FIELD[platform]: None,
     }
     
     if assessed_rating:
@@ -473,7 +534,7 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
     # callback instead, where the token is available. A failed lookup adds
     # nothing rather than writing null, so linking never regresses a country
     # the other platform already gave us.
-    if platform == "chess.com":
+    if platform == "chess.com" and existence != pa.UNAVAILABLE:
         from services.player_country import fetch_chesscom_country, country_update_fields
         update_data.update(
             country_update_fields(await fetch_chesscom_country(username), "chesscom")
@@ -483,10 +544,17 @@ async def settings_link_account(req: LinkAccountRequest, user: User = Depends(ge
         {"user_id": user.user_id},
         {"$set": update_data}
     )
-    
-    return {
+
+    response = {
         "message": "Account linked successfully",
         "platform": platform,
         "username": username,
         "assessed_rating": assessed_rating
     }
+    if existence == pa.UNAVAILABLE:
+        # Saved, but unconfirmed. The student is told plainly rather than being
+        # shown an empty rating with no explanation; the sync picks the name up
+        # and confirms it when the platform answers again.
+        response["platform_unavailable"] = True
+        response["message"] = unavailable_message
+    return response

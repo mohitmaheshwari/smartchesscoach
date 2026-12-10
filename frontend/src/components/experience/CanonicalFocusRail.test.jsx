@@ -31,7 +31,7 @@ describe("CanonicalFocusRail", () => {
       },
       supporting_focuses: [{ topic_key: "king_safety", label: "King safety" }],
       evidence: {
-        message: "Your instruction is ready. Improvement is not claimed yet.",
+        message: null,
       },
       next_action: {
         type: "practice",
@@ -64,19 +64,19 @@ describe("CanonicalFocusRail", () => {
       primary_focus: null,
       supporting_focuses: [],
       evidence: {
-        message: "I need enough verified games before choosing your main focus.",
+        message: "I need a few more analysed games before choosing your main focus.",
       },
       next_action: {
         type: "review",
         href: "/import",
-        label: "Build my coaching evidence",
+        label: "Add my games",
       },
     };
 
     act(() => root.render(<CanonicalFocusRail context={context} />));
 
     expect(container.textContent).toContain("Your coaching plan");
-    expect(container.textContent).toContain("I need enough verified games");
+    expect(container.textContent).toContain("I need a few more analysed games");
     expect(container.textContent).not.toContain("Your main focus");
   });
 });

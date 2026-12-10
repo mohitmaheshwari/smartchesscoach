@@ -6,8 +6,9 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import WatchWithCoach, { beatArrows } from "./WatchWithCoach";
-import spokenChess, { planSpokenBeat } from "./spokenChess";
+import WatchWithCoach from "./WatchWithCoach";
+import spokenChess from "./spokenChess";
+import { beatPieces, stepArrows, stepsOfLine } from "./watchSteps";
 import FIXTURE from "./watchSession.fixture.json";
 
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
@@ -18,6 +19,7 @@ jest.mock("@/components/LichessBoard", () => (props) => {
 jest.mock("@/components/ui/button", () => ({
   Button: ({ children, variant, size, ...rest }) => <button {...rest}>{children}</button>,
 }), { virtual: true });
+jest.setTimeout(60000);   // the whole-lesson tests are slow on a busy machine
 const mockTrack = jest.fn();
 jest.mock("@/lib/analytics", () => ({
   ANALYTICS_EVENTS: {
@@ -369,23 +371,27 @@ describe("spokenChess", () => {
   it.each(cases)("%s", (text, spoken) => {
     expect(spokenChess(text)).toBe(spoken);
   });
+  // The fixture stop's own position (stop 1, the "trap" line and the played line).
+  const FEN = FIXTURE.session.stops[0].fen;
+  const pieces = (say, line, from, upto) => beatPieces(say, stepsOfLine(say, FEN, line, from, upto, "x").steps)
+    .map((p) => [p.spoken, p.upto]);
   it("splits a beat at the moves the board plays", () => {
     const line = ["d4", "Nxe4", "Re1", "Be7", "Rxe4", "Nf6"];
-    expect(planSpokenBeat("Then you play Re1, and after Be7 you take with Rxe4, a free piece.", line, 2, 6)).toEqual([
-      { text: "Then you play ", step: null },
-      { text: "rook to e1, and after ", step: 3 },
-      { text: "bishop to e7 you take with ", step: 4 },
-      { text: "rook takes on e4, a free piece.", step: 5 },
+    expect(pieces("Then you play Re1, and after Be7 you take with Rxe4, a free piece.", line, 2, 5)).toEqual([
+      ["Then you play ", 0],
+      ["rook to e1, and after ", 1],
+      ["bishop to e7 you take with ", 2],
+      ["rook takes on e4, a free piece.", 3],
     ]);
   });
   it("plays a move the words skip with the next one they name, and ignores moves off the line", () => {
     const line = ["e5", "dxe5", "Nc3", "Bd6"];
-    expect(planSpokenBeat("Instead of Qh5, you played e5 and later Nc3.", line, 0, 4)).toEqual([
-      { text: "Instead of queen to h5, you played ", step: null },
-      { text: "pawn to e5 and later ", step: 1 },
-      { text: "knight to c3.", step: 3 },
+    expect(pieces("Instead of Qh5, you played e5 and later Nc3.", line, 0, 3)).toEqual([
+      ["Instead of queen to h5, you played ", 0],
+      ["pawn to e5 and later ", 1],
+      ["knight to c3.", 3],
     ]);
-    expect(planSpokenBeat("Nothing named here.", line, 0, 4)).toEqual([{ text: "Nothing named here.", step: null }]);
+    expect(pieces("Nothing named here.", line, 0, 0)).toEqual([["Nothing named here.", 0]]);
   });
   it("leaves words that look like squares alone", () => {
     expect(spokenChess("Before you take, look at a8 from the side.")).toBe("Before you take, look at a8 from the side.");
@@ -415,25 +421,88 @@ describe("CaptureTray", () => {
 });
 
 // Mohit, 2026-12-09: "c3 and d5 could have been with arrows"; mate gets an arrow too.
-describe("beatArrows", () => {
-  const frames = (fen, moves) => {
-    // eslint-disable-next-line global-require
-    const { Chess } = require("chess.js");
-    const c = new Chess(fen);
-    const out = { fens: [c.fen()], squares: [] };
-    for (const m of moves) { const mv = c.move(m); out.fens.push(c.fen()); out.squares.push([mv.from, mv.to]); }
-    return out;
-  };
+describe("stepArrows", () => {
+  const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const steps = (moves, from = 0) => stepsOfLine("", START, moves, from, moves.length, "x").steps;
   it("numbers every move of the beat, the reply side in grey", () => {
-    const f = frames("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", ["e4", "e5", "Nf3"]);
-    expect(beatArrows(f, 0, 3, 0, "green")).toEqual([
+    expect(stepArrows(steps(["e4", "e5", "Nf3"]), 0, START, "green")).toEqual([
       ["e2", "e4", "green", "1"], ["e7", "e5", "paleGrey", "2"], ["g1", "f3", "green", "3"]]);
-    expect(beatArrows(f, 2, 3, 2, "blue")).toEqual([["g1", "f3", "blue", undefined]]);
+    expect(stepArrows(steps(["e4", "e5", "Nf3"], 2), 0, START, "blue")).toEqual([["g1", "f3", "blue", undefined]]);
   });
   it("adds a red arrow from the checking piece to the king on check and mate", () => {
-    const f = frames("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", ["f3", "e5", "g4", "Qh4#"]);
-    const arrows = beatArrows(f, 0, 4, 4, "red");
+    const mate = steps(["f3", "e5", "g4", "Qh4#"]);
+    const arrows = stepArrows(mate, 4, START, "red");
     expect(arrows[arrows.length - 1]).toEqual(["h4", "e1", "red"]);
-    expect(beatArrows(f, 0, 4, 3, "red").some((a) => a[1] === "e1")).toBe(false);   // not yet check
+    expect(stepArrows(mate, 3, START, "red").some((a) => a[1] === "e1")).toBe(false);   // not yet check
+  });
+  it("draws only the moves since the board last went back", () => {
+    const run = [...steps(["e4", "e5"]), { at: 0, fen: START, move: null, line: "position" }, ...steps(["d4"])];
+    expect(stepArrows(run, 1, START, "blue").map((a) => a[1])).toEqual(["e4", "e5"]);
+    expect(stepArrows(run, 3, START, "blue").map((a) => a[1])).toEqual(["d4"]);
+  });
+});
+
+// Mohit, 2026-12-10, 93caa134 move 11: "suppose you answered with g3" and nothing moved.
+describe("the board plays what the coach says", () => {
+  // eslint-disable-next-line global-require
+  const PIRC = require("./watchPirc.fixture.json");
+  let container, root;
+  const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+  const click = async (id) => { await act(async () => { q(id).click(); }); };
+  const start = async (watch) => {
+    mockApi({ available: true, watch });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await click("watch-open");
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  };
+  const fen = () => q("board").getAttribute("data-fen");
+  const seen = () => [...q("watch-say").children].filter((el) => !el.classList.contains("invisible"))
+    .map((el) => el.textContent).join("");
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    jest.useRealTimers();
+  });
+
+  it("plays each move as it is said, one at a time, and no mark is left behind", async () => {
+    await start({ state: "ready", session: PIRC });
+    await click("watch-skip");
+    const stop = PIRC.stops[0];
+    expect(global.mockBoardProps.lastMove).toEqual([]);          // clears what was lit before
+    const shown = [];
+    for (let b = 1; b < stop.beats.length; b += 1) {
+      await click(b === 1 ? "watch-show-me" : "watch-next-beat");
+      let last = fen();
+      const steps = stop.beats[b].steps;
+      for (let ms = 0; ms < 12000 && !(shown.length && last === steps[steps.length - 1]?.fen && seen() === stop.beats[b].say); ms += 150) {
+        await act(async () => { jest.advanceTimersByTime(150); });
+        if (fen() !== last) {
+          last = fen();
+          const step = steps.find((s) => s.fen === last);
+          expect(step).toBeTruthy();
+          shown.push(last);
+          expect(global.mockBoardProps.lastMove).toEqual(step.move);
+          // The words that belong to this move are out by the time it is on the board.
+          expect(seen().length).toBeGreaterThan(step.at);
+        }
+      }
+      expect(seen()).toBe(stop.beats[b].say);
+    }
+    expect(shown).toEqual(stop.beats.flatMap((b) => b.steps.map((s) => s.fen)));
+  });
+
+  it("says so plainly when no stop of the game can be shown", async () => {
+    await start({ state: "no_lesson", session: { ...PIRC, stops: [] } });
+    expect(q("watch-status").textContent).toMatch(/nothing to watch for this game/);
+    expect(q("board")).toBeNull();
   });
 });

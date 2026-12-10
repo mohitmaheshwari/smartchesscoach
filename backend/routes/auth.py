@@ -30,6 +30,7 @@ import time
 
 from services import admin_view_as as view_as
 from services import coaching_room_gate
+from services.product_event_log import SignupMethod
 import uuid
 import httpx
 import logging
@@ -75,7 +76,8 @@ def set_db(database):
 
 class User(BaseModel):
     user_id: str
-    email: str
+    # An academy child has none, on purpose: no email job may reach a child.
+    email: Optional[str] = None
     name: str
     picture: Optional[str] = None
     created_at: Optional[datetime] = None
@@ -299,6 +301,28 @@ async def _resolve_view_as(request: Request, real_user: User) -> Optional[User]:
     # Carried so /auth/me can report it and the banner cannot be missed.
     request.state.view_as = session
     return User(**target_doc)
+
+
+async def record_signup(user_id: str, method: str) -> None:
+    """Record that an account was created, and how.
+
+    Server-witnessed on purpose. A browser beacon for this is lost to an
+    ad blocker or a closed tab, and the loss looks exactly like the
+    student never signing up -- the one thing it must not be confused
+    with. See services/product_event_log.OnboardingEvent.
+
+    Six places create a user and there is no chokepoint below them, so
+    this is called at each. It never raises: `record` swallows its own
+    failures, and the try here covers an import or attribute error too,
+    because no analytics row is worth a student losing the account they
+    have just made.
+    """
+    try:
+        from services.product_event_log import OnboardingEvent, record
+        await record(db, OnboardingEvent.SIGNED_UP, user_id=user_id,
+                     props={"method": method})
+    except Exception:                                          # noqa: BLE001
+        logger.warning("[signup] could not record a sign-up", exc_info=True)
 
 
 async def get_current_user(request: Request) -> Optional[User]:
@@ -567,6 +591,9 @@ async def google_callback(code: str, response: Response, request: Request, state
                 "lichess_username": None
             }
             await db.users.insert_one(user_doc)
+            # How this account came to exist. Never raises: an analytics
+            # row is not worth a student losing their sign-up.
+            await record_signup(user_id, SignupMethod.GOOGLE_WEB)
         
         await _drop_expired_sessions(user_id)
         
@@ -737,6 +764,9 @@ async def create_session(request: Request, response: Response):
             "lichess_username": None
         }
         await db.users.insert_one(user_doc)
+        # How this account came to exist. Never raises: an analytics
+        # row is not worth a student losing their sign-up.
+        await record_signup(user_id, SignupMethod.GOOGLE_SESSION)
     
     await _drop_expired_sessions(user_id)
     
@@ -785,6 +815,9 @@ async def dev_login(response: Response):
             "lichess_username": None
         }
         await db.users.insert_one(new_user)
+        # How this account came to exist. Never raises: an analytics
+        # row is not worth a student losing their sign-up.
+        await record_signup(DEV_USER_ID, SignupMethod.DEV)
         dev_user = await db.users.find_one({"user_id": DEV_USER_ID}, {"_id": 0})
     
     session_token = str(uuid.uuid4())
@@ -910,6 +943,9 @@ async def register(req: RegisterRequest, response: Response):
         "lichess_username": None,
     }
     await db.users.insert_one(user_doc)
+    # How this account came to exist. Never raises: an analytics
+    # row is not worth a student losing their sign-up.
+    await record_signup(user_id, SignupMethod.PASSWORD)
 
     session_token = await _create_session(user_id)
     _issue_session_cookie(response, session_token)
@@ -1105,6 +1141,9 @@ async def delete_account(req: DeleteAccountRequest, request: Request, response: 
         raise HTTPException(status_code=404, detail="Account not found.")
     if doc.get("role") == "admin":
         raise HTTPException(status_code=409, detail="An admin account cannot be deleted here.")
+    if doc.get("role") == "student":
+        # A child's parent decides this, from the link they were given.
+        raise HTTPException(status_code=409, detail="Ask your parent or your coach to do this.")
     email = (doc.get("email") or "").strip().lower()
     if (req.confirm_email or "").strip().lower() != email:
         raise HTTPException(status_code=400, detail="Type your email to confirm.")
@@ -1141,8 +1180,20 @@ async def get_me(request: Request, user: User = Depends(get_current_user)):
     """
     payload = user.model_dump()
     # Settings offers a password change only to someone who has a password.
-    pw = await db.users.find_one({"user_id": user.user_id, "password_hash": {"$exists": True}}, {"_id": 1})
-    payload["has_password"] = pw is not None
+    # The link states ride along in the same read rather than costing a second.
+    from services import platform_account as pa
+
+    doc = await db.users.find_one(
+        {"user_id": user.user_id},
+        {"_id": 0, "password_hash": 1, **pa.LINK_STATE_PROJECTION},
+    ) or {}
+    payload["has_password"] = "password_hash" in doc
+    # The platforms whose stored name we already know is not there. The connect
+    # form fills itself in from the stored names and treats a stored name as
+    # already checked, so without this a student whose saved name is wrong is
+    # never told: they only ever see an import fail. See
+    # services/platform_account.dead_links.
+    payload["dead_links"] = pa.dead_links(doc)
     session = getattr(request.state, "view_as", None)
     if session:
         payload["viewing_as"] = session
@@ -1241,6 +1292,41 @@ async def reset_game_history(user: User = Depends(get_current_user)):
     }
 
 
+# The app hands us a token it got from Google, and any site that offers "Sign in
+# with Google" holds the same kind of token for the people who use it. So a
+# token counts only if Google gave it to us. Only the Expo app (Chesss-Guru)
+# signs in this way; the website and the Capacitor app never hand us a token.
+OUR_GOOGLE_CLIENTS = (
+    # Android: the project in Chesss-Guru/google-services.json. Each signing key
+    # has its own client there, and only the project's owner can add one.
+    "889695197064-",
+    # iOS, from Chesss-Guru/src/context/GoogleAuthContext.js.
+    "661715330732-krp7j6t365f81un5thpfml8iauen10bo.apps.googleusercontent.com",
+)
+
+
+def _is_our_google_client(client_id: str) -> bool:
+    # GOOGLE_APP_CLIENT_IDS lets one be added without a release.
+    extra = [c.strip() for c in os.environ.get("GOOGLE_APP_CLIENT_IDS", "").split(",") if c.strip()]
+    ours = [*OUR_GOOGLE_CLIENTS, *extra]
+    website = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    return bool(client_id) and (client_id == website or any(
+        client_id.startswith(c) if c.endswith("-") else client_id == c for c in ours))
+
+
+async def _refuse_another_apps_token(client_http, access_token: str) -> None:
+    """Ask Google who this token was given to. Anyone but us is refused."""
+    # In the body, not the address: httpx writes every address to the log.
+    resp = await client_http.post("https://oauth2.googleapis.com/tokeninfo", data={"access_token": access_token})
+    if resp.status_code != 200:
+        raise HTTPException(status_code=401, detail="Invalid Google access token")
+    given_to = str(resp.json().get("aud") or "")
+    if not _is_our_google_client(given_to):
+        # Says which app, so a real student refused by mistake can be found.
+        logger.warning("app sign-in refused, the Google token belongs to another app: %s", given_to or "unknown")
+        raise HTTPException(status_code=401, detail="Invalid Google access token")
+
+
 @router.post("/google/mobile")
 async def mobile_google_auth(request: MobileAuthRequest, background_tasks: BackgroundTasks = None):
     """
@@ -1255,6 +1341,7 @@ async def mobile_google_auth(request: MobileAuthRequest, background_tasks: Backg
     
     try:
         async with httpx.AsyncClient() as client_http:
+            await _refuse_another_apps_token(client_http, request.access_token.strip())
             resp = await client_http.get(
                 "https://www.googleapis.com/oauth2/v2/userinfo",
                 headers={"Authorization": f"Bearer {request.access_token}"}
@@ -1311,6 +1398,9 @@ async def mobile_google_auth(request: MobileAuthRequest, background_tasks: Backg
                 "lichess_username": None
             }
             await db.users.insert_one(user_doc)
+            # How this account came to exist. Never raises: an analytics
+            # row is not worth a student losing their sign-up.
+            await record_signup(user_id, SignupMethod.GOOGLE_MOBILE)
         
         await _drop_expired_sessions(user_id)
         
@@ -1323,7 +1413,8 @@ async def mobile_google_auth(request: MobileAuthRequest, background_tasks: Backg
         }
         await db.user_sessions.insert_one(session_doc)
         
-        user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+        # The app keeps this on the phone, so never the password's hash.
+        user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
         
         return {
             "user": user_doc,
@@ -1380,6 +1471,9 @@ async def demo_login(request: DemoLoginRequest):
             "is_demo": True
         }
         await db.users.insert_one(user_doc)
+        # How this account came to exist. Never raises: an analytics
+        # row is not worth a student losing their sign-up.
+        await record_signup(user_id, SignupMethod.DEMO)
     
     await _drop_expired_sessions(user_id)
     

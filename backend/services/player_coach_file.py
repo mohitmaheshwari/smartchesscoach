@@ -1643,7 +1643,12 @@ def _decision_pipeline(user_id: str) -> List[Dict[str, Any]]:
     is_error = {"$gte": [{"$ifNull": ["$cp_loss", 0]}, ERROR_CP]}
     ahead = {"$gte": [student_eval, CLEARLY_AHEAD_CP]}
     behind = {"$lte": [student_eval, -CLEARLY_AHEAD_CP]}
-    pressed = {"$ifNull": ["$time_flag", False]}
+    # The clock itself, not `time_flag`. That flag is only ever put on a mistake,
+    # so using it here compared "his mistakes" with "his mistakes" and told
+    # everyone they always go wrong when short of time. The clock is stored on
+    # good moves too, which is what makes this a rate.
+    from services.move_clock import low_clock_expression
+    pressed = low_clock_expression()
     return [
         {"$match": {"user_id": user_id}},
         {"$sort": {"derived_at": -1}},

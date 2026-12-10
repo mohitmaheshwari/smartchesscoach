@@ -76,6 +76,20 @@ describe("what the bar says", () => {
     v.cleanup();
   });
 
+  it.each([
+    [{ score: -4.6, mate_in: null }, "-4.6"],
+    [{ score: -9.9, mate_in: null }, "-9.9"],
+    [{ score: -10.4, mate_in: null }, "-10"],
+    [{ score: 0, mate_in: 12 }, "+M12"],
+  ])("never cuts the number: %j", (evaluation, shown) => {
+    const v = draw({ evaluation, userColor: "white" });
+    expect(v.score().textContent).toBe(shown);
+    for (let el = v.score(); el !== v.host; el = el.parentElement) {
+      expect(el.className).not.toMatch(/overflow-hidden/);
+    }
+    v.cleanup();
+  });
+
   it("survives a missing evaluation instead of taking the board down", () => {
     const v = draw({ evaluation: null, userColor: "white" });
     expect(v.score().textContent).toBe("0.0");

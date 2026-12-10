@@ -170,12 +170,25 @@ export async function connectAccounts(accounts, onStep = () => {}) {
     } catch (err) {
       throw new Error(err.message || `I couldn’t find that ${PLATFORM_NAME[a.platform]} username. Check the spelling and try again.`);
     }
+    // The server saved the name but could not reach the platform to confirm
+    // it. Stopping here is the point: going on to the import would fail on the
+    // same outage, and the sentence below it tells the student to check their
+    // spelling — which would be wrong, and would send them to change a name
+    // that is correct and already saved.
+    if (data.platform_unavailable) {
+      throw new Error(data.message || `${PLATFORM_NAME[a.platform]} isn’t answering right now. We’ve saved your name and we’ll try again shortly.`);
+    }
     if (data.assessed_rating && (!detected || a.platform === "chess.com")) {
       detected = { rating: data.assessed_rating, platform: a.platform };
     }
   }
   let found = 0;
   let imported = 0;
+  // One failing name must not throw away a site that worked. A student with a
+  // good Chess.com name and a dead Lichess one used to see "I couldn't get any
+  // games for u on Lichess", with no sign that their Chess.com games had just
+  // come in. Each site's outcome is collected and only a total failure throws.
+  const failed = [];
   for (const a of accounts) {
     onStep(`Bringing in your ${PLATFORM_NAME[a.platform]} games…`);
     let data;
@@ -184,10 +197,25 @@ export async function connectAccounts(accounts, onStep = () => {}) {
     } catch {
       // A name that does not exist usually gets this far on Lichess, and the
       // server's own words ("Could not fetch Lichess games") do not help.
-      throw new Error(`I couldn’t get any games for “${a.username}” on ${PLATFORM_NAME[a.platform]}. Check the spelling, then try again.`);
+      failed.push(a.platform);
+      continue;
     }
     found += Math.min(Number(data.total_found) || 0, GAMES_KEPT);
     imported += Number(data.imported) || 0;
   }
-  return { detected, found: Math.max(found, imported), imported };
+
+  const total = Math.max(found, imported);
+  // Nothing came in anywhere: now it is a failure, and the student is told
+  // which site to look at.
+  if (!total && failed.length) {
+    const names = failed.map((p) => PLATFORM_NAME[p]).join(" or ");
+    const only = accounts.find((a) => failed.includes(a.platform));
+    throw new Error(`I couldn’t get any games for “${only.username}” on ${names}. Check the spelling, then try again.`);
+  }
+  // Something came in. The dead name is a note beside the success, not a
+  // failure on top of it.
+  const note = total && failed.length
+    ? `I couldn’t find your ${failed.map((p) => PLATFORM_NAME[p]).join(" or ")} account, so I’ve used your other games. You can fix that name in Settings.`
+    : "";
+  return { detected, found: total, imported, note, failed };
 }

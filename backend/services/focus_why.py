@@ -55,7 +55,7 @@ WHY_BY_SUBTYPE: Mapping[str, str] = {
     "chronic_timeout":
         "Games you lost on the clock rather than on the board.",
     "time_pressure_blunder":
-        "The mistakes arrive once your clock is already low.",
+        "The mistakes come as your clock runs down.",
     "slow_paralysis":
         "Long thinks early that leave you nothing for the end.",
     "missed_skewer":

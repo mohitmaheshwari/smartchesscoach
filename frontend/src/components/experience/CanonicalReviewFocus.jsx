@@ -1,7 +1,9 @@
 export default function CanonicalReviewFocus({ context, onMoveSelect }) {
   if (!context?.surface_context) return null;
 
+  // With no focus there is nothing to compare the game with, so say nothing.
   const primary = context.primary_focus;
+  if (!primary) return null;
   const review = context.surface_context;
   const matches = review.primary_matches || [];
 
@@ -11,7 +13,7 @@ export default function CanonicalReviewFocus({ context, onMoveSelect }) {
       data-testid="canonical-review-focus"
     >
       <p className="text-meta uppercase tracking-[0.2em] text-violet-600 dark:text-violet-400 font-semibold mb-1.5">
-        {primary ? "Your focus in this game" : "Focus connection"}
+        Your focus in this game
       </p>
       {primary?.instruction_text && (
         <p className="text-note leading-relaxed text-foreground mb-1.5">
