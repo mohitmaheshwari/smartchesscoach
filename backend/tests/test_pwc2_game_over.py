@@ -65,6 +65,12 @@ def test_every_kind_of_sentence_is_put_in_the_past():
         assert coach._looking_back(said) == later
 
 
+def test_the_mistake_is_named_once():
+    out = _words([_decision("2:d1d3", "Qd3 was a mistake. Nf3 was better.")])
+    assert out["story"] == "The move that cost you most was Qd3."
+    assert out["detail"] == "Nf3 was better."
+
+
 def test_a_win_is_praised_first():
     assert _words([], "win")["story"].startswith("Well played")
     assert _words([_decision("2:d1d3", "x")], "win")["story"].startswith("Well played")
