@@ -1,0 +1,97 @@
+{
+ "schema_version": "progress_student.v2",
+ "stage": "read",
+ "games": {
+  "imported": 2,
+  "read": 2,
+  "being_read": 0
+ },
+ "note": {
+  "id": "n_d3cd867b",
+  "status": "plain",
+  "title": "You took what they left",
+  "paragraphs": [
+   "I've read 2 of your games so far, so I'm only just getting to know you. You took what they left. I saw it in one of your games."
+  ],
+  "because_of": null,
+  "links": [],
+  "updating": false,
+  "written_on": "10 December"
+ },
+ "player": null,
+ "situations": [],
+ "strengths": [
+  {
+   "id": "strength.took",
+   "kind": "moment",
+   "headline": "You took what they left",
+   "why_it_was_good": "A loose piece only helps you if you notice it. You noticed, and you checked that you could keep it.",
+   "how_we_use_it": null,
+   "text": "You took the knight on e4 and came out ahead.",
+   "examples": [
+    {
+     "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
+     "orientation": "white",
+     "played": {
+      "san": "dxe4",
+      "uci": "d3e4"
+     },
+     "better": null,
+     "reply": null,
+     "replay": [
+      {
+       "fen": "r2qk1r1/pp1bbpp1/2nppn2/2p4P/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 b q - 0 10",
+       "san": "gxh5",
+       "uci": "g4h5",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3pP/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 w q g6 0 11",
+       "san": "g5",
+       "uci": "g7g5",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3NP/2B1PB1P/2NP4/PPP2P2/R2Q1RK1 b q - 0 11",
+       "san": "Nxg5",
+       "uci": "f3g5",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
+       "san": "Nxe4",
+       "uci": "f6e4",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1PB1P/2N5/PPP2P2/R2Q1RK1 b q - 0 12",
+       "san": "dxe4",
+       "uci": "d3e4",
+       "by": "you",
+       "key": true
+      }
+     ],
+     "text": "You took the knight on e4 and came out ahead.",
+     "good": true,
+     "when": "9 December",
+     "href": "/game/g0?move=12"
+    }
+   ],
+   "href": "/game/g0?move=12",
+   "kind_text": "A good decision"
+  }
+ ],
+ "charts": [],
+ "development": null,
+ "working_on": {
+  "status": "none",
+  "message": "I need a few more analysed games before choosing your main focus."
+ },
+ "change": null,
+ "steps": [],
+ "other_habits": []
+}

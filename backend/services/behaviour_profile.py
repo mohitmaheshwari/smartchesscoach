@@ -234,7 +234,8 @@ def build_profile(traits: Optional[Dict[str, float]],
     }
 
 
-async def compute_traits(db, user_id: str) -> Dict[str, Any]:
+async def compute_traits(db, user_id: str, *, moves: Optional[List[Dict[str, Any]]] = None,
+                         trades_in: Optional[List[str]] = None) -> Dict[str, Any]:
     """Measure this player's seven traits from stored observations and games.
 
     Display-only, like `area_grades`: it reads what is stored and tells nobody
@@ -243,15 +244,19 @@ async def compute_traits(db, user_id: str) -> Dict[str, Any]:
 
     Returns `{"traits": {...}, "moves": int, "timed_moves": int,
     "samples": {...}}` -- the shape `build_profile` takes.
+
+    Your Chess Journey passes the `moves` it has read already, and the ids of
+    those games in `trades_in`, so it never walks a whole history.
     """
     import statistics
 
-    moves = await db.move_observations.find(
-        {"user_id": user_id},
-        {"_id": 0, "game_id": 1, "move_number": 1, "time_spent_seconds": 1,
-         "execution_quality": 1, "concept_used": 1, "eval_before": 1,
-         "color": 1},
-    ).to_list(60000)
+    if moves is None:
+        moves = await db.move_observations.find(
+            {"user_id": user_id},
+            {"_id": 0, "game_id": 1, "move_number": 1, "time_spent_seconds": 1,
+             "execution_quality": 1, "concept_used": 1, "eval_before": 1,
+             "color": 1},
+        ).to_list(60000)
 
     per_game_times: Dict[str, List[float]] = {}
     for move in moves:
@@ -289,10 +294,11 @@ async def compute_traits(db, user_id: str) -> Dict[str, Any]:
     if total_moves:
         traits["plays_on_when_lost"] = sum(
             1 for m in moves if (own_eval(m) or 0) < -300) / total_moves
-        traits["knowledge_breadth"] = sum(
-            1 for m in moves
-            if m.get("concept_used") and m["concept_used"] != "found_best_move"
-        ) / total_moves
+        if any(m.get("concept_used") for m in moves):      # nothing named is not "few ideas"
+            traits["knowledge_breadth"] = sum(
+                1 for m in moves
+                if m.get("concept_used") and m["concept_used"] != "found_best_move"
+            ) / total_moves
         traits["error_rate"] = sum(
             1 for m in moves
             if m.get("execution_quality") in ("mistake", "blunder")) / total_moves
@@ -333,7 +339,8 @@ async def compute_traits(db, user_id: str) -> Dict[str, Any]:
     # zero -- an absent count is not a player who declines every trade.
     offers = taken = 0
     async for row in db.game_analyses.find(
-        {"user_id": user_id, "trade_offers": {"$ne": None}},
+        {"user_id": user_id, "trade_offers": {"$ne": None},
+         **({} if trades_in is None else {"game_id": {"$in": trades_in}})},
         {"_id": 0, "trade_offers": 1},
     ):
         counts = row.get("trade_offers") or {}

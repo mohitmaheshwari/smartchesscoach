@@ -45,7 +45,7 @@ from db_filters import ACTIVE_GAMES_FILTER
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = "progress_student.v1"
+SCHEMA_VERSION = "progress_student.v2"
 
 # Games each side of the start date before a comparison is attempted. The same
 # 20 that services.player_coach_habit.PROGRESS_NOW already uses for "now".
@@ -67,12 +67,10 @@ WORTH_SEEING = 0.5
 # (docs/progress_page_scope.md, section 4b).
 VERDICT_ALLOWED = frozenset({"piece_safety"})
 
-TITLES = {
-    "piece_safety": "Keeping your pieces safe",
-    "missed_tactic": "Seeing what you can win",
-    "king_safety": "Looking after your king",
+# An objective's name is services.coaching_objective's, so Home, Learn and this
+# page say the same one. These are only the topics that list does not name.
+_OTHER_TITLES = {
     "opponent_threats": "Seeing what they threaten",
-    "time_management": "Using your clock well",
     "fork": "Spotting forks",
     "pin": "Spotting pins",
     "skewer": "Spotting skewers",
@@ -130,9 +128,33 @@ def _game_link(game_id: Any, move_number: Any) -> Optional[str]:
 
 
 def title_for(objective: Mapping[str, Any]) -> str:
-    return (TITLES.get(str(objective.get("topic_key") or ""))
+    from services.coaching_objective import objective_title
+
+    topic = str(objective.get("topic_key") or "")
+    return (str(objective.get("title") or "").strip()
+            or objective_title(topic)
+            or _OTHER_TITLES.get(topic)
             or str(objective.get("habit_label") or "").strip()
             or "What we are working on")
+
+
+def is_next_idea(objective: Optional[Mapping[str, Any]]) -> bool:
+    """The coach is teaching him something new, not fixing something he gets
+    wrong (`objective.teaching`, from services.focus_choice). His mistakes are
+    not counted under it, and nothing says it is going better or worse.
+
+    A focus the diagnostic chose is one of these whatever `teaching` says. It
+    reaches a student with under ten analysed games (services.coaching_objective
+    active_objective, home-brain), so the thing it names has not been seen going
+    wrong in his games at all -- a few diagnostic answers are not a habit, and
+    "what we are working on" would be a claim about a history he does not have.
+    `chosen_from` is the field that says so, and `since: None` that nothing has
+    been worked on yet.
+    """
+    got = objective or {}
+    if got.get("chosen_from") == "diagnostic" and not got.get("since"):
+        return True
+    return (got.get("teaching") or {}).get("kind") == "next_idea"
 
 
 # --------------------------------------------------------------------------
@@ -217,7 +239,8 @@ def verdict_on_change(before: Sequence[Mapping[str, Any]],
 
 
 def count_sentence(topic: str, where: str, games: Sequence[Mapping[str, Any]]) -> Optional[str]:
-    """What was counted, as a fact. No rate, no verdict.
+    """What was counted, as a fact: how often it came up, and how often it went
+    wrong. One without the other says nothing. No verdict.
 
     A zero is worded as what the coach SAW. The counters are narrower than the
     idea (no pawn or king moves in piece safety, only a free piece or a mate
@@ -230,16 +253,24 @@ def count_sentence(topic: str, where: str, games: Sequence[Mapping[str, Any]]) -
         return (f"{where} you lost {_n(missed, 'game')} on the clock." if missed
                 else f"{where} you did not lose one on the clock.")
     if topic == "piece_safety":
-        return (f"{where} you put a piece where it could be taken {_n(missed, 'time')}." if missed
-                else f"{where} I did not see you put a piece where it could be taken.")
+        seen = f"{where} you put a piece where it could be taken {_n(chances, 'time')}"
+        if not missed:
+            return f"{seen}, and it was fine." if chances == 1 else f"{seen}, and it was fine each time."
+        if missed == chances:
+            return f"{seen}, and it would have cost you." if chances == 1 else (
+                f"{seen}, and it would have cost you each time.")
+        fine = chances - missed
+        return (f"{seen}. It was fine {_n(fine, 'time')}, and {_n(missed, 'time')} it would have cost you.")
     if topic in ("king_safety", "opponent_threats"):
         seen = f"{where} I saw them threaten something {_n(chances, 'time')}"
         return f"{seen}, and {missed} got past you." if missed else f"{seen}, and you answered it."
     hit = sum(1 for g in games if g["missed"])
+    # Nearly every move is a chance here, so the games are what it is out of.
+    often = "" if len(games) == 1 else " in all of them" if hit == len(games) else f" in {hit} of them"
     if topic == "missed_tactic":
-        return (f"{where} you walked past something you could have won in {_n(hit, 'game')}." if hit
+        return (f"{where} you walked past something you could have won{often}." if hit
                 else f"{where} I did not see you walk past anything you could have won.")
-    return (f"{where} you missed a {topic} in {_n(hit, 'game')}." if hit
+    return (f"{where} you missed a {topic}{often}." if hit
             else f"{where} I did not see you miss a {topic}.")
 
 
@@ -318,8 +349,9 @@ async def _practice(db, user_id: str, topic: str) -> Dict[str, int]:
             {"user_id": user_id, "pattern_type": {"$in": list(_PRACTICE_KEYS.get(topic, (topic,)))}},
             {"_id": 0, "solved": 1, "assistance": 1}).to_list(500),
         db.learning_sessions.find(
-            {"user_id": user_id, "$or": [{"skill_id": {"$in": skills}},
-                                         {"content_id": {"$in": skills}}]},
+            # "shadow" rows are written from a game he played; he never saw that lesson.
+            {"user_id": user_id, "rollout_mode": {"$ne": "shadow"}, "status": {"$ne": "shadow"},
+             "$or": [{"skill_id": {"$in": skills}}, {"content_id": {"$in": skills}}]},
             {"_id": 0, "events.attempt": 1}).to_list(50),
         db.plan_activity.find(
             {"user_id": user_id, "action": "learn"}, {"_id": 0, "step_key": 1}).to_list(200),
@@ -426,7 +458,9 @@ def working_on_section(loaded: bool, objective: Optional[Mapping[str, Any]],
         return {"status": "none", "message": _no_focus_message(games_read)["message"]}
     topic = str(objective.get("topic_key") or "")
     why = None
-    if counts:
+    if is_next_idea(objective):
+        why = "It's the next idea I'd like to show you."
+    elif counts:
         recent = (list(counts["since"]) + list(counts["before"]))[:WHY_GAMES]
         where = "In your last game," if len(recent) == 1 else f"In your last {len(recent)} games,"
         if any(g["missed"] for g in recent):
@@ -439,7 +473,7 @@ def working_on_section(loaded: bool, objective: Optional[Mapping[str, Any]],
         "title": title_for(objective),
         # Word for word what Home and Learn say.
         "what_to_do": objective.get("what_to_do") or None,
-        "why": why or "Your coach picked this from your games.",
+        "why": why or "I picked this from your games.",
         "since": _day(_when(objective.get("since"))),
     }
 
@@ -468,8 +502,8 @@ def change_section(objective: Optional[Mapping[str, Any]],
         return say("no_games_since", "No new games to look at yet.",
                    f"We started on this on {day}. Play a few games and I will look for it in them.")
     if counts is None:
-        return say("not_measured", "I cannot measure this one from your games.",
-                   f"You have played {_n(played, 'game')} since {day}. I will not guess.")
+        return say("not_measured", "This one is hard to see from the board alone.",
+                   f"You have played {_n(played, 'game')} since {day}. Tell me how it felt, and I will look with you.")
 
     rows = list(counts["since"])
     seen = len(rows)
@@ -486,8 +520,8 @@ def change_section(objective: Optional[Mapping[str, Any]],
     if topic not in VERDICT_ALLOWED:
         if seen < ENOUGH_GAMES:
             return say("not_enough", "Not enough games yet.", too_few, fact, game)
-        return say("counted", "What I have counted so far.",
-                   "I can count this one, but I cannot say for sure whether it is changing.", fact, game)
+        return say("counted", "This is what I have seen so far.",
+                   "I cannot say for sure yet whether it is changing.", fact, game)
 
     status = verdict_on_change(counts["before"], rows)
     if status == "steadier":
@@ -509,11 +543,11 @@ _IN_GAMES = {
     "steadier": ("shown", "It goes wrong less often now, with nobody helping."),
     "slipping": ("not_yet", "Not yet. It went wrong more often lately."),
     "no_clear_change": ("not_yet", "Not yet. About the same as before."),
-    "counted": ("unknown", "I can count it, but not call it yet."),
+    "counted": ("unknown", "I have seen it come up. It is too early to say more."),
     "not_enough": ("unknown", "Not enough games yet."),
     "too_close": ("unknown", "Too early to call."),
     "no_games_since": ("unknown", "No new games to look at yet."),
-    "not_measured": ("unknown", "I cannot measure this one from your games."),
+    "not_measured": ("unknown", "This one is hard to see from the board alone."),
     "unavailable": ("unknown", "I could not check this just now."),
 }
 
@@ -549,9 +583,15 @@ def steps_section(practice: Optional[Mapping[str, int]],
     return rows
 
 
-async def build(db, user_id: str) -> Dict[str, Any]:
+async def read_base(db, user_id: str) -> Dict[str, Any]:
+    """Everything the coach knows before he starts to think about it.
+
+    One read for the page and for the letter behind it (services.journey), so
+    the two can never be about different objectives.
+    """
     from services import player_coach_file as pcf
     from services.coaching_objective import active_objective
+    from services.journey_development import development_for
     from services.objective_practice import recent_strengths
 
     (_, games), (objective_ok, objective), (_, moments), (_, doc) = await asyncio.gather(
@@ -579,14 +619,38 @@ async def build(db, user_id: str) -> Dict[str, Any]:
         logger.warning("progress_student: level comparison unavailable (%s)", str(exc)[:160])
         game_read = None
 
-    change = change_section(objective, own, counts_ok, counts)
+    working_on = working_on_section(objective_ok, objective, counts, (games or {}).get("read"))
+    change = None if is_next_idea(objective) else change_section(objective, own, counts_ok, counts)
+    _, development = await _safe("development", development_for(
+        db, user_id, objective, change=change, why=working_on.get("why")))
+    return {
+        "games": games, "objective_ok": objective_ok, "objective": objective, "moments": moments,
+        "counts": counts, "practice": practice, "development": development, "coach_file": doc,
+        "working_on": working_on, "change": change,
+        "strengths": strengths_for(topic or None, moments, game_read),
+    }
+
+
+async def build(db, user_id: str) -> Dict[str, Any]:
+    from services import journey
+
+    base = await read_base(db, user_id)
+    _, page = await _safe("journey", journey.for_page(db, user_id, base))
+    page = page or dict(journey.EMPTY)
+    games, objective, topic = base["games"], base["objective"], str((base["objective"] or {}).get("topic_key") or "")
     return {
         "schema_version": SCHEMA_VERSION,
-        "stage": stage_for(games, bool(objective or moments)),
+        "stage": stage_for(games, bool(objective or base["moments"])),
         "games": games,
-        "working_on": working_on_section(objective_ok, objective, counts, (games or {}).get("read")),
-        "change": change,
-        "steps": steps_section(practice, change),
-        "strengths": strengths_for(topic or None, moments, game_read),
-        "other_habits": other_habits(doc, topic or None),
+        "note": page["note"],
+        "player": page["player"],
+        "situations": page["situations"],
+        # Until the coach has looked, what was already known stands in.
+        "strengths": page["strengths"] or base["strengths"],
+        "charts": page["charts"],
+        "development": base["development"],
+        "working_on": base["working_on"],
+        "change": base["change"],
+        "steps": steps_section(base["practice"], base["change"]),
+        "other_habits": other_habits(base["coach_file"], topic or None),
     }

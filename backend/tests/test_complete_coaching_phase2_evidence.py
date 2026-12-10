@@ -49,6 +49,35 @@ class _MemoryCollection:
                 return copy.deepcopy(value)
         return None
 
+    async def count_documents(self, query, limit=0):
+        def matches(value):
+            for key, expected in query.items():
+                if key == "$or":
+                    if not any(all(value.get(k) == v for k, v in clause.items())
+                               for clause in expected):
+                        return False
+                elif isinstance(expected, dict):
+                    got = value.get(key)
+                    for op, bound in expected.items():
+                        if op == "$lt" and not (got is not None and got < bound):
+                            return False
+                elif value.get(key) != expected:
+                    return False
+            return True
+
+        found = sum(1 for value in self.documents.values() if matches(value))
+        return min(found, limit) if limit else found
+
+    def find(self, query=None, _projection=None):
+        rows = [copy.deepcopy(v) for v in self.documents.values()
+                if all(v.get(k) == e for k, e in (query or {}).items())]
+
+        class _Cursor:
+            async def to_list(self, _n=None):
+                return rows
+
+        return _Cursor()
+
     async def update_one(self, query, update, upsert=False):
         self.update_calls.append((copy.deepcopy(query), copy.deepcopy(update), upsert))
         if isinstance(update, list):
@@ -102,6 +131,10 @@ class _Db:
         self.puzzle_attempts = _MemoryCollection()
         self.puzzle_recovery_credits = _MemoryCollection()
         self.learning_sessions = _MemoryCollection()
+        # Where the server writes down what it put on screen; read back by
+        # services/practice_assistance.py when an attempt is recorded.
+        self.puzzle_reveals = _MemoryCollection()
+        self.landing_checks = _MemoryCollection()
 
 
 async def _fixed_rating(_db, _user_id):
@@ -582,7 +615,7 @@ def test_invalid_time_and_client_move_history_cannot_corrupt_attempt_evidence(
     assert stored["measurement"]["response_time_source"] == "client_reported"
 
 
-def test_attempt_copies_server_rating_admission_and_unknown_assistance(monkeypatch):
+def test_attempt_copies_server_rating_admission_and_measures_assistance(monkeypatch):
     monkeypatch.setenv("COMPLETE_COACHING_SYSTEM_V1_ENABLED", "false")
     monkeypatch.setattr(attempt_service, "_rating_snapshot", _fixed_rating)
     db = _Db()
@@ -612,8 +645,15 @@ def test_attempt_copies_server_rating_admission_and_unknown_assistance(monkeypat
         document["admission"]["verdict_fingerprint"]
         == puzzle["verified_admission"]["verdict_fingerprint"]
     )
-    assert document["measurement"]["assistance"] == "not_measured"
+    # The help state is no longer among the things we cannot say: nothing had
+    # been put on screen for this position, and the server knows it because it
+    # is the server that would have put it there.
+    assert document["measurement"]["assistance"] == "none"
+    assert document["measurement"]["answer_revealed_before_attempt"] == "no"
+    assert document["measurement"]["hint_shown_before_attempt"] == "no"
+    assert document["measurement"]["first_answer"] is True
+    assert document["measurement"]["retry_index"] == 0
+    assert document["measurement"]["measurement_status"] == "measured"
+    assert document["measurement"]["evidence_limitations"] == []
+    # One answer to one position is still not complete evidence about a skill.
     assert document["measurement"]["evidence_complete"] is False
-    assert "assistance_and_reveal_state_not_measured" in (
-        document["measurement"]["evidence_limitations"]
-    )

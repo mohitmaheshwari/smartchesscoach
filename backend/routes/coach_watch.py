@@ -379,9 +379,20 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
         from services.watch_session.view import public_stop
         lines = public_stop(stop)["lines"]
     try:
-        return await asyncio.wait_for(
+        judged = await asyncio.wait_for(
             asyncio.to_thread(_judge_try_sync, stop["fen"], body.san[:12], bool(stop.get("is_user")), lines),
             timeout=TRY_TIMEOUT_S)
+        if not game_id.startswith("model:"):
+            # He had a go at this moment: the one record that lets the
+            # coaching story say we watched a game together. A model game's
+            # session is shared by every student, so only his own games are
+            # recorded, and `_owned_game` above has already established that
+            # this game is his. Kept out of the session document on purpose
+            # (services/watch_answers.py says why).
+            from services import watch_answers
+            await watch_answers.record_try(
+                db, user.user_id, game_id, body.ply, body.san[:12], judged.get("tier"))
+        return judged
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except asyncio.TimeoutError as exc:
