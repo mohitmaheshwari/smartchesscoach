@@ -117,6 +117,31 @@ async def enqueue(db, *, fen_before: str, played_san: str, game_id: str, move_nu
     return {"key": key, "status": (row or {}).get("status", QUEUED)}
 
 
+# The engine's reason is not the one on the card. Kept beside the positions to
+# study, under a status the worker does not pick up and the button does not
+# answer from, so it is only a list of cards to fix.
+DIFFERS = "differs_from_card"
+
+
+async def note_differs(db, *, fen_before: str, played_san: str, game_id: str, move_number: int,
+                       user_id: str, better: Optional[str], card: str, why: Optional[str]) -> None:
+    try:
+        await db[QUEUE_COLLECTION].update_one(
+            {"key": position_key(fen_before, played_san)},
+            {"$setOnInsert": {"fen_before": fen_before, "played_san": played_san,
+                              "side_to_move": "white" if " w " in f" {fen_before} " else "black",
+                              "status": DIFFERS, "attempts": 0, "created_at": _now()},
+             "$set": {"stored_best": better, "live_reason": DIFFERS,
+                      "last_requested_at": _now(),
+                      "differs": {"card": card, "why": why, "better": better}},
+             "$addToSet": {"requests": {
+                 "game_id": game_id, "move_number": int(move_number), "side": "user",
+                 "user_id": user_id}}},
+            upsert=True)
+    except Exception:                                   # noqa: BLE001
+        logger.exception("could not note the differing why for %s move %s", game_id, move_number)
+
+
 async def lookup(db, fen_before: str, played_san: str) -> Dict[str, Any]:
     """What the store knows about this position: the reason row and the queue row."""
     key = position_key(fen_before, played_san)
@@ -284,6 +309,8 @@ async def known_answer(db, *, fen_before: str, played_san: str, game_id: str, mo
         reason = await db[REASONS_COLLECTION].find_one({"key": key}, {"_id": 0})
         if queue is None and reason is None:
             return None
+        if reason is None and queue.get("status") == DIFFERS:
+            return None                                 # only a note for us
         if queue is not None:
             await db[QUEUE_COLLECTION].update_one(
                 {"key": key},
@@ -336,7 +363,7 @@ async def on_nothing_found(db, out: Dict[str, Any], *, fen_before: str, played_s
             return studied_response(reason, move_number=move_number, played_san=played_san,
                                     fen_before=fen_before)
         queue_status = known.get("queue_status")
-        first_time = reason is None and queue_status is None
+        first_time = reason is None and queue_status in (None, DIFFERS)
         if first_time or queue_status in (QUEUED, RUNNING):
             queued = await enqueue(db, fen_before=fen_before, played_san=played_san, game_id=game_id,
                                    move_number=move_number, opponent=opponent, user_id=user_id,
@@ -364,6 +391,7 @@ STATUS_WORDS = {
     NO_LESSON: "No single lesson",
     DONE: "Processed, no study saved",
     FAILED: "Failed",
+    DIFFERS: "Why differs from the card",
 }
 
 

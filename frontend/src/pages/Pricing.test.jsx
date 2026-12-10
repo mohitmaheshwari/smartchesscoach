@@ -124,6 +124,34 @@ test("the waitlist actually records where the person came from", async () => {
   expect(el("notify-done")).not.toBeNull();
 });
 
+test("someone told to wait is told that, not that their address is wrong", async () => {
+  await mount(CONFIG_OFF);
+  const wait = "Too many requests from here just now. Please wait ten minutes and try again.";
+  global.fetch = jest.fn(() =>
+    Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({ detail: wait }) })
+  );
+
+  const input = container.querySelector("#notify-email");
+  const type = (value) => act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype, "value"
+    ).set;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await type("player@example.com");
+  await act(async () => {
+    el("notify-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+
+  expect(el("notify-busy").textContent).toBe(wait);
+  expect(container.textContent).not.toMatch(/check the address/i);
+  expect(el("notify-submit").disabled).toBe(false);
+
+  await type("player2@example.com");
+  expect(el("notify-busy")).toBeNull();
+});
+
 test("a bad address is refused here rather than at the server", async () => {
   await mount(CONFIG_OFF);
   await act(async () => {

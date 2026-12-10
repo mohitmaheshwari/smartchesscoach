@@ -1,0 +1,232 @@
+"""One reason per review card (services/card_reason.py).
+
+23.Qc3 of 93caa134: the tag blamed the king, the caption a kicked bishop, the
+question the king again, the Why an unguarded rook. Stockfish: a5 is best and
+...Rf8 is the reply; after a5 the same ...Rf8 simply loses the bishop on b6.
+"""
+import sys
+from pathlib import Path
+
+import chess
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from services import card_reason as cr  # noqa: E402
+from services.shape_detectors import simulate_pawn_kicks_piece  # noqa: E402
+
+PIRC = "r5k1/ppp4p/1b2b2q/1N6/P3P3/3Q4/1P4PP/1K3R2 w - - 0 23"
+
+
+class TestTheQc3Card:
+    def test_caption_why_and_question_name_the_same_moves(self):
+        r = cr.free_move(PIRC, "Qc3", "a5", ["Rf8", "Rd1"])
+        for part in ("caption", "why", "question"):
+            assert "Rf8" in r[part], part
+        for part in ("caption", "why"):
+            assert "a5" in r[part] and "f1" in r[part] and "bishop" in r[part]
+        assert "king" not in " ".join(str(v) for v in r.values()).lower()
+
+    def test_the_arrows_are_the_moves_in_the_words(self):
+        r = cr.free_move(PIRC, "Qc3", "a5", ["Rf8"])
+        assert [(a["from"], a["to"]) for a in r["arrows"]] == [
+            ("a4", "a5"), ("a5", "b6"), ("a8", "f8"), ("f8", "f1")]
+
+    def test_it_never_says_the_bishop_is_forced_or_trapped(self):
+        r = cr.free_move(PIRC, "Qc3", "a5", ["Rf8"])
+        assert not any(w in r["caption"] + r["why"] for w in ("forc", "trap"))
+
+    def test_a_pawn_they_can_take_for_free_kicks_nothing(self):
+        assert simulate_pawn_kicks_piece(PIRC, "a5") == []
+
+
+class TestItStaysSilentWithoutProof:
+    @pytest.mark.parametrize("played,best,reply", [
+        ("Qc3", "a5", "Qg6"),     # the reply threatens nothing new
+        ("Qc3", "h4", "Rf8"),     # the better move makes no threat
+        ("Qe2", "a5", "Rf8"),     # the queen still guards f1
+        ("Qc3", "a5", "Bxb5"),    # not a move
+        ("a5", "a5", "Rf8"),
+        ("Qc3", None, "Rf8"),
+        ("Qc3", "a5", None),
+    ])
+    def test_silent(self, played, best, reply):
+        assert cr.free_move(PIRC, played, best, [reply] if reply else []) is None
+
+    def test_black_to_move_mirrors(self):
+        r = cr.free_move(chess.Board(PIRC).mirror().fen(), "Qc6", "a4", ["Rf1"])
+        assert [(a["from"], a["to"]) for a in r["arrows"]][0] == ("a5", "a4")
+
+
+class TestTheOtherPartsFollow:
+    BISHOP = "a5 was better — it attacks the bishop on b6."
+    KING_Q = {"narrative": "Your king position got weaker.", "plan": "",
+              "question": "Which squares next to your king are harder to defend now?"}
+
+    def test_a_king_question_leaves_a_bishop_caption(self):
+        # "defend" is in the question, so the king has to settle it.
+        assert cr.aligned_question(self.BISHOP, self.KING_Q) is None
+
+    def test_a_king_question_stays_on_a_king_caption(self):
+        q = cr.aligned_question("Your king is stuck in the middle.", self.KING_Q)
+        assert q == self.KING_Q
+
+    def test_win_material_back_goes_when_nothing_was_lost(self):
+        q = {"narrative": "Slow down here.", "plan": cr._WIN_BACK, "question": ""}
+        assert cr.aligned_question("Nf3 was better.", q)["plan"] == ""
+
+    def test_tags(self):
+        assert "king_safety" not in cr.allowed_topics(self.BISHOP)
+        assert "king_safety" in cr.allowed_topics("Your king is stuck in the middle.")
+        assert cr.allowed_topics("Nf3 was better.") == []
+
+    def test_why_about_other_squares_is_not_the_same_reason(self):
+        kw = dict(played_san="Qc3", best_san="a5")
+        assert not cr.same_reason(self.BISHOP, "Rf8 hits your rook on f1.", **kw)
+        assert cr.same_reason(self.BISHOP, "The bishop on b6 is attacked.", **kw)
+        assert cr.same_reason("a5 was better.", "Rf8 hits your rook on f1.", **kw)
+
+    def test_a_fork_and_a_mate_are_not_the_same_reason(self):
+        kw = dict(played_san="Qf8", best_san="Qh7")
+        fork = "Qf8 allows a fork: their queen on d7 attacks your bishop on e7."
+        assert not cr.same_reason(fork, "Qd7 threatens Qf5+, and mate follows.", **kw)
+        assert cr.same_reason(fork, "Qd7 forks your bishop and rook.", **kw)
+
+
+class TestTheWhyButton:
+    """GET /coach/why: the card's own reason, or nothing."""
+
+    def _ask(self, monkeypatch, card, live):
+        import asyncio
+        from types import SimpleNamespace
+
+        import routes.coach as coach
+        from services import rating_resolver, why_differential, why_queue
+
+        docs = {
+            "games": {"game_id": "g"},
+            "game_analyses": {
+                "stockfish_analysis": {"move_evaluations": [{
+                    "move_number": 23, "move": "Qc3", "fen_before": PIRC,
+                    "best_move": "a5", "evaluation": "mistake",
+                    "pv_after_best": ["a6", "axb6", "axb5", "bxc7"]}]},
+                "decryption_v5_data": [dict(card, move_number=23, move_san="Qc3",
+                                            is_user_move=True)]},
+        }
+
+        noted = self.noted = []
+
+        class _Db:
+            def __getattr__(self, name):
+                async def find_one(*a, **k):
+                    return docs.get(name)
+
+                async def update_one(*a, **k):
+                    noted.append((name, a[1]))
+                return SimpleNamespace(find_one=find_one, update_one=update_one)
+
+            __getitem__ = __getattr__
+
+        async def nothing(*a, **k):
+            return None
+
+        asked = []
+
+        def engine(*a, **k):
+            asked.append(a)
+            return {"found": True}
+
+        async def words(*a, **k):
+            return None
+
+        monkeypatch.setattr(coach, "db", _Db())
+        monkeypatch.setattr(coach, "_attach_words", words)
+        monkeypatch.setattr(why_queue, "known_answer", nothing)
+        monkeypatch.setattr(rating_resolver, "resolve_coaching_rating", nothing)
+        monkeypatch.setattr(why_differential, "WHY_DIFFERENTIAL_ENABLED", True)
+        monkeypatch.setattr(why_differential, "explain", engine)
+        monkeypatch.setattr(why_differential, "to_response",
+                            lambda d: {"found": True, "text": live})
+        user = SimpleNamespace(user_id="u", is_reviewer=False)
+        out = asyncio.run(coach.get_move_why("g", 23, san="Qc3", opponent=False, user=user))
+        return out, asked
+
+    def test_a_proved_reason_answers_at_once(self, monkeypatch):
+        r = cr.free_move(PIRC, "Qc3", "a5", ["Rf8"])
+        out, asked = self._ask(monkeypatch, {
+            "caption": r["caption"], "caption_arrows": r["arrows"],
+            "card_reason": {"why": r["why"]}}, "something else")
+        assert (out["text"], out["arrows"], asked) == (r["why"], r["arrows"], [])
+
+    def test_a_different_reason_gives_the_better_move_and_is_logged(self, monkeypatch, caplog):
+        out, _ = self._ask(monkeypatch, {
+            "caption": "a5 was better — it attacks the bishop on b6."},
+            "After Rxf5, you lose a rook.")
+        assert (out["found"], out["reason"]) == (False, "differs_from_card")
+        assert (out["better_move"], out["line"]) == ("a5", ["a5", "a6", "axb6", "axb5"])
+        assert "text" not in out
+        assert "[why_differs]" in caplog.text and "Rxf5" in caplog.text
+        (name, change), = self.noted
+        assert name == "why_queue"
+        assert change["$setOnInsert"]["status"] == "differs_from_card"
+        assert change["$set"]["differs"]["why"] == "After Rxf5, you lose a rook."
+
+    @pytest.mark.parametrize("pv", [["a5", "a6"], ["a6"], ["a6", "Qh8"]])
+    def test_the_line_starts_with_the_better_move(self, pv):
+        assert cr.better_line(PIRC, "a5", pv) == ["a5", "a6"]
+
+    def test_the_same_reason_is_shown(self, monkeypatch):
+        out, _ = self._ask(monkeypatch, {
+            "caption": "a5 was better — it attacks the bishop on b6."},
+            "The bishop on b6 has to move.")
+        assert out["text"] == "The bishop on b6 has to move."
+
+
+class TestTheRealReason:
+    """"It also hits X" gives way to the reason that holds up."""
+
+    FILLER = (" The same piece on a square that attacks more things is the better move.")
+
+    @pytest.mark.parametrize("fen,played,best,hits,pv_played,pv_best,said", [
+        # the knight wins a pawn; that it also looks at c6 is by the way
+        ("r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4", "Ng5", "Nxd4",
+         "knight on c6", ["Be7"], ["Nf6", "Nxc6"], "it wins the pawn on d4."),
+        # the knight hits the queen and a rook, not just a pawn
+        ("r1bq1r2/ppp1n1bk/3p2pp/5p2/2BpPN2/3P1N2/PPP2PPP/R2Q1RK1 w - - 0 13", "Nh3", "Ne6",
+         "pawn on c7", ["fxe4"], ["Bxe6", "Bxe6"],
+         "it attacks the queen on d8 and the rook on f8 at once."),
+        # the bishop was pinning the knight to the queen
+        ("r2qr1k1/5ppp/2pb1n2/ppn5/6b1/1PN2N1P/PB1P1PP1/RB1Q1RK1 b - - 2 16", "Be6", "Bh5",
+         "knight on f3", ["d4"], ["Bf5"], "it keeps their knight on f3 pinned to the queen."),
+    ])
+    def test_the_better_move(self, fen, played, best, hits, pv_played, pv_best, said):
+        was = f"{played} was a mistake. {best} was better — it also hits the {hits}." + self.FILLER
+        now = cr.reword(was, fen_before=fen, played_san=played, best_san=best,
+                        pv_after_played=pv_played, pv_after_best=pv_best)
+        assert now["caption"] == f"{played} was a mistake. {best} was better — {said}"
+
+    def test_what_the_move_lost(self):
+        now = cr.reword(
+            "Be3 was a mistake. Bb2 was better — it also hits the pawn on g7." + self.FILLER,
+            fen_before="4n3/6pk/4n2p/2p5/1pP1P3/1P4Q1/7P/2Bq1BK1 w - - 2 39",
+            played_san="Be3", best_san="Bb2", pv_after_played=["Qxb3"], pv_after_best=[])
+        assert now["caption"] == (
+            "Be3 was a mistake. It blocks your queen from guarding the pawn on b3, "
+            "so Qxb3 takes it. Bb2 was better.")
+
+    def test_a_knight_with_nowhere_to_go(self):
+        fen = "r2r2k1/2p1bp2/p1n2p1p/1p1Pp3/4N3/1B1R4/PP3PPP/3R2K1 b - - 0 21"
+        r = cr.real_reason(fen, "Nb4", "Nd4", ["Rg3+", "Kf8", "a3"], [])
+        assert r["kind"] == "trapped"
+        assert r["played"] == "a3 attacks your knight on b4, and it has nowhere safe to go."
+
+    def test_without_a_reason_the_better_move_stays_and_the_filler_goes(self):
+        now = cr.reword(
+            "Qe5 loses to Nh6+. Qe6 was better — it also hits the pawn on c4." + self.FILLER,
+            fen_before="2r1r1k1/3n1p1p/pp1q2p1/2p2NQ1/2Pp4/3P1R1P/PP4P1/R5K1 b - - 3 25",
+            played_san="Qe5", best_san="Qe6", pv_after_played=["Nh6+"], pv_after_best=["Nh6+"])
+        assert (now["kind"], now["caption"]) == (None, "Qe5 loses to Nh6+. Qe6 was better.")
+
+    def test_another_caption_is_left_alone(self):
+        assert cr.reword("Qe6 was better — it castles.", fen_before=PIRC, played_san="Qc3",
+                         best_san="a5", pv_after_played=[], pv_after_best=[]) is None
