@@ -21,7 +21,7 @@ const Line = ({ done, children }) => (
 );
 
 /** Scene 5. Says only what the queue says. No percentages: nothing measures one. */
-export default function ReadingScene({ gameId, wasLoss, found, since, onOpen, onStart, onHome, onSkip }) {
+export default function ReadingScene({ gameId, wasLoss, found, note, since, onOpen, onStart, onHome, onSkip }) {
   const [status, setStatus] = useState(null);
   const [slow, setSlow] = useState(false);
   const [trying, setTrying] = useState(false);
@@ -100,6 +100,9 @@ export default function ReadingScene({ gameId, wasLoss, found, since, onOpen, on
           <Line done={ready}>{ready ? "I’ve read every move." : NOW[state]}</Line>
         </ul>
       )}
+
+      {/* One site's name was not there. Said beside the games they do have. */}
+      {note && <p className="fl-note" data-testid="connect-note">{note}</p>}
 
       {ready && (
         <div className="fl-actions">

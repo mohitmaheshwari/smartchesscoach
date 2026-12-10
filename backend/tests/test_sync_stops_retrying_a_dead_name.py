@@ -199,6 +199,70 @@ def test_a_live_platform_still_syncs_when_the_other_one_is_dead(monkeypatch):
     assert seen == ["lichess"]
 
 
+# --- what the connect page is told -------------------------------------------
+# The sync stopping is not enough on its own: the student still has to be told.
+# The connect form fills itself in from the stored names and treats a name it
+# already has as checked, so a dead stored name has to reach the page. These
+# cover platform_account.dead_links, which /auth/me carries.
+
+def test_a_dead_stored_name_is_reported_to_the_page():
+    doc = {"chess_com_username": "p",
+           "chesscom_link_state": {"state": "not_found", "username": "p"}}
+    assert pa.dead_links(doc) == [pa.CHESSCOM]
+
+
+def test_both_names_dead_are_both_reported():
+    doc = {
+        "chess_com_username": "p", "lichess_username": "u",
+        "chesscom_link_state": {"state": "not_found", "username": "p"},
+        "lichess_link_state": {"state": "not_found", "username": "u"},
+    }
+    assert sorted(pa.dead_links(doc)) == sorted([pa.CHESSCOM, pa.LICHESS])
+
+
+def test_a_state_left_over_from_a_name_since_corrected_is_not_reported():
+    # The whole reason this is name-scoped. Telling a student their good name
+    # is missing would be worse than saying nothing.
+    doc = {"chess_com_username": "hikaru",
+           "chesscom_link_state": {"state": "not_found", "username": "p"}}
+    assert pa.dead_links(doc) == []
+
+
+def test_a_name_the_platform_has_is_not_reported():
+    doc = {"chess_com_username": "hikaru",
+           "chesscom_link_state": {"state": "exists", "username": "hikaru"}}
+    assert pa.dead_links(doc) == []
+
+
+def test_a_student_with_no_link_state_at_all_gets_nothing():
+    assert pa.dead_links({"chess_com_username": "hikaru"}) == []
+    assert pa.dead_links({}) == []
+    assert pa.dead_links(None) == []
+
+
+def test_the_older_chesscom_username_field_is_read_too():
+    # Both spellings exist in prod. The state is keyed to the platform, not to
+    # whichever field that student's document happens to use.
+    doc = {"chesscom_username": "p",
+           "chesscom_link_state": {"state": "not_found", "username": "p"}}
+    assert pa.dead_links(doc) == [pa.CHESSCOM]
+
+
+def test_the_page_is_told_regardless_of_case():
+    doc = {"chess_com_username": "ExamplePlayer",
+           "chesscom_link_state": {"state": "not_found", "username": "exampleplayer"}}
+    assert pa.dead_links(doc) == [pa.CHESSCOM]
+
+
+def test_the_projection_asks_for_everything_dead_links_reads():
+    # /auth/me reads the user document once, with this projection. A field
+    # dead_links needs but the projection drops would silently report nothing.
+    needed = {"chesscom_link_state", "lichess_link_state"}
+    for fields in pa.USERNAME_FIELD.values():
+        needed.update(fields)
+    assert needed <= set(pa.LINK_STATE_PROJECTION)
+
+
 async def _noop():
     return None
 

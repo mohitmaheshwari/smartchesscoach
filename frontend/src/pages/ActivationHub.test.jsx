@@ -281,6 +281,60 @@ describe("the first lesson", () => {
     expect(el("chesscom-input").disabled).toBe(false);
   });
 
+  test("a saved name we know is dead is said plainly before anything is tried", async () => {
+    // One real student sat with "p" saved: the form filled itself in, called
+    // the name checked, skipped the check and failed at the import, which told
+    // them nothing. Requirement 1 of ad's three.
+    server["/auth/me"] = { user_id: "u1", chess_com_username: "p", dead_links: ["chess.com"] };
+    await open(<Onboarding />);
+    expect(el("connect-dead-name").textContent).toBe(
+      "I couldn\u2019t find your Chess.com account. Please check the spelling and give me the right name.");
+    // Nothing has run yet.
+    expect(calls("/settings/link-account")).toHaveLength(0);
+    expect(calls("/import-games")).toHaveLength(0);
+  });
+
+  test("a saved name we know is dead is checked again, not treated as linked", async () => {
+    server["/auth/me"] = { user_id: "u1", chess_com_username: "p", dead_links: ["chess.com"] };
+    await open(<Onboarding />);
+    // Submitted as it comes back, without retyping: that is the case that
+    // used to skip the check.
+    await click("connect-submit");
+    // The whole bug: a stored name used to skip the check entirely.
+    expect(bodies("/settings/link-account")).toEqual([
+      { platform: "chess.com", username: "p" },
+    ]);
+  });
+
+  test("one site importing while the other name is dead is a success with a note", async () => {
+    // Requirement 2. The student used to see only "I couldn't get any games
+    // for u on Lichess", with no sign their Chess.com games had just arrived.
+    server["/auth/me"] = {
+      user_id: "u1", chess_com_username: "exampleplayer",
+      lichess_username: "u", dead_links: ["lichess"],
+    };
+    server["/import-games"] = (o) =>
+      JSON.parse(o.body).platform === "lichess"
+        ? { detail: "Could not fetch Lichess games", status: 400 }
+        : { imported: 4, total_found: 4 };
+    await open(<Onboarding />);
+    // Submitted as the form comes back, with both saved names already in it.
+    await click("connect-submit");
+    expect(el("connect-problem")).toBeNull();
+    // Shown on the scene they land on, not on the form that just left.
+    expect(el("connect-note").textContent).toBe(
+      "I couldn\u2019t find your Lichess account, so I\u2019ve used your other games. You can fix that name in Settings.");
+    expect(text()).toContain("I have 4 of your recent games.");
+  });
+
+  test("both sites failing is still a failure", async () => {
+    server["/import-games"] = { detail: "Could not fetch", status: 400 };
+    await toConnect();
+    await connect();
+    expect(el("connect-problem").textContent).toContain("Check the spelling");
+    expect(finished()).toHaveLength(0);
+  });
+
   test("a name Chess.com does not have is refused in the server's own words", async () => {
     // What a real student sees now. The name is never saved, so no coaching
     // surface is left waiting on games that can never arrive.
