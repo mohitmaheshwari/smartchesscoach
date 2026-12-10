@@ -96,8 +96,7 @@ class TestTheOtherPartsFollow:
 class TestTheWhyButton:
     """GET /coach/why: the card's own reason, or nothing."""
 
-    @staticmethod
-    def _ask(monkeypatch, card, live):
+    def _ask(self, monkeypatch, card, live):
         import asyncio
         from types import SimpleNamespace
 
@@ -115,11 +114,18 @@ class TestTheWhyButton:
                                             is_user_move=True)]},
         }
 
+        noted = self.noted = []
+
         class _Db:
             def __getattr__(self, name):
                 async def find_one(*a, **k):
                     return docs.get(name)
-                return SimpleNamespace(find_one=find_one)
+
+                async def update_one(*a, **k):
+                    noted.append((name, a[1]))
+                return SimpleNamespace(find_one=find_one, update_one=update_one)
+
+            __getitem__ = __getattr__
 
         async def nothing(*a, **k):
             return None
@@ -160,6 +166,10 @@ class TestTheWhyButton:
         assert (out["better_move"], out["line"]) == ("a5", ["a5", "a6", "axb6", "axb5"])
         assert "text" not in out
         assert "[why_differs]" in caplog.text and "Rxf5" in caplog.text
+        (name, change), = self.noted
+        assert name == "why_queue"
+        assert change["$setOnInsert"]["status"] == "differs_from_card"
+        assert change["$set"]["differs"]["why"] == "After Rxf5, you lose a rook."
 
     @pytest.mark.parametrize("pv", [["a5", "a6"], ["a6"], ["a6", "Qh8"]])
     def test_the_line_starts_with_the_better_move(self, pv):
@@ -170,3 +180,53 @@ class TestTheWhyButton:
             "caption": "a5 was better — it attacks the bishop on b6."},
             "The bishop on b6 has to move.")
         assert out["text"] == "The bishop on b6 has to move."
+
+
+class TestTheRealReason:
+    """"It also hits X" gives way to the reason that holds up."""
+
+    FILLER = (" The same piece on a square that attacks more things is the better move.")
+
+    @pytest.mark.parametrize("fen,played,best,hits,pv_played,pv_best,said", [
+        # the knight wins a pawn; that it also looks at c6 is by the way
+        ("r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4", "Ng5", "Nxd4",
+         "knight on c6", ["Be7"], ["Nf6", "Nxc6"], "it wins the pawn on d4."),
+        # the knight hits the queen and a rook, not just a pawn
+        ("r1bq1r2/ppp1n1bk/3p2pp/5p2/2BpPN2/3P1N2/PPP2PPP/R2Q1RK1 w - - 0 13", "Nh3", "Ne6",
+         "pawn on c7", ["fxe4"], ["Bxe6", "Bxe6"],
+         "it attacks the queen on d8 and the rook on f8 at once."),
+        # the bishop was pinning the knight to the queen
+        ("r2qr1k1/5ppp/2pb1n2/ppn5/6b1/1PN2N1P/PB1P1PP1/RB1Q1RK1 b - - 2 16", "Be6", "Bh5",
+         "knight on f3", ["d4"], ["Bf5"], "it keeps their knight on f3 pinned to the queen."),
+    ])
+    def test_the_better_move(self, fen, played, best, hits, pv_played, pv_best, said):
+        was = f"{played} was a mistake. {best} was better — it also hits the {hits}." + self.FILLER
+        now = cr.reword(was, fen_before=fen, played_san=played, best_san=best,
+                        pv_after_played=pv_played, pv_after_best=pv_best)
+        assert now["caption"] == f"{played} was a mistake. {best} was better — {said}"
+
+    def test_what_the_move_lost(self):
+        now = cr.reword(
+            "Be3 was a mistake. Bb2 was better — it also hits the pawn on g7." + self.FILLER,
+            fen_before="4n3/6pk/4n2p/2p5/1pP1P3/1P4Q1/7P/2Bq1BK1 w - - 2 39",
+            played_san="Be3", best_san="Bb2", pv_after_played=["Qxb3"], pv_after_best=[])
+        assert now["caption"] == (
+            "Be3 was a mistake. It blocks your queen from guarding the pawn on b3, "
+            "so Qxb3 takes it. Bb2 was better.")
+
+    def test_a_knight_with_nowhere_to_go(self):
+        fen = "r2r2k1/2p1bp2/p1n2p1p/1p1Pp3/4N3/1B1R4/PP3PPP/3R2K1 b - - 0 21"
+        r = cr.real_reason(fen, "Nb4", "Nd4", ["Rg3+", "Kf8", "a3"], [])
+        assert r["kind"] == "trapped"
+        assert r["played"] == "a3 attacks your knight on b4, and it has nowhere safe to go."
+
+    def test_without_a_reason_the_better_move_stays_and_the_filler_goes(self):
+        now = cr.reword(
+            "Qe5 loses to Nh6+. Qe6 was better — it also hits the pawn on c4." + self.FILLER,
+            fen_before="2r1r1k1/3n1p1p/pp1q2p1/2p2NQ1/2Pp4/3P1R1P/PP4P1/R5K1 b - - 3 25",
+            played_san="Qe5", best_san="Qe6", pv_after_played=["Nh6+"], pv_after_best=["Nh6+"])
+        assert (now["kind"], now["caption"]) == (None, "Qe5 loses to Nh6+. Qe6 was better.")
+
+    def test_another_caption_is_left_alone(self):
+        assert cr.reword("Qe6 was better — it castles.", fen_before=PIRC, played_san="Qc3",
+                         best_san="a5", pv_after_played=[], pv_after_best=[]) is None

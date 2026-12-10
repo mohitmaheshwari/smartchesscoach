@@ -1552,7 +1552,7 @@ async def get_move_why(
     card_caption = (card.get("caption") or "").strip()
     _better = target.get("best_move")
 
-    def _if_it_agrees(answer: dict) -> dict:
+    async def _if_it_agrees(answer: dict) -> dict:
         if opponent or not card_caption or card_reason.same_reason(
                 card_caption, answer.get("text"),
                 played_san=played_san, best_san=_better):
@@ -1561,6 +1561,11 @@ async def get_move_why(
             "game_id": game_id, "move_number": move_number, "played": played_san,
             "better": _better, "fen": fen_before, "card": card_caption,
             "why": answer.get("text")}, ensure_ascii=False))
+        from services.why_queue import note_differs
+        await note_differs(
+            db, fen_before=fen_before, played_san=played_san, game_id=game_id,
+            move_number=move_number, user_id=user.user_id, better=_better,
+            card=card_caption, why=answer.get("text"))
         return {"found": False, "reason": "differs_from_card", "better_move": _better,
                 "line": card_reason.better_line(
                     fen_before, _better, target.get("pv_after_best") or []),
@@ -1637,7 +1642,7 @@ async def get_move_why(
             result["played_san"] = played_san
             result["fen_before"] = fen_before
             await _attach_words(result, result.get("facts"), rating=rating)
-            return _if_it_agrees(result)
+            return await _if_it_agrees(result)
         if differential and differential.get("reason") in NO_FALLBACK_REASONS:
             # The differential has a verdict the old path would contradict:
             # the move is the engine's own choice, or the better move allows
@@ -1740,7 +1745,7 @@ async def get_move_why(
         facts = build_resolver_facts(SimpleNamespace(**punishment), played_san,
                                      mover_is_user=not opponent)
         await _attach_words(result, facts, rating=rating)
-    return _if_it_agrees(result)
+    return await _if_it_agrees(result)
 
 
 async def _attach_words(result: dict, facts, *, rating) -> None:
