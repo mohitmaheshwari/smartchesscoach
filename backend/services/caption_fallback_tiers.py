@@ -303,6 +303,9 @@ def tier23_caption(facts: Dict[str, Any], flagged_mistake: bool = False) -> Tupl
         return (f"A calm move that keeps {poss} position solid." + _suf + _eval_suffix(facts),
                 "R_TIER3_calm")
 
+    if facts.get("played_san") and facts.get("played_san") == facts.get("best_move_san"):
+        return f"{facts['played_san']} was the best move here.", "R_TIER3_best_move"
+
     # cp is high but no detector fired — be honest, don't claim "solid".
     return (f"{sub} reposition{'' if sub=='You' else 's'} the {piece}; a more active "
             f"try was available here.", "R_TIER3_quiet_slip")

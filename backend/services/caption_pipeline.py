@@ -7616,7 +7616,9 @@ def _say_the_move_is_undone(undone, mover_is_user, chasers=None):
         chase = " or ".join(chasers)
         return (f"{chase} chases the {piece} away, so it goes back to {home}. "
                 f"The move loses time.")
-    return (f"{whose} {piece} comes straight back to {home}. "
+    # Not "comes straight back to e6" about a bishop that has just left e6: the
+    # card is read beside the move it played, and nobody has gone back yet.
+    return (f"{whose} {piece} was better on {home}. "
             f"The move loses time.")
 
 
@@ -9046,7 +9048,11 @@ def build_move_teaching_decision(
             _f["opp_reply_traps_piece"] = True
         if (_f.get("opp_reply_traps_piece") and _f.get("opp_trapped_piece")
                 and (caption_facts.get("played_move_traps_piece")
-                     or _card_is_about(_f.get("opp_trapped_square")))):
+                     or (_card_is_about(_f.get("opp_trapped_square"))
+                         # Naming the square is not enough: a pinned queen
+                         # is not a trapped one.
+                         and _re_pb.search(r"\btrap|\bnowhere\b|no safe square|\bescape",
+                                           _rendered_caption)))):
             # Teach the GEOMETRY, not a counting chore. "Count its escape
             # squares" is bookkeeping — slow, mechanical, and it transfers
             # nothing. What transfers is the shape that MAKES the count small,
@@ -9071,9 +9077,8 @@ def build_move_teaching_decision(
                         "are all covered, something took them away — find what, "
                         "and the same trap works again.")
             elif _piece == "queen":
-                _cue = ("A queen is not trapped by the edge — she is trapped by "
-                        "her own pieces blocking the way home. Before she goes "
-                        "deep, look at the retreat, not the target.")
+                _cue = ("Even a queen can be trapped. Before she goes deep, "
+                        "look for her way back, not only at the target.")
             elif _piece == "bishop":
                 _cue = ("A bishop only ever sees one colour. Enemy pawns fixed on "
                         "that colour can take every square it owns at once.")
@@ -10030,7 +10035,7 @@ def build_move_teaching_decision(
             _ct_named = bool(_ct_sq) and bool(_re_pb.search(
                 r"(?<![A-Za-z0-9])" + _re_pb.escape(_ct_sq) + r"(?![A-Za-z0-9])",
                 _ct_cap))
-            if (_ct_named
+            if (_ct_named and inputs.mover_is_user  # "You attack" is about the student
                     and not caption_facts.get("is_checkmate")):
                 # Short on purpose. The word cap cuts at the LAST
                 # sentence boundary, so a long append is the first thing

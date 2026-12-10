@@ -1287,7 +1287,7 @@ def _tidy(text: str, before: chess.Board, best: Optional[chess.Move]) -> str:
 
 # "Your rook comes straight back to e8. The move loses time."
 _BACK = re.compile(r"^(?:\S+(?: or \S+)* chases the \w+ away, so it goes back to [a-h][1-8]\."
-                   r"|Your \w+ comes straight back to [a-h][1-8]\.) The move loses time\.\s*")
+                   r"|Your \w+ (?:comes straight back to|was better on) [a-h][1-8]\.) The move loses time\.\s*")
 
 
 def _came_back_at_once(before, played, best, pv_after_played, better: Optional[Dict]) -> bool:
@@ -1571,7 +1571,7 @@ def already_decided(caption: Optional[str], better: Optional[int], played: Optio
 
 # Reasons too small to leave on a card whose move let a forced mate go.
 _SMALL_BESIDE_MATE = re.compile(
-    r"out of danger|gives check, forcing|comes straight back|runs into|come in with check"
+    r"out of danger|gives check, forcing|comes straight back|was better on|runs into|come in with check"
     r"|keeps checking|passed pawn with check")
 
 

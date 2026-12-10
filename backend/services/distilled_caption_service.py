@@ -497,6 +497,15 @@ def _subtype(board, mv):
     return None
 
 
+def _minor_homes(board):
+    """Squares where the side to move still has a knight or bishop at home."""
+    rank = 0 if board.turn == chess.WHITE else 7
+    return [sq for file, kind in ((1, chess.KNIGHT), (2, chess.BISHOP),
+                                  (5, chess.BISHOP), (6, chess.KNIGHT))
+            for sq in (chess.square(file, rank),)
+            if board.piece_at(sq) == chess.Piece(kind, board.turn)]
+
+
 def _good_caption(inp):
     """Good-move (cp<100) teaching caption + verify. Returns caption or None."""
     fb = inp.fen_before; san = inp.played_san
@@ -574,6 +583,15 @@ def _good_caption(inp):
     pc = b.piece_at(mv.from_square)
     piece = P.get(pc.piece_type, "piece") if pc else "piece"
     to_sq = chess.square_name(mv.to_square)
+    if mv.promotion and not b.is_capture(mv):
+        new = P.get(mv.promotion, "piece")
+        taken_by = next((P.get(_after.piece_at(m.from_square).piece_type, "piece")
+                         for m in _after.legal_moves if m.to_square == mv.to_square), None)
+        if is_user:
+            return ("good_promotes", f"Your pawn reached the end of the board and became a {new}."
+                    + (f" Their {taken_by} can take it." if taken_by else ""))
+        return ("opp_promotes", f"Their pawn reached the end of the board and became a {new}."
+                + (f" Your {taken_by} can take it." if taken_by else ""))
     if san in ("O-O", "O-O-O"):
         gt = "castle"
     elif b.is_capture(mv):
@@ -610,9 +628,19 @@ def _good_caption(inp):
             gt = st
         elif pc and pc.piece_type == chess.PAWN:
             gt = "pawn"
-        elif pc and pc.piece_type in (chess.KNIGHT, chess.BISHOP) and chess.square_rank(mv.from_square) in (0, 7):
+        elif mv.from_square in _minor_homes(b):
             gt = "develop"
         else:
+            gt = "other"
+        # "Bring your other pieces out first" needs one that is still at home.
+        opening = bool(_minor_homes(b))
+        # "Eyes a target" needs a target the rook can see.
+        sees = _after.attacks(mv.to_square) & _after.occupied_co[_after.turn] & ~_after.kings
+        if (not opening and gt in ("space", "pawn")
+                or not opening and is_user and gt == "centralize"
+                or gt == "rook_activity" and not sees):
+            if is_user or gt in ("space", "pawn"):
+                return None, None        # the pipeline's own words stand
             gt = "other"
     tmpl = TSET.get(gt) or TSET.get("other")
     if not tmpl:
@@ -735,6 +763,10 @@ def _trap_caption(inp):
     return (caption, "facts:traps_piece")
 
 
+# One pawn up on one square is often won back on another, so no claim is made.
+A_PIECE_AHEAD = 150
+
+
 def _facts_caption(inp):
     """Why-Now Coach Layer (proof slice): consume the CANONICAL verified facts from
     caption_facts (single-source — do NOT recompute) to produce a POSITION-SPECIFIC
@@ -755,41 +787,66 @@ def _facts_caption(inp):
     cap = f.get("captured_piece_type")
     if not cap:
         return None
-    san = inp.played_san
-    # WHO CAN TAKE BACK. The facts are measured on the board AFTER the move
-    # (caption_facts: attackers_on_target = _attackers_of(board_after, opp_color)),
-    # so after a capture the recapturers live in ATTACKERS -- "defenders" there
-    # means our own pieces guarding the square we just landed on. Reading the
-    # defender list made every capture of a guarded piece look free: measured
-    # 2026-09-14, 198 of 414 "wins it for nothing" captions were false, the
-    # piece could be recaptured. Mohit flagged Bxf6 on a knight guarded twice
-    # (fb_6a7c9f8823ac).
-    #
-    # The RAW list is deliberate, not the SEE-filtered one: a student looking at
-    # the board sees the bishop that can recapture, whether or not taking back is
-    # objectively best. Claiming "nothing guards it" while a defender sits there
-    # is the falsehood being fixed.
-    defs = f.get("attackers_on_target") or []
-    # net-material guard: a capture while BEHIND is restoring lost material (a
-    # recapture/trade), not "free" — even if nothing guards the square this ply.
+    # WHO CAN TAKE BACK is read from the legal moves on the board AFTER the
+    # capture. Not from the pieces that look at the square: a king cannot take
+    # a guarded queen, and a pinned piece cannot take at all. (Before that it
+    # was our own defenders by mistake, and called 198 of 414 guarded pieces
+    # free: fb_6a7c9f8823ac.)
     try:
-        _b = chess.Board(inp.fen_before)
-        behind = (_material(_b, _b.turn) - _material(_b, not _b.turn)) <= -100
+        board = chess.Board(inp.fen_before)
+        move = board.parse_san(inp.played_san)
     except Exception:
-        behind = False
-    if behind:
-        return ((f"{san} takes the {cap} back to level the material — an even trade. Count both sides before you swap.", "facts:recapture")
-                if is_user else
-                (f"{san} takes your {cap} to level the material — an even trade.", "facts:opp_recapture"))
+        return None
+    after = board.copy(stack=False)
+    after.push(move)
+    if after.is_checkmate() or after.is_stalemate():
+        return None                      # the pipeline says that, and better
+    from services.caption_facts import legal_exchange_gain
+    takers = []
+    for reply in after.legal_moves:
+        if reply.to_square == move.to_square and after.is_capture(reply):
+            name = P.get(after.piece_at(reply.from_square).piece_type, "piece")
+            if name not in takers:
+                takers.append(name)
+    san = inp.played_san
+    gain = legal_exchange_gain(board, move.to_square, board.turn, first_move=move)
+    ours = P.get(board.piece_type_at(move.from_square), "piece")
+    # A piece taken back was lost a move earlier: neither "free" nor "even".
+    history = list(getattr(inp, "move_history_san", []) or [])
+    last = str(history[-1] if history else getattr(inp, "prev_move_san", None) or "")
+    back = "x" in last and last.rstrip("+#").split("=")[0].endswith(chess.square_name(move.to_square))
+    level = _material(after, True) == _material(after, False)
     if is_user:
-        if not defs:
-            return (f"{san} wins the {cap} for nothing — nothing of theirs guards it. When an enemy piece sits with no defender, take it.", "facts:capture_free")
-        dn = " and ".join(f"their {p}" for _, p in defs[:2])
+        dn = " and ".join(f"their {p}" for p in takers[:2])
+        if back:
+            rest = (f" T{dn[1:]} can take again, so count both sides before you swap." if takers
+                    else " Now both sides have the same amount left." if level
+                    else " Nothing of theirs can take again.")
+            return (f"{san} takes back. Their {cap} comes off the board.{rest}", "facts:recapture")
+        if not takers:
+            return (f"{san} wins the {cap} for nothing — nothing of theirs can take back. When an enemy piece sits with no defender, take it.", "facts:capture_free")
+        if gain >= A_PIECE_AHEAD:
+            return (f"{san} takes the {cap}. T{dn[1:]} can take back, but you still come out ahead.", "facts:capture_ahead")
+        if gain < -50:
+            return (f"{san} gives up your {ours} for the {cap}, because {dn} can take back. Before you give up more than you take, look further ahead.", "facts:sacrifice")
+        if gain > 50:
+            return (f"{san} takes the {cap}, and {dn} can take back. Count attackers and defenders before you swap.", "facts:trade_pawn")
         return (f"{san} takes the {cap}, but {dn} can take back — so it is an even trade. Count attackers and defenders before you swap.", "facts:trade")
     # opponent captured the student's piece
-    if not defs:
+    dn = " and ".join(f"your {p}" for p in takers[:2])
+    if back:
+        rest = (f" Y{dn[1:]} can take again, so count both sides first." if takers
+                else " Now both sides have the same amount left." if level
+                else " Nothing of yours can take again.")
+        return (f"{san} takes back. Your {cap} comes off the board.{rest}", "facts:opp_recapture")
+    if not takers:
         return (f"{san} takes your {cap} and nothing takes back. Before each move, check that your pieces are guarded.", "facts:opp_capture_free")
-    dn = " and ".join(f"your {p}" for _, p in defs[:2])
+    if gain >= A_PIECE_AHEAD:
+        return (f"{san} takes your {cap}. Y{dn[1:]} can take back, but they still come out ahead.", "facts:opp_capture_ahead")
+    if gain < -50:
+        return (f"{san} takes your {cap}, but {dn} can take back, and their {ours} is worth more. Look for a trick before you take it.", "facts:opp_sacrifice")
+    if gain > 50:
+        return (f"{san} takes your {cap}, and {dn} can take back. Count both sides before you take.", "facts:opp_trade_pawn")
     return (f"{san} takes your {cap}, but {dn} can take back — an even trade. Recapture to keep material level.", "facts:opp_trade")
 
 
@@ -800,6 +857,9 @@ def try_distilled_caption(inp) -> Optional[Tuple[str, str]]:
     try:
         cp = inp.cp_loss or 0
         result = None
+        # Nothing here is worth saying over "Checkmate."
+        if str(inp.played_san or "").endswith("#"):
+            return None
         # Opening identity first: a book move that completes a named opening is
         # taught by NAME (Sicilian/Italian/...) — more valuable than a generic
         # move-type caption. Only for non-mistakes; a blunder's coaching wins.
