@@ -12,7 +12,7 @@ Board only: no engine, no model, no database.
 """
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
 import chess
 
@@ -21,6 +21,11 @@ _VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.
 # How far down, in pawns, that side must stay before the piece was lost. A
 # knight for a pawn is a knight lost; a rook for a bishop is not a rook lost.
 _STAYS_DOWN = {"knight": 2, "bishop": 2, "rook": 3, "queen": 5}
+
+
+# This few moves from the capture on, counting it, a line can stop just before
+# the piece comes back, so what that side threatens there counts as well.
+_SHORT = 4
 
 
 def _ahead(board: chess.Board, side: chess.Color) -> int:
@@ -35,23 +40,37 @@ def _can_win_now(board: chess.Board) -> int:
     return max((legal_exchange_gain(board, sq, board.turn) for sq in squares), default=0) // 100
 
 
+LOST = "lost"                  # the best play leaves that side down the piece
+NOT_LOST = "not_lost"          # the best play gives it back, or it was a trade
+CANNOT_TELL = "cannot_tell"    # no line, or one that stops too soon, or a mate
+
+
 def piece_lost(
     fen_before: str,
     line: Sequence[str],
     taken_at: int = 1,
 ) -> Optional[str]:
-    """"knight", "bishop", "rook" or "queen" when the side that loses the piece
-    taken at `line[taken_at]` really loses it, else None.
+    """The name of the piece really lost at `line[taken_at]`, else None."""
+    verdict, name = lost_or_not(fen_before, line, taken_at)
+    return name if verdict == LOST else None
 
-    `line` is the move played and the stored best play after it, in SAN, from
-    `fen_before`. `taken_at` is where the piece is taken: 1 is the answer to the
-    move played. A line that cannot be read proves nothing. The line matters:
-    pass all of it, because a short one proves little and a claim is then made
-    only when nothing on the board can be taken back.
+
+def lost_or_not(
+    fen_before: str,
+    line: Sequence[str],
+    taken_at: int = 1,
+) -> Tuple[str, Optional[str]]:
+    """(LOST | NOT_LOST | CANNOT_TELL, the piece taken at `line[taken_at]`).
+
+    `line` is the move played and all of the stored best play after it, in SAN,
+    from `fen_before`. `taken_at` is where the piece is taken: 1 is the answer
+    to the move played, 0 is the move itself. The side judged is the one whose
+    piece is taken there. The piece is None when nothing but a pawn is.
     """
     moves = [str(san).strip() for san in line or [] if str(san).strip()]
-    if not 0 <= taken_at < len(moves):
-        return None
+    # One answer to the capture at least: without it the line says nothing.
+    if taken_at < 0 or len(moves) < taken_at + 2:
+        return CANNOT_TELL, None
     try:
         board = chess.Board(fen_before)
         played = []
@@ -59,9 +78,10 @@ def piece_lost(
             move = board.parse_san(san)
             played.append((move, board.is_capture(move)))
             board.push(move)
+        mate = board.is_checkmate()
         board = chess.Board(fen_before)
     except ValueError:
-        return None
+        return CANNOT_TELL, None
 
     name = side = None
     start = {color: _ahead(board, color) for color in chess.COLORS}
@@ -71,7 +91,9 @@ def piece_lost(
             taken = board.piece_at(move.to_square)
             name = chess.piece_name(taken.piece_type) if taken else None
             if name not in _STAYS_DOWN:
-                return None
+                return CANNOT_TELL, None
+            if mate:
+                return CANNOT_TELL, name      # a mate is not about the piece
             side = taken.color
         board.push(move)
         if side is None or i <= taken_at or i == len(played) - 1:
@@ -80,8 +102,17 @@ def piece_lost(
         if board.turn != side and not played[i + 1][1]:
             down.append(start[side] - _ahead(board, side))
 
+    need = _STAYS_DOWN[name]
     at_the_end = start[side] - _ahead(board, side)
-    if board.turn == side:
-        at_the_end -= _can_win_now(board)
-    down.append(at_the_end)
-    return name if min(down) >= _STAYS_DOWN[name] else None
+    if down and min(down) < need:
+        return NOT_LOST, name
+    if at_the_end < need:
+        # The line stops on that side's own capture, and it can be answered.
+        answered = board.turn != side and at_the_end + _can_win_now(board) >= need
+        return (CANNOT_TELL if answered else NOT_LOST), name
+    # The line stops there, and something is about to be taken back.
+    if board.turn != side and len(played) - taken_at <= _SHORT and not board.is_check():
+        board.push(chess.Move.null())
+    if board.turn == side and at_the_end - _can_win_now(board) < need:
+        return CANNOT_TELL, name
+    return LOST, name

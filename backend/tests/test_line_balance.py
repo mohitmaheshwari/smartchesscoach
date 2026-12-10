@@ -1,7 +1,7 @@
 """A piece is lost only when the best play after the move leaves them down."""
 import chess
 
-from services.line_balance import piece_lost
+from services.line_balance import CANNOT_TELL, LOST, NOT_LOST, lost_or_not, piece_lost
 
 
 def fen_after(*moves):
@@ -17,12 +17,12 @@ BEST = ["Nxe5", "Nxe5", "Bb2", "Ned7", "Bxf6", "Bxf6", "Bxa8", "Qxa8", "Qb3", "Q
 
 
 def test_a_piece_won_back_elsewhere_was_not_lost():
-    assert piece_lost(FROM_A_GAME, BEST) is None
+    assert lost_or_not(FROM_A_GAME, BEST) == (NOT_LOST, "knight")
 
 
-def test_nor_when_the_line_stops_before_it_is_won_back():
-    # Bxa8 is on the board, and nothing has to be read into the future to see it.
-    assert piece_lost(FROM_A_GAME, BEST[:2]) is None
+def test_nor_is_it_known_when_the_line_stops_before_it_is_won_back():
+    for stops in (3, 4, 5):                       # Bxa8 is there to be played
+        assert lost_or_not(FROM_A_GAME, BEST[:stops]) == (CANNOT_TELL, "knight")
 
 
 def test_a_rook_given_for_a_rook_and_a_pawn_is_not_a_rook_lost():
@@ -35,7 +35,7 @@ def test_a_queen_that_nothing_comes_back_for_was_lost():
     fen = "q3k2r/4bppp/6n1/8/3PP3/P5P1/5P1P/3Q1RK1 w k - 1 22"
     line = ["Qa4+", "Qxa4", "Re1", "O-O", "h4", "h5", "Rb1", "Kh8", "Kg2", "Qxd4", "Rb5", "Qxe4+", "Kg1"]
     assert piece_lost(fen, line) == "queen"
-    assert piece_lost(fen, line[:2]) == "queen"
+    assert piece_lost(fen, line[:3]) == "queen"
 
 
 def test_an_even_trade_is_not_a_loss():
@@ -50,12 +50,12 @@ def test_one_pawn_for_the_knight_is_still_a_knight_lost():
 
 def test_the_piece_can_be_taken_later_in_the_line():
     fen = "rnb1kb1r/pppp3p/5P2/8/4B3/3P2q1/PPP5/RNBQ1K1R b kq - 0 12"
-    assert piece_lost(fen, ["Bc5", "Qh5+", "Kd8", "Qxc5", "d6"], taken_at=3) == "bishop"
+    assert piece_lost(fen, ["Bc5", "Qh5+", "Kd8", "Qxc5", "h6", "Nc3"], taken_at=3) == "bishop"
 
 
 def test_the_opponents_piece_is_judged_the_same_way():
     fen = fen_after("e4", "e5", "Nf3")
-    assert piece_lost(fen, ["Qh4", "Nxh4"]) == "queen"
+    assert piece_lost(fen, ["Qh4", "Nxh4", "Nc6"]) == "queen"
 
 
 def test_what_cannot_be_read_proves_nothing():
@@ -64,4 +64,28 @@ def test_what_cannot_be_read_proves_nothing():
     assert piece_lost(fen, ["Qh5"]) is None
     assert piece_lost(fen, ["Qh5", "Qxh5"]) is None           # not a legal move
     assert piece_lost("not a board", ["Qh5", "Nc6"]) is None
-    assert piece_lost(fen, ["Qh5", "Nc6"]) is None            # nothing is taken
+    assert piece_lost(fen, ["Qh5", "Nc6", "Nf3"]) is None     # nothing is taken
+
+
+def test_the_move_itself_can_be_the_capture():
+    """A free piece the student could have taken: the side judged is the
+    opponent, whose piece it is."""
+    fen = fen_after("e4", "e5", "Nf3", "Qh4")
+    assert lost_or_not(fen, ["Nxh4", "Nc6", "Nf3"], taken_at=0) == (LOST, "queen")
+    guarded = fen_after("e4", "e5", "Nf3", "Nc6", "Bb5", "a6")
+    assert lost_or_not(guarded, ["Bxc6", "dxc6", "O-O"], taken_at=0) == (NOT_LOST, "knight")
+
+
+def test_not_lost_and_not_known_are_two_answers():
+    fen = fen_after("e4", "e5", "Qh5", "Nc6")
+    assert lost_or_not(fen, ["Qxe5+", "Nxe5"]) == (CANNOT_TELL, None)   # nothing after it
+    assert lost_or_not(fen, []) == (CANNOT_TELL, None)
+    mate = fen_after("e4", "e5", "Bc4", "Nc6", "Qh5", "Nd4")
+    line = ["Bxf7+", "Ke7", "Qxe5#"]
+    assert lost_or_not(mate, line, taken_at=2) == (CANNOT_TELL, None)
+    back_rank = "6k1/5ppp/8/8/8/8/r4PPP/1R1Q2K1 w - - 0 1"
+    assert lost_or_not(back_rank, ["h3", "Ra1", "Qd8#"], taken_at=1)[0] == CANNOT_TELL
+    given = "r5k1/5ppp/8/8/8/8/5PPP/R2R2K1 w - - 0 1"
+    assert lost_or_not(given, ["Rxa8#", "h6"], taken_at=0)[0] == CANNOT_TELL
+    queen_for_mate = "3q2k1/5ppp/8/8/8/8/3Q1PPP/3R2K1 w - - 0 1"
+    assert lost_or_not(queen_for_mate, ["Qxd8#"], taken_at=0)[0] == CANNOT_TELL
