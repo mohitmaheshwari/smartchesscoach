@@ -1062,6 +1062,52 @@ def _review_match_payload(
     }
 
 
+def _focus_handled_in_game(
+    rows: list[Dict[str, Any]], quality_id: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    """The student's own good moves at his focus, where the board proves them.
+
+    Two focuses have an exact proof of doing it right: playing a checkmate, and
+    putting pieces only on squares where they were safe. Anything else is left
+    unsaid. A row without the proof is not evidence of anything.
+    """
+    if quality_id == "gap:missed_tactic:missed_mate":
+        for row in rows:
+            chance = (row.get("tactic_opportunity") or {}).get("mate_in_one") or {}
+            if chance.get("eligible") is True and chance.get("fires") is False:
+                return {
+                    "move": {
+                        "move_number": row.get("move_number"),
+                        "move_san": row.get("move_san"),
+                        "detector_quality_id": chance.get("quality_id"),
+                    },
+                    "found": f"You found checkmate with {row.get('move_san')}.",
+                }
+        return None
+
+    if quality_id == "gap:piece_safety:destination_safety_exact":
+        tested = 0
+        for row in rows:
+            fact = row.get("destination_safety_exact") or {}
+            if fact.get("derivation_status") != "ok":
+                return None
+            if fact.get("eligible") is not True:
+                continue
+            loss = fact.get("net_material_loss_cp")
+            if not isinstance(loss, (int, float)) or loss > 0:
+                return None
+            tested += 1
+        if tested:
+            return {
+                "move": None,
+                "found": (
+                    "Every piece you moved to a square where it could be "
+                    "taken was safe there."
+                ),
+            }
+    return None
+
+
 async def _build_review_surface_context(
     db,
     user_id: str,
@@ -1079,6 +1125,18 @@ async def _build_review_surface_context(
             "message": "Open a game to compare it with your current focus.",
         }
 
+    if str(primary.get("instruction_source") or "").startswith("game_read"):
+        # The words on the page are the habit's, the detector is the focus's.
+        # Moves found by one say nothing about the other.
+        return {
+            "game_id": game_id,
+            "focus_evidence_state": "not_compared",
+            "primary_matches": [],
+            "handled_matches": [],
+            "supporting_matches": [],
+            "message": None,
+        }
+
     rows = await db.move_observations.find(
         {"user_id": user_id, "game_id": game_id},
         {
@@ -1088,6 +1146,8 @@ async def _build_review_surface_context(
             "missed_pattern": 1,
             "subtype": 1,
             "severity": 1,
+            "tactic_opportunity.mate_in_one": 1,
+            "destination_safety_exact": 1,
         },
     ).to_list(length=None)
 
@@ -1132,24 +1192,36 @@ async def _build_review_surface_context(
     primary_matches.sort(key=sort_key)
     supporting_matches.sort(key=sort_key)
 
-    if primary_matches:
+    # Only misses used to be read here, and a game with none was told "what
+    # you're working on didn't come up" -- said of a game won by the very
+    # checkmate the student is learning to look for. Finding no miss is not
+    # evidence that nothing came up, so with no proof either way say nothing.
+    handled = _focus_handled_in_game(rows, primary_quality_id)
+    handled_move = (handled or {}).get("move")
+    if primary_matches and handled_move:
+        state = "observed"
+        message = (
+            f"{handled['found']} You missed an earlier chance, so look at "
+            "that again."
+        )
+    elif primary_matches:
         state = "observed"
         message = (
             "Your current check showed up in this game. Review these moves, "
             "then repeat the same check in later games until it becomes part "
             "of your thinking."
         )
+    elif handled:
+        state = "handled"
+        message = f"{handled['found']} That is what you are working on."
     else:
         state = "not_observed"
-        message = (
-            "What you're working on didn't come up in this game. "
-            "That does not mean the problem is fixed, so keep doing the same "
-            "check in your next games."
-        )
+        message = None
     return {
         "game_id": game_id,
         "focus_evidence_state": state,
         "primary_matches": primary_matches,
+        "handled_matches": [handled_move] if handled_move else [],
         "supporting_matches": supporting_matches,
         "message": message,
     }

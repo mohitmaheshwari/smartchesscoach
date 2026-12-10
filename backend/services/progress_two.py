@@ -392,8 +392,32 @@ def _strength(page: Mapping[str, Any]) -> List[List[Any]]:
     return []
 
 
+def says_back(here: Mapping[str, Any],
+              elsewhere: Sequence[Mapping[str, Any]] = ()) -> List[str]:
+    """What the coach says once he has answered, in Home 2's own words.
+
+    Not a second copy of the teaching: the line that takes his answer and the
+    habit behind the mistake are `home_two_student`'s, because the student is
+    one person and the coach does not keep two vocabularies for him.
+
+    `elsewhere` is the moment Home 2 is showing tonight. When that moment is
+    about the same habit, saying it again here is the second time he has
+    heard it this evening, so this page takes his answer and the step under
+    it sends him to the game instead (ad, 10 Dec).
+    """
+    from services import home_two_student as h2
+
+    mine = h2.habit(here)
+    there = elsewhere[0] if elsewhere else None
+    # Only when Home 2 really has a talk to say it in.
+    if there and h2.habit(there) == mine and h2.turns_for(there):
+        return [h2.HEARD_TYPED]
+    return [h2.HEARD_TYPED, mine]
+
+
 def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
-            moments: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+            moments: Sequence[Mapping[str, Any]],
+            elsewhere: Sequence[Mapping[str, Any]] = ()) -> Optional[Dict[str, Any]]:
     """The whole story, or None when his games do not give one yet.
 
     Pure: everything it says comes from the three arguments.
@@ -424,6 +448,10 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
             "question": f"When you played {san} there, what were you looking at? "
                         "Tell me what you remember thinking.",
             "placeholder": "A few words is plenty.",
+            # What the coach says back. It does not depend on his words, so
+            # it rides with the question rather than costing a second read
+            # of his games when he answers.
+            "reply": says_back(shown, elsewhere),
         },
         # One step off this page, and it is a game: the board above already
         # carries "Open your game on ...", so the thing left to offer is the
@@ -508,6 +536,7 @@ async def story(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
     page: Dict[str, Any] = {}
     evidence: Dict[str, Any] = {}
     moments: List[Dict[str, Any]] = []
+    elsewhere: List[Dict[str, Any]] = []
     try:
         page = await progress_student.build(db, user_id) or {}
     except Exception as exc:                                   # noqa: BLE001
@@ -526,7 +555,7 @@ async def story(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
                                skip=[key_of(one) for one in elsewhere])
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: moments unavailable (%s)", str(exc)[:160])
-    return compose(page, evidence, moments)
+    return compose(page, evidence, moments, elsewhere)
 
 
 async def save_said(db: Any, user_id: str, question_id: str,

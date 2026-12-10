@@ -90,7 +90,7 @@ function Next({ todo }) {
 function Ask({ ask, todo, onSend }) {
   const [said, setSaid] = useState("");
   const [state, setState] = useState("open");          // open | sending | sent | failed
-  const [thanks, setThanks] = useState("");
+  const [reply, setReply] = useState([]);
 
   const send = async (e) => {
     e.preventDefault();
@@ -98,7 +98,14 @@ function Ask({ ask, todo, onSend }) {
     setState("sending");
     try {
       const back = await onSend(ask.id, said.trim());
-      setThanks((back && back.thanks) || "Thank you — I have that now.");
+      /* What the coach says back comes with the question, because it is the
+         coach's own words about this student's moment and does not depend on
+         what he typed. A receipt from the server is the fallback, and before
+         this it was all there was: "Thank you — I have that now." to anything
+         at all (ad, 10 Dec). */
+      const lines = (ask.reply || []).filter(Boolean);
+      setReply(lines.length ? lines
+        : [(back && back.thanks) || "Thank you — I have that now."]);
       setState("sent");
     } catch {
       setState("failed");
@@ -110,7 +117,11 @@ function Ask({ ask, todo, onSend }) {
       <div className="mt-10" data-testid="progress-two-ask">
         <p className="cg-editorial text-lead leading-relaxed text-foreground">{ask.question}</p>
         <p className="mt-3 text-body italic text-muted-foreground">“{said.trim()}”</p>
-        <p className="mt-3 text-body text-foreground">{thanks}</p>
+        <div className="mt-3 space-y-3" data-testid="progress-two-reply">
+          {reply.map((line) => (
+            <p key={line} className="text-body leading-relaxed text-foreground">{line}</p>
+          ))}
+        </div>
         <Next todo={todo} />
       </div>
     );
