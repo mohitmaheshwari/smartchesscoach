@@ -46,6 +46,7 @@ MAX_TOKENS = 6000           # a reasoning model bills its thinking here too
 TRIES = 2
 LONGEST_LETTER, SHORTEST_LETTER = 190, 45      # words
 COPIED_RUN = 9              # words in a row taken from a note
+RECITED_MOMENT = 24         # ...except a moment note, which the letter must name
 
 LLM = Callable[..., Awaitable[str]]
 
@@ -257,6 +258,7 @@ _ALL_FINE_RX = re.compile(
 _CLOCK_RX = re.compile(
     r"\bclock\b|\b(?:ran|run|running|runs) out of time\b|\btime (?:ran|runs|running) out\b|\bout of time\b|"
     r"\btime (?:left|trouble)\b|\bon time\b|\b(?:short|low) on time\b|\byour time\b|\btimed out\b|\bflagg?ed\b", re.I)
+_RAN_OUT_RX = re.compile(r"\btime (?:ran|runs) out\b|\bran out of time\b|\bout of time\b|\bflagg?ed\b", re.I)
 _DATE_RX = re.compile(
     r"\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December)\b", re.I)
 # No _HE_RX. "his rook was loose on that file, and you saw it" is the coach
@@ -378,9 +380,13 @@ def _left_out(texts: Sequence[str], notes: Mapping[str, Mapping[str, Any]]) -> L
     """Two things a letter owes the student whenever the notes hold them."""
     whole = " ".join(texts).replace("’", "'")
     out = []
-    clock = [n for id, n in notes.items() if id.startswith("time.")]
+    # Only a note that says the time actually RAN OUT is owed a sentence. A
+    # note that they finish with time to spare is worth having, but making the
+    # letter carry it too crowded out everything else and sent five of six
+    # students to `plain`.
+    clock = [n for id, n in notes.items() if id.startswith("time.") and _RAN_OUT_RX.search(n["text"])]
     if clock and not _CLOCK_RX.search(whole):
-        out.append(f"It does not say what the clock is doing, and a note says it: \"{clock[0]['text']}\" "
+        out.append(f"It does not say that their time ran out, and a note says it: \"{clock[0]['text']}\" "
                    "Say it as a plain fact. It is not what they are working on.")
     moments = [n for id, n in notes.items() if id.startswith("moment.")]
     if moments:
@@ -452,14 +458,22 @@ def violations(payload: Mapping[str, Any], brief: Mapping[str, Any]) -> List[str
     out += _unsupported_comfort(texts, notes, work)
     out += _left_out(texts, notes)
 
-    run = {" ".join(w[i:i + COPIED_RUN]) for n in notes.values() for s in (n["text"], n.get("may_mean") or "")
-           for w in [_words(s)] for i in range(max(0, len(w) - COPIED_RUN + 1))}
-    for text in texts:
+    # A moment note is mostly the name of a thing that happened -- the day, the
+    # colour, the opening, the move. The letter is now REQUIRED to say one of
+    # those, so holding it to the ordinary nine-word run turned every letter
+    # into "it reads a note out" and dropped all six students to `plain`. A
+    # moment may be named; it still may not be recited.
+    def runs(text: str, length: int) -> set:
         w = _words(text)
-        if any(" ".join(w[i:i + COPIED_RUN]) in run for i in range(max(0, len(w) - COPIED_RUN + 1))):
-            out.append("It reads a note out word for word. Those words are printed below it already: say what they add "
-                       "up to.")
-            break
+        return {" ".join(w[i:i + length]) for i in range(max(0, len(w) - length + 1))}
+
+    grounds = [(runs(source, length), length)
+               for note in notes.values()
+               for length in [RECITED_MOMENT if note["id"].startswith("moment.") else COPIED_RUN]
+               for source in (note["text"], note.get("may_mean") or "")]
+    if any(runs(text, length) & ground for text in texts for ground, length in grounds):
+        out.append("It reads a note out word for word. Those words are printed below it already: say what they add "
+                   "up to.")
     return out
 
 
@@ -687,7 +701,11 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         paragraphs.append(f"{start} {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
     if not paragraphs:
         return None
-    return {"title": next((n["headline"] for n in (good, trouble, well, went) if n and n.get("headline")), None),
+    # The difficulty first, because it is the one headline that differs between
+    # students: photographed 2026-12-10, five of six plain letters were titled
+    # "You keep playing when the game has gone against you", which is the
+    # generic strength note nearly everyone has.
+    return {"title": next((n["headline"] for n in (trouble, good, well, went) if n and n.get("headline")), None),
             "paragraphs": [" ".join(p.split()) for p in paragraphs],
             "from": [n["id"] for n in (good, trouble, well, went, clock) if n], "cards": {}}
 

@@ -295,7 +295,9 @@ def test_hard_positions_are_told_as_they_happened_and_never_as_a_reason():
         # The coach asks when there is a move of his to look at, not when a share is low.
         asks, bad = card["what_it_may_mean"], [r for r in card["at"] if not r["good"]]
         assert (asks is not None) == bool(bad), card["key"]
-        assert asks is None or asks.endswith("Shall we look at one together?")
+        # The offer is now kept for the two cards most worth opening; the rest
+        # say what they see and stop. Either way it never trails off.
+        assert asks is None or asks.endswith((".", "?"))
     assert not any(f["kind"] == "difficulty" for f in got["facts"])
 
 
@@ -720,7 +722,15 @@ def test_the_clock_is_said_whenever_a_note_says_it():
                            "text": "In 2 of the games you lost, your time ran out while you were still all right "
                                    "on the board.",
                            "may_mean": None, "other": None, "card": False, "background": False, "new": False})
-    assert any("what the clock is doing" in v for v in jn.violations(GOOD, brief))
+    assert any("their time ran out" in v for v in jn.violations(GOOD, brief))
+    # A note that says they finish with time to spare is not owed a sentence:
+    # requiring that one too crowded the letter out and sent five of six
+    # students to the plain letter.
+    spare = copy.deepcopy(brief)
+    spare["notes"][-1] = {**spare["notes"][-1], "id": "time.unused",
+                          "text": "You lost 29 games over the board, and in 28 of them you still had more than "
+                                  "half your time left."}
+    assert jn.violations(GOOD, spare) == []
     said = copy.deepcopy(GOOD)
     said["paragraphs"][1]["text"] += " Twice your time ran out while the board was still fine."
     said["paragraphs"][1]["from"].append("time.flag")
@@ -733,10 +743,13 @@ def test_only_the_two_cards_most_worth_opening_offer_to_look():
     """Photographed 2026-12-10: nine cards down the page all ended the same way."""
     games, rows = student(60)
     got = j.gather_facts(games, rows, games, objective=SAFETY)
-    asks = [c for c in got["cards"] if "look at one together" in str(c.get("may_mean") or "")]
-    assert len(asks) <= j.MOST_ASKS and all(c.get("at") for c in asks)
-    # Nothing left behind as a bare shrug.
-    assert all(len(str(c["may_mean"])) > 20 for c in got["cards"] if c.get("may_mean"))
+    said = [str(c.get("what_it_may_mean") or "") for c in got["cards"]]
+    asks = [c for c in got["cards"] if "look at one together" in str(c.get("what_it_may_mean") or "")]
+    # There has to be something to cap, or this test proves nothing: the first
+    # version of it read the wrong field and passed on an empty list.
+    assert len(got["cards"]) > j.MOST_ASKS and any(said)
+    assert 0 < len(asks) <= j.MOST_ASKS and all(c.get("at") for c in asks)
+    assert all(len(s) > 20 for s in said if s)       # nothing left as a bare shrug
 
 
 # --------------------------------------------------------------------------
@@ -1179,6 +1192,10 @@ def test_when_the_games_cannot_be_read_the_last_letter_still_shows():
 
 
 def test_a_first_visit_shows_a_plain_letter_and_the_cards(monkeypatch):
+    # The five-second budget is the product's, not this test's: building these
+    # sixty fixture games takes about 4.2s here, so on a loaded machine the
+    # test was failing as a stopwatch race and saying nothing about the page.
+    monkeypatch.setattr(j, "FIRST_LOOK_S", 120.0)
     monkeypatch.setattr(j, "_start", lambda *a: True)
     out = asyncio.run(j.for_page(DB(), "u1", base()))
     assert out["note"]["status"] == "plain" and out["note"]["updating"] is True and out["player"] and out["charts"]

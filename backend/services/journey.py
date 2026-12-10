@@ -176,17 +176,22 @@ _ASK_RX = re.compile(r"\s*(?:Shall we look at one together\?|Let's look at one t
 
 
 def ask_at_most_twice(cards: Sequence[Dict[str, Any]]) -> None:
-    """Leave the offer on the two heaviest cards that have a board to open."""
-    able = [c for c in cards if _ASK_RX.search(str(c.get("may_mean") or "")) and c.get("at")]
+    """Leave the offer on the two heaviest cards that have a board to open.
+
+    The field is `what_it_may_mean`: a card is not shaped like a fact note
+    (journey_evidence._card). Reading `may_mean` here did nothing at all and
+    the test that was meant to catch it passed on an empty list.
+    """
+    able = [c for c in cards if _ASK_RX.search(str(c.get("what_it_may_mean") or "")) and c.get("at")]
     keep = {id(c) for c in sorted(able, key=lambda c: -c["weight"])[:MOST_ASKS]}
     for card in cards:
-        said = str(card.get("may_mean") or "")
+        said = str(card.get("what_it_may_mean") or "")
         if not _ASK_RX.search(said) or id(card) in keep:
             continue
         left = _ASK_RX.sub("", said).strip()
         # "I'm not sure why." on its own is a shrug. Either it says something
         # without the offer, or it says nothing and goes.
-        card["may_mean"] = left if len(left) > 20 else None
+        card["what_it_may_mean"] = left if len(left) > 20 else None
 
 
 def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Row], *,
