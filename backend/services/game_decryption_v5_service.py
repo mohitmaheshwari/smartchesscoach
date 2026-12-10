@@ -213,7 +213,8 @@ def _v5_line_steps(fen_before, played_san, best_san, pv_played, pv_best):
     return out or None
 
 
-V5_COACHING_VERSION = 250  # v250 (2026-11-27): a personalized-review card that read a stored engine line aloud ("After Qd2, the line is Qd2, Nc4, Qc1, Ba3, Rd2. When every recapture is counted, you give up a rook, a bishop, and a knight..." -- five moves with no capture in them, then a count of pieces taken further down) now carries teaching.explain_from_engine, and the card asks the why engine for the reason instead and shows its words (PersonalizedReviewCoach EngineReason, /coach/why). Mohit on that card: "this just tells the line straight up, we have an engine that should be called and should call LLM for translating to english". The three line-reading kinds are exchange_sequence, missed_material_opportunity and missed_forced_mate (game_review_event_adapter _LINE_READING_KINDS). When the engine finds no reason the card names the better move and says it cannot put the reason into words yet; the stored line, its principle and its arrows are not shown. The bump is what puts the flag on stored reviews. Scope: docs/why_shared_answer_scope.md. v249 (2026-11-13): a proved tactic leads a fault card. When a board prover (services/tactic_tags.py: Lichess precision 96-100%, 49 of 49 hand-checked tags true) confirms the move missed or allowed a fork, mate, back-rank mate, free piece, discovered attack, pin or skewer that happens on the move itself, the caption says exactly that from the prover's pieces and squares (services/tactic_caption.py) and keeps the card's lesson ending, with arrows from the same squares. See tests/test_tactic_caption.py. v248 (2026-11-13): stored model captions (gpt-6-luna, written at analysis time) no longer reach the card. Every one of the 87 shown on Mohit's 8 newest reviews was read against its board: 32 true, 22 weak, 33 wrong (38%) -- whose piece it is, moves narrated backwards, wins that are not there, "a fine move" on a blunder, leaked prompt text. framework.decide drops them unless REVIEW_STORED_MODEL_CAPTIONS=1. Dry run on those 8 reviews: 78 of 93 such cards keep the pipeline's rule text, 15 go bare or empty (to be filled by board-proved captions). See tests/test_caption_follows_card_grade.py. v247 (2026-11-13): an opponent mistake card whose words name no move of ours and that draws nothing gets one sentence naming our best answer and what it does ("Your best answer is Qb8+: it checks the king."), drawn from the same board check (caption_pipeline.opponent_answer_named over _reply_attack_arrows). Mohit, asked whether to rewrite the caption or always draw the reply: "best of both". Quiet answers get nothing; a card already naming our move keeps its one recommendation. Dry run on 8 reviews: 3 captions gain the sentence; opponent mistake cards with an arrow 40 -> 44 of 52 across v246+v247. Scope: docs/opponent_answer_named_scope.md. v246 (2026-11-13): an opponent card's arrows follow the words it ships with. Mohit: "game review doesn't build arrows when opponent makes mistake". The pipeline chose an opponent card's picture from its own caption, and the review service then replaced the caption (stored model sentence, verify-softened sentence) without choosing again, so 3c8d0751 29.Bxb7 read "it lets Qg5+ come in with check" over an empty board. caption_pipeline.repick_opponent_arrows runs where the card is written: a card with no arrows gets the reply the shipped words name (the next position's best move or the first move of the line, legal on the board shown); a card with arrows keeps them unless the words name THEIR better move with the same letters as our reply (7.Nf3: "instead of e6" was White's e5-e6, the arrow drew Black's e7-e6). Dry run on 8 reviews: 4 opponent cards gain a picture, 1 loses a contradicting one, nothing else changes. See tests/test_opponent_arrows_follow_the_shipped_words.py. v245 (2026-11-12): the 2026-11-06 "captions read the whole line" work, rebased onto v244 after Mohit chose to bring it up to date before the board-meaning caption build; its own record is the v241 entry below (241 was never deployed). v244 (2026-11-12): three caption bugs found by reading all 56 mistake and blunder cards of six reviews. (1) The reply-gap sentence "That lets them play X" was appended after "Y was better here" and read as the better move's consequence ("Rxe7 was better here. That lets them play Qxe1 with check", 7286e2f5 m26, where Rxe7 removes the queen); it now names the played move when the card already named the better one. (2) "X is fine -- you're still winning" under a Mistake badge now reads "X keeps you winning, but it was not the best move". (3) A stored model caption is checked on the card's board before it replaces the card's text (services/caption_side_check.py): whose piece is on the square, whether the move really left it unguarded, and no "is fine" under a mistake or worse. Dry run on the six reviews: 11 of 132 cards change, all intended. See tests/test_caption_side_check.py. v243 (2026-11-11): a card graded good no longer shows a mistake sentence written at analysis time. Mohit on 4...Bc5 (badge Good, caption "Bc5 misses that chance"): "it's not a bad move, but captions suggest it as a bad move". The worker wrote a fault caption for every 40cp+ move; the card grades with the player's level filter. Measured: 574 of 10,557 user cards in 300 recent reviews. Now one grade decides both: the worker grades with services.severity (classify_severity + level_softened + min_cp_explain_for_rating, the card's own rules) and writes a "fine move, X was a little better" line for a good move; framework.decide drops a stored sentence whose kind disagrees with the card's grade; the narrator/floor block keys off the grade, not raw cp. v242 (2026-11-10): a loose-piece card names the move that really keeps the piece, and the square it is really kept on. Mohit's game 8bf001ce move 8 read "Qf3 left your queen on f3 available. Their knight on e5 could win it with Nxf3+. Bxe6 would have kept the queen on f3." The queen stood on d1 until Qf3 moved it, so every other move kept it there, and Bxe6 was only the first legal move tried -- a bishop given for a pawn -- while the engine's Bd2 keeps it too. caption_facts._material_loss_avoidable_with now tries the engine's move first, then a move that leaves nothing hanging; the cause carries avoidable_keeps_on and affected_from, and the adapter says "Before Qf3, your queen was safe on d1. Bd2 would have kept it there." (241 is taken by the unmerged claude/why-queue and claude/caption-line-claims branches.) See tests/test_legal_material_loss_attribution.py. v240 (2026-11-05): the cards are built from the position the PGN says the game began in. The replay loop started from chess.Board(), the standard start, so a lichess "From Position" game (thematic arenas carry [Variant "From Position"], [FEN "..."], [SetUp "1"]) or a Chess960 game diverged at ply 0: no card's fen_before matched an engine row, so every card came out good / 0 cp / silent, with no caption and no why button, and the SANs were taken on the wrong board ("hxh4", "Qxc2", "Bxe3" on 10c92688, moves Mohit never played). Mohit on that game, a Benoni arena the engine faulted on 7 of his 12 moves (Bd2 and O-O-O at 405 and 433 cp): "why no caption and analysis here?". Found 2026-11-02 on 679afe44 (46 games, 11 users then; 53 analysed games across 13 users today), applied now that he said go. game.board() at the replay; the three SAN-history replays of board.move_stack (book gate, opponent-move history, caption history) go through _san_history, which starts from board.root(); whose move it is comes from board.turn, as on the engine side. The affected games are regenerated by scripts/regen_specific_games.py right after the deploy; the bump catches anything that list missed. v239 (2026-11-05): the book-move gate checks the move, not the opening. Mohit on 5e68fc88 move 6, a card reading "Be2 was a mistake. Be3 was better. That lets them take the knight on f3 with Bxf3." under a Mistake badge and with no why button: "it doesn't show why bad button?". The stored card carried severity=good and severity_canonical=good at 113 cp: is_book_opening_move had withdrawn both, because its first check asked detect_opening_from_moves about the sequence and that detector names an opening from a fixed PREFIX (e4 d5 is already "Scandinavian"), so every move after the prefix at up to 120 cp was "book" -- Nb5 passed in the same position. The caption pipeline never sees that override for its words (severity_override reaches the Socratic and shape gates only), so the sentence and the badge, which leads with the caption's word, kept saying mistake while the why button, which reads the two grades, stayed away. Measured on the stored cards: 20,139 games, 129,506 of our cards in the first 13 plies, 653 graded good at 30+ cp; the old check had called 550 of them book, the repaired check (opening_mastery.known_line_covers: the whole sequence, candidate included, must sit inside a line the theory file holds) keeps 25, Check 2 (named opening, first 8 plies) keeps 346, Check 3 keeps 11, and 267 are released -- all at plies 8-12, 153 of them 30-59 cp, 32 of them 100-120 cp, 40 with a caption that already called them a fault. The released cards join the population the 2026-10-28 why button was built for: the grade stands, the practical tier still softens the badge, and the player can ask. The frontend half of the same fix (moveSeverity.js gradeOf also reads caption_severity_word, so a card that SAYS mistake always offers the button) ships with it. See tests/test_book_move_gate.py. v238 (2026-10-29): the card's severity_canonical is the GATED tier, so the UI stops resurrecting grades the pipeline withdrew. The card ships two grades: `severity`, which passes five sanity gates, and `severity_canonical`, which was re-derived from raw cp_loss at the card dict and passed none. The UI prefers canonical whenever severity reads good (frontend/src/lib/moveSeverity.js gradeOf, added 2026-10-28 for the real case where practical softening files an inaccuracy under good), so best-move-equals-played, mate delivered, mate still forced, forced recapture and book move were each undone on the way to the screen. Traced live on game_74fdbd74c468 by intercepting compute_severity_for_move: m44 Qh1# is checkmate, the helper returns good/good with played_is_mate=True, and the card carried severity_canonical="blunder" -- the player is told they blundered on the move that won the game. m28 Nc4 is the engine's own top move, helper returns context/good with best==played, card carried "inaccuracy". The fix keeps the two kinds of gate apart: a sanity gate (the engine did not fault this move) moves canonical too, a presentation gate (practical softening, the rating-band adaptive suppression) deliberately does not, because reaching past it is that field's purpose. See tests/test_canonical_severity_respects_gates.py. v237 (2026-10-28): the board animates on a contradiction, not on every card. Mohit on the v236 rule, which fired wherever the caption named a better move: "if you show it on all moves, it might just irritate user". Measured, he is right -- 481 cards over 62 games, 7.8 a game, 18 of 61 cards in his own game, and 72.6% of them one ply long, which is a board that lurches for no reason. His rule is narrower and better: "a bigger piece is taking up a smaller defended piece and stockfish suggests it really as a top move". That capture loses material on the square, so the engine calling it best IS the signal; Nxe4 is the shape, a knight taking a pawn the c3 knight guards. _v5_tactic_trigger computes it on the board and ships as tactic_trigger on the card, and the review page gates on nothing else. 87 cards over 201 games, 0.43 a game, in 55 of 201 games. The negative control is his too: a first pass used "smaller piece" without the defended test and put "Qxa1 -- a1 has no defender, so you win a free rook" in front of him, which he rejected -- "this is exchanging queen, no tactic". Winning loose material is counting, not tactics. Known from the same measurement and NOT addressed here: only 14 of the 87 have a fork to draw, 44 of 87 are lines that never bring the material back, and the same recommendation repeats on consecutive cards when the player keeps missing it -- Nxh3+ fires at moves 19, 20 and 21 of one game, so the same line animates three times. All three are his call after he reviews on real games. See tests/test_tactic_trigger.py.
+V5_COACHING_VERSION = 251  # v251 (2026-12-10): an opening card is read off the position (services/opening_intro.py), not picked by the move's name. Mohit on a Pirc: 1.e4 d6 2.d4 said "Philidor-style ... blocked behind the d6 and e5 pawns" with no pawn on e5.
+# v250 (2026-11-27): a personalized-review card that read a stored engine line aloud ("After Qd2, the line is Qd2, Nc4, Qc1, Ba3, Rd2. When every recapture is counted, you give up a rook, a bishop, and a knight..." -- five moves with no capture in them, then a count of pieces taken further down) now carries teaching.explain_from_engine, and the card asks the why engine for the reason instead and shows its words (PersonalizedReviewCoach EngineReason, /coach/why). Mohit on that card: "this just tells the line straight up, we have an engine that should be called and should call LLM for translating to english". The three line-reading kinds are exchange_sequence, missed_material_opportunity and missed_forced_mate (game_review_event_adapter _LINE_READING_KINDS). When the engine finds no reason the card names the better move and says it cannot put the reason into words yet; the stored line, its principle and its arrows are not shown. The bump is what puts the flag on stored reviews. Scope: docs/why_shared_answer_scope.md. v249 (2026-11-13): a proved tactic leads a fault card. When a board prover (services/tactic_tags.py: Lichess precision 96-100%, 49 of 49 hand-checked tags true) confirms the move missed or allowed a fork, mate, back-rank mate, free piece, discovered attack, pin or skewer that happens on the move itself, the caption says exactly that from the prover's pieces and squares (services/tactic_caption.py) and keeps the card's lesson ending, with arrows from the same squares. See tests/test_tactic_caption.py. v248 (2026-11-13): stored model captions (gpt-6-luna, written at analysis time) no longer reach the card. Every one of the 87 shown on Mohit's 8 newest reviews was read against its board: 32 true, 22 weak, 33 wrong (38%) -- whose piece it is, moves narrated backwards, wins that are not there, "a fine move" on a blunder, leaked prompt text. framework.decide drops them unless REVIEW_STORED_MODEL_CAPTIONS=1. Dry run on those 8 reviews: 78 of 93 such cards keep the pipeline's rule text, 15 go bare or empty (to be filled by board-proved captions). See tests/test_caption_follows_card_grade.py. v247 (2026-11-13): an opponent mistake card whose words name no move of ours and that draws nothing gets one sentence naming our best answer and what it does ("Your best answer is Qb8+: it checks the king."), drawn from the same board check (caption_pipeline.opponent_answer_named over _reply_attack_arrows). Mohit, asked whether to rewrite the caption or always draw the reply: "best of both". Quiet answers get nothing; a card already naming our move keeps its one recommendation. Dry run on 8 reviews: 3 captions gain the sentence; opponent mistake cards with an arrow 40 -> 44 of 52 across v246+v247. Scope: docs/opponent_answer_named_scope.md. v246 (2026-11-13): an opponent card's arrows follow the words it ships with. Mohit: "game review doesn't build arrows when opponent makes mistake". The pipeline chose an opponent card's picture from its own caption, and the review service then replaced the caption (stored model sentence, verify-softened sentence) without choosing again, so 3c8d0751 29.Bxb7 read "it lets Qg5+ come in with check" over an empty board. caption_pipeline.repick_opponent_arrows runs where the card is written: a card with no arrows gets the reply the shipped words name (the next position's best move or the first move of the line, legal on the board shown); a card with arrows keeps them unless the words name THEIR better move with the same letters as our reply (7.Nf3: "instead of e6" was White's e5-e6, the arrow drew Black's e7-e6). Dry run on 8 reviews: 4 opponent cards gain a picture, 1 loses a contradicting one, nothing else changes. See tests/test_opponent_arrows_follow_the_shipped_words.py. v245 (2026-11-12): the 2026-11-06 "captions read the whole line" work, rebased onto v244 after Mohit chose to bring it up to date before the board-meaning caption build; its own record is the v241 entry below (241 was never deployed). v244 (2026-11-12): three caption bugs found by reading all 56 mistake and blunder cards of six reviews. (1) The reply-gap sentence "That lets them play X" was appended after "Y was better here" and read as the better move's consequence ("Rxe7 was better here. That lets them play Qxe1 with check", 7286e2f5 m26, where Rxe7 removes the queen); it now names the played move when the card already named the better one. (2) "X is fine -- you're still winning" under a Mistake badge now reads "X keeps you winning, but it was not the best move". (3) A stored model caption is checked on the card's board before it replaces the card's text (services/caption_side_check.py): whose piece is on the square, whether the move really left it unguarded, and no "is fine" under a mistake or worse. Dry run on the six reviews: 11 of 132 cards change, all intended. See tests/test_caption_side_check.py. v243 (2026-11-11): a card graded good no longer shows a mistake sentence written at analysis time. Mohit on 4...Bc5 (badge Good, caption "Bc5 misses that chance"): "it's not a bad move, but captions suggest it as a bad move". The worker wrote a fault caption for every 40cp+ move; the card grades with the player's level filter. Measured: 574 of 10,557 user cards in 300 recent reviews. Now one grade decides both: the worker grades with services.severity (classify_severity + level_softened + min_cp_explain_for_rating, the card's own rules) and writes a "fine move, X was a little better" line for a good move; framework.decide drops a stored sentence whose kind disagrees with the card's grade; the narrator/floor block keys off the grade, not raw cp. v242 (2026-11-10): a loose-piece card names the move that really keeps the piece, and the square it is really kept on. Mohit's game 8bf001ce move 8 read "Qf3 left your queen on f3 available. Their knight on e5 could win it with Nxf3+. Bxe6 would have kept the queen on f3." The queen stood on d1 until Qf3 moved it, so every other move kept it there, and Bxe6 was only the first legal move tried -- a bishop given for a pawn -- while the engine's Bd2 keeps it too. caption_facts._material_loss_avoidable_with now tries the engine's move first, then a move that leaves nothing hanging; the cause carries avoidable_keeps_on and affected_from, and the adapter says "Before Qf3, your queen was safe on d1. Bd2 would have kept it there." (241 is taken by the unmerged claude/why-queue and claude/caption-line-claims branches.) See tests/test_legal_material_loss_attribution.py. v240 (2026-11-05): the cards are built from the position the PGN says the game began in. The replay loop started from chess.Board(), the standard start, so a lichess "From Position" game (thematic arenas carry [Variant "From Position"], [FEN "..."], [SetUp "1"]) or a Chess960 game diverged at ply 0: no card's fen_before matched an engine row, so every card came out good / 0 cp / silent, with no caption and no why button, and the SANs were taken on the wrong board ("hxh4", "Qxc2", "Bxe3" on 10c92688, moves Mohit never played). Mohit on that game, a Benoni arena the engine faulted on 7 of his 12 moves (Bd2 and O-O-O at 405 and 433 cp): "why no caption and analysis here?". Found 2026-11-02 on 679afe44 (46 games, 11 users then; 53 analysed games across 13 users today), applied now that he said go. game.board() at the replay; the three SAN-history replays of board.move_stack (book gate, opponent-move history, caption history) go through _san_history, which starts from board.root(); whose move it is comes from board.turn, as on the engine side. The affected games are regenerated by scripts/regen_specific_games.py right after the deploy; the bump catches anything that list missed. v239 (2026-11-05): the book-move gate checks the move, not the opening. Mohit on 5e68fc88 move 6, a card reading "Be2 was a mistake. Be3 was better. That lets them take the knight on f3 with Bxf3." under a Mistake badge and with no why button: "it doesn't show why bad button?". The stored card carried severity=good and severity_canonical=good at 113 cp: is_book_opening_move had withdrawn both, because its first check asked detect_opening_from_moves about the sequence and that detector names an opening from a fixed PREFIX (e4 d5 is already "Scandinavian"), so every move after the prefix at up to 120 cp was "book" -- Nb5 passed in the same position. The caption pipeline never sees that override for its words (severity_override reaches the Socratic and shape gates only), so the sentence and the badge, which leads with the caption's word, kept saying mistake while the why button, which reads the two grades, stayed away. Measured on the stored cards: 20,139 games, 129,506 of our cards in the first 13 plies, 653 graded good at 30+ cp; the old check had called 550 of them book, the repaired check (opening_mastery.known_line_covers: the whole sequence, candidate included, must sit inside a line the theory file holds) keeps 25, Check 2 (named opening, first 8 plies) keeps 346, Check 3 keeps 11, and 267 are released -- all at plies 8-12, 153 of them 30-59 cp, 32 of them 100-120 cp, 40 with a caption that already called them a fault. The released cards join the population the 2026-10-28 why button was built for: the grade stands, the practical tier still softens the badge, and the player can ask. The frontend half of the same fix (moveSeverity.js gradeOf also reads caption_severity_word, so a card that SAYS mistake always offers the button) ships with it. See tests/test_book_move_gate.py. v238 (2026-10-29): the card's severity_canonical is the GATED tier, so the UI stops resurrecting grades the pipeline withdrew. The card ships two grades: `severity`, which passes five sanity gates, and `severity_canonical`, which was re-derived from raw cp_loss at the card dict and passed none. The UI prefers canonical whenever severity reads good (frontend/src/lib/moveSeverity.js gradeOf, added 2026-10-28 for the real case where practical softening files an inaccuracy under good), so best-move-equals-played, mate delivered, mate still forced, forced recapture and book move were each undone on the way to the screen. Traced live on game_74fdbd74c468 by intercepting compute_severity_for_move: m44 Qh1# is checkmate, the helper returns good/good with played_is_mate=True, and the card carried severity_canonical="blunder" -- the player is told they blundered on the move that won the game. m28 Nc4 is the engine's own top move, helper returns context/good with best==played, card carried "inaccuracy". The fix keeps the two kinds of gate apart: a sanity gate (the engine did not fault this move) moves canonical too, a presentation gate (practical softening, the rating-band adaptive suppression) deliberately does not, because reaching past it is that field's purpose. See tests/test_canonical_severity_respects_gates.py. v237 (2026-10-28): the board animates on a contradiction, not on every card. Mohit on the v236 rule, which fired wherever the caption named a better move: "if you show it on all moves, it might just irritate user". Measured, he is right -- 481 cards over 62 games, 7.8 a game, 18 of 61 cards in his own game, and 72.6% of them one ply long, which is a board that lurches for no reason. His rule is narrower and better: "a bigger piece is taking up a smaller defended piece and stockfish suggests it really as a top move". That capture loses material on the square, so the engine calling it best IS the signal; Nxe4 is the shape, a knight taking a pawn the c3 knight guards. _v5_tactic_trigger computes it on the board and ships as tactic_trigger on the card, and the review page gates on nothing else. 87 cards over 201 games, 0.43 a game, in 55 of 201 games. The negative control is his too: a first pass used "smaller piece" without the defended test and put "Qxa1 -- a1 has no defender, so you win a free rook" in front of him, which he rejected -- "this is exchanging queen, no tactic". Winning loose material is counting, not tactics. Known from the same measurement and NOT addressed here: only 14 of the 87 have a fork to draw, 44 of 87 are lines that never bring the material back, and the same recommendation repeats on consecutive cards when the player keeps missing it -- Nxh3+ fires at moves 19, 20 and 21 of one game, so the same line animates three times. All three are his call after he reviews on real games. See tests/test_tactic_trigger.py.
 # v241 (2026-11-06): captions read the whole line (docs/caption_line_reasoning_scope.md). Mohit on 3628ebef move 32, Rxe7 against Re6+: "why is this a mistake?", then "why did the UI caption didn't show the right when we saw it??". The card read "Rxe7 is a serious mistake. Re6+ was better -- it gives check, forcing your opponent to respond. When you spot a forcing move, check your opponent's response three moves deep before playing. That lets them take the rook on e7 with Qxe7." Three causes, three fixes. (1) The verifier judged "Re6+ was better -- it also hits the knight on e7" on the board after Rxe7, where the player's own rook stands on e7, and threw the sentence away; a relation claim in the clause about the better move is now proved on the board that move is played on, and must survive the opponent's first reply in the stored line (narrator_claim_verifier.best_move_relation_proves; tests/test_best_move_relation_claim_board.py). The floor sentence "Your opponent takes the X" names the piece the move itself took, not the piece the reply takes (9a1bc553 m21 said knight for a bishop). (2) The one-ply "That lets them take the X on Y with Z" named the first capture of an exchange and nothing after it; on ten of 38 current mistake cards probed it framed an even trade as a loss. The material half of the reply gap is now the exchange ledger read along both stored lines with the Why button's claim rules, on a mistake or worse; the check half stays one ply deep (caption_facts._reply_gap; tests/test_reply_gap.py). The ledger's two wording defects are fixed with it (the series sentence words the line's own net; a group names every piece that fell on its square). (3) Check first, take second: when both moves take the same piece on the same square, the king takes back after the played move and has stepped away after the better move's check, the card says so ("Rxe7 ends with their king taking back on e7. Re6+ was better -- it makes their king step away first, and then Rxe7 wins the knight with nothing to take back. Check first, take second.") and the Why button names the king instead of "picking up their knight on e7 for free" (services/reasoning/check_first.py; tests/test_reasoning_check_first.py, tests/test_check_first_caption.py). Measured on 20,259 games: 524 user cards have the shape, the family fires on 32, every one read against its line; 466 are silent because the recapture is not the king's. v240 (2026-11-05): the cards are built from the position the PGN says the game began in. The replay loop started from chess.Board(), the standard start, so a lichess "From Position" game (thematic arenas carry [Variant "From Position"], [FEN "..."], [SetUp "1"]) or a Chess960 game diverged at ply 0: no card's fen_before matched an engine row, so every card came out good / 0 cp / silent, with no caption and no why button, and the SANs were taken on the wrong board ("hxh4", "Qxc2", "Bxe3" on 10c92688, moves Mohit never played). Mohit on that game, a Benoni arena the engine faulted on 7 of his 12 moves (Bd2 and O-O-O at 405 and 433 cp): "why no caption and analysis here?". Found 2026-11-02 on 679afe44 (46 games, 11 users then; 53 analysed games across 13 users today), applied now that he said go. game.board() at the replay; the three SAN-history replays of board.move_stack (book gate, opponent-move history, caption history) go through _san_history, which starts from board.root(); whose move it is comes from board.turn, as on the engine side. The affected games are regenerated by scripts/regen_specific_games.py right after the deploy; the bump catches anything that list missed. v239 (2026-11-05): the book-move gate checks the move, not the opening. Mohit on 5e68fc88 move 6, a card reading "Be2 was a mistake. Be3 was better. That lets them take the knight on f3 with Bxf3." under a Mistake badge and with no why button: "it doesn't show why bad button?". The stored card carried severity=good and severity_canonical=good at 113 cp: is_book_opening_move had withdrawn both, because its first check asked detect_opening_from_moves about the sequence and that detector names an opening from a fixed PREFIX (e4 d5 is already "Scandinavian"), so every move after the prefix at up to 120 cp was "book" -- Nb5 passed in the same position. The caption pipeline never sees that override for its words (severity_override reaches the Socratic and shape gates only), so the sentence and the badge, which leads with the caption's word, kept saying mistake while the why button, which reads the two grades, stayed away. Measured on the stored cards: 20,139 games, 129,506 of our cards in the first 13 plies, 653 graded good at 30+ cp; the old check had called 550 of them book, the repaired check (opening_mastery.known_line_covers: the whole sequence, candidate included, must sit inside a line the theory file holds) keeps 25, Check 2 (named opening, first 8 plies) keeps 346, Check 3 keeps 11, and 267 are released -- all at plies 8-12, 153 of them 30-59 cp, 32 of them 100-120 cp, 40 with a caption that already called them a fault. The released cards join the population the 2026-10-28 why button was built for: the grade stands, the practical tier still softens the badge, and the player can ask. The frontend half of the same fix (moveSeverity.js gradeOf also reads caption_severity_word, so a card that SAYS mistake always offers the button) ships with it. See tests/test_book_move_gate.py. v238 (2026-10-29): the card's severity_canonical is the GATED tier, so the UI stops resurrecting grades the pipeline withdrew. The card ships two grades: `severity`, which passes five sanity gates, and `severity_canonical`, which was re-derived from raw cp_loss at the card dict and passed none. The UI prefers canonical whenever severity reads good (frontend/src/lib/moveSeverity.js gradeOf, added 2026-10-28 for the real case where practical softening files an inaccuracy under good), so best-move-equals-played, mate delivered, mate still forced, forced recapture and book move were each undone on the way to the screen. Traced live on game_74fdbd74c468 by intercepting compute_severity_for_move: m44 Qh1# is checkmate, the helper returns good/good with played_is_mate=True, and the card carried severity_canonical="blunder" -- the player is told they blundered on the move that won the game. m28 Nc4 is the engine's own top move, helper returns context/good with best==played, card carried "inaccuracy". The fix keeps the two kinds of gate apart: a sanity gate (the engine did not fault this move) moves canonical too, a presentation gate (practical softening, the rating-band adaptive suppression) deliberately does not, because reaching past it is that field's purpose. See tests/test_canonical_severity_respects_gates.py. v237 (2026-10-28): the board animates on a contradiction, not on every card. Mohit on the v236 rule, which fired wherever the caption named a better move: "if you show it on all moves, it might just irritate user". Measured, he is right -- 481 cards over 62 games, 7.8 a game, 18 of 61 cards in his own game, and 72.6% of them one ply long, which is a board that lurches for no reason. His rule is narrower and better: "a bigger piece is taking up a smaller defended piece and stockfish suggests it really as a top move". That capture loses material on the square, so the engine calling it best IS the signal; Nxe4 is the shape, a knight taking a pawn the c3 knight guards. _v5_tactic_trigger computes it on the board and ships as tactic_trigger on the card, and the review page gates on nothing else. 87 cards over 201 games, 0.43 a game, in 55 of 201 games. The negative control is his too: a first pass used "smaller piece" without the defended test and put "Qxa1 -- a1 has no defender, so you win a free rook" in front of him, which he rejected -- "this is exchanging queen, no tactic". Winning loose material is counting, not tactics. Known from the same measurement and NOT addressed here: only 14 of the 87 have a fork to draw, 44 of 87 are lines that never bring the material back, and the same recommendation repeats on consecutive cards when the player keeps missing it -- Nxh3+ fires at moves 19, 20 and 21 of one game, so the same line animates three times. All three are his call after he reviews on real games. See tests/test_tactic_trigger.py.
 # v236 (2026-10-28): the board draws the fork; the "what if" button is gone. Mohit on what v235 shipped: "ik clearly asked you to build arrow, but you didn't do that, i dn't want a what if, obvoiulsy anybody can see that directly without you having that button". He is right on both counts. v235 widened the gate on a BUTTON -- a click that replayed the move and left the board somewhere else -- on a card whose move names are already clickable, so it was redundant as well as not an arrow. The button is removed. The real obstacle is geometric and is why I drifted: the card sits on fen_after, and the fork the caption names happens three plies later, so on the position he is looking at the pawn is still on d7 and an arrow from d5 would be drawn from an empty square -- the same wrong-board fault v234 fixed for the text. He chose, from three options, to have the board play the line itself. So on every card whose caption names a better move, the board replays that line a ply at a time -- ours amber then blue, theirs grey, the square a piece died on painted red -- draws the fork arrows on the frame the fork is true of, holds, and returns to his own position. It stops at the fork, or failing that at the deepest ply the caption names, because playing all eight says more than the card does and takes ten seconds to say it. forked_pair now returns the SQUARES with the names, and describe_line_steps puts them on the step as fork_targets, so the arrows and the sentence are one fact computed once on the board -- the frontend recomputes no chess. The bump is what puts fork_targets on the stored cards. Both searches look only at our own plies, which a test caught: in his own line "Nxe4" is both his move and their recapture, so a search over every ply stopped on theirs by a string collision and played a ply further than the card talks about -- the same two-plies-one-SAN trap already noted in move_bound_captures. A fork the opponent gets in our line is not drawn either. The frame builder lives in frontend/src/lib/bestLineFrames.js with 12 tests over his real card, including that the fork arrows appear on the d5 ply and on no earlier one. Subset regression 15 failed / 609 passed / 4 errors, failing ids identical to baseline. Still unfixed and unrelated: the 60-word cap dropped a whole 'Lesson:' sentence from a distilled:opp_luft card during the v235 deploy, and game_ec4 m15 prints its payoff sentence twice.
 # v235 (2026-10-28): the caption names the move that makes the fork, not the one that collects it. Mohit, on the card v234 had just repaired: "does it also show arrow?" It did not, and the reason was worse than a missing arrow. The card stored best_move_arrows (f6->e4, with the FEN they are true of) and the only thing that draws them is the "See on board" button, gated on isMistake -- which listed blunder/mistake/inaccuracy while the engine grades FIVE tiers (severity.py:73). His card is graded `good` (33cp), so the button never rendered and the arrow we computed and stored reached nobody; `serious` matched nothing either, 54 cards per 60 games at a median 314cp lost. The gate is now the caption: if the text names the better move, the board can show it (+207 buttons per 60 games, all on cards whose text names an alternative; the 626 that name none stay silent). The helpers moved to frontend/src/lib/moveSeverity.js so they can be tested without standing up the board and the router. Second half: describe_line_steps had ALREADY worked his lesson out -- "d5. It forks the bishop and the knight." -- and stored it in line_steps.best on every card, where it renders only behind ?show_facts=1. The caption said "dxe4 wins the knight on e4": the move that cashes the fork in, never the move that makes it. That text could not be promoted as it stands, because the narrator's test is a double attack, not a win: graded against the engine's own lines over 300 games, of 263 forks by the card's side only 124 (47.1%) end with the mover up 100cp, 96 of those keep the forking piece (28 fork while the forker sits en prise), and 75 land by ply 2 -- ply 0 is 36 and ply 2 is 39, while ply 4 and 6 are 21 cards needing the opponent to play on for three more turns. So 188 of the 263 sentences we already compute would be a lesson the board refuses, and _line_fork_payoff returns only the ones it backs. The fork test itself now lives once, in caption_facts.forked_pair, called by the narrator and the why-builder, because the same question asked of the same line must not get two answers. Three instruments failed before these numbers were trustworthy and each failed silently: the first walked line_steps, which caps at 8 plies, and so graded Mohit's own card FLAT one ply before exd4 won the pawn; the second joined cards to move_evaluations on fen_before, missed, and graded forks on squares the walk never reached; the third is the one whose control passes. Measured on the cards: 4 captions changed of 3,895, every one verify pass->pass, no rule moved, 23 recoveries before and after, 0 over the word cap, and all four hand-checked on their own boards (+100, +600, +600, +100cp). The last-resort branch, which speaks only where every other branch abstained, adds 2 reasons per 60 games -- not the 32 I first estimated: 20 of 22 available fork facts already had a why, and a card-level regex had miscounted them as silent. Known and unfixed: game_ec4 m15 prints its payoff sentence twice ("...wins the rook on f8. it wins the rook on f8."), which predates this change. Subset regression 15 failed / 608 passed / 4 errors against 15 / 596 / 4 on a clean HEAD worktree, failing ids identical. See tests/test_line_fork_payoff.py and frontend/src/lib/moveSeverity.test.js.
@@ -548,231 +549,6 @@ def get_opening_data(eco_code: Optional[str], opening_name: Optional[str]) -> di
                 return data
     
     return opening_plans.get("default", {})
-
-
-def get_opening_introduction(
-    eco_code: Optional[str],
-    opening_name: Optional[str],
-    move_san: str,
-    user_color: str,
-    move_index: Optional[int] = None,
-    prev_move_san: Optional[str] = None,
-) -> Optional[Dict]:
-    """
-    Get opening introduction for the first few moves.
-    Returns context about what opening this is and what the plans are.
-
-    move_index (ply index, 0-based) is used to gate the "first-move
-    opening" labels: e4/d4/c4/Nf3 only refer to a named opening when
-    they are white's literal first move (idx 0); e5/c5/c6/Nf6 etc only
-    when they are black's literal first response (idx 1). Without this
-    gate, Nf3 played as move 3 (e.g., after 1.e4 e5 2.f4) gets labelled
-    "Réti Opening" — wrong, because Réti specifically means 1.Nf3 with
-    no prior pawn play. Source bug: fb_d0454a4088f3.
-    """
-    # Common opening patterns by first moves
-    opening_intros = {
-        # White first moves
-        "e4": {
-            "name": "King's Pawn Opening",
-            "idea": "White takes a share of the center. The most popular opening - it leads to open games.",
-            "black_response_hint": "You can match with e5 (Open Game) or hit back with c5 (Sicilian), e6 (French), c6 (Caro-Kann), or d5 (Scandinavian)."
-        },
-        "d4": {
-            "name": "Queen's Pawn Opening",
-            "idea": "White puts a pawn in the center and opens the dark-squared bishop. These games are often slower and need more planning.",
-            "black_response_hint": "d5 is solid (closed games), Nf6 is flexible (Indian systems), f5 is aggressive (Dutch)."
-        },
-        "c4": {
-            "name": "English Opening",
-            "idea": "White controls d5 without moving the d-pawn yet. Flexible, and slow to build up.",
-            "black_response_hint": "c5 for symmetry, e5 to take space, Nf6 for flexibility."
-        },
-        "Nf3": {
-            "name": "Réti Opening",
-            "idea": "White develops a piece without moving pawns yet. It can turn into many other openings.",
-            "black_response_hint": "d5 is the strongest choice. Nf6 copies White's plan."
-        },
-
-        # Common Black responses to e4
-        "e5": {"name": "Open Game", "idea": "Both sides fight for the center. It leads to sharp, tactical games."},
-        "c5": {"name": "Sicilian Defense", "idea": "Black counter-attacks on a different side and fights for the d4 square."},
-        "e6": {"name": "French Defense", "idea": "Solid but a bit tight. Black will hit back with c5 and sometimes f6."},
-        "c6": {"name": "Caro-Kann Defense", "idea": "Very solid. Black develops the bishop to f5 or g4 before e6."},
-
-        # Common Black responses to d4
-        "d5": {"name": "Closed Game", "idea": "Solid control of the center. Slow games that need planning."},
-        "Nf6": {"name": "Indian Defense", "idea": "Flexible - it can become a King's Indian, Nimzo-Indian, or Queen's Indian."},
-        
-        # Common follow-ups
-        "Nc3": {"idea": "Develops naturally, prepares e4 or supports d5."},
-        "Bf4": {"name": "London System", "idea": "White develops bishop before e3. Solid and easy to play."},
-        "Bg5": {"idea": "Pins the knight. White may double Black's pawns or force concessions."},
-        "Bc4": {"name": "Italian Game direction", "idea": "Aims at f7 weakness. Classic development."},
-        "Bb5": {"name": "Spanish Game direction", "idea": "Pressures e5 indirectly through the knight on c6."},
-        # v74 (2026-05-23) — Mohit + Parth feedback. Extend coverage so
-        # early opening moves get a name + idea even outside the strict
-        # m1/m2 set above. These are context-light (the move's idea on
-        # its own); the V5 service combines them with detected
-        # opening_name when both are available.
-        "d6": {
-            "name": "Philidor-style setup",
-            # fb_d098b736e25c: "your dark-squared bishop" was ambiguous —
-            # Mohit asked "your or their." Name the square (f8) and skip
-            # the dark-squared label so the reference is unambiguous.
-            "idea": "Defends e5 with the d-pawn. Solid but passive — Black's f8-bishop stays blocked behind the d6 and e5 pawns.",
-        },
-        "Be7": {
-            "idea": "Passive bishop development. Safe but doesn't create pressure — Bc5 or Bb4 are usually more active.",
-        },
-        "g6": {
-            "idea": "The bishop will go to g7 to control the long diagonal.",
-        },
-        "Nbd2": {
-            "idea": "Quiet development. Reroutes via f1-g3 in some structures; keeps the c-pawn free.",
-        },
-        "Nbc3": {
-            "idea": "Develops the queenside knight. Blocks the c-pawn — usually fine, but watch for c-pawn-blocked positions.",
-        },
-    }
-    
-    # Gate first-move labels on move_index — see docstring. The set
-    # of move_sans below is "openings named purely from the move name,
-    # ASSUMING it's the first or second ply." Without the gate they
-    # mis-fire on transpositions.
-    _WHITE_FIRST_MOVE_OPENINGS = {"e4", "d4", "c4", "Nf3"}
-    _BLACK_FIRST_RESPONSES = {"e5", "c5", "e6", "c6", "d5", "Nf6"}
-
-    # v74 (2026-05-23) — Mohit + Parth: prev_move context fix.
-    # 1.e4 d5 = Scandinavian Defense, but the move-keyed dict has
-    # `d5 → "Closed Game"` (correct for 1.d4 d5). Disambiguate by
-    # looking at prev_move when it's an idx=1 black response.
-    _CONTEXT_OVERRIDES = {
-        # (move_san, prev_move_san, move_index) → intro
-        # v91 (2026-05-25): Parth fb_9539edd1bfa1 — "not draws white
-        # queen out. Black queen usually comes out early usually to
-        # recapture on d4. White then develops Knight with tempo."
-        # In the Scandinavian after 1.e4 d5 2.exd5, BLACK's queen
-        # comes out to recapture on d5 (Qxd5), then white attacks
-        # the black queen with Nc3, gaining tempo.
-        ("d5", "e4", 1): {
-            "name": "Scandinavian Defense",
-            "idea": "Black challenges the centre immediately. After 2.exd5 Qxd5, Black's queen comes out early to recapture — and White plays Nc3, developing while attacking the queen and forcing it to move again.",
-        },
-        # Parth fb_d7de4f963f39 (2026-06-07): 1.d4 e5 is the Englund
-        # Gambit, NOT the "Open Game" (that's 1.e4 e5). The move-keyed
-        # dict has e5 -> "Open Game"; disambiguate when the prior move
-        # was d4. Black offers a pawn for activity; White's dxe5 keeps
-        # the edge with accurate play.
-        ("e5", "d4", 1): {
-            "name": "Englund Gambit",
-            "idea": "Black offers a pawn for fast activity. White can take it with dxe5 and keep the advantage with careful play.",
-        },
-        # Parth fb_95ff0d1ec513 (2026-05-31): "it is not exactly
-        # Italian yet. It can transpose to italian though." The
-        # default "Bc4" entry in opening_intros labels every Bc4 as
-        # "Italian Game direction" — but 1.e4 e5 2.Bc4 is the
-        # BISHOP'S OPENING (ECO C23-C24), not Italian. The Italian
-        # Game proper requires 1.e4 e5 2.Nf3 Nc6 3.Bc4. This entry
-        # catches the 2.Bc4 case via (Bc4, e5, move_index=2) and
-        # leaves the default to fire on the 3.Bc4 (post-Nf3/Nc6)
-        # transposed case, where the label is correct.
-        ("Bc4", "e5", 2): {
-            "name": "Bishop's Opening",
-            "idea": "Aims at the f7 square. Not the Italian Game yet — it transposes there if Nf3 and Nc6 follow.",
-        },
-        # Parth fb_541f1f71cbe2 (2026-05-31, authoring): after
-        # 1.e4 e5 2.Bc4 (Bishop's Opening), Black's Nf6 is principled:
-        # develops a piece + hits e4 + no Nf3 means e5 isn't actually
-        # under attack so Black can play centrally. Also covers
-        # important king-side squares against early queen tricks
-        # (Scholar's Mate ideas).
-        ("Nf6", "Bc4", 3): {
-            "name": None,
-            "idea": "Develops your knight and attacks e4. White hasn't played Nf3, so e5 is safe. Also defends against early queen attacks.",
-        },
-        # Parth fb_b0379bf528f0 (2026-05-31, authoring): after
-        # 1.e4 e5 2.Bc4 Nf6 3.d3 (Bishop's Opening, Berlin Defense
-        # style). d3 supports e4, strengthens Bc4, and opens the
-        # c1 bishop's diagonal. Black's main equalizing plan is
-        # ...c6 preparing the ...d5 break.
-        ("d3", "Nf6", 4): {
-            "name": "Bishop's Opening, Berlin Defense",
-            "idea": "Supports e4, strengthens the Bc4, and frees the dark-square bishop. Black's main plan is ...c6 preparing the ...d5 break.",
-        },
-        # Parth fb_b554778710ba (2026-05-31, authoring): after
-        # 1.e4 e5 2.Bc4 Nf6 3.d3 Bc5. Bishop sits outside the pawn
-        # chain (not blocked behind a future d6 push), so the bishop
-        # stays active. Black is ready to castle.
-        ("Bc5", "d3", 5): {
-            "name": None,
-            "idea": "Active bishop placement. It sits outside the pawn chain, so a later ...d6 won't lock it in. Castle next.",
-        },
-    }
-    if (
-        prev_move_san
-        and move_index is not None
-        and (move_san, prev_move_san, move_index) in _CONTEXT_OVERRIDES
-    ):
-        ctx = _CONTEXT_OVERRIDES[(move_san, prev_move_san, move_index)]
-        return {
-            "name": ctx.get("name"),
-            "idea": ctx.get("idea"),
-            "hint": None,
-        }
-
-    if move_san in opening_intros:
-        if move_index is not None:
-            if move_san in _WHITE_FIRST_MOVE_OPENINGS and move_index != 0:
-                # Not white's first move — can't be the named first-move
-                # opening (likely a transposition). v74: but still surface
-                # a generic development idea if the move is in the
-                # "follow-up" tier of opening_intros (no `name` key,
-                # just `idea`) — that's safe at any ply.
-                follow_up = opening_intros[move_san]
-                if not follow_up.get("name"):
-                    return {
-                        "name": None,
-                        "idea": follow_up.get("idea"),
-                        "hint": None,
-                    }
-                # v74: Nf3/Nc3/etc. at idx > 0 — return generic
-                # development idea instead of misnaming as Réti.
-                # Mohit 2026-05-28 (game 2d7ade57 m2 d4): the fallback
-                # idea ('Develops a piece... Knights before bishops')
-                # was firing on PAWN MOVES like d4 because
-                # _WHITE_FIRST_MOVE_OPENINGS includes d4/c4/e4 as
-                # legitimate first moves. Gate the develop-piece prose
-                # to actual knight/bishop SAN (move_san starts with
-                # 'N' or 'B'). Pawn moves at idx>0 fall through —
-                # other detectors (R15 central_break, opening curriculum)
-                # handle them; silent is fine when none fire.
-                if move_san and move_san[0] in ("N", "B"):
-                    return {
-                        "name": None,
-                        "idea": "Develops a piece toward the center. Knights before bishops, control the center.",
-                        "hint": None,
-                    }
-                return None
-            if move_san in _BLACK_FIRST_RESPONSES and move_index != 1:
-                # Not black's first response — same reasoning.
-                return None
-        intro = opening_intros[move_san]
-        return {
-            "name": intro.get("name"),
-            "idea": intro.get("idea"),
-            "hint": intro.get("black_response_hint") if user_color == "black" else None
-        }
-    
-    # Use ECO-based name if available
-    if opening_name:
-        return {
-            "name": opening_name,
-            "idea": None,
-            "hint": None
-        }
-    
-    return None
 
 
 # ─── OPENING BOOK MOVE DETECTION ─────────────────────────────────────
@@ -3895,14 +3671,17 @@ async def generate_game_decryption_v5(
                 
                 # Add opening introduction for early moves (only if it's a normal move)
                 if idx < 10 and phase == "opening" and severity == "context":
-                    intro = get_opening_introduction(
-                        eco_code, opening_name, move_san, user_color,
-                        move_index=idx,
+                    from services.opening_intro import opening_intro
+                    intro = opening_intro(
+                        board, move, move_san,
+                        move_history_san[:-1] if move_history_san else None,
                     )
                     if intro:
                         intro_name = intro.get("name")
                         intro_idea = intro.get("idea")
-                        intro_hint = intro.get("hint")
+                        intro_hint = (
+                            intro.get("hint") if user_color == "black" else None
+                        )
                         
                         if intro_name and intro_idea:
                             narrative = f"{intro_name}: {intro_idea}"

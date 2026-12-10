@@ -38,7 +38,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "e5", "Nf3", "Nc6", "Bb5"],
         "name": "ruy_lopez",
-        "caption": "Ruy Lopez (Spanish Opening). The bishop pins the knight against the king and pressures e5 indirectly.",  # allow-noncentral-caption
+        "caption": "Ruy Lopez (Spanish Opening). The bishop attacks the knight on c6, which is the piece guarding e5.",  # allow-noncentral-caption
     },
     {
         "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4"],
@@ -79,7 +79,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "c5", "Bc4"],
         "name": "sicilian_bowdler",
-        "caption": "Bowdler Attack against the Sicilian. Your bishop on c4 eyes f7, the weakest square in Black's camp — an aggressive, offbeat try.",
+        "caption": "Bowdler Attack against the Sicilian. The bishop on c4 points at f7, but Black can shut it out with e6.",
     },
     {
         "moves": ["e4", "c5", "Nf3", "d6"],
@@ -89,7 +89,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "c5", "Nf3", "Nc6"],
         "name": "sicilian_open",
-        "caption": "Open Sicilian. Aggressive, sharp positions. Both sides aim for active piece play.",
+        "caption": "Sicilian Defense. Black brings a knight out and fights for d4. If White plays d4 next, the game gets sharp.",
     },
     # === Caro-Kann ===
     {
@@ -128,7 +128,7 @@ _OPENINGS = [
     {
         "moves": ["d4", "d5", "c4", "dxc4"],
         "name": "queens_gambit_accepted",
-        "caption": "Queen's Gambit Accepted. Black takes the pawn but White will win it back with active development.",  # allow-noncentral-caption
+        "caption": "Queen's Gambit Accepted. Black takes the pawn. White can usually win it back, because it is hard for Black to hold.",  # allow-noncentral-caption
     },
     {
         "moves": ["d4", "d5", "c4", "e6"],
@@ -143,7 +143,7 @@ _OPENINGS = [
     {
         "moves": ["d4", "Nf6", "c4", "g6"],
         "name": "kings_indian",
-        "caption": "King's Indian Defense. Black gives up the centre temporarily and plans a kingside counter-attack.",
+        "caption": "King's Indian Defense. Black clears g7 for the bishop and lets White take the center for now.",
     },
     # === English / Reti ===
     {
@@ -181,7 +181,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "g6"],
         "name": "sicilian_dragon",
-        "caption": "Sicilian Dragon. Black tucks the bishop to g7, eyeing the long diagonal. Both sides race for kingside attacks in opposite directions.",
+        "caption": "Sicilian Dragon. Black clears g7 for the bishop, where it will look down the long diagonal. Both sides often end up racing to attack.",
     },
     {
         "moves": ["e4", "c5", "c3"],
@@ -197,12 +197,12 @@ _OPENINGS = [
     {
         "moves": ["e4", "c6", "d4", "d5", "Nc3"],
         "name": "caro_kann_classical_main",
-        "caption": "Caro-Kann classical. Standard development; Black trades centre pawns for piece activity.",
+        "caption": "Caro-Kann classical. The knight defends e4. Black usually takes there next.",
     },
     {
         "moves": ["e4", "c6", "d4", "d5", "exd5", "cxd5"],
         "name": "caro_kann_exchange",
-        "caption": "Caro-Kann Exchange. Symmetric pawn structure, a slow game favouring whoever activates pieces first.",
+        "caption": "Caro-Kann Exchange. The e-file is half open for White and the c-file for Black. A calm game where active pieces decide it.",
     },
     {
         "moves": ["e4", "c6", "d4", "d5", "e5"],
@@ -234,7 +234,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "d6"],
         "name": "pirc_or_modern_setup",
-        "caption": "Pirc / Modern setup. Black puts the bishop on g7 (with ...g6 and ...Bg7), lets White take the center, and counter-attacks later.",
+        "caption": "Pirc setup. Black covers e5 and lets the c8-bishop out. White gets the center for now, and Black plans to attack it later.",
     },
     {
         "moves": ["e4", "g6"],
@@ -250,7 +250,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "d5", "exd5", "Qxd5"],
         "name": "scandinavian_main",
-        "caption": "Scandinavian Defense main line. Black recaptures with the queen and accepts losing time to find a target on c3.",
+        "caption": "Scandinavian Defense main line. Black takes back with the queen. White can gain time by attacking it with Nc3.",
     },
     {
         "moves": ["e4", "d5", "exd5", "Nf6"],
@@ -260,7 +260,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5"],
         "name": "scandinavian_mieses_kotroc",
-        "caption": "Scandinavian, Mieses-Kotroc. Black sidesteps the queen to a5, eyeing the c3 knight and pinning along the diagonal.",
+        "caption": "Scandinavian, Mieses-Kotroc. Black moves the queen to a5, out of the knight's reach. If White's d-pawn moves, the c3 knight is pinned to the king.",
     },
     {
         "moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5", "d4"],
@@ -275,7 +275,7 @@ _OPENINGS = [
     {
         "moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5", "d4", "c6", "Nf3"],
         "name": "scandinavian_mieses_kotroc_nf3",
-        "caption": "Mieses-Kotroc, classical setup. White develops naturally; Black aims for ...Bf5 and queenside castling.",
+        "caption": "Mieses-Kotroc, classical setup. White develops naturally, and Black's c8-bishop can come out to f5 or g4.",
     },
     {
         "moves": ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qd6"],
@@ -311,17 +311,17 @@ _OPENINGS = [
     {
         "moves": ["d4", "Nf6", "c4", "e6", "Nf3", "b6"],
         "name": "queens_indian",
-        "caption": "Queen's Indian Defense. Black tucks the queen's bishop to the side to fight for the long diagonal.",
+        "caption": "Queen's Indian Defense. Black clears b7 for the bishop, to fight for the long diagonal.",
     },
     {
         "moves": ["d4", "Nf6", "c4", "g6", "Nc3", "Bg7"],
         "name": "kings_indian_main",
-        "caption": "King's Indian main line. Black puts the bishop on g7 and plans ...e5 or ...c5 to fight for the center.",
+        "caption": "King's Indian main line. Black has the bishop on g7 and plans ...e5 or ...c5 to fight for the center.",
     },
     {
         "moves": ["d4", "Nf6", "c4", "g6", "Nc3", "d5"],
         "name": "grunfeld_defense",
-        "caption": "Grünfeld Defense. Black gives up the centre temporarily to attack it with pieces — sharp, double-edged play.",
+        "caption": "Grünfeld Defense. Black challenges White's center with a pawn at once. Sharp, double-edged play.",
     },
     {
         "moves": ["d4", "Nf6", "c4", "c5"],
@@ -329,7 +329,7 @@ _OPENINGS = [
         "caption": "Benoni Defense. Black hits the center with c5, taking a slightly tight but counter-attacking position.",
     },
     {
-        "moves": ["d4", "Nf6", "Nf3", "e6", "g3"],
+        "moves": ["d4", "Nf6", "c4", "e6", "g3"],
         "name": "catalan",
         "caption": "Catalan Opening. White tucks the king's bishop to the side, combining queen's pawn play with long-diagonal pressure.",
     },
