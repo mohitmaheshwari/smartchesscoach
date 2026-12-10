@@ -354,6 +354,23 @@ async def get_current_user(request: Request) -> Optional[User]:
     raise HTTPException(status_code=401, detail="Not authenticated")
 
 
+async def _drop_expired_sessions(user_id: str) -> None:
+    """Clear this account's dead sessions as a new one starts.
+
+    Signing in used to end every other session too, so picking up a laptop
+    signed the phone out. Now each device keeps its own until it signs out or
+    expires. What ends all of them: signing out of all devices, a new password,
+    or deleting the account.
+
+    The database's own expiry index does not do this: it only reads real
+    dates, and expires_at is stored as text (UTC, so it compares in order).
+    """
+    await db.user_sessions.delete_many({
+        "user_id": user_id,
+        "expires_at": {"$lt": datetime.now(timezone.utc).isoformat()},
+    })
+
+
 # ==================== GOOGLE OAUTH ====================
 
 def _get_google_config():
@@ -510,7 +527,7 @@ async def google_callback(code: str, response: Response, request: Request, state
             }
             await db.users.insert_one(user_doc)
         
-        await db.user_sessions.delete_many({"user_id": user_id})
+        await _drop_expired_sessions(user_id)
         
         session_doc = {
             "user_id": user_id,
@@ -678,7 +695,7 @@ async def create_session(request: Request, response: Response):
         }
         await db.users.insert_one(user_doc)
     
-    await db.user_sessions.delete_many({"user_id": user_id})
+    await _drop_expired_sessions(user_id)
     
     session_doc = {
         "user_id": user_id,
@@ -728,7 +745,7 @@ async def dev_login(response: Response):
         dev_user = await db.users.find_one({"user_id": DEV_USER_ID}, {"_id": 0})
     
     session_token = str(uuid.uuid4())
-    await db.user_sessions.delete_many({"user_id": DEV_USER_ID})
+    await _drop_expired_sessions(DEV_USER_ID)
     
     session_doc = {
         "user_id": DEV_USER_ID,
@@ -779,9 +796,9 @@ def _issue_session_cookie(response: Response, session_token: str) -> None:
 
 
 async def _create_session(user_id: str) -> str:
-    """Replace existing sessions for the user and return a fresh token."""
+    """Sign this browser in and return its token. Other devices stay signed in."""
     global db
-    await db.user_sessions.delete_many({"user_id": user_id})
+    await _drop_expired_sessions(user_id)
     session_token = f"session_{uuid.uuid4().hex}"
     await db.user_sessions.insert_one({
         "user_id": user_id,
@@ -989,7 +1006,8 @@ async def change_password(req: ChangePasswordRequest, response: Response,
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
     await db.users.update_one({"user_id": user.user_id},
                               {"$set": {"password_hash": pwd_context.hash(req.new_password)}})
-    # A new session replaces every other one, so this browser stays signed in.
+    # Every other device is signed out; this browser gets a new session.
+    await db.user_sessions.delete_many({"user_id": user.user_id})
     _issue_session_cookie(response, await _create_session(user.user_id))
     return {"ok": True}
 
@@ -1086,6 +1104,15 @@ async def logout(request: Request, response: Response):
     
     response.delete_cookie(key="session_token", path="/")
     return {"message": "Logged out successfully"}
+
+
+@router.post("/logout-all")
+async def logout_all(response: Response, user: User = Depends(get_current_user)):
+    """Sign this account out everywhere, here included. For a lost or shared
+    device: an account that signs in with Google has no password to change."""
+    await db.user_sessions.delete_many({"user_id": user.user_id})
+    response.delete_cookie(key="session_token", path="/")
+    return {"ok": True}
 
 
 @router.post("/reset-game-history")
@@ -1208,7 +1235,7 @@ async def mobile_google_auth(request: MobileAuthRequest):
             }
             await db.users.insert_one(user_doc)
         
-        await db.user_sessions.delete_many({"user_id": user_id})
+        await _drop_expired_sessions(user_id)
         
         session_doc = {
             "user_id": user_id,
@@ -1277,7 +1304,7 @@ async def demo_login(request: DemoLoginRequest):
         }
         await db.users.insert_one(user_doc)
     
-    await db.user_sessions.delete_many({"user_id": user_id})
+    await _drop_expired_sessions(user_id)
     
     session_doc = {
         "user_id": user_id,
