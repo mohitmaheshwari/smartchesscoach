@@ -881,7 +881,7 @@ const LichessBoard = forwardRef(({
      `[&_.board-stage-board]:!bg-transparent`), which hides the strip and
      keeps the board 6px smaller than its frame.
 
-     Snap the host to a multiple of 8 instead, so chessground's floor is a
+     Snap the host to a whole number of squares instead, so chessground's floor is a
      no-op and the board fills its own box exactly. Everything anchored to
      the host -- the coordinates overlay, the classification icon -- stays
      in register, which it would not if only the inner board shrank. */
@@ -899,7 +899,13 @@ const LichessBoard = forwardRef(({
         (parseFloat(style.paddingLeft) || 0) -
         (parseFloat(style.paddingRight) || 0);
       if (!(inner > 0)) return;
-      const next = Math.max(8, Math.floor(inner / 8) * 8);
+      // Chessground floors in real screen pixels, so a page zoomed to 125%
+      // needs the same sum or the strip comes back. The sliver added to a
+      // fractional width stops the browser's own rounding (1/64px) from
+      // dropping the board a whole step below it.
+      const dpr = window.devicePixelRatio || 1;
+      const fit = (Math.floor((inner * dpr) / 8) * 8) / dpr;
+      const next = Math.max(8, Number.isInteger(fit) ? fit : fit + 0.02);
       setSnappedWidth((prev) => (prev === next ? prev : next));
     };
 
