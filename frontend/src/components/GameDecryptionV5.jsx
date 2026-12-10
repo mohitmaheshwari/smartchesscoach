@@ -1432,7 +1432,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             fires on them by itself. */}
         <div className={`aspect-square w-full relative engine-line-board ${wide
           // Eight equal squares, or the board's own rounding leaves a dark edge.
-          ? "[width:round(down,100%,8px)]" : "max-w-[500px]"}`}>
+          ? "shrink-0 [width:round(down,calc(100%_-_2.25rem),8px)]" : "max-w-[500px]"}`}>
           <LichessBoard
             ref={boardRef}
             vividArrows
@@ -2003,7 +2003,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   if (phoneLayout) return (
     <div ref={containerRef} data-testid="game-decryption-v5" data-layout={wide ? "wide" : "phone"}
          className={wide
-           ? "mx-auto grid max-w-[1240px] gap-6 p-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]"
+           ? "mx-auto grid max-w-[1240px] gap-6 p-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]"
            : "scroll-mt-14 space-y-3 p-4 pt-3"}>
       <div className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
         {board}
