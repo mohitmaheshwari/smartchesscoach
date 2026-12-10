@@ -204,6 +204,12 @@ def _mistake_text(e: Mapping[str, Any], name: Optional[str]) -> str:
             return f"{san} allowed a forced mate, and they found it with {reply}."
         return f"{san} allowed a forced mate."
 
+    # "Missed a threat to your king" counts pieces near the king. Where their
+    # best reply is not even a check, the note on that move gives another reason
+    # (a fork missed, a loose knight), and the two sat on one page.
+    if e.get("label") == "ignored_king_attack" and not str(reply or "").endswith(("+", "#")):
+        name = None
+
     if name:
         lead = f"{san}: {name.rstrip('.')}."
         if let_off:
@@ -234,6 +240,8 @@ def event_text(e: Mapping[str, Any], names: Mapping[Tuple[Any, Any], str]) -> st
     if kind == "missed_mate":
         best = (e.get("evidence") or {}).get("best")
         if best:
+            if str(best).endswith("#"):
+                return f"{best} was checkmate. You played {san} instead."
             return f"{best} would have started a forced mate. You played {san} instead."
         return f"You had a forced mate here and played {san} instead."
     if kind == "their_mistake":
@@ -473,7 +481,8 @@ def coach_note(e: Mapping[str, Any], names) -> Dict[str, Any]:
             parts.append(f"They played {ev['their_reply']}.")
     elif kind == "missed_mate":
         if ev.get("best"):
-            parts.append(f"{ev['best']} starts a forced mate.")
+            parts.append(f"{ev['best']} is checkmate." if str(ev["best"]).endswith("#")
+                         else f"{ev['best']} starts a forced mate.")
     elif kind == "their_mistake":
         if ev.get("their_best"):
             parts.append(f"Their best was {ev['their_best']}.")
