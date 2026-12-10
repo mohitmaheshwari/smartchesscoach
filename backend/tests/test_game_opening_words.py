@@ -90,9 +90,9 @@ def test_the_moves_to_walk_through_are_the_ones_just_named():
     said = opening(
         {**EMPTY, "events": [slip(3, "Ne5", "dxe5", first), slip(4, "Nd5", "Qxd5", second, -350), unnamed]},
         [row(3, "Ne5", first, ["dxe5", "e4"]), row(4, "Nd5", second, ["Qxd5", "e4"])], "white")
-    assert [(m["san"], m["side"], m["got_there"], m["says"]) for m in said["moments"]] == [
-        ("Ne5", "you", "At move 3 the game was level.", "Ne5 lost a knight."),
-        ("Nd5", "you", "One move later, you were losing.", "Nd5 lost another knight."),
+    assert [(m["san"], m["side"], m["got_there"]) for m in said["moments"]] == [
+        ("Ne5", "you", "At move 3 the game was level."),
+        ("Nd5", "you", "One move later, you were losing."),
     ]
     assert said["closing"] == said["words"][-1]
     for m in said["moments"]:

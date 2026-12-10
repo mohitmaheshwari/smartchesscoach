@@ -283,12 +283,11 @@ def opening(
     elif len(words) < 2:
         words.append(_LOOK)
     moments = []
-    for i, (e, says) in enumerate(named):
+    for i, (e, _) in enumerate(named):
         moments.append({
             "move_number": e.get("move_number"), "san": e.get("san"),
             "side": "you" if e in mine else "them",
             "got_there": _got_there(e, named[i - 1][0] if i else None),
-            "says": says,
         })
     return {"words": words, "moments": moments, "closing": lesson or _DONE}
 
