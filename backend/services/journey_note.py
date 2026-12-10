@@ -73,10 +73,18 @@ and do not say the same thing again in the same way.
 - A note marked BACKGROUND is true of nearly every student. It is not wrong and you may use it to fill in a \
 picture, but it is not news about THIS student: never open with one, and never make one the idea of the letter. \
 If the only notes you have are BACKGROUND ones, say plainly that you are still getting to know them.
+- Somewhere in the letter, name ONE thing only this student did: the move and the day from a note marked \
+NOTICED that gives you one. A letter that would fit any student is the wrong letter, even when every word in \
+it is true. If the notes give you nothing of the kind, write a shorter letter and say you are still looking.
+- If a note says their time ran out, or how much time they had left, say so as a plain fact. It is not what \
+they are working on and you are not asking them to speed up; they just need to know you saw it.
 
 What you may not do
 - Say any chess that is not in a note: no move, square, piece, opening, tactic or game.
 - Say they are improving, getting worse, or have mastered something, unless a note marked CHANGE says so.
+- Say the thing under WORKING ON is fine, mostly fine, or no longer a problem. A note marked NOT SURE covers \
+a handful of games and says of itself that it is too early; it is something to wonder about aloud, never a \
+verdict that the thing is sorted. Say what you saw in those games and leave it there.
 - Say they play worse BECAUSE they are losing, short of time, just after a mistake, or in a messy position, or that \
 they go wrong more there. Those positions are harder for everybody. You may say what happened there as a plain \
 fact ("after a mistake you nearly always find a sound move"), and where you don't know why, say so and offer to look \
@@ -108,6 +116,8 @@ A sentence is WRONG if it
 happened there, as a note says it, is fine)
 - calls the thing under WORKING ON a problem, or says it goes wrong, when it is marked NEXT IDEA
 - says the student is improving or getting worse, when no note marked CHANGE says so
+- says the thing under WORKING ON is fine, mostly fine or no longer a problem, resting on a note marked NOT \
+SURE while a bigger note says it still costs them
 - names something as what they are working on that is not the thing under WORKING ON
 - contradicts a note
 - talks about the student in the third person instead of to them ("he keeps", "the player does"). Writing \
@@ -227,6 +237,28 @@ _WORKING_RX = re.compile(
     r"(?:now |still |also |both )?(?:work\w*|train\w*|practi\w+|focus\w*|stay\w*|keep\w*|build\w*)\b", re.I)
 _PROMISE_RX = re.compile(
     r"\b(?:I'll|I will|I'm going to) (?:remind|send|check|watch|tell|let you know|prepare|keep (?:an eye|track))\b", re.I)
+# Telling a student the thing they are working on is mostly fine. Read blind on
+# 2026-12-10, one letter did exactly that off a two-game note that says of
+# itself that it is too early, while a thirty-game note said the same habit
+# turned nine of seventeen losses. The small, unsure note is not wrong; it is
+# not a verdict. A letter may say the focus is fine only where a note marked
+# CHANGE says so.
+_ALL_FINE_RX = re.compile(
+    r"\b(?:fine|safe|all right|alright|okay|ok)\b,? (?:most of the time|nearly always|almost always|"
+    r"more often than not|most times)\b"
+    r"|\b(?:most of the time|mostly|usually|generally|nearly always|almost always|more often than not)\b,? "
+    r"(?:\w+ ){0,3}\b(?:fine|safe|all right|alright|okay|ok)\b"
+    r"|\b(?:is|was|isn't|is not|wasn't|was not) (?:really )?(?:a|an) (?:real |big |serious )?"
+    r"(?:problem|issue|worry)\b"
+    r"|\bnothing to worry about\b|\bunder control\b|\bno (?:real )?(?:problem|trouble)\b"
+    r"|\b(?:going|doing) (?:well|fine|okay|ok)\b", re.I)
+# The clock is the one fact a letter kept leaving out while four of six
+# students were losing games on time. If a note says it, the letter says it.
+_CLOCK_RX = re.compile(
+    r"\bclock\b|\b(?:ran|run|running|runs) out of time\b|\btime (?:ran|runs|running) out\b|\bout of time\b|"
+    r"\btime (?:left|trouble)\b|\bon time\b|\b(?:short|low) on time\b|\byour time\b|\btimed out\b|\bflagg?ed\b", re.I)
+_DATE_RX = re.compile(
+    r"\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December)\b", re.I)
 # No _HE_RX. "his rook was loose on that file, and you saw it" is the coach
 # talking TO the student ABOUT THE OPPONENT, and a pattern cannot tell that
 # apart from talking about the student in the third person. The judge can, and
@@ -325,6 +357,41 @@ def _said_wrong(sentence: str, ground: str, *, may_change: bool, has_told: bool)
     return None
 
 
+def _unsupported_comfort(texts: Sequence[str], notes: Mapping[str, Mapping[str, Any]],
+                         work: Optional[Mapping[str, Any]]) -> List[str]:
+    """A letter may not tell a student their focus is fine unless a CHANGE note says so."""
+    if not work:
+        return []
+    settled = any(n["kind"] == "change" for n in notes.values())
+    out = []
+    for sentence in [s for t in texts for s in sentences(t)]:
+        if settled or not _ALL_FINE_RX.search(sentence.replace("’", "'")):
+            continue
+        if _speaks_of(work, sentence):
+            out.append(f"\"{sentence}\" says {work['title'].lower()} is going well. The notes that say so are "
+                       "small and marked NOT SURE, and a bigger note says it still costs them. Say what you saw, "
+                       "not that it is fine.")
+    return out
+
+
+def _left_out(texts: Sequence[str], notes: Mapping[str, Mapping[str, Any]]) -> List[str]:
+    """Two things a letter owes the student whenever the notes hold them."""
+    whole = " ".join(texts).replace("’", "'")
+    out = []
+    clock = [n for id, n in notes.items() if id.startswith("time.")]
+    if clock and not _CLOCK_RX.search(whole):
+        out.append(f"It does not say what the clock is doing, and a note says it: \"{clock[0]['text']}\" "
+                   "Say it as a plain fact. It is not what they are working on.")
+    moments = [n for id, n in notes.items() if id.startswith("moment.")]
+    if moments:
+        theirs = {m.group(0).rstrip("+#") for n in moments for m in _SAN_RX.finditer(n["text"])}
+        theirs |= {m.group(0) for n in moments for m in _DATE_RX.finditer(n["text"])}
+        if theirs and not any(one in whole for one in theirs):
+            out.append("It could have been written about any student. Name one thing only this one did: the move "
+                       f"or the day from a note marked NOTICED, such as \"{moments[0]['text'][:120]}\"")
+    return out
+
+
 def violations(payload: Mapping[str, Any], brief: Mapping[str, Any]) -> List[str]:
     """Everything wrong with a letter, in words the model can act on."""
     notes = {n["id"]: n for n in brief.get("notes") or []}
@@ -381,6 +448,9 @@ def violations(payload: Mapping[str, Any], brief: Mapping[str, Any]) -> List[str
                 out.append(f"\"{sentence}\" names a second thing to work on. The only one is: {work['title']}.")
     if work and not any(_speaks_of(work, s) for t in texts for s in sentences(t)):
         out.append(f"It does not say what you are working on: {work['title']}.")
+
+    out += _unsupported_comfort(texts, notes, work)
+    out += _left_out(texts, notes)
 
     run = {" ".join(w[i:i + COPIED_RUN]) for n in notes.values() for s in (n["text"], n.get("may_mean") or "")
            for w in [_words(s)] for i in range(max(0, len(w) - COPIED_RUN + 1))}
@@ -451,8 +521,11 @@ def _salvage(payload: Mapping[str, Any], brief: Mapping[str, Any],
     may_change = any(n["kind"] == "change" for n in notes.values())
     has_told = any(n["kind"] == "told" for n in notes.values())
 
+    work = brief.get("working_on")
+
     def send(s: str) -> bool:
         return (_said_wrong(s, everything, may_change=may_change, has_told=has_told) is None
+                and not _unsupported_comfort([s], notes, work)
                 and not any(_same(s, j) for j in judged))
 
     title = str(payload.get("title") or "")
@@ -587,6 +660,10 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 
     good, trouble = first("strength", "preference"), first("difficulty")
     well, went = moment("moment.good", "moment.comeback"), moment("moment.turning", "moment.objective")
+    # The clock is said whenever a note says it, here as well as in the written
+    # letter: four of six students were losing games on time and no letter
+    # mentioned it once.
+    clock = next((n for n in notes if n["id"].startswith("time.") and n.get("text")), None)
     games = brief.get("games_read") or 0
     opener = (f"I've read {games} of your games, so I'm starting to know how you play." if games >= 10 else
               f"I've read {games} of your games so far, so I'm only just getting to know you." if games > 1 else
@@ -602,6 +679,8 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
                           + (f" {went['text']}" if went else ""))
     elif went:
         paragraphs.append(f"One I keep thinking about: {went['text']}")
+    if clock:
+        paragraphs.append(f"One more thing I saw: {clock['text']}")
     if work:
         title = str(work["title"])
         start = "The next thing I'd like to show you is:" if work.get("next_idea") else "Right now we're working on one thing:"
@@ -610,7 +689,7 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     return {"title": next((n["headline"] for n in (good, trouble, well, went) if n and n.get("headline")), None),
             "paragraphs": [" ".join(p.split()) for p in paragraphs],
-            "from": [n["id"] for n in (good, trouble, well, went) if n], "cards": {}}
+            "from": [n["id"] for n in (good, trouble, well, went, clock) if n], "cards": {}}
 
 
 def note_id(note: Mapping[str, Any]) -> str:

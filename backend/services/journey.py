@@ -167,6 +167,28 @@ def _topic(value: Any) -> str:
     return _SAME_TOPIC.get(str(value or ""), str(value or ""))
 
 
+# Each card offering to look at one is right on its own. Nine of them down a
+# page is a tic, not an invitation: photographed 2026-12-10, five to nine
+# cards in a row all ended the same way. Only the one or two most worth
+# opening keep the offer; the rest say what they see and stop.
+MOST_ASKS = 2
+_ASK_RX = re.compile(r"\s*(?:Shall we look at one together\?|Let's look at one together\.)\s*$", re.I)
+
+
+def ask_at_most_twice(cards: Sequence[Dict[str, Any]]) -> None:
+    """Leave the offer on the two heaviest cards that have a board to open."""
+    able = [c for c in cards if _ASK_RX.search(str(c.get("may_mean") or "")) and c.get("at")]
+    keep = {id(c) for c in sorted(able, key=lambda c: -c["weight"])[:MOST_ASKS]}
+    for card in cards:
+        said = str(card.get("may_mean") or "")
+        if not _ASK_RX.search(said) or id(card) in keep:
+            continue
+        left = _ASK_RX.sub("", said).strip()
+        # "I'm not sure why." on its own is a shrug. Either it says something
+        # without the offer, or it says nothing and goes.
+        card["may_mean"] = left if len(left) > 20 else None
+
+
 def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Row], *,
                  objective: Optional[Mapping[str, Any]] = None, practice: Optional[Mapping[str, int]] = None,
                  change: Optional[Mapping[str, Any]] = None,
@@ -179,6 +201,7 @@ def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Ro
                   + je.judgment(games, rows) + je.preferences(games, rows)
                   + je.moments(games, rows, objective))
     cards = sorted(je.situations(games, rows, listed), key=lambda c: -c["weight"])
+    ask_at_most_twice(cards)
     facts += je.style(style, facts)
     if objective:
         from services.progress_student import is_next_idea

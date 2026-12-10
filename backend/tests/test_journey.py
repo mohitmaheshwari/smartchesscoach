@@ -48,6 +48,12 @@ def insights(page):
     return [i for d in (page["player"] or {}).get("dimensions") or [] for i in d["insights"]]
 
 
+def _a_move_of(note):
+    """The move and day out of a moment note, as a letter would name them."""
+    san = jn._SAN_RX.search(note["text"]).group(0)
+    return f"{san} on {jn._DATE_RX.search(note['text']).group(0)}"
+
+
 # --------------------------------------------------------------------------
 # a student with plenty to show
 # --------------------------------------------------------------------------
@@ -608,8 +614,9 @@ GOOD = {"title": "You see what they get wrong", "paragraphs": [
              "only at your own plan. Plenty of players take years to get there, so hold on to it.",
      "from": ["thinking.punishes"]},
     {"text": "The puzzle for me is your own fast moves. A good many of your big mistakes come on those, and I wonder if "
-             "the move simply feels obvious. Maybe the eye you turn on their moves goes to sleep for yours.",
-     "from": ["thinking.quick"]},
+             "the move simply feels obvious. Maybe the eye you turn on their moves goes to sleep for yours. The one I "
+             "keep coming back to is Nxe4 on 8 December.",
+     "from": ["thinking.quick", "moment.turning"]},
     {"text": "So here is what we are working on: keeping your pieces safe. In your next game I'd love to see you give "
              "each piece the same look before you let it go.", "from": []}],
     "cards": {"thinking.quick": {"may_mean": "Maybe you trust your first idea because it is so often right.",
@@ -633,7 +640,8 @@ def test_where_the_habit_and_the_objective_differ_only_the_objective_is_worked_o
     # Said as something noticed: fine. Said as a second thing to work on: sent back.
     noticing = copy.deepcopy(letter)
     noticing["paragraphs"][1] = {"text": "I have also noticed that your king sometimes comes under attack while you are "
-                                         "busy on the other side of the board.", "from": ["noticed.habit"]}
+                                         "busy on the other side of the board. The one I keep coming back to is Nxe4 "
+                                         "on 8 December.", "from": ["noticed.habit", "moment.turning"]}
     assert jn.violations(noticing, brief) == []
     for second in ("We are working on your king's safety too.", "We'll also practise looking after your king.",
                    "Our focus is the attack on your king."):
@@ -654,6 +662,81 @@ def test_a_habit_that_is_the_objective_is_not_called_something_else():
 def test_with_nothing_settled_the_letter_names_nothing():
     _, _, _, brief = thought(objective=None)
     assert any("nothing is settled" in v for v in jn.violations(GOOD, brief))
+
+
+# --------------------------------------------------------------------------
+# three things a letter owes the student (blind read, 2026-12-10)
+# --------------------------------------------------------------------------
+def test_the_thing_he_is_working_on_is_never_called_fine():
+    """The worst sentence in the blind read.
+
+    One letter told a student that keeping his pieces safe "was safe most of
+    the time", resting on a two-game note that says of itself it is too early,
+    while a thirty-game note said the same habit turned nine of his seventeen
+    losses. The letter was arithmetically true and completely misleading.
+    """
+    _, _, _, brief = thought()
+    for comfort in ("A piece you put where it could be taken was safe most of the time.",
+                    "Keeping your pieces safe is mostly fine now.",
+                    "Leaving a piece where it can be taken is not really a problem for you.",
+                    "Your pieces are usually safe enough."):
+        bad = copy.deepcopy(GOOD)
+        bad["paragraphs"][1]["text"] = comfort
+        assert any("is going well" in v for v in jn.violations(bad, brief)), comfort
+    # Saying what happened in those games is still fine.
+    fine = copy.deepcopy(GOOD)
+    fine["paragraphs"][1]["text"] = ("You put a piece where it could be taken and it worked out, which is worth "
+                                     "looking at.")
+    assert not any("is going well" in v for v in jn.violations(fine, brief))
+
+
+def test_a_sentence_that_says_the_focus_is_fine_is_the_only_thing_lost():
+    _, _, _, brief = thought()
+    bad = copy.deepcopy(GOOD)
+    bad["paragraphs"][1]["text"] += " Keeping your pieces safe is mostly fine now."
+    saved = jn._salvage(bad, brief)
+    assert saved and "mostly fine" not in " ".join(saved["paragraphs"])
+    assert "Nxe4 on 8 December" in " ".join(saved["paragraphs"])
+
+
+def test_a_letter_that_would_fit_any_student_is_sent_back():
+    """3 of 6 letters could be matched to their student, and the three that
+    shared a focus could not be told apart at all."""
+    _, _, _, brief = thought()
+    assert any(n["id"].startswith("moment.") for n in brief["notes"])
+    anyone = copy.deepcopy(GOOD)
+    anyone["paragraphs"][1]["text"] = ("The puzzle for me is your own fast moves, and I wonder if the move simply "
+                                       "feels obvious to you.")
+    anyone["paragraphs"][1]["from"] = ["thinking.quick"]
+    assert any("any student" in v for v in jn.violations(anyone, brief))
+    assert jn.violations(GOOD, brief) == []           # GOOD names Nxe4 on 8 December
+
+
+def test_the_clock_is_said_whenever_a_note_says_it():
+    """Four of six students were losing games on time; no letter mentioned it."""
+    _, _, _, brief = thought()
+    brief = copy.deepcopy(brief)
+    brief["notes"].append({"id": "time.flag", "kind": "noticed", "headline": "", "sure": "wondering",
+                           "text": "In 2 of the games you lost, your time ran out while you were still all right "
+                                   "on the board.",
+                           "may_mean": None, "other": None, "card": False, "background": False, "new": False})
+    assert any("what the clock is doing" in v for v in jn.violations(GOOD, brief))
+    said = copy.deepcopy(GOOD)
+    said["paragraphs"][1]["text"] += " Twice your time ran out while the board was still fine."
+    said["paragraphs"][1]["from"].append("time.flag")
+    assert jn.violations(said, brief) == []
+    # And the letter with no model says it too.
+    assert "time ran out" in " ".join(jn.plain(brief)["paragraphs"])
+
+
+def test_only_the_two_cards_most_worth_opening_offer_to_look():
+    """Photographed 2026-12-10: nine cards down the page all ended the same way."""
+    games, rows = student(60)
+    got = j.gather_facts(games, rows, games, objective=SAFETY)
+    asks = [c for c in got["cards"] if "look at one together" in str(c.get("may_mean") or "")]
+    assert len(asks) <= j.MOST_ASKS and all(c.get("at") for c in asks)
+    # Nothing left behind as a bare shrug.
+    assert all(len(str(c["may_mean"])) > 20 for c in got["cards"] if c.get("may_mean"))
 
 
 # --------------------------------------------------------------------------
@@ -824,11 +907,19 @@ def test_a_focus_the_diagnostic_chose_is_the_next_idea_and_not_a_history(n):
     assert jn.plain(brief)["paragraphs"][-1].startswith("The next thing I'd like to show you is: pins.")
     # Nothing counted against it, and no letter may call it a problem.
     assert not any(f["topic"] == "missed_tactic" and f["kind"] != "strength" for f in got["facts"])
+    # A next-idea letter is still this student's letter: where there are games
+    # behind it, it names one of them.
+    mine = next((n for n in brief["notes"] if n["id"].startswith("moment.")), None)
+    assert bool(mine) == (n >= j.FEW_GAMES)
     said = {"title": "Something new to look for", "paragraphs": [
         {"text": "I've only just started reading your games, so I won't pretend to know you yet. The next thing I'd "
                  "like to show you is pins, and I think you will enjoy them.", "from": []},
         {"text": "Look for a piece that cannot move without losing something behind it. Bring me a game once you "
                  "have tried it and we will look together.", "from": []}]}
+    if mine:
+        assert any("any student" in v for v in jn.violations(said, brief))
+        said["paragraphs"][0]["text"] += f" I did see {_a_move_of(mine)}."
+        said["paragraphs"][0]["from"] = [mine["id"]]
     assert jn.violations(said, brief) == []
     spoiled = copy.deepcopy(said)
     spoiled["paragraphs"][1]["text"] += " You get pins wrong a lot."
