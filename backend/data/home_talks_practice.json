@@ -9,8 +9,8 @@
      "id": "a0",
      "kind": "say",
      "lines": [
-      "You learn from your games. You let a won one slip into stalemate, and in your next two wins you made a rook instead of a queen. I think that was on purpose, so it couldn't happen again.",
-      "I'd like you to learn that quickly while you're still playing. You make your mind up and carry on, even after the position has changed. Here's what I mean."
+      "You learn quickly between games. I'd like you to do it during them, too.",
+      "You make a plan and keep to it, even after the board has changed. Like here."
      ]
     },
     {
@@ -416,6 +416,13 @@
          ]
         },
         {
+         "id": "a3",
+         "kind": "say",
+         "lines": [
+          "One thing I liked. You let a won game slip into stalemate, and in your next two wins you made a rook instead of a queen. I think that was on purpose, so it couldn't happen again. That's what I mean by learning quickly."
+         ]
+        },
+        {
          "id": "end",
          "kind": "ask",
          "text": "Shall we play one?",
@@ -464,6 +471,13 @@
          "lines": [
           "The rook on a6. The knight was guarding it, and now nothing is, so your queen can take it.",
           "It's easy to look only at what a move attacks. It leaves something behind, too. Take that into your next game."
+         ]
+        },
+        {
+         "id": "a3",
+         "kind": "say",
+         "lines": [
+          "One thing I liked. You let a won game slip into stalemate, and in your next two wins you made a rook instead of a queen. I think that was on purpose, so it couldn't happen again. That's what I mean by learning quickly."
          ]
         },
         {
