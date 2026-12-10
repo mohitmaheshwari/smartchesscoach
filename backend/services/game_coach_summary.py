@@ -746,7 +746,9 @@ def _summarize_win(profile: Dict) -> Dict:
     return _build_summary(
         GameDiagnosis.WON_OPPONENT_BLUNDER,
         "Messy win.",
-        f"You had {len(blunders)} blunder{'s' if len(blunders) > 1 else ''} too — your opponent's were bigger.",
+        # Nothing about the opponent: most games store only the user's moves,
+        # so "your opponent's were bigger" was said without being checked.
+        f"You had {len(blunders)} blunder{'s' if len(blunders) > 1 else ''} along the way.",
         worst,
         _win_context(user_moves, total_cp_loss, opp_blunders),
         "A win is a win, but those blunders will cost you against stronger opponents."

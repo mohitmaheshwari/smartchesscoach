@@ -72,7 +72,10 @@ from services.severity import classify_severity_practical
 #
 # v8, 2026-10-22: absolute game facts (services.game_facts) and the
 # detector-named mistakes the gate allows join the game tags.
-SCHEMA_VERSION = "game_story.v8"
+#
+# v9, 2026-12-10: a win that let a quicker mate go by is no longer titled
+# "A clean win".
+SCHEMA_VERSION = "game_story.v9"
 
 MAX_MOMENTS = 3          # the headline plus two
 MAX_SPANS = 2

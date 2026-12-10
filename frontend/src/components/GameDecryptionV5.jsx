@@ -76,6 +76,7 @@ import ReviewValidationPanel from "@/components/review/ReviewValidationPanel";
 import CandidateComparisonCard from "@/components/review/CandidateComparisonCard";
 import GameStoryPanel from "@/components/review/GameStoryPanel";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
+import { reviewCoachLine } from "@/lib/reviewCoachLine";
 
 const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -2067,7 +2068,7 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
   const openingName = decryptionData[0]?.opening_name;
   
   // Build story hook from available data
-  const storyHook = coachSummary?.opening_line || coachSummary?.key_observation || null;
+  const storyHook = coachSummary?.opening_line || reviewCoachLine(coachSummary);
   const lessonLabel = coreLesson?.short_label || null;
   const lessonText = coreLesson?.lesson || null;
   const takeaway = coachSummary?.actionable_takeaway || null;

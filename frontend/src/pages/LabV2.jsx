@@ -16,6 +16,7 @@
 
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
+import { reviewCoachLine } from "@/lib/reviewCoachLine";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Chess } from "chess.js";
 import { motion } from "framer-motion";
@@ -1329,13 +1330,13 @@ const LabV2 = ({ user }) => {
   const coachWords = (
     <>
           {/* One coach sentence leads; detailed analysis stays behind the game. */}
-          {coachSummary?.key_observation && (
+          {reviewCoachLine(coachSummary) && (
             <div className="px-5 pb-4 pt-1">
               <p
                 className="experience-coach-copy font-serif text-body md:text-lead leading-[1.3] tracking-[-0.01em] text-foreground/90 max-w-[780px]"
                 data-testid="coach-narrative-strip"
               >
-                {coachSummary.key_observation}
+                {reviewCoachLine(coachSummary)}
               </p>
             </div>
           )}

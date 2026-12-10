@@ -58,6 +58,14 @@ class TestStoryType:
     def test_a_win_never_in_trouble_is_clean(self):
         assert story_type(ledger([], curve=[0, 50, 200, 400, 600]))["id"] == "clean_win"
 
+    def test_a_win_that_missed_a_quicker_mate_is_not_clean(self):
+        curve = [0, 50, 200, 400, 600]
+        miss = {"kind": "missed_mate", "happened": False, "evidence": {"quicker": True}}
+        assert story_type(ledger([miss], curve=curve)) == {
+            "id": "missed_quicker_win", "title": "You won, and missed a quicker win"}
+        late = {**miss, "evidence": {"quicker": False}}
+        assert story_type(ledger([late], curve=curve))["title"] == "Your win"
+
     def test_a_loss_after_being_winning_slipped_away(self):
         assert story_type(ledger([], outcome="loss", curve=[0, 400, 100, -500]))["id"] == "slipped_away"
 
@@ -166,3 +174,12 @@ class TestNoNumbers:
         texts += [plan["type"]["title"], (plan["lesson"] or {}).get("text", "")]
         for text in texts:
             assert not re.search(r"\d", _MOVE.sub("", text)), text
+
+
+def test_a_win_summary_says_nothing_unchecked_about_the_opponent():
+    from services.game_coach_summary import _summarize_win
+
+    move = {"cp_loss": 300, "san": "Qd4", "move_number": 9, "mate_related": False}
+    words = _summarize_win({"user_moves": [move], "blunders": [move], "worst_move": move,
+                            "total_cp_loss": 300, "opponent_blunders": []})
+    assert words["subline"] == "You had 1 blunder along the way."
