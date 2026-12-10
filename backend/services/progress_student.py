@@ -50,10 +50,11 @@ SCHEMA_VERSION = "progress_student.v2"
 # Games each side of the start date before a comparison is attempted. The same
 # 20 that services.player_coach_habit.PROGRESS_NOW already uses for "now".
 ENOUGH_GAMES = 20
-# Chances, not games: seven games holding seventy chances says something, two
-# games holding twelve says nothing at all, and only the second is a score we
-# should refuse to print.
-ENOUGH_CHANCES = 30
+# There was a second floor here, 30 chances, which held the count back until
+# the games were big enough. Removed 2026-12-10: Mohit ruled that a coach
+# forms an impression from what is in front of them and revises it, so the
+# page says what it has seen from the first game. ENOUGH_GAMES stays, because
+# it guards a sentence that ASSERTS a change, and that one must be true.
 # How far back "before we started" reaches. Wide on purpose: the objective was
 # picked BECAUSE the recent games looked bad, so a short baseline would make
 # ordinary luck afterwards look like improvement.
@@ -499,7 +500,8 @@ def change_section(objective: Optional[Mapping[str, Any]],
                    "Nothing is lost. Try again in a minute.")
     started = _when(objective.get("since"))
     if started is None:
-        return say("not_enough", "Not enough games yet.", "I have nothing to compare yet.")
+        return say("not_enough", "We have only just started on this one.",
+                   "I will tell you what I see in the games you play from here.")
     day, topic = _day(started), str(objective.get("topic_key") or "")
     played = len(games["since"])
     if not played:
@@ -517,27 +519,23 @@ def change_section(objective: Optional[Mapping[str, Any]],
     miss = next((g for g in rows if g["missed"]), None)
     game = ({"href": _game_link(miss["game_id"], miss.get("first_miss")),
              "label": "See the latest one"} if miss else None)
-    too_few = "That is too few to say whether it is changing."
+    # A coach who has read your games says what they have seen, after two
+    # games or after fifty. Mohit, 2026-12-10: "An experienced coach does not
+    # require hundreds of games ... to form an initial coaching impression."
+    # So nothing here withholds the count, and no floor of games or chances
+    # stands in front of it (there was one, 30 chances, from this morning).
+    #
+    # What stays gated is a CLAIM ABOUT CHANGE. "This is going wrong less
+    # often" off two games is not a tentative opinion, it is a false fact, and
+    # facts must be true. verdict_on_change is still the thing that decides
+    # whether the games can carry that sentence; when they cannot, the coach
+    # reports the count and keeps watching, which is what a coach does.
+    keep = f"I will keep watching it in what you play after {day}."
     if not fact or seen != played:
-        too_few = f"You have played {_n(played, 'game')} since {day}. {too_few}"
-
-    # A score off a dozen chances is a number pretending to be a finding. One
-    # of six students read on 2026-12-10 was shown "fine 11 times, and once it
-    # would have cost you" -- 12 chances in 2 games -- under a heading that
-    # already said there was not enough to go on. Say the size instead.
-    chances = sum(int(g.get("chances") or 0) for g in rows)
-    if chances < ENOUGH_CHANCES:
-        return say("not_enough", "Too early to tell.",
-                   f"I will look again when you have played a few more since {day}.",
-                   (f"In {_n(played, 'game')} since {day} I have seen {_n(chances, 'chance')}. "
-                    "That is too few for me to say anything about it yet." if chances else None),
-                   game)
+        keep = f"You have played {_n(played, 'game')} since {day}. {keep}"
 
     if topic not in VERDICT_ALLOWED:
-        if seen < ENOUGH_GAMES:
-            return say("not_enough", "Not enough games yet.", too_few, fact, game)
-        return say("counted", "This is what I have seen so far.",
-                   "I cannot say for sure yet whether it is changing.", fact, game)
+        return say("counted", "This is what I have seen so far.", keep, fact, game)
 
     status = verdict_on_change(counts["before"], rows)
     if status == "steadier":
@@ -549,19 +547,19 @@ def change_section(objective: Optional[Mapping[str, Any]],
     if status == "no_clear_change":
         return say(status, "About the same as before.",
                    "There are enough games to see a big change, and I do not see one yet.", fact, game)
-    if seen >= ENOUGH_GAMES:
-        return say("too_close", "Too early to call.",
-                   "Your games so far could go either way.", fact, game)
-    return say("not_enough", "Not enough games yet.", too_few, fact, game)
+    return say("counted", "This is what I have seen so far.",
+               f"{keep} Until your games tell me otherwise, it stays the thing we work on.", fact, game)
 
 
 _IN_GAMES = {
     "steadier": ("shown", "It goes wrong less often now, with nobody helping."),
     "slipping": ("not_yet", "Not yet. It went wrong more often lately."),
     "no_clear_change": ("not_yet", "Not yet. About the same as before."),
-    "counted": ("unknown", "I have seen it come up. It is too early to say more."),
-    "not_enough": ("unknown", "Not enough games yet."),
-    "too_close": ("unknown", "Too early to call."),
+    # "I cannot call it yet" and its relatives are out (Mohit, 2026-12-10):
+    # each of these says what the games show and what happens next instead.
+    "counted": ("unknown", "I have seen it come up, and I am still watching it."),
+    "not_enough": ("unknown", "We have only just started on this one."),
+    "too_close": ("unknown", "I have seen it come up, and I am still watching it."),
     "no_games_since": ("unknown", "No new games to look at yet."),
     "not_measured": ("unknown", "This one is hard to see from the board alone."),
     "unavailable": ("unknown", "I could not check this just now."),

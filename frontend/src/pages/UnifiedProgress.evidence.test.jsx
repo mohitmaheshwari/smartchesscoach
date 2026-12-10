@@ -298,7 +298,7 @@ test("the first version of the endpoint still fills the page", async () => {
     ...EMPTY, schema_version: "progress_student.v1", note: undefined, player: undefined, situations: undefined, charts: undefined, development: undefined,
     working_on: student().working_on,
     steps: [{ key: "with_help", label: "x", state: "done", text: "You found it 2 times." }, { key: "alone", label: "x", state: "not_yet", text: "Not yet." }],
-    change: { status: "not_enough", headline: "Not enough games yet.", detail: "Too few to say.", fact: "In 7 games it happened 3 times.", game: { href: "/game/g1" } },
+    change: { status: "counted", headline: "This is what I have seen so far.", detail: "I am still watching it.", fact: "In 7 games it happened 3 times.", game: { href: "/game/g1" } },
     strengths: [{ kind: "moment", text: "You found Nf3.", href: "/game/g2?move=9" }],
   });
   expect(el("progress-working-on").textContent).toContain("Keeping your pieces safe");

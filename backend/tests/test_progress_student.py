@@ -79,21 +79,24 @@ def test_no_new_games_is_said_plainly():
     assert "1 November" in out["detail"]
 
 
-def test_too_few_games_says_so_and_still_reports_what_was_counted():
+def test_a_handful_of_games_still_says_what_was_counted():
+    """No floor stands in front of the count (Mohit, 2026-12-10). What the
+    coach may NOT do off seven games is claim a direction, and it doesn't."""
     out = change(since=7)
-    assert out["status"] == "not_enough"
-    assert out["headline"] == "Not enough games yet."
-    assert out["detail"] == "That is too few to say whether it is changing."
+    assert out["status"] == "counted"
+    assert out["headline"] == "This is what I have seen so far."
+    assert out["detail"].startswith("I will keep watching it in what you play after 1 November.")
     assert out["fact"] == (
         "In 7 games since 1 November, you put a piece where it could be taken 70 times. It was fine 63 times, and 7 times "
         "it would have cost you.")
     assert out["game"]["href"] == "/game/g0?move=12"
 
 
-def test_plenty_of_games_that_prove_nothing_is_not_called_too_few():
+def test_games_that_prove_nothing_still_leave_the_coach_something_to_say():
     out = change(since=30, counts={"since": noisy(30, 0.01, 1), "before": noisy(60, 0.01, 2)})
-    assert out["status"] == "too_close"
-    assert out["headline"] == "Too early to call."
+    assert out["status"] == "counted"
+    assert out["headline"] == "This is what I have seen so far."
+    assert "stays the thing we work on" in out["detail"]
 
 
 @pytest.mark.parametrize("topic", ["king_safety", "opponent_threats", "missed_tactic", "fork", "time_management"])
@@ -103,7 +106,7 @@ def test_ungraded_counts_never_become_a_verdict(topic):
     out = change(since=80, topic=topic,
                  counts={"since": games(80, 0), "before": games(120, 10)})
     assert out["status"] == "counted"
-    assert "cannot say for sure" in out["detail"]
+    assert "still watching" in out["detail"] or "keep watching" in out["detail"]
 
 
 def test_a_topic_we_cannot_count_says_that():
@@ -126,7 +129,7 @@ def test_finished_practice_never_fills_the_games_row():
     rows = {r["key"]: r for r in ps.steps_section(DONE, change(since=3))}
     assert rows["studied"]["state"] == rows["with_help"]["state"] == rows["alone"]["state"] == "done"
     assert rows["in_games"]["state"] == "unknown"
-    assert rows["in_games"]["text"] == "Not enough games yet."
+    assert rows["in_games"]["text"] == "I have seen it come up, and I am still watching it."
 
 
 def test_only_a_measured_fall_fills_the_games_row():
@@ -303,18 +306,19 @@ def test_no_engine_numbers_or_rating_words_reach_the_student():
             assert word not in text.replace("recap", "")
 
 
-def test_a_dozen_chances_is_a_size_not_a_score():
-    """One of six students read on 2026-12-10 was shown "fine 11 times, and
-    once it would have cost you" -- 12 chances in 2 games -- under a heading
-    that already said there was not enough to go on."""
+def test_two_games_are_counted_and_not_turned_into_a_verdict():
+    """The 30-chance floor that used to hide this count is gone (Mohit,
+    2026-12-10: a coach forms an impression and revises it). What must not
+    appear is a claim about direction off twelve chances."""
     out = change(since=2, counts={"since": games(2, 1, chances=6), "before": games(40, 1)})
-    assert out["status"] == "not_enough" and out["headline"] == "Too early to tell."
-    assert "12 chances" in out["fact"] and "too few" in out["fact"]
-    assert "fine" not in out["fact"] and "cost you" not in out["fact"]
+    assert out["status"] == "counted"
+    assert out["headline"] == "This is what I have seen so far."
+    assert "12 times" in out["fact"]
+    for claim in ("less often", "more often than before", "About the same"):
+        assert claim not in out["headline"] and claim not in out["detail"]
 
 
-def test_seven_games_holding_seventy_chances_still_says_what_was_counted():
-    """The floor is chances, not games: this one says something and keeps its count."""
+def test_seven_games_holding_seventy_chances_keeps_its_count():
     out = change(since=7)
-    assert out["status"] == "not_enough"
+    assert out["status"] == "counted"
     assert "it was fine 63 times" in out["fact"].lower()

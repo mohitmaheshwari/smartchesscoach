@@ -116,7 +116,9 @@ export default function UnifiedProgress({ user }) {
             <div className="jy-mast"><h1>Your Chess Journey</h1></div>
             <div className="jy-wait" aria-hidden="true"><i /><i /><i /></div>
           </div>
-        ) : data.story ? (
+        ) : data?.story ? (
+          // `data` is null when the read failed outright, and the error
+          // state below is what that case renders.
           // The coach's story of this person replaces the page, it does not
           // sit on top of it: a story followed by eight score cards is still
           // a dashboard. Nothing else renders while there is one.
