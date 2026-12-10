@@ -86,6 +86,12 @@ class TestTheOtherPartsFollow:
         assert cr.same_reason(self.BISHOP, "The bishop on b6 is attacked.", **kw)
         assert cr.same_reason("a5 was better.", "Rf8 hits your rook on f1.", **kw)
 
+    def test_a_fork_and_a_mate_are_not_the_same_reason(self):
+        kw = dict(played_san="Qf8", best_san="Qh7")
+        fork = "Qf8 allows a fork: their queen on d7 attacks your bishop on e7."
+        assert not cr.same_reason(fork, "Qd7 threatens Qf5+, and mate follows.", **kw)
+        assert cr.same_reason(fork, "Qd7 forks your bishop and rook.", **kw)
+
 
 class TestTheWhyButton:
     """GET /coach/why: the card's own reason, or nothing."""

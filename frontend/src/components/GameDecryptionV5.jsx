@@ -1602,6 +1602,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               if (!boardRef.current?.playVariation) return;
               setCoachLinePlaybackIdx(currentMoveIndex);
               setCoachLineStepIndex(-1);
+              // The card's arrows belong to the card's position.
+              setArrows([]);
+              setHighlights([]);
               boardRef.current.playVariation(
                 startFen,
                 lineMoves,
@@ -1613,6 +1616,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               if (restoreFen && boardRef.current?.setPosition) {
                 boardRef.current.setPosition(restoreFen);
               }
+              applyCaptionArrows(currentMove);
               setCoachLinePlaybackIdx(-1);
               setCoachLineStepIndex(-1);
             }}

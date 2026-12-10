@@ -237,9 +237,23 @@ def _anchors(text: Optional[str], ignore: Set[str]) -> Set[str]:
     return set(re.findall(r"[a-h][1-8]", text or "")) - ignore
 
 
+_MOTIFS = {
+    "mate": r"\b(?:check)?mat(?:e|es|ing|ed)\b", "fork": r"\bfork|attacks two|both at once",
+    "pin": r"\bpin(?:s|ned|ning)?\b", "skewer": r"\bskewer", "discovered": r"\bdiscover",
+    "trapped": r"\btrap",
+}
+
+
+def _motifs(text: Optional[str]) -> Set[str]:
+    return {m for m, rx in _MOTIFS.items() if re.search(rx, text or "", re.I)}
+
+
 def same_reason(caption: Optional[str], other: Optional[str], *,
                 played_san: str, best_san: Optional[str]) -> bool:
-    """False only when both name squares of their own and share none of them."""
+    """False when the two name different tactics, or squares they do not share."""
+    one, two = _motifs(caption), _motifs(other)
+    if ("mate" in one) != ("mate" in two) or (one and two and not one & two):
+        return False
     shared = set(re.findall(r"[a-h][1-8]", f"{played_san} {best_san or ''}"))
     a, b = _anchors(caption, shared), _anchors(other, shared)
     return not (a and b) or bool(a & b)
