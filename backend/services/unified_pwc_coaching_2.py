@@ -87,6 +87,8 @@ def _in_my_words(text: str) -> str:
     text = re.sub(rf"^(?:It lets {_SAN} take|{_SAN} takes) your", "That lets me take your", text)
     text = re.sub(rf"\b(Now |so ){_SAN} takes it", r"\1I can take it", text)
     text = re.sub(rf"(: ){_SAN} takes it", r"\1I can take it", text)
+    text = re.sub(rf"^{_SAN} makes your king move, so you can't castle any more",
+                  "Now I can make your king move, and then you can't castle", text)
     text = re.sub(rf"^Then {_SAN} attacks", "Now I can attack", text)
     return re.sub(r"^It blocks\b", "That blocks", text)
 
@@ -110,7 +112,7 @@ def real_reason_words(
         eval_result.get("line_played") or [], eval_result.get("line_best") or [],
     )
     kind = (reason or {}).get("kind")
-    if kind in {"reply_wins", "left_hanging", "trapped"}:
+    if kind in {"reply_wins", "left_hanging", "trapped", "loses_castling"}:
         words = _in_my_words(reason["played"])
     elif kind == "better_takes":
         # They took it themselves, with the wrong piece: "you could take my
@@ -138,6 +140,7 @@ def real_reason_words(
 _BETTER_DOES = {
     "better_attacks", "takes_attacker", "saves_by_trade", "reply_stopped",
     "threatens_mate", "guards", "saves", "dodges", "takes_it_first", "castles_next",
+    "trades_first", "centre_pawn", "brings_out", "doubles_pawns",
 }
 
 
@@ -174,7 +177,8 @@ def better_move_words(
 
     words = re.sub(r"\bthe (pawn|knight|bishop|rook|queen|king) on ([a-h][1-8])", whose, reason["better"])
     words = re.sub(r"\bthe (\w+) that was about\b", r"my \1, which was about", words)
-    words = re.sub(r"\btheir\b", "my", words)
+    words = re.sub(r"\btakes the (pawn|knight|bishop|rook|queen)\b", r"takes my \1", words)
+    words = re.sub(r"\btheir\b", "my", re.sub(r"\bthey have\b", "I have", words))
     if re.search(r"\b(?:they|them|opponent)\b", words):
         return bare
     return f"{bare} {words[0].upper()}{words[1:]}."

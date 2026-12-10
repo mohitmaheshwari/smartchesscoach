@@ -161,3 +161,10 @@ def test_the_better_move_says_what_it_does(fen, move, best, played_line, best_li
 ])
 def test_the_coach_does_not_promise_one_capture(review, said):
     assert u._in_my_words(review) == said
+
+
+def test_the_newer_reasons_are_in_the_coachs_own_voice():
+    assert u._in_my_words("Bxd2+ makes your king move, so you can't castle any more.") == (
+        "Now I can make your king move, and then you can't castle.")
+    for kind in ("trades_first", "centre_pawn", "brings_out", "doubles_pawns"):
+        assert kind in u._BETTER_DOES
