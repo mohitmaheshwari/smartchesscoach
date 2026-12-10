@@ -66,6 +66,7 @@ _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1, "fen_be
          "responded_to_threat": 1, "ignored_opponent_threat": 1,
          "punished_opponent_blunder": 1, "missed_opponent_blunder": 1,
          "was_castle": 1, "was_forcing": 1, "was_capture": 1, "decision_register": 1,
+         "execution_quality": 1, "concept_used": 1,
          "destination_safety_exact": 1}
 
 
@@ -567,6 +568,25 @@ def preferences(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
             ask=ask("Which do you enjoy more?", "Queens off" if gone else "Queens on",
                     "Queens on" if gone else "Queens off"), weight=1.5))
     return out
+
+
+def style(lines: Sequence[Mapping[str, str]], facts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """What the "How you play" card used to say (services.behaviour_profile), as one insight.
+
+    A line is left out where the page already says it from his own games, or
+    says the opposite.
+    """
+    ids = {f["id"] for f in facts}
+    covered = {"clock_front_loaded": {"time.front", "time.back", "time.unused"},
+               "throws_away_won_games": {"situation.winning"},
+               "plays_on_when_lost": {"judgment.resigned", "situation.losing"},
+               "moves_fast": {"thinking.quick"}}
+    said = [str(line["sentence"]) for line in lines if not covered.get(line["trait"], set()) & ids]
+    if not said:
+        return []
+    return [fact("preferences.style", "preferences", "preference", "The way you go about a game", " ".join(said),
+                 sure="clear", may_mean="I don't see that as good or bad. It may tell us which positions suit you.",
+                 ask=ask("Does that sound like you?", "Yes, that's me", "No, not really"), weight=1.8)]
 
 
 # --------------------------------------------------------------------------

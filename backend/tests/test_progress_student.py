@@ -181,7 +181,7 @@ def test_the_objective_is_the_shared_one_word_for_word():
     out = ps.working_on_section(True, SAFETY, None, 30)
     assert out["what_to_do"] == SAFETY["what_to_do"]
     assert out["since"] == "1 November"
-    assert out["why"] == "Your coach picked this from your games."
+    assert out["why"] == "I picked this from your games."
 
 
 def test_why_comes_from_his_own_games():

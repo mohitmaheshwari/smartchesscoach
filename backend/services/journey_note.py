@@ -431,8 +431,6 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     if work:
         title = str(work["title"])
         paragraphs.append(f"Right now we're working on one thing: {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
-    elif games:
-        paragraphs.append("I haven't settled on one thing for us to work on yet.")
     if not paragraphs:
         return None
     return {"title": (good or trouble or {}).get("headline"), "paragraphs": [" ".join(p.split()) for p in paragraphs],

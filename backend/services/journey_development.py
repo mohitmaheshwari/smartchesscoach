@@ -463,7 +463,7 @@ def _understood(topic: str, lessons: Sequence[Mapping[str, Any]],
                      "I have explained this one, but I have not yet heard it back "
                      "from you in your own words.")
     return _kind("understood", "shown",
-                 f"You have told me the idea back {_n(len(steps), 'time')}, in your own words.",
+                 f"You have worked this one through {_n(len(steps), 'time')}.",
                  steps,
                  "A lesson you finished, or a cause you named before I showed you "
                  "the answer.")

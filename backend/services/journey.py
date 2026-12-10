@@ -21,6 +21,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -171,13 +172,17 @@ def _topic(value: Any) -> str:
 
 def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Row], *,
                  objective: Optional[Mapping[str, Any]] = None, practice: Optional[Mapping[str, int]] = None,
-                 change: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                 change: Optional[Mapping[str, Any]] = None,
+                 style: Sequence[Mapping[str, str]] = ()) -> Dict[str, Any]:
     """Every fact, and every situation card, for one student. Pure."""
     charts = je.charts(games, rows)
     facts = (losses(games, rows) + je.thinking(games, rows) + je.time_use(games, rows) + je.judgment(games, rows)
              + je.preferences(games, rows) + learning(objective, practice, change) + lately(charts))
+    cards = sorted(je.situations(games, rows, listed), key=lambda c: -c["weight"])
+    # A situation card with no verdict leaves the line to say what it knows.
+    facts += je.style(style, facts + [_as_insight(c) for c in cards if c["tone"] != "neutral"])
     return {"facts": sorted(facts, key=lambda f: -f["weight"]), "charts": charts,
-            "cards": sorted(je.situations(games, rows, listed), key=lambda c: -c["weight"]),
+            "cards": cards,
             "moves": je.good_moves(games, rows)}
 
 
@@ -219,7 +224,7 @@ def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
     chosen, strengths = [], []
     for key, _ in je.DIMENSIONS:
         mine = [f for f in facts if f["dimension"] == key and not f["id"].startswith("lately.")]
-        show = [f for f in mine if f["kind"] != "strength"][:2] or [f for f in mine if f["kind"] == "strength"][:1]
+        show = [f for f in mine if f["kind"] != "strength"][:3 if key == "preferences" else 2] or [f for f in mine if f["kind"] == "strength"][:1]
         chosen += show
         strengths += [f for f in mine if f["kind"] == "strength" and f not in show]
     # Never praise the very thing the page says to work on.
@@ -405,11 +410,14 @@ def noticed_habit(doc: Optional[Mapping[str, Any]], objective: Optional[Mapping[
 # --------------------------------------------------------------------------
 # is there something new to say?
 # --------------------------------------------------------------------------
+_COUNTS_RX = re.compile(r"\b(?:\d+(?: times?)?|once|twice)\b")
+
+
 def words_key(brief: Mapping[str, Any]) -> str:
     """Changes when what the coach would SAY changes, not when a count moves by one."""
     said = [[n["id"], n["kind"], n.get("headline"), n.get("sure")] for n in brief["notes"]
             if not n["id"].startswith(("told.", "work."))]
-    heard = [n["text"] for n in brief["notes"] if n["id"].startswith(("told.", "work."))]
+    heard = [_COUNTS_RX.sub("#", n["text"]) for n in brief["notes"] if n["id"].startswith(("told.", "work."))]
     work = brief["working_on"] or {}
     return hashlib.sha256(json.dumps([sorted(said, key=str), heard, work.get("topic"), work.get("what")],
                                      default=str).encode()).hexdigest()[:16]
@@ -470,20 +478,29 @@ async def evidence_key(db: Any, user_id: str, base: Mapping[str, Any], answers: 
 
 
 async def _sections(db: Any, user_id: str, base: Mapping[str, Any], answers: Sequence[Mapping[str, Any]],
-                    saved: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
-    """Everything but the AI's words."""
+                    saved: Optional[Mapping[str, Any]], *, visit: bool = False) -> Dict[str, Any]:
+    """Everything but the AI's words. `visit`: somebody is waiting, so no game_analyses."""
     listed, rows = await je.read_games(db, user_id)
     games = je.with_moves(listed, rows)
     objective = base.get("objective")
+    style: Sequence[Mapping[str, str]] = ()
+    try:
+        from services.behaviour_profile import build_profile, compute_traits
+
+        seen = await compute_traits(db, user_id, moves=[r for rs in rows.values() for r in rs],
+                                    trades_in=[] if visit else list(rows))
+        style = build_profile(**seen)["lines"]
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("journey: how he plays is unavailable (%s)", type(exc).__name__)
 
     def think() -> Tuple[Dict[str, Any], Dict[str, Any]]:
         got = gather_facts(games, rows, listed, objective=objective, practice=base.get("practice"),
-                           change=base.get("change"))
+                           change=base.get("change"), style=style)
         return got, arrange(got, objective=objective, earlier=base.get("strengths") or [])
 
     got, plan = await asyncio.to_thread(think)            # boards: off the event loop
     try:
-        better = await _better_moves(db, rows_to_show(plan))
+        better = {} if visit else await _better_moves(db, rows_to_show(plan))
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("journey: better moves unavailable (%s)", type(exc).__name__)
         better = {}
@@ -630,7 +647,7 @@ async def for_page(db: Any, user_id: str, base: Mapping[str, Any]) -> Dict[str, 
     else:
         key = await evidence_key(db, user_id, base, answers)
         try:
-            page = await asyncio.wait_for(_sections(db, user_id, base, answers, None), FIRST_LOOK_S)
+            page = await asyncio.wait_for(_sections(db, user_id, base, answers, None, visit=True), FIRST_LOOK_S)
             easy = jn.plain(page["brief"])
             page["note"] = _as_note(easy, "plain", page, None, _now()) if easy else None
         except asyncio.TimeoutError:

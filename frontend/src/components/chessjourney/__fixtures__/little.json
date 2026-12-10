@@ -1,0 +1,33 @@
+{
+ "schema_version": "progress_student.v2",
+ "stage": "read",
+ "games": {
+  "imported": 2,
+  "read": 2,
+  "being_read": 0
+ },
+ "note": {
+  "id": "n_dc81d40e",
+  "status": "plain",
+  "title": null,
+  "paragraphs": [
+   "I've read 2 of your games so far, so I'm only just getting to know you."
+  ],
+  "because_of": null,
+  "links": [],
+  "updating": false,
+  "written_on": "10 December"
+ },
+ "player": null,
+ "situations": [],
+ "strengths": [],
+ "charts": [],
+ "development": null,
+ "working_on": {
+  "status": "none",
+  "message": "I need a few more analysed games before choosing your main focus."
+ },
+ "change": null,
+ "steps": [],
+ "other_habits": []
+}

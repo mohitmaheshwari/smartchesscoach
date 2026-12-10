@@ -90,6 +90,35 @@ def test_working_on_piece_safety_is_not_also_praised_as_a_habit():
 
 
 # --------------------------------------------------------------------------
+# what the old "How you play" card said
+# --------------------------------------------------------------------------
+LINES = [{"trait": "trade_seeking", "sentence": "When you can swap pieces, you usually do."},
+         {"trait": "thinks_long", "sentence": "You take long thinks. When a position gets hard, you stop and work."},
+         {"trait": "moves_fast", "sentence": "A lot of your moves go in quickly, without a pause."}]
+
+
+def test_how_he_plays_still_reaches_him():
+    games, rows = student()
+    got = j.gather_facts(games, rows, games, objective=SAFETY, style=LINES)
+    page = j.draw(j.arrange(got, objective=SAFETY), games, {})
+    likes = next(d for d in page["player"]["dimensions"] if d["key"] == "preferences")
+    style = next(i for i in likes["insights"] if i["id"] == "preferences.style")
+    # His quick moves have a card of their own, with the games to show for it.
+    assert style["what_i_see"] == ("When you can swap pieces, you usually do. You take long thinks. When a position gets "
+                                   "hard, you stop and work.")
+    assert style["ask"] and style["sure_text"]
+
+
+@pytest.mark.parametrize("trait", ["trade_seeking", "thinks_long", "moves_fast", "clock_front_loaded",
+                                   "plays_on_when_lost", "knowledge_breadth", "throws_away_won_games"])
+def test_every_line_the_card_could_say_has_somewhere_to_go(trait):
+    from services.behaviour_profile import SENTENCES
+
+    for sentence in SENTENCES[trait].values():
+        assert je.style([{"trait": trait, "sentence": sentence}], [])[0]["text"] == sentence
+
+
+# --------------------------------------------------------------------------
 # every board is right
 # --------------------------------------------------------------------------
 def examples(page):
@@ -213,7 +242,7 @@ def test_two_games_make_no_claims_about_him():
     assert [f["kind"] for f in got["facts"] if f["kind"] == "difficulty"] == []
     letter = jn.plain(brief)
     assert letter["paragraphs"][0].startswith("I've read 2 of your games so far, so I'm only just getting to know you.")
-    assert "haven't settled" in letter["paragraphs"][-1]
+    assert len(letter["paragraphs"]) == 1          # the page itself says nothing is chosen yet
 
 
 def test_the_plain_letter_is_a_letter_and_passes_the_same_checks():
@@ -271,7 +300,7 @@ def test_where_the_habit_and_the_objective_differ_only_the_objective_is_worked_o
         assert any("second thing" in v for v in jn.violations(bad, brief)), second
     # And the letter with no model names the objective alone.
     plain = " ".join(jn.plain(brief)["paragraphs"])
-    assert "working on one thing" in plain and "king" not in plain
+    assert "working on one thing" in plain and "your king" not in plain
 
 
 def test_a_habit_that_is_the_objective_is_not_called_something_else():
@@ -415,6 +444,10 @@ class Cursor:
     def limit(self, n):
         self.rows = self.rows[:n]
         return self
+
+    async def __aiter__(self):
+        for row in copy.deepcopy(self.rows):
+            yield row
 
     async def to_list(self, n):
         return copy.deepcopy(self.rows[:n] if n else self.rows)
@@ -672,3 +705,48 @@ def test_the_two_bars_never_share_a_game():
     for chart in got["charts"]:
         assert sum(b["games"] for b in chart["bars"]) == len(games)
         assert all(0 <= b["part"] <= b["whole"] for b in chart["bars"])
+
+
+# --------------------------------------------------------------------------
+# following what he is learning (journey_development), and one name per objective
+# --------------------------------------------------------------------------
+def learning(**kind):
+    return {"objectives": [{"state": "earlier"}, {"state": "current", "evidence": [
+        {"key": "with_help", "state": "shown", "text": "With a hand from me, you got there twice.", **kind},
+        {"key": "alone", "state": "nothing_yet", "text": "We have not set you one of these on your own yet."}]}]}
+
+
+def test_what_he_has_learned_reaches_the_letter_and_what_he_has_not_does_not():
+    _, _, _, brief = thought(development=learning())
+    assert [n["text"] for n in brief["notes"] if n["id"].startswith("work.")] == [
+        "With a hand from me, you got there twice."]
+
+
+def test_a_new_kind_of_evidence_is_worth_a_letter_and_one_more_of_the_same_is_not():
+    _, _, _, none = thought()
+    _, _, _, twice = thought(development=learning())
+    _, _, _, thrice = thought(development=learning(text="With a hand from me, you got there 3 times."))
+    assert j.words_key(none) != j.words_key(twice) == j.words_key(thrice)
+
+
+def test_an_objective_has_one_name_on_every_page():
+    from services import progress_student as ps
+    from services.coaching_objective import OBJECTIVE_TITLES
+
+    for topic, title in OBJECTIVE_TITLES.items():
+        assert ps.title_for({"topic_key": topic}) == title
+    assert not set(ps._OTHER_TITLES) & set(OBJECTIVE_TITLES)
+
+
+def test_a_lesson_he_never_saw_is_not_one_he_opened():
+    from services import progress_student as ps
+
+    class Db:
+        training_solve_attempts, plan_activity = Coll(), Coll()
+        learning_sessions = Coll([
+            {"user_id": "u1", "skill_id": "piece_safety", "status": "shadow", "rollout_mode": "shadow",
+             "events": [{"attempt": {"correct": True}}]},
+            {"user_id": "u1", "skill_id": "piece_safety", "status": "completed", "rollout_mode": "visible"}])
+
+    out = asyncio.run(ps._practice(Db(), "u1", "piece_safety"))
+    assert out == {"studied": 1, "tried": 0, "found_with_help": 0, "found_alone": 0}

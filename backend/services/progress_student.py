@@ -67,12 +67,10 @@ WORTH_SEEING = 0.5
 # (docs/progress_page_scope.md, section 4b).
 VERDICT_ALLOWED = frozenset({"piece_safety"})
 
-TITLES = {
-    "piece_safety": "Keeping your pieces safe",
-    "missed_tactic": "Seeing what you can win",
-    "king_safety": "Looking after your king",
+# An objective's name is services.coaching_objective's, so Home, Learn and this
+# page say the same one. These are only the topics that list does not name.
+_OTHER_TITLES = {
     "opponent_threats": "Seeing what they threaten",
-    "time_management": "Using your clock well",
     "fork": "Spotting forks",
     "pin": "Spotting pins",
     "skewer": "Spotting skewers",
@@ -130,7 +128,11 @@ def _game_link(game_id: Any, move_number: Any) -> Optional[str]:
 
 
 def title_for(objective: Mapping[str, Any]) -> str:
-    return (TITLES.get(str(objective.get("topic_key") or ""))
+    from services.coaching_objective import objective_title
+
+    topic = str(objective.get("topic_key") or "")
+    return (objective_title(topic)
+            or _OTHER_TITLES.get(topic)
             or str(objective.get("habit_label") or "").strip()
             or "What we are working on")
 
@@ -318,8 +320,9 @@ async def _practice(db, user_id: str, topic: str) -> Dict[str, int]:
             {"user_id": user_id, "pattern_type": {"$in": list(_PRACTICE_KEYS.get(topic, (topic,)))}},
             {"_id": 0, "solved": 1, "assistance": 1}).to_list(500),
         db.learning_sessions.find(
-            {"user_id": user_id, "$or": [{"skill_id": {"$in": skills}},
-                                         {"content_id": {"$in": skills}}]},
+            # "shadow" rows are written from a game he played; he never saw that lesson.
+            {"user_id": user_id, "rollout_mode": {"$ne": "shadow"}, "status": {"$ne": "shadow"},
+             "$or": [{"skill_id": {"$in": skills}}, {"content_id": {"$in": skills}}]},
             {"_id": 0, "events.attempt": 1}).to_list(50),
         db.plan_activity.find(
             {"user_id": user_id, "action": "learn"}, {"_id": 0, "step_key": 1}).to_list(200),
@@ -439,7 +442,7 @@ def working_on_section(loaded: bool, objective: Optional[Mapping[str, Any]],
         "title": title_for(objective),
         # Word for word what Home and Learn say.
         "what_to_do": objective.get("what_to_do") or None,
-        "why": why or "Your coach picked this from your games.",
+        "why": why or "I picked this from your games.",
         "since": _day(_when(objective.get("since"))),
     }
 
@@ -557,6 +560,7 @@ async def read_base(db, user_id: str) -> Dict[str, Any]:
     """
     from services import player_coach_file as pcf
     from services.coaching_objective import active_objective
+    from services.journey_development import development_for
     from services.objective_practice import recent_strengths
 
     (_, games), (objective_ok, objective), (_, moments), (_, doc) = await asyncio.gather(
@@ -584,22 +588,16 @@ async def read_base(db, user_id: str) -> Dict[str, Any]:
         logger.warning("progress_student: level comparison unavailable (%s)", str(exc)[:160])
         game_read = None
 
-    _, development = await _safe("development", _development(db, user_id, objective))
+    working_on = working_on_section(objective_ok, objective, counts, (games or {}).get("read"))
+    change = change_section(objective, own, counts_ok, counts)
+    _, development = await _safe("development", development_for(
+        db, user_id, objective, change=change, why=working_on.get("why")))
     return {
         "games": games, "objective_ok": objective_ok, "objective": objective, "moments": moments,
         "counts": counts, "practice": practice, "development": development, "coach_file": doc,
-        "change": change_section(objective, own, counts_ok, counts),
+        "working_on": working_on, "change": change,
         "strengths": strengths_for(topic or None, moments, game_read),
     }
-
-
-async def _development(db, user_id: str, objective: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Lane DEVELOPMENT's part of the page (P2_contract.md, section 9)."""
-    try:
-        from services.journey_development import development_for
-    except ImportError:
-        return None
-    return await development_for(db, user_id, objective)
 
 
 async def build(db, user_id: str) -> Dict[str, Any]:
@@ -620,7 +618,7 @@ async def build(db, user_id: str) -> Dict[str, Any]:
         "strengths": page["strengths"] or base["strengths"],
         "charts": page["charts"],
         "development": base["development"],
-        "working_on": working_on_section(base["objective_ok"], objective, base["counts"], (games or {}).get("read")),
+        "working_on": base["working_on"],
         "change": base["change"],
         "steps": steps_section(base["practice"], base["change"]),
         "other_habits": other_habits(base["coach_file"], topic or None),
