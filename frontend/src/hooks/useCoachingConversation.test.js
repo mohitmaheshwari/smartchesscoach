@@ -69,4 +69,38 @@ describe("the review coach's questions", () => {
     expect(asked).toEqual([13]);
     expect(cc.busy).toBe(false);
   });
+
+  test("a failure is not a verdict, stays on its own move, and only he retries it", async () => {
+    answer = () => Promise.resolve({ ok: false });
+    await open(13);
+    expect(cc.turn).toMatchObject({ moveNumber: 13, failed: true });
+    expect(cc.turn.engineSaysFine).toBeFalsy();
+
+    answer = (n) => Promise.resolve(ok(question(n)));
+    await open(12);
+    expect(cc.turn).toMatchObject({ moveNumber: 12, act: { kind: "ask" } });
+    await open(13);
+    expect(cc.turn.failed).toBe(true);
+    expect(asked).toEqual([13, 12]);
+
+    await act(async () => { cc.retry(); });
+    await flush();
+    expect(asked).toEqual([13, 12, 13]);
+    expect(cc.turn).toMatchObject({ moveNumber: 13, act: { kind: "ask" } });
+    expect(cc.turn.failed).toBeFalsy();
+  });
+
+  test("a silent coach is a failure unless the server says it chose to be quiet", async () => {
+    const silentWith = (extra) => () => Promise.resolve(ok({ act: { kind: "silent" }, ...extra }));
+    answer = silentWith({ reason: "coach unavailable" });
+    await open(13);
+    expect(cc.turn.failed).toBe(true);
+
+    answer = silentWith({ outcome: "quiet", engine_says_fine: false });
+    await open(12);
+    expect(cc.turn).toMatchObject({ failed: false, engineSaysFine: false });
+    await act(async () => { cc.retry(); });
+    await flush();
+    expect(asked).toEqual([13, 12]);
+  });
 });

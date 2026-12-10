@@ -20,9 +20,10 @@
  *     answers at once, and the two must not be confused -- so the panel says
  *     which one the student is in.
  *
- * Everything degrades to silence. If the flag is off, the engine is missing or
- * the model is down, this hook reports nothing to show and the review page is
- * exactly the page it is today.
+ * If the flag is off this hook reports nothing to show. If the coach could not
+ * read a move (engine, model or network), the turn is marked `failed`: the panel
+ * says so and offers `retry`, which only the student presses. It never reads a
+ * failure as a verdict on the move.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
@@ -62,12 +63,10 @@ export default function useCoachingConversation(gameId) {
   // said and played so far. Walking to another question and back must not ask
   // again (an engine run and a model call) or throw his line away.
   const kept = useRef(new Map());
-  const failed = useRef(new Set());    // moves the coach could not answer for
 
   useEffect(() => {
     if (!gameId) return;
     kept.current = new Map();
-    failed.current = new Set();
     let live = true;
     (async () => {
       try {
@@ -110,19 +109,19 @@ export default function useCoachingConversation(gameId) {
 
   /** Ask the coach what it wants to do at this move. Costs an engine run. */
   const open = useCallback(
-    async (moveNumber) => {
+    async (moveNumber, { again = false } = {}) => {
       if (!enabled) return null;
       const n = Number(moveNumber);
       // Opening costs an engine run and a model call, so a student walking
       // back and forth over the same move must not pay for it twice -- and
       // reopening would throw away the answer he already gave here.
-      if (turn && Number(turn.moveNumber) === n) return null;
+      if (!again && turn && Number(turn.moveNumber) === n) return null;
       // An answer on its way belongs to the question on screen; the next one waits.
       if (openInFlight.current !== null || answering.current) return null;
-      // The page asks again on every render, so a failure is not retried here.
-      if (failed.current.has(n)) return null;
+      // A move the coach could not read is kept like any other, so the page
+      // asking on every render never retries it; only `retry` does.
       keepThisOne();
-      const before = kept.current.get(n);
+      const before = again ? null : kept.current.get(n);
       if (before) {
         setError("");
         setTurn(before.turn);
@@ -145,7 +144,14 @@ export default function useCoachingConversation(gameId) {
         });
         const act = data?.act || { kind: "silent" };
         if (act.kind === "silent") {
-          setTurn({ moveNumber: n, act, silent: true, reason: data?.reason || "" });
+          setTurn({
+            moveNumber: n,
+            act,
+            silent: true,
+            // Anything but a plain "it looked and chose not to speak" is a failure.
+            failed: data?.outcome !== "quiet",
+            engineSaysFine: data?.engine_says_fine === true,
+          });
           return act;
         }
         setTurn({
@@ -159,9 +165,8 @@ export default function useCoachingConversation(gameId) {
           setDemo({ startFen: data.facts.fen_before, fen: data.facts.fen_before, moves: [] });
         }
         return act;
-      } catch (err) {
-        failed.current.add(n);
-        setError(err.message || "The coach could not answer just now.");
+      } catch {
+        setTurn({ moveNumber: n, act: { kind: "silent" }, silent: true, failed: true });
         return null;
       } finally {
         openInFlight.current = null;
@@ -170,6 +175,12 @@ export default function useCoachingConversation(gameId) {
     },
     [enabled, gameId, turn, keepThisOne]
   );
+
+  /** The student pressed "Try again" on a move the coach could not read. */
+  const retry = useCallback(() => {
+    if (!turn?.failed) return null;
+    return open(turn.moveNumber, { again: true });
+  }, [turn, open]);
 
   /** A move in the demonstration. No engine answers; both sides are his. */
   const demoPlay = useCallback((from, to, promotion) => {
@@ -280,6 +291,7 @@ export default function useCoachingConversation(gameId) {
       text,
       setText,
       open,
+      retry,
       answer,
       reset,
       demo,
@@ -288,7 +300,7 @@ export default function useCoachingConversation(gameId) {
       demoUndo,
       demoClear,
     }),
-    [enabled, moments, momentFor, turn, follow, busy, error, text, open, answer,
-     reset, demo, demoActive, demoPlay, demoUndo, demoClear]
+    [enabled, moments, momentFor, turn, follow, busy, error, text, open, retry,
+     answer, reset, demo, demoActive, demoPlay, demoUndo, demoClear]
   );
 }

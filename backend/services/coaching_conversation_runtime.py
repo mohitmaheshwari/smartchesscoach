@@ -745,6 +745,35 @@ async def record_turn(
 
 # --------------------------------------------------------------------- the two acts
 
+# The engine's own labels for a move it has nothing against (stockfish_service
+# MoveClassification), and the loss that goes with them.
+_ENGINE_FINE = {"brilliant", "great", "best", "excellent", "good"}
+_ENGINE_FINE_LOSS = 30
+
+
+def engine_says_fine(moment: Mapping[str, Any]) -> bool:
+    """Did the ENGINE pass this move? Both its label and its number must say so.
+
+    The page may call a move fine only on this. A coach that failed, or chose
+    not to speak, is not evidence about the move: these moments include thrown
+    wins, and until 2026-12-10 a coach outage told the student "this move was
+    fine" on them.
+    """
+    stored = moment.get("stored") or {}
+    loss = stored.get("cp_loss")
+    label = str(stored.get("evaluation") or "").strip().lower()
+    return (isinstance(loss, (int, float)) and 0 <= loss <= _ENGINE_FINE_LOSS
+            and label in _ENGINE_FINE)
+
+
+def quiet_outcome(act: CoachAct) -> str:
+    """Why a silent coach is silent: "failed" (trying again could help) or
+    "quiet" (it looked and chose not to speak, or has spoken enough)."""
+    if act.held or act.rationale.startswith("model unavailable"):
+        return "failed"
+    return "quiet"
+
+
 async def open_conversation(
     db: Any,
     *,
@@ -763,6 +792,7 @@ async def open_conversation(
     if facts is None:
         return {"available": False,
                 "reason": "candidate analysis unavailable",
+                "outcome": "failed",
                 "act": {"kind": "silent"}}
 
     student = await build_student_context(db, user_id)
@@ -795,6 +825,8 @@ async def open_conversation(
 
     return {
         "available": True,
+        "outcome": "spoke" if act.speaks else quiet_outcome(act),
+        "engine_says_fine": engine_says_fine(moment),
         "reflection_id": reflection_id,
         "move_number": int(moment.get("move_number") or 0),
         "selection_reason": moment.get("reason"),
