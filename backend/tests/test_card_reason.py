@@ -4,6 +4,7 @@
 question the king again, the Why an unguarded rook. Stockfish: a5 is best and
 ...Rf8 is the reply; after a5 the same ...Rf8 simply loses the bishop on b6.
 """
+import asyncio
 import sys
 from pathlib import Path
 
@@ -169,6 +170,7 @@ class TestTheWhyButton:
         (name, change), = self.noted
         assert name == "why_queue"
         assert change["$setOnInsert"]["status"] == "differs_from_card"
+        assert not {"live_reason", "stored_best"} & set(change["$set"])
         assert change["$set"]["differs"]["why"] == "After Rxf5, you lose a rook."
 
     @pytest.mark.parametrize("pv", [["a5", "a6"], ["a6"], ["a6", "Qh8"]])
@@ -218,7 +220,7 @@ class TestTheRealReason:
         fen = "r2r2k1/2p1bp2/p1n2p1p/1p1Pp3/4N3/1B1R4/PP3PPP/3R2K1 b - - 0 21"
         r = cr.real_reason(fen, "Nb4", "Nd4", ["Rg3+", "Kf8", "a3"], [])
         assert r["kind"] == "trapped"
-        assert r["played"] == "a3 attacks your knight on b4, and it has nowhere safe to go."
+        assert r["played"] == "Then a3 attacks your knight on b4, and it has nowhere safe to go."
 
     def test_without_a_reason_the_better_move_stays_and_the_filler_goes(self):
         now = cr.reword(
@@ -227,6 +229,426 @@ class TestTheRealReason:
             played_san="Qe5", best_san="Qe6", pv_after_played=["Nh6+"], pv_after_best=["Nh6+"])
         assert (now["kind"], now["caption"]) == (None, "Qe5 loses to Nh6+. Qe6 was better.")
 
+    def test_the_attack_that_matters_is_the_one_named(self):
+        was = ("Rxe6 loses to Nf3+. Re4 was better — it attacks the pawn on e6 that nothing is "
+               "guarding, and your rook can take it next move. Late in the game, go looking for "
+               "pawns nobody guards.")
+        now = cr.reword(was, fen_before="5r1k/1p2N2p/p3p1p1/4R3/3q3n/6R1/PP3P2/4Q1K1 w - - 0 34",
+                        played_san="Rxe6", best_san="Re4", pv_after_played=["Nf3+"],
+                        pv_after_best=["Qf6", "Rxe6"])
+        assert now["caption"].startswith(
+            "Rxe6 loses to Nf3+. Re4 was better — it attacks the queen on d4.")
+
+    def test_a_true_attack_is_left_alone(self):
+        assert cr.reword("c6 was a mistake. h6 was better — it attacks the knight on g5.",
+                         fen_before="r4rk1/1ppb1p1p/p2ppnp1/4n1N1/4P3/1BNP4/PPP2PPP/3R1RK1 b - - 7 15",
+                         played_san="c6", best_san="h6", pv_after_played=["d4"],
+                         pv_after_best=["Nh3"]) is None
+
+    def test_move_seventeen_is_not_late_in_the_game(self):
+        late = " Late in the game, go looking for pawns nobody guards."
+        said = "c3 was a mistake. Nf6 was better — it attacks the pawn on e4."
+        kw = dict(played_san="c3", best_san="Nf6", pv_after_played=["Bxc3"], pv_after_best=["Bc3"])
+        now = cr.reword(said + late,
+                        fen_before="rn2k1nr/p4ppp/b1p1p3/8/P1pPP3/5N2/1pRBBPPP/3R2K1 b kq - 1 16", **kw)
+        assert now["caption"] == said
+
+    def test_a_queen_the_move_shut_in(self):
+        r = cr.real_reason("r3k2r/pp2bp1p/1qn1p1p1/3p3n/3P2Q1/2PB3P/PP1N1PP1/R1B2RK1 w kq - 0 13",
+                           "Nf3", "Re1", ["f5"], [])
+        assert r["played"] == "Then f5 attacks your queen on g4, and it has nowhere safe to go."
+
+    def test_the_queen_keeps_its_way_out(self):
+        fen = "r3k2r/pp2bp1p/1qn1p1p1/3p3n/3P2Q1/2PB3P/PP1N1PP1/R1B2RK1 w kq - 0 13"
+        r = cr.real_reason(fen, "a3", "Re1", ["f5"], [])
+        assert r is None or r["kind"] != "trapped"          # nothing stands on f3: it goes back
+
+    def test_the_move_that_leaves_the_fork(self):
+        was = ("Qe7 allows Qd5 forking your rook on f3 and knight on c6. Rf4 was better — it "
+               "attacks the pawn on f2 that nothing is guarding, and your rook can take it next move.")
+        now = cr.reword(was, fen_before="2rq4/7k/2nb2p1/pQ2p1Pp/Pp6/1P3r1P/1BP2P2/1K1R3R b - - 1 28",
+                        played_san="Qe7", best_san="Rf4", pv_after_played=["Qd5"],
+                        pv_after_best=["Rd5", "Nd4", "Qb7+", "Qc7"])
+        assert now["caption"].endswith("Rf4 was better — it gets your rook out of that fork.")
+
+    def test_the_move_that_guards_what_they_take(self):
+        was = ("Qd8 loses to Nxf6+. Be5 was better — it attacks the pawn on b2 that nothing is "
+               "guarding, and your bishop can take it next move.")
+        now = cr.reword(was, fen_before="2r2rk1/pp3p1p/1q1b1p2/3N1p2/7Q/P6P/1PP2PP1/3R1RK1 b - - 0 18",
+                        played_san="Qd8", best_san="Be5", pv_after_played=["Nxf6+"],
+                        pv_after_best=["Nxb6", "axb6", "c3", "Kg7"])
+        assert now["caption"] == "Qd8 loses to Nxf6+. Be5 was better — it guards the pawn on f6."
+
+    def test_taking_back_is_not_winning(self):
+        fen = "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4"
+        r = cr.real_reason(fen, "Ng5", "Nxd4", ["Be7"], [], "d4")
+        assert r["better"] == "it takes the pawn back"
+
+    def test_a_piece_left_hanging_is_seen_without_a_stored_line(self):
+        fen = "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4"
+        r = cr.real_reason(fen, "Nh4", "Nxd4", [], [], "d4")
+        assert r["played"] == "Qxh4 takes your knight on h4."
+
     def test_another_caption_is_left_alone(self):
         assert cr.reword("Qe6 was better — it castles.", fen_before=PIRC, played_san="Qc3",
                          best_san="a5", pv_after_played=[], pv_after_best=[]) is None
+
+
+class TestItTakes:
+    MESS = (" After they take back, the attacker is gone AND their pawns are left in a mess.")
+    FREE = (" Before every move, look for a free piece to take — being a piece up makes "
+            "everything easier.")
+    WORSE = " Even after they take back, the trade leaves them worse off."
+
+    def test_two_rooks_for_a_queen_is_not_a_free_piece(self):
+        now = cr.reword("Be3 was a small mistake. Qxe8 was better — it takes the rook on e8."
+                        + self.FREE,
+                        fen_before="4rrk1/ppp2p1p/5qp1/8/6b1/3P1N2/PPP1QPPK/R1B1R3 w - - 2 16",
+                        played_san="Be3", best_san="Qxe8", pv_after_played=["Re5", "Kg3"],
+                        pv_after_best=["Rxe8", "Rxe8+", "Kg7", "Re3"])
+        assert now["caption"] == ("Be3 was a small mistake. Qxe8 was better — you get two rooks "
+                                  "for your queen.")
+
+    def test_a_piece_that_is_free_is_left_alone(self):
+        assert cr.reword("Re1+ was a mistake. hxg6 was better — it takes the knight on g6."
+                         + self.FREE,
+                         fen_before="4r3/ppp4p/1b1p1QNk/8/3P4/2P5/PP4PP/6K1 b - - 0 25",
+                         played_san="Re1+", best_san="hxg6", pv_after_played=["Kf2"],
+                         pv_after_best=["h4"]) is None
+
+    def test_rooks_come_off_and_no_pawn_moves(self):
+        now = cr.reword("Rc1 was a bad mistake. Rxd2 was better — it takes the rook that was "
+                        "attacking your pawn on d6." + self.MESS,
+                        fen_before="3R4/5pkp/3P2p1/p7/P7/5P1P/r2r4/3R2K1 w - - 6 37",
+                        played_san="Rc1", best_san="Rxd2", pv_after_played=["Rxa4", "d7"],
+                        pv_after_best=["Rxd2", "Kf1", "Kf6", "Ra8"])
+        assert now["caption"] == "Rc1 was a bad mistake. Rxd2 was better — it trades rooks."
+
+    def test_the_knight_that_was_about_to_take(self):
+        now = cr.reword("Rb8 loses to Nxf6+. Bxd5 was better — it takes the knight that was "
+                        "attacking your pawn on b4." + self.MESS,
+                        fen_before="r2q1r2/4bppk/p1npbn1p/2pNp3/Pp2P3/3PBN1P/BPPQ1PP1/1K1R3R b - - 0 14",
+                        played_san="Rb8", best_san="Bxd5", pv_after_played=["Nxf6+", "Bxf6"],
+                        pv_after_best=["Bxd5", "Nxd5", "exd5", "Na7"])
+        assert now["caption"].endswith("it takes the knight on d5 before it can play Nxf6+.")
+
+    def test_the_attacked_bishop_is_traded_off(self):
+        now = cr.reword("Ba4 lets b5 attack the bishop on a4. Bxc6+ was better — it takes the "
+                        "knight that was attacking your pawn on d4." + self.MESS,
+                        fen_before="r1bqkbnr/1p3ppp/p1n5/1Bpp4/3P4/5N2/PPP2PPP/RNBQK2R w KQkq - 0 7",
+                        played_san="Ba4", best_san="Bxc6+", pv_after_played=["b5", "c4"],
+                        pv_after_best=["bxc6", "O-O"])
+        assert now["caption"].endswith(
+            "your bishop was under attack, and this trades it for their knight.")
+
+    def test_with_nothing_more_to_say_only_the_promise_goes(self):
+        now = cr.reword("Nd7 was a mistake. axb5 was better — it takes the pawn on b5." + self.WORSE,
+                        fen_before="r1q2rk1/1p2bppp/p3pn2/nP1p4/P2P1B2/2PB1Q1P/3N1PP1/R1R3K1 b - - 4 16",
+                        played_san="Nd7", best_san="axb5", pv_after_played=["c4", "dxc4"],
+                        pv_after_best=["axb5", "Qd8", "g4", "Ne8"])
+        assert now["caption"] == "Nd7 was a mistake. axb5 was better — it takes the pawn on b5."
+
+    def test_a_trade_written_the_same_for_both_sides(self):
+        assert cr.better_line("3R4/5pkp/3P2p1/p7/P7/5P1P/r2r4/3R2K1 w - - 6 37", "Rxd2",
+                              ["Rxd2", "Kf1", "Kf6"]) == ["Rxd2", "Rxd2", "Kf1", "Kf6"]
+
+
+class TestComesStraightBack:
+    LOST = "Your {} comes straight back to {}. The move loses time."
+
+    def test_out_and_home_at_once_is_lost_time(self):
+        now = cr.reword(self.LOST.format("knight", "d7"),
+                        fen_before="rb3rk1/1pqn1ppp/2p1p1b1/p7/2NP4/2P1BBP1/PP2QPP1/3RR1K1 b - - 0 16",
+                        played_san="Nf6", best_san="a4", pv_after_played=["Ne5", "Nd7"],
+                        pv_after_best=["Qd2", "h6"])
+        assert now["caption"] == self.LOST.format("knight", "d7") + " a4 was better."
+
+    def test_a_move_that_took_a_pawn_did_not_lose_time(self):
+        now = cr.reword(self.LOST.format("queen", "d7"),
+                        fen_before="4r1k1/1p1q1ppp/4pn2/1P6/2RP4/2P1Q2P/r2N1PP1/2R3K1 b - - 2 25",
+                        played_san="Qxb5", best_san="Nd5", pv_after_played=["Rc5", "Qd7"],
+                        pv_after_best=["Qd3", "Rb2"])
+        assert now["caption"] == (
+            "You played Qxb5; Nd5 was stronger — it attacks the queen on e3.")
+
+    def test_the_missed_pin_is_the_point(self):
+        now = cr.reword(self.LOST.format("queen", "c7"),
+                        fen_before="6k1/2Q5/6p1/3q3p/7P/3P2P1/7K/8 w - - 26 69",
+                        played_san="Qc8+", best_san="Qc4",
+                        pv_after_played=["Kh7", "Qc4", "Qf3", "Qc7+"],
+                        pv_after_best=["Qxc4", "dxc4"])
+        assert now["caption"].endswith("Qc4 was stronger — it pins the queen on d5 to their king.")
+
+    def test_the_rest_of_the_caption_is_kept(self):
+        now = cr.reword(self.LOST.format("king", "g7") + " Kg8 loses to Nh6+. Kh8 was better.",
+                        fen_before="2r1r3/3n1pkp/pp4p1/2p1qNQ1/2Pp4/3P1R1P/PP4P1/R5K1 b - - 7 27",
+                        played_san="Kg8", best_san="Kh8", pv_after_played=["Nh6+", "Kg7"],
+                        pv_after_best=["Nh6", "Re7"])
+        assert now["caption"] == "Kg8 loses to Nh6+. Kh8 was better."
+
+    def test_a_mistake_with_no_caption_still_names_the_better_move(self):
+        now = cr.reword("", fen_before="4r1k1/1p1q1ppp/4pn2/1P6/2RP4/2P1Q2P/r2N1PP1/2R3K1 b - - 2 25",
+                        played_san="Qxb5", best_san="Nd5", pv_after_played=["Rc5", "Qd7"],
+                        pv_after_best=["Qd3", "Rb2"])
+        assert now["caption"] == (
+            "You played Qxb5; Nd5 was stronger — it attacks the queen on e3.")
+
+    def test_a_capture_is_never_called_undone(self):
+        from services.caption_pipeline import move_is_undone
+        assert move_is_undone("r6r/pk5p/2pq1p2/3pbQ2/1Np5/2P5/PP3PPP/R3R1K1 b - - 6 22",
+                              "Bxh2+", ["Kh1", "Be5"]) is None
+
+
+class TestTheBetterMoveIsNamed:
+    FEN = "4r1k1/1p1q1ppp/4pn2/1P6/2RP4/2P1Q2P/r2N1PP1/2R3K1 b - - 2 25"
+    LINES = dict(pv_after_played=["Rc5", "Qd7"], pv_after_best=["Qd3", "Rb2"])
+
+    @pytest.mark.parametrize("empty", [
+        "You reposition the queen; a more active try was available here.",
+        "You take the pawn.",
+        "You finally play Qxb5 — the plan you had been missing. Good."])
+    def test_a_caption_that_says_nothing_is_replaced(self, empty):
+        now = cr.reword(empty, fen_before=self.FEN, played_san="Qxb5", best_san="Nd5", **self.LINES)
+        assert now["caption"] == "You played Qxb5; Nd5 was stronger — it attacks the queen on e3."
+
+    def test_a_caption_that_forgot_it_gets_it(self):
+        now = cr.reword("Qxb5 was a small mistake.", fen_before=self.FEN, played_san="Qxb5",
+                        best_san="Nd5", **self.LINES)
+        assert now["caption"] == ("Qxb5 was a small mistake. Nd5 was better — it attacks the "
+                                  "queen on e3.")
+
+    def test_a_caption_that_names_it_is_left_alone(self):
+        assert cr.reword("Qxb5 was a small mistake. Nd5 was better.", fen_before=self.FEN,
+                         played_san="Qxb5", best_san="Nd5", **self.LINES) is None
+
+
+class TestWhatTheirReplyDoes:
+    def say(self, caption, fen, played, best, after_played, after_best):
+        now = cr.reword(caption, fen_before=fen, played_san=played, best_san=best,
+                        pv_after_played=after_played, pv_after_best=after_best)
+        return now["caption"] if now else caption
+
+    def test_a_check_that_wins_something_says_what(self):
+        assert self.say(
+            "Kd3 loses to Rd4+. Kc5 was better.", "8/1kpR4/p2P4/3Pp3/1PK1r3/8/8/8 w - - 1 46",
+            "Kd3", "Kc5", ["Rd4+", "Ke3", "Rxd5", "Rxc7+"], ["Kc8", "Rxc7+"]
+        ) == "Kd3 loses to Rd4+. After Ke3, Rxd5 takes your pawn on d5. Kc5 was better."
+
+    def test_a_check_that_wins_nothing_is_only_a_check(self):
+        assert self.say(
+            "Ba6 loses to Bg5+. Ne6 was better.",
+            "r1bk1r2/p2p3p/1p1p2p1/3Np3/3n4/3P4/PP5P/R1BK2R1 b - - 0 20",
+            "Ba6", "Ne6", ["Bg5+", "Kc8", "Rc1+", "Nc6"], ["Bh6", "Rf5"]
+        ) == "Ba6 lets Bg5+ come in with check. Ne6 was better."
+
+    def test_a_queen_taken_with_check_is_said_so(self):
+        assert self.say(
+            "Bxh6 loses to Rxe1+. h3 was better.",
+            "4rrk1/p1p2pp1/1p5p/8/8/4Bq2/P1P2P1P/3RQ1K1 w - - 0 21",
+            "Bxh6", "h3", ["Rxe1+", "Rxe1", "gxh6", "h3"], ["Re6", "Kh2"]
+        ) == "Bxh6 lets Rxe1+ take your queen on e1 with check. h3 was better."
+
+    def test_a_check_that_comes_either_way_is_not_the_reason(self):
+        assert self.say(
+            "c5 loses to Qf4+. cxb5 was better.",
+            "5rk1/3b1p1p/p4qp1/1p2p3/PPPpP1P1/3P3P/6BK/R2Q4 w - - 0 23",
+            "c5", "cxb5", ["Qf4+", "Kg1", "Qe3+", "Kh2"], ["axb5", "a5", "Qf4+", "Kh1"]
+        ).startswith("c5 was not the best move. cxb5 was better")
+
+    def test_taking_a_queen_is_not_a_skewer(self):
+        said = self.say(
+            "Qe4 allows Qxe4+, skewering your pawn on b7 — when it moves, your rook on a8 goes "
+            "too. Kh8 covers e4. When two of your pieces share a line, ask what happens if the "
+            "front one must move.",
+            "r7/1pBP1p1k/pb2r3/1P6/3p4/5q1p/P4P1K/1Q4R1 b - - 8 36",
+            "Qe4", "Kh8", ["Qxe4+", "Rxe4", "Bxb6", "Re2"], ["Bg3", "Rg8"])
+        assert said == ("Qe4 loses to Qxe4+. After Rxe4, Bxb6 takes your bishop on b6. "
+                        "Kh8 was better.")
+
+    def test_a_fork_you_can_take_is_only_a_trade(self):
+        assert self.say(
+            "Bxc5 allows Nxe4 forking your bishop on c5 and knight on f6. Nxc5 was better.",
+            "1q3rk1/p3bppp/Bp2pn2/2Pp4/4n1b1/1QP1PN2/PP1N1PPP/R3K2R b KQ - 0 14",
+            "Bxc5", "Nxc5", ["Nxe4", "Nxe4", "Bd3", "f5"], ["Qb5", "e5"]
+        ) == "Bxc5 lets them trade knights. Nxc5 was better."
+
+    def test_a_real_fork_is_left_alone(self):
+        caption = "Kc7 allows Nf7 forking your queen on d6 and rook on h8. Be8 was better."
+        assert self.say(caption, "2rk1b1r/pp1b2pp/3qp3/3pN2Q/8/8/PB3PPP/3R1RK1 b - - 6 18",
+                        "Kc7", "Be8", ["Nf7", "Qe7", "Rc1+", "Kb6"], ["Qg5+", "Qe7"]) == caption
+
+
+class TestAnOpenLine:
+    LINE = " — it puts your rook on a line where none of your own pawns are in the way."
+    AGAIN = ("Again you pass up {} (taking the open file) — it's still the strongest move here. "
+             "Look for it before you move.")
+
+    def test_a_mate_threat_is_the_point(self):
+        now = cr.reword("You played Re1+. Re2 was stronger" + self.LINE.replace(" —", ":"),
+                        fen_before="1k2r3/pp3p1p/2p3p1/8/3P2Q1/2q2P2/P5PP/1K5R b - - 1 24",
+                        played_san="Re1+", best_san="Re2", pv_after_played=["Rxe1", "Qxe1+"],
+                        pv_after_best=["Qf4+", "Kc8"])
+        assert now["caption"].endswith("Re2 was stronger: it threatens checkmate with Qb2.")
+
+    def test_an_open_file_is_named(self):
+        now = cr.reword("Nf3 was a small mistake. Rfe1 was better" + self.LINE,
+                        fen_before="r1b2r1k/pp3pp1/3q4/3p4/5n2/3B4/PPQN1PPP/R4RK1 w - - 2 22",
+                        played_san="Nf3", best_san="Rfe1", pv_after_played=["Bg4", "Ne1"],
+                        pv_after_best=["Qf6", "Bf1"])
+        assert now["caption"].endswith("Rfe1 was better — it puts your rook on the open e-file.")
+
+    def test_two_rooks_on_one_file(self):
+        now = cr.reword("Rb8 was a big mistake. Rdh8 was better" + self.LINE,
+                        fen_before="3r4/8/pN1p2k1/4p1p1/2P1P1Pr/3P2K1/5P2/5R2 b - - 9 44",
+                        played_san="Rb8", best_san="Rdh8", pv_after_played=["c5", "dxc5"],
+                        pv_after_best=["d4", "Rh2"])
+        assert now["caption"].endswith("it puts both your rooks on the h-file.")
+
+    def test_a_rook_already_on_the_line_did_not_take_it(self):
+        now = cr.reword("Kf7 was a small mistake. Rh5 was better" + self.LINE,
+                        fen_before="6k1/8/p7/2p1r3/P1R5/5K1P/6P1/8 b - - 1 43",
+                        played_san="Kf7", best_san="Rh5", pv_after_played=["g4", "Kf6"],
+                        pv_after_best=["Kg4", "Re5"])
+        assert now["caption"] == "Kf7 was a small mistake. Rh5 was better."
+
+    def test_a_capture_did_not_take_the_open_file(self):
+        now = cr.reword(self.AGAIN.format("Rxe6+"),
+                        fen_before="r3kr2/pb1q2pp/1p2p3/n2P2N1/8/B7/P1P2PPP/R2QR1K1 w q - 3 17",
+                        played_san="Bxf8", best_san="Rxe6+", pv_after_played=["Bxd5", "Qh5+"],
+                        pv_after_best=["Kd8", "Bxf8"])
+        assert now["caption"] == ("Again you pass up Rxe6+. It was better — it wins the pawn "
+                                  "on e6.")
+
+
+# ── the real game loop ──────────────────────────────────────────────────
+
+class _NoRows:
+    """A database with nothing in it."""
+
+    def __getattr__(self, _name):
+        return _NoRows()
+
+    def __getitem__(self, _name):
+        return _NoRows()
+
+    def __call__(self, *_a, **_k):
+        return _NoRows()
+
+    def __await__(self):
+        async def none():
+            return None
+        return none().__await__()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
+    async def to_list(self, *_a, **_k):
+        return []
+
+    async def find_one(self, *_a, **_k):
+        return None
+
+
+SCOTCH = "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4"
+
+
+def _scotch_card(monkeypatch, played, pv, pgn):
+    """The card for the student's fourth move, and the square reword was handed."""
+    from services.game_decryption_v5_service import generate_game_decryption_v5
+    handed = []
+    real = cr.reword
+
+    def spy(caption, **kw):
+        handed.append(kw["last_capture"])
+        return real(caption, **kw)
+    monkeypatch.setattr(cr, "reword", spy)
+    evaluation = dict(move_number=4 if "4." in pgn else 1, move=played, fen_before=SCOTCH,
+                      best_move="Nxd4", best_move_uci="f3d4", cp_loss=192, eval_before=17,
+                      eval_after=-175, pv_after_best=["Nf6", "Nxc6", "bxc6", "Bd3"],
+                      pv_after_played=pv, phase="opening", is_critical=True,
+                      critical_reason="tactical_error", cognitive_gap="missed_tactic",
+                      is_opponent_move=False, evaluation="mistake")
+    cards = asyncio.run(generate_game_decryption_v5(
+        pgn, "white", [evaluation], "u1", _NoRows(), game_id="g1",
+        opponent_move_evaluations=[], persist_learning_side_effects=False,
+        allow_llm_polish=False))
+    return next(c for c in cards if c["move_san"] == played), handed[-1]
+
+
+class TestInTheGameLoop:
+    def test_their_capture_is_the_one_handed_over(self, monkeypatch):
+        card, handed = _scotch_card(monkeypatch, "Ng5", ["Be7", "Nf3", "Nf6", "Nbd2"],
+                                    "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Ng5 *")
+        assert handed == "d4"
+        assert card["caption"] == "Ng5 was a mistake. Nxd4 was better — it takes the pawn back."
+
+    def test_the_students_own_capture_is_not_theirs(self, monkeypatch):
+        # Nothing was taken before; the student's own move takes on d4.
+        _card, handed = _scotch_card(
+            monkeypatch, "Qxd4", ["Nxd4", "Nxd4"],
+            f'[SetUp "1"]\n[FEN "{SCOTCH.replace(" 0 4", " 0 1")}"]\n\n1. Qxd4 *')
+        assert handed is None
+
+
+class TestACardThatOnlyNamesTheBetterMove:
+    """"g4 was a mistake. g3 was better." teaches nothing; the board often can."""
+
+    @staticmethod
+    def say(text, fen, played, best, after_played, after_best):
+        out = cr.reword(text, fen_before=fen, played_san=played, best_san=best,
+                        pv_after_played=after_played, pv_after_best=after_best)
+        return out and out["caption"]
+
+    def test_it_says_what_the_better_move_does(self):
+        assert self.say(
+            "g4 was a mistake. g3 was better.",
+            "4r1k1/1p2r2p/p3pqp1/3pRn2/3P4/2N5/PP3PPP/3QR1K1 w - - 8 23", "g4", "g3",
+            ["Nh4", "f4", "Qxf4", "Rf1"], ["Nd6", "R1e3", "Nc4", "Rf3"],
+        ) == ("g4 was a mistake. g3 was better — it stops Nh4, because your pawn would "
+              "take it.")
+
+    def test_it_says_what_the_move_played_loses(self):
+        assert self.say(
+            "Be3 was a mistake. Ne2 was better.",
+            "rn1qkbnr/pp4pp/2p5/3pPb2/4p3/1B6/PPP2PPP/RNBQK1NR w KQkq - 2 8", "Be3", "Ne2",
+            ["Nd7", "Nc3", "Nxe5", "f3"], ["Qe7", "O-O", "Nd7", "c4"],
+        ) == ("Be3 was a mistake. It loses to Nd7. After Nc3, Nxe5 takes your pawn on e5. "
+              "Ne2 was better.")
+
+    def test_a_knight_trade_is_not_a_knight_lost(self):
+        assert self.say(
+            "Nd5 was a mistake. h4 was better.",
+            "r2qr1k1/1bp1npb1/pp1p1n1p/4p1p1/4P1P1/P1NPBB1P/1PPQ1P1N/R4RK1 w - - 0 15",
+            "Nd5", "h4", ["Nexd5", "exd5", "Bxd5", "Bxd5"],
+            ["gxh4", "g5", "hxg5", "Bxg5"]) is None
+
+    def test_a_bishop_won_straight_back_is_not_lost(self):
+        assert self.say(
+            "You played Bb5; a5 was the stronger move here.",
+            "r1r3k1/2qb1p2/p2p1npB/4p3/2P1P2N/3P2N1/5PPP/2Q2RK1 b - - 0 25", "Bb5", "a5",
+            ["Ngf5", "Nh7", "cxb5", "gxf5"], ["Ngf5", "Qd8", "Qg5", "Bxf5"]) is None
+
+    def test_a_loss_the_better_move_has_too_is_not_the_reason(self):
+        assert self.say(
+            "Qe5 was not the best move. Qe6 was better.",
+            "2r1r1k1/3n1p1p/pp1q2p1/2p2NQ1/2Pp4/3P1R1P/PP4P1/R5K1 b - - 3 25", "Qe5", "Qe6",
+            ["Nh6+", "Kg7", "Rxf7+", "Kh8"], ["Nh6+", "Kg7", "Rxf7+", "Kh8"]) is None
+
+
+class TestAnOpponentsKingMove:
+    FACTS = dict(moving_piece_type="king", played_san="Kd6", mover_is_user=False, cp_loss=0)
+
+    def test_an_unmeasured_king_move_is_not_called_safe(self):
+        from services.caption_fallback_tiers import tier23_caption
+        assert "safe" not in tier23_caption({**self.FACTS, "mover_loss_unknown": True})[0]
+
+    def test_a_losing_king_move_is_not_called_safe(self):
+        from services.caption_fallback_tiers import tier23_caption
+        assert "safe" not in tier23_caption({**self.FACTS, "mover_cp_loss": 318})[0]
+
+    def test_a_quiet_king_move_still_is(self):
+        from services.caption_fallback_tiers import tier23_caption
+        assert "safe" in tier23_caption(self.FACTS)[0]

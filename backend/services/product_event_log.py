@@ -153,9 +153,73 @@ class AssessmentEvent:
     ABANDONED = "assessment_abandoned"
 
 
+# ---------------------------------------------------------------------
+# A new student's first visit, named once so the strings cannot drift
+# ---------------------------------------------------------------------
+class OnboardingEvent:
+    """What a student did on their way in.
+
+    Why this exists (2026-12-09): a student signed up, connected a
+    username that did not exist, and reached nothing. Asked what they had
+    done, prod could answer with exactly ONE row --
+    `funnel_activation_cta` -- so we knew they pressed a button and
+    nothing else. Not when the account was made, not how, not which pages
+    they opened, not that the connect had failed or why, not whether they
+    ever came back.
+
+    Split by who can witness each thing, the same discipline as
+    AssessmentEvent:
+
+      SIGNED_UP        server  -- the account row was written, and how
+      CONNECT_RESULT   server  -- the API's own verdict on the name, with
+                                  the reason. The browser cannot be the
+                                  witness here: a refusal is exactly the
+                                  moment a student closes the tab.
+      PAGE_OPENED      CLIENT  -- only the browser knows which page was
+                                  painted.
+
+    LAST SEEN IS DELIBERATELY NOT AN EVENT. It is the newest row a
+    student has, and PAGE_OPENED gives one on every visit. Writing a
+    "seen" stamp on each authenticated request would put a database write
+    in front of every page for a number that is already derivable.
+    """
+
+    #: Server-witnessed.
+    SIGNED_UP = "signed_up"
+    CONNECT_RESULT = "connect_result"
+
+    #: CLIENT-witnessed only.
+    PAGE_OPENED = "page_opened"
+
+
+class SignupMethod:
+    """How an account came to exist. `method` on SIGNED_UP."""
+
+    GOOGLE_WEB = "google_web"
+    GOOGLE_SESSION = "google_session"
+    GOOGLE_MOBILE = "google_mobile"
+    PASSWORD = "password"
+    DEV = "dev"
+    DEMO = "demo"
+
+
+class ConnectResult:
+    """What happened to the name a student typed. `result` on CONNECT_RESULT.
+
+    The three answers services/platform_account.py distinguishes, kept
+    apart because "we refused it" and "we could not ask" are different
+    facts about a student who then reached nothing.
+    """
+
+    LINKED = "linked"
+    REFUSED_NOT_FOUND = "refused_not_found"
+    SAVED_UNCONFIRMED = "saved_unconfirmed"
+
+
 #: Stages no server event can establish. A funnel report must show
 #: these as unknown when no acknowledged client event exists, rather
 #: than falling back to the nearest server stage.
 CLIENT_WITNESSED_ONLY = frozenset({
     AssessmentEvent.RENDERED, AssessmentEvent.ABANDONED,
+    OnboardingEvent.PAGE_OPENED,
 })

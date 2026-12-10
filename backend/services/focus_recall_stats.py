@@ -275,7 +275,7 @@ def build_recall_sentence(stats: Dict[str, Any]) -> Optional[str]:
 _SUBJECT_MAP = {
     "snap_decision":          "moves you played fast for you",
     "impulsive_critical":     "moves you played fast",
-    "time_pressure_blunder":  "time-pressure blunders",
+    "time_pressure_blunder":  "low-clock blunders",
     "slow_paralysis":         "slow-paralysis blunders",
     "chronic_timeout":        "games lost on time",
     "simple_hang":            "simple hangs",

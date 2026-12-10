@@ -87,6 +87,12 @@ async def ensure_indexes(db) -> None:
     await db[REASONS_COLLECTION].create_index("status")
 
 
+# The engine's reason is not the one on the card. Kept beside the positions to
+# study, under a status the worker does not pick up and the button does not
+# answer from, so it is only a list of cards to fix.
+DIFFERS = "differs_from_card"
+
+
 async def enqueue(db, *, fen_before: str, played_san: str, game_id: str, move_number: int,
                   opponent: bool, user_id: str, stored_best: Optional[str], stored_class: Optional[str],
                   rating: Optional[int], live_reason: Optional[str],
@@ -96,6 +102,9 @@ async def enqueue(db, *, fen_before: str, played_san: str, game_id: str, move_nu
     key = position_key(fen_before, played_san)
     request = {"game_id": game_id, "move_number": int(move_number),
                "side": "opponent" if opponent else "user", "user_id": user_id, "requested_at": _now()}
+    # A row that was only a note about a card is now a question to study.
+    await db[QUEUE_COLLECTION].update_one(
+        {"key": key, "status": DIFFERS}, {"$set": {"status": QUEUED}})
     await db[QUEUE_COLLECTION].update_one(
         {"key": key},
         {
@@ -117,12 +126,6 @@ async def enqueue(db, *, fen_before: str, played_san: str, game_id: str, move_nu
     return {"key": key, "status": (row or {}).get("status", QUEUED)}
 
 
-# The engine's reason is not the one on the card. Kept beside the positions to
-# study, under a status the worker does not pick up and the button does not
-# answer from, so it is only a list of cards to fix.
-DIFFERS = "differs_from_card"
-
-
 async def note_differs(db, *, fen_before: str, played_san: str, game_id: str, move_number: int,
                        user_id: str, better: Optional[str], card: str, why: Optional[str]) -> None:
     try:
@@ -130,9 +133,10 @@ async def note_differs(db, *, fen_before: str, played_san: str, game_id: str, mo
             {"key": position_key(fen_before, played_san)},
             {"$setOnInsert": {"fen_before": fen_before, "played_san": played_san,
                               "side_to_move": "white" if " w " in f" {fen_before} " else "black",
-                              "status": DIFFERS, "attempts": 0, "created_at": _now()},
-             "$set": {"stored_best": better, "live_reason": DIFFERS,
-                      "last_requested_at": _now(),
+                              "status": DIFFERS, "attempts": 0, "created_at": _now(),
+                              "stored_best": better, "live_reason": DIFFERS},
+             # A position already being studied keeps its own reason and move.
+             "$set": {"last_requested_at": _now(),
                       "differs": {"card": card, "why": why, "better": better}},
              "$addToSet": {"requests": {
                  "game_id": game_id, "move_number": int(move_number), "side": "user",

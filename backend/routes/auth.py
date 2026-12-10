@@ -30,6 +30,7 @@ import time
 
 from services import admin_view_as as view_as
 from services import coaching_room_gate
+from services.product_event_log import SignupMethod
 import uuid
 import httpx
 import logging
@@ -302,6 +303,28 @@ async def _resolve_view_as(request: Request, real_user: User) -> Optional[User]:
     return User(**target_doc)
 
 
+async def record_signup(user_id: str, method: str) -> None:
+    """Record that an account was created, and how.
+
+    Server-witnessed on purpose. A browser beacon for this is lost to an
+    ad blocker or a closed tab, and the loss looks exactly like the
+    student never signing up -- the one thing it must not be confused
+    with. See services/product_event_log.OnboardingEvent.
+
+    Six places create a user and there is no chokepoint below them, so
+    this is called at each. It never raises: `record` swallows its own
+    failures, and the try here covers an import or attribute error too,
+    because no analytics row is worth a student losing the account they
+    have just made.
+    """
+    try:
+        from services.product_event_log import OnboardingEvent, record
+        await record(db, OnboardingEvent.SIGNED_UP, user_id=user_id,
+                     props={"method": method})
+    except Exception:                                          # noqa: BLE001
+        logger.warning("[signup] could not record a sign-up", exc_info=True)
+
+
 async def get_current_user(request: Request) -> Optional[User]:
     """Authenticate web cookies or explicitly mobile bearer sessions."""
     global db
@@ -568,6 +591,9 @@ async def google_callback(code: str, response: Response, request: Request, state
                 "lichess_username": None
             }
             await db.users.insert_one(user_doc)
+            # How this account came to exist. Never raises: an analytics
+            # row is not worth a student losing their sign-up.
+            await record_signup(user_id, SignupMethod.GOOGLE_WEB)
         
         await _drop_expired_sessions(user_id)
         
@@ -738,6 +764,9 @@ async def create_session(request: Request, response: Response):
             "lichess_username": None
         }
         await db.users.insert_one(user_doc)
+        # How this account came to exist. Never raises: an analytics
+        # row is not worth a student losing their sign-up.
+        await record_signup(user_id, SignupMethod.GOOGLE_SESSION)
     
     await _drop_expired_sessions(user_id)
     
@@ -786,6 +815,9 @@ async def dev_login(response: Response):
             "lichess_username": None
         }
         await db.users.insert_one(new_user)
+        # How this account came to exist. Never raises: an analytics
+        # row is not worth a student losing their sign-up.
+        await record_signup(DEV_USER_ID, SignupMethod.DEV)
         dev_user = await db.users.find_one({"user_id": DEV_USER_ID}, {"_id": 0})
     
     session_token = str(uuid.uuid4())
@@ -911,6 +943,9 @@ async def register(req: RegisterRequest, response: Response):
         "lichess_username": None,
     }
     await db.users.insert_one(user_doc)
+    # How this account came to exist. Never raises: an analytics
+    # row is not worth a student losing their sign-up.
+    await record_signup(user_id, SignupMethod.PASSWORD)
 
     session_token = await _create_session(user_id)
     _issue_session_cookie(response, session_token)
@@ -1351,6 +1386,9 @@ async def mobile_google_auth(request: MobileAuthRequest, background_tasks: Backg
                 "lichess_username": None
             }
             await db.users.insert_one(user_doc)
+            # How this account came to exist. Never raises: an analytics
+            # row is not worth a student losing their sign-up.
+            await record_signup(user_id, SignupMethod.GOOGLE_MOBILE)
         
         await _drop_expired_sessions(user_id)
         
@@ -1421,6 +1459,9 @@ async def demo_login(request: DemoLoginRequest):
             "is_demo": True
         }
         await db.users.insert_one(user_doc)
+        # How this account came to exist. Never raises: an analytics
+        # row is not worth a student losing their sign-up.
+        await record_signup(user_id, SignupMethod.DEMO)
     
     await _drop_expired_sessions(user_id)
     

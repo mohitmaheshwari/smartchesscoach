@@ -161,6 +161,20 @@ class TestQueueing:
             assert out["study"] == {"state": "studying", "text": wq.STUDYING_LINE}
         assert sorted(r["live_reason"] for r in db.why_queue.rows) == ["engine_choice", "no_gap"]
 
+    def test_a_note_about_a_card_becomes_a_question_to_study(self):
+        db = _DB()
+        note = dict(fen_before=FEN, played_san="b3", game_id="g1", move_number=6, user_id="u_x",
+                    better="Nf3", card="a", why="b")
+        _run(wq.note_differs(db, **note))
+        assert db.why_queue.rows[0]["status"] == wq.DIFFERS
+        out = _ask(db, _nothing())
+        row = db.why_queue.rows[0]
+        assert row["status"] == wq.QUEUED and out["study"]["state"] == "studying"
+        # and a later note leaves the question as it is
+        _run(wq.note_differs(db, **note))
+        assert (row["status"], row["live_reason"], row["stored_best"]) == (
+            wq.QUEUED, "no_mechanism", "d4")
+
     def test_an_outage_is_not_queued(self):
         db = _DB()
         for reason in ("engine_error", "no_position", "root_search_unavailable"):

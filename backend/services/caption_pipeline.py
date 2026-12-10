@@ -7561,6 +7561,8 @@ def move_is_undone(fen_before, played_san, pv_after_played, within=6):
     piece = board.piece_at(move.from_square)
     if piece is None:
         return None
+    if board.is_capture(move):
+        return None                        # it took something: the trip paid for itself
     home = move.from_square
     standing_on = move.to_square
     board.push(move)
@@ -7572,6 +7574,8 @@ def move_is_undone(fen_before, played_san, pv_after_played, within=6):
         if step.to_square == standing_on:
             return None                    # it was captured; it never went home
         if step.from_square == standing_on:
+            if board.is_capture(step):
+                return None                # it took something on the way
             if step.to_square == home:
                 return {
                     "piece": chess.piece_name(piece.piece_type),
@@ -8185,6 +8189,10 @@ def build_move_teaching_decision(
     caption_facts["mover_cp_loss"] = abs(int(
         (inputs.cp_loss if inputs.mover_is_user else inputs.opp_cp_loss)
         or 0))
+    # A zero on an opponent card can also mean nobody measured the move.
+    caption_facts["mover_loss_unknown"] = bool(
+        not inputs.mover_is_user and not inputs.opp_cp_loss
+        and (inputs.opp_eval_before is None or inputs.opp_eval_after is None))
 
     # ── Which story is this card? One decision, before any arrow. ──────
     # Mohit 2026-10-07: "when an arrow tells mistake or blunder any side (me or
