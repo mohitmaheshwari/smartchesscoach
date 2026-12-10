@@ -4922,6 +4922,7 @@ const CoachPlay = ({ user }) => {
               open={chatOpen}
               onOpenChange={(next) => (next ? openChat() : setChatOpen(false))}
               gameOver={Boolean(gameOver)}
+              won={Boolean(gameOver) && gameResult === "win"}
               fen={currentFen}
               docked={unifiedExperience}
               quickAsks={unifiedExperience && !gameOver && lastCoachMoveInGame ? [{

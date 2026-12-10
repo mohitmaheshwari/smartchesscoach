@@ -1201,6 +1201,11 @@ def _moments_worth_a_look(session_doc: Mapping[str, Any]) -> list[Dict[str, Any]
 def _looking_back(text: str) -> str:
     """The coach's words about a move, once the game is over."""
     text = re.sub(r"^That lets me take", "It let me take", text)
+    text = re.sub(r"^Now I can make your king move, and then you can't", "It let me make your king move, so you couldn't", text)
+    text = re.sub(r"^Now I can", "It let me", text)
+    text = re.sub(r"\band it has nowhere\b", "and it had nowhere", text)
+    text = re.sub(r"\bit still is: I can\b", "it still was: I could", text)
+    text = re.sub(r"\b(so|Now) I can take it\b", r"\1 I could take it", text)
     return re.sub(r"^Look back one move: you could take", "You could have taken", text)
 
 

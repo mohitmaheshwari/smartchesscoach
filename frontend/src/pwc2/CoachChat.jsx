@@ -24,7 +24,7 @@ const STARTERS = {
  * one-tap questions: [{ label, onAsk, disabled }].
  */
 const CoachChat = ({
-  sessionId, open, onOpenChange, gameOver = false, fen, docked = false, quickAsks = [],
+  sessionId, open, onOpenChange, gameOver = false, won = false, fen, docked = false, quickAsks = [],
 }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -221,7 +221,7 @@ const CoachChat = ({
                   {label}
                 </button>
               ))}
-              {STARTERS[gameOver ? "over" : "playing"].slice(0, 1).map((starter) => (
+              {STARTERS[gameOver ? "over" : "playing"].slice(won ? 1 : 0, won ? 2 : 1).map((starter) => (
                 <button key={starter} type="button" className="pwc-room-chip" onClick={() => ask(starter)} data-testid="coach-chat-starter">
                   {starter}
                 </button>

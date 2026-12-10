@@ -51,6 +51,20 @@ def test_words_are_about_the_past():
     assert out["detail"] == "You could have taken my pawn on f4 for free."
 
 
+def test_every_kind_of_sentence_is_put_in_the_past():
+    for said, later in (
+        ("Now I can attack your knight on h4, and it has nowhere safe to go.",
+         "It let me attack your knight on h4, and it had nowhere safe to go."),
+        ("Now I can make your king move, and then you can't castle.",
+         "It let me make your king move, so you couldn't castle."),
+        ("Your pawn on g4 was attacked, and it still is: I can take it.",
+         "Your pawn on g4 was attacked, and it still was: I could take it."),
+        ("Now I can force checkmate.", "It let me force checkmate."),
+        ("Nf3 was better here.", "Nf3 was better here."),
+    ):
+        assert coach._looking_back(said) == later
+
+
 def test_a_win_is_praised_first():
     assert _words([], "win")["story"].startswith("Well played")
     assert _words([_decision("2:d1d3", "x")], "win")["story"].startswith("Well played")
