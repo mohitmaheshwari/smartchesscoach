@@ -88,10 +88,8 @@ def position_option(moment: Optional[Mapping[str, Any]], focus_topic: Optional[s
         return _option("position", s["position_id"], "One position from your own game",
                        "We're working on giving the hard moves more time. So take your time over this one.", "Try it",
                        where="here", rank=68)
-    why = {"piece_safety": "They could take the piece you moved here. Let's see if you can keep it safe this time.",
-           "opponent_threats": "They had something planned here. Let's see if you can stop it this time.",
-           "missed_tactic": "There was something good here for you. Let's see if you can find it this time."}.get(
-               s["topic_key"], "It came up in your own game, so it's worth a second look.")
+    # What happened in it is told after they move, not before.
+    why = "This comes from one of your own games. Let's see what you'd play now."
     return _option("position", s["position_id"], "One position from your own game", why, "Try it", where="here", rank=68)
 
 

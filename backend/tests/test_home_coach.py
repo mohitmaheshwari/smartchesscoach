@@ -178,7 +178,7 @@ def test_regular_student_gets_one_position(db):
     assert got["stage"] == "ready" and got["do_next"]["id"] == "position:game_g1_m4"
     t = got["teach"]
     assert t["step"]["fen"] == FEN and t["orientation"] == "white"
-    assert t["say"] == "You had White here, and you put your knight on g5. They could take it there."
+    assert t["say"] == "You had White here, in one of your own games."
     text = json.dumps(got)
     assert "target_moves" not in text and "Qxg5" not in text and "cp" not in text.replace("cp_", "cp")
     assert home(db)["teach"]["position_id"] == t["position_id"]               # it stays put
@@ -187,7 +187,8 @@ def test_regular_student_gets_one_position(db):
 def test_a_safe_move_is_right_and_recorded_where_progress_reads(db):
     student(db); with_game(db); with_mistake(db); home(db)
     out = answer(db, "move", move="d1e2")
-    assert out["verdict"] == "right" and out["finished"] and out["say"] == "Yes. Your queen is safe on e2."
+    assert out["verdict"] == "right" and out["finished"] and out["say"].startswith("Yes. Your queen is safe on e2.")
+    assert out["say"].endswith("In the game you put your knight on g5, where they could take it.")
     row = db.training_solve_attempts.rows[0]
     assert (row["verdict"], row["assistance"], row["solved"], row["user_id"]) == ("met", "none", True, "asha")
     after = home(db)
@@ -289,6 +290,28 @@ def test_something_to_win_gets_a_second_look_before_it_is_shown():
     hm.play(m, "thought", choice="not_seen")
     out, row, _ = hm.play(m, "move", move="c3d5")
     assert out["verdict"] == "right" and row["assistance"] == "hint_shown"
+
+
+@pytest.mark.parametrize("topic,fen,played,target,found", [
+    (hm.SAFETY, FEN, "f3g5", [], "d1e2"), (hm.THREATS, MATE_THREAT, "a7a6", [], "g7g6"),
+    (hm.TACTIC, "4k3/8/8/3q4/8/2N5/8/4K3 w - - 0 1", "e1e2", ["c3d5"], "c3d5")])
+def test_the_question_is_asked_before_anything_is_given_away(topic, fen, played, target, found):
+    m = _moment(topic, fen, played_before_uci=played, target_moves=target)
+    asked = hm.view(m)
+    words = (asked["say"] + asked["step"]["ask"] + hop.position_option(m)["why"]).lower()
+    san = chess.Board(fen).san(chess.Move.from_uci(played)).lower()
+    for told in (san, played[2:4], "take", "threat", "check", "safe", "better", "wanted", "stop"):
+        assert told not in words
+    out, _, _ = hm.play(m, "move", move=found)
+    assert out["verdict"] == "right" and "In the game you" in out["say"]        # told after they've moved
+
+
+def test_making_the_same_move_again_is_said():
+    m = _moment(hm.SAFETY, FEN, played_before_uci="f3g5")
+    out, _, _ = hm.play(m, "move", move="f3g5")
+    assert out["say"] == "That's what you played in the game too. That square isn't safe. Let's see why."
+    out, _, _ = hm.play(_moment(hm.SAFETY, FEN, played_before_uci="f3g5"), "move", move="f3d4")
+    assert "game" not in out["say"]                                            # not told while there's something to find
 
 
 def test_a_reason_still_stands_after_a_second_try(db):

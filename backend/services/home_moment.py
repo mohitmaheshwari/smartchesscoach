@@ -35,9 +35,9 @@ SAFETY, THREATS, TACTIC = "piece_safety", "opponent_threats", "missed_tactic"
 
 ABOUT = {SAFETY: "Keeping your pieces safe", THREATS: "Seeing what they threaten",
          TACTIC: "Spotting what you can win"}
-ASK = {SAFETY: "Where would you move now? Check the square first: can they take your piece there?",
-       THREATS: "What are they threatening? Play a move that stops it.",
-       TACTIC: "Look at every check and every capture. What would you play?"}
+# Asked before anything is given away: not what they played in the game, and not
+# what was wrong with it. Help is for the hint, and the story comes after they move.
+ASK = {SAFETY: "Pick a knight, bishop, rook or queen. Where would you move it?"}
 HINT = {SAFETY: "Pick a piece, then look hard at the square it's going to. Could anything of theirs take it there?",
         TACTIC: "Check every capture first, then every check."}
 
@@ -158,21 +158,28 @@ def _first_step(s: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _recall(s: Mapping[str, Any]) -> str:
-    """Which moment this was. What the board and the stored proof say, no more:
-    that a piece COULD be taken, not that it was."""
+    """Which moment this was, and nothing about what went wrong in it."""
     if s.get("diagnostic"):
         return dt.recall(s)
+    return f"You had {_colour(chess.Board(s['fen']).turn).capitalize()} here, in one of your own games."
+
+
+def _in_the_game(s: Mapping[str, Any], now: Optional[str] = None) -> str:
+    """What they played in the game, told once they've moved. What the board and
+    the stored proof say, no more: that a piece COULD be taken, not that it was."""
+    if s.get("diagnostic"):
+        return ""
     board = chess.Board(s["fen"])
-    side = f"You had {_colour(board.turn).capitalize()} here"
     uci = op._as_uci(s["fen"], s.get("played_before_uci") or s.get("played_before") or "")
     if not uci:
-        return f"{side}, in one of your own games."
-    played = board.san(chess.Move.from_uci(uci))
+        return ""
+    if uci == now:
+        return "That's what you played in the game too."
+    played = board.san(chess.Move.from_uci(uci)).rstrip("+#")
     piece = chess.piece_name(board.piece_at(chess.parse_square(uci[:2])).piece_type)
-    return {SAFETY: f"{side}, and you put your {piece} on {uci[2:4]}. They could take it there.",
-            THREATS: f"{side}. You played {played}, and it didn't deal with what they wanted.",
-            TACTIC: f"{side}. You played {played}, and there was something better."}.get(
-                s["topic_key"], f"{side}, in one of your own games.")
+    return {SAFETY: f"In the game you put your {piece} on {uci[2:4]}, where they could take it.",
+            THREATS: f"In the game you played {played}, which didn't deal with what they wanted.",
+            TACTIC: f"In the game you played {played}."}.get(str(s["topic_key"]), "")
 
 
 def view(moment: Mapping[str, Any]) -> Dict[str, Any]:
@@ -302,6 +309,10 @@ def play(moment: Dict[str, Any], step: str, *, move: Optional[str] = None, choic
     raise CannotAnswer("unknown step")
 
 
+def _was_played(s: Mapping[str, Any]) -> Optional[str]:
+    return op._as_uci(s["fen"], s.get("played_before_uci") or s.get("played_before") or "")
+
+
 def _finish(moment: Dict[str, Any]) -> None:
     moment["finished_at"] = _now().isoformat()
     moment["waiting"] = None
@@ -318,6 +329,8 @@ def _move(moment, text):
     graded = dt.grade(s, uci) if s.get("diagnostic") else op.grade_attempt(s, uci)
     verdict, topic = graded.get("verdict"), sort_of(s)
     so = f" {dt.explain(s)}".rstrip() if s.get("diagnostic") else ""
+    was = f" {_in_the_game(s)}".rstrip()           # only said once there's nothing left to find
+    again = f"{_in_the_game(s, uci)} " if uci == _was_played(s) else ""
     if verdict == "unmeasured":
         # Looked at, not marked. Nothing is written down as right or wrong.
         moment["not_scored"] = int(moment.get("not_scored") or 0) + 1
@@ -353,7 +366,7 @@ def _move(moment, text):
         else:
             say = {SAFETY: f"Yes. Your {piece} is safe on {squares[1]}.",
                    THREATS: "Yes. That deals with what they wanted.",
-                   TACTIC: f"Yes! {_named(san)}.{so}"}.get(topic, "Yes.")
+                   TACTIC: f"Yes! {_named(san)}.{so}"}.get(topic, "Yes.") + was
             out = _answer("right", say, after.fen(), last_move=squares, finished=True)
         return out, record(out), None
 
@@ -362,7 +375,7 @@ def _move(moment, text):
     if topic == TACTIC:
         if moment["tries"] == 1 and not s.get("theirs"):
             look = dt.hint(s) if s.get("diagnostic") else "Look at every check and every capture, then try once more."
-            out = _answer("not_yet", f"There's something better here. {look}", s["fen"], next=_first_step(s))
+            out = _answer("not_yet", f"{again}There's something better here. {look}", s["fen"], next=_first_step(s))
             return out, record(out), None
         target = str((s.get("target_moves") or [""])[0])
         want = op._as_san(s["fen"], target)
@@ -382,7 +395,7 @@ def _move(moment, text):
                       last_move=squares, finished=True, can_retry=True)
         return out, record(out), None
     moment.update(waiting="reply", fen_after=fen_after, punish=punish, played=uci)
-    say = "That square isn't safe. Let's see why." if topic == SAFETY else "That leaves you a problem. Let's see it."
+    say = again + ("That square isn't safe. Let's see why." if topic == SAFETY else "That leaves you a problem. Let's see it.")
     ask = (f"Now play for them. What would you do about the {piece} on {squares[1]}?" if topic == SAFETY
            else "Now play for them. What's the move you'd be afraid of?")
     out = _answer("not_yet", say, fen_after, last_move=squares,
