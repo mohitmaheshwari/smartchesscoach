@@ -98,7 +98,7 @@ REQUIRED = ("letter", "connection", "teach_first", "facts")
 
 #: Draft 4 added these. Wanted, but a reading is not thrown away for missing
 #: one: the letter and its facts are what the student and the checker need.
-EXPECTED = ("notes", "argues_against", "would_change_my_mind")
+EXPECTED = ("notes", "argues_against", "would_change_my_mind", "talk")
 
 
 # ------------------------------------------------------------- checking the facts
@@ -198,6 +198,71 @@ def check_facts(facts: Any, games: Sequence[Mapping[str, Any]]) -> Dict[str, Any
         "unverified": sum(1 for c in checked if c["verdict"] == "unverified"),
         "ok": not wrong,
     }
+
+
+def the_moment(teach_first: Any,
+               games: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The position `teach_first` points at, resolved to something a board can show.
+
+    Resolved at SAVE time and stored, never left as "game 3, move 14": those
+    numbers index the pack that was read, and the next reading is built from a
+    different ten games. A page holding the numbers would quietly start
+    pointing at the wrong game the first time the student plays.
+    """
+    if not isinstance(teach_first, Mapping):
+        return None
+    try:
+        number = int(teach_first.get("game"))
+        move_number = int(teach_first.get("move"))
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= number <= len(games):
+        return None
+    game = games[number - 1]
+    side = str(teach_first.get("side") or "").strip().lower()
+    want_white = game.get("student_is_white")
+    if side in ("white", "black"):
+        want_white = side == "white"
+    for row in (game.get("moves") or []):
+        if int(row.get("move_number") or 0) != move_number:
+            continue
+        if want_white is not None and bool(row.get("white")) != bool(want_white):
+            continue
+        return {
+            "game_id": game.get("game_id"),
+            "fen_before": row.get("fen_before"),
+            "side": "white" if row.get("white") else "black",
+            "played_san": row.get("san"),
+            "played_uci": row.get("uci"),
+            "move_number": move_number,
+            "idea": teach_first.get("idea"),
+        }
+    return None
+
+
+def check_talk(talk: Any, games: Sequence[Mapping[str, Any]],
+               facts: Any = ()) -> List[Dict[str, Any]]:
+    """The same check over everything in `talk` the student will hear.
+
+    93 asked for this, and it is the right ask: `talk` is spoken to the
+    student move by move, so an invented move there is worse than one in the
+    letter, not better. Every string in it is checked, lists included.
+    """
+    if not isinstance(talk, Mapping):
+        return []
+    said: List[str] = []
+    for value in talk.values():
+        if isinstance(value, str):
+            said.append(value)
+        elif isinstance(value, (list, tuple)):
+            said.extend(str(v) for v in value if isinstance(v, str))
+    wrong: List[Dict[str, Any]] = []
+    for text in said:
+        for item in check_letter(text, games, facts):
+            item["claim"] = item["claim"].replace("the letter says",
+                                                  "the talk says")
+            wrong.append(item)
+    return wrong
 
 
 # ------------------------------------------------------------------ the model call
@@ -371,6 +436,25 @@ async def write_reading(
                     "reading": None, "attempts": attempt, "facts": {},
                     "pack_chars": bundle["chars"]}
         out = _parse(answer)
+        if out is None and not str(answer or "").strip():
+            # An EMPTY answer from a reasoning model is the budget, not a
+            # refusal: the thinking is billed as output and can consume the
+            # whole allowance. Measured 2026-10-21, gpt-6-luna spent 2,262 of
+            # 2,413 completion tokens thinking before a 151-token answer
+            # (llm_service.py:193-199), and that first looked like a JSON
+            # parse error to whoever hit it. Named, so it does not again.
+            logger.warning("coach reading: empty answer on attempt %s, "
+                           "probably the whole budget went on thinking", attempt)
+            if attempt >= MAX_ATTEMPTS:
+                return {"ok": False,
+                        "reason": ("the model answered with nothing, most "
+                                   "likely its whole budget went on thinking"),
+                        "reading": None, "attempts": attempt, "facts": {},
+                        "pack_chars": bundle["chars"]}
+            prompt = bundle["text"] + (
+                "\n\nYour last answer was empty. Write the JSON first and "
+                "keep the notes short.")
+            continue
         if out is None:
             cut = looks_cut_off(answer)
             logger.warning("coach reading: %s answer on attempt %s",
@@ -394,6 +478,8 @@ async def write_reading(
         # these games is an invention, whether or not it reached the list.
         in_letter = check_letter(out.get("letter"), bundle.get("games") or [],
                                  out.get("facts"))
+        in_letter += check_talk(out.get("talk"), bundle.get("games") or [],
+                                out.get("facts"))
         if in_letter:
             facts["checked"] = list(facts["checked"]) + in_letter
             facts["wrong"] = list(facts["wrong"]) + in_letter
@@ -435,6 +521,9 @@ async def write_reading(
                 "would_change_my_mind": out.get("would_change_my_mind"),
                 "notes": out.get("notes"),
                 "argues_against": out.get("argues_against"),
+                "talk": out.get("talk"),
+                "moment": the_moment(out.get("teach_first"),
+                                     bundle.get("games") or []),
                 "critic": critic,
                 "rewritten_after_critic": rewritten,
                 "facts": facts["checked"],
@@ -504,3 +593,43 @@ async def needs_reading(db, user_id: str) -> bool:
     if not newest:
         return False
     return str(newest[0].get("game_id")) not in known
+
+
+async def coach_reading_for(db, user_id: str) -> Optional[Dict[str, Any]]:
+    """What Home and Progress render, or None when there is nothing to say.
+
+    One function and not an endpoint, agreed with 93 on 2026-12-10: Home's
+    own endpoint is built (`conversation` on GET /api/home/coach) and Progress
+    calls the same function, so a second endpoint would only be a second
+    place to keep in step.
+
+    None means NOTHING: no reading yet, or one whose teaching moment could not
+    be resolved to a real position. A page given a half-filled shape renders a
+    placeholder, and a placeholder in the coach's voice is worse than silence.
+    """
+    reading = await read_reading(db, user_id)
+    if not reading:
+        return None
+    moment = reading.get("moment")
+    if not isinstance(moment, Mapping) or not moment.get("fen_before"):
+        logger.info("coach reading: no resolved moment for %s, so no turns", user_id)
+        return None
+    talk = reading.get("talk")
+    if not isinstance(talk, Mapping) or not talk:
+        return None
+    return {
+        # What the coach thinks, in its own words.
+        "connection": reading.get("connection"),
+        "letter": reading.get("letter"),
+        # What to say at the board, straight from the reading.
+        "talk": dict(talk),
+        # Where to put the board. Resolved when the reading was saved, so it
+        # cannot drift as later readings renumber the games.
+        "game_id": moment.get("game_id"),
+        "fen_before": moment.get("fen_before"),
+        "side": moment.get("side"),
+        "played_san": moment.get("played_san"),
+        "played_uci": moment.get("played_uci"),
+        "idea": moment.get("idea"),
+        "built_at": reading.get("built_at"),
+    }

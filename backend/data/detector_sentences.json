@@ -1,6 +1,6 @@
 {
   "_what_this_is": "A plain sentence per detector saying what was SEEN, for the reading pack. Never the catalogue name: names like 'Overconfidence' and 'Rating intimidation' state a MOTIVE, and a model handed a motive repeats it as observed fact. A detector with no sentence here is still pointed at, with the clock and engine facts for that move, and is not named.",
-  "_status": "PROPOSED 2026-12-10 by smartchesscoach-df, awaiting 93's wording review.",
+  "_status": "SIGNED OFF 2026-12-10 by smartchesscoach-93, with their wording. CG-01-08, CG-02-13, CG-20-19, CG-20-15 and CG-20-20 were dropped: they say nothing, guess at a plan, or compare this student with other players. CG-20-15 and CG-20-20 may come back if they ever name the other games they mean.",
   "_behaviour_first": [
     "CG-02",
     "CG-01",
@@ -9,12 +9,11 @@
   "sentences": {
     "CG-01-01": "was winning here and the move gave some of it away",
     "CG-01-02": "had an active move available and chose a passive one",
-    "CG-01-03": "the opponent was higher rated, and the play dropped off after that was known",
+    "CG-01-03": "a weaker move than usual, against a higher-rated opponent",
     "CG-01-04": "the opponent was lower rated, and a threat went unchecked",
-    "CG-01-05": "played more carefully here than usual, against a stronger opponent",
+    "CG-01-05": "chose a quieter move than usual, against a stronger opponent",
     "CG-01-06": "gave something up that did not need giving up, against a stronger opponent",
-    "CG-01-07": "attacked here when there was no sound attack",
-    "CG-01-08": "played against an opponent of about the same rating",
+    "CG-01-07": "the engine found no attack there",
     "CG-01-09": "was clearly ahead here and the move gave some of it back",
     "CG-01-10": "was up material here and left something takeable",
     "CG-01-11": "played well again after an earlier error",
@@ -25,13 +24,12 @@
     "CG-02-04": "gave a check when another move was better",
     "CG-02-05": "recaptured at once, where the recapture was not the best move",
     "CG-02-06": "attacked before the pieces were ready",
-    "CG-02-07": "gave up material for an attack that was not there",
+    "CG-02-07": "gave up material where the engine found no attack",
     "CG-02-08": "pushed a pawn break before it worked",
     "CG-02-09": "traded pieces off where keeping them was better",
     "CG-02-10": "forced matters in a quiet position",
-    "CG-02-11": "made a forcing move with nothing behind it",
+    "CG-02-11": "a forcing move where the engine found nothing behind it",
     "CG-02-12": "spent much longer here than on comparable moves",
-    "CG-02-13": "changed plan from the one the last few moves were building",
     "CG-02-14": "moved the same piece back and forth without progress",
     "CG-20-01": "left a piece where it could be taken",
     "CG-20-02": "left a pawn where it could be taken",
@@ -45,13 +43,11 @@
     "CG-20-10": "the position got worse without material changing hands",
     "CG-20-11": "one of a run of small inaccuracies",
     "CG-20-12": "the first big error of this game",
-    "CG-20-13": "the error the game was decided by",
+    "CG-20-13": "the biggest swing of the game",
     "CG-20-14": "one of several errors close together",
-    "CG-20-15": "the same kind of error seen in other games",
     "CG-20-16": "an error the opponent did not punish",
     "CG-20-17": "the game turned on an opponent's error rather than on this play",
-    "CG-20-18": "an error with nothing forcing it",
-    "CG-20-19": "an error in a position most players of this strength get wrong",
-    "CG-20-20": "an error in a pattern seen before"
-  }
+    "CG-20-18": "an error with nothing forcing it"
+  },
+  "_heading": "Notes from our software. Often wrong: look at the board before believing one, and leave out any that don't help."
 }

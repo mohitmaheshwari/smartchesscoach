@@ -199,6 +199,7 @@ def _clock_pairs(pgn: str, increment: int) -> List[Dict[str, Any]]:
         except Exception:                                  # noqa: BLE001
             break
         fen_before = board.fen()
+        uci = move.uci()
         board.push(move)
         fen_after = board.fen()
         left = None
@@ -238,6 +239,8 @@ def _clock_pairs(pgn: str, increment: int) -> List[Dict[str, Any]]:
             # every user-only game. 93 surfaced this on 2026-12-10.
             "fen_before": fen_before,
             "fen_after": fen_after,
+            # For the board to draw the move as an arrow (93, 2026-12-10).
+            "uci": uci,
         })
     return rows
 
@@ -660,9 +663,10 @@ def detector_text(entries: Sequence[Mapping[str, Any]],
     move is pointed at, with what the board and the clock say about it; the
     reason is the coach's to find.
     """
-    lines = ["WHERE OUR SOFTWARE STOPPED -- these are moves something of ours "
-             "flagged. It is often wrong and it is not a conclusion: it says "
-             "where to look, never why. Weigh it against the games above."]
+    # 93's words, kept verbatim: they wanted this heading whatever else changed.
+    lines = [detector_sentences().get("_heading")
+             or ("Notes from our software. Often wrong: look at the board "
+                 "before believing one, and leave out any that don't help.")]
     any_found = False
     engines = engines or {}
     for i, entry in enumerate(entries, start=1):
@@ -833,7 +837,8 @@ async def gather_for_reading(db, user_id: str,
             "game_id": str(c["game"].get("game_id")),
             "why": c["why"],
             "moves": [{"move_number": m["move_number"], "white": m["white"],
-                       "san": m["san"],
+                       "san": m["san"], "uci": m["uci"],
+                       "fen_before": m["fen_before"],
                        "before_seconds": m["before_seconds"],
                        "spent_seconds": m["spent_seconds"]}
                       for m in move_rows.get(str(c["game"].get("game_id")), [])],

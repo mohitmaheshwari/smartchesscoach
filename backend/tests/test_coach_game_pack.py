@@ -408,7 +408,7 @@ def test_the_detector_section_is_separate_and_says_it_may_be_wrong():
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
     observations = {"g1": [{"ply": 7, "detectors": {"fired": {"CG-01-01": {}}}}]}
     text = pack.detector_text(entries, observations, moves)
-    assert "often wrong" in text
+    assert "Often wrong" in text
     assert "Game 1:" in text
     assert "4. Ng5" in text          # the move it fired on, not a ply number
     # No label. "Overconfidence" is a motive, and a model handed a motive
@@ -455,6 +455,10 @@ def test_the_sentences_really_loaded():
     sentences = pack.detector_sentences().get("sentences") or {}
     assert len(sentences) >= 40
     assert sentences["CG-01-09"].startswith("was clearly ahead")
+    # 93 dropped these: they say nothing, guess a plan, or compare the
+    # student with other players.
+    for gone in ("CG-01-08", "CG-02-13", "CG-20-19", "CG-20-15", "CG-20-20"):
+        assert gone not in sentences
 
 
 def test_the_behaviour_families_come_first():
@@ -566,7 +570,7 @@ def test_end_to_end_gives_text_with_the_games_before_our_labels():
     assert "g_new" not in text and "g_old" not in text
     # Order: the games, then what we believe, then what the software guessed.
     assert text.index("GAME 1") < text.index("THE STUDENT")
-    assert text.index("THE STUDENT") < text.index("WHERE OUR SOFTWARE STOPPED")
+    assert text.index("THE STUDENT") < text.index("Notes from our software")
     assert "picked because" in text
 
 

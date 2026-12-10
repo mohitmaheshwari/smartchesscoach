@@ -32,14 +32,20 @@ def pack_games():
             "time_control": "300", "played_at_utc": "2026-12-01T10:00:00Z"}
     moves = gp._clock_pairs(PGN, 0)
     return [{"game_id": "g1", "why": "the student lost",
+             # Mirrors gather_for_reading's own `games` entry exactly: if the
+             # pack stops carrying a field the reader needs, this must break.
              "moves": [{"move_number": m["move_number"], "white": m["white"],
-                        "san": m["san"], "before_seconds": m["before_seconds"],
+                        "san": m["san"], "uci": m["uci"],
+                        "fen_before": m["fen_before"],
+                        "before_seconds": m["before_seconds"],
                         "spent_seconds": m["spent_seconds"]} for m in moves],
              "student_is_white": True}]
 
 
 def answer(**over):
     out = {
+        "talk": {"say": ["Look at this knight."], "note": "n", "question": "q",
+                 "if_good": "g", "if_not": "b", "takeaway": "t"},
         "notes": {"games": ["one line"], "white_and_black": "x",
                   "good_and_bad": "y", "game_to_game": "z",
                   "opinions": [{"opinion": "o", "fits": "f", "does_not_fit": "d"}]},
@@ -523,3 +529,121 @@ def test_there_is_room_for_the_whole_answer():
     # 2,000 was too small for notes on ten games, three opinions, the letter
     # and the fact list together (ad, 2026-12-10).
     assert cr.MAX_TOKENS >= 8000
+
+
+# --- what the pages are given -----------------------------------------------
+
+TALK = {"say": ["Look at this knight."], "note": "n", "question": "q",
+        "if_good": "g", "if_not": "b", "takeaway": "t"}
+
+
+def test_the_moment_is_resolved_to_a_real_position_at_save_time():
+    # Stored as a game id and a FEN, never as "game 3, move 14": those numbers
+    # index the pack that was read, and the next reading is a different ten
+    # games, so a page holding numbers would point at the wrong game.
+    moment = cr.the_moment({"game": 1, "move": 4, "side": "white",
+                            "idea": "what the knight was doing"}, pack_games())
+    assert moment["game_id"] == "g1"
+    assert moment["played_san"] == "Ng5"
+    assert moment["played_uci"] == "f3g5"
+    assert moment["side"] == "white"
+    assert moment["fen_before"].startswith("r1bqkb1r")
+
+
+def test_a_moment_pointing_nowhere_resolves_to_nothing():
+    assert cr.the_moment({"game": 9, "move": 4, "side": "white"}, pack_games()) is None
+    assert cr.the_moment({"game": 1, "move": 80, "side": "white"}, pack_games()) is None
+    assert cr.the_moment(None, pack_games()) is None
+
+
+def test_the_other_sides_move_is_resolved_when_the_talk_is_about_it():
+    moment = cr.the_moment({"game": 1, "move": 4, "side": "black"}, pack_games())
+    assert moment["played_san"] == "Nxe4" and moment["side"] == "black"
+
+
+def test_an_invented_move_in_the_talk_blocks_the_reading():
+    # 93: talk is spoken to the student move by move, so an invented move
+    # there is worse than one in the letter, not better.
+    bad = cr.check_talk({"say": ["Try Qh5 here."], "question": "q"},
+                        pack_games(), [])
+    assert len(bad) == 1 and "the talk says" in bad[0]["claim"]
+
+
+def test_talk_that_only_names_real_moves_is_fine():
+    assert cr.check_talk(TALK, pack_games(), []) == []
+    assert cr.check_talk({"say": ["Ng5 was the moment."]}, pack_games(), []) == []
+
+
+def test_a_reading_with_a_bad_talk_is_not_stored():
+    db = FakeDB()
+    bad = answer(talk={"say": ["Play Qh5."]})
+    ai = fake_ai(bad, bad)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"] and db._file.updates == []
+
+
+def test_the_pages_get_the_pieces_they_asked_for():
+    db = FakeDB()
+    ai = fake_ai(answer(talk=TALK), critic_says())
+    asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    stored = db._file.updates[0][1]["$set"][cr.FIELD]
+    db2 = FakeDB(coach_file={cr.FIELD: stored})
+    out = asyncio.run(cr.coach_reading_for(db2, "u1"))
+    assert out["talk"] == TALK
+    assert out["connection"].startswith("They attack early")
+    assert out["game_id"] == "g1"
+    assert out["played_san"] == "Ng5" and out["played_uci"] == "f3g5"
+    assert out["side"] == "white"
+    assert out["fen_before"]
+
+
+def test_no_reading_means_nothing_at_all_not_an_empty_shape():
+    # A page given a half-filled shape renders a placeholder, and a
+    # placeholder in the coach's voice is worse than silence.
+    assert asyncio.run(cr.coach_reading_for(FakeDB(coach_file=None), "u1")) is None
+
+
+def test_a_reading_whose_moment_did_not_resolve_gives_nothing():
+    db = FakeDB(coach_file={cr.FIELD: {"letter": "x", "talk": TALK,
+                                       "moment": None}})
+    assert asyncio.run(cr.coach_reading_for(db, "u1")) is None
+
+
+def test_a_reading_with_no_talk_gives_nothing():
+    db = FakeDB(coach_file={cr.FIELD: {"letter": "x", "talk": {},
+                                       "moment": {"fen_before": "x"}}})
+    assert asyncio.run(cr.coach_reading_for(db, "u1")) is None
+
+
+def test_the_pack_really_carries_what_the_reader_needs():
+    # pack_games() above is a hand-built copy of the pack's own `games`
+    # entry, and a copy drifts: it was missing `uci` and `fen_before` the
+    # moment the pack gained them, and every moment test passed anyway by
+    # resolving to None. This asserts against the real builder.
+    db = FakeDB()
+    out = asyncio.run(gp.gather_for_reading(db, "u1", limit=1))
+    real = (out["games"] or [{}])[0]
+    mine = pack_games()[0]
+    assert set(mine) <= set(real), set(mine) - set(real)
+    assert set(mine["moves"][0]) == set((real.get("moves") or [{}])[0]), (
+        "the reader's test fixture no longer matches the pack")
+
+
+def test_an_empty_answer_is_called_what_it_probably_is():
+    # gpt-6-luna is a reasoning model and bills its thinking as output. An
+    # empty answer means the budget went on thinking, and calling that
+    # "could not be read" sent somebody hunting a JSON bug once already.
+    db = FakeDB()
+    ai = fake_ai("", "")
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"]
+    assert "whole budget went on thinking" in out["reason"]
+    assert db._file.updates == []
+
+
+def test_an_empty_first_answer_still_gets_a_second_try():
+    db = FakeDB()
+    ai = fake_ai("", answer(), critic_says())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"] and out["attempts"] == 2
+    assert "Your last answer was empty" in ai.calls[1]["prompt"]
