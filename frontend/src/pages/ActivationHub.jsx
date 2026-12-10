@@ -54,6 +54,7 @@ export default function ActivationHub({ startAt = "welcome" }) {
         startAt,
         saved,
         needsOnboarding: status.needs_onboarding,
+        finishedAt: status.finished_at,
         hasAccount: Boolean(user.chess_com_username || user.lichess_username),
       });
       if (!scene) {

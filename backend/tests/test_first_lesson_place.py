@@ -75,7 +75,8 @@ def test_leaving_the_lesson_ends_it_for_good(account):
     db = account(read=1, first_lesson=READING)
     save()                                  # how every way out saves
     assert db.users.doc["onboarding_completed"] is True
-    assert status() == {"needs_onboarding": False}
+    assert status() == {"needs_onboarding": False,
+                        "finished_at": db.users.doc["onboarding_completed_at"]}
 
 
 @pytest.mark.parametrize("fields", [

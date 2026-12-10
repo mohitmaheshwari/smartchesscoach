@@ -33,6 +33,8 @@ test.each([
   ["at the objective", { needsOnboarding: false, saved: { scene: "objective", gameId: "g" } }, "objective"],
   ["a discovery with no game", { needsOnboarding: true, saved: { scene: "discovery" } }, "connect"],
   ["reading with no game", { needsOnboarding: true, saved: { scene: "reading" } }, "connect"],
+  ["finished since, on another device", { needsOnboarding: false, finishedAt: "2026-12-10T00:00:00+00:00", saved: { scene: "reading", gameId: "g", at: 1000 } }, null],
+  ["a new game, after finishing", { needsOnboarding: false, finishedAt: "2026-12-01T00:00:00+00:00", saved: { scene: "reading", gameId: "g", at: Date.parse("2026-12-10") } }, "reading"],
   ["finished", { needsOnboarding: false, saved: { scene: "why" } }, null],
   ["the games link", { needsOnboarding: false, startAt: "connect" }, "connect"],
 ])("%s", (_, given, scene) => {

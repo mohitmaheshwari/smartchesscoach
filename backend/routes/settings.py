@@ -220,7 +220,7 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     user_doc = await db.users.find_one(
         {"user_id": user.user_id},
         {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1, "onboarding_completed": 1,
-         "first_lesson": 1, "player_motivation": 1}
+         "onboarding_completed_at": 1, "first_lesson": 1, "player_motivation": 1}
     )
 
     if not user_doc:
@@ -228,7 +228,11 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
 
     # Check if onboarding was explicitly completed
     if user_doc.get("onboarding_completed"):
-        return {"needs_onboarding": False}
+        done = {"needs_onboarding": False}
+        # So a device left part-way through the lesson knows it ended since.
+        if user_doc.get("onboarding_completed_at"):
+            done["finished_at"] = user_doc["onboarding_completed_at"]
+        return done
 
     # Real Play-with-Coach engagement also counts as activated. Found via
     # visual testing: a user with 33 real ended coach sessions and no

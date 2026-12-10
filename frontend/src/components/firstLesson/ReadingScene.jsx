@@ -7,7 +7,7 @@ import { MomentAnswer, MomentBoard, momentQuestion } from "./Moment";
 const POLL_MS = 2000;
 // A request that a locked phone froze may never end. Give up and ask again.
 const GIVE_UP_MS = 12 * 1000;
-// Real first games took 2 to 23 minutes, half of them over 8 (prod, 2026-12-09).
+// Real first games took 2 to 98 minutes, half of them over 8 (prod, 2026-12-09).
 const SLOW_MS = 10 * 60 * 1000;
 
 const NOW = {

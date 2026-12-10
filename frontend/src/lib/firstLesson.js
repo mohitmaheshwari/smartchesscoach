@@ -95,11 +95,13 @@ export function isNewSitting(userId) {
 }
 
 /** Which scene to open on. `null` means the lesson is over: go home. */
-export function openingScene({ startAt, needsOnboarding, saved, hasAccount }) {
+export function openingScene({ startAt, needsOnboarding, finishedAt, saved, hasAccount }) {
   if (startAt === "connect") return "connect";
   // These three are about one game. Onboarding counts as finished as soon as
   // that game has been read, which is exactly when they begin.
   const aboutAGame = ["reading", "discovery", "objective"].includes(saved?.scene);
+  // Finished since, on another device.
+  if (needsOnboarding === false && Date.parse(finishedAt) > (saved?.at || 0)) return null;
   if (needsOnboarding === false) return aboutAGame && saved.gameId ? saved.scene : null;
   if (aboutAGame && !saved.gameId) return "connect";
   if (saved?.scene) return saved.scene;
