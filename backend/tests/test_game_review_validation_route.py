@@ -59,16 +59,13 @@ def test_review_get_resolves_account_access_before_honoring_query_mode():
     assert "except HTTPException:" in function
 
 
-def test_v5_regeneration_clears_the_stale_plan_with_the_stale_captions():
+def test_stale_cards_or_plan_are_rebuilt_before_the_stored_ones_are_served():
+    # What a rebuild saves, plan and cards together: tests/test_review_cards.py.
     function = _function_source("get_game_decryption_v5")
     assert "personalized_review_quality_v2_enabled()" in function
-    assert "review_formula_stale" in function
-    stale_branch = function[
-        function.index("stored_version < V5_COACHING_VERSION"):
-        function.index("# If V5 data exists, return it")
-    ]
-    assert '"decryption_v5_data": ""' in stale_branch
-    assert '"game_teaching_plan": ""' in stale_branch
+    stale = function.index("review_formula_stale")
+    rebuild = function.index("review_cards.request_build(")
+    assert stale < rebuild < function.index("# If V5 data exists, return it")
 
 
 def test_candidate_comparison_is_separate_from_legacy_and_kill_switched():
@@ -85,13 +82,6 @@ def test_candidate_comparison_is_separate_from_legacy_and_kill_switched():
         "a bare flag read here would bypass the enrollment check"
     )
     assert 'personalized_response["decryption_data"]' in function
-
-
-def test_background_read_regeneration_disables_side_effects_and_models():
-    function = _function_source("get_game_decryption_v5")
-    background = function[function.index("async def _background_generate_v5") :]
-    assert "persist_learning_side_effects=False" in background
-    assert "allow_llm_polish=False" in background
 
 
 def test_scorecard_route_rechecks_access_and_server_plan_before_storage():

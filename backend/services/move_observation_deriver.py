@@ -1026,8 +1026,13 @@ def derive_observations_for_game(
     derived_at: Optional[datetime] = None,
     pgn: Optional[str] = None,
     opening_deviation: Optional[Dict[str, Any]] = None,
+    run_detectors: bool = True,
 ) -> List[Dict[str, Any]]:
     """Returns a list of observation dicts (one per user move) for a single game.
+
+    run_detectors=False leaves `detectors` empty and changes nothing else. It is
+    for a caller that only reads the move's diagnosis (the review cards): the
+    detectors are most of the cost, and the evidence step runs them.
 
     v2: reads BOTH stockfish_analysis.move_evaluations (user moves) AND
     stockfish_analysis.opponent_move_evaluations (opponent moves). Pairs
@@ -1274,7 +1279,8 @@ def derive_observations_for_game(
         # so adding a detector is a registration rather than a trip
         # through this file. queen_fork sat correct and uncalled for ten
         # weeks because nobody edited a dict; this is the dict.
-        _bus = _run_detector_bus(mv, prev)
+        _bus = (_run_detector_bus(mv, prev) if run_detectors
+                else {"fired": {}, "skipped": {}, "errors": {}})
 
         obs = {
             "user_id": user_id,

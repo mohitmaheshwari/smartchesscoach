@@ -6,6 +6,7 @@ try, so every imported game would have skipped analysis queueing, and none of
 the existing import tests noticed. This one runs the whole sync.
 """
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import journey_service as js
 
@@ -75,3 +76,39 @@ def test_a_synced_game_is_imported_and_queued_and_a_bullet_game_only_gets_a_reco
     assert [q["game_id"] for q in queued] == [games[0]["game_id"]] and queued[0]["status"] == "pending"
     records = db["skipped_game_records"].docs
     assert len(records) == 1 and records[0]["reason"] == "bullet" and records[0]["ending"] == "time"
+
+
+def _sync(monkeypatch, games, **user):
+    async def fake_lichess(username, since):
+        return games
+    monkeypatch.setattr(js, "fetch_recent_lichess_games", fake_lichess)
+    db = DB()
+    asyncio.run(js.sync_user_games(db, "u1", {"user_id": "u1", "lichess_username": "me", **user}))
+    return db
+
+
+def _games(n, minutes_ago):
+    """n games, newest first, the newest started this many minutes ago."""
+    now = datetime.now(timezone.utc)
+    out = []
+    for i in range(n):
+        at = now - timedelta(minutes=minutes_ago, days=i)
+        ms = int(at.timestamp() * 1000)
+        out.append({**BLITZ, "id": f"blitz{i:03d}", "createdAt": ms, "lastMoveAt": ms + 600_000,
+                    "pgn": (PGN.replace("blitz001", f"blitz{i:03d}")
+                            .replace("2026.11.10", f"{at:%Y.%m.%d}")
+                            .replace("10:00:00", f"{at:%H:%M:%S}"))})
+    return out
+
+
+def test_every_new_game_of_a_known_student_is_queued_and_the_one_just_finished_is_first(monkeypatch):
+    db = _sync(monkeypatch, _games(12, minutes_ago=20), last_game_sync="2026-11-01T00:00:00+00:00")
+    priorities = [q["priority"] for q in db.analysis_queue.docs]
+    assert len(priorities) == 12
+    assert priorities == [js.LIVE_GAME_PRIORITY] + [7, 6, 5] + [4] * 8
+
+
+def test_a_new_student_gets_fifteen_games_read_and_the_first_three_go_to_the_front(monkeypatch):
+    db = _sync(monkeypatch, _games(20, minutes_ago=24 * 60))
+    assert len(db.games.docs) == 20
+    assert [q["priority"] for q in db.analysis_queue.docs] == [22, 21, 20] + [9] * 12

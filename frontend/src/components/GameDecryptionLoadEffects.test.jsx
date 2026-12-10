@@ -13,12 +13,12 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("@/components/LichessBoard", () => {
   const ReactModule = require("react");
-  return ReactModule.forwardRef(({ fen }, ref) => {
+  return ReactModule.forwardRef(({ fen, moveClassification }, ref) => {
     ReactModule.useImperativeHandle(ref, () => ({
       cancelVariation: jest.fn(),
       playVariation: jest.fn(),
     }));
-    return <div data-testid="review-board">{fen}</div>;
+    return <div data-testid="review-board" data-badge={moveClassification?.type || ""}>{fen}</div>;
   });
 }, { virtual: true });
 jest.mock("@/components/EvalBar", () => () => null, { virtual: true });
@@ -209,6 +209,110 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
 
     expect(global.fetch.mock.calls.filter(([url]) => url.includes("/coach/decryption/v5/old-game"))).toHaveLength(1);
     expect(container.textContent).toContain("NEW Opening");
+  });
+
+  // 2026-12-10: the captions are made when the game is opened, so the board and
+  // the moves come first and the student is already somewhere in the game.
+  const moves = (status, extra = {}) => ({
+    status,
+    decryption_data: [
+      { move_number: 1, move_san: "e4", is_user_move: true, fen_before: START, fen_after: AFTER_E4,
+        eval_before: 0, eval_after: 12 },
+    ],
+    ...extra,
+  });
+  const reviewServer = (answers) => {
+    const queue = [...answers];
+    global.fetch = jest.fn((url) => {
+      if (url.includes("/coach/decryption/v5/")) {
+        const next = queue.length > 1 ? queue.shift() : queue[0];
+        return next instanceof Error ? Promise.reject(next) : Promise.resolve(response(next));
+      }
+      if (url.includes("/coach/decryption/gold/")) return Promise.resolve(response({ gold: {}, prefs: {} }));
+      if (url.includes("/focus-badges")) return Promise.resolve(response({ badges: {} }));
+      if (url.includes("/coach/decryption/per-move/")) return Promise.resolve(response({ captions: [] }));
+      if (url.includes("/thoughts")) return Promise.resolve(response({ thoughts: [] }));
+      throw new Error(`Unexpected request: ${url}`);
+    });
+  };
+  const pending = () => container.querySelector("[data-testid='captions-pending']");
+  const press = async (key) => {
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+    await flush();
+  };
+  const board = () => container.querySelector("[data-testid='review-board']").textContent;
+
+  test("the moves can be stepped through while the captions are written, and the place is kept", async () => {
+    jest.useFakeTimers();
+    const ready = payload("READY");
+    reviewServer([moves("generating", { poll_ms: 1000 }), moves("generating", { poll_ms: 1000 }), ready]);
+
+    await renderReview("g");
+    await flush();
+    expect(container.querySelector("[data-testid='decryption-loading']")).toBeNull();
+    expect(pending().textContent).toContain("writing up this game");
+    await press("ArrowRight");
+    expect(board()).toBe(AFTER_E4);
+    const badge = () => container.querySelector("[data-testid='review-board']").dataset.badge;
+    expect(badge()).toBe(""); // an ungraded move is not a good one
+
+    act(() => jest.advanceTimersByTime(1000));
+    await flush();
+    expect(pending()).not.toBeNull();
+    act(() => jest.advanceTimersByTime(1000));
+    await flush();
+
+    expect(pending()).toBeNull();
+    expect(board()).toBe(AFTER_E4);
+    expect(container.textContent).toContain("READY NARRATIVE");
+    expect(badge()).not.toBe("");
+    act(() => jest.advanceTimersByTime(10000));
+    await flush();
+    expect(global.fetch.mock.calls.filter(([url]) => url.includes("/decryption/v5/"))).toHaveLength(3);
+  });
+
+  test("captions that cannot be written leave the board, and can be asked for again", async () => {
+    jest.useFakeTimers();
+    reviewServer([moves("captions_failed"), payload("SECOND TRY")]);
+
+    await renderReview("g");
+    await flush();
+    expect(board()).toBe(START);
+    expect(pending().textContent).toContain("couldn't write");
+    act(() => jest.advanceTimersByTime(30000));
+    await flush();
+    expect(global.fetch.mock.calls.filter(([url]) => url.includes("/decryption/v5/"))).toHaveLength(1);
+
+    clickButton("Try again");
+    await flush();
+    expect(pending()).toBeNull();
+    expect(container.textContent).toContain("SECOND TRY Opening");
+  });
+
+  test("losing the connection while waiting does not take the board away", async () => {
+    jest.useFakeTimers();
+    reviewServer([moves("generating", { poll_ms: 1000 }), new Error("offline")]);
+
+    await renderReview("g");
+    await flush();
+    act(() => jest.advanceTimersByTime(1000));
+    await flush();
+
+    expect(container.querySelector("[data-testid='decryption-error']")).toBeNull();
+    expect(board()).toBe(START);
+    expect(pending().textContent).toContain("couldn't write");
+  });
+
+  test("a game the engine is still reading says so in the coach's words", async () => {
+    jest.useFakeTimers();
+    reviewServer([moves("generating", { message: "Your coach is reading this game." })]);
+
+    await renderReview("g");
+    await flush();
+    expect(pending().textContent).toContain("Your coach is reading this game.");
+    act(() => jest.advanceTimersByTime(4000));
+    await flush();
+    expect(global.fetch.mock.calls.filter(([url]) => url.includes("/decryption/v5/"))).toHaveLength(1);
   });
 
   test("a late show-facts failure cannot write the prior game's coaching fields", async () => {
