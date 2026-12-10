@@ -431,7 +431,7 @@
           {
            "id": "play",
            "label": "Let's play",
-           "href": "/play-with-coach"
+           "href": "/play-with-coach-2"
           },
           {
            "id": "done",
@@ -489,7 +489,7 @@
           {
            "id": "play",
            "label": "Let's play",
-           "href": "/play-with-coach"
+           "href": "/play-with-coach-2"
           },
           {
            "id": "done",
@@ -1089,7 +1089,7 @@
           {
            "id": "play",
            "label": "Let's play",
-           "href": "/play-with-coach"
+           "href": "/play-with-coach-2"
           },
           {
            "id": "done",
@@ -1147,7 +1147,7 @@
           {
            "id": "play",
            "label": "Let's play",
-           "href": "/play-with-coach"
+           "href": "/play-with-coach-2"
           },
           {
            "id": "done",
@@ -1205,7 +1205,7 @@
           {
            "id": "play",
            "label": "Let's play",
-           "href": "/play-with-coach"
+           "href": "/play-with-coach-2"
           },
           {
            "id": "done",

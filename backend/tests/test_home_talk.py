@@ -146,7 +146,7 @@ def test_the_one_account_can_play_it_through(monkeypatch):
 
 def test_lets_play_goes_to_play_with_coach(talk):
     end = home_talk._find(talk, "end")
-    assert {c["id"]: c.get("href") for c in end["choices"]} == {"play": "/play-with-coach", "done": None}
+    assert {c["id"]: c.get("href") for c in end["choices"]} == {"play": "/play-with-coach-2", "done": None}
 
 
 def test_coming_back_to_the_tab_gives_the_same_talk(talk):
