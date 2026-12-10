@@ -644,7 +644,7 @@ async def set_student_login(student_id: str, payload: Dict[str, Any], user: User
     return {"username": username}
 
 
-@router.get("/me")
+@router.get("/my-class")
 async def my_academy_class(user: User = Depends(get_current_user)):
     """Where a signed-in child goes: his own classes."""
     if user.role != "student":
