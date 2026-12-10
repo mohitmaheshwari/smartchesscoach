@@ -66,6 +66,7 @@ import { InlineFlag } from "@/components/shared/FlagMoveDialog";
 import { API } from "@/App";
 import useLineBoard from "@/hooks/useLineBoard";
 import useCoachingConversation from "@/hooks/useCoachingConversation";
+import PhoneGameOpening from "@/components/review/PhoneGameOpening";
 import PhoneMoveBar from "@/components/review/PhoneMoveBar";
 import { showMeLine } from "../lib/showMeLine";
 import LineBoardPanel, { LineBoardHint } from "@/components/review/LineBoardPanel";
@@ -1930,16 +1931,38 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
       {board}
       {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
       {conversation}
-      {currentMoveIndex === -1 && <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead />}
-      {/* Said once, at the start: under a card it sat half behind the bottom menu. */}
-      {currentMoveIndex === -1 && !lb.active && !showingFutureMoves && !questionOnBoard && <LineBoardHint />}
-      {coachCard}
-      {feedbackPanel}
-      {evalGraph}
-      {moveList}
-      {reviewExtras}
-      {gameHighlights}
-      {reviewEnd}
+      {currentMoveIndex === -1 && !hasPersonalizedReview ? (
+        <>
+          <PhoneGameOpening
+            gameId={gameId}
+            start={(
+              <>
+                <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead />
+                {/* Said once, at the start: under a card it sat half behind the bottom menu. */}
+                {!lb.active && !showingFutureMoves && <LineBoardHint />}
+              </>
+            )}
+          >
+            {coachCard}
+            {evalGraph}
+            {reviewExtras}
+            {gameHighlights}
+            {reviewEnd}
+          </PhoneGameOpening>
+          {moveList}
+        </>
+      ) : (
+        <>
+          {currentMoveIndex === -1 && <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead />}
+          {coachCard}
+          {feedbackPanel}
+          {evalGraph}
+          {moveList}
+          {reviewExtras}
+          {gameHighlights}
+          {reviewEnd}
+        </>
+      )}
     </div>
   );
 

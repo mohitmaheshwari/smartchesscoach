@@ -1147,7 +1147,8 @@ async def get_game_board_summary(
 
 
 @router.get("/{game_id}/story")
-async def game_story(game_id: str, user: User = Depends(get_current_user)):
+async def game_story(game_id: str, headline: bool = True,
+                     user: User = Depends(get_current_user)):
     """What this game left the player: sharp moments and slow ones.
 
     Supersedes `/board-summary`, which returns the span half only and which
@@ -1178,7 +1179,8 @@ async def game_story(game_id: str, user: User = Depends(get_current_user)):
 
     # The game's title and teaching line, the same one the home card shows
     # (services/game_headline.py). At most one model call per game, ever.
-    if story.get("plan"):
+    # `headline=0` skips it, for a screen that cannot wait on a model call.
+    if headline and story.get("plan"):
         try:
             from services.game_headline import headline_for_game
 

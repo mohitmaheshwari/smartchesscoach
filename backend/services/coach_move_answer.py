@@ -11,6 +11,7 @@ good and never what the student should play next.
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 import chess
@@ -269,6 +270,13 @@ def coach_move_answer(
         return say("My king was in check, so I had to deal with that.")
     if after.is_check():
         return say("It gives check, so your king has to be dealt with first.")
+    # What the page says this move threatens. Some other piece may be the one
+    # attacking, so it is said before anything that calls the move quiet.
+    threat = coach_threat(board, move)
+    if threat and "checkmate" in threat:
+        return say("Now I'm threatening checkmate.")
+    if threat:
+        threat = re.sub(r"^I'm (.+?)(?: now)?\.$", r"Now I'm \1.", threat)
     if castled:
         return lead
     if captured:
@@ -280,7 +288,7 @@ def coach_move_answer(
             return say("You can't take back there.")
         if won > PIECE_VALUE_CP.get(piece.piece_type, 0):
             return say(f"It's worth more than my {name}.")
-        return lead
+        return say(threat) if threat else lead
 
     mine_view = _as_if_to_move(after, me)
     hits = _attacked(after, move.to_square)
@@ -302,9 +310,12 @@ def coach_move_answer(
                 and not material_lost_on(after, square)):
             return say(f"You were attacking my {_name(after, square)} on "
                        f"{chess.square_name(square)}, so now it's protected.")
+    if threat:
+        return say(threat)
     if (move.from_square in _HOME_MINOR[me]
             and piece.piece_type in (chess.KNIGHT, chess.BISHOP)):
-        return say("It hadn't moved yet, so I'm bringing it into the game.")
+        # Not "it hadn't moved yet": a knight can go home and come out again.
+        return say("It was on my back row, so I'm bringing it into the game.")
     newly = hits - _attacked(board, move.from_square)
     if newly:
         target = max(newly, key=lambda s: _value(after, s))
@@ -318,7 +329,7 @@ def coach_move_answer(
     if piece.piece_type == chess.ROOK and not (
         after.pieces(chess.PAWN, me) | after.pieces(chess.PAWN, not me)
     ) & chess.BB_FILES[chess.square_file(move.to_square)]:
-        return say("There are no pawns on that line, so it can see all the way along it.")
+        return say("There are no pawns in its way on that line.")
     if not hits:
         return say("It's a quiet move: it isn't attacking anything of yours.")
     target = max(hits, key=lambda s: _value(after, s))
