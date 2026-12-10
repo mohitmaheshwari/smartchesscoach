@@ -892,6 +892,129 @@ def _settle_going_back(text: str, *, fen_before, played_san, best_san, pv_after_
     return rest or _only_the_better_move(before, played, best, reason)
 
 
+# What the caption says their reply does. "loses to Y+" was written for any check.
+_LOSES_TO = r"(?P<loses> loses to (?P<y1>\S+?)\.(?= |$))"
+_FORKS = (r"(?P<forks> allows (?P<y2>\S+) forking your \w+ on (?P<f1>[a-h][1-8]) and \w+ on "
+          r"(?P<f2>[a-h][1-8])\.(?= |$))")
+_SKEWERS = (r"(?P<skewers> allows (?P<y3>\S+), skewering your \w+ on (?P<s1>[a-h][1-8]) — when it "
+            r"moves, your \w+ on (?P<s2>[a-h][1-8]) goes too\."
+            r"(?: \S+ covers [a-h][1-8]\.)?"
+            r"(?P<tip> \S+ was better[^.]*\.)?"
+            r"(?: When two of your pieces share a line, ask what happens if the front one must "
+            r"move\.)?)")
+
+
+def _takes_net(before, boards) -> int:
+    """What they are ahead by, from before our move to after their second reply."""
+    us, end = before.turn, boards[3]
+    return ((_material(before, us) - _material(before, not us))
+            - (_material(end, us) - _material(end, not us)))
+
+
+def _what_follows(before, played, best, pv_after_played, pv_after_best):
+    """(sentence about their stored reply, is it bad for us), all of it on the board."""
+    us, line = before.turn, list(pv_after_played or [])
+    boards = _after(before, played, line[:3])
+    if len(boards) < 2:
+        return None
+    after, reply = boards[0], _parse(boards[0], line[0])
+    san, reply_san = before.san(played), after.san(reply)
+    check = " with check" if after.gives_check(reply) else ""
+    lead = f"{san} loses to {reply_san}."
+    if reply_san.endswith("#"):
+        return lead, True
+    # What the reply itself wins.
+    target, gain, traded = reply.to_square, 0, False
+    if after.is_capture(reply) and not after.is_en_passant(reply):
+        traded = len(boards) > 2 and _parse(boards[1], line[1]).to_square == target
+        gain = legal_exchange_gain(after, target, not us, first_move=reply)
+        if target == played.to_square:
+            gain -= _worth(before, target)
+        if traded and len(boards) > 3:
+            gain = min(gain, _takes_net(before, boards))
+    if len(boards) > 3:
+        then, at = _parse(boards[2], line[2]), boards[2]
+        hit, more = at.piece_at(then.to_square), 0
+        if hit is not None and hit.color == us and not at.is_en_passant(then):
+            more = legal_exchange_gain(at, then.to_square, not us, first_move=then)
+            if then.to_square == played.to_square:
+                more -= _worth(before, then.to_square)
+        if more > max(gain, 99) and _takes_net(before, boards) >= max(gain, 0) + 100:
+            return (f"{lead} After {_plain_san(boards[1], line[1])}, "
+                    f"{at.san(then).rstrip('+#')} takes your {_at(at, then.to_square)}."), True
+        prey = [sq for sq in boards[3].attacks(then.to_square)
+                if (p := boards[3].piece_at(sq)) is not None and p.color == us
+                and p.piece_type != chess.KING
+                and _worth(boards[3], sq) > _worth(boards[3], then.to_square)]
+        if check and at.gives_check(then) and prey and legal_exchange_gain(
+                boards[3], then.to_square, us) <= 0 and hit is None:
+            return (f"{lead} After {_plain_san(boards[1], line[1])}, "
+                    f"{at.san(then).rstrip('+#')} attacks your king and your "
+                    f"{_at(boards[3], max(prey, key=lambda sq: _worth(boards[3], sq)))}."), True
+    if after.is_capture(reply) and not after.is_en_passant(reply):
+        if gain >= 100:
+            return f"{san} lets {reply_san} take your {_at(after, target)}{check}.", True
+        if traded:
+            mine, theirs = _name(after, target), _name(after, reply.from_square)
+            if mine == theirs:
+                return f"{san} lets them trade {mine}s.", False
+            return f"{san} lets them trade their {theirs} for your {mine}.", False
+        return f"{san} lets {reply_san} take your {_at(after, target)}{check}.", False
+    if check:
+        return f"{san} lets {reply_san} come in with check.", False
+    return f"{san} lets them play {reply_san}.", False
+
+
+def _plain_san(board: chess.Board, san: str) -> str:
+    return board.san(_parse(board, san)).rstrip("+#")
+
+
+def _settle_what_follows(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                         pv_after_best, last_capture=None):
+    """(caption, arrows or None): the claim about their reply, as far as the board bears it out."""
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None or not pv_after_played:
+        return text, None
+    san = re.escape(before.san(played))
+    said = re.search(rf"(?:^|(?<= )){san}(?:{_LOSES_TO}|{_FORKS}|{_SKEWERS})", text)
+    if not said:
+        return text, None
+    line, after = list(pv_after_played), _after(before, played)[0]
+    reply = _parse(after, line[0])
+    told = said["y1"] or said["y2"] or said["y3"]
+    if reply is None or after.san(reply) != told:
+        return text, None                        # about some other move: not ours to judge
+    then = _after(before, played, line[:3])
+    if said["loses"] and len(then) < 4:
+        return text, None                        # too little of the line is stored to judge
+    taken = len(then) > 2 and _parse(then[1], line[1]).to_square == reply.to_square
+    if said["forks"] and not taken:
+        return text, None
+    if said["skewers"]:
+        front, rear = chess.parse_square(said["s1"]), chess.parse_square(said["s2"])
+        king = _name(after, front) == "king"
+        if not taken and (king or _worth(after, front) >= 500) and _worth(after, rear) >= 300:
+            return text, None
+    follows = _what_follows(before, played, best, pv_after_played, pv_after_best)
+    if follows is None:
+        return text, None
+    words, bad = follows
+    instead = _line(before, best, pv_after_best)[:3]
+    if (not bad and told in instead) or line[:3] == instead:
+        words = f"{before.san(played)} was not the best move."   # it comes either way
+    tip = said["tip"] or ""
+    out = (text[:said.start()] + words + tip + text[said.end():]).strip()
+    if said["loses"]:
+        return out, None
+    if f"{before.san(best)}" not in out:
+        reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                             last_capture)
+        why = f" — {reason['better']}" if reason and reason.get("better") else ""
+        out = f"{out} {before.san(best)} was better{why}."
+    return out, [_arrow(reply, "red"), _arrow(best, "blue")]
+
+
 def reword(caption: Optional[str], *, fen_before: str, played_san: str,
            best_san: Optional[str], pv_after_played: Sequence[str],
            pv_after_best: Sequence[str],
@@ -905,6 +1028,12 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
     except ValueError:
         return None
     said = _reword(settled, **facts)
+    # Last: the sentences above are found by the words this one may change.
+    final, arrows = _settle_what_follows(said["caption"] if said else settled, **facts)
+    if final != (said["caption"] if said else settled):
+        if arrows is not None:
+            return {"kind": "what_follows", "caption": final, "arrows": arrows}
+        return {**(said or {"kind": None, "arrows": None}), "caption": final}
     if said is None and settled != (caption or ""):
         best = _parse(chess.Board(fen_before), best_san)
         return {"kind": None, "caption": settled, "arrows": [_arrow(best, "blue")] if best else []}
