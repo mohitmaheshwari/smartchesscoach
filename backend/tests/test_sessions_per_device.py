@@ -152,11 +152,13 @@ def test_dead_sessions_are_cleared_at_sign_in_and_live_ones_are_not(app, db, pho
 
 def test_no_way_of_signing_in_ends_other_sessions():
     """Password, Google on the web, Google on the app: none may clear the rest.
-    Only a reset, a changed password and signing out of all devices do
-    (deletion does it elsewhere)."""
+    Only these do: the owner arriving to a password nobody proved
+    (test_signup_owner.py), a reset, a changed password and signing out of all
+    devices. Deletion does it elsewhere."""
     with open(auth.__file__, encoding="utf-8") as fh:
         source = fh.read()
     wiped = [line.strip() for line in source.splitlines() if "user_sessions.delete_many({\"user_id\"" in line]
-    assert wiped == ['await db.user_sessions.delete_many({"user_id": row["user_id"]})',
+    assert wiped == ['await db.user_sessions.delete_many({"user_id": user_id})',
+                     'await db.user_sessions.delete_many({"user_id": row["user_id"]})',
                      'await db.user_sessions.delete_many({"user_id": user.user_id})',
                      'await db.user_sessions.delete_many({"user_id": user.user_id})']
