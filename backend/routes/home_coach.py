@@ -9,7 +9,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User, get_current_user
-from services import home_coach, home_lesson
+from services import home_coach, home_lesson, home_talk
 from services.home_moment import CannotAnswer
 
 router = APIRouter(tags=["Home"])
@@ -30,7 +30,17 @@ async def _me(user: User) -> Dict[str, Any]:
 @router.get("/home/coach")
 async def get_home(request: Request, user: User = Depends(get_current_user)):
     viewing = getattr(getattr(request, "state", None), "view_as", None)
-    return await home_coach.for_page(db, user.user_id, may_write=not viewing)
+    page = await home_coach.for_page(db, user.user_id, may_write=not viewing)
+    talk = home_talk.for_home()
+    return {**page, "conversation": talk} if talk else page
+
+
+@router.post("/home/conversation/answer")
+async def post_conversation_answer(payload: Dict[str, Any] = Body(...), user: User = Depends(get_current_user)):
+    try:
+        return home_talk.answer(payload)
+    except home_talk.CannotAnswer as exc:
+        raise HTTPException(409, str(exc))
 
 
 @router.post("/home/coach/opened")
