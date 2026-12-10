@@ -631,10 +631,11 @@ class TestACardThatOnlyNamesTheBetterMove:
         ) == ("Nd5 was a mistake. After the trades on d5 you are a pawn down. h4 was better.")
 
     def test_a_bishop_won_straight_back_is_not_lost(self):
-        assert self.say(
+        said = self.say(
             "You played Bb5; a5 was the stronger move here.",
             "r1r3k1/2qb1p2/p2p1npB/4p3/2P1P2N/3P2N1/5PPP/2Q2RK1 b - - 0 25", "Bb5", "a5",
-            ["Ngf5", "Nh7", "cxb5", "gxf5"], ["Ngf5", "Qd8", "Qg5", "Bxf5"]) is None
+            ["Ngf5", "Nh7", "cxb5", "gxf5"], ["Ngf5", "Qd8", "Qg5", "Bxf5"])
+        assert "cxb5" not in said and "takes your bishop" not in said
 
     def test_a_loss_the_better_move_has_too_is_not_the_reason(self):
         assert self.say(
@@ -1242,3 +1243,80 @@ class TestABlackPlayersOwnMate:
         assert with_whites_eval_after(row, "white") is row
         ordinary = dict(eval_before=200, eval_after=350, cp_loss=150)
         assert with_whites_eval_after(ordinary, "black") is ordinary
+
+
+class TestFourMoreReasons:
+    """Release 42's bare cards: each rule on its real card, and the same board where it is not so."""
+    QUEEN = "r3r1k1/pb2npbp/3p2p1/q1pPp3/2P5/1P3NP1/P4PBP/R1BQR1K1 b - - 0 16"
+    KNIGHT = "2k2r2/pp1b1Nbp/2p1pn2/3p4/3P3P/2NBP3/PPP2P2/2K4R w - - 1 19"
+    BACK_RANK = "4r1k1/5ppp/q3pn2/1R2Q3/2PP4/1R3N1P/5PPK/3r4 b - - 10 33"
+    GUARD = "r1r3k1/2qb1p2/p2p1npB/4p3/2P1P2N/3P2N1/5PPP/2Q2RK1 b - - 0 25"
+    ROOKS = "6k1/2q2rp1/p1n1p2p/1pPpP3/3P2Pn/P3B2P/3QB3/5RK1 b - - 3 27"
+    KING = "3r4/1p4kp/2p1b1p1/p1P1p3/4P1P1/P1PB3P/2K5/5R2 b - - 0 26"
+
+    @staticmethod
+    def said(caption, fen, played, best, p, b):
+        out = cr.reword(caption, fen_before=fen, played_san=played, best_san=best,
+                        pv_after_played=p, pv_after_best=b)
+        return out["caption"] if out else caption
+
+    def test_the_queen_they_attack_had_to_move_anyway(self):
+        assert self.said("e4 was a mistake. Qd8 was better.", self.QUEEN, "e4", "Qd8",
+                         ["Bd2", "Qb6"], ["Rb1", "a5"]) == (
+            "e4 was a mistake. Now Bd2 attacks your queen, so you lose a move saving it. "
+            "Qd8 was better — it steps away first.")
+
+    def test_the_piece_they_attack_where_it_went(self):
+        assert self.said("Ng5 was a mistake. Ne5 was better.", self.KNIGHT, "Ng5", "Ne5",
+                         ["h6", "Nf3"], ["Nh5", "f4"]) == (
+            "Ng5 was a mistake. h6 attacks your knight there, so you lose a move saving it. "
+            "Ne5 was better.")
+
+    def test_no_move_is_lost_when_the_better_move_loses_it_too(self):
+        before = chess.Board(self.KNIGHT)
+        played, best = before.parse_san("Ng5"), before.parse_san("Ne5")
+        assert cr._loses_a_move(before, played, best, ["h6", "Nf3"], ["Nh5", "f4"])
+        assert cr._loses_a_move(before, played, best, ["h6", "Nf3"], ["Bd6", "f4"])
+        # The queen stays on the same line: Bd2 attacks it there too.
+        queen = chess.Board(self.QUEEN)
+        assert cr._loses_a_move(queen, queen.parse_san("e4"), queen.parse_san("Qb4"),
+                                ["Bd2", "Qb6"], ["Rb1", "a5"]) is None
+
+    def test_taking_it_is_checkmate(self):
+        assert self.said("Qa1 was a mistake. h6 was better.", self.BACK_RANK, "Qa1", "h6",
+                         ["Rb8", "h6"], ["c5", "Rf1"]) == (
+            "Qa1 was a mistake. Now Rb8 comes in, and if you take it, Qxb8+ leads to checkmate. "
+            "h6 was better.")
+
+    def test_taking_it_is_checkmate_because_the_guard_left(self):
+        assert self.said("You played Bb5; a5 was the stronger move here.", self.GUARD, "Bb5", "a5",
+                         ["Ngf5", "Nh7"], ["Ngf5", "Qd8"]) == (
+            "You played Bb5. Your bishop was guarding f5. Now Ngf5 comes in, and if you take it, "
+            "Qg5+ leads to checkmate. a5 was better.")
+
+    def test_a_better_move_that_is_mated_the_same_way_is_no_reason(self):
+        before = chess.Board(self.BACK_RANK)
+        assert cr._taking_it_is_mate(before, before.parse_san("Qa1"), before.parse_san("Qa2"),
+                                     ["Rb8", "h6"]) is None
+
+    def test_trades_and_then_checks(self):
+        assert self.said("Qe7 was a bad mistake. Rxf1+ was better.", self.ROOKS, "Qe7", "Rxf1+",
+                         ["Rxf7", "Qxf7"], ["Kxf1", "Qf7+"]) == (
+            "Qe7 was a bad mistake. Rxf1+ was better \u2014 it trades rooks first, and after "
+            "Kxf1 your queen comes to f7 with check.")
+        before = chess.Board(self.ROOKS)
+        best = before.parse_san("Rxf1+")
+        assert cr._trades_then_checks(before, best, ["Kxf1", "Qe7"]) is None
+        assert cr._trades_then_checks(before, best, ["Bxf1", "Qf7"]) is None
+
+    def test_the_king_comes_up(self):
+        assert self.said("You played a4; Kh6 was the stronger move here.", self.KING, "a4", "Kh6",
+                         ["Be2", "g5"], ["Rf6", "Re8", "Rf3", "Kg5"]) == (
+            "Kh6 was better — it brings your king up: from g5 it attacks the pawn on g4.")
+        before = chess.Board(self.KING)
+        played = before.parse_san("a4")
+        assert cr._king_comes_up(before, played, before.parse_san("Kh6"),
+                                 ["Rf6", "Re8", "Rf3", "Kg7"]) is None
+        full = chess.Board("3qr3/1p3bkp/2p1b1p1/p1P1p3/4P1P1/P1PB3P/2K2N2/Q4R2 b - - 0 26")
+        assert cr._king_comes_up(full, full.parse_san("a4"), full.parse_san("Kh6"),
+                                 ["Rd1", "Re7", "Rf1", "Kg5"]) is None
