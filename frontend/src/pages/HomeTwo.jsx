@@ -139,8 +139,11 @@ export default function HomeTwo({ user }) {
               That{"’"}s us for today.
             </p>
             <div className="mt-4 flex flex-wrap gap-2.5">
+              {/* Play with Coach 2, not Play with Coach: the second pages
+                  are meant to be walked through in one go. The same gate
+                  opens both, so this can't land anyone on a 404. */}
               <Link
-                to="/play-with-coach"
+                to="/play-with-coach-2"
                 className="rounded-control border border-border px-4 py-2.5 text-note font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
               >
                 Play a game
