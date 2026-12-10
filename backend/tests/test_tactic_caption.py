@@ -67,3 +67,20 @@ def test_a_mate_leads_even_when_the_story_is_about_something_else():
     tags = [{"kind": "allowed", "motif": "free_piece", "at_ply": 0},
             {"kind": "missed", "motif": "forced_mate", "at_ply": 0}]
     assert pick_tag(tags, "punishment")["motif"] == "forced_mate"
+
+
+def test_a_knight_is_never_the_piece_that_pins():
+    """Nf5 lands beside a pin that was on the board already: no new pin."""
+    tag = dict(kind="allowed", motif="pin", move="Nf5", at_ply=0,
+               facts=dict(front_square="g6", rear_square="g8"))
+    assert describe(tag, fen_before="2r1r1k1/5p1p/pp1q1np1/2p3Q1/2Pp4/3P1RNP/PP4P1/R5K1 b - - 1 24",
+                    played_san="Nd7", mover_is_user=True, better_san="Rc6") == (None, [])
+
+
+def test_a_pawn_that_opens_the_line_is_not_the_piece_that_pins():
+    tag = dict(kind="missed", motif="pin", move="dxc5", at_ply=0,
+               facts=dict(front_square="f6", rear_square="h8"))
+    text, _ = describe(tag, fen_before="3r1k1r/p7/1pQb1p1p/2p4q/3P2p1/2B4P/PP3PP1/3RR1K1 w - - 0 24",
+                       played_san="g3", mover_is_user=True)
+    assert text == ("You missed a pin: with dxc5, your pawn opens the line, and your bishop on c3 "
+                    "pins their pawn on f6 to their rook on h8.")

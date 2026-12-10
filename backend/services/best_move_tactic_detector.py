@@ -129,6 +129,16 @@ def detect_missed_tactic(
     user_pawn_captures = 0
     opp_captures_value = 0  # net opp gain within PV (recaptures inside the window)
     mate_payload: Optional[Dict[str, Any]] = None
+    # What each square nets, counting the best move's own capture: a queen
+    # taken and taken back is a trade of queens, not a queen won (dxc5 Qxc5
+    # Qxc5 bxc5 read "it wins the queen").
+    net_on_square: Dict[str, int] = {}
+    if original_board.is_capture(best_move_obj):
+        first_taken = original_board.piece_type_at(best_move_obj.to_square) or 1
+        net_on_square[chess.square_name(best_move_obj.to_square)] = _PIECE_VALUE[first_taken]
+    # A piece taken later in the line is only won if they never had a free
+    # move to save it: each reply before it answers a check or takes something.
+    they_had_a_free_move = False
 
     # Cache of squares attacked by best_move for immediate-capture gate.
     # Used to prevent false "wins the piece" claims when the piece is only
@@ -161,6 +171,12 @@ def detect_missed_tactic(
             else:
                 cap_piece = board.piece_at(move.to_square)
                 captured_piece_type = cap_piece.piece_type if cap_piece else None
+
+        if is_capture and captured_piece_type:
+            net_on_square[captured_square] = net_on_square.get(captured_square, 0) + (
+                _PIECE_VALUE.get(captured_piece_type, 0) * (1 if is_user_move else -1))
+        if not is_user_move and ply_index >= 1 and not is_capture and not board.is_check():
+            they_had_a_free_move = True
 
         board.push(move)
         if board.is_checkmate() and is_user_move:
@@ -197,7 +213,7 @@ def detect_missed_tactic(
 
                     # Only record this as a "wins piece" claim if we have high
                     # confidence it's an immediate or forced capture.
-                    if square_immediate or best_move_attacks_target:
+                    if (square_immediate or best_move_attacks_target) and not they_had_a_free_move:
                         user_piece_captures.append({
                             "kind": "piece_capture",
                             "piece_type": _PIECE_NAME.get(captured_piece_type, "piece"),
@@ -254,6 +270,9 @@ def detect_missed_tactic(
     if eval_before_cp is not None:
         user_eval_at_best = eval_before_cp if user_color_white else -eval_before_cp
 
+    # (After net_user_gain, which counts every capture the line makes.)
+    user_piece_captures = [c for c in user_piece_captures
+                           if net_on_square.get(c["square"], 0) >= 3]
     if user_piece_captures and net_user_gain >= 3:
         if user_eval_at_best is None or user_eval_at_best >= 250:
             best_capture = max(user_piece_captures, key=lambda c: c["piece_value"])
