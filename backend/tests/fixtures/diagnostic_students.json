@@ -1,0 +1,994 @@
+{
+ "made_up": true,
+ "students": [
+  {
+   "name": "Asha",
+   "who": "Finished the diagnostic. No games yet. Two pins missed at Asha's own level.",
+   "saved": {
+    "sessions": [
+     {
+      "version": 2,
+      "status": "complete",
+      "opening_tier": "mid",
+      "started_at": "2026-12-01T10:00:00",
+      "attempts": [
+       {
+        "concept": "threat_response",
+        "tier": "mid",
+        "verdict": "UNDERSTOOD",
+        "puzzle_id": "p0",
+        "attempted_at": "2026-12-01T10:00:00"
+       },
+       {
+        "concept": "threat_response",
+        "tier": "high",
+        "verdict": "UNDERSTOOD",
+        "puzzle_id": "p1",
+        "attempted_at": "2026-12-01T10:01:00"
+       },
+       {
+        "concept": "piece_safety",
+        "tier": "mid",
+        "verdict": "UNDERSTOOD",
+        "puzzle_id": "p2",
+        "attempted_at": "2026-12-01T10:02:00"
+       },
+       {
+        "concept": "piece_safety",
+        "tier": "high",
+        "verdict": "MISSING",
+        "puzzle_id": "p3",
+        "attempted_at": "2026-12-01T10:03:00"
+       },
+       {
+        "concept": "piece_safety",
+        "tier": "mid",
+        "verdict": "UNDERSTOOD",
+        "puzzle_id": "p4",
+        "attempted_at": "2026-12-01T10:04:00"
+       },
+       {
+        "concept": "fork",
+        "tier": "mid",
+        "verdict": "UNDERSTOOD",
+        "puzzle_id": "p5",
+        "attempted_at": "2026-12-01T10:05:00"
+       },
+       {
+        "concept": "fork",
+        "tier": "high",
+        "verdict": "UNDERSTOOD",
+        "puzzle_id": "p6",
+        "attempted_at": "2026-12-01T10:06:00"
+       },
+       {
+        "concept": "pin",
+        "tier": "mid",
+        "verdict": "MISSING",
+        "puzzle_id": "p7",
+        "attempted_at": "2026-12-01T10:07:00"
+       },
+       {
+        "concept": "pin",
+        "tier": "low",
+        "verdict": "UNDERSTOOD",
+        "puzzle_id": "p8",
+        "attempted_at": "2026-12-01T10:08:00"
+       },
+       {
+        "concept": "pin",
+        "tier": "mid",
+        "verdict": "MISSING",
+        "puzzle_id": "p9",
+        "attempted_at": "2026-12-01T10:09:00"
+       },
+       {
+        "concept": "skewer",
+        "tier": "mid",
+        "verdict": "PARTIAL",
+        "puzzle_id": "p10",
+        "attempted_at": "2026-12-01T10:10:00"
+       },
+       {
+        "concept": "calculation",
+        "tier": "mid",
+        "verdict": "MISSING",
+        "puzzle_id": "p11",
+        "attempted_at": "2026-12-01T10:11:00"
+       }
+      ]
+     }
+    ],
+    "probes": [],
+    "analyzed_games": 0
+   },
+   "reading": {
+    "answered": 12,
+    "run": "finished",
+    "leads": true,
+    "next": {
+     "kind": "lesson",
+     "idea": "pin",
+     "name": "Pins",
+     "say": "Let's learn how to find a pin.",
+     "practice_href": "/training/pattern/pin"
+    },
+    "ideas": [
+     {
+      "key": "threat_response",
+      "name": "Answering threats",
+      "showed": "alone",
+      "sure": true,
+      "ask_again": false,
+      "weakness": false,
+      "level": "high",
+      "counts": {
+       "alone": 2,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You can answer a threat on your own.",
+      "practice_href": "/training/pattern/ignore_threat",
+      "last_at": "2026-12-01T10:01:00"
+     },
+     {
+      "key": "piece_safety",
+      "name": "Keeping pieces safe",
+      "showed": "alone",
+      "sure": true,
+      "ask_again": false,
+      "weakness": false,
+      "level": "mid",
+      "counts": {
+       "alone": 2,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 1,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You can keep your pieces safe on your own.",
+      "practice_href": "/training/pattern/piece_safety",
+      "last_at": "2026-12-01T10:04:00"
+     },
+     {
+      "key": "mate_patterns",
+      "name": "Checkmates",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/forced_mate",
+      "last_at": null
+     },
+     {
+      "key": "fork",
+      "name": "Forks",
+      "showed": "alone",
+      "sure": true,
+      "ask_again": false,
+      "weakness": false,
+      "level": "high",
+      "counts": {
+       "alone": 2,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You can find a fork on your own.",
+      "practice_href": "/training/pattern/fork",
+      "last_at": "2026-12-01T10:06:00"
+     },
+     {
+      "key": "pin",
+      "name": "Pins",
+      "showed": "missed",
+      "sure": true,
+      "ask_again": false,
+      "weakness": true,
+      "level": "low",
+      "counts": {
+       "alone": 1,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 2,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "Let's learn how to find a pin.",
+      "practice_href": "/training/pattern/pin",
+      "last_at": "2026-12-01T10:09:00"
+     },
+     {
+      "key": "skewer",
+      "name": "Skewers",
+      "showed": "nearly",
+      "sure": false,
+      "ask_again": true,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 1,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You were close. Let's try another.",
+      "practice_href": "/training/pattern/skewer",
+      "last_at": "2026-12-01T10:10:00"
+     },
+     {
+      "key": "discovered_attack",
+      "name": "Discovered attacks",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/missed_discovery",
+      "last_at": null
+     },
+     {
+      "key": "opponent_reply",
+      "name": "Their best reply",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": null,
+      "last_at": null
+     },
+     {
+      "key": "calculation",
+      "name": "Thinking ahead",
+      "showed": "missed",
+      "sure": false,
+      "ask_again": true,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 1,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You missed one. Let's try another before we decide.",
+      "practice_href": "/training/pattern/calculation_depth",
+      "last_at": "2026-12-01T10:11:00"
+     },
+     {
+      "key": "opening",
+      "name": "Opening play",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/opening_knowledge",
+      "last_at": null
+     },
+     {
+      "key": "endgame",
+      "name": "Endgames",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/endgame_technique",
+      "last_at": null
+     },
+     {
+      "key": "winning_technique",
+      "name": "Winning when ahead",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/failed_conversion",
+      "last_at": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "Ben",
+   "who": "Did the first lesson, answered one diagnostic position and left.",
+   "saved": {
+    "sessions": [
+     {
+      "version": 2,
+      "status": "in_progress",
+      "opening_tier": "mid",
+      "started_at": "2026-12-01T10:00:00",
+      "attempts": [
+       {
+        "concept": "threat_response",
+        "tier": "mid",
+        "verdict": "MISSING",
+        "puzzle_id": "p0",
+        "attempted_at": "2026-12-01T10:00:00"
+       }
+      ]
+     }
+    ],
+    "probes": [
+     {
+      "item_id": "p0801c-001Wz",
+      "verdict": "correct",
+      "hint_shown": false,
+      "retry_index": 0,
+      "created_at": "2026-11-30T09:00:00"
+     },
+     {
+      "item_id": "p1506-00CMj",
+      "verdict": "incorrect",
+      "hint_shown": false,
+      "retry_index": 0,
+      "created_at": "2026-11-30T09:01:00"
+     },
+     {
+      "item_id": "p1506-00CMj",
+      "verdict": "correct",
+      "hint_shown": true,
+      "retry_index": 1,
+      "created_at": "2026-11-30T09:02:00"
+     },
+     {
+      "item_id": "p502-00Cqg",
+      "verdict": "skipped",
+      "hint_shown": false,
+      "retry_index": 0,
+      "created_at": "2026-11-30T09:03:00"
+     }
+    ],
+    "analyzed_games": 3
+   },
+   "reading": {
+    "answered": 4,
+    "run": "in_progress",
+    "leads": true,
+    "next": {
+     "kind": "ask_again",
+     "idea": "threat_response",
+     "name": "Answering threats",
+     "say": "You missed one. Let's try another before we decide.",
+     "practice_href": "/training/pattern/ignore_threat"
+    },
+    "ideas": [
+     {
+      "key": "threat_response",
+      "name": "Answering threats",
+      "showed": "missed",
+      "sure": false,
+      "ask_again": true,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 1,
+       "skipped": 1,
+       "ungraded": 0
+      },
+      "say": "You missed one. Let's try another before we decide.",
+      "practice_href": "/training/pattern/ignore_threat",
+      "last_at": "2026-12-01T10:00:00"
+     },
+     {
+      "key": "piece_safety",
+      "name": "Keeping pieces safe",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/piece_safety",
+      "last_at": null
+     },
+     {
+      "key": "mate_patterns",
+      "name": "Checkmates",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/forced_mate",
+      "last_at": null
+     },
+     {
+      "key": "fork",
+      "name": "Forks",
+      "showed": "alone",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": "mid",
+      "counts": {
+       "alone": 1,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You managed to find a fork. Let's check it again.",
+      "practice_href": "/training/pattern/fork",
+      "last_at": "2026-11-30T09:00:00"
+     },
+     {
+      "key": "pin",
+      "name": "Pins",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/pin",
+      "last_at": null
+     },
+     {
+      "key": "skewer",
+      "name": "Skewers",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/skewer",
+      "last_at": null
+     },
+     {
+      "key": "discovered_attack",
+      "name": "Discovered attacks",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/missed_discovery",
+      "last_at": null
+     },
+     {
+      "key": "opponent_reply",
+      "name": "Their best reply",
+      "showed": "with_help",
+      "sure": false,
+      "ask_again": true,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 1,
+       "nearly": 0,
+       "missed": 1,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "With a little help, you can see their best reply.",
+      "practice_href": null,
+      "last_at": "2026-11-30T09:02:00"
+     },
+     {
+      "key": "calculation",
+      "name": "Thinking ahead",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/calculation_depth",
+      "last_at": null
+     },
+     {
+      "key": "opening",
+      "name": "Opening play",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/opening_knowledge",
+      "last_at": null
+     },
+     {
+      "key": "endgame",
+      "name": "Endgames",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/endgame_technique",
+      "last_at": null
+     },
+     {
+      "key": "winning_technique",
+      "name": "Winning when ahead",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/failed_conversion",
+      "last_at": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "Chitra",
+   "who": "Took the older question set in July and got it all right. Plays a lot now, so games lead.",
+   "saved": {
+    "sessions": [
+     {
+      "status": "complete",
+      "started_at": "2026-07-04T10:00:00",
+      "attempts": [
+       {
+        "puzzle_id": "c0",
+        "issue_type": "piece_safety",
+        "difficulty": "beginner",
+        "is_correct": true,
+        "attempted_at": "2026-07-04T10:00:00"
+       },
+       {
+        "puzzle_id": "c1",
+        "issue_type": "piece_safety",
+        "difficulty": "intermediate",
+        "is_correct": true,
+        "attempted_at": "2026-07-04T10:01:00"
+       },
+       {
+        "puzzle_id": "c2",
+        "issue_type": "missed_tactic",
+        "difficulty": "intermediate",
+        "is_correct": true,
+        "attempted_at": "2026-07-04T10:02:00"
+       },
+       {
+        "puzzle_id": "c3",
+        "issue_type": "missed_tactic",
+        "difficulty": "advanced",
+        "is_correct": true,
+        "attempted_at": "2026-07-04T10:03:00"
+       },
+       {
+        "puzzle_id": "c4",
+        "issue_type": "opening_knowledge",
+        "difficulty": "beginner",
+        "is_correct": true,
+        "attempted_at": "2026-07-04T10:04:00"
+       }
+      ]
+     }
+    ],
+    "probes": [],
+    "analyzed_games": 10
+   },
+   "reading": {
+    "answered": 5,
+    "run": "finished",
+    "leads": false,
+    "next": {
+     "kind": "harder",
+     "idea": "piece_safety",
+     "name": "Keeping pieces safe",
+     "say": "You know this one. Let's try a harder one.",
+     "practice_href": "/training/pattern/piece_safety"
+    },
+    "ideas": [
+     {
+      "key": "threat_response",
+      "name": "Answering threats",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/ignore_threat",
+      "last_at": null
+     },
+     {
+      "key": "piece_safety",
+      "name": "Keeping pieces safe",
+      "showed": "alone",
+      "sure": true,
+      "ask_again": false,
+      "weakness": false,
+      "level": "mid",
+      "counts": {
+       "alone": 2,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You can keep your pieces safe on your own.",
+      "practice_href": "/training/pattern/piece_safety",
+      "last_at": "2026-07-04T10:01:00"
+     },
+     {
+      "key": "mate_patterns",
+      "name": "Checkmates",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/forced_mate",
+      "last_at": null
+     },
+     {
+      "key": "fork",
+      "name": "Forks",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/fork",
+      "last_at": null
+     },
+     {
+      "key": "pin",
+      "name": "Pins",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/pin",
+      "last_at": null
+     },
+     {
+      "key": "skewer",
+      "name": "Skewers",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/skewer",
+      "last_at": null
+     },
+     {
+      "key": "discovered_attack",
+      "name": "Discovered attacks",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/missed_discovery",
+      "last_at": null
+     },
+     {
+      "key": "tactics",
+      "name": "Spotting tactics",
+      "showed": "alone",
+      "sure": true,
+      "ask_again": false,
+      "weakness": false,
+      "level": "high",
+      "counts": {
+       "alone": 2,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You can spot a tactic on your own.",
+      "practice_href": "/training/pattern/missed_tactic",
+      "last_at": "2026-07-04T10:03:00"
+     },
+     {
+      "key": "opponent_reply",
+      "name": "Their best reply",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": null,
+      "last_at": null
+     },
+     {
+      "key": "calculation",
+      "name": "Thinking ahead",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/calculation_depth",
+      "last_at": null
+     },
+     {
+      "key": "opening",
+      "name": "Opening play",
+      "showed": "alone",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": "low",
+      "counts": {
+       "alone": 1,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": "You managed to find a good opening move. Let's check it again.",
+      "practice_href": "/training/pattern/opening_knowledge",
+      "last_at": "2026-07-04T10:04:00"
+     },
+     {
+      "key": "endgame",
+      "name": "Endgames",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/endgame_technique",
+      "last_at": null
+     },
+     {
+      "key": "winning_technique",
+      "name": "Winning when ahead",
+      "showed": "not_asked",
+      "sure": false,
+      "ask_again": false,
+      "weakness": false,
+      "level": null,
+      "counts": {
+       "alone": 0,
+       "with_help": 0,
+       "nearly": 0,
+       "missed": 0,
+       "skipped": 0,
+       "ungraded": 0
+      },
+      "say": null,
+      "practice_href": "/training/pattern/failed_conversion",
+      "last_at": null
+     }
+    ]
+   }
+  }
+ ]
+}
