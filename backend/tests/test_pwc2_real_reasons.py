@@ -101,7 +101,7 @@ def test_a_missed_mate_is_named():
 def test_the_better_move_is_the_last_resort():
     import chess
     said = _plain(chess.STARTING_FEN, "a2a3", best_move="e4", line_played=["e5"])
-    assert said == {"kind": "better_move", "words": "e4 was better here."}
+    assert said == {"kind": "better_move", "words": "e4 was better here. It puts a pawn in the middle and lets your bishop out."}
 
 
 def test_the_engine_disagreeing_with_itself_says_nothing():
@@ -121,7 +121,7 @@ def test_a_real_mistake_is_never_met_with_silence():
         eval_result={"eval_before": 0.0, "eval_after": -3.0, "depth": 10},
         caption={"verified": False}, coaching_decisions=[], user_color="white",
         user_rating=1100, coaching_context=None, reason=None,
-        plain={"kind": "better_move", "words": "e4 was better here."})
+        plain={"kind": "better_move", "words": "e4 was better here. It puts a pawn in the middle and lets your bishop out."})
     assert decision["text"] == "e4 was better here."
 
 
