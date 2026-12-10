@@ -271,3 +271,12 @@ Two levels, as the brief asks. **Sample size limits what can be claimed.** There
 - Scene 7 shows `coaching_objective.active_objective` when there is one, else a first guess from the moment, and says which of the two it is.
 - The existing tap reflection was not reused: it fits 5 of those 72 games.
 - Known gap: a student who leaves during Scene 5 for Home never sees Scenes 6 and 7.
+
+**Slice 3 (2026-12-10): the wait, and coming back.** Reading a first game takes minutes.
+
+- Where a student is in the lesson is kept on the account (`users.first_lesson`, saved through `/settings/profile`, returned by `/onboarding/status`). A closed tab or another device carries on at the same scene. The place reached last wins.
+- Once a first game has been chosen, its being read no longer counts as having finished. Until they leave the lesson themselves, any page that checks onboarding brings them back to it.
+- The waiting page asks every 2 seconds, gives up on a question after 12, and asks at once when a phone is unlocked or the signal returns.
+- An account is signed in on one device at a time. Being signed out mid-lesson goes to the sign-in page and then back.
+- "Longer than usual" appears after 10 minutes, not 3: eight real first games took 2 to 98 minutes, half of them over 8.
+- `onboarding_return_visit` fires once per sitting. A reload is not a visit.

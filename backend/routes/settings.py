@@ -16,8 +16,8 @@ Endpoints:
 """
 
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field
+from typing import Literal, Optional
 from datetime import datetime, timezone
 import logging
 
@@ -65,6 +65,24 @@ SELF_ASSESSED_LEVELS = {
 }
 
 
+class FirstLessonPlace(BaseModel):
+    """Where a new student is in the first lesson, so that closing the page or
+    picking up another device does not lose it. Reading their first game takes
+    minutes, and nobody holds a phone open for that."""
+    scene: Literal["meet", "why", "moments", "connect", "start",
+                   "reading", "discovery", "objective"]
+    game_id: Optional[str] = Field(default=None, max_length=100)
+    was_loss: Optional[bool] = None
+    found: Optional[int] = None
+    reading_since: Optional[int] = None  # ms since 1970, by their own clock
+    at: Optional[int] = None             # when they reached this scene, likewise
+
+
+# The scenes about their first game. They come after a game has been read,
+# which is also when a student stops counting as new.
+FIRST_GAME_SCENES = ("reading", "discovery", "objective")
+
+
 class ProfileSettingsRequest(BaseModel):
     fide_rating: Optional[int] = None
     detected_rating: Optional[int] = None  # Auto-detected from linked account
@@ -75,6 +93,7 @@ class ProfileSettingsRequest(BaseModel):
     # The first lesson saves an answer as it is given. Until it ends, that
     # must not mark onboarding finished.
     still_in_lesson: bool = False
+    first_lesson: Optional[FirstLessonPlace] = None
 
 
 class LinkAccountRequest(BaseModel):
@@ -192,13 +211,16 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     """
     Check if user needs onboarding.
     Returns needs_onboarding=true if the user has no linked account, no
-    analyzed (imported) games, AND no real Play-with-Coach history.
+    analyzed (imported) games, AND no real Play-with-Coach history, or if they
+    are part-way through the first lesson's scenes about their own game.
+    `lesson` is where they were.
     """
     global db
 
     user_doc = await db.users.find_one(
         {"user_id": user.user_id},
-        {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1, "onboarding_completed": 1}
+        {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1, "onboarding_completed": 1,
+         "onboarding_completed_at": 1, "first_lesson": 1, "player_motivation": 1}
     )
 
     if not user_doc:
@@ -206,12 +228,11 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
 
     # Check if onboarding was explicitly completed
     if user_doc.get("onboarding_completed"):
-        return {"needs_onboarding": False}
-
-    # Check if user has analyzed (imported) games
-    game_count = await db.game_analyses.count_documents({"user_id": user.user_id})
-    if game_count > 0:
-        return {"needs_onboarding": False}
+        done = {"needs_onboarding": False}
+        # So a device left part-way through the lesson knows it ended since.
+        if user_doc.get("onboarding_completed_at"):
+            done["finished_at"] = user_doc["onboarding_completed_at"]
+        return done
 
     # Real Play-with-Coach engagement also counts as activated. Found via
     # visual testing: a user with 33 real ended coach sessions and no
@@ -225,13 +246,27 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     if coach_session_count > 0:
         return {"needs_onboarding": False}
 
+    lesson = user_doc.get("first_lesson")
+    here = {}
+    if lesson:
+        here = {"lesson": {**lesson, "motivation": user_doc.get("player_motivation")}}
+        # Their game may well have been read while they were away. They have
+        # not seen it yet, so that does not finish the lesson: leaving it does.
+        if lesson.get("scene") in FIRST_GAME_SCENES and lesson.get("game_id"):
+            return {"needs_onboarding": True, "reason": "lesson_in_progress", **here}
+
+    # Check if user has analyzed (imported) games
+    game_count = await db.game_analyses.count_documents({"user_id": user.user_id})
+    if game_count > 0:
+        return {"needs_onboarding": False}
+
     # Check if user has linked accounts (support both field names)
     has_linked = user_doc.get("chess_com_username") or user_doc.get("chesscom_username") or user_doc.get("lichess_username")
 
     if not has_linked:
-        return {"needs_onboarding": True, "reason": "no_linked_accounts"}
+        return {"needs_onboarding": True, "reason": "no_linked_accounts", **here}
 
-    return {"needs_onboarding": True, "reason": "no_analyzed_games"}
+    return {"needs_onboarding": True, "reason": "no_analyzed_games", **here}
 
 
 class FirstDiscoveryAnswer(BaseModel):
@@ -338,6 +373,8 @@ async def update_profile_settings(req: ProfileSettingsRequest, user: User = Depe
                 else "developing"
             )
 
+    if req.first_lesson is not None:
+        update_data["first_lesson"] = req.first_lesson.model_dump(exclude_none=True)
     if not req.still_in_lesson:
         update_data["onboarding_completed"] = True
         update_data["onboarding_completed_at"] = datetime.now(timezone.utc).isoformat()
