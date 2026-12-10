@@ -56,6 +56,13 @@ async def test_as(uid: str, to: str = "/home"):
     return await signed_in(uid, here(to))
 
 
+@app.get("/test/play")
+async def play(to: str = "/play-with-coach"):
+    """A fresh game: any game Asha left unfinished is put aside."""
+    await db.coach_sessions.delete_many({"user_id": ASHA, "status": "active"})
+    return await signed_in(ASHA, here(to))
+
+
 @app.get("/test/review-first-time")
 async def review_first_time():
     """A game that has been read, but whose cards nobody has opened yet."""
