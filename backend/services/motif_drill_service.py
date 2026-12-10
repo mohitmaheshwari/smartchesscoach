@@ -457,7 +457,11 @@ async def _rating_for(db, user_id: str):
     game = await db.games.find_one(
         {"user_id": user_id, "user_rating": {"$ne": None}},
         {"_id": 0, "user_rating": 1}, sort=[("played_at_utc", -1)])
-    return (game or {}).get("user_rating")
+    if game:
+        return game.get("user_rating")
+    # No games yet: what they told us at sign-up beats a guess in the middle.
+    user = await db.users.find_one({"user_id": user_id}, {"_id": 0, "assessed_rating": 1})
+    return (user or {}).get("assessed_rating")
 
 
 async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
