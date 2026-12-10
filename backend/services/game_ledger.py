@@ -33,7 +33,9 @@ import chess
 from services.severity import classify_severity_practical
 
 # v2: boxed-in pieces; v3: rook traps; v4: whether a missed mate was quicker
-LEDGER_VERSION = "game_ledger.v4"
+# v5: the mating move is not a missed mate, and a strong move is never one that
+# walked into mate or was not the engine's move.
+LEDGER_VERSION = "game_ledger.v5"
 
 CLAMP = 1000  # mate scores and runaway evals flatten here, both sides
 
@@ -529,7 +531,9 @@ def build_ledger(
             row = point.get("row") or {}
             info = row.get("mate_info") if isinstance(row.get("mate_info"), dict) else {}
             mine = lambda v: isinstance(v, int) and v != 0 and (v > 0) == player_is_white  # noqa: E731
-            if mine(info.get("before")) and not mine(info.get("after")):
+            # Delivering the mate stores "after" as 0, which is nobody's mate.
+            mated = str(point["san"] or "").endswith("#")
+            if mine(info.get("before")) and not mine(info.get("after")) and not mated:
                 # Mate in N from move M ends on move M + N - 1. Only a game
                 # that ran past that could have been won sooner.
                 mate_in = abs(info["before"])
@@ -560,7 +564,9 @@ def build_ledger(
                 })
                 continue
             good = _good_move(observation)
-            if good:
+            if good and not _walked_into_mate(row, player_is_white) and not (
+                    good == "found_best_in_critical"
+                    and row.get("best_move") and str(row["best_move"]).rstrip("+#") != str(point["san"]).rstrip("+#")):
                 events.append({**base, "kind": "your_good_move", "happened": True,
                                "label": good, "evidence": {}})
             continue
@@ -593,6 +599,18 @@ def build_ledger(
         "curve": [p["eval_after"] for p in timeline if p.get("eval_after") is not None],
         "positions": len(timeline),
     }
+
+
+def _walked_into_mate(row: Mapping[str, Any], player_is_white: bool) -> bool:
+    """The move left a forced mate against the player that was not there before.
+
+    Such a move can be stored as "best" with no cost, because both scores are
+    capped when the game was already lost: 29...Kf7 in a real game allowed mate
+    in four, was graded best, and the story called it "the best move".
+    """
+    info = row.get("mate_info") if isinstance(row.get("mate_info"), dict) else {}
+    theirs = lambda v: isinstance(v, int) and v != 0 and (v > 0) != player_is_white  # noqa: E731
+    return theirs(info.get("after")) and not theirs(info.get("before"))
 
 
 def _good_move(observation: Optional[Mapping[str, Any]]) -> Optional[str]:

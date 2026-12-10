@@ -647,8 +647,8 @@ def _is_bare_verdict(sentence: str, move_san: Optional[str]) -> bool:
     ignorable = {
         "is", "isn't", "was", "a", "an", "the", "not", "but", "and", "quite",
         "blunder", "mistake", "inaccuracy", "playable", "fine", "okay",
-        "good", "best", "serious", "major", "move", "you", "played",
-        "opponent's", san,
+        "good", "best", "serious", "major", "big", "bad", "small", "move", "you", "played",
+        "your", "opponent", "opponent's", san,
     }
     return not [w for w in words if w and w not in ignorable]
 
@@ -676,8 +676,16 @@ def build_move_scoreboard(v5_data: List[Dict]) -> Dict:
     opp = {"blunder": 0, "mistake": 0}
 
     for move_data in v5_data:
+        # The grade on the card: the word its note uses, then its severity.
+        # "serious" is the tier between mistake and blunder; the card calls it
+        # a mistake, and until 2026-12-10 this list dropped those moves.
         severity = move_data.get("severity", "good")
         is_user = bool(move_data.get("is_user_move"))
+        if is_user and move_data.get("caption_severity_word") in ("blunder", "mistake", "inaccuracy"):
+            severity = move_data["caption_severity_word"]
+        elif move_data.get("severity_practical") == "good":
+            severity = "good"
+        severity = {"serious": "mistake", "opp_serious": "opp_mistake"}.get(severity, severity)
 
         if is_user:
             if severity not in ("blunder", "mistake", "inaccuracy"):
@@ -728,7 +736,9 @@ def build_move_scoreboard(v5_data: List[Dict]) -> Dict:
         row.pop("turned", None)
     for row in turning:
         row.pop("turned", None)
-    turning.sort(key=lambda r: (r["move_number"], r["side"] != "you"))
+    # Stable: two moves with one number stay in the order they were played.
+    # Putting "you" first listed Black's answer above the slip it answered.
+    turning.sort(key=lambda r: r["move_number"])
 
     # One sentence, one row. The reason is lifted from each card's caption, and
     # a caption still talking about an earlier opportunity repeats it: live on
