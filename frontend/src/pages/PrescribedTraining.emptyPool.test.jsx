@@ -91,3 +91,20 @@ test("an empty puzzle pool never fabricates a Socratic question", async () => {
   expect(container.textContent).not.toContain("Show the move"); // renamed 2026-11-17
   expect(container.textContent).not.toContain("Skip this one");
 });
+
+test("with no puzzle on the idea just taught, it says so and offers a game", async () => {
+  Object.assign(emptyPoolPayload, {
+    idea: "mate_first",
+    coaching_intro: { what_to_look_for: "Look at every check. One of them may be checkmate." },
+  });
+  act(() => root.render(<PrescribedTraining user={{ id: "u1" }} />));
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(container.textContent).toContain("No puzzles on this idea yet");
+  expect(container.textContent).toContain("Look at every check.");
+  act(() => container.querySelector("button").click());
+  expect(mockNavigate).toHaveBeenCalledWith("/play-with-coach");
+});

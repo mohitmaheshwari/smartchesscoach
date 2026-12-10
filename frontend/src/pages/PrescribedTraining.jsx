@@ -11,7 +11,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ANALYTICS_EVENTS, track, trackCurriculum } from "@/lib/analytics";
 import { buildTrainingFeedbackView } from "@/lib/trainingFeedback";
-import { useNavigate, useSearchParams, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import LichessBoard from "@/components/LichessBoard";
 import ChessLoader from "@/components/ChessLoader";
@@ -127,6 +127,22 @@ export default function PrescribedTraining({ user = null }) {
   
   // [PART C] Module and prescription state
   const planId = searchParams.get("plan");
+
+  // Teach first, puzzles later: "train my focus" opens the idea behind it
+  // until the student has met it. Any failure leaves this page as it was.
+  const [lessonWaiting, setLessonWaiting] = useState(false);
+  const mayHaveLesson = weakness === "current" && !personalizedLesson && !planId;
+  useEffect(() => {
+    if (!mayHaveLesson) return undefined;
+    let cancelled = false;
+    fetch(`${API}/training/focus-lesson/status`, { credentials: "include" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.pending === true) setLessonWaiting(true);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [mayHaveLesson]);
   const [modules, setModules] = useState(null);
   const [selectedModule, setSelectedModule] = useState(null);
   const [modulesLoading, setModulesLoading] = useState(false);
@@ -806,6 +822,10 @@ export default function PrescribedTraining({ user = null }) {
     );
   }
 
+  if (mayHaveLesson && lessonWaiting) {
+    return <Navigate to="/training/lesson" replace />;
+  }
+
   if (picProjection) {
     return <PICPieceSafetyLesson projection={picProjection} />;
   }
@@ -830,6 +850,24 @@ export default function PrescribedTraining({ user = null }) {
     );
   }
   
+  // The lesson taught one idea and we have no puzzle on it. Say so and offer a
+  // game: puzzles about something else would not be practice of the lesson.
+  if (trainingData.idea && trainingData.puzzles.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-6" data-testid="no-idea-puzzles">
+        <div className="max-w-sm text-center">
+          <p className="text-lg font-semibold text-foreground">No puzzles on this idea yet</p>
+          <p className="mt-2 text-muted-foreground">
+            Try it in a game instead. {trainingData.coaching_intro?.what_to_look_for}
+          </p>
+          <Button onClick={() => navigate("/play-with-coach")} className="mt-5 min-h-[44px]">
+            Play a game
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   // "acceptable" counts as solved for session-complete purposes — it was
   // good enough to advance, just not the sharpest.
   const isSolvedState = puzzleState === "correct" || puzzleState === "acceptable";

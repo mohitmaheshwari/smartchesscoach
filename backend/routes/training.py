@@ -806,15 +806,32 @@ async def get_prescribed_training_endpoint(
     _required_quality_id = (
         resolved_focus.get("detector_quality_id") if resolved_focus else None
     )
-    result = await puzzle_service.get_prescribed_training(
-        user_id=user.user_id,
-        weakness_pattern=weakness,
-        num_puzzles=num_puzzles,
-        rating_range=rating_range,
-        strong_openings=_strong,
-        player_style=_style,
-        required_quality_id=_required_quality_id,
-    )
+    # One idea, picked once: the focus's teaching. The lesson taught it, so
+    # these puzzles practise it. 2026-12-10: the lesson taught forks while
+    # this picked its own puzzles, and the first one was a checkmate.
+    from services.principle_library import puzzles_for
+    result = None
+    _idea = puzzles_for(
+        ((resolved_focus or {}).get("teaching") or {}).get("principle_id"))
+    if _idea:
+        result = await puzzle_service.get_idea_training(
+            user.user_id, weakness, _idea, num_puzzles, rating_range)
+        _required_quality_id = None
+        if not result["puzzles"]:
+            # The page says so and offers a game. Puzzles about something
+            # else are never served under this idea's name.
+            logger.warning("prescribed: no puzzles for the idea %s (%s)",
+                           _idea["principle_id"], user.user_id)
+    if result is None:
+        result = await puzzle_service.get_prescribed_training(
+            user_id=user.user_id,
+            weakness_pattern=weakness,
+            num_puzzles=num_puzzles,
+            rating_range=rating_range,
+            strong_openings=_strong,
+            player_style=_style,
+            required_quality_id=_required_quality_id,
+        )
 
     # A focus can be AUTHORIZED to coach while NOTHING in the pool can satisfy
     # its evidence requirement -- and then this page renders empty.
@@ -1481,6 +1498,47 @@ async def pause_board_geometry_lesson(
 class SafetyAttemptRequest(BaseModel):
     fen: str
     move: str
+
+
+class FocusLessonAttempt(BaseModel):
+    position_id: str
+    move: str
+    tries: int = 1
+
+
+@router.get("/focus-lesson/status")
+async def focus_lesson_status(user: User = Depends(get_current_user)):
+    """Does this student still have to meet the idea behind their focus?"""
+    from services import focus_lesson
+
+    return await focus_lesson.status(db, user.user_id)
+
+
+@router.get("/focus-lesson")
+async def get_focus_lesson(user: User = Depends(get_current_user)):
+    """The idea, his own position, and where to practise it afterwards."""
+    from services import focus_lesson
+
+    return await focus_lesson.build(db, user.user_id)
+
+
+@router.post("/focus-lesson/attempt")
+async def try_focus_lesson(request: FocusLessonAttempt,
+                           user: User = Depends(get_current_user)):
+    from services import focus_lesson
+
+    result = await focus_lesson.attempt(
+        db, user.user_id, request.position_id, request.move, request.tries)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Position not found")
+    return result
+
+
+@router.post("/focus-lesson/done")
+async def finish_focus_lesson(user: User = Depends(get_current_user)):
+    from services import focus_lesson
+
+    return {"done": await focus_lesson.finish(db, user.user_id)}
 
 
 @router.get("/safety-lesson")

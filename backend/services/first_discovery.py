@@ -336,18 +336,20 @@ async def praise_for(db: Any, game: Mapping[str, Any]) -> Optional[str]:
 
 async def objective_for(db: Any, user_id: str, m: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     """The coach's own objective when there is one; otherwise a first guess."""
-    from services.area_practice_links import practice_link
+    from services.area_practice_links import objective_practice_link
     from services.coaching_objective import active_objective
 
     current = await active_objective(db, user_id)
     if current and current.get("title") and current.get("what_to_do"):
         out = {k: current[k] for k in ("topic_key", "title", "what_to_do")}
         out["first_guess"] = False
+        if current.get("teaching"):
+            out["teaching"] = current["teaching"]
     else:
         out = first_guess(m)
     if out:
         try:
-            out["practice"] = await practice_link(db, user_id, out["topic_key"])
+            out["practice"] = await objective_practice_link(db, user_id, out)
         except Exception as exc:                           # noqa: BLE001
             logger.debug("no practice link for %s: %s", user_id, exc)
             out["practice"] = None

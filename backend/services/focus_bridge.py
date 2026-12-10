@@ -646,6 +646,11 @@ async def get_active_focus_bundle(db, user_id: str) -> Optional[Dict[str, Any]]:
           "instruction_id": Optional[str],
           "instruction_text": Optional[str],
           "instruction_version": Optional[int],
+          # What the focus teaches (services/principle_library.py), or None
+          # when the habit has no good principle: {kind: weakness|next_idea,
+          # reason: doesnt_know|didnt_see, principle_id, principle, not_when,
+          # title, lesson_status}. On a next_idea, never say he is bad at it.
+          "teaching": Optional[dict],
         }
     """
     focus = await db[COLLECTION].find_one(
@@ -661,6 +666,7 @@ async def get_active_focus_bundle(db, user_id: str) -> Optional[Dict[str, Any]]:
     days_into_focus = _days_between(datetime.now(timezone.utc), focus.get("started_at"))
 
     dominant_subtype = _pick_dominant_subtype(focus.get("subtype_histogram") or {})
+    from services.principle_library import teaching_for_focus
 
     # Sprint 2 rollout gate (Correction #7) -- checked here, once, for
     # every consumer. A cheap, targeted lookup; role is small enough on
@@ -725,6 +731,7 @@ async def get_active_focus_bundle(db, user_id: str) -> Optional[Dict[str, Any]]:
         "instruction_id": instruction_id,
         "instruction_text": instruction_text,
         "instruction_version": instruction_version,
+        "teaching": teaching_for_focus(focus),
     }
 
 
