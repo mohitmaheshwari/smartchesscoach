@@ -121,7 +121,7 @@ def test_someone_who_plays_is_not_sent_to_the_rook(db):
     student(db, self_assessed_level="plays_regularly")
     got = home(db)
     assert got["stage"] == "no_games" and got["teach"] is None
-    assert got["do_next"]["href"] in ("/import", "/play-with-coach")
+    assert got["do_next"]["href"] == "/diagnostic"                             # never asked yet, so ask
 
 
 def test_a_lesson_can_be_started_answered_and_left(db):
@@ -495,7 +495,7 @@ def saw(monkeypatch, nxt, alone=(), leads=True, run="finished"):
 
     async def load(_db, _uid, analyzed_games=None):
         return {"answered": 3 if run == "finished" or nxt else 0, "run": run, "leads": leads and (analyzed_games or 0) < 10,
-                "next": nxt, "ideas": [{"key": k, "showed": "alone"} for k in alone]}
+                "next": nxt, "ideas": [{"key": k, "showed": "alone", "sure": True} for k in alone]}
     mod = types.ModuleType("services.diagnostic_reader")
     mod.load_diagnostic_reading, mod.GAMES_LEAD_AT = load, 10
     monkeypatch.setitem(sys.modules, "services.diagnostic_reader", mod)
@@ -592,3 +592,94 @@ def test_not_trusting_it_is_its_own_answer():
     with pytest.raises(hm.CannotAnswer):
         m2 = {**_moment(hm.SAFETY, FEN), "waiting": "thought"}
         hm.play(m2, "thought", choice="doubted")                               # only asked where it makes sense
+
+
+# ---------------------------------------------------------------------------
+# the diagnostic, read by the real reader (services/diagnostic_reader.py)
+# ---------------------------------------------------------------------------
+_FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "diagnostic_students.json")
+SAVED = {s["name"]: s for s in json.load(open(_FIXTURE, encoding="utf8"))["students"]}
+
+
+def took(db, name, uid="asha", games=None, level=None):
+    """This student, with a made-up student's saved answers."""
+    student(db, uid, self_assessed_level=level)
+    saved = SAVED[name]["saved"]
+    db.diagnostic_sessions.rows += [{"user_id": uid, **s} for s in saved["sessions"]]
+    db.diagnostic_probe_attempts.rows += [{"user_id": uid, **p} for p in saved["probes"]]
+    for n in range(min(saved["analyzed_games"] if games is None else games, 12)):
+        with_game(db, uid, days=n + 9, game_id=f"g{n}")
+
+
+def test_a_shown_weakness_is_the_focus_everywhere(db):
+    from services.coaching_objective import active_objective
+
+    took(db, "Asha", level="plays_regularly")
+    got = home(db)
+    assert got["focus"]["title"] == "Pins" and got["focus"]["why"] == "It comes from the positions you tried."
+    assert got["focus"]["title"] == run(active_objective(db, "asha"))["title"]
+    assert got["do_next"]["href"] != "/training/pattern/pin"                   # nothing there to practise, so not sent there
+
+
+def test_it_goes_to_the_practice_when_there_is_some(db, monkeypatch):
+    from services import area_practice_links as apl
+
+    async def yes(_db, _uid, pattern):
+        return pattern == "pin"
+    monkeypatch.setattr(apl, "_has_pool_supply", yes)
+    took(db, "Asha", level="plays_regularly")
+    got = home(db)["do_next"]
+    assert got["href"] == "/training/pattern/pin" and got["why"].startswith("Let's learn how to find a pin.")
+
+
+def test_nine_games_then_ten(db):
+    from services.coaching_objective import active_objective
+
+    took(db, "Asha", games=9)
+    assert run(active_objective(db, "asha"))["chosen_from"] == "diagnostic"
+    with_game(db, days=30, game_id="g_ten")
+    assert run(active_objective(db, "asha")) is None
+
+
+@pytest.mark.parametrize("name", [n for n, s in SAVED.items() if (s["reading"]["next"] or {}).get("kind") != "lesson"])
+def test_anything_less_than_a_shown_weakness_is_no_focus(db, name):
+    from services.coaching_objective import active_objective
+
+    took(db, name)
+    assert run(active_objective(db, "asha")) is None and home(db)["focus"] is None
+
+
+@pytest.mark.parametrize("name", list(SAVED))
+def test_home_opens_for_each_of_them_and_names_no_weakness_it_should_not(db, name):
+    took(db, name)
+    got = home(db)
+    assert got["do_next"]["title"] and got["do_next"]["why"] and "weak" not in json.dumps(got).lower()
+
+
+def test_skipped_or_left_is_never_a_weakness(db):
+    from services.coaching_objective import active_objective
+
+    student(db, self_assessed_level="plays_regularly")
+    db.diagnostic_sessions.rows.append({"user_id": "asha", "version": 2, "status": "abandoned", "opening_tier": "mid",
+                                        "started_at": NOW.isoformat(), "attempts": [
+        {"concept": "pin", "tier": "mid", "verdict": v, "puzzle_id": p, "attempted_at": NOW.isoformat()}
+        for v, p in (("SKIPPED", "a"), (None, "b"), ("MISSING", "c"))]})
+    assert run(active_objective(db, "asha")) is None                           # one real miss: a question
+    assert home(db)["focus"] is None
+
+
+def test_a_beginner_who_solved_some_skips_the_level_check(db):
+    took(db, "Asha")
+    got = home(db)["teach"]["session"]
+    assert got["kind"] == "class" and got["class_id"] == "checkmate"           # pins have no lesson of their own
+
+
+def test_one_lucky_tap_does_not_skip_the_first_lessons(db):
+    took(db, "Ben", games=0)                                                   # one yes/no fork question right
+    assert home(db)["teach"]["session"]["kind"] == "placement"
+
+
+def test_one_students_answers_are_not_anothers(db):
+    took(db, "Asha", uid="ben", level="plays_regularly")
+    student(db)
+    assert home(db)["focus"] is None and home(db)["teach"]["session"]["kind"] == "placement"

@@ -74,7 +74,8 @@ async def _ready(db, user: Mapping[str, Any]):
         seen = await diagnostic(db, str(user["user_id"]))
         level = own_level(sessions, user.get("self_assessed_level"))
         if seen.get("leads"):
-            alone = {i["key"] for i in seen.get("ideas") or [] if i.get("showed") == "alone"}
+            # Shown more than once: one right tap on a yes/no question is a coin flip.
+            alone = {i["key"] for i in seen.get("ideas") or [] if i.get("showed") == "alone" and i.get("sure")}
             if level is None and alone & set(KNOWS_THE_MOVES):
                 level = max(fs.LEVEL_START)
             found = seen.get("next") or {}
