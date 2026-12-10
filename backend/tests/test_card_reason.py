@@ -951,6 +951,61 @@ class TestAMateIsNeverABareCard:
         assert cr.what_each_move_leaves(dict(row, cp_loss=100), "white") == (700, 600)
 
 
+class TestReasonsForTheLiveCoach:
+    """Positions from real coach games where the better move came with no reason."""
+
+    def why(self, fen, played, best, line_played, line_best=()):
+        said = cr.real_reason(fen, played, best, line_played, line_best)
+        return said and (said.get("played") or said.get("better"))
+
+    def test_trade_first_then_the_same_move_is_check(self):
+        assert self.why("3n1rk1/6q1/pn2p3/8/2RP1P1p/b1PB4/P5QP/5RK1 w - - 2 30", "Rc7", "Qxg7+",
+                        ["Qxg2+"], ["Qxg7+", "Kxg7", "Rc7+", "Rf7"]) == (
+            "it trades queens first, and then Rc7+ comes with check")
+
+    def test_the_same_trade_is_no_reason(self):
+        # Both moves let the queens come off, and no check follows here.
+        assert self.why("3n1rk1/6q1/pn2p3/8/2RP1P1p/b1PB4/P5QP/5RK1 w - - 2 30", "Rc7", "Qxg7+",
+                        ["Qxg2+"], ["Qxg7+", "Kxg7", "Kh1"]) is None
+
+    def test_an_attacker_they_simply_take(self):
+        assert self.why("8/5p1k/p5p1/5r1p/1P5P/2p3P1/3r1PK1/5R2 w - - 0 47", "Kg1", "g4",
+                        ["c2", "f4", "Rd1", "Kf2"], ["g4", "hxg4", "Kg3", "c2"]) is None
+
+    def test_a_pinned_piece_cannot_run(self):
+        assert self.why("3k4/3b4/4p1p1/p1P3p1/1P6/8/P4PPP/3R2K1 w - - 0 38", "bxa5", "c6",
+                        ["Kc7", "f3", "Bc6", "Rd6"], ["c6", "g4", "cxd7", "g3"]) == (
+            "it attacks the bishop on d7, which can't move because it is pinned to their king")
+
+    def test_a_check_that_costs_castling(self):
+        assert self.why("r1b1k1nr/1pp2pp1/p1n2q2/4pN1p/1b1pP3/N2P4/PPPB1PPP/RQ2KB1R w KQkq - 2 11",
+                        "Be2", "Bxb4", ["Bxd2+", "Kxd2", "g6", "g4"], ["Bxb4"]) == (
+            "Bxd2+ makes your king move, so you can't castle any more.")
+
+    def test_take_it_before_it_moves(self):
+        assert self.why("r1bq1rk1/p2n2pp/2p5/1pb5/5n1P/P4P2/6K1/RNBQ1B1R w - - 0 18", "Kg3", "Bxf4",
+                        ["Nh5+", "Kg2", "Qc7", "Qe1"], ["Bxf4", "Rxf4", "Bd3", "Kh8"]) == (
+            "it takes the knight on f4 before it can play Nh5+")
+
+    @pytest.mark.parametrize("fen,played,best,line", [
+        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "f3", "e4", ["e5"]),
+        ("rnbqkbnr/pp1p1ppp/2p5/4p3/4P3/5P2/PPPP2PP/RNBQKBNR w KQkq - 0 3", "h3", "d4", ["Bc5"])])
+    def test_a_pawn_in_the_middle(self, fen, played, best, line):
+        assert self.why(fen, played, best, line) == (
+            "it puts a pawn in the middle and lets your bishop out")
+
+    def test_another_middle_pawn_gets_no_such_reason(self):
+        assert self.why("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "c3", "e4",
+                        ["e5"]) is None
+
+    def test_bring_a_piece_out(self):
+        fen = "r1bq1rk1/p2n2pp/2p2n2/1pb5/7P/5P2/P3N1K1/RNBQ1B1R w - - 0 16"
+        assert self.why(fen, "a3", "Nbc3", ["Qe8", "Nbc3", "Ne5", "Nf4"]) == (
+            "it brings out your knight")
+        # Their reply takes something: there is a sharper story than that.
+        assert self.why(fen, "Nd4", "Nbc3", ["Bxd4"]) != "it brings out your knight"
+
+
 class TestABlackPlayersOwnMate:
     """`eval_after` is +10000 for any delivered mate; a Black one is not a loss."""
 
