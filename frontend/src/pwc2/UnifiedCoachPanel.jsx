@@ -71,6 +71,20 @@ const firstWords = ({ practising, userColor, coachHasMoved }) => {
     : "I’ll start.";
 };
 
+/** Words about the student's move are written before I answer it: "That lets
+ *  me take your pawn on e4". Once I have answered, they say what happened. */
+const afterMyReply = (text, myMove) => {
+  if (!text || myMove?.by !== "coach" || !myMove.uci) return text;
+  const found = /^(?:That lets me|Now I can) (take|attack) your (\w+) on ([a-h][1-8])/.exec(text);
+  if (!found) return text;
+  const [opening, verb, piece, square] = found;
+  const rest = text.slice(opening.length);
+  if (verb === "take" && myMove.uci.slice(2, 4) === square) {
+    return `That let me take your ${piece} on ${square}${rest}`;
+  }
+  return `I could have ${verb === "take" ? "taken" : "attacked"} your ${piece} on ${square}${rest}`;
+};
+
 const UnifiedCoachPanel = ({
   gameMode,
   coachingContext,
@@ -217,7 +231,7 @@ const UnifiedCoachPanel = ({
       ) : threat && !helpAnswer?.answer && !openingVoice?.speaking ? (
         <Speech words={threat} />
       ) : visibleMoment?.text && !helpAnswer?.answer ? (
-        <Speech words={visibleMoment.text} />
+        <Speech words={afterMyReply(visibleMoment.text, (moveHistory || []).at(-1))} />
       ) : goal?.question && !helpAnswer?.answer ? (
         <div data-testid="unified-practice-goal">
           <p className="pwc-room-small mb-3">{goal.recall || "From one of your own games."}</p>
