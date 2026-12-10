@@ -82,13 +82,53 @@ describe("UnifiedCoachPanel", () => {
 
   test("waits while the opening card is speaking, but still stops a blunder", () => {
     const openingVoice = { practising: true, speaking: true, judging: false };
-    renderPanel({ openingVoice, stripMoment: { text: "A second voice." } });
-    expect(container.textContent).not.toMatch(/Today.s work|A second voice|I.ll interrupt/);
-    expect(container.querySelector('[data-testid="unified-ask-coach"]')).not.toBeNull();
+    renderPanel({ openingVoice, stripMoment: { text: "A second voice." }, threat: "A third voice." });
+    expect(container.textContent).not.toMatch(/Today we|A second voice|A third voice/);
     renderPanel({ openingVoice, activeMoment: { text: "Your queen is open." }, pendingMove: { san: "Qh5" } });
-    expect(container.textContent).toContain("Pause before Qh5");
+    expect(container.textContent).toContain("Before you play Qh5");
     renderPanel({ openingVoice: { practising: true, speaking: false } });
-    expect(container.textContent).toContain("Your turn.");
+    expect(container.textContent).toContain("Your move");
+  });
+
+  test("what the coach now threatens comes before talk about the student's move", () => {
+    const props = {
+      threat: "I'm attacking your bishop on g4 now.",
+      stripMoment: { text: "Bg4 was a small mistake." },
+    };
+    renderPanel(props);
+    expect(container.textContent).toContain("attacking your bishop on g4");
+    expect(container.textContent).not.toContain("small mistake");
+    // A move being stopped still comes first.
+    renderPanel({ ...props, activeMoment: { text: "Are you sure?" }, pendingMove: { san: "Qh5" } });
+    expect(container.textContent).toContain("Are you sure?");
+    expect(container.textContent).not.toContain("bishop on g4");
+  });
+
+  describe("a position from the student's own games", () => {
+    const practiceObjective = {
+      objectiveKey: "missed_tactic",
+      question: "What can you win here?",
+      recall: "You had this against a friend last week.",
+    };
+    const practiceVerdict = { verdict: "met", coaching: "Yes, you saw the free rook." };
+
+    test("asks its question until the student has moved", () => {
+      renderPanel({ practiceObjective });
+      expect(container.textContent).toContain("What can you win here?");
+      expect(container.textContent).toContain("against a friend last week");
+      renderPanel({ practiceObjective, moveHistory: [{ by: "player", move: "Rxe8" }] });
+      expect(container.textContent).not.toContain("What can you win here?");
+    });
+
+    test("answers that one move, then lets the game go on", () => {
+      const mine = { by: "player", move: "Rxe8" };
+      const props = { practiceObjective, practiceVerdict, threat: "I'm attacking your rook on a1 now." };
+      renderPanel({ ...props, moveHistory: [mine] });
+      expect(container.textContent).toContain("you saw the free rook");
+      renderPanel({ ...props, moveHistory: [mine, { by: "coach", move: "Nf6" }, mine] });
+      expect(container.textContent).not.toContain("you saw the free rook");
+      expect(container.textContent).toContain("rook on a1");
+    });
   });
 
   test("play mode stays explicitly silent even if a moment is supplied", () => {
@@ -149,29 +189,15 @@ describe("UnifiedCoachPanel", () => {
     expect(container.querySelectorAll("button")).toHaveLength(1);
   });
 
-  test("ask coach opens two bounded no-typing actions", () => {
-    const props = renderPanel();
-
-    act(() => container.querySelector('[data-testid="unified-ask-coach"]').click());
-    const actions = container.querySelector('[data-testid="unified-help-actions"]');
-    expect(actions.textContent).toContain("Explain their move");
-    expect(actions.textContent).toContain("Remind me what to check");
-    expect(actions.querySelectorAll("button").length).toBeLessThanOrEqual(3);
-
-    act(() => actions.querySelector("button").click());
-    expect(props.onAskCoach).toHaveBeenCalledWith("explain_last_move");
-  });
-
-  test("a help answer owns the panel without stacking an idle prompt", () => {
+  test("an answer the student asked for owns the panel", () => {
     const props = renderPanel({
-      helpAnswer: {
-        answer: "Their rook moved to e8 and now protects the pawn on e6.",
-      },
+      helpAnswer: { action: "explain_last_move", answer: "I moved my rook to e8." },
+      stripMoment: { text: "Qh5 was a small mistake." },
+      threat: "I'm attacking your pawn now.",
     });
-
-    expect(container.textContent).toContain("Coach’s answer");
-    expect(container.textContent).toContain("Their rook moved to e8");
-    expect(container.textContent).not.toContain("Your turn. Take your time.");
+    expect(container.textContent).toContain("About my last move:");
+    expect(container.textContent).toContain("I moved my rook to e8.");
+    expect(container.textContent).not.toMatch(/small mistake|attacking your pawn/);
     act(() => Array.from(container.querySelectorAll("button"))
       .find((button) => button.textContent === "Got it").click());
     expect(props.onDismissHelp).toHaveBeenCalledTimes(1);

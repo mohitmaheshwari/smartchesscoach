@@ -555,6 +555,9 @@ const CoachPlay = ({ user }) => {
     });
   }, []);
   const practiceGradedRef = useRef(false);
+  // The coach stopped a move before the practice move was made, so whatever
+  // is played next was not found without help.
+  const practiceWarnedRef = useRef(false);
 
   // Chat state (replaces popup modal)
   const [chatMessages, setChatMessages] = useState([]);
@@ -1040,6 +1043,7 @@ const CoachPlay = ({ user }) => {
       && (coachFlow.activeCoachingMoment || gameOver)
     ) {
       setCoachSheetOpen(true);
+      practiceWarnedRef.current = true;
     }
   }, [unifiedExperience, coachFlow.activeCoachingMoment, gameOver]);
   const unifiedHold = Boolean(
@@ -1439,6 +1443,7 @@ const CoachPlay = ({ user }) => {
     setSelectedColor(suggestion.to_move || "white");
     setPracticeVerdict(null);
     practiceGradedRef.current = false;
+    practiceWarnedRef.current = false;
   }, []);
 
   // Compute session reflection when game ends (Phase 1, 2026-07-09)
@@ -3000,7 +3005,7 @@ const CoachPlay = ({ user }) => {
             seconds: timeSpent,
             session_id: sessionId,
             target_moves: practicePosition.targetMoves || null,
-            assistance: practicePosition.hint ? "hint_shown" : "none",
+            assistance: practicePosition.hint || practiceWarnedRef.current ? "hint_shown" : "none",
           }),
         })
           .then((res) => (res.ok ? res.json() : null))
@@ -4702,6 +4707,12 @@ const CoachPlay = ({ user }) => {
             summary={summary}
             moveHistory={session?.move_history}
             userColor={selectedColor}
+            practiceObjective={practiceMode ? practicePosition : null}
+            practiceVerdict={practiceMode ? practiceVerdict : null}
+            threat={
+              isPlayerTurn && session?.coach_threat?.fen === currentFen
+                ? session.coach_threat.text : null
+            }
             helpAnswer={unifiedHelp}
             helpLoading={unifiedHelpLoading}
             onDismissHelp={() => setUnifiedHelp(null)}

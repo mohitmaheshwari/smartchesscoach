@@ -80,6 +80,12 @@ const UnifiedCoachPanel = ({
   onPostgameAction,
   moveHistory,
   userColor,
+  // A position from one of the student's own games, opened to practise one decision.
+  practiceObjective,
+  practiceVerdict,
+  // What the coach's last move threatens. It comes before anything else the
+  // coach could say about the move the student made.
+  threat,
   // While an opening is being practised its own card speaks, above this panel.
   openingVoice,
 }) => {
@@ -153,7 +159,12 @@ const UnifiedCoachPanel = ({
   const askedAbout = helpAnswer?.action === "explain_last_move"
     ? "About my last move:" : null;
   const todaysWords = primaryFocus?.instruction_text;
-  const quiet = !stopping && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
+  const myMoves = (moveHistory || []).filter((m) => m?.by === "player").length;
+  // The one move the position was about; after the next it is an ordinary game.
+  const verdictWords = myMoves <= 1 ? practiceVerdict?.coaching : null;
+  const goal = practiceObjective?.objectiveKey && myMoves === 0
+    ? practiceObjective : null;
+  const quiet = !stopping && !threat && !verdictWords && !goal && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
 
   return (
     <section
@@ -175,10 +186,19 @@ const UnifiedCoachPanel = ({
             </Button>
           </div>
         </Speech>
-      ) : visibleMoment?.text ? (
-        <Speech words={visibleMoment.text} />
       ) : helpLoading ? (
         <Speech words="Let me look…" />
+      ) : verdictWords && !helpAnswer?.answer ? (
+        <Speech words={verdictWords} kind={practiceVerdict.verdict} />
+      ) : threat && !helpAnswer?.answer && !openingVoice?.speaking ? (
+        <Speech words={threat} />
+      ) : visibleMoment?.text && !helpAnswer?.answer ? (
+        <Speech words={visibleMoment.text} />
+      ) : goal?.question && !helpAnswer?.answer ? (
+        <div data-testid="unified-practice-goal">
+          <p className="pwc-room-small mb-3">{goal.recall || "From one of your own games."}</p>
+          <Speech words={goal.question} />
+        </div>
       ) : helpAnswer?.answer ? (
         <div>
           {askedAbout && <p className="pwc-room-small mb-3">{askedAbout}</p>}

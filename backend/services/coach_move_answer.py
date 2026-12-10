@@ -103,6 +103,44 @@ def _squares(squares) -> str:
     return " and ".join(names)
 
 
+# The coach's own words on the Play screen.  # allow-noncentral-caption
+def coach_threat(board: chess.Board, move: chess.Move) -> Optional[str]:
+    """What this coach move threatens, when the board proves it; else None.
+
+    Only a threat this move makes: a piece that was already there to be taken
+    is not news. A check says nothing here, because the board already does.
+    """
+    me = board.turn
+    after = board.copy(stack=False)
+    after.push(move)
+    if after.is_game_over():
+        return None
+    mine = _as_if_to_move(after, me)
+    if mine is None:
+        return None
+    for reply in list(mine.legal_moves):
+        mine.push(reply)
+        mates = mine.is_checkmate()
+        mine.pop()
+        if mates:
+            return "Careful: I'm threatening checkmate."
+    hit = [
+        square
+        for square in chess.SquareSet(after.occupied_co[not me])
+        if after.piece_type_at(square) not in (chess.PAWN, chess.KING)
+        and material_lost_on(mine, square)
+        and not material_lost_on(board, square)
+    ]
+    if not hit:
+        return None
+    hit.sort(key=lambda square: -_value(after, square))
+    named = " and ".join(
+        f"your {_name(after, square)} on {chess.square_name(square)}"
+        for square in hit[:2]
+    )
+    return f"I'm attacking {named} now."
+
+
 # These are the coach's words about its own move on the Play screen, not a
 # caption about the student's game.  # allow-noncentral-caption
 def coach_move_answer(
@@ -201,4 +239,4 @@ def coach_move_answer(
                f"{chess.square_name(target)}.")
 
 
-__all__ = ["REAL_LOSS_CP", "coach_move_answer", "material_lost_on"]
+__all__ = ["REAL_LOSS_CP", "coach_move_answer", "coach_threat", "material_lost_on"]
