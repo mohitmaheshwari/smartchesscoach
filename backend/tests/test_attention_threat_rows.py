@@ -231,16 +231,25 @@ def test_defending_a_queen_with_a_knight_does_not_answer_the_attack():
     assert _fired(HANGING_QUEEN, "b1c3", NEGLECT) is not None
 
 
-def test_an_equal_capture_is_a_harmless_attack():
-    """The "harmless attacks" exclusion. A bishop on d5 attacked by the
-    bishop on g2 and undefended is an even trade, so the witness names
-    no threat at all and the row cannot fire."""
+def test_an_unguarded_bishop_under_attack_is_a_threat():
+    """Nothing takes back on d5, so this is a lost bishop and not a trade.
+    Until 2026-12-10 the exchange counted a recapture nobody could make and
+    this test asserted the opposite."""
     fen = "1k6/1pp5/8/3B4/8/8/5PbP/R5K1 w - - 0 1"
+    threat = describe_threat(chess.Board(fen))
+    assert threat["threat_square"] == "d5"
+    assert threat["threat_value_cp"] == 300
+
+
+def test_an_equal_capture_is_a_harmless_attack():
+    """The "harmless attacks" exclusion. The rook on d1 guards the bishop on
+    d5, so taking it is an even trade: no threat, and the row cannot fire."""
+    fen = "1k6/1pp5/8/3B4/8/8/R4PbP/3R2K1 w - - 0 1"
     board = chess.Board(fen)
     assert board.is_valid()
     assert board.attackers(chess.BLACK, chess.D5), "fixture: it is attacked"
     assert describe_threat(board) is None, "an even trade is not a threat"
-    assert _fired(fen, "a1a2", NEGLECT) is None
+    assert _fired(fen, "a2a3", NEGLECT) is None
 
 
 def test_a_threat_the_move_itself_creates_cannot_enter():
@@ -308,7 +317,7 @@ def test_real_new_counterplay_is_not_neglect():
     """The "sound counterplay" exclusion doing its job. White's queen on
     d5 hangs; instead of saving it White plays Rxb8, taking the black
     queen with check. That is a genuine counter created by the move, so
-    the row stays quiet -- while an idle Rc1 in the same position fires."""
+    the row stays quiet -- while an idle Rb2 in the same position fires."""
     fen = "1q5k/5ppp/8/3Q4/8/8/5PbP/1R4K1 w - - 0 1"
     board = chess.Board(fen)
     assert board.is_valid()
@@ -317,7 +326,7 @@ def test_real_new_counterplay_is_not_neglect():
     after.push(chess.Move.from_uci("b1b8"))
     assert after.is_check(), "fixture: Rxb8 must be the forcing counter"
     assert _fired(fen, "b1b8", NEGLECT) is None, "forcing counterplay"
-    assert _fired(fen, "b1c1", NEGLECT) is not None, "idling is still neglect"
+    assert _fired(fen, "b1b2", NEGLECT) is not None, "idling is still neglect"
 
 
 # ---------------------------------------------------------------------------
@@ -428,7 +437,8 @@ ALL_MOVES_HOLD = "8/4k3/8/8/7p/1q6/7Q/1K6 w - - 0 1"
 # row's volume, it CHANGES WHAT THE ROW IS ABOUT -- as gated it is largely
 # a promotion-defence detector. Recorded because a reader of its fire rate
 # would otherwise assume general defence.
-HARD_DEFENCE = "8/1R4K1/2k5/5pP1/8/8/7p/8 w - - 0 1"
+# The king stands on d6, not c6, where it would simply take the rook.
+HARD_DEFENCE = "8/1R4K1/3k4/5pP1/8/8/7p/8 w - - 0 1"
 HARD_ANSWERS = "b7b2"        # the rook gets behind the h-pawn
 HARD_IGNORES = "g7h8"        # the king shuffles; the pawn runs
 
@@ -460,17 +470,17 @@ def test_ignoring_the_hard_threat_is_not_credited():
 def test_an_easy_defence_is_still_a_defence_but_discriminates_nothing():
     """The scarcity gate I shipped went SILENT here, and that threw away
     a true fact. The rulings' instruction instead: "If all legal moves
-    answer T, factual success but no diagnostic contrast." 27 of 33
+    answer T, factual success but no diagnostic contrast." 22 of 33
     moves answer, so the defence is real and the signal is weak, and
     those are two facts rather than one."""
     board = chess.Board(HANGING_QUEEN)
     threat = describe_threat(board)
-    assert _count_holding_moves(board, threat) == 27
+    assert _count_holding_moves(board, threat) == 22
     assert board.legal_moves.count() == 33
     out = _fired(HANGING_QUEEN, "d5f7", "CG-13-17")   # a queen move away
     assert out is not None, "a sound defence is a factual application"
-    assert out["diagnostic_contrast"] is True      # 27 < 33
-    assert out["answering_move_share"] == round(27 / 33, 3)
+    assert out["diagnostic_contrast"] is True      # 22 < 33
+    assert out["answering_move_share"] == round(22 / 33, 3)
     assert out["claim_tier"] == "factual_application"
 
 
@@ -543,3 +553,28 @@ def test_quietness_is_not_required_of_the_defence():
     body = src.split('"""', 2)[-1]
     assert "_is_quiet" not in body
     assert "verify_defensive_move" not in body
+
+
+def test_moving_the_threatened_piece_onto_another_taken_square_is_no_answer():
+    """The piece has to be safe where it lands. The check used to read the
+    defender's captures instead of the attacker's, so any step counted."""
+    board = chess.Board(HANGING_QUEEN)
+    threat = describe_threat(board)
+    for still_loses in ("d5e4", "d5c6", "d5d6"):
+        assert not threat_is_answered(
+            board, chess.Move.from_uci(still_loses), threat), still_loses
+
+
+@pytest.mark.parametrize("fen,capture,worth", [
+    # a knight guarded once, taken by a knight: an even trade
+    ("r1b1kbnr/pppp1ppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 1 5", "c6d4", 0),
+    # a pawn nobody guards, taken by a queen
+    ("r1b1kbnr/pppp1ppp/2n5/8/3NP2q/8/PPP2PPP/RNBQKB1R b KQkq - 1 5", "h4e4", 100),
+    # a guarded pawn taken by a queen
+    ("r1b1kbnr/pppp1ppp/2n5/8/3NP2q/2N5/PPP2PPP/R1BQKB1R b KQkq - 1 5", "h4e4", -800),
+])
+def test_an_exchange_stops_when_nobody_can_take_back(fen, capture, worth):
+    from services.defensive_move_puzzle_proof import static_exchange_value
+
+    assert static_exchange_value(
+        chess.Board(fen), chess.Move.from_uci(capture)) == worth
