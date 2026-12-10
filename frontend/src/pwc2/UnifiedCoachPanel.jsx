@@ -60,6 +60,17 @@ const Moves = ({ history, userColor }) => {
   );
 };
 
+/** The first words of a game. What the student is working on is named in the
+ *  line below; its instruction is about positions that have not come up yet
+ *  ("Look at every check"), and said on move one it was untrue. */
+const firstWords = ({ practising, userColor, coachHasMoved }) => {
+  if (practising) return "Take your time. What do you see?";
+  if (userColor === "white") return "You start. I’ll speak up when something matters.";
+  return coachHasMoved
+    ? "I’ve made the first move. I’ll speak up when something matters."
+    : "I’ll start.";
+};
+
 const UnifiedCoachPanel = ({
   gameMode,
   coachingContext,
@@ -219,7 +230,13 @@ const UnifiedCoachPanel = ({
           </Speech>
         </div>
       ) : !openingVoice?.practising && myMoves === 0 && (
-        <Speech words={todaysWords || "Take your time. What do you see?"} />
+        <Speech
+          words={firstWords({
+            practising: Boolean(practiceObjective),
+            userColor,
+            coachHasMoved: Boolean(moveHistory?.length),
+          })}
+        />
       )}
 
       {!openingVoice?.practising && primaryFocus?.label && (!quiet || myMoves > 0 || todaysWords) && (
