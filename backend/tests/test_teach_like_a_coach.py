@@ -562,13 +562,26 @@ def test_the_puzzles_are_about_the_idea_the_lesson_taught(monkeypatch, focus, on
     assert got["puzzles"][0]["question"] == idea["question"]
 
 
-def test_the_lesson_and_home_lead_to_the_same_puzzles(monkeypatch):
+@pytest.mark.parametrize("puzzles", [1, 0])
+def test_the_lesson_and_home_lead_to_the_same_puzzles(monkeypatch, puzzles):
     async def other(_db, _user, _key):
         return {"href": "/training/find/pin", "label": "Practise pins"}
+
+    async def rating(*_a):
+        return 700
+
+    class Db:
+        class lichess_puzzles:
+            @staticmethod
+            async def count_documents(*_a, **_k):
+                return puzzles
     monkeypatch.setattr(area_practice_links, "practice_link", other)
+    monkeypatch.setattr(area_practice_links, "_rating_of", rating)
     teaching = {"principle": "x", "principle_id": "fork", "lesson_status": "done"}
     home = run(area_practice_links.objective_practice_link(
-        None, "u", {"topic_key": "missed_tactic", "teaching": teaching}))
+        Db, "u", {"topic_key": "missed_tactic", "teaching": teaching}))
     lesson = run(area_practice_links.idea_practice_link(
-        None, "u", "missed_tactic", teaching))
-    assert home["href"] == lesson["href"] == "/training/pattern/missed_tactic"
+        Db, "u", "missed_tactic", teaching))
+    # With none on this idea there is no link: never other puzzles instead.
+    want = {"href": "/training/pattern/missed_tactic", "label": "Practise this"}
+    assert home == lesson == (want if puzzles else None)

@@ -180,9 +180,19 @@ async def idea_practice_link(db, user_id: str, topic: str,
     """
     from services.principle_library import puzzles_for
 
-    if topic and puzzles_for((teaching or {}).get("principle_id")):
-        return {"href": "/training/pattern/%s" % topic, "label": "Practise this"}
-    return await practice_link(db, user_id, topic)
+    idea = puzzles_for((teaching or {}).get("principle_id")) if topic else None
+    if not idea:
+        return await practice_link(db, user_id, topic)
+    # No puzzles on this idea: no link, and the lesson says "Try it in a
+    # game". Never other puzzles under its name.
+    # A cheap look, as Home asks this; the page says so too if it finds none.
+    from services.coaching_puzzle_service import IDEA_HARDER, idea_themes
+
+    rating = int(await _rating_of(db, user_id) or 1200)
+    if not await db.lichess_puzzles.count_documents(
+            {"themes": idea_themes(idea), "rating": {"$lte": rating + IDEA_HARDER}}, limit=1):
+        return None
+    return {"href": "/training/pattern/%s" % topic, "label": "Practise this"}
 
 
 async def _rating_of(db, user_id: str):

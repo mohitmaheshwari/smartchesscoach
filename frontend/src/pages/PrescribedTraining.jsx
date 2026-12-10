@@ -850,6 +850,24 @@ export default function PrescribedTraining({ user = null }) {
     );
   }
   
+  // The lesson taught one idea and we have no puzzle on it. Say so and offer a
+  // game: puzzles about something else would not be practice of the lesson.
+  if (trainingData.idea && trainingData.puzzles.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-6" data-testid="no-idea-puzzles">
+        <div className="max-w-sm text-center">
+          <p className="text-lg font-semibold text-foreground">No puzzles on this idea yet</p>
+          <p className="mt-2 text-muted-foreground">
+            Try it in a game instead. {trainingData.coaching_intro?.what_to_look_for}
+          </p>
+          <Button onClick={() => navigate("/play-with-coach")} className="mt-5 min-h-[44px]">
+            Play a game
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   // "acceptable" counts as solved for session-complete purposes — it was
   // good enough to advance, just not the sharpest.
   const isSolvedState = puzzleState === "correct" || puzzleState === "acceptable";
