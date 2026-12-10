@@ -1258,6 +1258,9 @@ async def get_coach_play_state(
                 from services.pwc2_good_move import good_move_for_player
 
                 state["session"]["good_move"] = good_move_for_player(session_doc)
+                from services.pwc2_take_back import take_back_offer
+
+                state["session"]["take_back"] = take_back_offer(session_doc)
         except Exception as _threat_error:
             logger.warning(f"coach threat failed: {_threat_error}")
 
@@ -7188,6 +7191,29 @@ async def request_unified_coach_help(
         }}},
     )
     return result
+
+
+@router.post("/take-back")
+async def take_back_last_move(
+    request: Dict = Body(...),
+    user: User = Depends(get_current_user),
+):
+    """Put the game back before the move that lost a piece. Page 2, once a game."""
+    from services.pwc2_take_back import take_back_change, take_back_offer
+
+    session_id = str(request.get("session_id") or "").strip()
+    session_doc = await db.coach_sessions.find_one(
+        {"session_id": session_id, "user_id": user.user_id}) if session_id else None
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+    offer = take_back_offer(session_doc)
+    if not offer or offer["fen"] != request.get("fen"):
+        raise HTTPException(status_code=409, detail="That move can't be taken back now.")
+    condition, change = take_back_change(session_doc)
+    result = await db.coach_sessions.update_one(condition, {"$set": change})
+    if not result.modified_count:
+        raise HTTPException(status_code=409, detail="That move can't be taken back now.")
+    return {"success": True, "current_fen": change["current_fen"]}
 
 
 @router.post("/intervention/revise")
