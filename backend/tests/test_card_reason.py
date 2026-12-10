@@ -472,7 +472,8 @@ class TestWhatTheirReplyDoes:
             "Bxc5 allows Nxe4 forking your bishop on c5 and knight on f6. Nxc5 was better.",
             "1q3rk1/p3bppp/Bp2pn2/2Pp4/4n1b1/1QP1PN2/PP1N1PPP/R3K2R b KQ - 0 14",
             "Bxc5", "Nxc5", ["Nxe4", "Nxe4", "Bd3", "f5"], ["Qb5", "e5"]
-        ) == "Bxc5 lets them trade knights. Nxc5 was better."
+        ) == ("Bxc5 lets them trade knights. Nxc5 was better — take with your knight, "
+              "not your bishop.")
 
     def test_a_real_fork_is_left_alone(self):
         caption = "Kc7 allows Nf7 forking your queen on d6 and rook on h8. Be8 was better."
@@ -748,6 +749,46 @@ class TestATradeNeedsAWhy:
             "Nc4 was a mistake. Qd6 was better.",
             "r2q1rk1/ppp2ppp/8/8/2n5/8/PPP2PPP/R2Q1RK1 w - - 0 14", "h3", "Qd6",
             ["Qxd6"], ["Qxd6"]) is None
+
+
+class TestBothMovesTakeTheSameMan:
+    say = staticmethod(TestACardThatOnlyNamesTheBetterMove.say)
+
+    def test_it_says_which_piece_takes(self):
+        assert self.say(
+            "fxe6 was a mistake. Nxe6 was better — it captures the knight that was attacking "
+            "your pawn on c7. Removing the attacker beats reactively adding a defender.",
+            "r2qkbnr/ppp2ppp/3pN3/4p3/2BnP3/8/PPP2PPP/RNBQK2R b KQkq - 0 6", "fxe6", "Nxe6",
+            ["c3", "Nc6", "Bxe6", "Qh4"], ["Bxe6", "fxe6", "Qh5+", "g6"],
+        ) == ("fxe6 was a mistake. Nxe6 was better — take with your knight, not your pawn.")
+
+    def test_a_piece_both_moves_take_was_not_missed(self):
+        assert self.say(
+            "You missed a free piece: with bxc6, their knight on c6 has nothing guarding it, "
+            "and your pawn takes it. Before you move, check which pieces have nothing "
+            "guarding them.",
+            "2kr3r/pppbqp2/2Nbp1pp/1N1p3n/P2P4/2PBP1B1/1P3PPP/R2QK2R b KQ - 0 12", "Bxc6",
+            "bxc6", ["Bxd6", "cxd6", "Nxa7+", "Kc7"], ["Qb3", "cxb5", "Bxd6", "cxd6"],
+        ) == "You played Bxc6; bxc6 was stronger — take with your pawn, not your bishop."
+
+    def test_two_pawns_are_told_apart(self):
+        assert "take with your f-pawn, not your d-pawn" in self.say(
+            "dxe5 lets Bc4+ come in with check. fxe5 was better — it takes the knight on e5. "
+            "Before every move, look for a free piece to take — being a piece up makes "
+            "everything easier.",
+            "2bq1rk1/1pp1n1pp/1p1p1p2/rN2N3/P3P3/8/1P1Q1PPP/R3KB1R b KQ - 0 14", "dxe5",
+            "fxe5", ["Bc4+", "Kh8", "b4", "Ra8"], ["b4", "Ra8", "Rc1", "Nc6"])
+
+
+def test_a_piece_won_straight_back_is_no_sacrifice():
+    assert TestACardThatOnlyNamesTheBetterMove.say(
+        "Qh5 was a mistake. Bxh7+ was better — it sacrifices your bishop to break open the "
+        "pawn shield in front of their king. The attack that follows is worth more than the "
+        "pawn you lose.",
+        "r4rk1/1p1nqppp/p2p4/2pb4/8/2PBP3/PP1N1PPP/R2Q1RK1 w - - 2 15", "Qh5", "Bxh7+",
+        ["f5", "Qh3", "Be6", "Qg3"], ["Kxh7", "Qh5+", "Kg8", "Qxd5"],
+    ) == ("Qh5 was a mistake. Bxh7+ was better — after Kxh7, Qh5+ gives check and then Qxd5 "
+          "takes the bishop on d5. You come out a pawn ahead.")
 
 
 class TestALongSavedLine:

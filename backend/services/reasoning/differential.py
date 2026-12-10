@@ -368,6 +368,36 @@ def exchange_ledger(root: chess.Board, line_san: Sequence[str], mover: chess.Col
     return [groups[s] for s in order]
 
 
+def takes_next(root: chess.Board, line_san: Sequence[str], mover: chess.Color,
+               max_plies: int = LEDGER_PLIES) -> int:
+    """What the mover wins by the capture waiting where the line stops, in cp.
+
+    The twelfth ply may be their capture with ours still to come: ...Qxc1+
+    Bxc1 Nxb6 stopped before the knight fell and read "costs you a queen for
+    a rook"."""
+    from services.caption_facts import legal_exchange_gain
+    board = root.copy(stack=False)
+    for san in list(line_san)[:max_plies]:
+        move = parse_legal_move(board, san)
+        if move is None:
+            break
+        board.push(move)
+    if board.turn != mover:
+        return 0
+    best = 0
+    following = [parse_legal_move(board, san) for san in list(line_san)[max_plies:max_plies + 1]]
+    for move in following or board.legal_moves:
+        if move is None:
+            continue
+        if board.is_capture(move) and not board.is_en_passant(move):
+            try:
+                best = max(best, legal_exchange_gain(board, move.to_square, mover, first_move=move))
+            except ValueError:
+                continue
+    # A saved line of four moves stops early on any pawn: there only a piece counts.
+    return best if len(line_san) >= max_plies or best >= 300 else 0
+
+
 def _same_exchange(g: Dict[str, Any], other: Sequence[Dict[str, Any]]) -> bool:
     return any(o["square"] == g["square"] and abs(o["net_cp"] - g["net_cp"]) < EXCHANGE_MIN_CP for o in other)
 
@@ -474,8 +504,21 @@ def exchange_sentence(g: Dict[str, Any], *, played_san: str, reply_san: Optional
                 text = (f"After {played_san}, {reply_san} starts a line that ends with {hit['san']} taking {your} "
                         f"{lost_all} on {g['square']}" + (" for free." if clean else "."))
         else:
-            text = (f"After {played_san}, the exchange on {g['square']} costs {them} "
-                    f"{_pieces_phrase(g['mover_lost'])} for {gained_all}.")
+            # A piece for the same piece is even: what is left is the cost.
+            # "costs you a knight, a bishop and a pawn for a knight and a
+            # bishop" is a pawn.
+            cost, paid = list(g["mover_lost"]), list(g["mover_won"])
+            for name in list(paid):
+                if name in cost:
+                    cost.remove(name)
+                    paid.remove(name)
+            if cost and not paid:
+                text = (f"After {played_san}, the trades on {g['square']} leave {them} "
+                        f"{_pieces_phrase(cost)} down.")
+            else:
+                text = (f"After {played_san}, the exchange on {g['square']} costs {them} "
+                        f"{_pieces_phrase(cost or g['mover_lost'])} for "
+                        f"{_pieces_phrase(paid) if cost else gained_all}.")
         return {"mechanism": "WINS_MATERIAL", "direction": "received", "agent_move": hit["san"], "square": g["square"],
                 "victim_piece": lost, "victim_pieces": list(g["mover_lost"]), "victim_square": g["square"],
                 "gained_piece": gained, "gained_pieces": list(g["mover_won"]), "payoff_cp": -g["net_cp"],
@@ -503,7 +546,8 @@ def exchange_sentence(g: Dict[str, Any], *, played_san: str, reply_san: Optional
 
 def material_claim(ledger_played: Sequence[Dict[str, Any]], ledger_alt: Sequence[Dict[str, Any]], *,
                    played_plies: int, alt_plies: int, received: bool, gap: Optional[int], move_class: str,
-                   played_san: str, reply_san: Optional[str], alt_san: str, mover_is_user: bool) -> Optional[Dict[str, Any]]:
+                   played_san: str, reply_san: Optional[str], alt_san: str, mover_is_user: bool,
+                   still_to_take: int = 0) -> Optional[Dict[str, Any]]:
     """What the material says, if it says anything the reader can rely on.
 
     Rules, each from a position in the regression set:
@@ -524,12 +568,14 @@ def material_claim(ledger_played: Sequence[Dict[str, Any]], ledger_alt: Sequence
     other = closed_groups(other_all, alt_plies if received else played_plies)
     uncertain = len(mine) != len(mine_all) or len(other) != len(other_all)
     total_mine = sum(g["net_cp"] for g in mine)
+    if still_to_take >= EXCHANGE_MIN_CP and received:
+        uncertain = True                  # the line stops before ours: see takes_next
     total_other = sum(g["net_cp"] for g in other)
     better_by = (total_other - total_mine) if received else (total_mine - total_other)   # the better move's edge
     g = first_unshared_exchange(mine, other, losing=received, near_only=True)
     if g is not None:
         same_sign = (total_mine < 0) if received else (total_mine > 0)
-        confirmed = same_sign and abs(total_mine) >= abs(g["net_cp"]) - EXCHANGE_MIN_CP
+        confirmed = not (received and still_to_take >= EXCHANGE_MIN_CP) and same_sign and abs(total_mine) >= abs(g["net_cp"]) - EXCHANGE_MIN_CP
         eval_supported = gap is not None and gap >= abs(g["net_cp"])
         # Either the two lines differ by a pawn in the better move's favour, or
         # the eval gap is at least the size of this event (ho23: both lines
@@ -806,7 +852,8 @@ def explain_move(fen_before: str, played_san: str, *, config: ReasoningConfig, d
     claim_kwargs = dict(played_plies=min(len(played_line), LEDGER_PLIES), alt_plies=min(len(alt_line), LEDGER_PLIES),
                         gap=gap, move_class=result["class"],
                         played_san=played_san, reply_san=reply_san, alt_san=alt_san, mover_is_user=mover_is_user)
-    loss = material_claim(ledger_played, ledger_alt, received=True, **claim_kwargs)
+    loss = material_claim(ledger_played, ledger_alt, received=True,
+                          still_to_take=takes_next(root, played_line, root.turn), **claim_kwargs)
     gain = material_claim(ledger_played, ledger_alt, received=False, **claim_kwargs)
 
     received = resolve_received(fen_before, played_san, pv_played_rest) if pv_played_rest else None

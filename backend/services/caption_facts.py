@@ -10949,7 +10949,7 @@ def _reply_gap(
     material = None
     try:
         from services.reasoning.differential import (
-            LEDGER_PLIES, exchange_ledger, material_claim)
+            LEDGER_PLIES, exchange_ledger, material_claim, takes_next)
         played_line = [str(played_san)] + [str(m) for m in pv_after_played]
         best_line = [str(best_san)] + [str(m) for m in pv_after_best]
         ledger_played = exchange_ledger(board_before, played_line, board_before.turn)
@@ -10962,7 +10962,8 @@ def _reply_gap(
             gap=(abs(int(mover_cp_loss)) if mover_cp_loss is not None else None),
             move_class="blunder",
             played_san=str(played_san), reply_san=str(reply_played),
-            alt_san=str(best_san), mover_is_user=(mover_is_user is not False))
+            alt_san=str(best_san), mover_is_user=(mover_is_user is not False),
+            still_to_take=takes_next(board_before, played_line, board_before.turn))
     except Exception:
         material = None
     if material and material.get("text"):

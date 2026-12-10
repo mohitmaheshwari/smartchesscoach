@@ -6714,6 +6714,15 @@ def _lead_with_the_stalemate(caption, *, played_san, mover_is_user,
     return lead
 
 
+def lead_with_the_repetition(played_san, best_move_san=None):
+    """A winning player's last move repeated the position and drew the game."""
+    better = (f" {best_move_san} was better."
+              if best_move_san and best_move_san != played_san else "")
+    return (f"You had this won. {played_san} brings back the same position for the third "
+            f"time, so the game is a draw. When you are winning, do not repeat your "
+            f"moves.{better}")
+
+
 _OPP_MISSED_SAN_FACTS = (
     "opp_missed_capture_san",
     "opp_missed_mate_san",
