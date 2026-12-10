@@ -1,0 +1,676 @@
+"""What the coach's AI is handed to read a student: about ten whole games.
+
+Why this exists (measured 2026-12-10, `WHAT_THE_AI_SEES_2026-12-10.md`): the
+coaching AI has exactly one briefing about a student, `StudentContext`, and it
+has never contained a game. For the game under review it receives a handful of
+positions as FENs with engine numbers attached. Mohit's brief asks for whole
+games -- every move, both clocks, the score, the better move, what came before
+and after -- because a coach forms an opinion by reading games, not by reading
+a summary of games.
+
+No new store and no new detectors. Three collections already hold all of it:
+
+  - `games`           the PGN, the ratings, the result, the time control
+  - `game_analyses`   the engine's verdict per move (`move_evaluations`)
+  - `move_observations` what our detectors found, and the clock
+
+Cost discipline. A `game_analyses` document runs to ~300 KB, so they are never
+scanned: the games are CHOSEN first from `games` plus one bounded aggregation
+over `move_observations`, and only the chosen ten have their analysis read.
+
+Choosing for variety, not for the habit. Selecting games that match what the
+coach file already says would hand the coach its own old opinion back as
+evidence; ad was explicit about this on 2026-12-10. The buckets below are
+about the SHAPE of the game -- won, lost, thrown away, saved, short of time,
+plenty of time, stronger and weaker opponent -- and each block says why that
+game was picked, so the reader can see the selection rather than trust it.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import logging
+import re
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+import chess
+import chess.pgn
+
+from services import move_clock as mc
+
+logger = logging.getLogger(__name__)
+
+#: How many games the reader is handed, unless asked for fewer.
+GAMES_FOR_A_READING = 10
+
+#: How many of his recent games the buckets choose from. Bounded so a student
+#: with 3,000 games costs the same as one with 40.
+SCAN_GAMES = 60
+
+#: A move the engine scores this much worse than its own choice is an error
+#: for bucket purposes. Same number as the decision profile uses, on purpose.
+ERROR_CP = 100
+
+#: "Clearly ahead" / "clearly behind", from the student's side.
+WINNING_CP = 200
+
+#: Below this on the clock a decision was taken short of time. move_clock
+#: owns the number; this names which of its two it uses.
+PRESSED_SECONDS = mc.VERY_LOW_CLOCK_SECONDS
+
+#: A rating gap worth calling stronger or weaker.
+RATING_GAP = 50
+
+
+# --------------------------------------------------------------- detector names
+
+_NAMES: Optional[Dict[str, str]] = None
+
+
+def detector_names() -> Dict[str, str]:
+    """detector_id -> its short name, from the catalogue CSV.
+
+    The CSV rather than the registry: it covers all 523 rows, including the
+    ones that are registered but not allowed to speak to a student. For a
+    READING every fire is evidence -- the gate that keeps 210 detectors in
+    shadow is about what we publish, not about what the coach may think with.
+    """
+    global _NAMES
+    if _NAMES is None:
+        built: Dict[str, str] = {}
+        try:
+            path = Path(__file__).resolve().parents[1] / "data" / "detector_catalogue_v1.csv"
+            with io.open(path, encoding="utf-8-sig", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    did = str(row.get("detector_id") or "").strip()
+                    name = str(row.get("detector") or "").strip()
+                    if did and name:
+                        built[did] = name
+        except Exception as exc:                           # noqa: BLE001
+            logger.debug("detector catalogue unavailable: %s", exc)
+        _NAMES = built
+    return _NAMES
+
+
+def _fired_names(observation: Mapping[str, Any]) -> List[str]:
+    """The detectors that fired on this move, in English, deduped."""
+    fired = ((observation.get("detectors") or {}) or {}).get("fired") or {}
+    if not isinstance(fired, Mapping):
+        return []
+    names = detector_names()
+    out: List[str] = []
+    for did in fired:
+        name = names.get(str(did)) or str(did)
+        if name not in out:
+            out.append(name)
+    return out
+
+
+# ------------------------------------------------------------------- the clocks
+
+def increment_seconds(time_control: Any) -> int:
+    """The increment from a time control like "600+5". 0 when there is none."""
+    match = re.search(r"\+(\d+)", str(time_control or ""))
+    return int(match.group(1)) if match else 0
+
+
+def _clock_pairs(pgn: str, increment: int) -> List[Dict[str, Any]]:
+    """One row per move of the game: who moved, the move, the clock, the think.
+
+    Both clocks, which is what the brief asks for: each side's remaining time
+    comes from that side's own `[%clk]`, and the seconds spent are that side's
+    previous clock minus this one plus the increment. 294 of 300 sampled prod
+    PGNs carry `[%clk]`; when a game does not, the clock fields are left out
+    rather than guessed.
+    """
+    try:
+        game = chess.pgn.read_game(io.StringIO(pgn or ""))
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("pgn unreadable: %s", exc)
+        return []
+    if game is None:
+        return []
+
+    rows: List[Dict[str, Any]] = []
+    board = game.board()
+    last: Dict[bool, Optional[float]] = {True: None, False: None}
+    for node in game.mainline():
+        move = node.move
+        if move is None:
+            continue
+        mover = board.turn                      # True = white, before the move
+        try:
+            san = board.san(move)
+        except Exception:                                  # noqa: BLE001
+            break
+        board.push(move)
+        left = None
+        try:
+            left = node.clock()
+        except Exception:                                  # noqa: BLE001
+            left = None
+        # The clock BEFORE the move, which is the one a decision was taken
+        # with. Every clock we store -- the PGN's `[%clk]` and
+        # `move_observations.time_left_seconds` alike -- is the clock AFTER
+        # the move, so bucketing on it mislabels exactly the long thinks that
+        # matter. 93 flagged this on 2026-12-10 and it had already bitten my
+        # own measurement that morning. The increment is added when the move
+        # completes, so the clock a side starts thinking with is simply its
+        # previous recorded value.
+        before = last[mover]
+        spent = None
+        if left is not None and before is not None:
+            spent = round(before - left + increment, 1)
+            if spent < 0:
+                spent = None                    # a clock we cannot trust
+        if left is not None:
+            last[mover] = left
+        rows.append({
+            "ply": len(rows) + 1,
+            "move_number": (len(rows) // 2) + 1,
+            "white": mover,
+            "san": san,
+            "before_seconds": None if before is None else round(before, 1),
+            "left_seconds": None if left is None else round(left, 1),
+            "spent_seconds": spent,
+        })
+    return rows
+
+
+def clock_text(before: Optional[float], spent: Optional[float]) -> str:
+    """"(4:12 on his clock, took 8s)" -- the clock he decided with, then the think."""
+    bits = []
+    if before is not None:
+        minutes, seconds = divmod(int(before), 60)
+        bits.append(f"{minutes}:{seconds:02d} on the clock")
+    if spent is not None:
+        bits.append(f"took {int(round(spent))}s")
+    return f" ({', '.join(bits)})" if bits else ""
+
+
+# ----------------------------------------------------------------- the selection
+
+#: The bucket key, and why a game in it was picked, in the coach's words.
+BUCKETS: Tuple[Tuple[str, str], ...] = (
+    ("threw_away_a_win", "he was winning and lost it"),
+    ("saved_it", "he was losing and did not lose"),
+    ("short_of_time", "he was short of time"),
+    ("plenty_of_time", "he had plenty of time and still went wrong"),
+    ("stronger_opponent", "the opponent was stronger than him"),
+    ("weaker_opponent", "the opponent was weaker than him"),
+    ("won", "he won"),
+    ("lost", "he lost"),
+)
+
+
+def user_is_white(game: Mapping[str, Any]) -> Optional[bool]:
+    colour = str(game.get("user_color") or "").strip().lower()
+    if colour in ("white", "w"):
+        return True
+    if colour in ("black", "b"):
+        return False
+    return None
+
+
+def outcome(game: Mapping[str, Any]) -> str:
+    """won / lost / drew / unknown, from the student's side.
+
+    `game_outcome` is the canonical field and needs the colour to be read;
+    `result` is the raw PGN result. Neither is trusted without the colour.
+    """
+    stored = str(game.get("game_outcome") or "").strip().lower()
+    if stored in ("won", "win"):
+        return "won"
+    if stored in ("lost", "loss"):
+        return "lost"
+    if stored in ("drew", "draw"):
+        return "drew"
+    white = user_is_white(game)
+    result = str(game.get("result") or "").strip()
+    if white is None or result not in ("1-0", "0-1", "1/2-1/2"):
+        return "unknown"
+    if result == "1/2-1/2":
+        return "drew"
+    return "won" if (result == "1-0") == white else "lost"
+
+
+def ratings(game: Mapping[str, Any]) -> Tuple[Optional[int], Optional[int]]:
+    """(his rating, the opponent's), or Nones."""
+    white = user_is_white(game)
+    if white is None:
+        return None, None
+    try:
+        his = game.get("white_rating") if white else game.get("black_rating")
+        theirs = game.get("black_rating") if white else game.get("white_rating")
+        return (int(his) if his else None, int(theirs) if theirs else None)
+    except (TypeError, ValueError):
+        return None, None
+
+
+def _signal_pipeline(user_id: str, game_ids: Sequence[str]) -> List[Dict[str, Any]]:
+    """Per-game signals from his own observations. One pass, no eval scan."""
+    student_eval = {"$cond": [{"$eq": ["$color", "white"]},
+                              "$eval_before",
+                              {"$multiply": ["$eval_before", -1]}]}
+    return [
+        {"$match": {"user_id": user_id, "game_id": {"$in": list(game_ids)}}},
+        {"$group": {
+            "_id": "$game_id",
+            "moves": {"$sum": 1},
+            "best_eval": {"$max": student_eval},
+            "worst_eval": {"$min": student_eval},
+            "errors": {"$sum": {"$cond": [
+                {"$gte": [{"$ifNull": ["$cp_loss", 0]}, ERROR_CP]}, 1, 0]}},
+            "pressed": {"$sum": {"$cond": [{"$ifNull": ["$time_flag", False]}, 1, 0]}},
+            # Short of time means the clock he STARTED THINKING with, which is
+            # left + spent. A `$min` over `time_left_seconds` would have been
+            # the after-clock -- it calls a two-minute think that ends on 8
+            # seconds a rush. 93's services/move_clock.py owns that rule and
+            # this asks it rather than keeping a second copy.
+            "rushed": {"$sum": {"$cond": [
+                mc.low_clock_expression(PRESSED_SECONDS), 1, 0]}},
+        }},
+    ]
+
+
+async def game_signals(db, user_id: str,
+                       game_ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+    if not game_ids:
+        return {}
+    try:
+        rows = await db.move_observations.aggregate(
+            _signal_pipeline(user_id, game_ids)).to_list(length=len(game_ids))
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("game signals unavailable: %s", exc)
+        return {}
+    return {str(r.pop("_id")): r for r in rows if r.get("_id")}
+
+
+def buckets_for(game: Mapping[str, Any], signal: Mapping[str, Any]) -> List[str]:
+    """Every bucket this game belongs to. A game can sit in several."""
+    out: List[str] = []
+    result = outcome(game)
+    best = signal.get("best_eval")
+    worst = signal.get("worst_eval")
+    if isinstance(best, (int, float)) and best >= WINNING_CP and result == "lost":
+        out.append("threw_away_a_win")
+    if isinstance(worst, (int, float)) and worst <= -WINNING_CP and result in ("won", "drew"):
+        out.append("saved_it")
+    # Decisions he took with little time, counted by move_clock's own rule.
+    short = bool((signal.get("pressed") or 0) or (signal.get("rushed") or 0))
+    if short:
+        out.append("short_of_time")
+    elif (signal.get("moves") or 0) >= 20 and (signal.get("errors") or 0):
+        # Not merely a calm game: a calm game he still went wrong in, which is
+        # the one that tells the coach it was not the clock.
+        out.append("plenty_of_time")
+    his, theirs = ratings(game)
+    if his and theirs:
+        if theirs - his >= RATING_GAP:
+            out.append("stronger_opponent")
+        elif his - theirs >= RATING_GAP:
+            out.append("weaker_opponent")
+    if result in ("won", "lost"):
+        out.append(result)
+    return out
+
+
+def choose_games(games: Sequence[Mapping[str, Any]],
+                 signals: Mapping[str, Mapping[str, Any]],
+                 limit: int = GAMES_FOR_A_READING) -> List[Dict[str, Any]]:
+    """One game per bucket where the data allows, then filled out by recency.
+
+    `games` arrives newest first. Returns `{"game": ..., "why": ...}` in the
+    order they will be read, oldest first, so the reading runs forwards in
+    time the way a coach going through a student's recent play would.
+    """
+    picked: Dict[str, Dict[str, Any]] = {}       # game_id -> {game, why}
+    for key, why in BUCKETS:
+        if len(picked) >= limit:
+            break
+        for game in games:
+            gid = str(game.get("game_id") or "")
+            if not gid or gid in picked:
+                continue
+            if key in buckets_for(game, signals.get(gid) or {}):
+                picked[gid] = {"game": game, "why": why}
+                break
+    for game in games:                            # fill up by recency
+        if len(picked) >= limit:
+            break
+        gid = str(game.get("game_id") or "")
+        if gid and gid not in picked:
+            picked[gid] = {"game": game, "why": "one of his most recent games"}
+    order = {str(g.get("game_id")): i for i, g in enumerate(games)}
+    return sorted(picked.values(),
+                  key=lambda p: -order.get(str(p["game"].get("game_id")), 0))
+
+
+# -------------------------------------------------------------------- rendering
+
+def _evaluations(analysis: Optional[Mapping[str, Any]]) -> Dict[int, Dict[str, Any]]:
+    """ply -> the engine's row for that move, keyed the way the PGN counts."""
+    rows = ((analysis or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
+    out: Dict[int, Dict[str, Any]] = {}
+    for i, row in enumerate(rows):
+        if isinstance(row, Mapping):
+            out[i + 1] = dict(row)
+    return out
+
+
+def _observations(rows: Iterable[Mapping[str, Any]]) -> Dict[int, Dict[str, Any]]:
+    out: Dict[int, Dict[str, Any]] = {}
+    for row in rows or []:
+        try:
+            ply = int(row.get("ply"))
+        except (TypeError, ValueError):
+            continue
+        out[ply] = dict(row)
+    return out
+
+
+def score_text(engine: Mapping[int, Mapping[str, Any]], ply: int,
+               white: Optional[bool]) -> str:
+    """The score after this move, from the STUDENT's side, as "+1.2".
+
+    Read from the NEXT move's `eval_before`, not from this move's
+    `eval_after`: the stored after-frame is inconsistent between rows
+    ([[project_eval_after_frame_is_inconsistent]]), while `eval_before` is
+    white-relative on every row. Without a colour nothing is printed rather
+    than a number that might have the sign backwards -- reading a
+    white-relative score as the student's was a real bug in an earlier
+    selector, and it fired on every black player.
+    """
+    if white is None:
+        return ""
+    raw = (engine.get(ply + 1) or {}).get("eval_before")
+    if not isinstance(raw, (int, float)):
+        raw = (engine.get(ply) or {}).get("eval_after")
+    if not isinstance(raw, (int, float)):
+        return ""
+    cp = int(raw) if white else -int(raw)
+    return f"  [{cp / 100:+.1f}]"
+
+
+def punishment_line(row: Mapping[str, Any], how_many: int = 5) -> str:
+    """The engine's line after the move he played, in notation.
+
+    This is the half that says WHY the move was bad, which the better move
+    alone does not. The stored entries are not reliably SAN -- the shipped
+    reader at `analysis_interpreter.py:922` tries SAN and then UCI -- so the
+    line is replayed on the board and written out as SAN whatever was stored.
+    """
+    pv = row.get("pv_after_played") or []
+    fen = str(row.get("fen_before") or "")
+    if not pv or not fen:
+        return ""
+    try:
+        board = chess.Board(fen)
+        played = str(row.get("move_uci") or "")
+        if played:
+            board.push(chess.Move.from_uci(played))
+        else:
+            board.push(board.parse_san(str(row.get("move") or "")))
+    except Exception:                                      # noqa: BLE001
+        return ""
+    out: List[str] = []
+    for entry in list(pv)[:how_many]:
+        pushed = False
+        for parse in (board.parse_san, chess.Move.from_uci):
+            try:
+                move = parse(str(entry))
+                out.append(board.san(move))
+                board.push(move)
+                pushed = True
+                break
+            except Exception:                              # noqa: BLE001
+                continue
+        if not pushed:
+            break
+    return " ".join(out)
+
+
+def _engine_note(row: Mapping[str, Any]) -> str:
+    """What the engine says about this move, or "" when it agreed.
+
+    cp_loss, never `eval_after`: the stored after-frame must not be used for
+    severity. Mate scores inflate cp_loss, so the number is reported as what
+    it is -- a distance from the engine's choice -- and never ranked here.
+    """
+    try:
+        loss = int(row.get("cp_loss") or 0)
+    except (TypeError, ValueError):
+        return ""
+    if loss < 20:
+        return ""
+    better = str(row.get("best_move") or "").strip()
+    quality = str(row.get("evaluation") or "").strip()
+    bits = []
+    if better:
+        bits.append(f"{better} was better")
+    if quality:
+        bits.append(quality)
+    bits.append(f"{loss}cp from the engine's choice")
+    note = "  <- " + "; ".join(bits)
+    line = punishment_line(row)
+    if line:
+        note += f"; the engine then plays {line}"
+    return note
+
+
+def game_text(entry: Mapping[str, Any],
+              analysis: Optional[Mapping[str, Any]] = None,
+              number: Optional[int] = None,
+              moves: Optional[Sequence[Mapping[str, Any]]] = None) -> str:
+    """One game as text a model can read: the header, then every move.
+
+    The real game id never appears here. 4f needs the ids to check the facts
+    and gets them from `game_ids`; the AI is given a game NUMBER, because an
+    id in the text is something it can neither use nor verify.
+    """
+    game = entry.get("game") or {}
+    white = user_is_white(game)
+    his, theirs = ratings(game)
+    if moves is None:
+        moves = _clock_pairs(str(game.get("pgn") or ""),
+                             increment_seconds(game.get("time_control")))
+    engine = _evaluations(analysis)
+
+    head = f"GAME {number}" if number else "GAME"
+    lines = [f"{head} -- picked because {entry.get('why') or 'it is recent'}"]
+    side = "white" if white else "black" if white is False else "an unknown colour"
+    played = str(game.get("played_at_utc") or "")[:10]
+    lines.append(
+        f"He played {side}"
+        + (f", rated {his}" if his else "")
+        + (f", against {theirs}" if theirs else "")
+        + (f". {game.get('time_control')}" if game.get("time_control") else "")
+        + (f". {played}" if played else "")
+        + f". He {outcome(game)}"
+        + (f" by {game.get('termination')}" if game.get("termination") else "")
+        + "."
+    )
+    if game.get("opening"):
+        lines.append(f"Opening: {game.get('opening')}.")
+    if not moves:
+        lines.append("(The moves of this game could not be read.)")
+        return "\n".join(lines)
+
+    for row in moves:
+        ply = row["ply"]
+        is_his = (row["white"] is white)
+        prefix = (f"{row['move_number']}." if row["white"]
+                  else f"{row['move_number']}...")
+        note = _engine_note(engine.get(ply) or {}) if is_his else ""
+        lines.append(f"{prefix} {row['san']}"
+                     + clock_text(row["before_seconds"], row["spent_seconds"])
+                     + score_text(engine, ply, white)
+                     + note)
+    return "\n".join(lines)
+
+
+def detector_text(entries: Sequence[Mapping[str, Any]],
+                  observations: Mapping[str, Sequence[Mapping[str, Any]]],
+                  moves: Mapping[str, Sequence[Mapping[str, Any]]]) -> str:
+    """What our detectors found, as its own section after the games.
+
+    Kept out of the moves on purpose (93, 2026-12-10): under the moves it
+    reads as fact while the coach is forming its own view. 210 of the 222
+    registered detectors are in shadow precisely because they are not trusted
+    to speak to a student yet, so the heading says what this is.
+    """
+    lines = ["WHAT OUR SOFTWARE GUESSED -- it may be wrong, and it is not a "
+             "conclusion. Weigh it against the games above."]
+    any_found = False
+    for i, entry in enumerate(entries, start=1):
+        gid = str((entry.get("game") or {}).get("game_id") or "")
+        rows = _observations(observations.get(gid) or [])
+        by_ply = {m["ply"]: m for m in (moves.get(gid) or [])}
+        found_here: List[str] = []
+        for ply in sorted(rows):
+            names = _fired_names(rows[ply])
+            if not names:
+                continue
+            move = by_ply.get(ply) or {}
+            where = (f"{move.get('move_number')}{'.' if move.get('white') else '...'} "
+                     f"{move.get('san')}" if move.get("san") else f"ply {ply}")
+            found_here.append(f"  {where}: {'; '.join(names)}")
+        if found_here:
+            any_found = True
+            lines.append(f"Game {i}:")
+            lines.extend(found_here)
+    if not any_found:
+        return ""
+    return "\n".join(lines)
+
+
+def student_text(student: Any) -> str:
+    """The student summary the AI already gets, as text above the games."""
+    if student is None:
+        return ""
+    get = (student.get if isinstance(student, Mapping)
+           else lambda k, d=None: getattr(student, k, d))
+    lines = ["THE STUDENT"]
+    if get("rating"):
+        lines.append(f"Rating about {get('rating')}.")
+    if get("wants"):
+        lines.append(f"He says: \"{get('wants')}\"")
+    for item in (get("past_answers") or ())[:6]:
+        said = (item or {}).get("said")
+        about = (item or {}).get("about")
+        if said:
+            lines.append(f"He said about {about}: \"{said}\"")
+    for item in (get("known_difficulties") or ())[:4]:
+        lines.append(f"He has agreed before that he has trouble {item}.")
+    read = get("game_read") or {}
+    if read.get("games_read"):
+        lines.append(f"His file was built from {read['games_read']} analysed games.")
+    for play in (read.get("plays") or [])[:4]:
+        line = play.get("line")
+        if line:
+            lines.append(
+                f"As {play.get('side')} he plays {line}"
+                + (f"; there he played {play.get('his_move')} where "
+                   f"{play.get('better')} was better" if play.get("his_move") else ""))
+    if len(lines) == 1:
+        return ""
+    return "\n".join(lines)
+
+
+HEADER = (
+    "What follows is {n} of one student's own games, chosen for variety, not "
+    "to fit anything already believed about him. Each game says why it was "
+    "picked. On every move: the clock that side had when it started thinking, "
+    "how long it took, and in [ ] the score after the move from the STUDENT's "
+    "side. \"<-\" is the engine disagreeing with HIS move, with the move it "
+    "preferred and the line it then plays; his opponent's moves carry no "
+    "engine verdict, because we never analyse them. Read the games first. "
+    "What we already believe about him comes after them, and so does what our "
+    "own software guessed."
+)
+
+
+# ----------------------------------------------------------------------- the API
+
+async def gather_for_reading(db, user_id: str,
+                             limit: int = GAMES_FOR_A_READING,
+                             student: Any = None) -> Dict[str, Any]:
+    """About ten whole games of one student, as text, with who he is above them.
+
+    `student` is an existing `StudentContext`; when it is not passed this
+    reads it from the one place it already lives, so there is no second
+    answer to "what do we know about him".
+    """
+    projection = {
+        "_id": 0, "game_id": 1, "pgn": 1, "user_color": 1, "result": 1,
+        "game_outcome": 1, "white_rating": 1, "black_rating": 1,
+        "time_control": 1, "played_at_utc": 1, "opening": 1, "termination": 1,
+    }
+    try:
+        games = await db.games.find(
+            {"user_id": user_id, "is_analyzed": True}, projection
+        ).sort("played_at_utc", -1).limit(SCAN_GAMES).to_list(length=SCAN_GAMES)
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("games unavailable: %s", exc)
+        games = []
+    if not games:
+        return {"text": "", "games": [], "chars": 0, "game_ids": []}
+
+    signals = await game_signals(db, user_id, [str(g.get("game_id")) for g in games])
+    chosen = choose_games(games, signals, limit=limit)
+    ids = [str(c["game"].get("game_id")) for c in chosen]
+
+    # Only now, and only for these: a game_analyses document is ~300 KB.
+    analyses: Dict[str, Dict[str, Any]] = {}
+    try:
+        rows = await db.game_analyses.find(
+            {"game_id": {"$in": ids}},
+            {"_id": 0, "game_id": 1, "stockfish_analysis.move_evaluations": 1},
+        ).to_list(length=len(ids))
+        analyses = {str(r.get("game_id")): r for r in rows}
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("analyses unavailable: %s", exc)
+
+    observations: Dict[str, List[Dict[str, Any]]] = {}
+    try:
+        rows = await db.move_observations.find(
+            {"user_id": user_id, "game_id": {"$in": ids}},
+            {"_id": 0, "game_id": 1, "ply": 1, "detectors.fired": 1},
+        ).to_list(length=4000)
+        for row in rows:
+            observations.setdefault(str(row.get("game_id")), []).append(row)
+    except Exception as exc:                               # noqa: BLE001
+        logger.debug("observations unavailable: %s", exc)
+
+    if student is None:
+        try:
+            from services.coaching_conversation_runtime import build_student_context
+            student = await build_student_context(db, user_id)
+        except Exception as exc:                           # noqa: BLE001
+            logger.debug("student context unavailable: %s", exc)
+
+    # Games first, then our labels: the coach should form its own view before
+    # it meets anything we already decided about him (93, 2026-12-10).
+    blocks = [HEADER.format(n=len(chosen))]
+    move_rows: Dict[str, List[Dict[str, Any]]] = {}
+    for i, entry in enumerate(chosen, start=1):
+        gid = str(entry["game"].get("game_id"))
+        increment = increment_seconds(entry["game"].get("time_control"))
+        move_rows[gid] = _clock_pairs(str(entry["game"].get("pgn") or ""), increment)
+        blocks.append(game_text(entry, analyses.get(gid), number=i,
+                                moves=move_rows[gid]))
+    said = student_text(student)
+    if said:
+        blocks.append(said)
+    guessed = detector_text(chosen, observations, move_rows)
+    if guessed:
+        blocks.append(guessed)
+    text = "\n\n".join(blocks)
+    return {
+        "text": text,
+        "chars": len(text),
+        "game_ids": ids,
+        "games": [{"game_id": str(c["game"].get("game_id")), "why": c["why"]}
+                  for c in chosen],
+    }
