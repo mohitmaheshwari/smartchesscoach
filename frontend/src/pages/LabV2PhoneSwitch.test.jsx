@@ -18,8 +18,8 @@ jest.mock("@/lib/analytics", () => ({
 jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, { virtual: true });
 jest.mock("@/components/LichessBoard", () => ({ fen }) => <div data-testid="lab-board">{fen}</div>, { virtual: true });
 jest.mock("@/components/FeedbackModal", () => () => null, { virtual: true });
-jest.mock("@/components/GameDecryptionV5", () => ({ phoneTwo, reviewEnd }) => (
-  <div data-testid="decrypt-view" data-new={String(Boolean(phoneTwo))}>{reviewEnd}</div>
+jest.mock("@/components/GameDecryptionV5", () => ({ phoneTwo, wide, reviewEnd }) => (
+  <div data-testid="decrypt-view" data-new={String(Boolean(phoneTwo))} data-wide={String(Boolean(wide))}>{reviewEnd}</div>
 ), { virtual: true });
 jest.mock("@/components/Lab/CoachInsightPanel", () => () => null, { virtual: true });
 jest.mock("@/components/coach/CoachSession", () => () => null, { virtual: true });
@@ -75,6 +75,7 @@ describe("the new phone review is a second page", () => {
 
     act(() => el("phone-review-switch").click());
     expect(el("decrypt-view").dataset.new).toBe("true");
+    expect(el("decrypt-view").dataset.wide).toBe("false");
     expect(el("phone-review-header")).not.toBeNull();
     expect(el("phone-review-switch").textContent).toBe("Back to the usual review");
 
@@ -87,10 +88,29 @@ describe("the new phone review is a second page", () => {
     expect(el("decrypt-view").dataset.new).toBe("false");
   });
 
-  test("a stored choice means nothing on a computer or for any other account", async () => {
+  test("a computer has its own switch and its own choice", async () => {
     window.localStorage.setItem("cg-phone-review-2:pilot", "1");
-    window.localStorage.setItem("cg-phone-review-2:student", "1");
     await open({ userId: "pilot", phone: false });
+    expect(el("decrypt-view").dataset.new).toBe("false");
+    expect(el("view-mode-tabs")).not.toBeNull();
+    expect(el("phone-review-switch").textContent).toBe("Try the new review");
+
+    act(() => el("phone-review-switch").click());
+    expect(el("decrypt-view").dataset).toMatchObject({ new: "true", wide: "true" });
+    expect(el("phone-review-header").textContent).toContain("Back to the usual review");
+    await again({ userId: "pilot", phone: false });
+    expect(el("decrypt-view").dataset.new).toBe("true");
+
+    act(() => el("phone-review-switch").click());
+    expect(el("decrypt-view").dataset.new).toBe("false");
+    await again({ userId: "pilot", phone: true });
+    expect(el("decrypt-view").dataset.new).toBe("true");
+  });
+
+  test("a stored choice means nothing for any other account", async () => {
+    window.localStorage.setItem("cg-phone-review-2:student", "1");
+    window.localStorage.setItem("cg-review-2:student", "1");
+    await open({ userId: "student", on: false, phone: false });
     expect(el("phone-review-switch")).toBeNull();
     expect(el("decrypt-view").dataset.new).toBe("false");
     await again({ userId: "student", on: false });

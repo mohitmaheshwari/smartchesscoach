@@ -1367,9 +1367,11 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   const answerHidden = phoneLayout && askedHere && !(turnHere && (
     cc.follow || cc.error || turnHere.silent || turnHere.failed
     || !turnHere.act?.input_mode || turnHere.act.input_mode === "none"));
-  // Whatever changes the board on a phone brings the board back into sight.
+  // Whatever changes the board brings it back into sight, and the words with
+  // it. On a computer the two scroll inside the page, under its header.
   const seeBoard = () => {
     const page = containerRef.current;
+    if (wide) page?.parentElement?.scrollTo?.({ top: 0 });
     if (page && page.getBoundingClientRect().top < 50) page.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
   // While the coach's line is on the board, the marks are that line's: the
@@ -1380,7 +1382,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // the buttons would be behind the bottom menu.
   const openNamed = (i) => {
     openMove(i);
-    containerRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    if (!wide) containerRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
   const phoneMoves = phoneLayout ? {
     onBack: currentMoveIndex >= 0 ? () => openMove(currentMoveIndex - 1) : null,
@@ -1489,6 +1491,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             decryptionData={decryptionData}
             currentMoveIndex={currentMoveIndex}
             onMoveClick={phoneLayout ? openMove : goToMove}
+            follow={wide}
           />
         );
 
@@ -3592,7 +3595,19 @@ const FeedbackPanel = ({ move, ruleName, feedbackText, setFeedbackText, onSubmit
 
 // ─── MOVE LIST V5 ───────────────────────────────────────────────────
 
-const MoveListV5 = ({ decryptionData, currentMoveIndex, onMoveClick }) => {
+// `follow`: it keeps the move on the board in view, and has room to be tall.
+const MoveListV5 = ({ decryptionData, currentMoveIndex, onMoveClick, follow = false }) => {
+  const listRef = useRef(null);
+  useEffect(() => {
+    if (!follow) return;
+    const list = listRef.current?.querySelector("[data-radix-scroll-area-viewport]");
+    const row = list?.querySelector("[aria-current]")?.parentElement;
+    // Moves the list alone. scrollIntoView would move the page too.
+    if (list) list.scrollTop = row
+      ? list.scrollTop + row.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2
+      : 0;
+  }, [follow, currentMoveIndex]);
+
   if (!decryptionData?.length) return null;
   
   const pairs = [];
@@ -3628,20 +3643,22 @@ const MoveListV5 = ({ decryptionData, currentMoveIndex, onMoveClick }) => {
   };
 
   return (
-    <ScrollArea className="h-[180px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5">
+    <ScrollArea ref={listRef} className={`${follow ? "h-[300px]" : "h-[180px]"} rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5`}>
       <div className="p-2 space-y-1">
         {pairs.map(p => (
           <div key={p.num} className="flex items-center gap-1 text-sm">
             <span className="w-8 text-gray-500 dark:text-zinc-400 text-right shrink-0">{p.num}.</span>
             <button 
-              onClick={() => onMoveClick(p.wi)} 
+              onClick={() => onMoveClick(p.wi)}
+              aria-current={currentMoveIndex === p.wi || undefined}
               className={`px-2 py-0.5 rounded font-mono transition-colors ${moveClass(p.w, p.wi)}`}
             >
               {p.w.move_san}{indicator(p.w)}
             </button>
             {p.b && (
               <button 
-                onClick={() => onMoveClick(p.bi)} 
+                onClick={() => onMoveClick(p.bi)}
+                aria-current={currentMoveIndex === p.bi || undefined}
                 className={`px-2 py-0.5 rounded font-mono transition-colors ${moveClass(p.b, p.bi)}`}
               >
                 {p.b.move_san}{indicator(p.b)}
