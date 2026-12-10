@@ -21,8 +21,8 @@ import { API } from "@/App";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { MOTIVATIONS, MOTIVATION_QUESTION } from "@/lib/coachingMotivations";
 import {
-  MOMENTS_PER_LESSON, MOTIVATION_REPLIES, callApi, clearLesson, loadLesson,
-  openingScene, saveLesson,
+  MOMENTS_PER_LESSON, MOTIVATION_REPLIES, SIGNED_OUT, callApi, clearLesson, isNewSitting,
+  lessonForAccount, lessonFromAccount, latestLesson, loadLesson, openingScene, saveLesson,
 } from "@/lib/firstLesson";
 import Stage from "@/components/firstLesson/Stage";
 import OpeningBoard from "@/components/firstLesson/OpeningBoard";
@@ -38,6 +38,7 @@ export default function ActivationHub({ startAt = "welcome" }) {
   const [me, setMe] = useState(null);
   const [lesson, setLesson] = useState(null); // null until we know where to open
   const leaving = useRef(false);
+  const openedAt = useRef(null); // when the place we opened on was reached
 
   useEffect(() => {
     let gone = false;
@@ -48,11 +49,12 @@ export default function ActivationHub({ startAt = "welcome" }) {
         callApi("/auth/me").catch(() => ({})),
       ]);
       if (gone) return;
-      const saved = loadLesson(user.user_id);
+      const saved = latestLesson(loadLesson(user.user_id), lessonFromAccount(status.lesson));
       const scene = openingScene({
         startAt,
         saved,
         needsOnboarding: status.needs_onboarding,
+        finishedAt: status.finished_at,
         hasAccount: Boolean(user.chess_com_username || user.lichess_username),
       });
       if (!scene) {
@@ -61,17 +63,43 @@ export default function ActivationHub({ startAt = "welcome" }) {
         return;
       }
       setMe(user);
+      openedAt.current = saved?.at || null;
       setLesson({ answered: 0, ...saved, scene });
       track(ANALYTICS_EVENTS.ONBOARDING_STARTED, { source: startAt, resumed: Boolean(saved) });
+      const newSitting = isNewSitting(user.user_id);
+      if (saved && newSitting) track(ANALYTICS_EVENTS.ONBOARDING_RETURN_VISIT, { state: scene });
     })();
     return () => { gone = true; };
   }, [navigate, startAt]);
 
+  // Straight to the sign-in page, and back here after it. Left to the route
+  // guard they land on the front page, which on a phone has no way to sign in.
+  useEffect(() => {
+    const onSignedOut = () => {
+      window.sessionStorage.setItem("post_auth_redirect", "/welcome");
+      navigate("/login?redirect_to=%2Fwelcome", { replace: true });
+    };
+    window.addEventListener(SIGNED_OUT, onSignedOut);
+    return () => window.removeEventListener(SIGNED_OUT, onSignedOut);
+  }, [navigate]);
+
   const update = useCallback((patch) => setLesson((was) => {
-    const next = { ...was, ...patch };
+    const next = { ...was, ...patch, ...(patch.scene && { at: Date.now() }) };
     saveLesson(me?.user_id, next);
     return next;
   }), [me]);
+
+  // Kept on the account each time they move on, so that a closed page or
+  // another device costs a student nothing they have already told us. Only
+  // then: opening /onboarding for a look must not lose a game being read.
+  const latest = useRef(lesson);
+  latest.current = lesson;
+  const movedAt = lesson?.at;
+  useEffect(() => {
+    if (movedAt && movedAt !== openedAt.current) {
+      callApi("/settings/profile", lessonForAccount(latest.current)).catch(() => {});
+    }
+  }, [movedAt]);
 
   const toConnect = useCallback(() => update({ scene: "connect" }), [update]);
 
@@ -119,10 +147,17 @@ export default function ActivationHub({ startAt = "welcome" }) {
     const first = await callApi("/journey/first-aha", {});
     if (!first.game_id) throw new Error("Your games are in, but I couldn’t open one yet. Please try again.");
     track(ANALYTICS_EVENTS.FUNNEL_FIRST_AHA, { was_loss: first.was_loss });
-    update({
+    const reading = {
       scene: "reading", gameId: first.game_id, wasLoss: first.was_loss,
-      found: got.found, detected: got.detected,
-    });
+      found: got.found, detected: got.detected, readingSince: Date.now(),
+    };
+    update(reading);
+    // /onboarding always opens on the games. From here on the lesson lives at
+    // /welcome, where a page that is thrown away mid-wait comes back to it.
+    if (startAt === "connect") {
+      saveLesson(me?.user_id, { ...lesson, ...reading, at: Date.now() });
+      navigate("/welcome", { replace: true });
+    }
   };
 
   switch (lesson.scene) {
@@ -159,15 +194,7 @@ export default function ActivationHub({ startAt = "welcome" }) {
               type="button"
               className="fl-btn"
               data-testid="why-continue"
-              onClick={() => {
-                // Kept now: a student who closes the tab here still said it.
-                if (lesson.motivation) {
-                  callApi("/settings/profile", {
-                    player_motivation: lesson.motivation, still_in_lesson: true,
-                  }).catch(() => {});
-                }
-                update({ scene: "moments" });
-              }}
+              onClick={() => update({ scene: "moments" })}
             >
               {lesson.motivation ? "Show me a position" : "I’d rather not say"}
             </button>
@@ -203,6 +230,7 @@ export default function ActivationHub({ startAt = "welcome" }) {
           gameId={lesson.gameId}
           wasLoss={lesson.wasLoss}
           found={lesson.found}
+          since={lesson.readingSince}
           onOpen={() => update({ scene: "discovery" })}
           onStart={() => update({ scene: "start" })}
           onHome={() => finish("/home", "home")}

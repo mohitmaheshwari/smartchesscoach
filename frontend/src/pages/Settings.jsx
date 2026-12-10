@@ -11,7 +11,7 @@
  *   - email notification preferences (GET/PUT /api/settings/email-notifications)
  *   - test email send (POST /api/settings/test-email)
  *   - theme toggle (via ThemeContext)
- *   - logout (POST /api/auth/logout)
+ *   - logout (POST /api/auth/logout), and on all devices (/logout-all)
  *   - user profile info (name / email / chess.com / lichess usernames)
  */
 
@@ -111,6 +111,50 @@ function PasswordForm({ onClose }) {
   );
 }
 
+/** For a lost or shared device. Says so plainly if it did not work: somebody
+ *  pressing this must never be left thinking the other device is out. */
+function SignOutEverywhere({ onClose, onDone }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    setError("");
+    const nativeToken = Capacitor.isNativePlatform() ? localStorage.getItem("session_token") : null;
+    try {
+      const res = await fetch(`${API}/auth/logout-all`, {
+        method: "POST",
+        credentials: "include",
+        headers: nativeToken ? { Authorization: `Bearer ${nativeToken}` } : {},
+      });
+      if (res.ok) {
+        onDone();
+        return;
+      }
+      setError(res.status === 401
+        ? "You’re already signed out here. Sign in again, then sign out your other devices."
+        : "That didn’t work, so your devices are still signed in. Try again.");
+    } catch {
+      setError("I couldn’t reach ChessGuru, so your devices may still be signed in. Try again.");
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="mt-6 grid max-w-sm gap-3" role="group" aria-label="Sign out of all devices" data-testid="logout-all-form">
+      <p className="text-[12.5px] text-foreground">
+        This signs you out everywhere, including here. Use it if you’ve lost a phone or signed in on a shared computer.
+      </p>
+      {error && <p role="alert" className="text-[12.5px] text-red-500">{error}</p>}
+      <div className="flex gap-4 text-[12.5px]">
+        <button type="button" onClick={submit} disabled={busy} className="min-h-[44px] text-foreground underline disabled:opacity-50"
+          data-testid="logout-all-confirm">
+          {busy ? "Signing out…" : "Sign out everywhere"}
+        </button>
+        <button type="button" onClick={onClose} className="min-h-[44px] text-muted-foreground">Stay signed in</button>
+      </div>
+    </div>
+  );
+}
+
 function DeleteAccountForm({ user, onClose, onDeleted }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -176,7 +220,7 @@ const Settings = ({ user }) => {
   const [loadingEmail, setLoadingEmail] = useState(true);
   const [savingEmail, setSavingEmail] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
-  const [accountForm, setAccountForm] = useState(null); // "password" | "delete"
+  const [accountForm, setAccountForm] = useState(null); // "password" | "everywhere" | "delete"
 
   useEffect(() => {
     fetchEmailSettings();
@@ -268,7 +312,8 @@ const Settings = ({ user }) => {
     }
   };
 
-  const handleDeleted = () => {
+  // The account is gone, or signed out everywhere: nothing here may stay.
+  const leaveForGood = () => {
     localStorage.removeItem("session_token");
     localStorage.removeItem("authToken");
     resetAnalyticsContext();
@@ -442,6 +487,14 @@ const Settings = ({ user }) => {
             >
               {loggingOut ? "Signing out…" : "Sign out"}
             </button>
+            <span className="text-border">·</span>
+            <button
+              onClick={() => setAccountForm("everywhere")}
+              className="text-muted-foreground hover:text-foreground transition-colors"
+              data-testid="logout-all-btn"
+            >
+              Sign out of all devices
+            </button>
             {user?.has_password && (
               <>
                 <span className="text-border">·</span>
@@ -464,8 +517,11 @@ const Settings = ({ user }) => {
             </button>
           </div>
           {accountForm === "password" && <PasswordForm onClose={() => setAccountForm(null)} />}
+          {accountForm === "everywhere" && (
+            <SignOutEverywhere onClose={() => setAccountForm(null)} onDone={leaveForGood} />
+          )}
           {accountForm === "delete" && (
-            <DeleteAccountForm user={user} onClose={() => setAccountForm(null)} onDeleted={handleDeleted} />
+            <DeleteAccountForm user={user} onClose={() => setAccountForm(null)} onDeleted={leaveForGood} />
           )}
         </section>
       </div>

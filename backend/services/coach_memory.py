@@ -155,6 +155,9 @@ class LearningProgress:
     endgames_learned: List[str] = field(default_factory=list)
     concepts_mastered: List[str] = field(default_factory=list)
     current_focus: Optional[str] = None
+    # Who chose current_focus: "diagnostic", "games", or None. A field, because
+    # saving memory rewrites `learning` from this class and drops the rest.
+    focus_source: Optional[str] = None
     suggested_next: List[str] = field(default_factory=list)
     # Compact continuity reference for the Personal Curriculum. This stores
     # identity and timestamps only; lesson copy, evidence, and mastery remain
@@ -472,7 +475,7 @@ async def backfill_current_focus_for_user(db, user_id: str, dry_run: bool = True
     now = datetime.now(timezone.utc).isoformat()
     await db.coach_memory.update_one(
         {"user_id": user_id},
-        {"$set": {"learning.current_focus": top_pattern, "updated_at": now}},
+        {"$set": {"learning.current_focus": top_pattern, "learning.focus_source": "games", "updated_at": now}},
         upsert=True,
     )
     return {"user_id": user_id, "written": True, "old_focus": old_focus, "new_focus": top_pattern}
@@ -731,6 +734,7 @@ async def update_memory_after_game(
     if _new_focus:
         old_focus = memory.learning.current_focus
         memory.learning.current_focus = _new_focus
+        memory.learning.focus_source = "games"
         if old_focus and old_focus != _new_focus:
             if old_focus not in memory.learning.suggested_next:
                 memory.learning.suggested_next.append(old_focus)
@@ -1899,6 +1903,7 @@ async def backfill_coach_memory_from_imported_games(db, user_id: str) -> Dict:
         # If patterns detected, set one as current focus for coaching
         if patterns_detected:
             memory.learning.current_focus = patterns_detected[0]
+            memory.learning.focus_source = "games"
 
         # Save updated memory
         now = datetime.now(timezone.utc).isoformat()
