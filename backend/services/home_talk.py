@@ -18,7 +18,7 @@ shown on Home 2 and always labelled: what they say is not about the reader.
 import copy
 import functools
 import json
-import uuid
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -59,8 +59,8 @@ def start(name: str) -> Dict[str, Any]:
     talk = _practice().get(name)
     if not talk:
         raise CannotAnswer("there is no such talk")
-    # The id is new each visit, so the page starts the talk again.
-    return {"id": f"{name}:{uuid.uuid4().hex[:8]}", "sample_wording": True, "label": LABEL,
+    # The same id all day, so coming back to the tab doesn't start the talk again.
+    return {"id": f"{name}:{date.today().isoformat()}", "sample_wording": True, "label": LABEL,
             "turns": copy.deepcopy(talk["start"])}
 
 
