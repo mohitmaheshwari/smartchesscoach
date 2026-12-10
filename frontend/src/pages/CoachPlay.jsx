@@ -4511,7 +4511,7 @@ const CoachPlay = ({ user }) => {
   }
 
   // The coach just named a better move: point at it until the next one is made.
-  const namedMove = gameOver ? null : coachFlow.activeStripCoaching?.betterMove;
+  const namedMove = gameOver || openingVoice?.speaking ? null : coachFlow.activeStripCoaching?.betterMove;
   const betterMoveArrow = namedMove ? [[namedMove.from, namedMove.to, "green"]] : [];
 
   const lastCoachMoveInGame = [...(session?.move_history || [])]
