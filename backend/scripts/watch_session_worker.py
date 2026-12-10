@@ -23,7 +23,9 @@ One pass:
   4. write watch_sessions (one row per game), mark the queue row done, and add the
      game's cost to today's row in watch_spend (automatic and pressed apart).
 A build failure releases the row as failed with the error; it is not retried
-automatically (a person re-queues it). A built session is kept on disk under
+automatically (a person re-queues it). Trouble that is not the game's fault (a busy
+PC, a server being restarted) is waited out, and if it lasts the row goes back in the
+queue, MAX_REQUEUES times at most. A built session is kept on disk under
 LOG_DIR/pending until prod has it: if the write over ssh fails (the shared box
 is slow), the next pass sends it again instead of building it again.
 
@@ -61,6 +63,10 @@ sys.path.insert(0, str(BACKEND))
 from services.watch_session.picker import UnsupportedGame  # noqa: E402
 
 SSH = os.environ.get("WATCH_SSH", "root@72.60.204.176")
+# A dead connection is noticed in about 30 seconds. 2026-12-10: the line to the server dropped
+# for a moment, and calls already under way hung for four minutes each, a whole lesson with them.
+SSH_OPTS = ["-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=10",
+            "-o", "ServerAliveCountMax=3"]
 CONTAINER = os.environ.get("WATCH_CONTAINER", "chess-coach-backend")
 CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
 MAIA_PATH = os.environ.get("MAIA2_MODEL_PATH") or str(BACKEND / "maia2_models" / "rapid_model.pt")
@@ -88,6 +94,67 @@ LOCK_STALE_S = 120         # the lock is touched every 15 s; older than this, it
 WATCHER_LIFE_S = 3600      # the remote watcher ends itself after an hour; the worker starts a new one
 
 log = logging.getLogger("watch_session_worker")
+
+# 2026-12-10: four of six lessons failed, none because of the game. Three times a busy PC took
+# longer than python-chess's 10 s to start Stockfish; once the calls to the server hung.
+ENGINE_START_S = 60
+ENGINE_PAUSES_S = (5, 15)      # so three tries
+PROD_BACK_TRIES = 20           # every 10 s: a release restarting the container is back well inside this
+PROD_BACK_EVERY_S = 10
+RELEASE_TRIES = 3
+MAX_REQUEUES = 2               # each one may pay for the words again
+
+
+class TryAgainLater(RuntimeError):
+    """This PC or the server, not the game: the lesson goes back in the queue."""
+
+
+def temporary(exc: BaseException) -> bool:
+    import chess.engine
+    return isinstance(exc, (TryAgainLater, TimeoutError, subprocess.TimeoutExpired,
+                            chess.engine.EngineTerminatedError))
+
+
+def server_down(returncode: Any, stderr: str) -> bool:
+    """ssh itself failed (255), the container was stopped under the call (137, 143) or is not up."""
+    return returncode in (255, 137, 143) or any(
+        s in (stderr or "") for s in ("is not running", "is restarting", "No such container",
+                                      "Cannot connect to the Docker daemon"))
+
+
+def wait_for_server() -> bool:
+    """True once the container answers again; False if it never does."""
+    for n in range(PROD_BACK_TRIES):
+        try:
+            if subprocess.run(["ssh", *SSH_OPTS, SSH, f"docker exec {CONTAINER} true"], text=True,
+                              capture_output=True, timeout=60).returncode == 0:
+                return True
+        except subprocess.TimeoutExpired:
+            pass
+        if n == 0:
+            log.warning("the server is not answering; waiting for it")
+        time.sleep(PROD_BACK_EVERY_S)
+    return False
+
+
+def start_engine(path: str, hash_mb: int):
+    """A Stockfish that answered. A busy PC gets time and three tries."""
+    import chess.engine
+    for n in range(len(ENGINE_PAUSES_S) + 1):
+        e = None
+        try:
+            e = chess.engine.SimpleEngine.popen_uci(path, timeout=ENGINE_START_S)
+            e.configure({"Threads": 1, "Hash": hash_mb})
+            e.timeout = 10.0        # the long wait is for starting only
+            return e
+        except (TimeoutError, OSError, chess.engine.EngineError) as exc:
+            why = f"{type(exc).__name__}: {str(exc)[:200]}"
+            log.warning("Stockfish did not start (try %d): %s", n + 1, why)
+            if e is not None:
+                e.close()
+        if n < len(ENGINE_PAUSES_S):
+            time.sleep(ENGINE_PAUSES_S[n])
+    raise TryAgainLater(f"Stockfish did not start in {len(ENGINE_PAUSES_S) + 1} tries: {why}")
 
 
 # --- prod, over ssh ------------------------------------------------------------
@@ -216,10 +283,22 @@ emit({"ok": True})
 '''
 
 _REMOTE_RELEASE = _REMOTE_PRELUDE + r'''
-db.watch_queue.update_one({"game_id": PAYLOAD["game_id"], "status": "running"},
-                          {"$set": {"status": PAYLOAD.get("status", "failed"), "lease_until": None,
-                                    "last_error": str(PAYLOAD.get("error") or "")[:2000], "finished_at": now()}})
-emit({"ok": True})
+mine = {"game_id": PAYLOAD["game_id"], "status": "running"}
+error = str(PAYLOAD.get("error") or "")[:2000]
+status = PAYLOAD.get("status", "failed")
+again = False
+if status == "queued":
+    # Back in the queue, a few times only. "attempts" counts a student's presses against a
+    # limit, so a try that was not the game's fault is taken off it again.
+    again = db.watch_queue.update_one(
+        {**mine, "requeues": {"$not": {"$gte": int(PAYLOAD["max_requeues"])}}},
+        {"$set": {"status": "queued", "lease_until": None, "last_error": error},
+         "$inc": {"requeues": 1, "attempts": -1}}).modified_count == 1
+    status = "failed"
+if not again:
+    db.watch_queue.update_one(mine, {"$set": {"status": status, "lease_until": None, "last_error": error,
+                                              "finished_at": now(), "requeues": 0}})
+emit({"ok": True, "again": again})
 '''
 
 
@@ -278,7 +357,7 @@ class Watcher:
 
     def _start(self) -> None:
         code = base64.b64encode((_REMOTE_WATCH % {"life": WATCHER_LIFE_S, "poll": POLL_S}).encode()).decode()
-        cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", SSH,
+        cmd = ["ssh", *SSH_OPTS, SSH,
                f"docker exec -i {CONTAINER} python3 -u -c \"import base64;exec(base64.b64decode('{code}'))\""]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      text=True)
@@ -315,10 +394,14 @@ class Watcher:
 def remote(script: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Run a python snippet inside the prod container with a JSON payload; return its JSON."""
     encoded = base64.b64encode(json.dumps(payload, default=str).encode("utf-8")).decode("ascii")
-    cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", SSH, f"docker exec -i {CONTAINER} python3 -"]
-    proc = subprocess.run(cmd, input=script % {"payload": encoded}, text=True, capture_output=True, timeout=300)
+    cmd = ["ssh", *SSH_OPTS, SSH, f"docker exec -i {CONTAINER} python3 -"]
+    try:
+        proc = subprocess.run(cmd, input=script % {"payload": encoded}, text=True, capture_output=True, timeout=300)
+    except subprocess.TimeoutExpired as exc:
+        raise TryAgainLater("remote failed: no answer in 300 s") from exc
     if proc.returncode != 0:
-        raise RuntimeError(f"remote failed ({proc.returncode}): {proc.stderr.strip()[-800:]}")
+        kind = TryAgainLater if server_down(proc.returncode, proc.stderr) else RuntimeError
+        raise kind(f"remote failed ({proc.returncode}): {proc.stderr.strip()[-800:]}")
     for line in reversed(proc.stdout.splitlines()):
         if line.startswith("RESULT_JSON:"):
             return json.loads(line[len("RESULT_JSON:"):])
@@ -371,9 +454,10 @@ def openai_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
                                 "json_schema": {"name": "answer", "schema": strict_schema(schema), "strict": True}}}
     encoded = base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii")
     script = _REMOTE_OPENAI % {"payload": encoded, "timeout": OPENAI_TIMEOUT_S}
-    cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", SSH, f"docker exec -i {CONTAINER} python3 -"]
-    err = ""
+    cmd = ["ssh", *SSH_OPTS, SSH, f"docker exec -i {CONTAINER} python3 -"]
+    err, later = "", False
     for attempt in range(MODEL_TRIES):
+        down = False
         try:
             proc = subprocess.run(cmd, input=script, text=True, encoding="utf-8", capture_output=True,
                                   timeout=OPENAI_TIMEOUT_S + 60)
@@ -390,12 +474,23 @@ def openai_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
                 u = out.get("usage") or {}
                 cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
                 return ans, cost_usd(model, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), cached)
-            err = f"{out.get('relay_error')}: {out.get('body')}"
-        except (subprocess.TimeoutExpired, RuntimeError, ValueError, KeyError, IndexError) as e:
-            err = f"{type(e).__name__}: {str(e)[:300]}"
+            code = out.get("relay_error")
+            err = f"{code}: {out.get('body')}"
+            down = line is None and server_down(code, proc.stderr)
+            # A name is the relay's own network trouble; 429 and up is OpenAI too busy to answer.
+            later = down or isinstance(code, str) or (line is not None and (code == 429 or code >= 500))
+        except subprocess.TimeoutExpired as e:
+            err, down, later = f"TimeoutExpired: {str(e)[:300]}", True, True
+        except (RuntimeError, ValueError, KeyError, IndexError) as e:
+            err, later = f"{type(e).__name__}: {str(e)[:300]}", False
         log.warning("openai call failed (attempt %d): %s", attempt + 1, err.replace("\n", " ")[:300])
-        time.sleep(20 * (attempt + 1))
-    raise RuntimeError(f"openai call failed {MODEL_TRIES} times: {err[:500]}")
+        if attempt + 1 == MODEL_TRIES:
+            break
+        if not down:
+            time.sleep(20 * (attempt + 1))
+        elif not wait_for_server():
+            break
+    raise (TryAgainLater if later else RuntimeError)(f"openai call failed {MODEL_TRIES} times: {err[:500]}")
 
 
 # Every `claude -p` reads and rewrites the shared ~/.claude.json at start. 2026-12-09: eight
@@ -482,22 +577,22 @@ class Tools:
 
     def fresh_engine(self):
         """A new Stockfish per game: one that dies on a bad position never takes the next game with it."""
-        import chess.engine
         self.close()
-        self.eng = chess.engine.SimpleEngine.popen_uci(self.engine_path)
-        self.eng.configure({"Threads": 1, "Hash": 128})
+        self.eng = start_engine(self.engine_path, 128)
         return self.eng
 
     def fresh_pool(self, n: int = 0):
         """ENGINES new Stockfish processes per game, Threads=1 each, as fresh_engine was."""
-        import chess.engine
         from services.watch_session.pool import EnginePool
         self.close()
         engines = []
-        for _ in range(n or ENGINES):
-            e = chess.engine.SimpleEngine.popen_uci(self.engine_path)
-            e.configure({"Threads": 1, "Hash": 64})
-            engines.append(e)
+        try:
+            for _ in range(n or ENGINES):
+                engines.append(start_engine(self.engine_path, 64))
+        except TryAgainLater:
+            for e in engines:
+                e.close()
+            raise
         self.pool = EnginePool(engines)
         return self.pool
 
@@ -708,6 +803,25 @@ def claim(limit: int, game_id: Optional[str], every_s: int) -> List[Dict[str, An
     return rows
 
 
+def release(game_id: str, status: str, error: str) -> None:
+    """Give a claimed row back. If the server cannot be told, the row's lease runs out and the
+    queue takes it back by itself; it never stops the other rows."""
+    for _ in range(RELEASE_TRIES):
+        try:
+            out = remote(_REMOTE_RELEASE, {"game_id": game_id, "status": status, "error": error,
+                                           "max_requeues": MAX_REQUEUES})
+            if status == "queued":
+                log.info("%s %s", game_id, "is back in the queue" if out.get("again")
+                         else "failed: it has been queued again enough times")
+            return
+        except TryAgainLater as exc:
+            log.warning("could not release %s: %s", game_id, str(exc)[:200])
+            wait_for_server()
+        except Exception:  # noqa: BLE001
+            log.exception("could not release %s", game_id)
+            return
+
+
 def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -> None:
     """Build and send each claimed row. A failed build releases its row; it never stops the others."""
     for row in rows:
@@ -726,13 +840,12 @@ def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -
         except UnsupportedGame as exc:
             log.info("%s unsupported: %s", gid, exc)
             if not dry_run:
-                remote(_REMOTE_RELEASE, {"game_id": gid, "status": "unsupported", "error": str(exc)})
+                release(gid, "unsupported", str(exc))
             continue
         except Exception as exc:  # noqa: BLE001
             log.exception("build failed for %s", gid)
             if not dry_run:
-                remote(_REMOTE_RELEASE, {"game_id": gid, "status": "failed",
-                                         "error": f"{type(exc).__name__}: {exc}"})
+                release(gid, "queued" if temporary(exc) else "failed", f"{type(exc).__name__}: {exc}")
             continue
         log.info("%s -> %s stops, %s shown, $%.2f, %ss engine, %ss writer", gid, session["counts"]["stops"],
                  session["counts"]["shown"], session["cost_usd"], session["seconds"]["engine"],
