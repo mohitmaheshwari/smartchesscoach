@@ -38,6 +38,7 @@ import { useCoachFlow, INTERACTION_STATES, CLOCK_STATES } from "@/coachFlow";
 import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
 import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
+import OpeningLessonRoom from "@/components/coach/OpeningLessonRoom";
 import { openingPracticeFromSearch } from "@/lib/openingPractice";
 import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
@@ -110,6 +111,14 @@ const CoachPlay = ({ user }) => {
   // his own games. Read from the URL rather than from practiceMode state,
   // because the active-session check below runs before that state is set.
   const practiceFromUrl = searchParams.get("mode") === "practice";
+  // An opening lesson on this board, before any game starts.
+  const lessonFromUrl = searchParams.get("mode") === "lesson" ? searchParams.get("lesson") : null;
+  const [openingLesson, setOpeningLesson] = useState(() => (lessonFromUrl ? {
+    key: lessonFromUrl,
+    color: searchParams.get("color"),
+    objective: searchParams.get("objective"),
+  } : null));
+  const [startAfterLesson, setStartAfterLesson] = useState(false);
   // The game this URL names. `actuallyStartGame` stamps ?session=<id> into the
   // address bar the moment a game starts, so a reload, a bookmark or a link
   // the student sends himself names one specific game. Honoured below.
@@ -555,6 +564,9 @@ const CoachPlay = ({ user }) => {
     });
   }, []);
   const practiceGradedRef = useRef(false);
+  // The coach stopped a move before the practice move was made, so whatever
+  // is played next was not found without help.
+  const practiceWarnedRef = useRef(false);
 
   // Chat state (replaces popup modal)
   const [chatMessages, setChatMessages] = useState([]);
@@ -1040,6 +1052,7 @@ const CoachPlay = ({ user }) => {
       && (coachFlow.activeCoachingMoment || gameOver)
     ) {
       setCoachSheetOpen(true);
+      practiceWarnedRef.current = true;
     }
   }, [unifiedExperience, coachFlow.activeCoachingMoment, gameOver]);
   const unifiedHold = Boolean(
@@ -1439,6 +1452,7 @@ const CoachPlay = ({ user }) => {
     setSelectedColor(suggestion.to_move || "white");
     setPracticeVerdict(null);
     practiceGradedRef.current = false;
+    practiceWarnedRef.current = false;
   }, []);
 
   // Compute session reflection when game ends (Phase 1, 2026-07-09)
@@ -1537,6 +1551,7 @@ const CoachPlay = ({ user }) => {
           && !openingFromUrl
           && !trapFromUrl
           && !practiceFromUrl
+          && !lessonFromUrl
         ) {
           // Resume existing session -- but NOT when the player arrived here to
           // do one specific thing: an opening, a trap, or one position out of
@@ -1742,7 +1757,7 @@ const CoachPlay = ({ user }) => {
   }, [openingCorrectionCount, session?.session_id]);
   
   // Trigger coach to make a move (used after resume when it's coach's turn)
-  const triggerCoachMove = async (sessionId) => {
+  const triggerCoachMove = async (sessionId, fenBefore = null) => {
     setCoachThinking(true);
     setThinkingMessage("Coach is thinking...");
     
@@ -1760,6 +1775,13 @@ const CoachPlay = ({ user }) => {
         if (data.success) {
           setCurrentFen(data.current_fen);
           setIsPlayerTurn(data.is_player_turn);
+
+          if (fenBefore && data.coach_move) {
+            try {
+              const played = new Chess(fenBefore).move(data.coach_move);
+              highlightMove(played.from + played.to);
+            } catch { /* the board is right either way */ }
+          }
           
           if (data.coach_move && data.message) {
             toast.success(data.message || `Coach played ${data.coach_move}`);
@@ -1817,6 +1839,28 @@ const CoachPlay = ({ user }) => {
   const startGame = async (options) => {
     await actuallyStartGame(options);
   };
+
+  // From the lesson straight into a game that opens on it.
+  const playTheLesson = ({ fen, userColor, lesson, objective }) => {
+    setPracticeMode(true);
+    setPracticePosition({
+      fen, userColor, source: "opening_practice", gameId: null,
+      openingPractice: { lesson, objective },
+    });
+    setSelectedColor(userColor);
+    setGameMode("coach");
+    setStartAfterLesson(true);
+  };
+  useEffect(() => {
+    if (!startAfterLesson) return;
+    setStartAfterLesson(false);
+    startGameRef.current?.({ gameMode: "coach" });
+  }, [startAfterLesson]);
+  // The lesson is over once its game begins, or when today's coached game is
+  // used up: the start screen is where that is explained.
+  useEffect(() => {
+    if (gameStarted || upgradeInfo) setOpeningLesson(null);
+  }, [gameStarted, upgradeInfo]);
 
   // Long-lived listeners and timers call only callbacks from the latest
   // committed render. Publishing here avoids both first-render closures and
@@ -2067,6 +2111,11 @@ const CoachPlay = ({ user }) => {
       const newUrl = `/play-with-coach?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}`;
       console.log("[CoachPlay] Setting URL to:", newUrl);
       window.history.replaceState({ gameMode: effectiveGameMode, sessionId: data.session?.session_id }, '', newUrl);
+
+      // A lesson can hand over a position where the coach is the one to move.
+      if (data.session?.experience_version === "unified_v1" && practiceMode && !data.is_player_turn) {
+        triggerCoachMove(data.session.session_id, validFen);
+      }
 
       // Clear all coaching state at game start (especially important for Play Mode)
       setCoachArrows([]);
@@ -3000,7 +3049,7 @@ const CoachPlay = ({ user }) => {
             seconds: timeSpent,
             session_id: sessionId,
             target_moves: practicePosition.targetMoves || null,
-            assistance: practicePosition.hint ? "hint_shown" : "none",
+            assistance: practicePosition.hint || practiceWarnedRef.current ? "hint_shown" : "none",
           }),
         })
           .then((res) => (res.ok ? res.json() : null))
@@ -4387,6 +4436,24 @@ const CoachPlay = ({ user }) => {
     );
   }
 
+  if (!gameStarted && openingLesson && unifiedExperience) {
+    return (
+      <OpeningLessonRoom
+        user={user}
+        lessonKey={openingLesson.key}
+        color={openingLesson.color}
+        objective={openingLesson.objective}
+        starting={loading || startAfterLesson}
+        onPlay={playTheLesson}
+        onPlayAnyway={() => {
+          setOpeningLesson(null);
+          startGame({ gameMode: "coach" });
+        }}
+        onExit={() => navigate("/home")}
+      />
+    );
+  }
+
   // Play vs Human: a real Lichess opponent on this board. A section of Play
   // with Coach rather than its own page, so setup/board/sidebar stay in one
   // flow. Self-contained on purpose: nothing in the coach game needs to know
@@ -4702,6 +4769,12 @@ const CoachPlay = ({ user }) => {
             summary={summary}
             moveHistory={session?.move_history}
             userColor={selectedColor}
+            practiceObjective={practiceMode ? practicePosition : null}
+            practiceVerdict={practiceMode ? practiceVerdict : null}
+            threat={
+              isPlayerTurn && session?.coach_threat?.fen === currentFen
+                ? session.coach_threat.text : null
+            }
             helpAnswer={unifiedHelp}
             helpLoading={unifiedHelpLoading}
             onDismissHelp={() => setUnifiedHelp(null)}

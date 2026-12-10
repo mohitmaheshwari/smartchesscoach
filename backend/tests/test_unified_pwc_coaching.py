@@ -191,14 +191,78 @@ async def test_why_did_you_play_that_is_always_answered():
 @pytest.mark.parametrize("caption,left", [
     ("Qa5 was a small mistake. Nb6 was better. 6 of your pieces are still on "
      "your side of the board.", "Qa5 was a small mistake. Nb6 was better."),
-    ("Qa5 was a mistake. Nb6 was better \u2014 6 of your pieces are still on "
-     "your side of the board.", "Qa5 was a mistake. Nb6 was better."),
+    ("Qa5 was a mistake. Nb6 was better. Their rooks can see each other; "
+     "yours cannot yet.", "Qa5 was a mistake. Nb6 was better."),
     # Nothing but the move's own name is left: there is nothing to say.
-    ("Qa5. 6 of your pieces are still on your side of the board.", ""),
+    ("Qa5. Your rook on f8 has very little room.", ""),
+    ("Qa5. You still have 3 pieces waiting at home \u2014 bring them out.", ""),
     ("Qa5 leaves your knight alone.", "Qa5 leaves your knight alone."),
 ])
-def test_counting_the_pieces_at_home_is_never_the_reason(caption, left):
-    assert unified._without_the_piece_count(caption, "Qa5") == left
+def test_what_is_true_of_any_position_is_never_the_reason(caption, left):
+    assert unified._without_board_state(caption, "Qa5") == left
+
+
+@pytest.mark.parametrize("rule", [
+    "R_FALLBACK\u2192R_PROMOTED_opening_intro", "R15_good_move", "R03_aligned_pieces",
+])
+def test_reading_the_students_own_move_back_is_not_coaching(rule):
+    """2026-12-10: "Bg4. Moves the bishop to g4 and attacks the knight on e2",
+    said while the student's bishop had just been attacked."""
+    described = {**VERIFIED, "rule_name": rule,
+                 "caption": "Bg4. Moves the bishop to g4."}
+    slip = {"eval_before": 0.2, "eval_after": -1.1, "cp_loss": 130}
+    assert _select(caption=described)["layer"] == "silent"
+    assert _select(caption=described, eval_result=slip)["layer"] == "silent"
+    assert _select()["layer"] == "advisory"
+
+
+def _game(*moves, fen=chess.STARTING_FEN, student="black", **over):
+    board, history = chess.Board(fen), []
+    for san in moves:
+        before, by_student = board.fen(), (
+            (board.turn == chess.WHITE) == (student == "white"))
+        move = board.push_san(san)
+        history.append({"move": san, "uci": move.uci(), "fen_before": before,
+                        "by": "player" if by_student else "coach"})
+    return {"experience_version": "unified_v1", "game_mode": "coach",
+            "status": "active", "user_color": student,
+            "move_history": history, "current_fen": board.fen(), **over}
+
+
+ATTACKED = "r2q1rk1/pp1n1ppp/2p1bn2/3p4/3P4/2N1P3/PP3PPP/R1BQ1RK1 w - - 0 12"
+LINE = ("Qd3", "Re8", "Bd2", "Nb6", "Ne2", "Bg4", "f3")
+
+
+def test_the_coach_says_what_its_move_threatens():
+    game = _game(*LINE, fen=ATTACKED)
+    assert unified.coach_threat_for_player(game) == {
+        "fen": game["current_fen"],
+        "text": "I'm attacking your bishop on g4 now.",
+    }
+
+
+@pytest.mark.parametrize("over", [
+    {"evidence_mode": "checkpoint_unassisted"},
+    {"game_mode": "play"},
+    {"status": "completed"},
+    {"experience_version": "legacy"},
+    {"current_fen": chess.STARTING_FEN},
+    {"move_history": []},
+])
+def test_the_coach_keeps_a_threat_to_itself(over):
+    assert unified.coach_threat_for_player(
+        _game(*LINE, fen=ATTACKED, **over)) is None
+
+
+def test_a_quiet_move_threatens_nothing():
+    game = _game("Qd3", fen=ATTACKED)
+    assert unified.coach_threat_for_player(game) is None
+
+
+def test_a_threat_of_checkmate_is_said_first():
+    game = _game("e4", "e5", "Qh5", "Nc6", "Bc4")
+    assert unified.coach_threat_for_player(game)["text"] == (
+        "Careful: I'm threatening checkmate.")
 
 
 @pytest.mark.asyncio

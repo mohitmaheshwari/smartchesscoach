@@ -78,7 +78,11 @@ jest.mock("@/components/coach/SessionReflectionCard", () => ({ sessionId, reflec
   <div data-testid="reflection-card">{sessionId}:{reflection?.title || "reflection"}</div>
 ), { virtual: true });
 jest.mock("framer-motion", () => ({
-  motion: new Proxy({}, { get: () => ({ children, ...props }) => <div {...props}>{children}</div> }),
+  // One component for every motion.x: a new one per read would remount
+  // everything inside it on every render.
+  motion: ((plain) => new Proxy({}, { get: () => plain }))(
+    ({ children, ...props }) => <div {...props}>{children}</div>
+  ),
 }));
 jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() },
@@ -822,7 +826,7 @@ describe("CoachPlay lifecycle ownership", () => {
     await flush();
 
     expect(toastInfo).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("one clear takeaway");
+    expect(container.textContent).toContain("I’m checking the moment that will help most");
   });
 });
 

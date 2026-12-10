@@ -204,6 +204,13 @@ ASK_OWN = "This spot is from your own games. What is the stronger move?"  # allo
 ASK_OPENING = "Play on from here. I will not always choose the usual move."
 
 
+def _ask(practice: Mapping[str, Any]) -> str:
+    """The first words of a practice with no one decision behind it."""
+    if chess.Board(practice["fen"]).fullmove_number > 1:
+        return ASK_OPENING
+    return f"Let’s play it. I’m {'Black' if practice['user_color'] == 'white' else 'White'}."
+
+
 async def _prepare(db, user_id: str, practice: Dict[str, Any]) -> Dict[str, Any]:
     """Filled once, on the first look: the objective behind the position and
     the replies this student has really met."""
@@ -365,6 +372,10 @@ def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
     last = next((m for m in reversed(history) if m.get("by") == "coach"), None)
     if last is None:
         return None
+    if history[0] is last and "x" in str(last.get("move") or ""):
+        # The practice opened just after the student's own capture: this is
+        # the other half of a swap they chose, not something they lost.
+        return None
     before = _pos(last.get("fen_before"))
     index = _index(practice.get("lesson_key"))
     step = (index.get(before) or {}).get(last.get("uci"))
@@ -378,9 +389,6 @@ def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
     if "x" in str(last.get("move") or ""):
         return said
     parts = []
-    if not brief and any(r.get("pos") == before and r.get("uci") == last.get("uci")
-                         for r in practice.get("replies") or []):
-        parts.append("You have met this reply in your own games.")
     # The lesson speaks from its own side of the board, so its words about
     # the opponent are only right for a student on that side.
     if step and own_side:
@@ -428,7 +436,9 @@ async def card(db, session: Mapping[str, Any], want_hint: bool = False) -> Optio
             told = f"{told} {grade['allows']}"
     return {
         "title": plain(lesson.get("name")) or "Your opening",
-        "ask": None if (session.get("move_history") or []) else (ASK_OWN if own else ASK_OPENING),
+        "ask": None if (session.get("move_history") or []) or _to_move(
+            chess.Board(practice["fen"])) != practice["user_color"] else (
+                ASK_OWN if own else _ask(practice)),
         "can_hint": bool(own and practice.get("hint") and not move and not practice.get("hint_used")),
         "hint": practice.get("hint") if practice.get("hint_used") and not move else None,
         # It is about the first move, so it goes when the second one is made.

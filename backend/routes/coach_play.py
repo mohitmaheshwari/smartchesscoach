@@ -1194,6 +1194,14 @@ async def get_coach_play_state(
     except Exception as _moment_error:
         logger.warning(f"session moment projection failed: {_moment_error}")
 
+    try:
+        from services.unified_pwc_coaching import coach_threat_for_player
+
+        if isinstance(state.get("session"), dict):
+            state["session"]["coach_threat"] = coach_threat_for_player(session_doc)
+    except Exception as _threat_error:
+        logger.warning(f"coach threat failed: {_threat_error}")
+
     return state
 
 

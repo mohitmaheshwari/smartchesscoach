@@ -21,6 +21,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import LichessBoard from "@/components/LichessBoard";
 
 import LiveSearchBoard from "./LiveSearchBoard";
+import ResignConfirm from "./ResignConfirm";
 import {
   MoveList,
   MoveNav,
@@ -114,6 +115,7 @@ export default function PlayVsHuman({ onExit }) {
   // The result pop-up shows once per game and then stays shut. The same
   // result keeps standing in the sidebar, so dismissing it costs nothing.
   const [resultSeen, setResultSeen] = useState(false);
+  const [askResign, setAskResign] = useState(false);
   // True only while we are still asking Lichess what the game was worth.
   const [ratingPending, setRatingPending] = useState(false);
 
@@ -546,6 +548,11 @@ export default function PlayVsHuman({ onExit }) {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-5">
+      <ResignConfirm
+        open={askResign && !finished}
+        onOpenChange={setAskResign}
+        onResign={() => { setAskResign(false); act("/resign"); }}
+      />
       {finished && !resultSeen && (
         <ResultModal
           game={game}
@@ -632,7 +639,7 @@ export default function PlayVsHuman({ onExit }) {
                 Offer draw
               </button>
               <button
-                onClick={() => act("/resign")}
+                onClick={() => setAskResign(true)}
                 disabled={busy}
                 data-testid="live-resign"
                 className="rounded-lg border border-rose-500/50 px-3 py-1.5 text-sm text-rose-400 hover:bg-rose-500/10"

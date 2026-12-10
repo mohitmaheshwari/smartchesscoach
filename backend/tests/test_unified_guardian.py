@@ -103,12 +103,12 @@ def test_a_blunder_with_nothing_to_point_at_is_not_stopped(monkeypatch):
     """The board proves no danger, so there is nothing true to warn about.
     The verified caption is still said, once the move has been played."""
     response = _run(monkeypatch, fen=chess.STARTING_FEN, uci="a2a3", caption={
-        **CAPTION, "caption": "a3 was a bad mistake. e4 was better."})
+        **CAPTION, "caption": "a3 was a bad mistake. e4 was better — it frees your bishop."})
     assert response["shouldAutoCommit"] is True
     assert response["coachingMoment"] is None
     assert response["coachingDecision"]["layer"] == "advisory"
     assert response["coachingDecision"]["text"] == (
-        "a3 was a bad mistake. e4 was better.")
+        "a3 was a bad mistake. e4 was better — it frees your bishop.")
 
 
 def test_a_stop_never_carries_the_better_move_anywhere(monkeypatch):

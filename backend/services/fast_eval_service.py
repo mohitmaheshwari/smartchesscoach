@@ -18,7 +18,7 @@ import chess.engine
 import logging
 import time
 import threading
-from typing import Optional, Dict, Tuple
+from typing import List, Optional, Dict, Tuple
 from config import STOCKFISH_PATH
 
 logger = logging.getLogger(__name__)
@@ -102,6 +102,8 @@ def fast_eval(
             "depth": int,
             "nodes": int,
             "elapsed_ms": float,
+            "line_played": [SAN],  # what the search expects after the move
+            "line_best": [SAN],    # the best move and what follows it
         }
     """
     start = time.monotonic()
@@ -117,14 +119,15 @@ def fast_eval(
         engine = _get_engine()
 
         # ─── EVAL BEFORE (use cache or quick compute) ─────
-        best_move_san = ""
+        best_move_san, line_best = "", []
         if cached_eval_before is not None:
             eval_before = cached_eval_before
         else:
             # One search answers both "how was it before?" and "what was
             # best?", so a caller without a cached score pays no extra pass.
-            eval_before, best_move_san = _quick_eval_and_best(
+            eval_before, line_best = _quick_eval_and_line(
                 engine, board_before, PASS_A_NODES)
+            best_move_san = line_best[0] if line_best else ""
 
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
@@ -137,38 +140,41 @@ def fast_eval(
         board_after = board_before.copy()
         board_after.push(move)
 
-        eval_after = _quick_eval(engine, board_after, PASS_A_NODES)
+        eval_after, line_played = _quick_eval_and_line(engine, board_after, PASS_A_NODES)
 
         # ─── BEST MOVE ─────
         if not best_move_san:
             try:
                 info_best = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_A_NODES))
                 if info_best.get("pv"):
-                    best_move_san = board_before.san(info_best["pv"][0])
+                    line_best = _line_san(board_before, info_best["pv"])
+                    best_move_san = line_best[0]
             except Exception:
                 pass
 
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
-            return _build_result(eval_before, eval_after, best_move_san, side_to_move, 8, PASS_A_NODES, elapsed)
+            return {**_build_result(eval_before, eval_after, best_move_san, side_to_move, 8, PASS_A_NODES, elapsed),
+                    "line_played": line_played, "line_best": line_best}
 
         # ─── PASS B: Only if risky ─────
         cp_loss_raw = _compute_cp_loss(eval_before, eval_after, side_to_move)
 
         if cp_loss_raw >= 80:  # Looks like a mistake — verify deeper
-            eval_after_deep = _quick_eval(engine, board_after, PASS_B_NODES)
-            eval_after = eval_after_deep
+            eval_after, line_played = _quick_eval_and_line(engine, board_after, PASS_B_NODES)
 
             # Re-eval best move deeper too
             try:
                 info_deep = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_B_NODES))
                 if info_deep.get("pv"):
-                    best_move_san = board_before.san(info_deep["pv"][0])
+                    line_best = _line_san(board_before, info_deep["pv"])
+                    best_move_san = line_best[0]
             except Exception:
                 pass
 
         elapsed = (time.monotonic() - start) * 1000
-        return _build_result(eval_before, eval_after, best_move_san, side_to_move, 10, PASS_B_NODES, elapsed)
+        return {**_build_result(eval_before, eval_after, best_move_san, side_to_move, 10, PASS_B_NODES, elapsed),
+                "line_played": line_played, "line_best": line_best}
 
     except chess.engine.EngineTerminatedError:
         logger.warning("Fast eval: engine crashed, restarting")
@@ -190,24 +196,24 @@ def _white_pawns(info: Dict) -> float:
     return cp / 100.0 if cp is not None else 0.0
 
 
-def _quick_eval(engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int) -> float:
-    """Get eval in centipawns/100 (from White's perspective)."""
-    try:
-        return _white_pawns(engine.analyse(board, chess.engine.Limit(nodes=nodes)))
-    except Exception:
-        return 0.0
+def _line_san(board: chess.Board, pv: List[chess.Move]) -> List[str]:
+    """The first few moves of a search's own line, as SAN."""
+    board, out = board.copy(stack=False), []
+    for move in pv[:4]:
+        out.append(board.san(move))
+        board.push(move)
+    return out
 
 
-def _quick_eval_and_best(
+def _quick_eval_and_line(
     engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int,
-) -> Tuple[float, str]:
-    """`_quick_eval`, plus the best move (SAN, or "") the same search found."""
+) -> Tuple[float, List[str]]:
+    """Eval in centipawns/100 (White's perspective), and the line behind it."""
     try:
         info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
-        pv = info.get("pv")
-        return _white_pawns(info), (board.san(pv[0]) if pv else "")
+        return _white_pawns(info), _line_san(board, info.get("pv") or [])
     except Exception:
-        return 0.0, ""
+        return 0.0, []
 
 
 def _compute_cp_loss(eval_before: float, eval_after: float, side_to_move: chess.Color) -> int:
