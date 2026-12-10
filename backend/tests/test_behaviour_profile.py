@@ -161,22 +161,25 @@ def test_the_conversion_sentence_does_not_blame_luck_or_the_opponent():
     assert not re.search(r"\d", high)
 
 
-def test_a_player_in_the_middle_of_everything_still_gets_a_profile():
-    """Every trait inside the middle half is a real answer, not an empty one.
-    Measured on production: 3 of 48 players land here, and one of them has
-    21,126 observed moves -- showing him a blank page would be the worst
-    outcome for the most engaged user we have."""
+def test_a_player_in_the_middle_of_everything_is_told_nothing_here():
+    """Measured on production, 3 of 48 players sit inside the middle half on
+    every trait, and one of them has 21,126 observed moves. He used to be
+    told "Nothing about how you play stands out at either end", which Mohit
+    banned by name (brief, 10 Dec): it teaches nothing and reads as a
+    verdict on the person. The card is left out instead, and what his games
+    DO show reaches him through the objective and his own moments."""
     middles = {}
     for trait, (low, high) in CUTS.items():
         middles[trait] = (low + high) / 2
     profile = build_profile(middles, **ENOUGH)
-    assert profile["measured"] is True
-    assert len(profile["lines"]) == 1
-    assert profile["lines"][0]["trait"] == "balanced"
+    assert profile["lines"] == []
+    for line in profile["lines"]:
+        assert "stands out" not in line["sentence"]
 
 
-def test_the_balanced_line_never_appears_alongside_a_real_one():
-    """It is the answer when there is nothing at an end, not an extra line."""
+def test_a_trait_that_does_speak_is_still_spoken():
+    """Positive control: the card is dropped when there is nothing to say,
+    not whenever a trait sits in the middle."""
     traits = dict(_at("thinks_long", "high"))
     lines = build_profile(traits, **ENOUGH)["lines"]
     assert [l["trait"] for l in lines] == ["thinks_long"]

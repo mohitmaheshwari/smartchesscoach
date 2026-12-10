@@ -196,7 +196,27 @@ def test_family_sentences_stay_short_and_plain():
 def test_an_empty_week_says_so_plainly():
     out = svc.render_report(svc.summarise_week([], []), child_name="Rohan")
     assert out["sections"][0]["lines"] == ["Rohan did not play this week."]
-    assert out["sections"][1]["headline"] == "No habit stood out this week."
+
+
+def test_no_habit_means_no_habit_section_rather_than_an_empty_one():
+    """"No habit stood out this week", under an eyebrow promising a habit,
+    teaches a family nothing. The report leaves the space out and still ends
+    on something to do (ad, 10 Dec)."""
+    out = svc.render_report(svc.summarise_week([], []), child_name="Rohan")
+    assert [s for s in out["sections"] if s["kind"] == "habit"] == []
+    for text in _strings(out):
+        assert "stood out" not in text
+    question = [s for s in out["sections"] if s["kind"] == "question"][0]
+    assert question["headline"] == "Before you move, can that piece be taken?"
+
+
+def test_a_habit_the_coach_did_see_is_still_reported():
+    """Positive control: the section is dropped when there is nothing to say,
+    not whenever it is inconvenient."""
+    out = svc.render_report(_full_week(), child_name="Rohan")
+    habit = [s for s in out["sections"] if s["kind"] == "habit"][0]
+    assert habit["eyebrow"] == "The habit we saw this week"
+    assert habit["boards"]
 
 
 def test_the_coach_sees_why_a_child_needs_them():
@@ -254,7 +274,10 @@ def test_homework_verdict(fen, color, pawns, expected):
 def test_imported_but_unread_games_are_not_called_clean():
     week = svc.summarise_week([_game("g1"), _game("g2")], [])
     out = svc.render_report(week, child_name="Rohan")
-    assert out["sections"][1]["headline"] == "The games are still being read."
+    unread = [s for s in out["sections"] if s["kind"] == "habit"][0]
+    assert unread["headline"] == "The games are still being read."
+    # Not under an eyebrow promising a habit: nobody has looked yet.
+    assert unread["eyebrow"] == "This week's games"
     given = {"consent": {"status": "given"}, "lichess_username": "x"}
     assert svc.needs_coach(given, week, "none") is None
 

@@ -311,6 +311,33 @@ def test_leaving_the_lesson_is_an_objective_only_when_it_costs():
     assert cheap == []
 
 
+def _surprise_walk(answers):
+    """Black meets 5.Ng5 in three games; (answer, what it cost) for each."""
+    games = [_game(i, "Scotch Game", "black", pgn=SCOTCH_PGN) for i in (1, 2, 3)]
+    board = chess.Board(SCOTCH_FEN)
+    board.push_san("Ng5")
+    rows = [{"game_id": f"g{i}", "stockfish_analysis": {"move_evaluations": [
+        {"fen_before": board.fen(), "move": mv, "best_move": "d5", "cp_loss": cp,
+         "is_opponent_move": False}]}} for i, (mv, cp) in enumerate(answers, 1)]
+    db = _DB(games=games)
+    db.game_analyses = _Coll(rows)
+    grouped = oc.group_games(games)
+    return asyncio.run(oc.walked_objectives(
+        db, "u1", grouped["families"], {f"g{i}": NOW for i in (1, 2, 3)}, 1200))
+
+
+def test_a_good_answer_is_not_blamed_for_a_bad_one_in_the_same_spot():
+    if not oc.lesson_index("scotch_game"):
+        pytest.skip("scotch lesson not publishable in this checkout")
+    # Answered well twice and badly once: nothing to teach about the good move.
+    assert _surprise_walk([("Be7", 5), ("Be7", 5), ("h6", 600)]) == []
+    # No usual answer: the one that cost is taught, from the game it was in.
+    found = _surprise_walk([("Be7", 5), ("Qe7", 10), ("h6", 600)])
+    assert [o["played_san"] for o in found] == ["h6"]
+    assert found[0]["example_game_id"] == "g3" and found[0]["review_url"].startswith("/game/g3")
+    assert found[0]["played_games"] == 1 and found[0]["avg_cost"] == 600
+
+
 # ── what the player reads: plain English, no numbers (Mohit, 2026-09-25) ────
 
 import re  # noqa: E402
