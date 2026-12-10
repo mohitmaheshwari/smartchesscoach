@@ -12,6 +12,8 @@ import re
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 
+from services.move_clock import VERY_LOW_CLOCK_SECONDS
+
 
 @dataclass
 class MoveTime:
@@ -21,9 +23,14 @@ class MoveTime:
     san: str  # Move in SAN notation
     clock_after: float  # Seconds remaining after move
     time_spent: float  # Seconds spent on this move
-    is_time_pressure: bool  # True if <30s remaining
+    is_time_pressure: bool  # True if <30s on the clock when the move was started
     is_rushed: bool  # True if <5s spent on move
     is_slow: bool  # True if >60s spent on move
+    clock_before: Optional[float] = None  # Seconds left when the player began to think
+
+
+def _low(clock: Optional[float]) -> bool:
+    return clock is not None and clock < VERY_LOW_CLOCK_SECONDS
 
 
 def parse_clock_time(clock_str: str) -> float:
@@ -98,8 +105,10 @@ def extract_time_data_from_pgn(pgn: str) -> Dict:
     moves = []
     move_pattern = r'(\d+)\.\s*(\S+)\s*(?:\{[^}]*\[%clk ([0-9:\.]+)\][^}]*\})?\s*(?:(\S+)\s*(?:\{[^}]*\[%clk ([0-9:\.]+)\][^}]*\})?)?'
     
-    prev_white_clock = initial_time
-    prev_black_clock = initial_time
+    # None, not 0, when the PGN has no readable time control: an unknown clock
+    # must never read as an empty one.
+    prev_white_clock = initial_time or None
+    prev_black_clock = initial_time or None
     
     for match in re.finditer(move_pattern, moves_section):
         move_num = int(match.group(1))
@@ -116,7 +125,8 @@ def extract_time_data_from_pgn(pgn: str) -> Dict:
         if white_move and white_clock_str:
             white_clock = parse_clock_time(white_clock_str)
             # Time spent = previous clock - current clock + increment (if any)
-            time_spent = max(0, prev_white_clock - white_clock + increment)
+            time_spent = (max(0, prev_white_clock - white_clock + increment)
+                          if prev_white_clock is not None else 0)
             
             moves.append(MoveTime(
                 move_number=move_num,
@@ -124,7 +134,8 @@ def extract_time_data_from_pgn(pgn: str) -> Dict:
                 san=white_move,
                 clock_after=white_clock,
                 time_spent=time_spent,
-                is_time_pressure=white_clock < 30,
+                is_time_pressure=_low(prev_white_clock),
+                clock_before=prev_white_clock,
                 is_rushed=time_spent < 5 and move_num > 5,  # Allow fast opening moves
                 is_slow=time_spent > 60,
             ))
@@ -133,7 +144,8 @@ def extract_time_data_from_pgn(pgn: str) -> Dict:
         # Black's move
         if black_move and black_clock_str and black_move not in ['1-0', '0-1', '1/2-1/2', '*']:
             black_clock = parse_clock_time(black_clock_str)
-            time_spent = max(0, prev_black_clock - black_clock + increment)
+            time_spent = (max(0, prev_black_clock - black_clock + increment)
+                          if prev_black_clock is not None else 0)
             
             moves.append(MoveTime(
                 move_number=move_num,
@@ -141,7 +153,8 @@ def extract_time_data_from_pgn(pgn: str) -> Dict:
                 san=black_move,
                 clock_after=black_clock,
                 time_spent=time_spent,
-                is_time_pressure=black_clock < 30,
+                is_time_pressure=_low(prev_black_clock),
+                clock_before=prev_black_clock,
                 is_rushed=time_spent < 5 and move_num > 5,
                 is_slow=time_spent > 60,
             ))
@@ -171,7 +184,7 @@ def extract_time_data_from_pgn(pgn: str) -> Dict:
     
     # Find critical time decisions
     time_pressure_moves = [
-        {"move_number": m.move_number, "san": m.san, "clock": m.clock_after, "time_spent": m.time_spent}
+        {"move_number": m.move_number, "san": m.san, "clock": m.clock_before, "time_spent": m.time_spent}
         for m in moves if m.is_time_pressure
     ]
     
@@ -191,6 +204,8 @@ def extract_time_data_from_pgn(pgn: str) -> Dict:
                 "color": m.color,
                 "san": m.san,
                 "clock_after": round(m.clock_after, 1),
+                "clock_before": (round(m.clock_before, 1)
+                                 if m.clock_before is not None else None),
                 "time_spent": round(m.time_spent, 1),
                 "is_time_pressure": m.is_time_pressure,
                 "is_rushed": m.is_rushed,
@@ -217,6 +232,7 @@ def get_time_context_for_move(
         {
             "time_spent": 3.5,
             "clock_after": 245.0,
+            "clock_before": 248.5,
             "is_time_pressure": False,
             "is_rushed": True,
             "time_category": "rushed" | "normal" | "long_think" | "time_pressure",
@@ -238,6 +254,7 @@ def get_time_context_for_move(
     
     time_spent = target_move["time_spent"]
     clock_after = target_move["clock_after"]
+    clock_before = target_move.get("clock_before")
     is_time_pressure = target_move["is_time_pressure"]
     is_rushed = target_move["is_rushed"]
     is_slow = target_move["is_slow"]
@@ -245,7 +262,7 @@ def get_time_context_for_move(
     # Categorize
     if is_time_pressure:
         category = "time_pressure"
-        insight = f"You had only {clock_after:.0f}s left - time pressure affected this decision"
+        insight = f"You had only {clock_before:.0f}s left when you made this move"
     elif is_rushed:
         category = "rushed"
         insight = f"You spent only {time_spent:.1f}s on this move - too fast for a critical position"
@@ -260,6 +277,7 @@ def get_time_context_for_move(
         "has_data": True,
         "time_spent": time_spent,
         "clock_after": clock_after,
+        "clock_before": clock_before,
         "is_time_pressure": is_time_pressure,
         "is_rushed": is_rushed,
         "is_slow": is_slow,

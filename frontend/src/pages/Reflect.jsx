@@ -1479,7 +1479,7 @@ const Reflect = ({ user }) => {
                               }`}>
                                 <Clock className="w-3 h-3" />
                                 <span>
-                                  {timeContext.time_category === 'time_pressure' && `Only ${Math.round(timeContext.clock_after)}s left`}
+                                  {timeContext.time_category === 'time_pressure' && `Only ${Math.round(timeContext.clock_before ?? timeContext.clock_after)}s left`}
                                   {timeContext.time_category === 'rushed' && `Spent ${timeContext.time_spent.toFixed(1)}s on this move`}
                                   {timeContext.time_category === 'long_think' && `Thought for ${Math.round(timeContext.time_spent)}s`}
                                   {timeContext.time_category === 'normal' && `${timeContext.time_spent.toFixed(1)}s spent`}

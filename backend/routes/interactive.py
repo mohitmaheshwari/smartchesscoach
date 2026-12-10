@@ -327,7 +327,7 @@ async def analyze_move_cognitive_gap(
             tc = get_time_context_for_move(time_data, move_number, game.get("user_color", "white"))
             if tc.get("has_data"):
                 time_spent = tc.get("time_spent")
-                clock_remaining = tc.get("clock_after")
+                clock_remaining = tc.get("clock_before")
 
     # Perform cognitive gap analysis
     gap_result = analyze_cognitive_gap(
