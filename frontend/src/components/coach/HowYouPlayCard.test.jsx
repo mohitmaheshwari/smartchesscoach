@@ -89,16 +89,14 @@ test("a failed request costs the page nothing", async () => {
   expect(container.querySelector('[data-testid="how-you-play-card"]')).toBeNull();
 });
 
-test("the balanced answer still renders, because a blank page is worse", async () => {
-  /** Three of 48 players sit in the middle half on all seven traits, and one of
-   *  them has 21,126 observed moves. "Nothing stands out" is a real answer. */
-  respond({
-    measured: true,
-    lines: [{
-      trait: "balanced",
-      sentence: "Nothing about how you play stands out at either end.",
-    }],
-  });
+test("a player with no trait at either end gets no card, not a verdict", async () => {
+  /** Three of 48 players sit in the middle half on all seven traits. They
+   *  used to be told "Nothing about how you play stands out at either end",
+   *  which Mohit banned by name (brief, 10 Dec). The server now sends no
+   *  lines, and a card with nothing to say does not render; what those games
+   *  do show reaches them through the objective and their own moments. */
+  respond({ measured: true, lines: [] });
   await render();
-  expect(container.textContent).toContain("stands out at either end");
+  expect(container.querySelector('[data-testid="how-you-play-card"]')).toBeNull();
+  expect(container.textContent).toBe("");
 });

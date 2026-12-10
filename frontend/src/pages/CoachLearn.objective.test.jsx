@@ -148,6 +148,22 @@ describe("Learn names one objective", () => {
     expect(text()).not.toMatch(/more of your games are read/);
   });
 
+  test("no opening file means no opening section, not a line about its absence", () => {
+    /* 54 of 83 students have no opening habit, some with hundreds of games
+       read. They used to meet "No opening habit stands out in your games
+       yet" under a heading promising an opening file; Mohit banned that
+       sentence (brief, 10 Dec). The page shows what it does have. */
+    render(file({ openings: [] }));
+    expect(find("coach-learn-openings")).toBeNull();
+    expect(text()).not.toMatch(/stands out/);
+    expect(text()).toContain("Not answering an attack on the king");
+  });
+
+  test("an opening file the coach does have is still shown", () => {
+    render(file({ openings: [{ side: "white", line: "Italian", idea: "d3" }] }));
+    expect(find("coach-learn-openings")).not.toBeNull();
+  });
+
   test("with no objective at all the page still shows the habit it has", () => {
     render(file({ objective: null }));
     expect(text()).toContain("Not answering an attack on the king");

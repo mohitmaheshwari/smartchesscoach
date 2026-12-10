@@ -168,15 +168,15 @@ export default function CoachLearn({ user }) {
                 )}
               </Section>
 
-              <Section eyebrow="Built from your games" title="Your opening file" testid="coach-learn-openings">
-                {openings.length === 0 && myTraps.length === 0 ? (
-                  /* Never promise that more games will fill this: 54 of 83
-                     students have no opening habit (2026-12-09), some of them
-                     with hundreds of games read. */
-                  <p className="text-body text-muted-foreground">
-                    No opening habit stands out in your games yet.
-                  </p>
-                ) : (
+              {/* No opening file, no section. 54 of 83 students have no
+                  opening habit (2026-12-09), some with hundreds of games
+                  read, and they used to meet "No opening habit stands out in
+                  your games yet" under a heading promising one — a sentence
+                  that teaches nothing and quietly blames the games (Mohit,
+                  10 Dec). The sections above and below are built from the
+                  same games and do have something to say. */}
+              {(openings.length > 0 || myTraps.length > 0) && (
+                <Section eyebrow="Built from your games" title="Your opening file" testid="coach-learn-openings">
                   <div className="space-y-10">
                     {openings.map((h) => (
                       <OpeningHabit key={`${h.side}-${h.line}-${h.idea}`} habit={h} notation={notation} />
@@ -185,8 +185,8 @@ export default function CoachLearn({ user }) {
                       <TrapCard key={`${t.key}-${t.headline}`} trap={t} notation={notation} />
                     ))}
                   </div>
-                )}
-              </Section>
+                </Section>
+              )}
 
               {playable.length > 0 && (
                 <Section eyebrow="Play" title="Play from your own games" testid="coach-learn-play">
