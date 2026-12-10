@@ -26,7 +26,7 @@ _BARE = re.compile(
 
 # The caption says the player loses something.
 _LOST = re.compile(
-    r"\b(?:wins?|takes?|attacks?|skewer\w*|fork\w*|pins?) your (?!king)\w+"
+    r"\b(?:wins?|takes?|taking|attacks?|skewer\w*|fork\w*|pins?) your (?!king)\w+"
     r"|\byour \w+ on [a-h][1-8] has nothing guarding it|\bso you lose\b|\bcosts you\b"
     r"|\blos(?:es|ing) (?:to|your|the|a)\b|\bhangs?\b"
     r"|\bguarding the .*? takes it\b", re.I)
@@ -63,8 +63,8 @@ def says_what_they_do(caption: Optional[str], played_san: str) -> bool:
         return True
     for said in _sentences(caption):
         if played_san and re.search(
-                rf"(?:^|\s){re.escape(played_san)}\s+(?:lets|allows|loses to|gives|leaves)\b"
-                rf"|\bAfter {re.escape(played_san)}, (?:they|their)\b", said):
+                rf"(?:^|\s){re.escape(played_san)}\s+(?:lets|allows|loses to|gives|leaves|runs into)\b"
+                rf"|\bAfter {re.escape(played_san)},", said):
             return True
     return False
 
