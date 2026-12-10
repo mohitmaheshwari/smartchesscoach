@@ -87,6 +87,13 @@ def _proved(motif: str):
     return moves
 
 
+def _mates(row: Mapping[str, Any]) -> Optional[List[str]]:
+    from services.tactic_opportunity import mate_in_one_moves
+
+    board = _board(row)
+    return ([move.uci() for move in mate_in_one_moves(board)] or None) if board else None
+
+
 _TACTIC = OBJECTIVES["missed_tactic"]
 IDEA_POSITIONS: Dict[str, PracticeObjective] = {
     "unguarded": dataclasses.replace(OBJECTIVES["piece_safety"], fits=_landed_unguarded),
@@ -100,6 +107,10 @@ IDEA_POSITIONS: Dict[str, PracticeObjective] = {
         _TACTIC, question="Two of their pieces are on one line. Can you hit that line?",
         selector={"tactic_opportunity.skewer.coachable": True},
         target_moves=_proved("skewer")),
+    "mate": dataclasses.replace(
+        _TACTIC, question="Look at every check. One of them is checkmate. Can you find it?",
+        selector={"tactic_opportunity.mate_in_one.coachable": True},
+        target_moves=_mates),
 }
 
 
@@ -174,7 +185,7 @@ async def build(db, user_id: str) -> Dict[str, Any]:
     if not teaching:
         return {"available": False}
 
-    from services.area_practice_links import practice_link
+    from services.area_practice_links import idea_practice_link
     from services.objective_practice import select_practice_situation
 
     topic = str(focus.get("topic_key") or "")
@@ -204,7 +215,7 @@ async def build(db, user_id: str) -> Dict[str, Any]:
         else:
             out["no_position"] = _NO_POSITION
     try:
-        out["next"] = await practice_link(db, user_id, topic)
+        out["next"] = await idea_practice_link(db, user_id, topic, teaching)
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("focus_lesson: no practice link (%s)", exc)
         out["next"] = None
@@ -315,6 +326,6 @@ async def finish(db, user_id: str) -> bool:
         {"_id": ObjectId(key) if ObjectId.is_valid(key) else key, "user_id": user_id},
         [{"$set": {"teaching": {"$mergeObjects": [
             {"$ifNull": ["$teaching", {}]},
-            {"lesson_status": "done",
+            {"lesson_status": "done", "principle_id": teaching["principle_id"],
              "lesson_done_at": datetime.now(timezone.utc).isoformat()}]}}}])
     return bool(result.matched_count)

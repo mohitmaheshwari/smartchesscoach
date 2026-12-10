@@ -134,6 +134,14 @@ def teaching_for_focus(focus: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     kind = NEXT_IDEA if stored.get("kind") == NEXT_IDEA else WEAKNESS
     reason = stored.get("reason")
     row = principle(stored.get("principle_id"))
+    status = stored.get("lesson_status") or "new"
+    if row and kind == WEAKNESS:
+        # The focus names the habit it was picked on. An idea that habit does
+        # not teach was chosen by mistake: a student who misses checkmates was
+        # taught forks, then given checkmates to solve.
+        exact = habit(focus.get("detector_quality_id"))
+        if exact and row["id"] not in exact["teach"].values():
+            row, status = None, "new"
     if row is None:
         if kind == NEXT_IDEA:
             row = next((idea for idea in next_ideas(level)
@@ -153,8 +161,22 @@ def teaching_for_focus(focus: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         "principle": row["say"],
         "not_when": row.get("not_when"),
         "title": row.get("title"),
-        "lesson_status": stored.get("lesson_status") or "new",
+        "lesson_status": status,
     }
+
+
+def puzzles_for(principle_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The puzzles that practise this idea, or None when its topic's own do.
+
+    The lesson and the puzzles after it read the same principle, so they
+    cannot be about two different things.
+    """
+    row = principle(principle_id) or {}
+    spec = row.get("puzzles")
+    if not spec:
+        return None
+    return {**spec, "principle_id": row["id"], "title": row.get("title"),
+            "say": row["say"]}
 
 
 def review_work(store: str, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -182,5 +204,6 @@ def review_work(store: str, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 __all__ = [
     "DIDNT_SEE", "DOESNT_KNOW", "NEXT_IDEA", "WEAKNESS", "habit",
     "habit_for_focus", "level_of", "library", "next_ideas", "principle",
+    "puzzles_for",
     "review_work", "tag", "teaching_for_focus",
 ]
