@@ -50,7 +50,7 @@ def test_scorecard_request_contains_no_board_caption_or_account_override():
 def test_review_get_resolves_account_access_before_honoring_query_mode():
     function = _function_source("get_game_decryption_v5")
     flag_lookup = function.index('"feature_flags.personalized_game_review_coach": 1')
-    ownership = function.index("user_scope_filter(user)")
+    ownership = function.index("require_game_access(db, user, game_id)")
     mode_resolution = function.index("resolve_blind_variant(")
     analysis_lookup = function.index("db.game_analyses.find_one")
     assert flag_lookup < ownership < mode_resolution < analysis_lookup

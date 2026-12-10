@@ -75,7 +75,8 @@ def set_db(database):
 
 class User(BaseModel):
     user_id: str
-    email: str
+    # An academy child has none, on purpose: no email job may reach a child.
+    email: Optional[str] = None
     name: str
     picture: Optional[str] = None
     created_at: Optional[datetime] = None
@@ -371,6 +372,44 @@ async def _drop_expired_sessions(user_id: str) -> None:
     })
 
 
+# ==================== WHO OWNS THE EMAIL ====================
+# Signing up with a password never checks that the email is yours, so a stranger
+# can open an account on someone else's. Google and a reset link do check. Until
+# one of them has (`email_proven_at`), the password may be a stranger's.
+
+def _google_has_checked(google_data: dict) -> None:
+    """Google proves an email is yours only once it has checked it itself."""
+    if google_data.get("verified_email") is False:
+        raise HTTPException(status_code=403, detail="Confirm this email with Google first, then try again.")
+
+
+async def _owner_came_in_with_google(user: dict, background: Optional[BackgroundTasks] = None) -> None:
+    """The owner of this email is here. Turn off a password nobody proved.
+
+    The password goes before the sessions: `_session_for_password` relies on
+    that order. The owner is in through Google and can choose a new password
+    with "Forgot password".
+    """
+    user_id = user["user_id"]
+    if user.get("email_proven_at"):
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    unproven = {"user_id": user_id, "email_proven_at": {"$exists": False}}
+    # Resets from before this field existed. Using the link proved the email,
+    # and only someone who knew that password could have changed it since.
+    if not await db.password_resets.find_one({"user_id": user_id, "used_at": {"$ne": None}}, {"_id": 1}):
+        removed = await db.users.update_one(
+            {**unproven, "password_hash": {"$exists": True}},
+            {"$unset": {"password_hash": ""}, "$set": {"email_proven_at": now, "password_removed_at": now}})
+        if removed.modified_count:
+            await db.user_sessions.delete_many({"user_id": user_id})
+            logger.info("unproven password removed, its owner signed in with Google: %s", user_id)
+            if background is not None:
+                background.add_task(_send_password_removed, user["email"])
+            return
+    await db.users.update_one(unproven, {"$set": {"email_proven_at": now}})
+
+
 # ==================== GOOGLE OAUTH ====================
 
 def _get_google_config():
@@ -483,6 +522,7 @@ async def google_callback(code: str, response: Response, request: Request, state
             
             google_data = user_resp.json()
         
+        _google_has_checked(google_data)
         email = google_data.get("email")
         name = google_data.get("name", email.split("@")[0] if email else "User")
         picture = google_data.get("picture")
@@ -497,6 +537,7 @@ async def google_callback(code: str, response: Response, request: Request, state
         
         if existing_user:
             user_id = existing_user["user_id"]
+            await _owner_came_in_with_google(existing_user, background_tasks)
             await db.users.update_one(
                 {"user_id": user_id},
                 {"$set": {
@@ -519,6 +560,7 @@ async def google_callback(code: str, response: Response, request: Request, state
             user_doc = {
                 "user_id": user_id,
                 "email": email,
+                "email_proven_at": datetime.now(timezone.utc).isoformat(),
                 "name": name,
                 "picture": picture,
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -669,6 +711,7 @@ async def create_session(request: Request, response: Response):
     
     if existing_user:
         user_id = existing_user["user_id"]
+        await _owner_came_in_with_google(existing_user)
         await db.users.update_one(
             {"user_id": user_id},
             {"$set": {
@@ -687,6 +730,7 @@ async def create_session(request: Request, response: Response):
         user_doc = {
             "user_id": user_id,
             "email": data["email"],
+            "email_proven_at": datetime.now(timezone.utc).isoformat(),
             "name": data["name"],
             "picture": data.get("picture"),
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -809,6 +853,19 @@ async def _create_session(user_id: str) -> str:
     return session_token
 
 
+async def _session_for_password(user_id: str, password_hash: str) -> str:
+    """Sign in with a password that has just been checked.
+
+    Checking takes long enough for the owner to arrive and turn that password
+    off in the middle. Then this is the stranger, so it must not get in.
+    """
+    session_token = await _create_session(user_id)
+    if not await db.users.find_one({"user_id": user_id, "password_hash": password_hash}, {"_id": 1}):
+        await db.user_sessions.delete_many({"session_token": session_token})
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    return session_token
+
+
 @router.post("/register")
 async def register(req: RegisterRequest, response: Response):
     """Create a new user with email + password and log them in."""
@@ -881,8 +938,7 @@ async def login(req: LoginRequest, response: Response):
     if not pwd_context.verify(req.password or "", user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    user_id = user["user_id"]
-    session_token = await _create_session(user_id)
+    session_token = await _session_for_password(user["user_id"], user["password_hash"])
     _issue_session_cookie(response, session_token)
 
     user.pop("_id", None)
@@ -937,7 +993,7 @@ async def _send_password_help(user: dict, email: str) -> None:
     from services.digest_email_service import _send_smtp
 
     now = datetime.now(timezone.utc)
-    if not user.get("password_hash"):
+    if not user.get("password_hash") and not user.get("password_removed_at"):
         await _send_smtp(email, "Signing in to ChessGuru", _mail_page(
             "You asked to reset your ChessGuru password.",
             "This account has no password. It signs in with Google, so use "
@@ -961,12 +1017,24 @@ async def _send_password_help(user: dict, email: str) -> None:
         "The link works once, for one hour. If this was not you, you can ignore this email."))
 
 
+async def _send_password_removed(email: str) -> None:
+    from services.digest_email_service import _send_smtp
+
+    await _send_smtp(email, "We turned off your ChessGuru password", _mail_page(
+        "You signed in to ChessGuru with Google. Your account also had a password, and we never checked "
+        "that it was yours. To keep your account safe, we turned that password off and signed out your other devices.",
+        "Nothing else has changed. Keep using "
+        f'<a href="{_site()}/login">Continue with Google</a>.',
+        "Want a password too? Press Forgot password on the sign-in page and choose a new one."))
+
+
 @router.post("/forgot-password")
 async def forgot_password(req: ForgotPasswordRequest, background: BackgroundTasks):
     """The answer never says whether the email has an account."""
     email = (req.email or "").strip().lower()
     user = await db.users.find_one({"email": email},
-                                   {"_id": 0, "user_id": 1, "password_hash": 1}) if "@" in email else None
+                                   {"_id": 0, "user_id": 1, "password_hash": 1,
+                                    "password_removed_at": 1}) if "@" in email else None
     if user:
         background.add_task(_send_password_help, user, email)
     return {"ok": True}
@@ -987,8 +1055,11 @@ async def reset_password(req: ResetPasswordRequest):
         {"token_hash": row["token_hash"], "used_at": None}, {"$set": {"used_at": now}})
     if not getattr(claimed, "modified_count", 1):
         raise HTTPException(status_code=400, detail="This link has expired. Ask for a new one.")
+    # The link went to the inbox, so this password is the owner's.
     await db.users.update_one({"user_id": row["user_id"]},
-                              {"$set": {"password_hash": pwd_context.hash(req.password)}})
+                              {"$set": {"password_hash": pwd_context.hash(req.password),
+                                        "email_proven_at": now.isoformat()},
+                               "$unset": {"password_removed_at": ""}})
     # Anyone who had the old password is signed out everywhere.
     await db.user_sessions.delete_many({"user_id": row["user_id"]})
     return {"ok": True}
@@ -1004,11 +1075,15 @@ async def change_password(req: ChangePasswordRequest, response: Response,
         raise HTTPException(status_code=400, detail="Your current password is not right.")
     if len(req.new_password or "") < 8:
         raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
-    await db.users.update_one({"user_id": user.user_id},
-                              {"$set": {"password_hash": pwd_context.hash(req.new_password)}})
+    new_hash = pwd_context.hash(req.new_password)
+    # Only over the password just checked: it may have been turned off meanwhile.
+    changed = await db.users.update_one({"user_id": user.user_id, "password_hash": doc["password_hash"]},
+                                        {"$set": {"password_hash": new_hash}})
+    if not changed.matched_count:
+        raise HTTPException(status_code=400, detail="Your current password is not right.")
     # Every other device is signed out; this browser gets a new session.
     await db.user_sessions.delete_many({"user_id": user.user_id})
-    _issue_session_cookie(response, await _create_session(user.user_id))
+    _issue_session_cookie(response, await _session_for_password(user.user_id, new_hash))
     return {"ok": True}
 
 
@@ -1031,6 +1106,9 @@ async def delete_account(req: DeleteAccountRequest, request: Request, response: 
         raise HTTPException(status_code=404, detail="Account not found.")
     if doc.get("role") == "admin":
         raise HTTPException(status_code=409, detail="An admin account cannot be deleted here.")
+    if doc.get("role") == "student":
+        # A child's parent decides this, from the link they were given.
+        raise HTTPException(status_code=409, detail="Ask your parent or your coach to do this.")
     email = (doc.get("email") or "").strip().lower()
     if (req.confirm_email or "").strip().lower() != email:
         raise HTTPException(status_code=400, detail="Type your email to confirm.")
@@ -1167,8 +1245,43 @@ async def reset_game_history(user: User = Depends(get_current_user)):
     }
 
 
+# The app hands us a token it got from Google, and any site that offers "Sign in
+# with Google" holds the same kind of token for the people who use it. So a
+# token counts only if Google gave it to us. Only the Expo app (Chesss-Guru)
+# signs in this way; the website and the Capacitor app never hand us a token.
+OUR_GOOGLE_CLIENTS = (
+    # Android: the project in Chesss-Guru/google-services.json. Each signing key
+    # has its own client there, and only the project's owner can add one.
+    "889695197064-",
+    # iOS, from Chesss-Guru/src/context/GoogleAuthContext.js.
+    "661715330732-krp7j6t365f81un5thpfml8iauen10bo.apps.googleusercontent.com",
+)
+
+
+def _is_our_google_client(client_id: str) -> bool:
+    # GOOGLE_APP_CLIENT_IDS lets one be added without a release.
+    extra = [c.strip() for c in os.environ.get("GOOGLE_APP_CLIENT_IDS", "").split(",") if c.strip()]
+    ours = [*OUR_GOOGLE_CLIENTS, *extra]
+    website = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    return bool(client_id) and (client_id == website or any(
+        client_id.startswith(c) if c.endswith("-") else client_id == c for c in ours))
+
+
+async def _refuse_another_apps_token(client_http, access_token: str) -> None:
+    """Ask Google who this token was given to. Anyone but us is refused."""
+    # In the body, not the address: httpx writes every address to the log.
+    resp = await client_http.post("https://oauth2.googleapis.com/tokeninfo", data={"access_token": access_token})
+    if resp.status_code != 200:
+        raise HTTPException(status_code=401, detail="Invalid Google access token")
+    given_to = str(resp.json().get("aud") or "")
+    if not _is_our_google_client(given_to):
+        # Says which app, so a real student refused by mistake can be found.
+        logger.warning("app sign-in refused, the Google token belongs to another app: %s", given_to or "unknown")
+        raise HTTPException(status_code=401, detail="Invalid Google access token")
+
+
 @router.post("/google/mobile")
-async def mobile_google_auth(request: MobileAuthRequest):
+async def mobile_google_auth(request: MobileAuthRequest, background_tasks: BackgroundTasks = None):
     """
     Authenticate mobile users with Google access token.
     Fetches user info from Google and creates/updates user.
@@ -1181,6 +1294,7 @@ async def mobile_google_auth(request: MobileAuthRequest):
     
     try:
         async with httpx.AsyncClient() as client_http:
+            await _refuse_another_apps_token(client_http, request.access_token.strip())
             resp = await client_http.get(
                 "https://www.googleapis.com/oauth2/v2/userinfo",
                 headers={"Authorization": f"Bearer {request.access_token}"}
@@ -1191,6 +1305,7 @@ async def mobile_google_auth(request: MobileAuthRequest):
             
             google_data = resp.json()
         
+        _google_has_checked(google_data)
         email = google_data.get("email")
         name = google_data.get("name", email.split("@")[0])
         picture = google_data.get("picture")
@@ -1205,6 +1320,7 @@ async def mobile_google_auth(request: MobileAuthRequest):
         
         if existing_user:
             user_id = existing_user["user_id"]
+            await _owner_came_in_with_google(existing_user, background_tasks)
             await db.users.update_one(
                 {"user_id": user_id},
                 {"$set": {
@@ -1227,6 +1343,7 @@ async def mobile_google_auth(request: MobileAuthRequest):
             user_doc = {
                 "user_id": user_id,
                 "email": email,
+                "email_proven_at": datetime.now(timezone.utc).isoformat(),
                 "name": name,
                 "picture": picture,
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1246,7 +1363,8 @@ async def mobile_google_auth(request: MobileAuthRequest):
         }
         await db.user_sessions.insert_one(session_doc)
         
-        user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+        # The app keeps this on the phone, so never the password's hash.
+        user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
         
         return {
             "user": user_doc,

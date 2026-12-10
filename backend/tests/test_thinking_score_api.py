@@ -152,11 +152,7 @@ class TestCalculateGameThinkingScore:
     def test_calculate_game_score_nonexistent_game(self):
         """POST /api/thinking-score/calculate/{game_id} handles nonexistent game."""
         response = requests.post(f"{BASE_URL}/api/thinking-score/calculate/nonexistent-game-id-12345")
-        assert response.status_code == 200
-        
-        data = response.json()
-        # Should return error or empty result
-        assert "error" in data or data.get("overall_score") is None
+        assert response.status_code == 404
     
     def test_calculate_score_uses_real_data(self):
         """Verify score calculation is based on real mistake analysis, not random."""

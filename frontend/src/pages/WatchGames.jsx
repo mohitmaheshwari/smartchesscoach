@@ -58,6 +58,8 @@ function describe(g) {
       }
       return { line: g.stops === 1 ? "1 moment to watch" : `${g.stops} moments to watch`,
                button: "Watch", icon: Play, primary: true };
+    case "no_lesson":
+      return { line: "Your coach can't show this lesson properly", button: null };
     case "no_moment":
       if (g.old_rules) {
         return { line: "Made with the old rules", sub: newIn(g.predicted?.eta_seconds),

@@ -36,11 +36,12 @@ import { Button } from "@/components/ui/button";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { EXPERIENCE_V1_ENABLED } from "@/lib/experience";
 
-import spokenChess, { planSpokenBeat } from "./spokenChess";
+import spokenChess from "./spokenChess";
 import EvalBar from "@/components/EvalBar";
 import useBrowserEngine from "@/hooks/useBrowserEngine";
 import PreparingCard from "./watchPreparing";
 import { CaptureTray, GlowCard, LineGlow, Reveal, StopFlash, TiltCard } from "./watchEffects";
+import { beatPieces, lineAt, planStop, replaySan, stepArrows, stepsOfLine } from "./watchSteps";
 
 const GAME_STEP_MS = 420;
 const LINE_STEP_MS = 750;
@@ -49,6 +50,8 @@ const POLL_MS = 5000;
 const WRITING_POLL_MS = 2500;
 const MAX_MISSES = 5;
 const NOTE_MS = 4000;
+// An empty list clears the board's last-move marks; null leaves the old ones lit.
+const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 // Label, arrow brush and colours per line. Brush NAMES only: a hex colour turns blue.
@@ -79,35 +82,6 @@ const LINE_STYLE = {
   // A master game for an opening objective (scope section 16): its moves are the lesson.
   master: line("In the master game", "blue"),
 };
-
-/**
- * Arrows for the moves a beat talks about (Mohit, 2026-12-09: "c3 and d5 could have
- * been with arrows ... this is all about making visualisation easier"). Every move the
- * beat plays gets an arrow, numbered in order when there is more than one: the side that
- * plays the line's first move in the line's colour, the other side in grey. When the
- * position on the board is check (or mate), a red arrow from each checking piece to the king.
- */
-export function beatArrows(frames, from, upto, step, brush) {
-  if (!frames) return [];
-  const last = Math.min(upto, frames.squares.length);
-  const out = [];
-  for (let k = from; k < last; k += 1) {
-    const [a, b] = frames.squares[k];
-    out.push([a, b, k % 2 === 0 ? brush : "paleGrey", last - from > 1 ? String(k - from + 1) : undefined]);
-  }
-  try {
-    const board = new Chess(frames.fens[Math.min(step, frames.fens.length - 1)]);
-    if (board.inCheck()) {
-      const side = board.turn();
-      const king = board.findPiece({ type: "k", color: side })[0];
-      const by = side === "w" ? "b" : "w";
-      for (const sq of board.attackers(king, by)) out.push([sq, king, "red"]);
-    }
-  } catch {
-    // a position chess.js refuses draws no check arrow
-  }
-  return out;
-}
 
 const EVAL_MOVETIME_MS = 400;   // under the game's 420 ms per move, so the bar keeps up
 
@@ -169,6 +143,8 @@ function useLiveEval(fen) {
 function styleFor(stop, board, isModel = false) {
   if (board === "position") return null;
   if (isModel && board === "played") return LINE_STYLE.master;
+  // The part of a missed punishment that was really played: your move and their reply.
+  if (board === "game") return LINE_STYLE.played;
   if (board === "played" && stop?.lines?.played && stop.lines.played.happened === false) {
     return stop.is_user === false ? LINE_STYLE.missed_you : LINE_STYLE.missed;
   }
@@ -233,23 +209,6 @@ function replayUci(startFen, ucis) {
   return { fens, squares };
 }
 
-function replaySan(startFen, sans) {
-  const chess = new Chess(startFen);
-  const fens = [chess.fen()];
-  const squares = [];
-  for (const s of sans) {
-    let mv;
-    try {
-      mv = chess.move(s);
-    } catch {
-      break;
-    }
-    fens.push(chess.fen());
-    squares.push([mv.from, mv.to]);
-  }
-  return { fens, squares };
-}
-
 /** If the voice has not started this long after a beat begins, the board stops waiting for it. */
 const VOICE_START_MS = 2500;
 
@@ -307,6 +266,9 @@ function noteText(note) {
   return `${note.name}. A main move here is ${note.main_san}. ${who} played ${note.played_san}.`;
 }
 
+/** How long a piece of the coach's words takes to read. */
+const readingMs = (text) => Math.max(500, (text || "").trim().split(/\s+/).length * 170);
+
 /** Move number of the position after `ply` half-moves (ply 0 = before move 1). */
 const moveNumberAt = (ply) => Math.max(1, Math.ceil(ply / 2));
 
@@ -325,6 +287,17 @@ function Chip({ children, className = "", ...rest }) {
           {...rest}>
       {children}
     </span>
+  );
+}
+
+/** The coach's words, a piece at a time: the ones still to come keep their place, unseen. */
+function SpokenPieces({ pieces, upto }) {
+  return (
+    <p className="text-body" data-testid="watch-say">
+      {pieces.map((p, n) => (n <= upto
+        ? <Reveal key={n} as="span" text={p.text} />
+        : <span key={n} className="invisible">{p.text}</span>))}
+    </p>
   );
 }
 
@@ -460,6 +433,8 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
                    data-testid="watch-status">
                   {data?.state === "unsupported"
                     ? "Watch with coach works on standard chess games only."
+                    : data?.state === "no_lesson"
+                    ? "Your coach can't show this lesson properly, so there is nothing to watch for this game. The review is still there for you."
                     : "Your coach could not prepare this game. Please try again later."}
                 </p>
               )}
@@ -614,7 +589,10 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   const [tried, setTried] = useState(null);
   const [paused, setPaused] = useState(false);
   const [voice, setVoice] = useState(false);
-  const [lineStep, setLineStep] = useState(0);
+  // How far the beat on screen has got: which piece of its words is out, and how many
+  // board steps have been played. `key` says which beat it is for.
+  const [progress, setProgress] = useState({ key: "", piece: 0, step: 0 });
+  const [replays, setReplays] = useState(0);
   const [answerFen, setAnswerFen] = useState(null);
   const { speak, speakTimed } = useVoice(voice);
   const stopIdxRef = useRef(0);
@@ -638,10 +616,16 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   stopIdxRef.current = stopIdx;
   const beats = stop?.beats || [];
   const beat = phase === "stop" ? beats[beatIdx] : null;
-  const tryLine = phase === "stop" && beatIdx === 0 && tried?.line?.length ? { moves: tried.line } : null;
-  const shownLine = tryLine || (beat && beat.board !== "position" ? stop.lines[beat.board] : null);
-  const shownUpto = tryLine ? tryLine.moves.length : (beat?.upto || 0);
-  const lineFrames = useMemo(() => (shownLine ? replaySan(stop.fen, shownLine.moves) : null), [shownLine, stop]);
+  const plans = useMemo(() => (stop ? planStop(stop) : []), [stop]);
+  const tryPlan = useMemo(() => {
+    if (!stop || !tried?.say || !tried.line) return null;
+    const own = stepsOfLine(tried.say, stop.fen, tried.line, 0, tried.line.length, "yours");
+    return { base: own.base, baseMove: null, steps: own.steps, pieces: beatPieces(tried.say, own.steps) };
+  }, [stop, tried]);
+  const trying = phase === "stop" && beatIdx === 0 && tryPlan !== null;
+  const plan = phase !== "stop" ? null : trying ? tryPlan : plans[beatIdx] || null;
+  const planKey = plan ? `${stopIdx}|${beatIdx}|${trying ? "try" : "coach"}|${replays}` : "";
+  const at = progress.key === planKey ? progress : { key: planKey, piece: 0, step: 0 };
 
   useEffect(() => {
     track(ANALYTICS_EVENTS.WATCH_STARTED, { stop_count: stops.length });
@@ -692,44 +676,38 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     return () => clearTimeout(t);
   }, [trapStep, trapFrames]);
 
-  // A beat plays its line from where the previous beat left the same line.
-  const prevBeat = phase === "stop" && beatIdx > 0 ? beats[beatIdx - 1] : null;
-  useEffect(() => {
-    if (!beat) return;
-    const from = prevBeat && prevBeat.board === beat.board ? Math.min(prevBeat.upto, beat.upto) : 0;
-    setLineStep(from);
-    // With the voice on, each move plays as the voice names it (Mohit, 2026-12-09);
-    // moves it never names play on the timer once it ends. Voice off: the timer alone.
-    const upto = lineFrames ? Math.min(beat.upto, lineFrames.fens.length - 1) : 0;
-    const led = upto > from && speakTimed(
-      planSpokenBeat(beat.say, shownLine.moves, from, upto),
-      (step) => setLineStep((s) => Math.max(s, step)),
-      () => setVoiceLed(false),
-    );
-    setVoiceLed(Boolean(led));
-    if (!led) speak(beat.say);
-  }, [stopIdx, beatIdx, phase, voice]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The next piece of the words comes out, and the move it names lands with it.
+  const showPiece = (key, pieces, n) => setProgress((was) => {
+    const p = was.key === key ? was : { key, piece: 0, step: 0 };
+    if (n <= p.piece) return p.key === was.key ? was : p;
+    return { key, piece: n, step: Math.min(p.step + 1, pieces[n].upto) };
+  });
 
+  // With the voice on, the voice leads: each piece comes out as it is said (Mohit, 2026-12-09).
   useEffect(() => {
-    if (!beat || !lineFrames || voiceLed) return undefined;
-    const upto = Math.min(shownUpto, lineFrames.fens.length - 1);
-    if (lineStep >= upto) return undefined;
-    const t = setTimeout(() => setLineStep((s) => s + 1), LINE_STEP_MS);
+    if (!plan) return;
+    setProgress({ key: planKey, piece: 0, step: 0 });
+    const said = plan.pieces.map((p, n) => ({ text: p.spoken, step: n })).filter((p) => p.text.trim());
+    const led = speakTimed(said, (n) => showPiece(planKey, plan.pieces, n), () => setVoiceLed(false));
+    setVoiceLed(Boolean(led));
+  }, [planKey, voice]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Moves play one at a time. With no voice, the words come out at reading speed and wait
+  // for the moves they name, so the board always shows what the words on screen say.
+  useEffect(() => {
+    if (!plan) return undefined;
+    const piece = plan.pieces[at.piece];
+    let t;
+    if (piece && at.step < piece.upto) {
+      t = setTimeout(() => setProgress((was) => {
+        const p = was.key === planKey ? was : at;
+        return { ...p, step: Math.min(p.step + 1, plan.pieces[p.piece].upto) };
+      }), LINE_STEP_MS);
+    } else if (!voiceLed && at.piece < plan.pieces.length - 1) {
+      t = setTimeout(() => showPiece(planKey, plan.pieces, at.piece + 1), readingMs(piece?.text));
+    }
     return () => clearTimeout(t);
-  }, [beat, lineFrames, lineStep, voiceLed, shownUpto]);
-
-  // The viewer's move, read: the board plays its line as the voice says it.
-  useEffect(() => {
-    if (!tried?.say || !tried.line) return;
-    setLineStep(0);
-    const led = tried.line.length > 0 && speakTimed(
-      planSpokenBeat(tried.say, tried.line, 0, tried.line.length),
-      (step) => setLineStep((s) => Math.max(s, step)),
-      () => setVoiceLed(false),
-    );
-    setVoiceLed(Boolean(led));
-    if (!led) speak(tried.say);
-  }, [tried]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [planKey, at.piece, at.step, voiceLed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (phase === "end" && !finished.current) {
@@ -785,15 +763,14 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     fen = stop.fen;
     lastMove = null;
     if (answering && answerFen) fen = answerFen;
-    if (shownLine && lineFrames) {
-      const style = tryLine ? LINE_STYLE.yours : (styleFor(stop, beat.board, Boolean(model)) || LINE_STYLE.played);
-      boardLabel = style;
-      const step = Math.min(lineStep, lineFrames.fens.length - 1);
-      fen = lineFrames.fens[step];
-      if (step > 0) lastMove = lineFrames.squares[step - 1];
-      const beatFrom = tryLine ? 0
-        : (prevBeat && prevBeat.board === beat.board ? Math.min(prevBeat.upto, beat.upto) : 0);
-      arrows = beatArrows(lineFrames, beatFrom, shownUpto, step, style.brush);
+    else if (plan) {
+      const done = Math.min(at.step, plan.steps.length);
+      const now = done > 0 ? plan.steps[done - 1] : null;
+      fen = now ? now.fen : plan.base;
+      lastMove = now ? now.move : plan.baseMove;
+      const key = lineAt(plan.steps, done) || (trying ? "yours" : beat?.board);
+      boardLabel = key ? styleFor(stop, key, Boolean(model)) : null;
+      arrows = plan.steps.length ? stepArrows(plan.steps, done, stop.fen, (boardLabel || LINE_STYLE.played).brush) : [];
     }
   }
 
@@ -847,7 +824,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
 
   const replayStop = () => {
     setBeatIdx(1);
-    setLineStep(0);
+    setReplays((n) => n + 1);
   };
 
   const skip = () => {
@@ -981,7 +958,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                 fen={fen}
                 orientation={orientation}
                 arrows={arrows}
-                lastMove={lastMove}
+                lastMove={lastMove || (answering ? null : NO_MARKS)}
                 interactive={answering}
                 viewOnly={!answering}
                 movableColor={answering ? stop?.mover : null}
@@ -1097,7 +1074,9 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                           <span className={`absolute -left-[26px] top-2 h-2.5 w-2.5 rounded-full ring-4 ring-card ${
                             style ? style.dot : "bg-muted-foreground"}`} />
                           {newLabel && <Chip className={`mb-2 ${style.chip}`}>{style.label}</Chip>}
-                          <Reveal className="text-body" text={b.say} />
+                          {current && plan && !trying
+                            ? <SpokenPieces pieces={plan.pieces} upto={at.piece} />
+                            : <p className="text-body">{b.say}</p>}
                         </li>
                       );
                     })}
