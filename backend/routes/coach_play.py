@@ -1952,13 +1952,7 @@ async def end_coach_play_session(
 
         # Promote AFTER end_coach_session so result/status are set
         try:
-            if session_doc.get("pwc2"):
-                # They have resigned: say so now, and go through the game behind.
-                _asyncio.create_task(
-                    _promote_quietly(db, session_id, user.user_id)
-                )
-            else:
-                await _promote_session_to_game(db, session_id, user.user_id)
+            await _promote_session_to_game(db, session_id, user.user_id)
         except Exception as e:
             logger.warning(f"[COACH] Session-to-game promotion failed (non-fatal): {e}")
 
@@ -9101,6 +9095,9 @@ async def make_coach_play_move(
                 "type": "game_over",
                 "result": result,
             })
+            # The game is kept by a task below. Should the server restart
+            # before that is done, a worker keeps it instead.
+            await _leave_finished_game(db, session_id, user.user_id)
 
             # If this is a play-mode game, trigger profile aggregation (background)
             session = await db.coach_sessions.find_one({"session_id": session_id})
@@ -9270,13 +9267,31 @@ def _as_iso_string(value) -> Optional[str]:
     return str(value)
 
 
-async def _promote_session_to_game(db, session_id: str, user_id: str):
+async def _leave_finished_game(db, session_id: str, user_id: Optional[str]) -> None:
+    """A safety net under a game that has just ended; never a reason to fail."""
+    if not user_id:
+        return
+    try:
+        from services.coach_game_queue import leave_for_worker
+
+        await leave_for_worker(db, session_id, user_id, in_seconds=60)
+    except Exception as exc:                                  # noqa: BLE001
+        logger.warning("[COACH] no net under finished game %s: %s", session_id[:8], exc)
+
+
+async def _promote_session_to_game(
+    db, session_id: str, user_id: str, *, go_through: bool = False,
+):
     """
     Convert a completed coach session into a games + game_analyses document
     so it appears in the Lab for review and decryption.
 
     Uses the move history (which already has evals from the live session)
     to build the analysis without needing another Stockfish pass.
+
+    Going through the game move by move is seconds of thinking, so it is left
+    for an analysis worker (services/coach_game_queue.py), which calls this
+    again with ``go_through``.
     """
     import chess
 
@@ -9462,6 +9477,14 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
         {"coach_session_id": session_id},
         {"_id": 0},
     )
+    if not go_through:
+        from services.coach_game_queue import leave_for_worker
+
+        await leave_for_worker(db, session_id, user_id)
+        logger.info(f"[COACH] Kept session {session_id[:8]} as game {game_id} "
+                    f"({len(pgn_moves)} moves, {blunders}B {mistakes}M, acc={accuracy}%)")
+        return
+
     stored_analysis = await db.game_analyses.find_one(
         {"game_id": game_id, "user_id": user_id},
         {"_id": 0},
@@ -9528,10 +9551,11 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
             }},
         )
         logger.exception(
-            "[COACH] Evidence completion failed for %s; a repeated completion "
-            "call will reconcile it",
+            "[COACH] Evidence completion failed for %s; the worker will try "
+            "it again",
             session_id[:8],
         )
+        raise
 
     logger.info(f"[COACH] Promoted/reconciled session {session_id[:8]} → game {game_id} "
                 f"({len(pgn_moves)} moves, {blunders}B {mistakes}M, acc={accuracy}%)")
@@ -9605,7 +9629,7 @@ async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, 
     try:
         surface_session = await db.coach_sessions.find_one(
             {"session_id": session_id},
-            {"_id": 0, "game_mode": 1, "experience_version": 1},
+            {"_id": 0, "game_mode": 1, "experience_version": 1, "user_id": 1},
         ) or {}
         quiet_surface = (
             surface_session.get("game_mode") == "play"
@@ -9677,6 +9701,8 @@ async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, 
                 "fen": fen_after,
             })
             if update.get("status") == "completed":
+                await _leave_finished_game(
+                    db, session_id, (surface_session or {}).get("user_id"))
                 publish_session_event(session_id, {
                     "type": "game_over",
                     "result": update.get("result"),
@@ -9903,16 +9929,6 @@ async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, 
         # Still notify the frontend so it doesn't hang — failure signal.
         publish_session_event(session_id, {"type": "coach_turn_failed"})
         return False
-
-
-async def _promote_quietly(db, session_id: str, user_id: str) -> None:
-    """Keep the finished game, behind the student's back. Nobody is waiting on
-    it, so a failure is written down rather than lost with the task."""
-    try:
-        await _promote_session_to_game(db, session_id, user_id)
-    except Exception as e:                                    # noqa: BLE001
-        logger.warning("[COACH] Session-to-game promotion failed for %s: %s",
-                       session_id[:8], e)
 
 
 async def _promote_and_analyze_completed_game(db, session_id: str, user_id: str):
