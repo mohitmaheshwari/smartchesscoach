@@ -29,10 +29,15 @@ TACTICS = {**SAFETY, "topic_key": "missed_tactic", "what_to_do": "Look at every 
 PRACTICE = {"studied": 1, "tried": 9, "found_with_help": 2, "found_alone": 6}
 
 
-def thought(n=30, objective=SAFETY, practice=PRACTICE, noticed=None, development=None, **more):
+# services.progress_student.strengths_for: set against other players at his level.
+LEVEL = [{"kind": "level", "href": None,
+          "text": "When they slip, you make them pay more often than most players around your level."}]
+
+
+def thought(n=60, objective=SAFETY, practice=PRACTICE, noticed=None, development=None, **more):
     games, rows = student(n)
     got = j.gather_facts(games, rows, games, objective=objective, practice=practice)
-    plan = j.arrange(got, objective=objective)
+    plan = j.arrange(got, objective=objective, earlier=LEVEL if n > 2 else ())
     brief = j.make_brief(plan, got, objective=objective, development=development, noticed=noticed, games_read=n, **more)
     better = {(r["game_id"], r["move_number"]): r["best_san"] for v in rows.values() for r in v}
     return games, got, j.draw(plan, games, better), brief
@@ -48,7 +53,8 @@ def insights(page):
 def test_the_habit_he_was_given_is_found():
     _, _, page, _ = thought()
     quick = next(i for i in insights(page) if i["id"] == "thinking.quick")
-    assert quick["what_i_see"].startswith("In your last 29 games you made 40 big mistakes, and 15 of them")
+    assert quick["what_i_see"] == ("When you play much faster than you usually do, about one move in 6 is a big mistake. "
+                                   "When you take your usual time, it is about one move in 11.")
     assert quick["examples"] and quick["ask"]
 
 
@@ -81,12 +87,11 @@ def test_every_difficulty_is_a_guess_that_can_be_answered_or_doubted():
             assert jn._GUESS_RX.search(f["may_mean"] or "may"), f["id"]
 
 
-def test_working_on_piece_safety_is_not_also_praised_as_a_habit():
-    _, _, page, _ = thought()
-    assert [s["id"] for s in page["strengths"] if s["kind"] == "recurring"
-            and s["id"] in ("strength.left", "strength.saved")] == []
-    _, _, page, _ = thought(objective=TACTICS)
-    assert any(s["id"] == "strength.saved" and s["kind"] == "recurring" for s in page["strengths"])
+def test_a_good_decision_is_never_called_something_he_does_well():
+    """"You do this often" needs the times he did not, and how often anybody would."""
+    _, got, page, _ = thought()
+    assert {m["kind"] for m in got["moves"]} == {"moment"}
+    assert [s["text"] for s in page["strengths"] if s["kind"] == "recurring"] == [LEVEL[0]["text"]]
 
 
 # --------------------------------------------------------------------------
@@ -112,12 +117,194 @@ def test_how_he_plays_still_reaches_him():
 
 
 @pytest.mark.parametrize("trait", ["trade_seeking", "thinks_long", "moves_fast", "clock_front_loaded",
-                                   "plays_on_when_lost", "knowledge_breadth", "throws_away_won_games"])
+                                   "knowledge_breadth", "throws_away_won_games"])
 def test_every_line_the_card_could_say_has_somewhere_to_go(trait):
     from services.behaviour_profile import SENTENCES
 
     for sentence in SENTENCES[trait].values():
         assert je.style([{"trait": trait, "sentence": sentence}], [])[0]["text"] == sentence
+
+
+# --------------------------------------------------------------------------
+# a share of his mistakes proves nothing without the same share of his moves
+# --------------------------------------------------------------------------
+CALM = "4k3/8/8/8/8/8/PPPP4/4K3 w - - 0 1"
+CROWDED = "4k3/8/2p1p1p1/1p3p1p/P1P1P1P1/8/8/4K3 w - - 0 1"       # five captures
+
+
+def game(n, moves, **more):
+    """moves: (quick?, mistake?, extra) after the opening. Enough of a game to be read."""
+    g = {"game_id": f"m{n}", "result": "1/2-1/2", "user_color": "white", "termination": "agreed", **more}
+    rows = []
+    for i, (quick, bad, extra) in enumerate(moves):
+        rows.append({"game_id": g["game_id"], "ply": 21 + 2 * i, "move_number": 11 + i, "color": "white",
+                     "fen_before": CALM, "move_san": "Kd1", "move_uci": "e1d1", "cp_loss": 200 if bad else 0,
+                     "eval_before": 0, "time_spent_seconds": 2 if quick else 10, "time_left_seconds": 500 - 10 * i,
+                     "was_castle": False, **extra})
+    return g, rows
+
+
+def played(made):
+    made = list(made)
+    return [g for g, _ in made], {g["game_id"]: rows for g, rows in made}
+
+
+def spread(quick_bad, quick_ok, slow_bad, slow_ok, per=20, quick_extra={}, slow_extra={}):
+    moves = ([(True, True, quick_extra)] * quick_bad + [(True, False, quick_extra)] * quick_ok
+             + [(False, True, slow_extra)] * slow_bad + [(False, False, slow_extra)] * slow_ok)
+    n = len(moves) // per
+    return played(game(i, moves[i::n]) for i in range(n))
+
+
+def ids(games, rows, listed=None):
+    got = j.gather_facts(games, rows, listed if listed is not None else games)
+    return {f["id"] for f in got["facts"]}, {c["key"]: c for c in got["cards"]}
+
+
+def test_fifteen_of_forty_mistakes_on_quick_moves_is_nothing_when_four_in_ten_moves_are_quick():
+    """The coordinator's own case. The old card printed it with no word about the other moves."""
+    assert "thinking.quick" not in ids(*spread(15, 305, 25, 455))[0]
+
+
+@pytest.mark.parametrize("counts", [(16, 304, 24, 456),            # quick goes wrong exactly as often
+                                    (10, 190, 32, 768),            # 5% against 4%: a gap, not a clear one
+                                    (8, 392, 32, 368),             # quick is safer, as it is for most players
+                                    (4, 16, 10, 370)])             # a wide gap on almost no moves
+def test_quick_moves_are_not_blamed_without_a_clear_gap(counts):
+    assert "thinking.quick" not in ids(*spread(*counts))[0]
+
+
+def test_quick_moves_are_named_when_the_gap_is_clear_and_both_rates_are_given():
+    games, rows = spread(30, 170, 30, 770)
+    quick = next(f for f in j.gather_facts(games, rows, games)["facts"] if f["id"] == "thinking.quick")
+    assert quick["text"] == ("When you play much faster than you usually do, about one move in 7 is a big mistake. "
+                             "When you take your usual time, it is about one move in 27.")
+    assert [(c["part"], c["whole"]) for c in quick["counts"]] == [(30, 200), (30, 800)]
+
+
+def test_quick_moves_are_not_blamed_for_the_positions_they_were_played_in():
+    """He plays fast in crowded positions, and those go wrong at any speed: 20% there, 4% elsewhere."""
+    crowded, calm = {"fen_before": CROWDED}, {}
+    moves = ([(True, i < 40, crowded) for i in range(200)] + [(False, i < 20, crowded) for i in range(100)]
+             + [(False, i < 28, calm) for i in range(700)])
+    games, rows = played(game(i, moves[i::50]) for i in range(50))
+    assert 40 / 200 > 1.4 * 48 / 800                               # the bare rates would have said so
+    assert "thinking.quick" not in ids(games, rows)[0]
+
+
+@pytest.mark.parametrize("got_away, said", [(10, False), (13, False), (22, True)])
+def test_letting_them_off_is_only_said_when_it_is_more_than_other_players_do(got_away, said):
+    """Players let off about four in ten, so ten of 26 is ordinary and thirteen is luck."""
+    flags = [{"missed_opponent_blunder": i < got_away, "punished_opponent_blunder": i >= got_away} for i in range(26)]
+    made = [game(i, [(False, False, flags[i] if k == 0 and i < 13 else flags[13 + i % 13] if k == 1 and i < 13 else {})
+                     for k in range(10)]) for i in range(20)]
+    games, rows = played(made)
+    assert ("thinking.lets_off" in ids(games, rows)[0]) is said
+
+
+def test_the_commonest_thing_in_his_losses_is_not_one_thing_unless_it_is_well_clear(monkeypatch):
+    from services import student_evidence as se
+
+    topic = {}
+    monkeypatch.setattr(se, "_ran_out_of_time", lambda g, mine: False)
+    monkeypatch.setattr(se, "_turning_move", lambda mine, colour: 0)
+    monkeypatch.setattr(se, "taken_piece", lambda a, b: None)
+    monkeypatch.setattr(se, "_topic_of", lambda r: topic["of"][int(r["game_id"][1:])])
+    games, rows = played(game(i, [(False, False, {})] * 10, result="0-1", termination="resign") for i in range(12))
+    for named, said in ((["missed_tactic"] * 5 + ["king_safety"] * 4 + [None] * 3, False),
+                        (["missed_tactic"] * 4 + [None] * 8, False),
+                        (["missed_tactic"] * 7 + ["king_safety"] * 2 + [None] * 3, True)):
+        topic["of"] = named
+        assert bool(j.losses(games, rows)) is said, named
+
+
+# --------------------------------------------------------------------------
+# a harder position is not a weaker player
+# --------------------------------------------------------------------------
+WITHDRAWN = {"after_a_mistake", "losing", "complicated", "quiet", "short_clock", "time.short", "time.calm",
+             "time.unused", "thinking.not_hurry", "thinking.punishes", "judgment.held_back", "judgment.strikes_early"}
+
+
+def test_a_student_who_only_goes_wrong_in_hard_positions_is_told_nothing_about_himself():
+    """Behind, short of time, right after a mistake, and in crowded positions: 1 in 4. Otherwise, 1 in 40."""
+    hard = [{"eval_before": -200}, {"time_left_seconds": 20}, {"fen_before": CROWDED}]
+    made = []
+    for n in range(50):
+        moves, since = [], 9
+        for i in range(24):
+            extra = hard[(n + i) % 3] if i % 3 == 0 else {}
+            bad = (n * 7 + i * 5) % 4 == 0 if extra or since <= 3 else (n * 11 + i * 13) % 40 == 0
+            moves.append((False, bad, extra))
+            since = 1 if bad else since + 1
+        made.append(game(n, moves))
+    games, rows = played(made)
+    soon = sum(je.big_mistake(r) for v in rows.values() for r in v)
+    assert soon >= 100                                             # he does go wrong, and often
+    facts, cards = ids(games, rows)
+    assert not facts & WITHDRAWN and not set(cards) & WITHDRAWN
+    assert not any(c["tone"] != "neutral" for c in cards.values())
+    assert not any(f.startswith(("thinking.", "time.", "judgment.")) for f in facts)
+
+
+def test_none_of_the_withdrawn_claims_comes_back_anywhere():
+    _, got, page, brief = thought(noticed=j.noticed_habit(HABIT, SAFETY))
+    said = json.dumps([page, jn.told(brief), jn.plain(brief)])
+    assert not {f["id"] for f in got["facts"]} & WITHDRAWN and not {c["key"] for c in got["cards"]} & WITHDRAWN
+    assert not jn._HARDER_RX.search(said), jn._HARDER_RX.search(said)
+    assert not je.style([{"trait": "plays_on_when_lost", "sentence": "You keep playing when it has gone wrong."}], [])
+
+
+def test_winning_positions_are_counted_and_nothing_is_read_into_them():
+    _, got, _, _ = thought()
+    winning = next(c for c in got["cards"] if c["key"] == "winning")
+    assert winning["tone"] == "neutral" and winning["what_it_may_mean"] is None
+
+
+def meet(won, lost, gap):
+    """Games against players rated `gap` below him."""
+    return [{"game_id": f"x{gap}{i}", "result": "1-0" if (i < won) == (i % 2 == 0) else "0-1",
+             "user_color": "white" if i % 2 == 0 else "black",
+             "white_rating": 1200 if i % 2 == 0 else 1200 - gap, "black_rating": 1200 - gap if i % 2 == 0 else 1200}
+            for i in range(won + lost)]
+
+
+def test_losing_to_stronger_players_is_what_their_ratings_say():
+    """3 of 10 against stronger and 6 of 10 against weaker is two ratings doing their job."""
+    ordinary = meet(3, 7, -120) + meet(6, 4, 120)
+    assert not {"stronger_opponents", "weaker_opponents"} & set(ids([], {}, ordinary)[1])
+    better = meet(13, 3, -120) + meet(8, 8, 120)
+    assert ids([], {}, better)[1]["stronger_opponents"]["tone"] == "good"
+
+
+def test_a_queen_swap_made_while_winning_says_nothing_about_liking_it():
+    """He swaps queens when he is ahead and wins those games. That is the lead, not the queens."""
+    queens = "3qk3/8/8/8/8/8/8/3QK3 w - - 0 1"
+
+    def one(n, off, ahead, won):
+        extra = {"fen_before": CALM if off else queens, "eval_before": 400 if ahead else 0}
+        return game(n, [(False, False, extra)] * 12, result="1-0" if won else "0-1", white_rating=1200, black_rating=1200)
+
+    ahead = [one(i, True, True, i % 10 != 0) for i in range(20)] + [one(20 + i, False, False, i % 2) for i in range(20)]
+    assert "preferences.queens" not in ids(*played(ahead))[0]
+    level = [one(i, True, False, i % 10 != 0) for i in range(20)] + [one(20 + i, False, False, i % 4 == 0)
+                                                                    for i in range(20)]
+    assert "preferences.queens" in ids(*played(level))[0]
+
+
+def test_familiar_openings_are_not_praised_for_weaker_opponents():
+    def one(n, fen, rating, won):
+        g, rows = game(n, [(False, False, {"fen_before": fen})] * 12, result="1-0" if won else "0-1", white_rating=1200,
+                       black_rating=rating)
+        rows[0]["move_number"] = 5
+        return g, rows
+
+    def fen(n):
+        return f"4k3/8/8/8/8/8/{'P' * (n % 8 + 1)}{7 - n % 8 or ''}/{n // 8 or ''}K{7 - n // 8 or ''} w - - 0 1"
+
+    easy = [one(i, CALM, 900, i % 5 != 0) for i in range(20)] + [one(20 + i, fen(i), 1300, i % 5 < 2) for i in range(20)]
+    assert not {"familiar_openings", "new_openings"} & set(ids(*played(easy))[1])
+    same = [one(i, CALM, 1200, i % 10 != 0) for i in range(20)] + [one(20 + i, fen(i), 1200, i % 4 == 0) for i in range(20)]
+    assert "familiar_openings" in ids(*played(same))[1]
 
 
 # --------------------------------------------------------------------------
@@ -147,7 +334,7 @@ def test_every_board_shown_is_the_game_and_legal():
             assert step.fen() == b["fen"]
 
 
-def test_every_loose_piece_in_thirty_games_really_loses_material():
+def test_every_loose_piece_in_sixty_games_really_loses_material():
     """Independent of the code: after the capture and the best recapture on that square he is down."""
     _, rows = student()
     claims = 0
@@ -250,10 +437,10 @@ def test_two_games_make_no_claims_about_him():
 def test_the_plain_letter_is_a_letter_and_passes_the_same_checks():
     _, _, _, brief = thought()
     letter = jn.plain(brief)
-    assert jn.numbers(" ".join(letter["paragraphs"])) == {30}
+    assert jn.numbers(" ".join(letter["paragraphs"])) == {60}
     for p in letter["paragraphs"]:
         for s in jn.sentences(p):
-            assert jn._said_wrong(s, jn.known(brief) + " 30", may_change=False, has_told=False) is None, s
+            assert jn._said_wrong(s, jn.known(brief) + " 60", may_change=False, has_told=False) is None, s
 
 
 # --------------------------------------------------------------------------
@@ -266,7 +453,7 @@ HABIT = {"habit": {"label": "Your king comes under attack and you play on somewh
 GOOD = {"title": "You see what they get wrong", "paragraphs": [
     {"text": "What strikes me about you is how quickly you pounce when the other side slips. You look at their move, not "
              "only at your own plan. Plenty of players take years to get there, so hold on to it.",
-     "from": ["thinking.punishes"]},
+     "from": ["strength.level.0"]},
     {"text": "The puzzle for me is your own fast moves. A good many of your big mistakes come on those, and I wonder if "
              "the move simply feels obvious. Maybe the eye you turn on their moves goes to sleep for yours.",
      "from": ["thinking.quick"]},
@@ -339,6 +526,12 @@ def test_a_good_letter_is_sent():
     ("You told me you like attacking.", "told you"),
     ("I'll remind you next week.", ""),
     ("He plays well when he is calm.", "instead of to them"),
+    ("After a mistake you often make another.", "harder for everybody"),
+    ("One mistake seems to bring another.", "harder for everybody"),
+    ("Maybe you get rattled.", "harder for everybody"),
+    ("It goes wrong when you are behind.", "harder for everybody"),
+    ("It may happen under pressure.", "harder for everybody"),
+    ("I wonder if busy positions are the trouble.", "harder for everybody"),
 ])
 def test_what_the_letter_may_not_say(sentence, complaint):
     _, _, _, brief = thought()
@@ -351,10 +544,10 @@ def test_what_the_letter_may_not_say(sentence, complaint):
 def test_a_true_number_in_the_wrong_place_is_caught():
     _, _, _, brief = thought()
     ok, bad = copy.deepcopy(GOOD), copy.deepcopy(GOOD)
-    ok["paragraphs"][1]["text"] += " It was 15 of 40."
-    bad["paragraphs"][0]["text"] += " It was 15 of 40."          # the note it names says nothing like that
+    ok["paragraphs"][1]["text"] += " It was one in 11."
+    bad["paragraphs"][0]["text"] += " It was one in 11."          # the note it names says nothing like that
     assert jn.violations(ok, brief) == []
-    assert any("15" in v for v in jn.violations(bad, brief))
+    assert any("11" in v for v in jn.violations(bad, brief))
 
 
 def test_reading_the_notes_out_is_sent_back():
@@ -487,7 +680,7 @@ class Coll:
 
 
 class DB:
-    def __init__(self, n=30, queue=()):
+    def __init__(self, n=60, queue=()):
         from services import player_coach_file as pcf
 
         games, rows = student(n)
@@ -505,9 +698,9 @@ class DB:
         return self.player_coach_files.rows[0].get("journey")
 
 
-def base(read=30, being_read=0, objective=SAFETY, development=None):
+def base(read=60, being_read=0, objective=SAFETY, development=None):
     return {"games": {"imported": read + being_read, "read": read, "being_read": being_read}, "objective": objective,
-            "practice": PRACTICE if objective else None, "change": None, "strengths": [], "development": development}
+            "practice": PRACTICE if objective else None, "change": None, "strengths": LEVEL if read > 2 else [], "development": development}
 
 
 @pytest.fixture(autouse=True)
@@ -591,7 +784,7 @@ def test_the_same_evidence_does_not_cost_another_letter():
     async def go():
         db, llm = DB(), fake(GOOD, {"wrong": []})
         await j.refresh(db, "u1", base(), llm=llm)
-        await j.refresh(db, "u1", base(31), llm=llm)         # one more game, and nothing new to say
+        await j.refresh(db, "u1", base(61), llm=llm)         # one more game, and nothing new to say
         return llm.asked
 
     assert len(asyncio.run(go())) == 2
@@ -599,19 +792,20 @@ def test_the_same_evidence_does_not_cost_another_letter():
 
 def test_something_new_to_say_does():
     _, _, _, brief = thought()
-    saved = {"note": {"status": "coach", "paragraphs": ["Fine."]}, "words_key": j.words_key(brief), "letter_games": 30}
-    assert not j.needs_a_letter(saved, brief, 30) and not j.needs_a_letter(saved, brief, 34)
-    assert j.needs_a_letter(saved, brief, 35)
+    saved = {"note": {"status": "coach", "paragraphs": ["Fine."]}, "words_key": j.words_key(brief), "letter_games": 60}
+    assert not j.needs_a_letter(saved, brief, 60) and not j.needs_a_letter(saved, brief, 64)
+    assert j.needs_a_letter(saved, brief, 65)
     _, _, _, other = thought(objective=TACTICS)
-    assert j.needs_a_letter(saved, other, 30)
-    stale = {**saved, "note": {"status": "coach", "paragraphs": ["It was 15 of 41."]}}
-    assert j.needs_a_letter(stale, brief, 30)
+    assert j.needs_a_letter(saved, other, 60)
+    stale = {**saved, "note": {"status": "coach", "paragraphs": ["It was one in 13."]}}
+    assert j.needs_a_letter(stale, brief, 60)
 
 
 def test_a_count_moving_by_one_is_nothing_new():
     _, _, _, brief = thought()
     moved = copy.deepcopy(brief)
-    moved["notes"][0]["text"] = moved["notes"][0]["text"].replace("40", "41")
+    moved["notes"][0]["text"] = moved["notes"][0]["text"].replace("11", "12")
+    assert moved != brief
     assert j.words_key(brief) == j.words_key(moved)
 
 

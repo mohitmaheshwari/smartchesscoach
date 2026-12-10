@@ -1,4 +1,4 @@
-"""A made-up student for the journey tests: thirty whole games of legal chess.
+"""A made-up student for the journey tests: sixty whole games of legal chess.
 
 Two weak players were set against each other and the games kept in
 fixtures/journey_student_games.json. The rows are built again here, and the
@@ -55,7 +55,7 @@ def _game(n: int, kept: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, 
 
 
 @functools.lru_cache(maxsize=4)
-def student(games: int = 30) -> Tuple[List[Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
+def student(games: int = 60) -> Tuple[List[Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
     """(games newest first, {game_id: rows}). Treat as read-only."""
     kept = json.loads((Path(__file__).parent / "fixtures" / "journey_student_games.json").read_text())
     made = [_game(n, g) for n, g in enumerate(kept[:games])]

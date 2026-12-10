@@ -2,8 +2,8 @@
  "schema_version": "progress_student.v2",
  "stage": "read",
  "games": {
-  "imported": 30,
-  "read": 30,
+  "imported": 60,
+  "read": 60,
   "being_read": 0
  },
  "note": {
@@ -35,26 +35,26 @@
      {
       "id": "thinking.quick",
       "headline": "Your quick moves go wrong more often",
-      "what_i_see": "In your last 29 games you made 40 big mistakes, and 15 of them were moves you played much faster than you usually do.",
+      "what_i_see": "When you play much faster than you usually do, about one move in 6 is a big mistake. When you take your usual time, it is about one move in 11.",
       "what_it_may_mean": "Maybe you trust your first idea because it is so often right.",
       "other_reading": "It might be that those games were fast for both of you.",
-      "sure": "wondering",
-      "sure_text": "I'm not sure about this yet",
+      "sure": "likely",
+      "sure_text": "I've seen this several times",
       "counts": [
        {
-        "label": "Quick moves",
-        "part": 15,
-        "whole": 166,
+        "label": "Big mistakes on quick moves",
+        "part": 39,
+        "whole": 220,
         "good": false
        },
        {
         "label": "When you take your time",
-        "part": 25,
-        "whole": 536,
+        "part": 64,
+        "whole": 723,
         "good": false
        }
       ],
-      "how_counted": "Big mistakes in your last 29 games with a clock, after the opening. Quick means less than half the time you usually take in that game.",
+      "how_counted": "Your last 55 games with a clock, after the opening. Quick means less than half the time you usually take in that game. I only set a quick move against slower ones from the same kind of position, so this is not just the hard positions.",
       "examples": [
        {
         "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1r1/2N5/PPP2P1K/R1BQ1R2 b q - 1 13",
@@ -197,6 +197,151 @@
     "title": "How you like to play",
     "insights": [
      {
+      "id": "preferences.king_waits",
+      "headline": "Your king often waits in the middle",
+      "what_i_see": "You castled in the first 12 moves in 22 of the 60 games I looked at.",
+      "what_it_may_mean": "You may prefer to keep your options open, or other moves may feel more urgent.",
+      "other_reading": "Staying in the middle is sometimes right, so I would look at it game by game.",
+      "sure": "clear",
+      "sure_text": "I see this a lot",
+      "counts": [
+       {
+        "label": "Castled early",
+        "part": 22,
+        "whole": 60,
+        "good": true
+       }
+      ],
+      "how_counted": null,
+      "examples": [
+       {
+        "fen": "r2qkr2/pppb1pQ1/4p3/3N2B1/1n1P4/5N2/1P2PPPP/R3KB1R b KQq - 2 12",
+        "orientation": "black",
+        "played": {
+         "san": "Rh8",
+         "uci": "f8h8"
+        },
+        "better": null,
+        "reply": {
+         "san": "Qxh8#",
+         "uci": "g7h8"
+        },
+        "replay": [
+         {
+          "fen": "r2qkr2/pppbNppQ/4p3/6B1/3P4/5N2/nP2PPPP/R3KB1R w KQq - 0 11",
+          "san": "Nxa2",
+          "uci": "b4a2",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qkr2/pppbNpQ1/4p3/6B1/3P4/5N2/nP2PPPP/R3KB1R b KQq - 0 11",
+          "san": "Qxg7",
+          "uci": "h7g7",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qkr2/pppbNpQ1/4p3/6B1/1n1P4/5N2/1P2PPPP/R3KB1R w KQq - 1 12",
+          "san": "Nb4",
+          "uci": "a2b4",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qkr2/pppb1pQ1/4p3/3N2B1/1n1P4/5N2/1P2PPPP/R3KB1R b KQq - 2 12",
+          "san": "Nd5",
+          "uci": "e7d5",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk2r/pppb1pQ1/4p3/3N2B1/1n1P4/5N2/1P2PPPP/R3KB1R w KQq - 3 13",
+          "san": "Rh8",
+          "uci": "f8h8",
+          "by": "you",
+          "key": true
+         }
+        ],
+        "text": "After Rh8, your rook on h8 could be taken by the queen.",
+        "good": false,
+        "when": "23 November",
+        "href": "/game/g43?move=12"
+       },
+       {
+        "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1Nr/2N5/PPP2P2/R1BQ1RK1 b q - 0 12",
+        "orientation": "black",
+        "played": {
+         "san": "Rxg4+",
+         "uci": "h4g4"
+        },
+        "better": null,
+        "reply": null,
+        "replay": [
+         {
+          "fen": "r2qk2r/1pp1bpp1/p1p1bn2/4N3/4P1pP/2N5/PPPP1P2/R1BQ1RK1 w kq - 1 11",
+          "san": "Be6",
+          "uci": "d7e6",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qk2r/1pp1bpp1/p1p1bn2/4N3/3PP1pP/2N5/PPP2P2/R1BQ1RK1 b kq - 0 11",
+          "san": "d4",
+          "uci": "d2d4",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/4N3/3PP1pr/2N5/PPP2P2/R1BQ1RK1 w q - 0 12",
+          "san": "Rxh4",
+          "uci": "h8h4",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1Nr/2N5/PPP2P2/R1BQ1RK1 b q - 0 12",
+          "san": "Nxg4",
+          "uci": "e5g4",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1r1/2N5/PPP2P2/R1BQ1RK1 w q - 0 13",
+          "san": "Rxg4+",
+          "uci": "h4g4",
+          "by": "you",
+          "key": true
+         }
+        ],
+        "text": "You played Rxg4+ here. This is one of the moments I mean.",
+        "good": false,
+        "when": "9 December",
+        "href": "/game/g1?move=12"
+       }
+      ],
+      "next": null,
+      "ask": {
+       "question": "Do you leave the king there on purpose?",
+       "answers": [
+        {
+         "key": "yes",
+         "label": "Yes, on purpose"
+        },
+        {
+         "key": "no",
+         "label": "I forget about it"
+        },
+        {
+         "key": "unsure",
+         "label": "Let's look together"
+        }
+       ],
+       "answered": null,
+       "thanks": null
+      }
+     },
+     {
       "id": "preferences.style",
       "headline": "The way you go about a game",
       "what_i_see": "You keep moving. Long thinks are rare for you, even in sharp positions.",
@@ -227,7 +372,7 @@
      {
       "id": "preferences.openings",
       "headline": "You know what you like to play",
-      "what_i_see": "With White you opened with 1.e4 in all 15 games. With Black, against 1.e4, you answered 1...e5 in all 15.",
+      "what_i_see": "With White you opened with 1.e4 in all 30 games. With Black, against 1.e4, you answered 1...e5 in all 26.",
       "what_it_may_mean": "Playing the same start again and again means you keep meeting the same kinds of positions, so what you learn there pays you back.",
       "other_reading": null,
       "sure": "clear",
@@ -235,14 +380,14 @@
       "counts": [
        {
         "label": "1.e4 with White",
-        "part": 15,
-        "whole": 15,
+        "part": 30,
+        "whole": 30,
         "good": true
        },
        {
         "label": "1...e5 against 1.e4",
-        "part": 15,
-        "whole": 15,
+        "part": 26,
+        "whole": 26,
         "good": true
        }
       ],
@@ -254,47 +399,6 @@
        "href": "/openings"
       },
       "ask": null
-     }
-    ]
-   },
-   {
-    "key": "situations",
-    "title": "In different situations",
-    "insights": [
-     {
-      "id": "situation.after_a_mistake",
-      "headline": "One mistake can bring another",
-      "what_i_see": "In the three moves after a big mistake, about one move in 8 was another one. The rest of the time it was about one move in 15.",
-      "what_it_may_mean": "It may take you a move or two to settle. The position is often harder then too.",
-      "other_reading": null,
-      "sure": "wondering",
-      "sure_text": "I'm not sure about this yet",
-      "counts": [
-       {
-        "label": "After a mistake",
-        "part": 12,
-        "whole": 92,
-        "good": false
-       }
-      ],
-      "how_counted": null,
-      "examples": [],
-      "next": null,
-      "ask": {
-       "question": "Does it feel that way to you?",
-       "answers": [
-        {
-         "key": "yes",
-         "label": "Yes, it does"
-        },
-        {
-         "key": "no",
-         "label": "No, not really"
-        }
-       ],
-       "answered": null,
-       "thanks": null
-      }
      }
     ]
    },
@@ -335,10 +439,10 @@
   {
    "key": "winning",
    "title": "When you are winning",
-   "what_i_see": "You were clearly ahead in 21 of your last 30 games and won 14 of the 21.",
+   "what_i_see": "You were clearly ahead in 34 of your last 60 games and won 23 of the 34.",
    "what_it_may_mean": null,
-   "part": 14,
-   "whole": 21,
+   "part": 23,
+   "whole": 34,
    "part_label": "won",
    "usual_part": null,
    "usual_whole": null,
@@ -398,223 +502,16 @@
     "when": "6 December",
     "href": "/game/g9?move=25"
    }
-  },
-  {
-   "key": "losing",
-   "title": "When you are losing",
-   "what_i_see": "You were clearly behind in 15 of your last 30 games and still saved 5 of them.",
-   "what_it_may_mean": "You seem to keep looking for chances when it would be easy to stop.",
-   "part": 5,
-   "whole": 15,
-   "part_label": "saved",
-   "usual_part": null,
-   "usual_whole": null,
-   "usual_label": null,
-   "tone": "good",
-   "example": null
-  },
-  {
-   "key": "stronger_opponents",
-   "title": "Against stronger players",
-   "what_i_see": "You won 3 of the 10 games against players rated above you.",
-   "what_it_may_mean": null,
-   "part": 3,
-   "whole": 10,
-   "part_label": "won",
-   "usual_part": 6,
-   "usual_whole": 10,
-   "usual_label": "against lower-rated players",
-   "tone": "neutral",
-   "example": null
-  },
-  {
-   "key": "weaker_opponents",
-   "title": "Against lower-rated players",
-   "what_i_see": "You won 6 of the 10 games against players rated below you.",
-   "what_it_may_mean": null,
-   "part": 6,
-   "whole": 10,
-   "part_label": "won",
-   "usual_part": 3,
-   "usual_whole": 10,
-   "usual_label": "against higher-rated players",
-   "tone": "neutral",
-   "example": null
   }
  ],
  "strengths": [
   {
-   "id": "strength.took",
+   "id": "strength.level.0",
    "kind": "recurring",
-   "headline": "You take what they leave",
-   "why_it_was_good": "A loose piece only helps you if you notice it. You noticed, and you checked that you could keep it.",
-   "how_we_use_it": "So we can spend our time on the harder part, which is making something loose in the first place.",
-   "text": "I saw this in 27 of your last 30 games.",
-   "examples": [
-    {
-     "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
-     "orientation": "white",
-     "played": {
-      "san": "dxe4",
-      "uci": "d3e4"
-     },
-     "better": null,
-     "reply": null,
-     "replay": [
-      {
-       "fen": "r2qk1r1/pp1bbpp1/2nppn2/2p4P/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 b q - 0 10",
-       "san": "gxh5",
-       "uci": "g4h5",
-       "by": "you",
-       "key": false
-      },
-      {
-       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3pP/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 w q g6 0 11",
-       "san": "g5",
-       "uci": "g7g5",
-       "by": "opponent",
-       "key": false
-      },
-      {
-       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3NP/2B1PB1P/2NP4/PPP2P2/R2Q1RK1 b q - 0 11",
-       "san": "Nxg5",
-       "uci": "f3g5",
-       "by": "you",
-       "key": false
-      },
-      {
-       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
-       "san": "Nxe4",
-       "uci": "f6e4",
-       "by": "opponent",
-       "key": false
-      },
-      {
-       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1PB1P/2N5/PPP2P2/R2Q1RK1 b q - 0 12",
-       "san": "dxe4",
-       "uci": "d3e4",
-       "by": "you",
-       "key": true
-      }
-     ],
-     "text": "You took the knight on e4 and came out ahead.",
-     "good": true,
-     "when": "9 December",
-     "href": "/game/g0?move=12"
-    },
-    {
-     "fen": "r1bqk2r/1pppbpp1/p1B2n2/4p2p/4P3/2N2N2/PPPP1PPP/R1BQ1RK1 b kq - 0 7",
-     "orientation": "black",
-     "played": {
-      "san": "dxc6",
-      "uci": "d7c6"
-     },
-     "better": null,
-     "reply": null,
-     "replay": [
-      {
-       "fen": "r1bqk2r/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 4 6",
-       "san": "Be7",
-       "uci": "f8e7",
-       "by": "you",
-       "key": false
-      },
-      {
-       "fen": "r1bqk2r/1pppbppp/p1n2n2/4p3/B3P3/2N2N2/PPPP1PPP/R1BQ1RK1 b kq - 5 6",
-       "san": "Nc3",
-       "uci": "b1c3",
-       "by": "opponent",
-       "key": false
-      },
-      {
-       "fen": "r1bqk2r/1pppbpp1/p1n2n2/4p2p/B3P3/2N2N2/PPPP1PPP/R1BQ1RK1 w kq - 0 7",
-       "san": "h5",
-       "uci": "h7h5",
-       "by": "you",
-       "key": false
-      },
-      {
-       "fen": "r1bqk2r/1pppbpp1/p1B2n2/4p2p/4P3/2N2N2/PPPP1PPP/R1BQ1RK1 b kq - 0 7",
-       "san": "Bxc6",
-       "uci": "a4c6",
-       "by": "opponent",
-       "key": false
-      },
-      {
-       "fen": "r1bqk2r/1pp1bpp1/p1p2n2/4p2p/4P3/2N2N2/PPPP1PPP/R1BQ1RK1 w kq - 0 8",
-       "san": "dxc6",
-       "uci": "d7c6",
-       "by": "you",
-       "key": true
-      }
-     ],
-     "text": "You took the bishop on c6 and came out ahead.",
-     "good": true,
-     "when": "9 December",
-     "href": "/game/g1?move=7"
-    },
-    {
-     "fen": "r2qbk1r/ppp2ppp/3p4/4B3/2B1P3/2NP4/PPP2bPP/R2Q1RK1 w - - 0 11",
-     "orientation": "white",
-     "played": {
-      "san": "Kxf2",
-      "uci": "g1f2"
-     },
-     "better": null,
-     "reply": null,
-     "replay": [
-      {
-       "fen": "r2q1k1r/pppb1ppp/3p1B2/2b1n3/2B1P3/2NP4/PPP2PPP/R2Q1RK1 b - - 0 9",
-       "san": "Bxf6",
-       "uci": "g5f6",
-       "by": "you",
-       "key": false
-      },
-      {
-       "fen": "r2qbk1r/ppp2ppp/3p1B2/2b1n3/2B1P3/2NP4/PPP2PPP/R2Q1RK1 w - - 1 10",
-       "san": "Be8",
-       "uci": "d7e8",
-       "by": "opponent",
-       "key": false
-      },
-      {
-       "fen": "r2qbk1r/ppp2ppp/3p4/2b1B3/2B1P3/2NP4/PPP2PPP/R2Q1RK1 b - - 0 10",
-       "san": "Bxe5",
-       "uci": "f6e5",
-       "by": "you",
-       "key": false
-      },
-      {
-       "fen": "r2qbk1r/ppp2ppp/3p4/4B3/2B1P3/2NP4/PPP2bPP/R2Q1RK1 w - - 0 11",
-       "san": "Bxf2+",
-       "uci": "c5f2",
-       "by": "opponent",
-       "key": false
-      },
-      {
-       "fen": "r2qbk1r/ppp2ppp/3p4/4B3/2B1P3/2NP4/PPP2KPP/R2Q1R2 b - - 0 11",
-       "san": "Kxf2",
-       "uci": "g1f2",
-       "by": "you",
-       "key": true
-      }
-     ],
-     "text": "You took the bishop on f2 and came out ahead.",
-     "good": true,
-     "when": "9 December",
-     "href": "/game/g2?move=11"
-    }
-   ],
-   "href": "/game/g0?move=12",
-   "kind_text": "Something you do well"
-  },
-  {
-   "id": "thinking.punishes",
-   "kind": "recurring",
-   "headline": "You notice when they slip",
-   "text": "Your opponents made 59 big mistakes in your last 30 games, and you answered 51 of them with a good move.",
-   "why_it_was_good": "You seem to pay attention to what the other side does, and that is hard to teach.",
-   "how_we_use_it": "So I can ask more of you: not only taking what they give, but making them give it.",
+   "headline": null,
+   "text": "When they slip, you make them pay more often than most players around your level.",
+   "why_it_was_good": null,
+   "how_we_use_it": null,
    "examples": [],
    "href": null,
    "kind_text": "Something you do well"
@@ -744,6 +641,69 @@
    ],
    "href": "/game/g2?move=21",
    "kind_text": "A good decision"
+  },
+  {
+   "id": "strength.took",
+   "kind": "moment",
+   "headline": "You took what they left",
+   "why_it_was_good": "A loose piece only helps you if you notice it. You noticed, and you checked that you could keep it.",
+   "how_we_use_it": null,
+   "text": "You took the knight on e4 and came out ahead.",
+   "examples": [
+    {
+     "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
+     "orientation": "white",
+     "played": {
+      "san": "dxe4",
+      "uci": "d3e4"
+     },
+     "better": null,
+     "reply": null,
+     "replay": [
+      {
+       "fen": "r2qk1r1/pp1bbpp1/2nppn2/2p4P/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 b q - 0 10",
+       "san": "gxh5",
+       "uci": "g4h5",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3pP/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 w q g6 0 11",
+       "san": "g5",
+       "uci": "g7g5",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3NP/2B1PB1P/2NP4/PPP2P2/R2Q1RK1 b q - 0 11",
+       "san": "Nxg5",
+       "uci": "f3g5",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
+       "san": "Nxe4",
+       "uci": "f6e4",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1PB1P/2N5/PPP2P2/R2Q1RK1 b q - 0 12",
+       "san": "dxe4",
+       "uci": "d3e4",
+       "by": "you",
+       "key": true
+      }
+     ],
+     "text": "You took the knight on e4 and came out ahead.",
+     "good": true,
+     "when": "9 December",
+     "href": "/game/g0?move=12"
+    }
+   ],
+   "href": "/game/g0?move=12",
+   "kind_text": "A good decision"
   }
  ],
  "charts": [
@@ -754,10 +714,10 @@
    "bars": [
     {
      "key": "before",
-     "part": 91,
-     "whole": 105,
-     "games": 20,
-     "label": "The 20 games before"
+     "part": 222,
+     "whole": 276,
+     "games": 50,
+     "label": "The 50 games before"
     },
     {
      "key": "recent",
@@ -778,10 +738,10 @@
    "bars": [
     {
      "key": "before",
-     "part": 114,
-     "whole": 133,
-     "games": 20,
-     "label": "The 20 games before"
+     "part": 261,
+     "whole": 323,
+     "games": 50,
+     "label": "The 50 games before"
     },
     {
      "key": "recent",

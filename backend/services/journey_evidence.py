@@ -209,11 +209,89 @@ _TACTICS = {"label": "Practise this", "href": "/training/pattern/missed_tactic"}
 
 
 # --------------------------------------------------------------------------
+# is it him, or is it the position?
+#
+# A difference is only his when the other side of it is the same kind of chess.
+# Students go wrong more often when they are behind, short of time, just after
+# a mistake, or in a crowded position; so does everybody, because those
+# positions are harder. Nothing here says otherwise: there is no stored measure
+# of how hard a position was, so those comparisons are not made at all.
+# --------------------------------------------------------------------------
+CLEAR = 2.33                # one in a hundred, by luck
+CLEAR_GAMES = 2.0           # whole games come slower than moves
+
+
+def _crowd(row: Row) -> int:
+    """How many captures there are to think about: 0 few, 1 some, 2 many."""
+    board = _board(row.get("fen_before"))
+    takes = sum(1 for _ in board.generate_legal_captures()) if board is not None else 0
+    return 0 if takes <= 1 else 1 if takes <= 3 else 2
+
+
+def like_for_like(moves: Sequence[Tuple[Any, bool, bool]]) -> Tuple[float, float]:
+    """(how sure, how many times as often) for moves of (kind, in the group, went wrong).
+
+    Each move is only ever set against moves of its own kind (Mantel-Haenszel),
+    so a group that just gets the harder positions does not look worse for it.
+    """
+    kinds: Dict[Any, List[int]] = defaultdict(lambda: [0, 0, 0, 0])
+    for kind, inside, wrong in moves:
+        kinds[kind][(0 if inside else 2) + (0 if wrong else 1)] += 1
+    seen = expected = spread = top = bottom = 0.0
+    for a, b, c, d in kinds.values():
+        n = a + b + c + d
+        if n < 2 or not (a + b) or not (c + d):
+            continue
+        seen += a
+        expected += (a + b) * (a + c) / n
+        spread += (a + b) * (c + d) * (a + c) * (b + d) / (n * n * (n - 1))
+        top += a * (c + d) / n
+        bottom += c * (a + b) / n
+    if spread <= 0:
+        return 0.0, 1.0
+    return (seen - expected) / math.sqrt(spread), top / bottom if bottom else math.inf
+
+
+def _gap(game: Row) -> Optional[int]:
+    """His rating minus his opponent's, in that game."""
+    white, black = game.get("white_rating"), game.get("black_rating")
+    if isinstance(white, (int, float)) and isinstance(black, (int, float)):
+        return int(white - black if game.get("user_color") == "white" else black - white)
+    mine, theirs = game.get("user_rating"), game.get("opponent_rating")
+    if isinstance(mine, (int, float)) and isinstance(theirs, (int, float)):
+        return int(mine - theirs)
+    return None
+
+
+def _surprise(games: Sequence[Row]) -> List[Tuple[float, float]]:
+    """(how much better than the two ratings say he did, how far luck moves it), a game."""
+    out = []
+    for g in games:
+        gap, got = _gap(g), {"win": 1.0, "draw": 0.5, "loss": 0.0}.get(user_outcome(g))
+        if gap is None or got is None:
+            continue
+        fair = 1 / (1 + 10 ** (-(gap + (35 if g.get("user_color") == "white" else -35)) / 400))
+        out.append((got - fair, fair * (1 - fair)))
+    return out
+
+
+def games_apart(some: Sequence[Row], others: Sequence[Row]) -> float:
+    """How sure it is that he does better in `some` games than in `others`,
+    once who he was playing and which colour he had are taken out of it."""
+    a, b = _surprise(some), _surprise(others)
+    if len(a) < 8 or len(b) < 8:
+        return 0.0
+    mean = [sum(x for x, _ in s) / len(s) for s in (a, b)]
+    return (mean[0] - mean[1]) / math.sqrt(sum(sum(v for _, v in s) / len(s) ** 2 for s in (a, b)))
+
+
+# --------------------------------------------------------------------------
 # 1. thinking habits and attention
 # --------------------------------------------------------------------------
-def _paced(games: Sequence[Row], rows: Moves) -> List[Tuple[Row, bool]]:
-    """(move, was it much quicker than he usually plays in that game?)"""
-    out: List[Tuple[Row, bool]] = []
+def _paced(games: Sequence[Row], rows: Moves) -> List[Tuple[Row, bool, Any]]:
+    """(move, was it much quicker than he usually plays in that game?, the kind of
+    position), leaving out the opening and positions already lost."""
+    out: List[Tuple[Row, bool, Any]] = []
     for g in games:
         mine = [r for r in rows[g["game_id"]] if isinstance(r.get("time_spent_seconds"), (int, float))
                 and (r.get("move_number") or 0) > OPENING_OVER]
@@ -222,70 +300,62 @@ def _paced(games: Sequence[Row], rows: Moves) -> List[Tuple[Row, bool]]:
         usual = statistics.median(r["time_spent_seconds"] for r in mine)
         if usual < 2:                     # everything is quick here, so quick says nothing
             continue
-        out += [(r, r["time_spent_seconds"] <= QUICK * usual) for r in mine]
+        clock = _clock(rows[g["game_id"]])
+        for r in mine:
+            stood = standing(r)
+            if stood is None or stood <= BEHIND:
+                continue
+            left = r.get("time_left_seconds")
+            short = bool(clock and isinstance(left, (int, float)) and left <= 0.15 * clock[0])
+            out.append((r, r["time_spent_seconds"] <= QUICK * usual,
+                        (-1 if stood < -75 else 1 if stood > 75 else 0, _crowd(r), short)))
     return out
 
 
 def thinking(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
-    paced = _paced(games, rows)
-    quick_all = sum(q for _, q in paced)
-    slips = [(r, q) for r, q in paced if big_mistake(r)]
-    n, fast = len(slips), sum(q for _, q in slips)
-    n_games = len({r["game_id"] for r, _ in paced})
-    if n >= 8 and quick_all >= 30:
-        share = quick_all / len(paced)
-        counts = [count("Quick moves", fast, quick_all, False),
-                  count("When you take your time", n - fast, len(paced) - quick_all, False)]
-        how = (f"Big mistakes in your last {n_games} games with a clock, after the opening. Quick means less than "
-               "half the time you usually take in that game.")
-        luck = odds(fast, n, share)
-        if luck < 0.1:
+    paced = [(r, quick, kind, big_mistake(r)) for r, quick, kind in _paced(games, rows)]
+    quick_all, slow_all = sum(q for _, q, _, _ in paced), sum(not q for _, q, _, _ in paced)
+    quick_bad = sum(q and bad for _, q, _, bad in paced)
+    slow_bad = sum(bad and not q for _, q, _, bad in paced)
+    if quick_bad >= 5 and quick_all >= 30 and slow_bad >= 5 and slow_all >= 30:
+        sure, as_often = like_for_like([(kind, quick, bad) for _, quick, kind, bad in paced])
+        if sure >= CLEAR and as_often >= 1.4 and quick_bad / quick_all >= 1.4 * slow_bad / slow_all:
+            n_games = len({r["game_id"] for r, _, _, _ in paced})
             out.append(fact(
                 "thinking.quick", "thinking", "difficulty", "Your quick moves go wrong more often",
-                f"In your last {n_games} games you made {n} big mistakes, and {fast} of them were moves you "
-                "played much faster than you usually do.",
-                sure="likely" if luck < 0.02 else "wondering",
+                f"When you play much faster than you usually do, {how_often(quick_bad, quick_all)} is a big mistake. "
+                f"When you take your usual time, it is {how_often(slow_bad, slow_all)}.",
+                sure="likely" if sure >= 3 else "wondering",
                 may_mean="It looks like you see more when you give yourself the time.",
                 other="Some of those may have been positions that simply felt familiar. I can't tell that from "
                       "the board.",
-                counts=counts, how=how, at=[r for r, q in slips if q],
+                counts=[count("Big mistakes on quick moves", quick_bad, quick_all, False),
+                        count("When you take your time", slow_bad, slow_all, False)],
+                how=f"Your last {n_games} games with a clock, after the opening. Quick means less than half the time "
+                    "you usually take in that game. I only set a quick move against slower ones from the same kind of "
+                    "position, so this is not just the hard positions.",
+                at=[r for r, quick, _, bad in paced if quick and bad],
                 ask=ask("Were you in a hurry on those, or did the move feel obvious?",
                         "I was rushing", "It felt obvious"),
                 next={"text": "When a move feels obvious, give it one more look before you play it.", **_PLAY},
                 weight=3))
-        elif n >= 12 and fast * 5 <= n:
-            only = ("none of them was a quick move" if not fast
-                    else f"only {fast} of them {'was a quick move' if fast == 1 else 'were quick moves'}")
-            out.append(fact(
-                "thinking.not_hurry", "thinking", "difficulty", "Hurrying is not your problem",
-                f"In your last {n_games} games you made {n} big mistakes, and {only}.",
-                may_mean="So simply slowing down may not help much. What you look at while you think may matter more.",
-                other="It could also be that the hard positions are the ones that take you time anyway.",
-                counts=counts, how=how, at=[r for r, q in slips if not q],
-                ask=ask("When you stop to think, whose ideas do you look at first?",
-                        "Mine", "My opponent's"),
-                next={"text": "While you think, spend the first moment on what your opponent wants.", **_PLAY},
-                weight=2))
 
-    good = [r for g in games for r in rows[g["game_id"]] if r.get("punished_opponent_blunder")]
-    let_off = [r for g in games for r in rows[g["game_id"]] if r.get("missed_opponent_blunder")]
+    # Everybody lets some go, so this is only worth saying set against other players.
+    # What he does BETTER than them is progress_student's strengths, from the same numbers.
+    from services.player_behaviour_reading import MIN_CHANCES, PEER_RATES, window_games
+
+    key = "axis:punished_their_mistake"
+    last = games[:window_games(key)]
+    good = [r for g in last for r in rows[g["game_id"]] if r.get("punished_opponent_blunder")]
+    let_off = [r for g in last for r in rows[g["game_id"]] if r.get("missed_opponent_blunder")]
     n = len(good) + len(let_off)
-    if n >= 12 and len(good) * 5 >= n * 3:
-        out.append(fact(
-            "thinking.punishes", "thinking", "strength", "You notice when they slip",
-            f"Your opponents made {n} big mistakes in your last {len(games)} games, and you answered {len(good)} of "
-            "them with a good move.",
-            sure="clear" if len(good) * 4 >= n * 3 else "likely",
-            may_mean="You seem to pay attention to what the other side does, and that is hard to teach.",
-            counts=[count("Good answers to their mistakes", len(good), n, True)],
-            how="A big mistake is a move that gives a lot away. A good answer keeps what they gave you.",
-            at=[r for r in good if took_for_free(r)], weight=2))
-    elif n >= 12 and len(let_off) * 2 >= n:
+    most = max([PEER_RATES[key]["pooled"], *PEER_RATES[key]["bands"].values()])
+    if n >= MIN_CHANCES and odds(len(let_off), n, most) < 0.05:
         out.append(fact(
             "thinking.lets_off", "thinking", "difficulty", "Their mistakes often go past you",
-            f"Your opponents made {n} big mistakes in your last {len(games)} games, and after {len(let_off)} of them "
-            "your next move let them off.",
+            f"Your opponents made {n} big mistakes in your last {len(last)} games, and after {len(let_off)} of them "
+            "your next move let them off. Everybody misses some. You miss more than most players do.",
             may_mean="You may be busy with your own plan at the moment they give you something.",
             other="Some of those chances were hard for anybody to see.",
             counts=[count("Chances that got away", len(let_off), n, False)],
@@ -306,109 +376,25 @@ def _clock(rows: Sequence[Row]) -> Optional[Tuple[float, float]]:
     return (max(left), left[-1]) if len(left) >= 8 and max(left) >= 60 else None
 
 
-def _rates(games: Sequence[Row], rows: Moves,
-           test: Callable[[Row, Any], Optional[bool]]) -> Tuple[Tuple[int, int], Tuple[int, int]]:
-    """Big mistakes out of moves, where `test` is True and where it is False.
-    Opening moves and moves from a lost position are left out of both."""
-    sides = {True: [0, 0], False: [0, 0]}
-    for g in games:
-        clock = _clock(rows[g["game_id"]])
-        for r in rows[g["game_id"]]:
-            stood = standing(r)
-            if stood is None or stood <= BEHIND or (r.get("move_number") or 0) <= OPENING_OVER:
-                continue
-            which = test(r, clock)
-            if which is not None:
-                sides[which][0] += big_mistake(r)
-                sides[which][1] += 1
-    return (sides[True][0], sides[True][1]), (sides[False][0], sides[False][1])
-
-
-def _short_of_time(row: Row, clock: Any) -> Optional[bool]:
-    left = row.get("time_left_seconds")
-    if clock is None or not isinstance(left, (int, float)):
-        return None
-    return left <= 0.15 * clock[0]
-
-
 def time_use(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    clocked = [(g, c) for g, c in ((g, _clock(rows[g["game_id"]])) for g in games) if c]
-    flagged = [g for g in games if lost_on_time(g)]
-    lost = [(g, c) for g, c in clocked if user_lost(g) and not lost_on_time(g)]
-    plenty = [g for g, (start, end) in lost if end >= start / 2]
-    if len(flagged) >= 3:
-        fine = [g for g in flagged if (after_move(rows[g["game_id"]][-1]) or BEHIND) > -150]
-        out.append(fact(
-            "time.flag", "time", "difficulty", "The clock is taking games from you",
-            f"You ran out of time in {len(flagged)} of your last {len(games)} games"
-            + (f", and in {len(fine)} of those you were not losing on the board." if len(fine) >= 2 else "."),
-            sure="clear" if len(flagged) >= 5 else "likely",
-            may_mean="Some of your time may be going into moves that don't need it.",
-            other="It could also be that the games you play are a little too short for how carefully you think.",
-            counts=[count("Games lost on the clock", len(flagged), len(games), False)],
-            at=[rows[g["game_id"]][-1] for g in fine or flagged],
-            ask=ask("When your time runs low, do you know where it went?", "Yes, on a few hard moves", "No idea"),
-            next={"text": "Try one game with a longer clock and see if it feels different.", **_PLAY},
-            topic="time_management", weight=3))
-    elif len(lost) >= 6 and len(plenty) * 5 >= len(lost) * 3:
-        out.append(fact(
-            "time.unused", "time", "difficulty", "You lose with time still on your clock",
-            f"You lost {len(lost)} of your last {len(clocked)} games over the board, and in {len(plenty)} of them "
-            "you still had more than half your time left.",
-            sure="clear" if len(plenty) >= 8 else "likely",
-            may_mean="There is time there that you could spend on the moves that decide the game.",
-            other="Some of those games may have been over early, before there was much to think about.",
-            counts=[count("Lost with half your time left", len(plenty), len(lost), False)],
-            how="The clock on your last move in each game, next to what you started with.",
-            ask=ask("In those games, did you feel you had to move quickly?", "Yes, I felt rushed", "No, I felt fine"),
-            next={"text": "Pick two moments in your next game to stop and really look.", **_PLAY}, weight=2.5))
-
-    early = []
-    for g, _ in clocked:
-        spent = [(r.get("move_number") or 99, r["time_spent_seconds"]) for r in rows[g["game_id"]]
-                 if isinstance(r.get("time_spent_seconds"), (int, float))]
-        total = sum(s for _, s in spent)
-        if total > 0 and max(m for m, _ in spent) >= 25:
-            early.append(sum(s for m, s in spent if m <= 15) / total)
-    if len(early) >= 10:
-        middle = statistics.median(early)
-        if middle >= 0.608:                        # services.behaviour_profile.CUTS, both ends
-            out.append(fact(
-                "time.front", "time", "noticed", "You do most of your thinking early",
-                f"In your last {len(early)} longer games, most of your thinking time usually went on the first 15 moves.",
-                may_mean="You may care a lot about getting a good start. It can leave you short when the game gets sharp.",
-                other="Your openings may really be where the hard choices come.",
-                ask=ask("Do you feel short of time at the end?", "Often", "Not really"),
-                next={"text": "Once you know your first moves well, you get that time back.",
-                      "label": "Your openings", "href": "/openings"}, weight=1.5))
-        elif middle <= 0.391:
-            out.append(fact(
-                "time.back", "time", "strength", "You keep time for later",
-                f"In your last {len(early)} longer games, you usually spent well under half of your thinking "
-                "time on the first 15 moves.",
-                may_mean="You have time left for the part of the game where it matters most.", weight=1))
-
-    short, usual = _rates(games, rows, _short_of_time)
-    if short[1] >= 40 and usual[1] >= 100:
-        base = usual[0] / usual[1]
-        text = (f"When your clock was nearly gone, you made a big mistake {how_often(*short)}. "
-                f"The rest of the time it was {how_often(*usual)}.")
-        counts = [count("With little time left", *short, False), count("The rest of the time", *usual, False)]
-        if short[0] >= 5 and odds(short[0], short[1], base) < 0.05:
-            out.append(fact(
-                "time.short", "time", "difficulty", "A short clock changes how you play", text,
-                may_mean="You may be playing on instinct there rather than looking.",
-                other="Positions late in a game can also simply be harder.", counts=counts,
-                how="Nearly gone means you had about a seventh of your time left, or less.",
-                next={"text": "Leave yourself a little more time for the end.", **_PLAY},
-                topic="time_management", weight=2.5))
-        elif base * short[1] >= 3 and odds(short[0], short[1], base, at_least=False) < 0.5:
-            out.append(fact(
-                "time.calm", "time", "strength", "You stay steady when time is short", text,
-                may_mean="Being short of time does not seem to shake you.", counts=counts,
-                how="Nearly gone means you had about a seventh of your time left, or less.", weight=1.5))
-    return out
+    """Only the clock itself. A game lost on time that was lost on the board
+    anyway was not taken by the clock, so it is left out."""
+    lost = [g for g in games if user_lost(g)]
+    fine = [g for g in lost if lost_on_time(g) and (after_move(rows[g["game_id"]][-1]) or BEHIND) > -150]
+    if len(fine) < 3 or len(fine) * 6 < len(lost):
+        return []
+    return [fact(
+        "time.flag", "time", "difficulty", "The clock is taking games from you",
+        f"You lost {len(lost)} of your last {len(games)} games. In {len(fine)} of those {len(lost)} your time ran out "
+        "while you were still all right on the board.",
+        sure="clear" if len(fine) >= 5 else "likely",
+        may_mean="Some of your time may be going into moves that don't need it.",
+        other="It could also be that the games you play are a little too short for how carefully you think.",
+        counts=[count("Lost games the clock took", len(fine), len(lost), False)],
+        at=[rows[g["game_id"]][-1] for g in fine],
+        ask=ask("When your time runs low, do you know where it went?", "Yes, on a few hard moves", "No idea"),
+        next={"text": "Try one game with a longer clock and see if it feels different.", **_PLAY},
+        topic="time_management", weight=3)]
 
 
 # --------------------------------------------------------------------------
@@ -424,6 +410,13 @@ def _reached(rows: Sequence[Row], test: Callable[[int], bool]) -> Optional[int]:
 
 
 def judgment(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
+    """Games he stopped. Each one is a fact about that position on its own.
+
+    "You go quiet when it's time to strike" and its opposite are not here:
+    they compared his mistakes with each other, and a player's own split does
+    not even hold from one half of his games to the other (0.06; see
+    services.behaviour_profile).
+    """
     out: List[Dict[str, Any]] = []
     ended = lambda g: str(g.get("termination") or "").lower()                      # noqa: E731
     stopped = [rows[g["game_id"]][-1] for g in games if user_lost(g) and ended(g).startswith("resign")
@@ -448,34 +441,6 @@ def judgment(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
             other="You may have been short of time, or happy with the half point.", at=settled,
             ask=ask("Did you know you were better there?", "No, I didn't", "Yes, and I was happy to draw"),
             weight=2.5))
-
-    wrong = [r for g in games for r in rows[g["game_id"]]
-             if big_mistake(r) and r.get("decision_register") == "wrong_register"]
-    held = [r for r in wrong if not r.get("was_forcing")]
-    hasty = [r for r in wrong if r.get("was_forcing")]
-    how = "I compare your move with the strongest one in that position."
-    if len(wrong) >= 10 and len(held) * 10 >= len(wrong) * 7:
-        out.append(fact(
-            "judgment.held_back", "judgment", "difficulty", "You go quiet when it's time to strike",
-            f"I found {len(wrong)} big mistakes where you chose the wrong kind of move. In {len(held)} of them you "
-            "played something quiet when a check or a capture was the strongest move.",
-            may_mean="You may not be looking at the checks and captures, or you may see them and not trust them.",
-            other="Those are two very different things, and the board alone can't tell me which.",
-            counts=[count("Quiet when it was time to strike", len(held), len(wrong), False)], how=how, at=held,
-            ask=ask("When there's a capture you're not sure about, what do you usually do?",
-                    "I play it safe", "I often don't see it"),
-            next={"text": "Before a quiet move, look at every check and every capture once.", **_TACTICS},
-            topic="missed_tactic", weight=2.5))
-    elif len(wrong) >= 10 and len(hasty) * 10 >= len(wrong) * 6:
-        out.append(fact(
-            "judgment.strikes_early", "judgment", "difficulty", "You strike before the position is ready",
-            f"I found {len(wrong)} big mistakes where you chose the wrong kind of move. In {len(hasty)} of them you "
-            "went for a check or a capture when a quiet move was stronger.",
-            may_mean="You may trust the attack one move too soon.",
-            other="Or you may have missed what the other side had in reply.",
-            counts=[count("Struck too early", len(hasty), len(wrong), False)], how=how, at=hasty,
-            ask=ask("Before a check or a capture, do you work out their answer?", "Usually", "Not always"),
-            next={"text": "Before you take or check, say their best answer to yourself.", **_PLAY}, weight=2.5))
     return out
 
 
@@ -540,48 +505,50 @@ def preferences(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
             other="Staying in the middle is sometimes right, so I would look at it game by game.",
             counts=[count("Castled early", k, n, True)],
             at=[next(r for r in rows[g["game_id"]] if (r.get("move_number") or 0) >= 12) for g in long_enough
-                if g["game_id"] not in castled and user_lost(g)],
+                if g["game_id"] not in castled],
             ask=ask("Do you leave the king there on purpose?", "Yes, on purpose", "I forget about it"),
             topic="king_safety", weight=2))
 
-    off: List[bool] = []
-    on: List[bool] = []
+    # The winning side swaps queens, so only games that were level at move 20 can say anything.
+    off: List[Row] = []
+    on: List[Row] = []
     for g in games:
         row = next((r for r in rows[g["game_id"]] if (r.get("move_number") or 0) >= 20), None)
         board = _board(row.get("fen_before")) if row else None
-        if board is not None and user_outcome(g) != "unknown":
-            (on if board.queens else off).append(user_won(g))
-    if len(off) >= 8 and len(on) >= 8 and abs(sum(off) / len(off) - sum(on) / len(on)) >= 0.25:
-        gone = sum(off) / len(off) > sum(on) / len(on)
-        better, worse = (off, on) if gone else (on, off)
+        if board is not None and user_outcome(g) != "unknown" and abs(standing(row) or 0) <= 100:
+            (on if board.queens else off).append(g)
+    apart = games_apart(off, on)
+    if abs(apart) >= CLEAR_GAMES:
+        gone = apart > 0
+        (k, n), (k2, n2) = _score(off if gone else on), _score(on if gone else off)
         out.append(fact(
             "preferences.queens", "preferences", "preference",
             "You do better once the queens are off" if gone else "You do better with the queens on",
-            f"You won {of(sum(better), len(better))} games where the queens were {'gone' if gone else 'still there'} by "
-            f"move 20, and {of(sum(worse), len(worse))} where they were {'still there' if gone else 'gone'}.",
+            f"In games that were level at move 20, you won {of(k, n)} where the queens were "
+            f"{'gone' if gone else 'still there'}, and {of(k2, n2)} where they were {'still there' if gone else 'gone'}.",
             sure="wondering",
             may_mean=("Calmer positions may suit you." if gone
                       else "You may be at your best when there is something to attack with."),
-            other="It could be chance, or the queens may come off in games you were already "
-                  + ("winning." if gone else "losing."),
-            counts=[count("Queens off", sum(off), len(off), True), count("Queens on", sum(on), len(on), True)],
+            other="It could still be luck. It is not many games.",
+            counts=[count("Queens off", *_score(off), True), count("Queens on", *_score(on), True)],
             ask=ask("Which do you enjoy more?", "Queens off" if gone else "Queens on",
                     "Queens on" if gone else "Queens off"), weight=1.5))
     return out
 
 
+# How long a player keeps going in lost positions is mostly how often he is lost.
+_POSITION_NOT_PLAYER = {"plays_on_when_lost"}
+
+
 def style(lines: Sequence[Mapping[str, str]], facts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     """What the "How you play" card used to say (services.behaviour_profile), as one insight.
 
-    A line is left out where the page already says it from his own games, or
-    says the opposite.
+    Each line is him set against other players over all of his moves. A line is
+    left out where the page already says it, or where it is really about the
+    positions he gets.
     """
-    ids = {f["id"] for f in facts}
-    covered = {"clock_front_loaded": {"time.front", "time.back", "time.unused"},
-               "throws_away_won_games": {"situation.winning"},
-               "plays_on_when_lost": {"judgment.resigned", "situation.losing"},
-               "moves_fast": {"thinking.quick"}}
-    said = [str(line["sentence"]) for line in lines if not covered.get(line["trait"], set()) & ids]
+    said = [str(line["sentence"]) for line in lines if line["trait"] not in _POSITION_NOT_PLAYER
+            and not (line["trait"] == "moves_fast" and any(f["id"] == "thinking.quick" for f in facts))]
     if not said:
         return []
     return [fact("preferences.style", "preferences", "preference", "The way you go about a game", " ".join(said),
@@ -597,17 +564,6 @@ def _score(games: Sequence[Row]) -> Tuple[int, int]:
     return sum(user_won(g) for g in known), len(known)
 
 
-def _gap(game: Row) -> Optional[int]:
-    """His rating minus his opponent's, in that game."""
-    white, black = game.get("white_rating"), game.get("black_rating")
-    if isinstance(white, (int, float)) and isinstance(black, (int, float)):
-        return int(white - black if game.get("user_color") == "white" else black - white)
-    mine, theirs = game.get("user_rating"), game.get("opponent_rating")
-    if isinstance(mine, (int, float)) and isinstance(theirs, (int, float)):
-        return int(mine - theirs)
-    return None
-
-
 def _card(key: str, title: str, text: str, *, part: Optional[int] = None, whole: Optional[int] = None,
           label: str = "won", usual: Optional[Sequence[int]] = None, usual_label: Optional[str] = None,
           tone: str = "neutral", may_mean: Optional[str] = None, at: Sequence[Row] = (),
@@ -619,125 +575,63 @@ def _card(key: str, title: str, text: str, *, part: Optional[int] = None, whole:
 
 
 def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List[Dict[str, Any]]:
-    """`games` have their moves; `listed` is the longer list of results."""
-    out: List[Dict[str, Any]] = []
-    n_games = len(games)
+    """`games` have their moves; `listed` is the longer list of results.
 
+    Not here, on purpose: how he does after a mistake, when he is losing, when
+    his time is short, and in crowded positions. Those positions are harder,
+    and that explains the difference (see "is it him, or is it the position?").
+    """
+    out: List[Dict[str, Any]] = []
     ahead = [g for g in games if user_outcome(g) != "unknown"
              and _reached(rows[g["game_id"]], lambda s: s >= AHEAD) is not None]
     won, n = _score(ahead)
-    if n >= 6:
-        good = won * 100 >= n * 71                              # behaviour_profile.CUTS, both ends
-        watch = won * 100 <= n * 62 and n - won >= 3
+    if n >= 6:                              # what happened, with nothing read into it
         at = []
         for g in ahead:
             if not user_won(g):
                 at += [r for r in rows[g["game_id"]] if big_mistake(r) and (standing(r) or 0) >= AHEAD][-1:]
-        out.append(_card(
-            "winning", "When you are winning",
-            f"You were clearly ahead in {n} of your last {n_games} games and won {of(won, n)}.",
-            part=won, whole=n, tone="good" if good else "watch" if watch else "neutral", at=at,
-            may_mean=("When you get on top, you tend to finish." if good else
-                      "You may relax once you are ahead, or you may stop looking at what they want. I don't know "
-                      "which yet." if watch else None), weight=3 if watch else 2))
+        out.append(_card("winning", "When you are winning",
+                         f"You were clearly ahead in {n} of your last {len(games)} games and won {of(won, n)}.",
+                         part=won, whole=n, at=at, weight=2))
 
-    behind = [g for g in games if user_outcome(g) != "unknown"
-              and _reached(rows[g["game_id"]], lambda s: s <= BEHIND) is not None]
-    saved, n = [g for g in behind if not user_lost(g)], len(behind)
-    if n >= 6:
-        good = len(saved) * 4 >= n
+    # Stronger players win more, so this is how he did next to what the two ratings say.
+    for key, title, side, strong in (("stronger_opponents", "Against stronger players", "above", True),
+                                     ("weaker_opponents", "Against lower-rated players", "below", False)):
+        these = [g for g in listed if _gap(g) is not None and (_gap(g) <= -50 if strong else _gap(g) >= 50)]
+        rest = [g for g in listed if _gap(g) is not None and g not in these]
+        k, n = _score(these)
+        apart = games_apart(these, rest)
+        if n < 8 or (apart < CLEAR_GAMES if strong else apart > -CLEAR_GAMES):
+            continue
         out.append(_card(
-            "losing", "When you are losing",
-            f"You were clearly behind in {n} of your last {n_games} games"
-            + (f" and still saved {len(saved)} of them." if saved else ", and none of those came back."),
-            part=len(saved), whole=n, label="saved", tone="good" if good else "neutral",
-            may_mean="You seem to keep looking for chances when it would be easy to stop." if good else None, weight=2))
-
-    soon, usual = [0, 0], [0, 0]
-    for g in games:
-        since = 99
-        for r in rows[g["game_id"]]:
-            stood = standing(r)
-            if stood is not None and stood > BEHIND and (r.get("move_number") or 0) > OPENING_OVER:
-                side = soon if since <= 3 else usual
-                side[0] += big_mistake(r)
-                side[1] += 1
-            since = 1 if big_mistake(r) else since + 1
-    if soon[1] >= 40 and usual[1] >= 100:
-        worse = soon[0] >= 5 and odds(soon[0], soon[1], usual[0] / usual[1]) < 0.05
-        out.append(_card(
-            "after_a_mistake", "After a mistake",
-            f"In the three moves after a big mistake, {how_often(*soon)} was another one. The rest of the time it was "
-            f"{how_often(*usual)}." if soon[0] else
-            "In the three moves after a big mistake, I did not see you make another one.",
-            part=soon[0], whole=soon[1], label="another big mistake", usual=usual, usual_label="the rest of the time",
-            tone="watch" if worse else "neutral",
-            may_mean=("It may take you a move or two to settle. The position is often harder then too." if worse else
-                      "I looked for one mistake leading to the next and did not find it. You seem to settle."),
-            weight=2.5 if worse else 1.5))
-
-    gaps = [(g, _gap(g)) for g in listed]
-    hi = _score([g for g, d in gaps if d is not None and d <= -50])
-    lo = _score([g for g, d in gaps if d is not None and d >= 50])
-    both = hi[1] >= 8 and lo[1] >= 8
-    if hi[1] >= 8:
-        good = hi[0] * 5 >= hi[1] * 2
-        out.append(_card(
-            "stronger_opponents", "Against stronger players",
-            f"You won {of(hi[0], hi[1])} games against players rated above you.", part=hi[0], whole=hi[1],
-            usual=lo if both else None, usual_label="against lower-rated players", tone="good" if good else "neutral",
-            may_mean="You don't seem to be put off by the number next to their name." if good else None, weight=1.5))
-    if lo[1] >= 8:
-        odd = both and lo[0] / lo[1] <= hi[0] / hi[1]
-        out.append(_card(
-            "weaker_opponents", "Against lower-rated players",
-            f"You won {of(lo[0], lo[1])} games against players rated below you"
-            + (f", and {of(hi[0], hi[1])} against players rated above you." if odd else "."),
-            part=lo[0], whole=lo[1], usual=hi if both else None, usual_label="against higher-rated players",
-            tone="watch" if odd else "neutral",
-            may_mean=("That is not what people expect. You might take more care against stronger players, or you might "
-                      "try new things against the others. Results alone can't tell me." if odd else None),
-            weight=2.5 if odd else 1))
+            key, title, f"You won {of(k, n)} games against players rated {side} you. That is "
+            + ("better than anyone would expect from your other games." if strong else
+               "fewer than anyone would expect from your other games."),
+            part=k, whole=n, tone="good" if strong else "watch",
+            may_mean=("You don't seem to be put off by the number next to their name." if strong else
+                      "You might take more care against stronger players, or you might try new things against the "
+                      "others. Results alone can't tell me."), weight=2.5))
 
     seen: Dict[str, List[Row]] = defaultdict(list)
     for g in games:
         r = next((r for r in rows[g["game_id"]] if r.get("move_number") == 5), None)
         if r and r.get("fen_before"):
             seen[" ".join(str(r["fen_before"]).split()[:2])].append(g)
-    k = _score([g for gs in seen.values() if len(gs) >= 4 for g in gs])
-    f = _score([g for gs in seen.values() if len(gs) == 1 for g in gs])
-    if k[1] >= 8 and f[1] >= 8:
-        gap = k[0] / k[1] - f[0] / f[1]
-        mine, theirs = (k, f) if gap >= 0 else (f, k)
+    known = [g for gs in seen.values() if len(gs) >= 4 for g in gs]
+    fresh = [g for gs in seen.values() if len(gs) == 1 for g in gs]
+    apart = games_apart(known, fresh)
+    if abs(apart) >= CLEAR_GAMES:
+        better = apart > 0
+        k, f = _score(known), _score(fresh)
+        mine, theirs = (k, f) if better else (f, k)
         out.append(_card(
-            "familiar_openings" if gap >= 0 else "new_openings",
-            "In openings you know" if gap >= 0 else "In new openings",
-            f"You won {of(k[0], k[1])} games that started the way yours often do, and {of(f[0], f[1])} that went "
+            "familiar_openings" if better else "new_openings",
+            "In openings you know" if better else "In new openings",
+            f"You won {of(*k)} games that started the way yours often do, and {of(*f)} that went "
             "somewhere I hadn't seen you before.", part=mine[0], whole=mine[1], usual=theirs,
-            usual_label="in new openings" if gap >= 0 else "in openings you know",
-            tone="good" if abs(gap) >= 0.2 else "neutral",
-            may_mean=("Knowing the start of the game may help you in the rest of it." if gap >= 0.2 else
-                      "You seem to cope well when you have to think for yourself from the start." if gap <= -0.2
-                      else None), weight=2 if abs(gap) >= 0.2 else 1))
-
-    def crowded(r: Row, _: Any) -> Optional[bool]:
-        board = _board(r.get("fen_before"))
-        takes = sum(1 for _ in board.generate_legal_captures()) if board is not None else 2
-        return True if takes >= 4 else False if takes <= 1 else None
-
-    busy, calm = _rates(games, rows, crowded)
-    if busy[1] >= 100 and calm[1] >= 100 and busy[0] + calm[0] >= 10:
-        p, q = busy[0] / busy[1], calm[0] / calm[1]
-        notable = (odds(busy[0], busy[1], q) if p >= q else odds(calm[0], calm[1], p)) < 0.05
-        mine, theirs = (busy, calm) if p >= q else (calm, busy)
-        out.append(_card(
-            "complicated" if p >= q else "quiet", "In busy positions" if p >= q else "In quiet positions",
-            f"With lots of captures on the board, {how_often(*busy)} was a big mistake. When it was quiet, it was "
-            f"{how_often(*calm)}.", part=mine[0], whole=mine[1], label="big mistakes", usual=theirs,
-            usual_label="when it was quiet" if p >= q else "when it was busy", tone="watch" if notable else "neutral",
-            may_mean=(("Keeping track of everything at once may be the hard part. Most players find that." if p >= q else
-                       "When nothing is happening you may be a little less alert.") if notable else
-                      "It doesn't seem to make much difference to you."), weight=2 if notable else 1))
+            usual_label="in new openings" if better else "in openings you know", tone="good",
+            may_mean=("Knowing the start of the game may help you in the rest of it." if better else
+                      "You seem to cope well when you have to think for yourself from the start."), weight=2))
     return out
 
 
@@ -839,26 +733,25 @@ def saved_a_piece(row: Row) -> Optional[str]:
             "You moved it, and nothing else was loose.")
 
 
-# kind -> (headline when it keeps happening, when it happened once or twice, why, what we do with it)
+# kind -> (headline, why it was good)
 _STRENGTH = {
-    "left": ("You know when a piece can stay where it is", "You put a piece where it could be taken, and it was right",
+    "left": ("You put a piece where it could be taken, and it was right",
              "It is easy to rule a move like that out. Taking the piece would not have worked, so it was strong, not "
-             "careless.",
-             "That is a good eye. I'd like to give you more positions where the safe-looking move is not the best one."),
-    "saved": ("You see it when they attack something", "You saw what was coming",
-              "Your opponent's move carried a threat. You dealt with it before getting on with your own plan.",
-              "We can use that same look in harder positions."),
-    "took": ("You take what they leave", "You took what they left",
-             "A loose piece only helps you if you notice it. You noticed, and you checked that you could keep it.",
-             "So we can spend our time on the harder part, which is making something loose in the first place."),
+             "careless."),
+    "saved": ("You saw what was coming",
+              "Your opponent's move carried a threat. You dealt with it before getting on with your own plan."),
+    "took": ("You took what they left",
+             "A loose piece only helps you if you notice it. You noticed, and you checked that you could keep it."),
 }
 
 
-ONCE = {f"strength.{k}": _STRENGTH[k][1] for k in ("left", "saved")}
-
-
 def good_moves(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
-    """Strengths his moves show. Three games or more makes one "recurring"."""
+    """Good decisions, each with its board.
+
+    Never "you do this often": that needs the times he did not, and how often
+    anybody would. What he does better than players like him is
+    progress_student's strengths, which are set against them.
+    """
     looked = list(games[:40])
     found: Dict[str, List[Tuple[Row, str]]] = defaultdict(list)
     for g in looked:
@@ -876,15 +769,10 @@ def good_moves(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
     out = []
     for kind in ("left", "saved", "took"):
         hits = found.get(kind) or []
-        again = len(hits) >= 3
-        if not hits or (kind == "took" and not again):      # one free piece is not worth a card
-            continue
-        always, once, why, use = _STRENGTH[kind]
-        out.append({
-            "id": f"strength.{kind}", "kind": "recurring" if again else "moment",
-            "headline": always if again else once, "why_it_was_good": why, "how_we_use_it": use if again else None,
-            "text": f"I saw this in {len(hits)} of your last {len(looked)} games." if again else hits[0][1],
-            "at": hits[:3]})
+        if hits:
+            headline, why = _STRENGTH[kind]
+            out.append({"id": f"strength.{kind}", "kind": "moment", "headline": headline, "why_it_was_good": why,
+                        "how_we_use_it": None, "text": hits[0][1], "at": hits[:1]})
     return out
 
 

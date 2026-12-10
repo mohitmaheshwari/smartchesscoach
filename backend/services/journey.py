@@ -87,14 +87,16 @@ def losses(games: Sequence[je.Row], rows: je.Moves) -> List[Dict[str, Any]]:
                 found[topic].append(mine[i])
     if len(lost) < MIN_LOST or not found:
         return []
-    topic, at = max(found.items(), key=lambda kv: len(kv[1]))
-    if len(at) < EVIDENCE_GAMES or len(at) * 5 < len(lost):
+    (topic, at), *others = sorted(found.items(), key=lambda kv: -len(kv[1]))
+    # Something always comes first. It is one thing only if it is most of them
+    # and well clear of the next.
+    if len(at) < EVIDENCE_GAMES or len(at) * 5 < len(lost) * 2 or (others and len(at) < 2 * len(others[0][1])):
         return []
     return [je.fact(
         "thinking.losses", "thinking", "difficulty", "One thing keeps turning your games",
         f"You lost {len(lost)} of your last {len(window)} games. In {len(at)} of those {len(lost)}, the game turned "
         f"when {_TURNED_ON[topic]}.",
-        sure="clear" if len(at) * 5 >= len(lost) * 2 else "likely",
+        sure="likely",
         other="I haven't found one thing that links the others.", at=at, topic=topic,
         counts=[je.count("Lost games that turned on it", len(at), len(lost), False)],
         how="For each game you lost, I look at the last moment you were still about level, and at the move you played "
@@ -143,7 +145,7 @@ def lately(charts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
             continue
         was, now = chart["bars"]
         p = was["part"] / was["whole"]
-        if min(je.odds(now["part"], now["whole"], p), je.odds(now["part"], now["whole"], p, at_least=False)) < 0.05:
+        if min(je.odds(now["part"], now["whole"], p), je.odds(now["part"], now["whole"], p, at_least=False)) < 0.01:
             out.append(je.fact(
                 f"lately.{chart['key']}", "learning", "lately", chart["title"],
                 f"{chart['what_it_says']} In the {was['games']} games before that it was {was['part']} of "
@@ -155,12 +157,7 @@ def lately(charts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
 # putting it together
 # --------------------------------------------------------------------------
 _USE = {
-    "thinking.punishes": "So I can ask more of you: not only taking what they give, but making them give it.",
-    "time.back": "We can use that time on the two or three moves that really matter.",
-    "time.calm": "You don't need to fear a tight finish, so play for the win.",
     "preferences.castles": "With your king already safe, we can talk about what to do next.",
-    "situation.winning": "So we can work on getting good positions, knowing you'll finish them.",
-    "situation.losing": "That fight is worth keeping. We'll use it earlier in the game too.",
 }
 
 
@@ -179,22 +176,17 @@ def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Ro
     facts = (losses(games, rows) + je.thinking(games, rows) + je.time_use(games, rows) + je.judgment(games, rows)
              + je.preferences(games, rows) + learning(objective, practice, change) + lately(charts))
     cards = sorted(je.situations(games, rows, listed), key=lambda c: -c["weight"])
-    # A situation card with no verdict leaves the line to say what it knows.
-    facts += je.style(style, facts + [_as_insight(c) for c in cards if c["tone"] != "neutral"])
+    facts += je.style(style, facts)
     return {"facts": sorted(facts, key=lambda f: -f["weight"]), "charts": charts,
             "cards": cards,
             "moves": je.good_moves(games, rows)}
 
 
 _SITUATION = {
-    ("winning", "good"): "When you get on top, you finish", ("winning", "watch"): "Some winning games get away",
-    ("losing", "good"): "You keep fighting when you are behind",
-    ("after_a_mistake", "watch"): "One mistake can bring another",
     ("stronger_opponents", "good"): "Stronger players don't put you off",
     ("weaker_opponents", "watch"): "Lower-rated players give you trouble",
     ("familiar_openings", "good"): "You do well when you know the start",
     ("new_openings", "good"): "You cope well in new openings",
-    ("complicated", "watch"): "Busy positions are harder for you", ("quiet", "watch"): "Quiet positions catch you out",
 }
 
 
@@ -229,13 +221,8 @@ def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
         strengths += [f for f in mine if f["kind"] == "strength" and f not in show]
     # Never praise the very thing the page says to work on.
     strengths = [f for f in strengths if not own or _topic(f["topic"]) != own]
-    if own == "piece_safety":          # good moves there are worth showing; they are not yet a habit of his
-        moves = [{**m, "kind": "moment", "headline": je.ONCE[m["id"]], "how_we_use_it": None,
-                  "text": m["at"][0][1], "at": m["at"][:1]} if m["id"] in je.ONCE else m for m in got["moves"]]
-    else:
-        moves = got["moves"]
     return {"insights": chosen, "situation_cards": [c for c in got["cards"] if c is not situation],
-            "strong_facts": strengths, "good_moves": moves, "level": [e for e in earlier if e["kind"] == "level"],
+            "strong_facts": strengths, "good_moves": got["moves"], "level": [e for e in earlier if e["kind"] == "level"],
             "moments": [e for e in earlier if e["kind"] == "moment"] if not got["moves"] else []}
 
 
@@ -354,9 +341,8 @@ def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Op
     seen = {f["id"] for f in got["facts"]}
     facts = [f for f in plan["insights"] + rest if f["id"] in seen] + [c for c in cards if c["id"] not in seen]
     facts += [je.fact(m["id"], "judgment", "strength", m["headline"],
-                      f"{m['headline']}. {'I saw it in one of your games.' if m['kind'] == 'moment' else m['text']}",
-                      weight=2) for m in plan["good_moves"]]
-    facts += [je.fact(f"strength.level.{i}", "judgment", "strength", s["text"], s["text"], weight=2)
+                      f"{m['headline']}. I saw it in one of your games.", weight=1) for m in plan["good_moves"]]
+    facts += [je.fact(f"strength.level.{i}", "judgment", "strength", "", s["text"], weight=2)
               for i, s in enumerate(plan["level"])]
     facts.sort(key=lambda f: -f["weight"])
     old = (before or {}).get("heard") or {}

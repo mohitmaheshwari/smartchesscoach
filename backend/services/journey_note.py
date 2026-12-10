@@ -74,6 +74,9 @@ and do not say the same thing again in the same way.
 What you may not do
 - Say any chess that is not in a note: no move, square, piece, opening, tactic or game.
 - Say they are improving, getting worse, or have mastered something, unless a note marked CHANGE says so.
+- Say they go wrong more when they are losing, short of time, after a mistake, or in a messy position. Those \
+positions are harder for everybody, so it says nothing about this player. And never set two things against each \
+other unless a note already has.
 - Put a label on them as a person: careless, impulsive, nervous, lazy, overconfident, not confident, afraid.
 - Call anything "what we are working on" except the one thing named under WORKING ON. Anything else is only \
 something you have noticed.
@@ -96,6 +99,7 @@ A sentence is WRONG if it
 - states as a fact something about the student's play that is in no note
 - joins a count to a different thing from the one it counts, or changes what was counted
 - says WHY something happens as if it were known, when it is a guess
+- says the student does worse, or better, in one kind of position than another when no note says so
 - says the student is improving or getting worse, when no note marked CHANGE says so
 - names something as what they are working on that is not the thing under WORKING ON
 - contradicts a note
@@ -169,6 +173,14 @@ _CAUSE_RX = re.compile(
 _GUESS_RX = re.compile(
     r"\b(?:may|might|maybe|perhaps|could|seems?|looks? like|I think|I wonder|I suspect|probably|possibly|my guess|"
     r"I'm not sure|I don't know|can't tell|feels like|if)\b", re.I)
+# What everybody does in a harder position is not news about him (journey_evidence).
+_HARDER_RX = re.compile(
+    r"\b(?:after|following) (?:a|an|one|any|your|the|that|each|every) (?:\w+ )?(?:mistake|slip|blunder|error)s?\b|"
+    r"\bone mistake (?:\w+ ){1,3}(?:another|next|more)\b|\brattl\w*|\btilt\w*|\bshak(?:en|es you)\b|"
+    r"\blos(?:e|ing) your (?:nerve|cool|head)\b|\b(?:when|once|if|while) (?:you(?:'re| are) (?:behind|losing|worse|"
+    r"short of time|low on time)|your (?:clock|time) (?:is|gets|runs)|"
+    r"the (?:position|game|board) (?:gets|is|turns|becomes) (?:\w+ )?(?:busy|crowded|messy|sharp|complicated|tense|bad))\b|"
+    r"\bunder pressure\b|\btime trouble\b|\b(?:busy|messy|sharp|complicated|crowded) positions\b", re.I)
 _LOST_RX = re.compile(r"\b(?:lost|loses|losing|costs?|costing) you (?:the |some |a |several |many )?games?\b", re.I)
 _BETTER_RX = re.compile(
     r"\b(?:less often than|more often than) (?:before|you used to)\b|\bused to\b|\byou(?:'ve| have) (?:become|grown|"
@@ -235,6 +247,9 @@ def _said_wrong(sentence: str, ground: str, *, may_change: bool, has_told: bool)
         return "puts a label on them as a person. Say what they do"
     if not may_change and (_GROWTH_RX.search(plain) or _BETTER_RX.search(plain)):
         return "says they have changed, and no note marked CHANGE says so"
+    harder = _HARDER_RX.search(plain)
+    if harder and harder.group(0).lower() not in ground.lower():
+        return f"says something about \"{harder.group(0)}\". Those positions are harder for everybody"
     if _LOST_RX.search(plain):
         return "says a mistake lost them games. Nobody has worked that out"
     if _CAUSE_RX.search(plain) and not _GUESS_RX.search(plain) and not re.search(r"\bwe(?:'re| are)\b", plain, re.I):
@@ -433,7 +448,7 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         paragraphs.append(f"Right now we're working on one thing: {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
     if not paragraphs:
         return None
-    return {"title": (good or trouble or {}).get("headline"), "paragraphs": [" ".join(p.split()) for p in paragraphs],
+    return {"title": next((n["headline"] for n in (good, trouble) if n and n.get("headline")), None), "paragraphs": [" ".join(p.split()) for p in paragraphs],
             "from": [n["id"] for n in (good, trouble) if n], "cards": {}}
 
 
