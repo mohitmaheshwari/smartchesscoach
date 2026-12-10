@@ -217,6 +217,10 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     """
     global db
 
+    # An academy child goes to their classes, never the adult onboarding.
+    if user.role == "student":
+        return {"needs_onboarding": False}
+
     user_doc = await db.users.find_one(
         {"user_id": user.user_id},
         {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1, "onboarding_completed": 1,
