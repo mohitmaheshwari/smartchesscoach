@@ -26,7 +26,7 @@ from routes.auth import User, get_current_user
 from services.access_scope import user_scope_filter
 from services.standard_chess import without_variants
 from services.watch_session import SCHEMA_VERSION, progress
-from services.watch_session.view import public_session, with_steps
+from services.watch_session.view import COUNT_FIELDS, known_count, public_session, shown_count, with_steps
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +135,21 @@ def _result_for(game: Dict[str, Any]) -> str:
     return ""
 
 
+async def _shown(sessions: Dict[str, Dict[str, Any]]) -> Dict[str, int]:
+    """Stops each lesson really shows: those whose moves the board can play (section 18)."""
+    saved = {g: int((d.get("counts") or {}).get("shown") or 0) for g, d in sessions.items()}
+    known = {g: known_count(d) for g, d in sessions.items()}
+    missing = [g for g, n in saved.items() if n and known[g] is None]
+    if missing:
+        try:
+            rows = await db.watch_sessions.find({"game_id": {"$in": missing}}, COUNT_FIELDS).to_list(len(missing))
+            worked = await asyncio.to_thread(lambda: {d["game_id"]: shown_count(d) for d in rows if "stops" in d})
+            known.update(worked)
+        except Exception:  # noqa: BLE001 - the list still opens, with the saved count
+            logger.exception("watch: counting the stops shown")
+    return {g: saved[g] if known[g] is None else known[g] for g in sessions}
+
+
 @router.get("/games")
 async def watch_games(user: User = Depends(get_current_user)):
     """The player's recent games for the Watch page: state, stops and about how long.
@@ -152,7 +167,8 @@ async def watch_games(user: User = Depends(get_current_user)):
     games = without_variants(games)
     ids = [g["game_id"] for g in games]
     sessions = {d["game_id"]: d async for d in db.watch_sessions.find(
-        {"game_id": {"$in": ids}}, {"_id": 0, "game_id": 1, "schema_version": 1, "counts": 1})}
+        {"game_id": {"$in": ids}}, {"_id": 0, "game_id": 1, "schema_version": 1, "counts": 1, "created_at": 1})}
+    shown = await _shown(sessions)
     queue = {d["game_id"]: d async for d in db.watch_queue.find({"game_id": {"$in": ids}}, {"_id": 0})}
     worker = await db.watch_worker.find_one({"_id": "pc"}, {"_id": 0})
     speed = await _speed()
@@ -168,8 +184,8 @@ async def watch_games(user: User = Depends(get_current_user)):
         if status in ("queued", "running") and (not doc or _stale(doc)):
             row.update(state="preparing", progress=await _progress(q))
         elif doc:
-            shown = int((doc.get("counts") or {}).get("shown") or 0)
-            row.update(state="ready" if shown else "no_moment", stops=shown, old_rules=_stale(doc))
+            n, had = shown[gid], int((doc.get("counts") or {}).get("stops") or 0)
+            row.update(state="ready" if n else ("no_lesson" if had else "no_moment"), stops=n, old_rules=_stale(doc))
         elif status in ("failed", "unsupported"):
             row.update(state=status)
         else:

@@ -546,6 +546,13 @@ def _settle(ans: Dict[str, Any]) -> Dict[str, Any]:
     return ans
 
 
+def board_problem(stop: Dict[str, Any], beats: List[Dict[str, Any]]) -> Optional[str]:
+    """Why the board cannot play the moves these beats name, or None (section 18). The same
+    check hides the stop when the lesson is opened, so it is better rewritten now."""
+    from services.watch_session.view import public_stop
+    return public_stop({**stop, "script": {"beats": beats}}).get("unplayable")
+
+
 def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> List[Dict[str, Any]]:
     """Checks 1-5."""
     problems: List[Dict[str, Any]] = []
@@ -553,6 +560,9 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     landed = {re.findall(r"[a-h][1-8]", m)[-1] for m in allowed if re.findall(r"[a-h][1-8]", m)}
     landed |= _why_squares(stop)
     beats = ans.get("beats", [])
+    unplayable = board_problem(stop, beats)
+    if unplayable:
+        problems.append({"beat": "all", "check": "board_cannot_play", "detail": unplayable})
     for i, beat in enumerate(beats):
         for m in SAN_RE.finditer(beat["say"]):
             tok = m.group(0)

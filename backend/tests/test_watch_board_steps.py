@@ -100,5 +100,52 @@ def test_squares_are_not_moves():
     assert [m["san"] for m in moves_named("You play e5, then O-O and cxd4.")] == ["e5", "O-O", "cxd4"]
 
 
+BAD_STOP = _stop(Q, ("Suppose you played Qxh7.", "played", 1), ply=30)
+
+
+def _doc(game_id, *stops, **kw):
+    return {"game_id": game_id, "schema_version": 99, "created_at": game_id, "user_color": "white", "moves_uci": [],
+            "stops": list(stops), "counts": {"shown": len(stops), "stops": len(stops)}, **kw}
+
+
+def test_a_game_with_every_stop_hidden_never_says_there_was_no_mistake(monkeypatch):
+    import asyncio
+
+    from routes import coach_watch as r
+    from test_watch_games import _DB
+    docs = [_doc("part", PIRC_STOP, BAD_STOP), _doc("none", BAD_STOP), _doc("clean")]
+    monkeypatch.setattr(r, "db", _DB(watch_sessions=docs, watch_queue=[]))
+    states = {g: asyncio.run(r._state(g)) for g in ("part", "none", "clean")}
+    assert [states[g]["state"] for g in ("part", "none", "clean")] == ["ready", "no_lesson", "no_moment"]
+    assert len(states["part"]["session"]["stops"]) == 1
+
+
+def test_the_games_list_counts_the_stops_a_student_will_see(monkeypatch):
+    import asyncio
+
+    from routes import coach_watch as r
+    from test_watch_games import _db, _User
+    docs = [_doc("ready", PIRC_STOP, BAD_STOP), _doc("new", BAD_STOP)]
+    monkeypatch.setattr(r, "db", _db(watch_sessions=docs))
+    monkeypatch.setattr(r, "user_scope_filter", lambda u: {"user_id": u.user_id})
+    r._speed_cache.update(at=0.0, speed=None)
+    games = {g["game_id"]: g for g in asyncio.run(r.watch_games(_User()))["games"]}
+    assert (games["ready"]["state"], games["ready"]["stops"]) == ("ready", 1)
+    assert games["new"]["state"] == "no_lesson"
+
+
+def test_a_hidden_stop_is_logged_once(caplog):
+    for _ in range(2):
+        public_session(_doc("logged", PIRC_STOP, BAD_STOP))
+    rows = [m for m in caplog.messages if "watch_stop_dropped" in m and "game=logged" in m]
+    assert len(rows) == 1 and "ply=30" in rows[0] and "dropped=1 of=2" in rows[0]
+
+
+def test_new_words_the_board_cannot_play_go_back_to_the_writer():
+    from services.watch_session.writer import board_problem
+    assert board_problem(PIRC_STOP, PIRC_STOP["script"]["beats"]) is None
+    assert "Qxh7" in board_problem(PIRC_STOP, BAD_STOP["script"]["beats"])
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

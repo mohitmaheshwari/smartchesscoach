@@ -76,6 +76,29 @@ def playable_stops(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [s for s in stops if not s.get("unplayable")]
 
 
+# What shown_count needs of a watch_sessions row (the facts packets stay in the database).
+COUNT_FIELDS = {"_id": 0, "game_id": 1, "created_at": 1, "stops.ply": 1, "stops.move_number": 1, "stops.fen": 1,
+                "stops.mover": 1, "stops.is_user": 1, "stops.kinds": 1, "stops.status": 1, "stops.script": 1,
+                "stops.trap.line_san": 1, "stops.branches.label": 1, "stops.branches.also": 1,
+                "stops.branches.san": 1, "stops.branches.line_san": 1, "stops.branches.happened": 1,
+                "stops.branches.missed": 1, "stops.branches.game_reply_san": 1, "stops.branches.game_line_san": 1}
+_counts: Dict[Any, int] = {}
+
+
+def known_count(doc: Dict[str, Any]) -> Any:
+    """How many stops of this saved lesson are shown, when it has been worked out before."""
+    return _counts.get((doc.get("game_id"), doc.get("created_at")))
+
+
+def shown_count(doc: Dict[str, Any]) -> int:
+    """How many stops of a saved lesson a student really sees. A lesson never changes once
+    saved (a remade one has a new created_at), so each is worked out once per process."""
+    if len(_counts) > 20000:
+        _counts.clear()
+    n = _counts[(doc.get("game_id"), doc.get("created_at"))] = len(playable_stops(doc))
+    return n
+
+
 def with_steps(session: Dict[str, Any]) -> Dict[str, Any]:
     """A session saved in the public shape (a master game), with its board steps."""
     stops = []
