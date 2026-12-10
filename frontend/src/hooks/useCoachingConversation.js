@@ -58,9 +58,16 @@ export default function useCoachingConversation(gameId) {
   // same tick, and `answering` does the same for the reply.
   const openInFlight = useRef(null);   // the move number currently being opened
   const answering = useRef(false);
+  // Questions he has been asked in this game, by move number, with what he has
+  // said and played so far. Walking to another question and back must not ask
+  // again (an engine run and a model call) or throw his line away.
+  const kept = useRef(new Map());
+  const failed = useRef(new Set());    // moves the coach could not answer for
 
   useEffect(() => {
     if (!gameId) return;
+    kept.current = new Map();
+    failed.current = new Set();
     let live = true;
     (async () => {
       try {
@@ -88,13 +95,18 @@ export default function useCoachingConversation(gameId) {
     [moments]
   );
 
+  const keepThisOne = useCallback(() => {
+    if (turn) kept.current.set(Number(turn.moveNumber), { turn, follow, text, demo });
+  }, [turn, follow, text, demo]);
+
   const reset = useCallback(() => {
+    keepThisOne();
     setTurn(null);
     setFollow(null);
     setError("");
     setText("");
     setDemo(null);
-  }, []);
+  }, [keepThisOne]);
 
   /** Ask the coach what it wants to do at this move. Costs an engine run. */
   const open = useCallback(
@@ -105,10 +117,24 @@ export default function useCoachingConversation(gameId) {
       // back and forth over the same move must not pay for it twice -- and
       // reopening would throw away the answer he already gave here.
       if (turn && Number(turn.moveNumber) === n) return null;
-      if (openInFlight.current !== null) return null;
+      // An answer on its way belongs to the question on screen; the next one waits.
+      if (openInFlight.current !== null || answering.current) return null;
+      // The page asks again on every render, so a failure is not retried here.
+      if (failed.current.has(n)) return null;
+      keepThisOne();
+      const before = kept.current.get(n);
+      if (before) {
+        setError("");
+        setTurn(before.turn);
+        setFollow(before.follow);
+        setText(before.text);
+        setDemo(before.demo);
+        return before.turn.act;
+      }
       openInFlight.current = n;
       setBusy(true);
       setError("");
+      setTurn(null);
       setFollow(null);
       setText("");
       setDemo(null);
@@ -134,6 +160,7 @@ export default function useCoachingConversation(gameId) {
         }
         return act;
       } catch (err) {
+        failed.current.add(n);
         setError(err.message || "The coach could not answer just now.");
         return null;
       } finally {
@@ -141,7 +168,7 @@ export default function useCoachingConversation(gameId) {
         setBusy(false);
       }
     },
-    [enabled, gameId, turn]
+    [enabled, gameId, turn, keepThisOne]
   );
 
   /** A move in the demonstration. No engine answers; both sides are his. */
