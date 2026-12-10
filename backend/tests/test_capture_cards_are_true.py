@@ -69,18 +69,19 @@ def test_giving_up_more_than_you_take_is_said():
     assert rule == "facts:sacrifice" and "even" not in text
 
 
-@pytest.mark.parametrize("user,said", [(True, "Your pawn"), (False, "Their pawn")])
+@pytest.mark.parametrize("user,said", [(True, "your pawn"), (False, "their pawn")])
 def test_a_promotion_is_called_one(user, said):
     fen = "5rk1/P3bppp/8/8/4q3/6P1/3n1P1P/6K1 w - - 1 31"
     rule, text = _good_caption(_inputs(fen, "a8=Q", user=user))
-    assert text.startswith(said) and "became a queen" in text
+    assert said in text and "became a queen" in text
     assert "rook can take it" in text
 
 
 def test_opening_advice_stays_in_the_opening():
     # a51c794e 25.a4 and 30...Nd2.
     late = "5rk1/4bppp/8/8/4q3/P5P1/3n1P1P/5RK1 w - - 4 25"
-    assert _good_caption(_inputs(late, "a4")) == (None, None)
+    said = _good_caption(_inputs(late, "a4"))[1]
+    assert "other pieces out" not in said and "A pawn can never go back" in said
     rule, text = _good_caption(
         _inputs("5rk1/P3bppp/8/8/4q3/6P1/5P1P/5nK1 b - - 4 30", "Nd2", user=False))
     assert "out into the game" not in text
@@ -90,7 +91,7 @@ def test_opening_advice_stays_in_the_opening():
 
 def test_a_rook_behind_its_own_pawn_eyes_nothing():
     fen = "r2qk2r/4bppp/2n2n2/2p5/8/P2P1NP1/1P2PPBP/R1BQ1RK1 w kq - 0 18"
-    assert _good_caption(_inputs(fen, "Rb1")) == (None, None)
+    assert "eyes a target" not in _good_caption(_inputs(fen, "Rb1"))[1]
 
 
 def test_a_bishop_that_just_left_has_not_come_back():
@@ -119,3 +120,58 @@ def test_a_mate_in_one_is_called_checkmate():
         {"motif": "back_rank_mate", "kind": "missed", "move": "Re8#", "facts": {}, "at_ply": 0},
         fen_before=fen, played_san="h3", mover_is_user=True)
     assert "checkmate" in said and "cannot be stopped" not in said
+
+
+def _check(fen, san):
+    from services.caption_facts import ways_out_of_check
+    board = chess.Board(fen)
+    board.push_san(san)
+    return ways_out_of_check(board)
+
+
+@pytest.mark.parametrize("fen, san, ways", [
+    # A pawn's check cannot be blocked, but this pawn can be taken.
+    ("2k5/r7/1RPP4/1K6/1B6/8/8/8 w - - 1 59", "d7+", ["move the king", "take the pawn"]),
+    # A queen next to the king, guarded: only the king can move.
+    ("8/8/4npk1/3Kb1n1/5q2/8/8/8 b - - 9 58", "Qd4+", ["move the king"]),
+    # The king is shut in: only a block.
+    ("5r1k/1p1qN2p/p3R1p1/8/7n/6R1/PP3P2/4Q1K1 w - - 1 35", "Qe5+", ["block the check"]),
+])
+def test_a_check_names_only_the_ways_out_that_are_there(fen, san, ways):
+    from services.caption_rules import _r06_render
+    assert _check(fen, san) == ways
+    board = chess.Board(fen)
+    board.push_san(san)
+    said = _r06_render({"played_san": san, "fen_after": board.fen(), "mover_is_user": True}).caption
+    assert said == f"{san} is check. They have to {' or '.join(ways)}.".replace("the king", "their king")
+
+
+def test_a_check_is_not_a_calm_move():
+    assert _good_caption(_inputs("5r1k/1p1qN2p/p3R1p1/8/7n/6R1/PP3P2/4Q1K1 w - - 1 35", "Qe5+")) == (None, None)
+
+
+@pytest.mark.parametrize("fen, san, user, said", [
+    ("8/3k1K2/6P1/2B5/1P6/8/8/8 w - - 5 66", "g7", True, "one step from becoming a queen"),
+    ("2k2r2/pp1b2bp/2p1p3/3p2Nn/3P1P1P/2NBP3/PPP5/2K4R b - - 0 20", "h6", False,
+     "attacks your knight with a pawn"),
+    ("4r1k1/1pq2p1p/p5p1/2bPpb2/2P5/P5P1/1P3PBP/2RQ1RK1 w - - 1 20", "b4", True,
+     "attacks their bishop with a pawn"),
+    ("6k1/2p2p2/4p3/1nn3P1/5P2/6K1/8/b7 b - - 0 39", "f6", True, "A pawn can never go back"),
+])
+def test_a_pawn_push_late_in_the_game_says_what_it_did(fen, san, user, said):
+    rule, caption = _good_caption(_inputs(fen, san, user))
+    assert said in caption and "space" not in caption
+
+
+def test_the_student_is_told_to_bring_pieces_out_while_one_is_at_home():
+    """The advice is for the student, so it is the student's pieces that count."""
+    rule, caption = _good_caption(_inputs(
+        "r1bq1rk1/pp1pbpp1/2n1pn1p/2p5/2B1P2B/2NP1N2/PPP2PPP/R2QK2R w KQ - 2 8", "h3", False))
+    assert rule == "opp_space"
+
+
+def test_where_the_piece_was_better_is_not_which_move_was_better():
+    from services.card_reason import it_was_already_decided
+    assert it_was_already_decided(
+        "Your queen was better on b4. The move loses time. Qb7 was better.", 900, 800).endswith(
+        "Qb7 was better. You were still winning.")

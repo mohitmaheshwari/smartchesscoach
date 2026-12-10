@@ -9385,6 +9385,9 @@ def build_move_teaching_decision(
                     _dc = None
                 elif _label in _CLAIMS_WE_MISSED and _story != "opportunity":
                     _dc = None
+                elif ("the line costs you material" in _dc[0]
+                      and " loses to " in (caption_payload.get("caption") or "")):
+                    _dc = None           # the caption in hand names the line
             if _dc and not _distilled_may_replace(
                     caption_payload.get("caption") or "", _dc[0] or "",
                     inputs.played_san or ""):

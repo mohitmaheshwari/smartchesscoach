@@ -355,8 +355,9 @@ def _mistake_caption(inp, lab):
                     )
                 bp, _ = _best_purpose(fb, best, mover, tsq); slots["best_purpose"] = bp
             elif pvp:
-                # Material goes, but not one clean piece: the pipeline names the line itself.
-                return None
+                # net material is lost (classify confirmed) but no single clean piece-drop -> generic, true
+                slots["front"] = f"{inp.played_san} runs into {pvp[0]}, and the line costs you material"
+                bp, _ = _best_purpose(fb, best, mover, None); slots["best_purpose"] = bp
             else:
                 return None
         elif lab == "missed_free_material":
@@ -514,6 +515,19 @@ def _late_lesson(gt, board, move, san, piece, is_user, *, opening, sees):
             if (chess.square_rank(move.to_square) == 6) == (board.turn == chess.WHITE):
                 return (f"{san} — {whose.lower()} pawn is one step from becoming a queen."
                         + ("" if is_user else " Look for a way to stop it."))
+        after = board.copy(stack=False)
+        after.push(move)
+        after.turn = board.turn          # what the pawn could take from here
+        hits = [after.piece_type_at(m.to_square) for m in after.legal_moves
+                if m.from_square == move.to_square and after.is_capture(m)
+                and after.piece_type_at(m.to_square) not in (None, chess.PAWN, chess.KING)]
+        if hits:
+            name = P[max(hits, key=VAL.get)]
+            if is_user:
+                return (f"{san} attacks their {name} with a pawn. A pawn is worth less than a "
+                        f"{name}, so they have to answer it.")
+            return (f"{san} attacks your {name} with a pawn. Do not let a pawn take your "
+                    f"{name}: move it, or take the pawn if that is safe.")
         return (f"{mover} pushed a pawn with {san}. A pawn can never go back, so look at "
                 "the squares it no longer guards.")
     if gt == "centralize" and is_user and not opening:
@@ -650,8 +664,8 @@ def _good_caption(inp):
             gt = "develop"
         else:
             gt = "other"
-        # "Bring your other pieces out first" needs one that is still at home.
-        opening = bool(_minor_homes(b))
+        # "Bring your other pieces out first" needs one of the student's still at home.
+        opening = bool(_minor_homes(b if is_user else _after))
         # "Eyes a target" needs a target the rook can see.
         sees = _after.attacks(mv.to_square) & _after.occupied_co[_after.turn] & ~_after.kings
         late = _late_lesson(gt, b, mv, san, piece, is_user, opening=opening, sees=bool(sees))
