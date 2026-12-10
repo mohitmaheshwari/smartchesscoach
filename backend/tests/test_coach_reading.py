@@ -652,16 +652,38 @@ def test_an_empty_first_answer_still_gets_a_second_try():
 
 # --- draft 6: the rating, and the two lines written before the student moves --
 
-def test_a_rating_we_do_not_hold_is_caught():
-    # 93's second Sonnet run on draft 6 put the student at "1693 or lower" in
-    # a game whose own header says 1704. A rating is the one number in this
-    # prose a program can settle outright, and a student told their own
-    # rating wrongly stops believing the rest of the letter.
+def test_a_rating_wrong_by_more_than_rounding_is_caught():
+    # The game is 1704 against 1690. A model that quotes a rating from
+    # somewhere else, or invents a band, is caught.
+    games = pack_games()
+    out = cr.check_fact({"claim": "They were rated 1450 at the time",
+                         "game": 1, "move": 4}, games)
+    assert out["verdict"] == "wrong"
+    assert "1704" in out["why"] and "1450" in out["why"]
+
+
+def test_a_rounded_rating_is_allowed_through():
+    # 93's call: "about 1700" is how a coach talks, and a rounded number must
+    # not bin a reading.
+    games = pack_games()
+    out = cr.check_fact({"claim": "They were rated about 1700",
+                         "game": 1, "move": 4}, games)
+    assert out["verdict"] == "right"
+
+
+def test_the_case_that_prompted_this_check_now_passes():
+    # Named honestly rather than quietly dropped. 93's Sonnet run said "1693
+    # or lower" in a 1704 game -- 11 out, inside the 25 they asked for, so the
+    # check that exists because of it does NOT catch it. What this check
+    # catches is a rating wrong by more than rounding. 93 accepted the trade
+    # on the grounds that the letter should not print ratings at all; if that
+    # becomes an instruction, this is a backstop and not the guard.
     games = pack_games()
     out = cr.check_fact({"claim": "They were rated 1693 or lower here",
                          "game": 1, "move": 4}, games)
-    assert out["verdict"] == "wrong"
-    assert "1704" in out["why"] and "1693" in out["why"]
+    assert out["verdict"] != "wrong"
+    assert cr._RATING_SLACK == 25, (
+        "if the slack changes, this test's whole point changes with it")
 
 
 def test_the_rating_we_do_hold_passes_and_counts_as_checked():

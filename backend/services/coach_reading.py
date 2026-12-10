@@ -121,12 +121,15 @@ _RATING_WORDS = ("rated", "rating", "elo")
 #: "200 points higher" and "move 12" fall outside it and are left alone.
 _RATING_RANGE = (400, 3500)
 
-#: A rating must match the one we hold for that game EXACTLY. Deliberately
-#: no tolerance: the pack prints the real number in the game's own header, so
-#: a different one was either rounded or invented, and the retry message names
-#: the real one. The cost is that "rated about 1700" in a 1704 game spends a
-#: retry. 93 owns the instructions and can trade this for a tolerance here.
-_RATING_SLACK = 0
+#: How far a named rating may be from the one we hold. 93's call, 2026-12-10:
+#: "about 1700" is how a coach talks, so a rounded number must not bin a
+#: reading. Be clear about the price, because it is the case that prompted
+#: this check: their Sonnet run said "1693 or lower" in a 1704 game, 11 out,
+#: and at 25 that now PASSES. What survives is the rating that is wrong by
+#: more than rounding -- the opponent's quoted as the student's, or a band
+#: invented whole. 93's reason for accepting that: the letter should not be
+#: printing ratings at all.
+_RATING_SLACK = 25
 
 
 def ratings_in(claim: str) -> List[int]:
