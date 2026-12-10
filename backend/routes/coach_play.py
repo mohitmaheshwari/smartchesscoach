@@ -21,6 +21,7 @@ from typing import Any, Optional, Dict, List
 from datetime import datetime, timezone
 import logging
 import json
+import os
 import chess
 
 # Active Recall Integration (pedagogical Q&A enrichment)
@@ -11421,7 +11422,7 @@ async def _process_move_and_respond_inner(
                 last_game_violations = []
                 try:
                     prev_session = await db.coach_sessions.find_one(
-                        {"user_id": user.user_id, "session_id": {"$ne": session_id}},
+                        {"user_id": session_doc.get("user_id"), "session_id": {"$ne": session_id}},
                         {"fundamental_violations": 1},
                         sort=[("created_at", -1)],
                     )
