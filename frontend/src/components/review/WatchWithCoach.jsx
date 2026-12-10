@@ -308,7 +308,7 @@ function useScrollLock() {
   }, []);
 }
 
-export default function WatchWithCoach({ gameId, userColor }) {
+export default function WatchWithCoach({ gameId, userColor, compact = false }) {
   const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -328,9 +328,11 @@ export default function WatchWithCoach({ gameId, userColor }) {
 
   if (!available || !gameId) return null;
   return (
-    <div className="flex justify-center">
-      <Button onClick={() => setOpen(true)} className={PILL} data-testid="watch-open">
-        <Play className="w-4 h-4 fill-current" /> Watch with coach
+    <div className={compact ? "ml-auto shrink-0" : "flex justify-center"}>
+      <Button onClick={() => setOpen(true)} variant={compact ? "ghost" : "default"}
+              className={compact ? "h-11 gap-2 px-3 text-note font-semibold" : PILL}
+              aria-label="Watch with coach" data-testid="watch-open">
+        <Play className="w-4 h-4 fill-current" /> {compact ? "Watch" : "Watch with coach"}
       </Button>
       {open && createPortal(
         <WatchOverlay gameId={gameId} userColor={userColor} onClose={() => setOpen(false)} />,
