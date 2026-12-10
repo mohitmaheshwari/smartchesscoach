@@ -2026,12 +2026,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         </>
       ) : (
         <>
+          {/* How the game stood. What went wrong is the card's to say. */}
           {walk.here && (
-            // On their move there is no mistake of the student's to explain, so
-            // what the coach said of it is said again here.
-            <p className="text-base leading-relaxed text-foreground" data-testid="walk-line">
-              {[walk.here.got_there, walk.here.side === "them" && walk.here.says].filter(Boolean).join(" ")}
-            </p>
+            <p className="text-base leading-relaxed text-foreground" data-testid="walk-line">{walk.here.got_there}</p>
           )}
           {conversation}
           {/* Until the captions come there is no card to hold the arrows. */}
