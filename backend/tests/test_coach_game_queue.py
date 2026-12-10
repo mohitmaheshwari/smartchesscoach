@@ -61,9 +61,8 @@ def _left(db, **kwargs):
 def work(monkeypatch):
     done = []
 
-    async def go(session_id, user_id):
-        done.append((session_id, user_id))
-    monkeypatch.setattr(queue, "_go_through", go)
+    monkeypatch.setattr(
+        queue, "_run", lambda note: done.append((note["_id"], note["user_id"])))
     return done
 
 
@@ -92,9 +91,9 @@ def test_a_worker_that_dies_leaves_it_for_another(work):
 
 
 def test_a_game_that_cannot_be_read_stops_being_tried(monkeypatch):
-    async def broken(*_args):
+    def broken(_note):
         raise RuntimeError("no")
-    monkeypatch.setattr(queue, "_go_through", broken)
+    monkeypatch.setattr(queue, "_run", broken)
     db = _NotesDb()
     _left(db)
     tries = 0
@@ -108,8 +107,7 @@ def test_asking_again_while_it_is_being_read_is_not_lost(monkeypatch):
     db = _NotesDb()
     _left(db)
 
-    async def again(session_id, user_id):
-        await queue.leave_for_worker(db, session_id, user_id)
-    monkeypatch.setattr(queue, "_go_through", again)
+    monkeypatch.setattr(queue, "_run", lambda note: asyncio.run(
+        queue.leave_for_worker(db, note["_id"], note["user_id"])))
     queue.go_through_one(db)
     assert "s1" in db.coach_game_queue.rows
