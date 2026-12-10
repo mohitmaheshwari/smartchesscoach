@@ -673,6 +673,7 @@ from routes import move_evaluation as move_evaluation_routes
 from routes import caption_authoring as caption_authoring_routes
 from routes import thinking as thinking_routes
 from routes import home as home_routes
+from routes import home_coach as home_coach_routes
 from routes import interactive as interactive_routes
 from routes import analysis as analysis_routes
 from routes import player as player_routes
@@ -744,6 +745,7 @@ gamification_routes.set_db(db)
 admin_routes.set_db(db)
 thinking_routes.set_db(db)
 home_routes.set_db(db)
+home_coach_routes.set_db(db)
 interactive_routes.set_db(db)
 interactive_routes.set_llm(call_llm)
 analysis_routes.set_db(db)
@@ -858,6 +860,7 @@ caption_authoring_routes.set_db(db)
 app.include_router(caption_authoring_routes.router, prefix="/api")
 app.include_router(thinking_routes.router, prefix="/api")
 app.include_router(home_routes.router, prefix="/api")
+app.include_router(home_coach_routes.router, prefix="/api")
 app.include_router(interactive_routes.router, prefix="/api")
 app.include_router(analysis_routes.router, prefix="/api")
 

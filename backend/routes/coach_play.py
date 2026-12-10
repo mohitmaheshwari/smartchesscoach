@@ -2266,6 +2266,8 @@ async def coach_chat_message(
     except Exception as e:
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")
+    from services import home_coach
+    await home_coach.note_chat(db, user.user_id)   # so Home knows they asked; never what
     return {"success": True, "response": answer["text"],
             "source": answer["source"], "subject": answer["subject"]}
 
