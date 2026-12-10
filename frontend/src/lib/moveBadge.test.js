@@ -156,6 +156,12 @@ describe("badgesForCard", () => {
   test("a tag that matches the note stays", () => {
     expect(badgesForCard(card({ topics: ["king_safety"] }), [king])).toEqual([king]);
   });
+  test("the right topic with the wrong tactic is dropped", () => {
+    const fork = { kind: "topic", topic_key: "missed_tactic", subtype_key: "missed_fork", label: "Tactical" };
+    const reason = { topics: ["missed_tactic"], hide_tags: ["missed_fork"] };
+    expect(badgesForCard(card(reason), [fork, time])).toEqual([time]);
+    expect(badgesForCard(card({ topics: ["missed_tactic"], hide_tags: [] }), [fork])).toEqual([fork]);
+  });
   test("a proved reason brings its own tag", () => {
     const badge = { label: "Missed chance", subtype_short: "attack first" };
     expect(badgesForCard(card({ topics: [], badge }), [king])).toEqual([{ kind: "topic", ...badge }]);

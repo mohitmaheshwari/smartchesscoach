@@ -98,7 +98,11 @@ export function badgesForCard(move, badges) {
   if (!move?.is_user_move) return [];
   const reason = move.card_reason;
   const kept = (badges || []).filter(
-    (b) => b?.kind !== "topic" || !reason || (reason.topics || []).includes(b.topic_key)
+    (b) => b?.kind !== "topic" || !reason || (
+      (reason.topics || []).includes(b.topic_key)
+      // "missed fork" beside a note about a free bishop: right topic, wrong tactic.
+      && !(reason.hide_tags || []).includes(b.subtype_key)
+    )
   );
   return reason?.badge ? [{ kind: "topic", ...reason.badge }, ...kept] : kept;
 }
