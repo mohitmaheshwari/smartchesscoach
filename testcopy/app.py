@@ -177,6 +177,13 @@ async def lifespan(a):
 app.router.lifespan_context = lifespan
 
 
+# The browser may talk to this PC only: no usage tracking, no screen recordings, no Lichess.
+# (Web fonts are the one thing it may download.)
+CSP = ("default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; "
+       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; "
+       "form-action 'self'; frame-src 'self'")
+
 # ---- the website ---------------------------------------------------------------------------
 
 @app.get("/", response_class=HTMLResponse)
@@ -193,4 +200,4 @@ async def site(path: str, request: Request):
         return FileResponse(f)
     if path.startswith("static/"):
         return JSONResponse({"detail": "Not Found"}, 404)
-    return FileResponse(BUILD / "index.html", headers={"Cache-Control": "no-store"})
+    return FileResponse(BUILD / "index.html", headers={"Cache-Control": "no-store", "Content-Security-Policy": CSP})
