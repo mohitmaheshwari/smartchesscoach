@@ -363,6 +363,31 @@ def _coach_words(last: Mapping[str, Any], user_color: str,
     return words if "x" in str(last["move"]) or "attacks your" in words else None
 
 
+def _material(board: chess.Board, side: chess.Color) -> int:
+    worth = ((chess.PAWN, 1), (chess.KNIGHT, 3), (chess.BISHOP, 3), (chess.ROOK, 5), (chess.QUEEN, 9))
+    return sum(n * len(board.pieces(piece, side)) for piece, n in worth)
+
+
+def _after_the_lesson(first: Mapping[str, Any], user_color: str) -> Optional[str]:
+    """The coach moved first: the game carries on from the move the student
+    just found. A recapture is the other half of the swap they chose, not
+    something they lost. Silent when nothing follows from the lesson; what the
+    coach's move attacks, the page says itself."""
+    from services.coach_move_answer import coach_threat
+    board = _board(first.get("fen_before"))
+    if board is None or "x" not in str(first.get("move") or ""):
+        return None
+    move = board.parse_san(first["move"])
+    if coach_threat(board, move):
+        return None
+    board.push(move)
+    mine = chess.WHITE if user_color == "white" else chess.BLACK
+    if _material(board, mine) != _material(board, not mine):
+        return None
+    castle = board.has_castling_rights(mine) and not board.is_check()
+    return "Good, we’re level." + (" Now get your king safe." if castle else "")  # allow-noncentral-caption: board fact
+
+
 def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
                   brief: bool = False) -> Optional[str]:
     """One short line about the opponent's last move, or None. `brief` when
@@ -372,10 +397,8 @@ def position_note(session: Mapping[str, Any], practice: Mapping[str, Any],
     last = next((m for m in reversed(history) if m.get("by") == "coach"), None)
     if last is None:
         return None
-    if history[0] is last and "x" in str(last.get("move") or ""):
-        # The practice opened just after the student's own capture: this is
-        # the other half of a swap they chose, not something they lost.
-        return None
+    if history[0] is last:
+        return _after_the_lesson(last, practice["user_color"])
     before = _pos(last.get("fen_before"))
     index = _index(practice.get("lesson_key"))
     step = (index.get(before) or {}).get(last.get("uci"))

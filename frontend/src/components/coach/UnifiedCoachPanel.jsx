@@ -208,7 +208,7 @@ const UnifiedCoachPanel = ({
             </Button>
           </Speech>
         </div>
-      ) : !openingVoice?.speaking && (
+      ) : !openingVoice?.practising && (
         <Speech words={todaysWords || (isPlayerTurn ? "Take your time. What do you see?" : "Let me think about that one.")} />
       )}
 
