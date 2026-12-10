@@ -11180,8 +11180,21 @@ _STRENGTH_LINES = {
 
 def _took_a_loose_piece(observation: Mapping[str, Any]) -> Optional[str]:
     """The knight, bishop, rook or queen this move took, when nothing of
-    theirs could take back. None for anything else. The board decides."""
+    theirs could take back. None for anything else. The board decides.
+
+    Taking back is not spotting anything: None when their last move captured
+    on this square, or when we do not know what their last move was."""
+    import re as _re
+
     import chess as _chess
+    theirs = str((observation.get("opponent_previous") or {}).get("move_san") or "").strip()
+    landed = _re.fullmatch(
+        r"[KQRBN]?[a-h]?[1-8]?(x?)([a-h][1-8])(?:=?[QRBN])?[+#]?", theirs)
+    # Two squares side by side is a move in the other notation (e7e5), which
+    # does not say whether it captured.
+    if not theirs.startswith("O-O") and (
+            not landed or _re.match(r"[a-h][1-8][a-h][1-8]", theirs)):
+        return None
     try:
         board = _chess.Board(str(observation.get("fen_before")))
         move = board.parse_san(str(observation.get("move_san")))
@@ -11189,6 +11202,8 @@ def _took_a_loose_piece(observation: Mapping[str, Any]) -> Optional[str]:
         return None
     taken = board.piece_at(move.to_square)
     if not taken or taken.piece_type == _chess.PAWN:
+        return None
+    if landed and landed[1] and landed[2] == _chess.square_name(move.to_square):
         return None
     board.push(move)
     if any(reply.to_square == move.to_square for reply in board.legal_moves):
