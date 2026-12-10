@@ -59,6 +59,7 @@ async def extract_puzzles_from_coach_session(
         min_cp_loss = max(min_cp_loss, 150)
 
     created = []
+    from services.coach_game_scores import student_loss, student_scores
 
     for i, move_entry in enumerate(move_history):
         if not isinstance(move_entry, dict):
@@ -69,17 +70,14 @@ async def extract_puzzles_from_coach_session(
         fen_before = move_entry.get("fen_before")
         move_san = move_entry.get("move")
         best_move = move_entry.get("best_move")
-        eval_before = move_entry.get("eval_before", 0)
-        eval_after = move_entry.get("eval_after", 0)
-
         if not fen_before or not move_san:
             continue
 
-        # Compute cp_loss
-        if user_color == "white":
-            cp_loss = max(0, int((eval_before - eval_after) * 100))
-        else:
-            cp_loss = max(0, int((eval_after - eval_before) * 100))
+        scores = student_scores(move_entry)
+        if scores is None:
+            continue
+        eval_before, eval_after = scores
+        cp_loss = student_loss(move_entry) or 0
 
         if cp_loss < min_cp_loss:
             continue

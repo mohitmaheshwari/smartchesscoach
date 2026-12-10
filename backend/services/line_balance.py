@@ -110,7 +110,13 @@ def lost_or_not(
             side = taken.color
             start = _ahead(at_first, side)
         board.push(move)
-        if side is None or i <= taken_at or i == len(played) - 1:
+        if side is None:
+            continue
+        # The capture itself only finished a trade: what goes after it is
+        # another piece, for another reason.
+        if i == taken_at and not _is_down(start, _ahead(board, side), name):
+            return NOT_LOST, name
+        if i == taken_at or i == len(played) - 1:
             continue
         # Settled: that side has just moved, and nothing is taken in reply.
         if board.turn != side and not played[i + 1][1] and not _is_down(start, _ahead(board, side), name):
