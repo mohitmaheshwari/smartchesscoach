@@ -80,6 +80,20 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).not.toMatch(/tap clock/i);
   });
 
+  test("the first words of a game are true on move one", () => {
+    const spoken = () => container.querySelector('[data-testid="unified-speech"]')?.textContent;
+    renderPanel({ userColor: "white", moveHistory: [] });
+    expect(spoken()).toMatch(/^You start\./);
+    expect(container.textContent).not.toContain("check what can take your piece");
+    expect(container.textContent).toContain("Today we’re working on piece safety");
+    renderPanel({ userColor: "black", moveHistory: [], isPlayerTurn: false });
+    expect(spoken()).toBe("I’ll start.");
+    renderPanel({ userColor: "black", moveHistory: [{ move: "e4", by: "coach" }] });
+    expect(spoken()).toMatch(/^I’ve made the first move\./);
+    renderPanel({ userColor: "black", moveHistory: [{ move: "e4", by: "coach" }, { move: "e5", by: "player" }] });
+    expect(spoken()).toBeUndefined();
+  });
+
   test("waits while the opening card is speaking, but still stops a blunder", () => {
     const openingVoice = { practising: true, speaking: true, judging: false };
     renderPanel({ openingVoice, stripMoment: { text: "A second voice." }, threat: "A third voice." });
@@ -88,6 +102,32 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).toContain("Before you play Qh5");
     renderPanel({ openingVoice: { practising: true, speaking: false } });
     expect(container.textContent).toContain("Your move");
+  });
+
+  test("what I could do is put right once I have moved", () => {
+    const stripMoment = { text: "That lets me take your pawn on e4." };
+    const mine = { move: "Nf3", uci: "g1f3", by: "player" };
+    renderPanel({ stripMoment, moveHistory: [mine] });
+    expect(container.textContent).toContain("That lets me take your pawn on e4.");
+    renderPanel({ stripMoment, moveHistory: [{ move: "d5", uci: "d7d5", by: "coach" }], coachHasAnswered: false });
+    expect(container.textContent).toContain("That lets me take your pawn on e4.");
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: [mine, { move: "Nf6", uci: "g8f6", by: "coach" }] });
+    expect(container.textContent).toContain("I could have taken your pawn on e4.");
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: [mine, { move: "dxe4", uci: "d5e4", by: "coach" }] });
+    expect(container.textContent).toContain("That let me take your pawn on e4.");
+  });
+
+  test("a good move is explained, and gives way to anything more pressing", () => {
+    const goodMove = "Your knight comes out and looks at my pawn on e5.";
+    const moveHistory = [{ move: "Nf3", by: "player" }];
+    renderPanel({ goodMove, moveHistory });
+    expect(container.textContent).toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, threat: "I'm attacking your bishop on g4 now." });
+    expect(container.textContent).not.toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, stripMoment: { text: "Bg4 was a small mistake." } });
+    expect(container.textContent).not.toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, openingVoice: { practising: true, speaking: false } });
+    expect(container.textContent).not.toContain(goodMove);
   });
 
   test("what the coach now threatens comes before talk about the student's move", () => {

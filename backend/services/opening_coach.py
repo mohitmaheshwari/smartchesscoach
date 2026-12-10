@@ -937,7 +937,9 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
             # The opponent's surprise; the student's answer is what is taught.
             fen = first["fen_after"]
             played = None
-        costs, best, played_seen, lines = [], Counter(), Counter(), []
+        # One entry per game: what this student answered, and what it cost.
+        answers: Dict[str, List[Tuple[float, Dict[str, Any], Optional[str]]]] = defaultdict(list)
+        best = Counter()
         for h in hits:
             row = (engine.get(h["game_id"]) or {}).get(_pos(fen))
             if not row or row.get("is_opponent_move"):
@@ -947,22 +949,28 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
             cp = row.get("cp_loss")
             if not isinstance(cp, (int, float)) or not b:
                 continue
-            costs.append(min(float(cp), 1000.0))
+            # A student who left the line did so with one known move.
+            answers[played or mv].append((min(float(cp), 1000.0), h, _reply_in(row)))
             best[b] += 1
-            played_seen[mv] += 1
-            lines.append((mv, _reply_in(row)))
-        if len(costs) < MIN_GAMES_FOR_AGAIN:
+        seen = sum(len(a) for a in answers.values())
+        if seen < MIN_GAMES_FOR_AGAIN:
             continue
         better = best.most_common(1)[0][0]
         if played is None:
-            played = played_seen.most_common(1)[0][0]
-        avg = sum(costs) / len(costs)
+            # The usual answer; when none is, the one that cost the most.
+            played = max(answers, key=lambda m: (len(answers[m]), sum(a[0] for a in answers[m])))
+        mine = answers[played]
+        # The cost of the move that is taught, and of no other. Averaged over
+        # every answer, a good move took the blame for a bad one played in the
+        # same spot: a student was told castling had cost them.
+        avg = sum(a[0] for a in mine) / len(mine)
         if avg < cut or better == played or not _choice(fen, played, better):
             continue
         p_sq, b_sq = _move_squares(fen, played), _move_squares(fen, better)
         if not p_sq or not b_sq:
             continue
-        replies = Counter(r for mv, r in lines if mv == played and r)
+        replies = Counter(r for _cost, _hit, r in mine if r)
+        first = mine[0][1]  # a game where this move was really played
         line = list(first["line_san"]) + ([first["san"]] if by == "opponent" else [])
         kind = "after_book" if by == "student" else "unexpected_reply"
         found.append({
@@ -975,9 +983,9 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
             "better_san": better,
             "played": p_sq,
             "better": b_sq,
-            "games": len(costs),
+            "games": seen,
             # The opponent's surprise repeats; the student's answer may not.
-            "played_games": played_seen[played] if by == "opponent" else len(costs),
+            "played_games": len(mine),
             "reply_san": replies.most_common(1)[0][0] if replies else None,
             "same_position": True,
             "game_ids": [h["game_id"] for h in hits],
@@ -991,7 +999,7 @@ async def walked_objectives(db, user_id: str, families: Mapping[Tuple[str, str],
             "authored": first["authored"],
             "avg_cost": avg,
         })
-    found.sort(key=lambda o: -(o["avg_cost"] * o["games"]))
+    found.sort(key=lambda o: -(o["avg_cost"] * o["played_games"]))
     return found
 
 

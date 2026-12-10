@@ -16,6 +16,7 @@
 
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
+import { reviewCoachLine } from "@/lib/reviewCoachLine";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Chess } from "chess.js";
 import { motion } from "framer-motion";
@@ -73,6 +74,9 @@ import CoachSession from "@/components/coach/CoachSession";
 import CoachAction from "@/components/Lab/CoachAction";
 import CoachMovePanel from "@/components/coach/CoachMovePanel";
 import CanonicalReviewFocus from "@/components/experience/CanonicalReviewFocus";
+import WatchWithCoach from "@/components/review/WatchWithCoach";
+import useIsPhone from "@/hooks/useIsPhone";
+import usePageTwo from "@/pwc2/usePageTwo";
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -347,6 +351,8 @@ const TerminationTag = ({ termination, result, userColor }) => {
 const LabV2 = ({ user }) => {
   const { gameId } = useParams();
   const navigate = useNavigate();
+  const reviewTwo = usePageTwo("review_2", user?.user_id);
+  const isPhone = useIsPhone();
   
   // Sound effects
   const { playSuccessSound, playMoveSound, playErrorSound } = useChessSounds();
@@ -905,7 +911,7 @@ const LabV2 = ({ user }) => {
     // First move in the line gets a softer marker so the user sees the
     // "this is the engine pick" anchor; downstream silent moves are
     // forced/quiet and don't need annotation.
-    if (indexInLine === 0 && totalMoves > 1) return "Engine's pick — continuation follows.";
+    if (indexInLine === 0 && totalMoves > 1) return "The better move, and what follows.";
     return "";
   };
 
@@ -1300,10 +1306,85 @@ const LabV2 = ({ user }) => {
   // not to go through a guided wizard. The enriched decrypt view
   // provides all coaching inline with the moves.
 
+  // Layout B of the review (Mohit, 2026-12-10): a phone, and the page-2 account.
+  const phoneTwo = reviewTwo === true && isPhone && viewMode === "decrypt";
+
+  const doneButton = !game?.reviewed && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => completeReview()}
+                  disabled={completingReview}
+                  className="text-xs gap-1.5"
+                  data-testid="done-reviewing-btn"
+                >
+                  {completingReview ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Check className="w-3 h-3" />
+                  )}
+                  I’m done
+                </Button>
+              );
+
+  const coachWords = (
+    <>
+          {/* One coach sentence leads; detailed analysis stays behind the game. */}
+          {reviewCoachLine(coachSummary) && (
+            <div className="px-5 pb-4 pt-1">
+              <p
+                className="experience-coach-copy font-serif text-body md:text-lead leading-[1.3] tracking-[-0.01em] text-foreground/90 max-w-[780px]"
+                data-testid="coach-narrative-strip"
+              >
+                {reviewCoachLine(coachSummary)}
+              </p>
+            </div>
+          )}
+          {coachingContext && (
+            <div className="px-5 pb-4 pt-1 max-w-[900px]">
+              <CanonicalReviewFocus
+                context={coachingContext}
+                onMoveSelect={(moveNumber) => {
+                  navigate(`/game/${gameId}?move=${moveNumber}`, { replace: true });
+                  if (phoneTwo) window.scrollTo(0, 0);
+                }}
+              />
+            </div>
+          )}
+    </>
+  );
+
+  // On that phone the board comes first, so this waits under the move list.
+  const reviewEnd = phoneTwo ? (
+    <div className="-mx-4 pt-2" data-testid="review-end">
+      {coachWords}
+      <div className="flex items-center gap-3 px-5 [&>*]:h-11 [&>*]:flex-1">
+        <Button size="sm" variant="outline" onClick={() => { setViewMode("habits"); window.scrollTo(0, 0); }}
+                className="text-xs gap-1.5" data-testid="habits-view-btn">
+          <Target className="w-3.5 h-3.5" strokeWidth={1.5} /> Carry forward
+        </Button>
+        {doneButton}
+      </div>
+    </div>
+  ) : null;
+
   return (
     <Layout user={user} hideNav>
       <div className="experience-page experience-review-page h-screen flex flex-col overflow-hidden bg-background">
         {/* Top Bar */}
+        {phoneTwo ? (
+        <div className="experience-review-header flex shrink-0 items-center gap-2 border-b border-border px-1" data-testid="phone-review-header">
+          <Button variant="ghost" size="icon" onClick={() => navigate("/lab")} className="h-11 w-11 shrink-0"
+                  aria-label="Back to my games" data-testid="lab-back-btn">
+            <ArrowLeft className="w-5 h-5" />
+          </Button>
+          <span className="min-w-0 truncate text-body font-semibold text-foreground">
+            vs {game?.opponent_name || "Opponent"}
+          </span>
+          <ResultBadge result={result} userColor={userColor} />
+          <WatchWithCoach gameId={gameId} userColor={userColor} compact />
+        </div>
+        ) : (
         <div className="experience-review-header shrink-0 border-b border-border">
           {/* Main header row */}
           <div className="flex flex-wrap items-center justify-between gap-y-3 px-5 py-3">
@@ -1362,49 +1443,14 @@ const LabV2 = ({ user }) => {
                 ))}
               </div>
               
-              {!game?.reviewed && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => completeReview()}
-                  disabled={completingReview}
-                  className="text-xs gap-1.5"
-                  data-testid="done-reviewing-btn"
-                >
-                  {completingReview ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Check className="w-3 h-3" />
-                  )}
-                  I’m done
-                </Button>
-              )}
+              {doneButton}
             </div>
           </div>
           
-          {/* One coach sentence leads; detailed analysis stays behind the game. */}
-          {coachSummary?.key_observation && (
-            <div className="px-5 pb-4 pt-1">
-              <p
-                className="experience-coach-copy font-serif text-body md:text-lead leading-[1.3] tracking-[-0.01em] text-foreground/90 max-w-[780px]"
-                data-testid="coach-narrative-strip"
-              >
-                {coachSummary.key_observation}
-              </p>
-            </div>
-          )}
-          {coachingContext && (
-            <div className="px-5 pb-4 pt-1 max-w-[900px]">
-              <CanonicalReviewFocus
-                context={coachingContext}
-                onMoveSelect={(moveNumber) => {
-                  navigate(`/game/${gameId}?move=${moveNumber}`, { replace: true });
-                }}
-              />
-            </div>
-          )}
+          {coachWords}
         </div>
-        
+        )}
+
         {/* MAIN CONTENT - Conditional based on viewMode */}
         {viewMode === "decrypt" ? (
           /* Game Decryption View - Step-by-step explanations */
@@ -1422,6 +1468,8 @@ const LabV2 = ({ user }) => {
               opponentName={game?.opponent_name}
               coachReview={coachReview}
               onPlayBestLine={playBestLine}
+              phoneTwo={phoneTwo}
+              reviewEnd={reviewEnd}
             />
           </div>
         ) : (

@@ -40,6 +40,19 @@ describe("the reported card", () => {
   });
 });
 
+describe("the move that ends the game", () => {
+  // Nc7#: the server grades it "good", the best grade it has.
+  test("says checkmate, whoever played it and whatever its grade", () => {
+    expect(resolveBadgeTier({ is_user_move: true, move_san: "Nc7#", severity: "good", severity_practical: "good" })).toBe("checkmate");
+    expect(resolveBadgeTier(opp({ move_san: "Qxf7#", severity: "context", cp_loss: 0 }))).toBe("checkmate");
+    expect(BADGE_TIERS.has("checkmate")).toBe(true);
+  });
+
+  test("a check is not a checkmate", () => {
+    expect(resolveBadgeTier({ is_user_move: true, move_san: "Nc7+", severity: "good" })).toBe("good");
+  });
+});
+
 describe("a serious mistake is badged", () => {
   // Ne4: won before, only a draw after it. The server grades it "serious".
   test("on our card and on theirs", () => {

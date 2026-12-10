@@ -15,8 +15,10 @@
  *
  * A player inside the middle half of the population is told nothing about that
  * trait, so most people see two to four lines rather than seven. Someone in the
- * middle of everything is told that outright, because a blank page is the worst
- * outcome for the most engaged player we have.
+ * middle of everything gets no card at all: they used to be told so outright,
+ * and "Nothing about how you play stands out" is a sentence that teaches
+ * nothing and reads as a verdict (Mohit, 10 Dec 2026). What their games do
+ * show reaches them through the objective and their own moments instead.
  *
  * Display-only, like its sibling: it says who you are, never what to do. The
  * one instruction stays on Home.

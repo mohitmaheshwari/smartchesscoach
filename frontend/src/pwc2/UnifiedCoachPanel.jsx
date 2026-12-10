@@ -60,6 +60,31 @@ const Moves = ({ history, userColor }) => {
   );
 };
 
+/** The first words of a game. What the student is working on is named in the
+ *  line below; its instruction is about positions that have not come up yet
+ *  ("Look at every check"), and said on move one it was untrue. */
+const firstWords = ({ practising, userColor, coachHasMoved }) => {
+  if (practising) return "Take your time. What do you see?";
+  if (userColor === "white") return "You start. I’ll speak up when something matters.";
+  return coachHasMoved
+    ? "I’ve made the first move. I’ll speak up when something matters."
+    : "I’ll start.";
+};
+
+/** Words about the student's move are written before I answer it: "That lets
+ *  me take your pawn on e4". Once I have answered, they say what happened. */
+const afterMyReply = (text, myMove) => {
+  if (!text || myMove?.by !== "coach" || !myMove.uci) return text;
+  const found = /^(?:That lets me|Now I can) (take|attack) your (\w+) on ([a-h][1-8])/.exec(text);
+  if (!found) return text;
+  const [opening, verb, piece, square] = found;
+  const rest = text.slice(opening.length);
+  if (verb === "take" && myMove.uci.slice(2, 4) === square) {
+    return `That let me take your ${piece} on ${square}${rest}`;
+  }
+  return `I could have ${verb === "take" ? "taken" : "attacked"} your ${piece} on ${square}${rest}`;
+};
+
 const UnifiedCoachPanel = ({
   gameMode,
   coachingContext,
@@ -80,12 +105,18 @@ const UnifiedCoachPanel = ({
   onPostgameAction,
   moveHistory,
   userColor,
+  // Whether the board already shows the coach's answer. The student's own move
+  // is on it a moment before either move reaches moveHistory.
+  coachHasAnswered,
   // A position from one of the student's own games, opened to practise one decision.
   practiceObjective,
   practiceVerdict,
   // What the coach's last move threatens. It comes before anything else the
   // coach could say about the move the student made.
   threat,
+  // Why the student's last move was good. Anything else the coach has to say
+  // comes before it.
+  goodMove,
   // While an opening is being practised its own card speaks, above this panel.
   openingVoice,
 }) => {
@@ -174,7 +205,7 @@ const UnifiedCoachPanel = ({
   const verdictWords = myMoves <= 1 ? practiceVerdict?.coaching : null;
   const goal = practiceObjective?.objectiveKey && myMoves === 0
     ? practiceObjective : null;
-  const quiet = !stopping && !threat && !verdictWords && !goal && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
+  const quiet = !stopping && !threat && !verdictWords && !goal && !goodMove && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
 
   return (
     <section
@@ -203,7 +234,7 @@ const UnifiedCoachPanel = ({
       ) : threat && !helpAnswer?.answer && !openingVoice?.speaking ? (
         <Speech words={threat} />
       ) : visibleMoment?.text && !helpAnswer?.answer ? (
-        <Speech words={visibleMoment.text} />
+        <Speech words={afterMyReply(visibleMoment.text, coachHasAnswered ? (moveHistory || []).at(-1) : null)} />
       ) : goal?.question && !helpAnswer?.answer ? (
         <div data-testid="unified-practice-goal">
           <p className="pwc-room-small mb-3">{goal.recall || "From one of your own games."}</p>
@@ -218,8 +249,16 @@ const UnifiedCoachPanel = ({
             </Button>
           </Speech>
         </div>
+      ) : goodMove && !openingVoice?.practising ? (
+        <Speech words={goodMove} />
       ) : !openingVoice?.practising && myMoves === 0 && (
-        <Speech words={todaysWords || "Take your time. What do you see?"} />
+        <Speech
+          words={firstWords({
+            practising: Boolean(practiceObjective),
+            userColor,
+            coachHasMoved: Boolean(moveHistory?.length),
+          })}
+        />
       )}
 
       {!openingVoice?.practising && primaryFocus?.label && (!quiet || myMoves > 0 || todaysWords) && (

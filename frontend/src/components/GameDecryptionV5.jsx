@@ -65,6 +65,8 @@ import { InlineFlag } from "@/components/shared/FlagMoveDialog";
 import { API } from "@/App";
 import useLineBoard from "@/hooks/useLineBoard";
 import useCoachingConversation from "@/hooks/useCoachingConversation";
+import PhoneMoveBar from "@/components/review/PhoneMoveBar";
+import { showMeLine } from "../lib/showMeLine";
 import LineBoardPanel, { LineBoardHint } from "@/components/review/LineBoardPanel";
 import CoachingConversationPanel from "@/components/review/CoachingConversationPanel";
 import PersonalizedReviewCoach, {
@@ -74,6 +76,7 @@ import ReviewValidationPanel from "@/components/review/ReviewValidationPanel";
 import CandidateComparisonCard from "@/components/review/CandidateComparisonCard";
 import GameStoryPanel from "@/components/review/GameStoryPanel";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
+import { reviewCoachLine } from "@/lib/reviewCoachLine";
 
 const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -156,7 +159,7 @@ function _generateThoughtOptions(move, posCommentary) {
 }
 
 
-const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine }) => {
+const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, reviewEnd = null }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedReviewVariant = searchParams.get("review_variant");
@@ -302,15 +305,25 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // is active + the current step so the step panel highlights the
   // correct cell.
   const [coachLinePlaybackIdx, setCoachLinePlaybackIdx] = useState(-1);
+  const [coachLineLastMove, setCoachLineLastMove] = useState(null); // the last move that line played
   const [coachLineStepIndex, setCoachLineStepIndex] = useState(-1);
+
+  const onLineStep = useCallback((idx, step) => {
+    setCoachLineStepIndex(idx);
+    setCoachLineLastMove(step ? [step.from, step.to] : null);
+  }, []);
 
   const playCandidateComparison = useCallback((comparison, startFen, moveIndex) => {
     const board = boardRef.current;
     const played = comparison?.played?.moves || [];
     const stronger = comparison?.stronger?.moves || [];
     if (!board?.playVariation || !startFen || !played.length || !stronger.length) return;
+    stopLinePlayback();
     setCoachLinePlaybackIdx(moveIndex);
     setCoachLineStepIndex(-1);
+    // The card's arrows belong to the card's position.
+    setArrows([]);
+    setHighlights([]);
     track(ANALYTICS_EVENTS.REVIEW_COACH_COMPARISON_OPENED, {
       source: "game_review_board",
       move_number: decryptionData?.[moveIndex]?.move_number,
@@ -318,19 +331,33 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     const playStronger = () => {
       board.playVariation(startFen, stronger, {
         stepDelayMs: 1500,
-        onStep: (idx) => setCoachLineStepIndex(idx),
+        onStep: onLineStep,
+        // Hold the last position a moment, then give the game back.
         onComplete: () => {
-          setCoachLinePlaybackIdx(-1);
-          setCoachLineStepIndex(-1);
+          lineTimerRef.current = setTimeout(() => {
+            lineTimerRef.current = null;
+            const card = decryptionData?.[moveIndex];
+            if (card) board.setPosition?.(card.fen_after);
+            applyCaptionArrows(card);
+            setCoachLinePlaybackIdx(-1);
+            setCoachLineStepIndex(-1);
+          }, 1800);
         },
       });
     };
     board.playVariation(startFen, played, {
       stepDelayMs: 1500,
-      onStep: (idx) => setCoachLineStepIndex(idx),
-      onComplete: playStronger,
+      onStep: onLineStep,
+      // The first line ends on the move that punishes it. Going straight on
+      // to the second line took that move off the board as it landed.
+      onComplete: () => {
+        lineTimerRef.current = setTimeout(() => {
+          lineTimerRef.current = null;
+          playStronger();
+        }, 1800);
+      },
     });
-  }, [decryptionData]);
+  }, [decryptionData, applyCaptionArrows, onLineStep, stopLinePlayback]);
 
   // TESTER: Claude-gold captions for side-by-side evaluation. Keyed by
   // "{move_number}:{move_san}". Empty for games that haven't been gold-baked,
@@ -1374,53 +1401,35 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     </div>
   );
 
-  return (
-    <>
-      {reviewValidation && (
-        <ReviewValidationPanel
-          gameId={gameId}
-          validation={reviewValidation}
-          onModeChange={(variant) => {
-            const next = new URLSearchParams(searchParams);
-            next.set("review_variant", variant);
-            setSearchParams(next, { replace: true });
-          }}
-          onSubmission={(submission) => {
-            setReviewValidation((current) => current ? ({
-              ...current,
-              existing_submission: submission,
-            }) : current);
-          }}
-        />
-      )}
-      {/* Voice layer, post-game. Hidden when user won.
+  // The review's pieces, laid out twice below: side by side, or down a phone.
+  const phoneLayout = phoneTwo && !hasPersonalizedReview;
+  // Whatever changes the board on a phone brings the board back into sight.
+  const seeBoard = () => {
+    const page = containerRef.current;
+    if (page && page.getBoundingClientRect().top < 50) page.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  };
+  // While the coach's line is on the board, the marks are that line's: the
+  // played move's grade and squares would sit on pieces that are not there.
+  const lineOnBoard = coachLinePlaybackIdx !== -1 && coachLinePlaybackIdx === currentMoveIndex;
+  const openMove = (i) => { stopLinePlayback(); goToMove(i); seeBoard(); };
+  const phoneMoves = phoneLayout ? {
+    onBack: currentMoveIndex >= 0 ? () => openMove(currentMoveIndex - 1) : null,
+    onNext: decryptionData && currentMoveIndex < decryptionData.length - 1
+      ? () => openMove(currentMoveIndex + 1) : null,
+    // His own line or the coach's question has the board.
+    canShow: !lb.active && !questionOnBoard,
+  } : null;
 
-          Locked 2026-05-04 — collapsed from three sections to ONE:
-          Truth IS the post-game read, no Player Decryption block on
-          default surface. Plan Decryption stays gated under "Show me why".
-          Pattern Evidence (visual proof on a mini board) shipped
-          2026-05-05 — rendered when the game has tracked-pattern
-          evidence (king-safety / piece-safety so far). */}
-      {/* TruthHeadline stays retired (LLM voice, separate workstream).
-          GameMoments restored 2026-05-20 (Mohit): the 3-candidate
-          turning-point puzzles is the load-bearing "highlights with
-          options" UX. PatternEvidence stays — factual mini-board. */}
-      {false && <TruthHeadline truthLine={truthLine} decryptionBlock={decryptionBlock} userColor={userColor} />}
-      {!hasPersonalizedReview && (
+  const gameHighlights = !hasPersonalizedReview && (
         <>
           <PatternEvidence patternEvidence={patternEvidence} userColor={userColor} />
           <GameMoments moments={decryptionBlock?.moments || []} userColor={userColor} gameId={gameId} />
         </>
-      )}
+      );
 
-    <div ref={containerRef} className="flex flex-col lg:flex-row gap-4 p-4" data-testid="game-decryption-v5">
-      {/* LEFT: Board + Controls */}
-      <div className="lg:w-1/2 space-y-4">
-        {/* Watch with coach (docs/coach_session_engine_scope.md): open to every
-            student since 2026-12-09; renders nothing if availability says no. */}
-        <WatchWithCoach gameId={gameId} userColor={userColor} />
-        {/* Board + vertical eval bar (2026-06-06). Bar reads the current
-            move's white-POV eval; flips with orientation. */}
+        /* Board + vertical eval bar (2026-06-06). Bar reads the current
+            move's white-POV eval; flips with orientation. */
+  const board = (
         <div className="flex gap-2 justify-center items-stretch max-w-[540px] mx-auto">
           {!hasPersonalizedReview && hasEvals && (
             <EvalBar
@@ -1458,18 +1467,19 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             onMove={(m) => (questionOnBoard
                 ? cc.demoPlay(m.from, m.to, m.promotion)
                 : lb.play(boardFen, m.from, m.to, m.promotion))}
-            lastMove={questionOnBoard ? questionLastMove : lb.active ? lb.lastMove
+            lastMove={lineOnBoard ? (coachLineLastMove || NO_MARKS)
+              : questionOnBoard ? questionLastMove : lb.active ? lb.lastMove
               : !currentMove ? NO_MARKS   // the start of the game: no move has been made
               : (!showingFutureMoves ? getLastMoveSquares(currentMove) : null)}
             arrows={questionOnBoard ? NO_MARKS : lb.active ? lb.arrows : arrows}
             highlights={questionOnBoard || lb.active ? NO_MARKS : highlights}
             moveClassification={(() => {
               // No badge before the captions: an ungraded move would read as "Best".
-              if (!currentMove || captionsPending || questionOnBoard || lb.active || showingFutureMoves) return null;
+              if (!currentMove || captionsPending || questionOnBoard || lb.active || showingFutureMoves || lineOnBoard) return null;
               const squares = getLastMoveSquares(currentMove);
               if (!squares) return null;
               const tier = resolveBadgeTier(currentMove);
-              return tier ? { square: squares[1], type: tier } : null;
+              return tier ? { square: squares[1], type: tier, corner: phoneLayout } : null;
             })()}
           />
           
@@ -1489,76 +1499,64 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         </div>
         {/* close board+eval-bar flex row */}
         </div>
+  );
 
-        {/* Horizontal eval graph below the board — whole-game timeline,
-            click to jump (2026-06-06). Hidden in plan mode. */}
-        {/* Play any line: the student's own moves, answered move by move. */}
-        {lb.active ? <LineBoardPanel lb={lb} gameFen={boardFen} /> : (!showingFutureMoves && !questionOnBoard && <LineBoardHint />)}
-        {questionOnBoard && (
-          <p className="text-xs text-gray-500 dark:text-zinc-400 text-center" data-testid="question-hint">
-            Your coach has a question about {currentMove.move_san}. Play your answer here.
-          </p>
-        )}
-
-        {!lb.active && !hasPersonalizedReview && hasEvals && (
+  const evalGraph = !lb.active && !hasPersonalizedReview && hasEvals && (
           <EvalGraph
             data={decryptionData}
             currentIndex={currentMoveIndex}
             onSeek={goToMove}
           />
-        )}
+        );
 
-        {!hasPersonalizedReview && <div className="flex items-center justify-center gap-2">
-          <Button variant="outline" size="icon" onClick={goToStart} disabled={currentMoveIndex === -1} data-testid="btn-go-start">
-            <ChevronsLeft className="w-4 h-4" />
-          </Button>
-          <Button variant="outline" size="icon" onClick={goBackward} disabled={currentMoveIndex === -1} data-testid="btn-go-back">
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-          <span className="px-4 text-sm text-gray-500 dark:text-zinc-400 min-w-[100px] text-center">
-            {currentMoveIndex === -1 ? "Start" : `Move ${currentMove?.move_number || ""}`}
-            {currentMove && !currentMove.is_user_move && " (opp)"}
-          </span>
-          <Button variant="outline" size="icon" onClick={goForward} disabled={!decryptionData || currentMoveIndex >= decryptionData.length - 1} data-testid="btn-go-forward">
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-          <Button variant="outline" size="icon" onClick={goToEnd} disabled={!decryptionData || currentMoveIndex >= decryptionData.length - 1} data-testid="btn-go-end">
-            <ChevronsRight className="w-4 h-4" />
-          </Button>
-        </div>}
-
-        {!hasPersonalizedReview && (
+  const moveList = !hasPersonalizedReview && (
           <MoveListV5
             decryptionData={decryptionData}
             currentMoveIndex={currentMoveIndex}
-            onMoveClick={goToMove}
+            onMoveClick={phoneLayout ? openMove : goToMove}
           />
-        )}
-      </div>
+        );
 
-      {/* RIGHT: Coaching */}
-      <div className="lg:w-1/2 space-y-4">
-        {/* docs/coaching_conversations_scope.md. Mounted on the review page's
+  const questionHint = questionOnBoard && (
+          <p className="text-xs text-gray-500 dark:text-zinc-400 text-center" data-testid="question-hint">
+            Your coach has a question about {currentMove.move_san}. Play your answer here.
+          </p>
+        );
+
+  const feedbackPanel = feedbackOpen && currentMove && (
+          <FeedbackPanel
+            move={currentMove}
+            ruleName={phoneLayout ? null : feedbackRuleName}
+            feedbackText={feedbackText}
+            setFeedbackText={setFeedbackText}
+            onSubmit={handleSubmitFeedback}
+            onCancel={() => { setFeedbackOpen(false); setFeedbackText(""); setFeedbackRuleName(null); }}
+            submitting={submittingFeedback}
+          />
+        );
+
+        /* docs/coaching_conversations_scope.md. Mounted on the review page's
             own move navigation, NOT only inside PersonalizedReviewCoach.
             Measured 2026-12-08 on the newest 300 prod analyses: every one
             stores a game_teaching_plan with 0 chapters, so
             hasPersonalizedReview is false for every game and a panel living
             only in that component would never be seen by anybody. Here it
             follows the move the student is actually looking at, which is the
-            same Game Review page either way -- not a separate coaching page. */}
-        {/* Exactly one of the two paths may mount it. Both share this one
+            same Game Review page either way -- not a separate coaching page. */
+        /* Exactly one of the two paths may mount it. Both share this one
             hook, so two mounts would render the same conversation twice and
             both would ask to open it. When chapters exist the chapter card
-            owns it; otherwise the page does. */}
-        {!hasPersonalizedReview && cc.enabled && currentMove?.is_user_move
+            owns it; otherwise the page does. */
+  const conversation = !hasPersonalizedReview && cc.enabled && currentMove?.is_user_move
           && cc.hasMoment(currentMove?.move_number) && (
           <CoachingConversationPanel
             cc={cc}
+            compact={phoneLayout}
             moveNumber={Number(currentMove?.move_number)}
           />
-        )}
+        );
 
-        {captionsPending ? (
+  const coachCard = captionsPending ? (
           <CaptionsPendingCard
             pending={captionsPending}
             onRetry={() => {
@@ -1604,6 +1602,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             opponentName={opponentName}
             moveScoreboard={moveScoreboard}
             onBegin={goForward}
+            phone={phoneLayout}
             gameId={gameId}
             onOpenStoryMove={(moment) => {
               // A story line names a move by either player. Match it on move
@@ -1622,6 +1621,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           />
         ) : (
           <MoveCoachingCardV5
+            // One card per move. Kept from move to move, the answer to "Why was
+            // this bad?" stayed on screen under the next mistake.
+            key={currentMoveIndex}
+            phone={phoneMoves}
             move={currentMove}
             gameId={gameId}
             onWhyArrows={(a) => setArrows(a)}
@@ -1645,6 +1648,13 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             coachLineStepIndex={coachLineStepIndex}
             onPlayCoachLine={(lineMoves, startFen) => {
               if (!boardRef.current?.playVariation) return;
+              if (phoneLayout) {
+                // The board may be playing a line by itself already.
+                seeBoard();
+                stopLinePlayback();
+                setShowingFutureMoves(false);
+                setBoardFen(currentMove.fen_after);
+              }
               setCoachLinePlaybackIdx(currentMoveIndex);
               setCoachLineStepIndex(-1);
               // The card's arrows belong to the card's position.
@@ -1653,10 +1663,14 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               boardRef.current.playVariation(
                 startFen,
                 lineMoves,
-                { stepDelayMs: 2000, onStep: (idx) => setCoachLineStepIndex(idx) },
+                {
+                  stepDelayMs: 2000,
+                  onStep: onLineStep,
+                },
               );
             }}
             onCancelCoachLine={(restoreFen) => {
+              stopLinePlayback();
               boardRef.current?.cancelVariation?.();
               if (restoreFen && boardRef.current?.setPosition) {
                 boardRef.current.setPosition(restoreFen);
@@ -1665,11 +1679,11 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               setCoachLinePlaybackIdx(-1);
               setCoachLineStepIndex(-1);
             }}
-            onCompareCandidate={(comparison) => playCandidateComparison(
-              comparison,
-              currentMove.fen_before,
-              currentMoveIndex,
-            )}
+            onCompareCandidate={(comparison) => {
+              // The button sits under the board on a phone, out of its sight.
+              seeBoard();
+              playCandidateComparison(comparison, currentMove.fen_before, currentMoveIndex);
+            }}
             // Caption move click: draw arrow on the main board for any
             // SAN clicked in the narrative or principle_cue. Arrow
             // colour amber so it visually differs from green (last move).
@@ -1687,8 +1701,10 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             patternContext={coachReview?.pattern_context}
             onPlayBestLine={onPlayBestLine}
           />
-        )}
+        );
 
+  const reviewExtras = (
+    <>
         {/* The proof step. Appears once he has walked the whole review.
             Measured over 12,911 games, 95% surface exactly ONE concept, so
             this is one card and one test, not a pile of them.
@@ -1984,22 +2000,116 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             </div>
           );
         })()}
+    </>
+  );
 
-        {feedbackOpen && currentMove && (
-          <FeedbackPanel
-            move={currentMove}
-            ruleName={feedbackRuleName}
-            feedbackText={feedbackText}
-            setFeedbackText={setFeedbackText}
-            onSubmit={handleSubmitFeedback}
-            onCancel={() => { setFeedbackOpen(false); setFeedbackText(""); setFeedbackRuleName(null); }}
-            submitting={submittingFeedback}
-          />
-        )}
+  if (phoneLayout) return (
+    <div ref={containerRef} className="scroll-mt-14 space-y-3 p-4 pt-3" data-testid="game-decryption-v5" data-layout="phone">
+      {board}
+      {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
+      {conversation}
+      {/* Until the captions come there is no card to hold the arrows. */}
+      {(currentMoveIndex === -1 || captionsPending) && (
+        <PhoneMoveBar onBack={phoneMoves.onBack} onNext={phoneMoves.onNext}
+                      nextLabel={currentMoveIndex === -1 ? "Start" : "Next move"} lead />
+      )}
+      {coachCard}
+      {feedbackPanel}
+      {!lb.active && !showingFutureMoves && !questionOnBoard && <LineBoardHint />}
+      {evalGraph}
+      {moveList}
+      {reviewExtras}
+      {gameHighlights}
+      {reviewEnd}
+    </div>
+  );
+
+  return (
+    <>
+      {reviewValidation && (
+        <ReviewValidationPanel
+          gameId={gameId}
+          validation={reviewValidation}
+          onModeChange={(variant) => {
+            const next = new URLSearchParams(searchParams);
+            next.set("review_variant", variant);
+            setSearchParams(next, { replace: true });
+          }}
+          onSubmission={(submission) => {
+            setReviewValidation((current) => current ? ({
+              ...current,
+              existing_submission: submission,
+            }) : current);
+          }}
+        />
+      )}
+      {/* Voice layer, post-game. Hidden when user won.
+
+          Locked 2026-05-04 — collapsed from three sections to ONE:
+          Truth IS the post-game read, no Player Decryption block on
+          default surface. Plan Decryption stays gated under "Show me why".
+          Pattern Evidence (visual proof on a mini board) shipped
+          2026-05-05 — rendered when the game has tracked-pattern
+          evidence (king-safety / piece-safety so far). */}
+      {/* TruthHeadline stays retired (LLM voice, separate workstream).
+          GameMoments restored 2026-05-20 (Mohit): the 3-candidate
+          turning-point puzzles is the load-bearing "highlights with
+          options" UX. PatternEvidence stays — factual mini-board. */}
+      {false && <TruthHeadline truthLine={truthLine} decryptionBlock={decryptionBlock} userColor={userColor} />}
+      {gameHighlights}
+
+    <div ref={containerRef} className="flex flex-col lg:flex-row gap-4 p-4" data-testid="game-decryption-v5">
+      {/* LEFT: Board + Controls */}
+      <div className="lg:w-1/2 space-y-4">
+        {/* Watch with coach (docs/coach_session_engine_scope.md): open to every
+            student since 2026-12-09; renders nothing if availability says no. */}
+        {!phoneTwo && <WatchWithCoach gameId={gameId} userColor={userColor} />}
+        {board}
+
+        {/* Horizontal eval graph below the board — whole-game timeline,
+            click to jump (2026-06-06). Hidden in plan mode. */}
+        {/* Play any line: the student's own moves, answered move by move. */}
+        {lb.active ? <LineBoardPanel lb={lb} gameFen={boardFen} /> : (!showingFutureMoves && !questionOnBoard && <LineBoardHint />)}
+        {questionHint}
+
+        {evalGraph}
+
+        {!hasPersonalizedReview && <div className="flex items-center justify-center gap-2">
+          <Button variant="outline" size="icon" onClick={goToStart} disabled={currentMoveIndex === -1} data-testid="btn-go-start">
+            <ChevronsLeft className="w-4 h-4" />
+          </Button>
+          <Button variant="outline" size="icon" onClick={goBackward} disabled={currentMoveIndex === -1} data-testid="btn-go-back">
+            <ChevronLeft className="w-4 h-4" />
+          </Button>
+          <span className="px-4 text-sm text-gray-500 dark:text-zinc-400 min-w-[100px] text-center">
+            {currentMoveIndex === -1 ? "Start" : `Move ${currentMove?.move_number || ""}`}
+            {currentMove && !currentMove.is_user_move && " (opp)"}
+          </span>
+          <Button variant="outline" size="icon" onClick={goForward} disabled={!decryptionData || currentMoveIndex >= decryptionData.length - 1} data-testid="btn-go-forward">
+            <ChevronRight className="w-4 h-4" />
+          </Button>
+          <Button variant="outline" size="icon" onClick={goToEnd} disabled={!decryptionData || currentMoveIndex >= decryptionData.length - 1} data-testid="btn-go-end">
+            <ChevronsRight className="w-4 h-4" />
+          </Button>
+        </div>}
+
+        {moveList}
+      </div>
+
+      {/* RIGHT: Coaching */}
+      <div className="lg:w-1/2 space-y-4">
+        {conversation}
+
+        {coachCard}
+
+        {reviewExtras}
+
+        {feedbackPanel}
         
         <div className="text-xs text-gray-400 text-center">
           Arrow keys: left/right navigate • Click moves in explanation to see on board
         </div>
+        {reviewEnd}
       </div>
     </div>
     </>
@@ -2037,7 +2147,7 @@ const CaptionsPendingCard = ({ pending, onRetry }) => (
   </div>
 );
 
-const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlindspot, coachSummary, coreLesson, gameResult, opponentName, moveScoreboard, onBegin, gameId, onOpenStoryMove }) => {
+const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlindspot, coachSummary, coreLesson, gameResult, opponentName, moveScoreboard, onBegin, gameId, onOpenStoryMove, phone = false }) => {
   if (!decryptionData?.length) return null;
 
   // Calculate stats
@@ -2047,7 +2157,7 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
   const openingName = decryptionData[0]?.opening_name;
   
   // Build story hook from available data
-  const storyHook = coachSummary?.opening_line || coachSummary?.key_observation || null;
+  const storyHook = coachSummary?.opening_line || reviewCoachLine(coachSummary);
   const lessonLabel = coreLesson?.short_label || null;
   const lessonText = coreLesson?.lesson || null;
   const takeaway = coachSummary?.actionable_takeaway || null;
@@ -2203,7 +2313,8 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
         </div>
       )}
 
-      {/* CTA */}
+      {/* CTA: on a phone it is the move bar above this card. */}
+      {!phone && <>
       <button 
         onClick={onBegin}
         className="w-full py-3.5 rounded-lg bg-foreground text-background font-medium text-sm hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
@@ -2217,6 +2328,7 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
       <p className="text-meta text-muted-foreground/60 text-center">
         or press the right arrow key
       </p>
+      </>}
     </div>
   );
 };
@@ -2235,9 +2347,14 @@ const GameStartCard = ({ decryptionData, habitsReport, cctNarrative, motifBlinds
 // The important case is `found: false`. It happens, it is correct, and
 // it must render as "we cannot show a clear reason" -- never as a
 // softer generated sentence. Filling that gap is the bug being removed.
-const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine }) => {
+const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine, askNow = false }) => {
   const [state, setState] = useState("idle"); // idle | loading | done
   const [result, setResult] = useState(null);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; };
+  }, []);
 
   const ask = async () => {
     setState("loading");
@@ -2249,6 +2366,8 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine }) => {
         { credentials: "include" },
       );
       const data = await res.json();
+      // He has moved on: the arrows would land on another move's board.
+      if (gone.current) return;
       setResult(data);
       setState("done");
       if (data?.found && data.arrows?.length && onArrows) {
@@ -2269,10 +2388,17 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine }) => {
     }
   };
 
+  // The phone's "Show me" has already asked.
+  useEffect(() => {
+    if (askNow) ask();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // The card is a light surface (bg-white / bg-red-50) whatever the app
   // theme, so this box is styled for it. The first version used dark-theme
   // classes (text-gray-200 on it) and the answer was close to invisible.
   if (state === "idle") {
+    if (askNow) return null;
     return (
       <div className="mt-3">
         <button
@@ -2291,7 +2417,7 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine }) => {
     return (
       <div className="mt-3 flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300" data-testid="why-loading">
         <Loader2 className="w-4 h-4 animate-spin text-sky-700 dark:text-sky-300" />
-        <span>Checking the position with the engine. This can take up to a minute&hellip;</span>
+        <span>Looking at the position. This can take up to a minute&hellip;</span>
       </div>
     );
   }
@@ -2339,8 +2465,9 @@ const WhyThisWasBad = ({ gameId, move, opponent, onArrows, onPlayLine }) => {
       >
         {result?.better_move ? (
           <>
-            No single tactic to point at here. The engine simply prefers{" "}
-            <span className="font-mono font-semibold text-gray-900 dark:text-zinc-100">{result.better_move}</span>.
+            There is no single tactic to point at here.{" "}
+            <span className="font-mono font-semibold text-gray-900 dark:text-zinc-100">{result.better_move}</span>{" "}
+            was the better move.
           </>
         ) : (
           "We can’t show a clear reason for this one."
@@ -2431,6 +2558,11 @@ const ArrowNarration = ({ move }) => {
   );
 };
 
+const GRADE_WORDS = {
+  brilliant: "Brilliant", best: "Best move", excellent: "Excellent", good: "Good", book: "Theory",
+  inaccuracy: "Inaccuracy", mistake: "Mistake", blunder: "Blunder", miss: "Miss", checkmate: "Checkmate",
+};
+
 const MoveCoachingCardV5 = ({
   move,
   gameId,
@@ -2466,7 +2598,11 @@ const MoveCoachingCardV5 = ({
   onPlayCoachLine,
   onCancelCoachLine,
   onCompareCandidate,
+  // A phone's card (review_2): { onBack, onNext, canShow }. The moves and one
+  // "Show me" are on the card; the buttons and boxes that did the same are not.
+  phone = null,
 }) => {
+  const [whyAsked, setWhyAsked] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [socraticHintOpen, setSocraticHintOpen] = useState(false);
   const [playingBetter, setPlayingBetter] = useState(false); // which line is on the board
@@ -2535,9 +2671,24 @@ const MoveCoachingCardV5 = ({
     yourPlanNow: move.your_plan_now,
   };
 
+  const shown = phone ? showMeLine(move) : null;
+  const tier = phone ? resolveBadgeTier(move) : null;
+  const showMe = () => {
+    if (shown) {
+      setPlayingBetter(shown.kind === "better");
+      onPlayCoachLine?.(shown.moves, move.fen_before);
+    } else {
+      setWhyAsked(true);
+    }
+  };
+  // Nothing to play: the engine can still be asked why, once.
+  const canShow = Boolean(phone?.canShow && (
+    shown || (isFaultedCard(move) && !isCoachStudyCard(move) && !whyAsked)));
+
   return (
+    <>
     <Card className={`border ${borderClass}`} data-testid="move-coaching-card-v5">
-      <CardContent className="p-5 space-y-3">
+      <CardContent className={phone ? "flex min-h-[13rem] flex-col gap-2 p-4" : "p-5 space-y-3"}>
         {/* ─── HEADER ──────────────────────────────────────── */}
         {/* Severity and phase tags removed — they were System-layer labels
             leaking into the Surface. The border color (red/amber) and the
@@ -2548,7 +2699,7 @@ const MoveCoachingCardV5 = ({
           <Badge variant={isUser ? "default" : "secondary"} className="text-xs">
             {isUser ? "Your move" : "Opponent"}
           </Badge>
-          {move.is_best_move && (
+          {move.is_best_move && !tier && (
             <Badge className="text-xs bg-emerald-500/20 text-emerald-400 border-emerald-500/30">
               Best move!
             </Badge>
@@ -2557,6 +2708,11 @@ const MoveCoachingCardV5 = ({
             <Badge className="text-xs bg-amber-500/20 text-amber-300 border-amber-500/30">
               Known pattern{move.weakness_count ? ` (${move.weakness_count}x)` : ''}
             </Badge>
+          )}
+          {tier && (
+            <span className="ml-auto text-note font-semibold text-gray-700 dark:text-zinc-300" data-testid="card-grade">
+              {GRADE_WORDS[tier]}
+            </span>
           )}
         </div>
 
@@ -2712,7 +2868,7 @@ const MoveCoachingCardV5 = ({
             the click-to-reveal hint are back. The gate stays on
             narrative/plan — each field renders only when populated, so a
             future unauthored variant degrades instead of blanking. */}
-        {move.socratic_coaching && (move.socratic_coaching.narrative || move.socratic_coaching.plan) && (
+        {!phone && move.socratic_coaching && (move.socratic_coaching.narrative || move.socratic_coaching.plan) && (
           <div className="mt-3 pt-3 border-t border-violet-200/60 dark:border-violet-500/20" data-testid="socratic-coaching">
             <div className="flex items-start gap-2">
               <Lightbulb className="w-4 h-4 text-violet-500 flex-shrink-0 mt-0.5" />
@@ -2809,8 +2965,9 @@ const MoveCoachingCardV5 = ({
             entirely, our `serious` tier (250-399cp, 0.7 a game), and our
             inaccuracies, which the practical tier files under `good` with
             the real grade in severity_canonical (5 a game). */}
-        {isFaultedCard(move) && !isCoachStudyCard(move) && (
+        {isFaultedCard(move) && !isCoachStudyCard(move) && (!phone || whyAsked) && (
           <WhyThisWasBad
+            askNow={Boolean(phone)}
             gameId={gameId}
             move={move}
             opponent={!isUser}
@@ -2824,7 +2981,7 @@ const MoveCoachingCardV5 = ({
             trap_line_full). Animates engine's PV / trap_line on the
             board with 2-second pacing. Mirrors the GameAnalysis-side
             implementation but uses LichessBoard's new playVariation. */}
-        {(() => {
+        {!phone && (() => {
           if (move.candidate_comparison) return null;
           // Build coachLine in-line so we don't pollute the outer scope.
           // v78.4 — fires on both user mistakes AND opp mistakes. For
@@ -2881,7 +3038,7 @@ const MoveCoachingCardV5 = ({
                         : lineKind === "trap" ? "Trap line"
                         : lineKind === "punishment"
                           ? (isUser ? "What happens next" : "Why it works")
-                        : "Engine line"}
+                        : "The better line"}
                     </span>
                     <button
                       onClick={() => onCancelCoachLine && onCancelCoachLine(move.fen_after)}
@@ -3060,7 +3217,7 @@ const MoveCoachingCardV5 = ({
                 names the engine's best move when there is one. */}
             
             {/* Candidate Moves with Ideas - CLICKABLE */}
-            {move.plan.candidate_moves?.length > 0 && (
+            {!phone && move.plan.candidate_moves?.length > 0 && (
               <div className="bg-blue-500/10 rounded-lg p-3 border border-blue-500/20" data-testid="candidate-moves">
                 <p className="text-xs text-blue-400 mb-2 flex items-center gap-1">
                   <Lightbulb className="w-3 h-3" /> Alternative ideas in this position
@@ -3140,7 +3297,24 @@ const MoveCoachingCardV5 = ({
         )}
 
         {/* ─── WHAT WERE YOU THINKING? (smart dropdown + board play) ── */}
-        {isMistake && (
+        {phone && isCoachLinePlaying && shown?.steps?.[coachLineStepIndex]?.explanation && (
+          <p className="text-note text-foreground" data-testid="phone-line-step">
+            <span className="font-mono font-semibold">{shown.steps[coachLineStepIndex].move}</span>{" "}
+            {shown.steps[coachLineStepIndex].explanation}
+          </p>
+        )}
+        {phone && (
+          <div className="mt-auto pt-1">
+            <PhoneMoveBar
+              onBack={phone.onBack}
+              onNext={phone.onNext}
+              onShow={canShow ? showMe : null}
+              showing={isCoachLinePlaying}
+              onStopShowing={() => onCancelCoachLine?.(move.fen_after)}
+            />
+          </div>
+        )}
+        {isMistake && (!phone || hasThought || thoughtInputOpen) && (
           <div className="bg-violet-500/5 rounded-lg p-3 border border-violet-500/20" data-testid="thought-prompt">
             {hasThought ? (
               // Already saved thought
@@ -3229,7 +3403,7 @@ const MoveCoachingCardV5 = ({
         )}
 
         {/* ─── FEEDBACK ──────────────────────────────────────── */}
-        <div className="flex items-center justify-end pt-2 border-t border-gray-200/50 dark:border-white/10">
+        {!phone && <div className="flex items-center justify-end pt-2 border-t border-gray-200/50 dark:border-white/10">
           <Button
             variant="ghost"
             size="sm"
@@ -3240,9 +3414,24 @@ const MoveCoachingCardV5 = ({
           >
             <ThumbsDown className="w-3 h-3 mr-1" /> Report
           </Button>
-        </div>
+        </div>}
       </CardContent>
     </Card>
+    {phone && (
+      <div className="flex items-center justify-between gap-4 text-note text-muted-foreground" data-testid="phone-card-links">
+        {isMistake && !hasThought && !thoughtInputOpen ? (
+          <button type="button" className="min-h-11 text-left" onClick={() => onToggleThoughtInput(move.move_number)}
+                  aria-expanded={Boolean(thoughtInputOpen)} data-testid="phone-why-played">
+            Why did you play {move.move_san}?
+          </button>
+        ) : <span />}
+        <button type="button" className="min-h-11 shrink-0" data-testid="phone-report"
+                onClick={() => onFeedbackClick(move.shape_pattern_id || move.rule_name || null)}>
+          Report a problem
+        </button>
+      </div>
+    )}
+    </>
   );
 };
 

@@ -96,10 +96,33 @@ test("no anchor is rendered for any row the server did not route", async () => {
   expect(hrefs).toEqual(["/training/pattern/piece_safety"]);
 });
 
-test("an unmeasured area says so instead of showing a grade", async () => {
+test("an unmeasured area says nothing rather than making an excuse", async () => {
   respond(payload());
   await render();
-  expect(container.textContent).toContain("Not enough games yet");
+  // The row is still there, with its name; what is not there is a grade, a
+  // meter, or a line about how many games we have seen.
+  expect(container.textContent).toContain("Playing the endgame");
+  expect(container.textContent).not.toContain("Not enough games");
+  expect(container.textContent).not.toContain("enough games yet");
+});
+
+test("the card renders nothing at all when nothing is graded and nowhere leads", async () => {
+  respond({
+    areas: [{ key: "piece_safety", label: "Keeping pieces safe", measured: false, grade: null }],
+    phases: [{ key: "middlegame", label: "The middlegame", measured: false, grade: null }],
+  });
+  await render();
+  expect(container.textContent).toBe("");
+});
+
+test("but it renders when an ungraded row still has somewhere to go", async () => {
+  respond({
+    areas: [{ key: "piece_safety", label: "Keeping pieces safe", measured: false, grade: null,
+              practice: { href: "/training/pattern/piece_safety", label: "Practise this" } }],
+    phases: [],
+  });
+  await render();
+  expect(container.querySelector('[data-testid="area-practice-piece_safety"]')).not.toBeNull();
 });
 
 test("the card shows no numbers anywhere", async () => {

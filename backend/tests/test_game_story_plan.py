@@ -58,6 +58,14 @@ class TestStoryType:
     def test_a_win_never_in_trouble_is_clean(self):
         assert story_type(ledger([], curve=[0, 50, 200, 400, 600]))["id"] == "clean_win"
 
+    def test_a_win_that_missed_a_quicker_mate_is_not_clean(self):
+        curve = [0, 50, 200, 400, 600]
+        miss = {"kind": "missed_mate", "happened": False, "evidence": {"quicker": True}}
+        assert story_type(ledger([miss], curve=curve)) == {
+            "id": "missed_quicker_win", "title": "You won, and missed a quicker win"}
+        late = {**miss, "evidence": {"quicker": False}}
+        assert story_type(ledger([late], curve=curve))["title"] == "Your win"
+
     def test_a_loss_after_being_winning_slipped_away(self):
         assert story_type(ledger([], outcome="loss", curve=[0, 400, 100, -500]))["id"] == "slipped_away"
 
@@ -166,3 +174,25 @@ class TestNoNumbers:
         texts += [plan["type"]["title"], (plan["lesson"] or {}).get("text", "")]
         for text in texts:
             assert not re.search(r"\d", _MOVE.sub("", text)), text
+
+
+def test_a_win_summary_says_nothing_unchecked_about_the_opponent():
+    from services.game_coach_summary import _summarize_win
+
+    move = {"cp_loss": 300, "san": "Qd4", "move_number": 9, "mate_related": False}
+    words = _summarize_win({"user_moves": [move], "blunders": [move], "mistakes": [],
+                            "worst_move": move, "total_cp_loss": 300, "opponent_blunders": []})
+    assert words["subline"] == "You had 1 blunder along the way."
+
+
+def test_a_win_with_a_mistake_is_not_called_accurate_throughout():
+    from services.game_coach_summary import compute_game_summary
+
+    def rows(loss):
+        return [{"move": "e4", "san": "e4", "move_number": n, "cp_loss": c, "eval_before": 50,
+                 "eval_after": 50 - c, "is_user_move": True} for n, c in ((10, 0), (10, 0), (11, loss), (11, 0))]
+
+    clean = compute_game_summary(rows(0), "1-0", "white", "")
+    assert (clean["root_cause"], clean["subline"]) == ("Clean win.", "You played accurately throughout.")
+    one = compute_game_summary(rows(150), "1-0", "white", "")
+    assert (one["root_cause"], one["subline"]) == ("Solid win.", "No blunders, but 1 mistake along the way.")

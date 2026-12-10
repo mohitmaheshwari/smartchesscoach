@@ -34,6 +34,6 @@ describe("when the coach has nothing to show", () => {
     expect(host.textContent).not.toMatch(/fine/i);
     expect(host.querySelector("button")).toBeNull();
     show({ engineSaysFine: true });
-    expect(host.textContent).toContain("The engine says this move was fine");
+    expect(host.textContent).toContain("This move was fine");
   });
 });

@@ -199,31 +199,20 @@ def build_profile(traits: Optional[Dict[str, float]],
     """
     enough = moves >= MIN_MOVES and timed_moves >= MIN_TIMED_MOVES
     lines = describe(traits, samples) if enough else []
-    if enough and traits and not lines:
-        # Every trait inside the middle half. That is a real answer, not an
-        # empty one -- it says the player has no pronounced tendency either
-        # way -- and it beats showing a blank page to someone with hundreds of
-        # games. Measured on production: 3 of 48 players land here, and one of
-        # them has 21,126 observed moves.
-        # THIS SENTENCE MAY ONLY CLAIM WHAT THE MIDDLE BAND LICENSES.
-        #
-        # It used to end "and you finish the games you should", which is the
-        # `low` sentence of throws_away_won_games asserted without that trait
-        # being low. Mohit, 2026-10-04: the one player on prod receiving this
-        # line has a conversion rate in the THIRD quartile -- 0.357 against a
-        # median of 0.33 and a high cut of 0.38 -- and 68 of his analysed
-        # timeout losses were positions he was winning. The page told him he
-        # finishes what he starts.
-        #
-        # A trait sitting inside the middle half means WE ARE NOT SPEAKING
-        # about it. It does not mean the flattering end is true. Tempo is the
-        # one thing this line actually checked, so tempo is all it now says.
-        lines = [{
-            "trait": "balanced",
-            "end": "middle",
-            "sentence": "Nothing about how you play stands out at either end. "
-                        "You take your time about as much as you rush it.",
-        }]
+    # Every trait inside the middle half: we are not speaking about any of
+    # them, so this card says nothing and does not render.
+    #
+    # It used to say "Nothing about how you play stands out at either end",
+    # which Mohit banned by name (brief, 10 Dec): a student who opens a page
+    # about themselves and is told nothing stands out has been given a
+    # sentence that teaches nothing and reads as a verdict. Before that it
+    # ended "and you finish the games you should" -- the `low` sentence of
+    # throws_away_won_games asserted without that trait being low, told to a
+    # player with 68 timeout losses from winning positions.
+    #
+    # What the student gets instead is what their games DO show: the one
+    # thing being worked on, on Home and Learn, and real moments out of their
+    # own games on Progress. A card with nothing to say is left out.
     return {
         "schema_version": "behaviour_profile.v1",
         "measured": bool(enough and traits),

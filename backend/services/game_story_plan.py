@@ -69,6 +69,12 @@ def story_type(ledger: Mapping[str, Any]) -> Dict[str, str]:
     if outcome == "draw" and lo <= -WINNING:
         return {"id": "great_escape", "title": "A great escape"}
     if outcome == "win" and lo > -LEVEL:
+        missed = [e for e in events if e.get("kind") == "missed_mate"]
+        if any((e.get("evidence") or {}).get("quicker") for e in missed):
+            return {"id": "missed_quicker_win", "title": "You won, and missed a quicker win"}
+        if missed:
+            # A mate went by, but the game ended no later than it would have.
+            return {"id": "game", "title": "Your win"}
         return {"id": "clean_win", "title": "A clean win"}
     if outcome == "loss" and hi < LEVEL:
         return {"id": "hard_game", "title": "A hard game"}

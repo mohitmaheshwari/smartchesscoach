@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import GameDecryptionV5 from "./GameDecryptionV5";
 
+let mockLine = null;   // the last line the page asked the board to play
 let mockSearchParams = new URLSearchParams();
 const mockSetSearchParams = jest.fn();
 jest.mock("react-router-dom", () => ({
@@ -13,12 +14,16 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("@/components/LichessBoard", () => {
   const ReactModule = require("react");
-  return ReactModule.forwardRef(({ fen, moveClassification }, ref) => {
+  return ReactModule.forwardRef(({ fen, arrows, lastMove, moveClassification }, ref) => {
     ReactModule.useImperativeHandle(ref, () => ({
       cancelVariation: jest.fn(),
-      playVariation: jest.fn(),
+      setPosition: jest.fn(),
+      playVariation: (from, moves, options) => { mockLine = { from, moves, ...options }; },
     }));
-    return <div data-testid="review-board" data-badge={moveClassification?.type || ""}>{fen}</div>;
+    return (
+      <div data-testid="review-board" data-badge={moveClassification?.type || ""}
+           data-last={(lastMove || []).join("")} data-arrows={JSON.stringify(arrows || [])}>{fen}</div>
+    );
   });
 }, { virtual: true });
 jest.mock("@/components/EvalBar", () => () => null, { virtual: true });
@@ -211,110 +216,6 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(container.textContent).toContain("NEW Opening");
   });
 
-  // 2026-12-10: the captions are made when the game is opened, so the board and
-  // the moves come first and the student is already somewhere in the game.
-  const moves = (status, extra = {}) => ({
-    status,
-    decryption_data: [
-      { move_number: 1, move_san: "e4", is_user_move: true, fen_before: START, fen_after: AFTER_E4,
-        eval_before: 0, eval_after: 12 },
-    ],
-    ...extra,
-  });
-  const reviewServer = (answers) => {
-    const queue = [...answers];
-    global.fetch = jest.fn((url) => {
-      if (url.includes("/coach/decryption/v5/")) {
-        const next = queue.length > 1 ? queue.shift() : queue[0];
-        return next instanceof Error ? Promise.reject(next) : Promise.resolve(response(next));
-      }
-      if (url.includes("/coach/decryption/gold/")) return Promise.resolve(response({ gold: {}, prefs: {} }));
-      if (url.includes("/focus-badges")) return Promise.resolve(response({ badges: {} }));
-      if (url.includes("/coach/decryption/per-move/")) return Promise.resolve(response({ captions: [] }));
-      if (url.includes("/thoughts")) return Promise.resolve(response({ thoughts: [] }));
-      throw new Error(`Unexpected request: ${url}`);
-    });
-  };
-  const pending = () => container.querySelector("[data-testid='captions-pending']");
-  const press = async (key) => {
-    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
-    await flush();
-  };
-  const board = () => container.querySelector("[data-testid='review-board']").textContent;
-
-  test("the moves can be stepped through while the captions are written, and the place is kept", async () => {
-    jest.useFakeTimers();
-    const ready = payload("READY");
-    reviewServer([moves("generating", { poll_ms: 1000 }), moves("generating", { poll_ms: 1000 }), ready]);
-
-    await renderReview("g");
-    await flush();
-    expect(container.querySelector("[data-testid='decryption-loading']")).toBeNull();
-    expect(pending().textContent).toContain("writing up this game");
-    await press("ArrowRight");
-    expect(board()).toBe(AFTER_E4);
-    const badge = () => container.querySelector("[data-testid='review-board']").dataset.badge;
-    expect(badge()).toBe(""); // an ungraded move is not a good one
-
-    act(() => jest.advanceTimersByTime(1000));
-    await flush();
-    expect(pending()).not.toBeNull();
-    act(() => jest.advanceTimersByTime(1000));
-    await flush();
-
-    expect(pending()).toBeNull();
-    expect(board()).toBe(AFTER_E4);
-    expect(container.textContent).toContain("READY NARRATIVE");
-    expect(badge()).not.toBe("");
-    act(() => jest.advanceTimersByTime(10000));
-    await flush();
-    expect(global.fetch.mock.calls.filter(([url]) => url.includes("/decryption/v5/"))).toHaveLength(3);
-  });
-
-  test("captions that cannot be written leave the board, and can be asked for again", async () => {
-    jest.useFakeTimers();
-    reviewServer([moves("captions_failed"), payload("SECOND TRY")]);
-
-    await renderReview("g");
-    await flush();
-    expect(board()).toBe(START);
-    expect(pending().textContent).toContain("couldn't write");
-    act(() => jest.advanceTimersByTime(30000));
-    await flush();
-    expect(global.fetch.mock.calls.filter(([url]) => url.includes("/decryption/v5/"))).toHaveLength(1);
-
-    clickButton("Try again");
-    await flush();
-    expect(pending()).toBeNull();
-    expect(container.textContent).toContain("SECOND TRY Opening");
-  });
-
-  test("losing the connection while waiting does not take the board away", async () => {
-    jest.useFakeTimers();
-    reviewServer([moves("generating", { poll_ms: 1000 }), new Error("offline")]);
-
-    await renderReview("g");
-    await flush();
-    act(() => jest.advanceTimersByTime(1000));
-    await flush();
-
-    expect(container.querySelector("[data-testid='decryption-error']")).toBeNull();
-    expect(board()).toBe(START);
-    expect(pending().textContent).toContain("couldn't write");
-  });
-
-  test("a game the engine is still reading says so in the coach's words", async () => {
-    jest.useFakeTimers();
-    reviewServer([moves("generating", { message: "Your coach is reading this game." })]);
-
-    await renderReview("g");
-    await flush();
-    expect(pending().textContent).toContain("Your coach is reading this game.");
-    act(() => jest.advanceTimersByTime(4000));
-    await flush();
-    expect(global.fetch.mock.calls.filter(([url]) => url.includes("/decryption/v5/"))).toHaveLength(1);
-  });
-
   test("a late show-facts failure cannot write the prior game's coaching fields", async () => {
     window.history.replaceState({}, "", "/?show_facts=1");
     const oldFacts = deferred();
@@ -464,5 +365,92 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(board()).toBe(START);      // the question, on its own move
     step("btn-go-forward");
     expect(board()).toBe(AFTER_E5);
+  });
+
+  describe("one move's answer stays with that move", () => {
+    const AFTER_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    const mistake = {
+      ...payload("Game", { severity: "mistake" }).decryption_data[0],
+      coach_line_moves: ["e4", "e5"], coach_line_length_hint: 2,
+    };
+    const el = (id) => container.querySelector(`[data-testid="${id}"]`);
+    const click = (id) => act(() => el(id).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    const open = async (why) => {
+      global.fetch = jest.fn((url) => {
+        if (url.includes("/coach/why/")) return why;
+        if (url.includes("/coach/decryption/v5/")) {
+          return Promise.resolve(response({ decryption_data: [mistake, {
+            ...mistake, move_san: "e5", is_user_move: false, severity: "opp_mistake",
+            fen_before: AFTER_E4, fen_after: AFTER_E5, coach_line_moves: null,
+          }] }));
+        }
+        return Promise.resolve(response({}));
+      });
+      await renderReview("game-1");
+      await flush();
+      click("btn-go-forward");
+    };
+    const answer = response({ found: true, text: "It leaves the king alone.", arrows: [{ from: "e2", to: "e4" }] });
+
+    test("the next mistake asks again instead of showing the last answer", async () => {
+      await open(Promise.resolve(answer));
+      click("why-btn");
+      await flush();
+      expect(container.textContent).toContain("It leaves the king alone.");
+      click("btn-go-forward");
+      expect(container.textContent).not.toContain("It leaves the king alone.");
+      expect(el("why-btn")).not.toBeNull();
+    });
+
+    test("an answer that comes after he has moved on draws nothing", async () => {
+      const slow = deferred();
+      await open(slow.promise);
+      click("why-btn");
+      click("btn-go-forward");
+      slow.resolve(answer);
+      await flush();
+      expect(el("review-board").dataset.arrows).toBe("[]");
+      expect(container.textContent).not.toContain("It leaves the king alone.");
+    });
+
+    test("while a line plays, the grade and the squares are not the played move's", async () => {
+      await open(Promise.resolve(answer));
+      expect(el("review-board").dataset).toMatchObject({ badge: "mistake", last: "e2e4" });
+      click("play-this-line-btn");
+      expect(el("review-board").dataset).toMatchObject({ badge: "", last: "" });
+      act(() => mockLine.onStep(1, { from: "e7", to: "e5" }));
+      expect(el("review-board").dataset).toMatchObject({ badge: "", last: "e7e5" });
+      click("btn-go-forward");
+      expect(el("review-board").dataset).toMatchObject({ badge: "mistake", last: "e7e5" });
+    });
+
+    test("both lines: the first one's last move stays up, then the second plays, then the game is back", async () => {
+      mistake.candidate_comparison = {
+        headline: "Two ways", played: { summary: "What happened", moves: ["e4", "e5"] },
+        stronger: { summary: "What was better", moves: ["d4"] },
+      };
+      await open(Promise.resolve(answer));
+      jest.useFakeTimers();
+      try {
+        click("candidate-comparison-play");
+        expect(mockLine.moves).toEqual(["e4", "e5"]);
+        act(() => mockLine.onComplete());
+        expect(mockLine.moves).toEqual(["e4", "e5"]);   // still looking at e5
+        act(() => jest.advanceTimersByTime(2000));
+        expect(mockLine.moves).toEqual(["d4"]);
+        act(() => mockLine.onComplete());
+        act(() => jest.advanceTimersByTime(2000));
+        expect(el("review-board").dataset).toMatchObject({ badge: "mistake", last: "e2e4" });
+        // Leaving during the pause leaves the second line unplayed.
+        click("candidate-comparison-play");
+        act(() => mockLine.onComplete());
+        click("btn-go-forward");
+        act(() => jest.advanceTimersByTime(4000));
+        expect(mockLine.moves).toEqual(["e4", "e5"]);
+      } finally {
+        jest.useRealTimers();
+        delete mistake.candidate_comparison;
+      }
+    });
   });
 });

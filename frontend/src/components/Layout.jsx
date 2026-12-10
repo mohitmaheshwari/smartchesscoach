@@ -263,12 +263,19 @@ const Layout = ({ children, user, fullBleed = false }) => {
     (href === '/review' && location.pathname.startsWith('/review'));
 
   /* The first Play with Coach is a gold call to action, so it reads as the
-     selected item wherever you are. On the second coach page that makes two
+     selected item wherever you are. On any of the second pages that makes two
      things look current at once and the wrong one look chosen (4b, 10 Dec).
-     On that page it is drawn as an ordinary link instead, so the only thing
-     wearing the accent is the page you are on. Home needs no such care: it
-     matches its own path exactly, so /home-2 leaves it alone. */
+     There it is drawn as an ordinary link instead, so the only thing wearing
+     the accent is the page you are on.
+
+     It was /play-with-coach-2 alone until 10 Dec; the pictures of the three
+     second pages side by side showed the gold still sitting on Play with
+     Coach while you were reading Home 2 or Progress 2, which is the same
+     mistake on two more pages. Today's pages are untouched by this: on /home
+     or /progress the gold stays exactly as it is. */
+  const PAGES_TWO = ['/home-2', '/play-with-coach-2', '/progress-2'];
   const onCoachTwo = location.pathname === '/play-with-coach-2';
+  const onPageTwo = PAGES_TWO.includes(location.pathname);
 
   const isReviewer = !!user?.is_reviewer;
 
@@ -365,7 +372,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
               <div
                 className={`relative w-full flex items-center gap-2.5 px-3 py-3 rounded-xl transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
                   sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
-                } ${onCoachTwo
+                } ${onPageTwo
                   ? 'text-muted-foreground hover:text-foreground hover:bg-white/5'
                   : 'experience-coach-cta text-black font-semibold'}`}
                 data-testid="nav-play-coach"
@@ -598,8 +605,8 @@ const Layout = ({ children, user, fullBleed = false }) => {
                 <div className="border-t border-border my-2" />
                 <Link to="/play-with-coach" onClick={() => setMobileMenuOpen(false)}>
                   <Button
-                    variant={onCoachTwo ? "ghost" : undefined}
-                    className={`w-full justify-start gap-3 ${onCoachTwo
+                    variant={onPageTwo ? "ghost" : undefined}
+                    className={`w-full justify-start gap-3 ${onPageTwo
                       ? ''
                       : 'experience-coach-cta text-black font-semibold hover:opacity-90 border-0'}`}
                   >
@@ -687,7 +694,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
           })}
           <Link
             to="/play-with-coach"
-            className={`experience-mobile-coach ${location.pathname === '/play-with-coach' ? 'is-active' : ''} ${onCoachTwo ? 'opacity-60' : ''}`}
+            className={`experience-mobile-coach ${location.pathname === '/play-with-coach' ? 'is-active' : ''} ${onPageTwo ? 'opacity-60' : ''}`}
             aria-current={location.pathname === '/play-with-coach' ? 'page' : undefined}
           >
             <Swords aria-hidden="true" />

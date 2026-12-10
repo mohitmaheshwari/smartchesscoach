@@ -4819,11 +4819,16 @@ const CoachPlay = ({ user }) => {
             summary={summary}
             moveHistory={session?.move_history}
             userColor={selectedColor}
+            coachHasAnswered={currentFen.split(" ")[1] === selectedColor[0]}
             practiceObjective={practiceMode ? practicePosition : null}
             practiceVerdict={practiceMode ? practiceVerdict : null}
             threat={
               isPlayerTurn && session?.coach_threat?.fen === currentFen
                 ? session.coach_threat.text : null
+            }
+            goodMove={
+              isPlayerTurn && session?.good_move?.fen === currentFen
+                ? session.good_move.text : null
             }
             helpAnswer={unifiedHelp}
             helpLoading={unifiedHelpLoading}

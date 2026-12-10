@@ -79,11 +79,12 @@ function Meter({ grade }) {
 }
 
 function RowBody({ row, practice }) {
+  // An area nobody has seen enough of says NOTHING on the right. It used to
+  // say "Not enough games yet", once per row, so a player with four games met
+  // six rows of the same excuse and learnt nothing from any of them
+  // (ad, 10 Dec). The row keeps its name, and its practice link if it has one.
   const measured = row.measured;
-  const grade = measured ? row.grade : "Not enough games yet";
-  const tone = measured
-    ? (GRADE_STYLES[row.grade]?.text || "text-foreground")
-    : "text-muted-foreground";
+  const tone = GRADE_STYLES[row.grade]?.text || "text-foreground";
   return (
     <>
       <span className="min-w-0 flex-1">
@@ -100,14 +101,16 @@ function RowBody({ row, practice }) {
           </span>
         )}
       </span>
-      <span className="flex shrink-0 items-center gap-3">
-        {measured && <Meter grade={row.grade} />}
-        <span
-          className={`w-[104px] text-right text-[12.5px] font-semibold tracking-[-0.01em] ${tone}`}
-        >
-          {grade}
+      {measured && (
+        <span className="flex shrink-0 items-center gap-3">
+          <Meter grade={row.grade} />
+          <span
+            className={`w-[104px] text-right text-[12.5px] font-semibold tracking-[-0.01em] ${tone}`}
+          >
+            {row.grade}
+          </span>
         </span>
-      </span>
+      )}
     </>
   );
 }
@@ -171,6 +174,11 @@ export default function AreaGradesCard() {
   if (!data || !Array.isArray(data.areas) || data.areas.length === 0) return null;
 
   const phases = Array.isArray(data.phases) ? data.phases : [];
+  // Nothing graded and nowhere to go: the card has nothing to say, so it says
+  // nothing. A column of area names with blank grades beside them is not an
+  // answer to "where do I stand".
+  const rows = [...data.areas, ...phases];
+  if (!rows.some((row) => row.measured) && !rows.some((row) => row.practice?.href)) return null;
 
   return (
     <section className="cg-panel p-6 md:p-7" data-testid="area-grades-card">
