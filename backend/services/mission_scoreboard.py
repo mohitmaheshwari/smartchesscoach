@@ -512,8 +512,8 @@ def build_instruction_verdict(mission_scoreboard: Optional[Dict[str, Any]]) -> O
             outcome="handled",
             matched_moments=len(events),
             message=(
-                "Every piece you moved to a square where it could be taken "
-                "was safe there. That is what you are working on."
+                "Every time you moved a piece where it could be taken, taking "
+                "it won your opponent nothing. That is what you are working on."
             ),
         )
     return verdict

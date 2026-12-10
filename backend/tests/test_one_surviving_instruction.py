@@ -468,7 +468,7 @@ class TestBuildInstructionVerdict:
     def test_a_piece_moved_safely_is_praised_not_blamed(self):
         verdict = self._verdict(self.TRADE)
         assert verdict["outcome"] == "handled"
-        assert verdict["message"].startswith("Every piece you moved")
+        assert verdict["message"].startswith("Every time you moved a piece")
         assert "could be taken on move" not in verdict["message"]
 
     def test_the_lost_piece_is_the_one_named(self):
