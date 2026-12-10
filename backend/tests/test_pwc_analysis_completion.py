@@ -54,6 +54,7 @@ class _Db:
         self.game_analyses = _Collection()
         self.move_observations = _Collection()
         self.learning_sessions = _Collection()
+        self.coach_game_queue = _Collection()
 
 
 def _session():
@@ -184,12 +185,12 @@ def test_completed_pwc_game_reconciles_analysis_observations_and_evidence_once(
 
     asyncio.run(
         coach_play._promote_session_to_game(
-            db, "session-1234567890", "user-1"
+            db, "session-1234567890", "user-1", go_through=True
         )
     )
     asyncio.run(
         coach_play._promote_session_to_game(
-            db, "session-1234567890", "user-1"
+            db, "session-1234567890", "user-1", go_through=True
         )
     )
 
