@@ -27,7 +27,8 @@ from routes.auth import User, get_current_user
 from services.diagnostic_service import (
     select_diagnostic_puzzles,
     score_diagnostic,
-    apply_diagnosis_to_training,
+    feed_diagnosis,
+    read_session,
     diagnosis_view,
     diagnostic_supersedes_after,
     # V2 (curated diagnostic_pool + consequence grading)
@@ -44,7 +45,6 @@ from services.diagnostic_service import (
     floor_reached,
     FLOOR_MISS_CONCEPTS,
     concept_level,
-    apply_diagnosis_v2_to_training,
 )
 
 logger = logging.getLogger(__name__)
@@ -332,7 +332,9 @@ async def get_status(user: User = Depends(get_current_user)):
         {"_id": 0},
         sort=[("started_at", -1)],
     )
-    if not session:
+    # A run closed with nothing answered is a run not started: offer it again.
+    if not session or (session.get("status") == "complete"
+                       and not session.get("attempts")):
         return {"status": "not_started", "analyzed_game_count": analyzed}
 
     out = {
@@ -393,12 +395,7 @@ async def start_diagnostic(
             )
             if stale and (stale.get("attempts") or []):
                 try:
-                    if stale.get("version") == 2:
-                        await apply_diagnosis_v2_to_training(
-                            db, user.user_id, stale)
-                    else:
-                        await apply_diagnosis_to_training(
-                            db, user.user_id, stale.get("attempts", []))
+                    await feed_diagnosis(db, user.user_id, stale, finished=True)
                 except Exception:  # noqa: BLE001
                     logger.exception(
                         "force-retake: scoring the previous session failed")
@@ -536,8 +533,16 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
             fen_current,
             solution_uci,
         )
-    except UnverifiedDiagnosticMove as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+    except UnverifiedDiagnosticMove:
+        # A legal move nobody has checked yet is our gap, not his mistake:
+        # store it ungraded and ask him something else.
+        board = chess.Board(fen_current)
+        played = DiagnosticGrader.parse_user_move(board, req.user_move_san)
+        graded = {
+            "verdict": "UNGRADED", "is_exact": False, "cp_loss": None,
+            "user_move_san": board.san(played), "solution_san": None,
+            "explanation": "I'm not sure about that move. Let's try another position.",
+        }
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -584,7 +589,8 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         }
 
     # ── puzzle finished: aggregate, record, staircase, gate ──────────
-    verdict = _v2_overall_verdict(step_verdicts)
+    ungraded = graded["verdict"] == "UNGRADED"
+    verdict = "UNGRADED" if ungraded else _v2_overall_verdict(step_verdicts)
     attempt_doc = {
         "puzzle_id": puzzle["puzzle_id"],
         "concept": concept,
@@ -604,9 +610,10 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
     prog = progress.get(concept) or {
         "verdicts": [], "tiers": [], "tier_current": opening_tier, "done": False,
     }
-    prog["verdicts"] = list(prog.get("verdicts", [])) + [verdict]
-    prog["tiers"] = list(prog.get("tiers", [])) + [tier]
-    prog["tier_current"] = next_tier(tier, verdict)
+    if not ungraded:
+        prog["verdicts"] = list(prog.get("verdicts", [])) + [verdict]
+        prog["tiers"] = list(prog.get("tiers", [])) + [tier]
+        prog["tier_current"] = next_tier(tier, verdict)
     done, adaptive = concept_done(prog["verdicts"])
     prog["done"] = done
     if done:
@@ -681,7 +688,7 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         final_session = await db.diagnostic_sessions.find_one(
             {"user_id": user_id, "status": "in_progress"}, {"_id": 0}
         )
-        diagnosis = await apply_diagnosis_v2_to_training(db, user_id, final_session)
+        diagnosis = await feed_diagnosis(db, user_id, final_session, finished=True)
         await db.diagnostic_sessions.update_one(
             {"user_id": user_id, "status": "in_progress"},
             {"$set": {
@@ -789,23 +796,23 @@ async def record_attempt(
         req.puzzle_id,
         user_id=user.user_id,
     )
-    if not puzzle:
-        raise HTTPException(
-            status_code=409,
-            detail="This diagnostic position needs verification before use.",
-        )
-
+    # A position or move we can no longer grade is our gap, not his answer:
+    # store it ungraded and move on. It used to be an error page.
+    graded: Dict[str, Any] = {}
     try:
+        if not puzzle:
+            raise LookupError
         board = chess.Board(puzzle["fen"])
         played = DiagnosticGrader.parse_user_move(board, req.user_move_san)
         if played is None:
             raise ValueError("illegal move")
-    except (KeyError, ValueError):
+        graded = grade_resolved_puzzle(puzzle, played.uci())
+    except LookupError:
+        puzzle = puzzle or {}
+    except ValueError:
         raise HTTPException(status_code=400, detail="That move is not legal here.")
-    graded = grade_resolved_puzzle(puzzle, played.uci())
-    if graded.get("quality") == "invalid":
-        raise HTTPException(status_code=409, detail=graded.get("feedback"))
-    is_correct = bool(graded.get("correct"))
+    is_correct = (bool(graded["correct"])
+                  if graded.get("quality") not in (None, "invalid") else None)
     attempt_doc = {
         "puzzle_id": req.puzzle_id,
         "issue_type": puzzle.get("issue_type"),
@@ -831,9 +838,7 @@ async def record_attempt(
         )
         # Score AND feed the result into the same weakness pipeline game
         # analysis uses, so the cold-start user's training/home personalize.
-        diagnosis = await apply_diagnosis_to_training(
-            db, user.user_id, session.get("attempts", [])
-        )
+        diagnosis = await feed_diagnosis(db, user.user_id, session, finished=True)
         await db.diagnostic_sessions.update_one(
             {"user_id": user.user_id, "status": "in_progress"},
             {"$set": {
@@ -846,7 +851,7 @@ async def record_attempt(
             "status": "complete",
             "is_correct": is_correct,
             "best_move_san": graded.get("best_move_san"),
-            "diagnosis": diagnosis_view(diagnosis),
+            "diagnosis": diagnosis,
         }
 
     # More to go: return the next puzzle (without its answer).
@@ -892,12 +897,12 @@ async def exit_diagnostic(
     )
     if not session:
         raise HTTPException(status_code=404, detail="No diagnostic in progress.")
-    if session.get("version") == 2:
-        diagnosis = await apply_diagnosis_v2_to_training(db, user.user_id, session)
-    else:
-        diagnosis = await apply_diagnosis_to_training(
-            db, user.user_id, session.get("attempts", [])
-        )
+    if not session.get("attempts"):
+        # Nothing answered is not a finished diagnostic. Closing it here meant
+        # the student was never offered it again.
+        return {"status": "in_progress", "diagnosis": None}
+    diagnosis = await feed_diagnosis(
+        db, user.user_id, session, finished=not checkpoint)
     if checkpoint:
         await db.diagnostic_sessions.update_one(
             {"user_id": user.user_id, "status": "in_progress"},
@@ -908,7 +913,7 @@ async def exit_diagnostic(
         )
         return {
             "status": "in_progress",
-            "diagnosis": diagnosis_view(diagnosis),
+            "diagnosis": diagnosis,
             "checkpoint": True,
         }
     await db.diagnostic_sessions.update_one(
@@ -922,7 +927,7 @@ async def exit_diagnostic(
     )
     return {
         "status": "complete",
-        "diagnosis": diagnosis_view(diagnosis),
+        "diagnosis": diagnosis,
         "exited_early": True,
     }
 
@@ -943,9 +948,10 @@ async def get_result(user: User = Depends(get_current_user)):
         else len(session.get("puzzle_ids", []))
     )
     return {
-        # Normalised on read as well: diagnoses stored before the card and the
-        # v1 scorer agreed on field names still have to render.
-        "diagnosis": diagnosis_view(session.get("diagnosis")),
+        # From the answers, not the stored diagnosis: one stored under the old
+        # rules may name a weakness the answers do not support.
+        "diagnosis": (read_session(session) if session.get("attempts")
+                      else diagnosis_view(session.get("diagnosis"))),
         "completed_at": session.get("completed_at"),
         "total_puzzles": total,
         "version": session.get("version", 1),
