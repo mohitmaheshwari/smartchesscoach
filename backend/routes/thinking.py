@@ -18,6 +18,7 @@ from typing import List, Optional, Dict
 import logging
 
 from routes.auth import get_current_user, User
+from routes.game_access import require_game_access
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +263,8 @@ async def calculate_game_thinking_score(game_id: str, user: User = Depends(get_c
     thinking habits were followed or violated.
     """
     from services.thinking_score import calculate_game_thinking_scores
+
+    await require_game_access(db, user, game_id)
 
     # Get the game analysis
     analysis = await db.game_analyses.find_one(

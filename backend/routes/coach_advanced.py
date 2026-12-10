@@ -18,6 +18,7 @@ def set_llm(llm_fn):
 
 from routes.auth import get_current_user, User
 from routes.admin import require_admin
+from routes.game_access import require_game_access
 
 logger = logging.getLogger(__name__)
 
@@ -591,6 +592,8 @@ async def end_coach_session(user: User = Depends(get_current_user)):
 async def get_analysis_status(game_id: str, user: User = Depends(get_current_user)):
     """Poll for analysis completion and get real feedback"""
     from coach_session_service import _build_game_feedback
+
+    await require_game_access(db, user, game_id)
 
     # Check if analysis exists
     analysis = await db.game_analyses.find_one(

@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from routes.auth import User, get_current_user
+from routes.game_access import require_game_access
 from services.calculation_test import grade_line, pick_test_positions
 
 router = APIRouter()
@@ -83,6 +84,7 @@ async def submit_line(payload: Dict[str, Any] = Body(...),
         raise HTTPException(status_code=400, detail="enter at least one move")
 
     game_id, _, move_number = position_id.rpartition(":")
+    await require_game_access(db, user, game_id)
     doc = await db.game_analyses.find_one(
         {"game_id": game_id},
         {"_id": 0, "stockfish_analysis.move_evaluations": 1})

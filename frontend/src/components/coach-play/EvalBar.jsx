@@ -2,7 +2,8 @@
  * EvalBar - Visual evaluation bar showing position advantage
  * 
  * A vertical bar that fills its container height:
- * - Score displayed in the CENTER of the bar for readability
+ * - Score displayed in the CENTER of the bar for readability, on a label that
+ *   may be wider than the bar: the bar clips its colours, never the number
  * - Can be hidden during pedagogical opponent moves (hide_eval mode)
  */
 
@@ -45,7 +46,9 @@ const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false 
     }
     if (Math.abs(score) < 0.1) return "0.0";
     const sign = score > 0 ? "+" : "-";
-    return `${sign}${Math.abs(score).toFixed(1)}`;
+    const size = Math.abs(score);
+    // Past ten the decimal says nothing, and it is the widest thing here.
+    return `${sign}${size >= 10 ? size.toFixed(0) : size.toFixed(1)}`;
   };
   
   // Determine who is winning
@@ -59,29 +62,31 @@ const EvalBar = ({ evaluation, userColor, orientation = "white", hidden = false 
   
   return (
     <div 
-      className={`w-full h-full flex ${orientation === "black" ? "flex-col-reverse" : "flex-col"} rounded overflow-hidden border border-zinc-700 relative select-none`}
+      className="w-full h-full relative select-none"
       data-testid="eval-bar"
       data-orientation={orientation}
       title={`Evaluation: ${getEvalText()}`}
     >
-      {/* Black portion: top, or bottom when Black sits at the bottom */}
-      <div 
-        className="bg-zinc-800 transition-all duration-500 ease-out"
-        style={{ height: `${100 - whitePercent}%` }}
-      />
-      
-      {/* White portion */}
-      <div 
-        className="bg-zinc-200 transition-all duration-500 ease-out"
-        style={{ height: `${whitePercent}%` }}
-      />
-      
-      {/* Score displayed in the CENTER of the bar for readability */}
+      <div className={`absolute inset-0 flex ${orientation === "black" ? "flex-col-reverse" : "flex-col"} rounded overflow-hidden border border-zinc-700`}>
+        {/* Black portion: top, or bottom when Black sits at the bottom */}
+        <div
+          className="bg-zinc-800 transition-all duration-500 ease-out"
+          style={{ height: `${100 - whitePercent}%` }}
+        />
+
+        {/* White portion */}
+        <div
+          className="bg-zinc-200 transition-all duration-500 ease-out"
+          style={{ height: `${whitePercent}%` }}
+        />
+      </div>
+
+      {/* Outside the clipped box above: at 24px the bar cut "-4.6" in half. */}
       <div 
         className="absolute inset-0 flex items-center justify-center pointer-events-none"
       >
         <div 
-          className={`px-1.5 py-1 rounded text-xs font-bold leading-none whitespace-nowrap shadow-md ${
+          className={`shrink-0 px-0.5 py-1 rounded text-[11px] font-bold leading-none tabular-nums whitespace-nowrap shadow-md ${
             userWinning 
               ? "bg-green-500 text-white" 
               : userLosing 

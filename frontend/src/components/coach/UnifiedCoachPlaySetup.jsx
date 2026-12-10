@@ -88,7 +88,7 @@ const UnifiedCoachPlaySetup = ({
     ? `I’ll connect ${selectedOpening} to the position without choosing your moves for you.`
     : primaryFocus?.instruction_text
       || context?.evidence?.message
-      || "I don’t have enough verified games to choose a personal focus yet. I’ll speak only when the board gives us a clear lesson.";
+      || "Play your own game. I’ll speak up when there’s something on the board worth stopping for.";
 
   const chooseCoach = () => {
     setGameMode("coach");
