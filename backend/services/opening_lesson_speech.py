@@ -82,8 +82,10 @@ def add_line_speech(opening_key: str, chapter: Dict[str, Any]) -> None:
 
 
 def add_own_game_speech(chapter: Dict[str, Any], obj: Mapping[str, Any],
-                        when: Optional[datetime], now: Optional[datetime] = None) -> None:
-    """The student's own position: when it was, what they did, what is better."""
+                        when: Optional[datetime], now: Optional[datetime] = None,
+                        row: Optional[Mapping[str, Any]] = None) -> None:
+    """The student's own position: when it was, what they did, what is better.
+    `row` is the stored engine row for it, when there is one."""
     from services.opening_coach import allowed_fact, better_fact
     from services.opening_moments import _allowed, put
 
@@ -95,6 +97,8 @@ def add_own_game_speech(chapter: Dict[str, Any], obj: Mapping[str, Any],
     start = when_words(when, now)
     start = start if start.endswith("games") else f"{start}, in one of your games"
 
+    fact = better_fact(fen, played, better, obj.get("line_san")) or {}
+    good = _good_reason(fen, played, better, row)
     allowed: Mapping[str, Any] = {}
     if kind == "common_position":
         chapter["speak_start"] = "You reach this spot again and again. Let’s find your best move here."
@@ -111,23 +115,141 @@ def add_own_game_speech(chapter: Dict[str, Any], obj: Mapping[str, Any],
         chapter["speak_start"] = " ".join(p for p in [
             f"{start}, you {_did(put(fen, played))} here.",
             "It wasn’t the first time." if often else None,
-            _happened(allowed.get("text")) or "It cost you.",
+            _happened(allowed.get("text")) or _what_was_missed(fen, played, better, fact, good),
             "Let’s find something better.",
         ] if p)
 
-    fact = better_fact(fen, played, better, obj.get("line_san")) or {}
     if moment.get("type") == "mate" and moment.get("allows"):
         words = "It stops the checkmate."
     elif allowed.get("keeps") and allowed.get("piece") and (
             allowed["keeps"] == "left" or fact.get("type") in (None, "move", "capture", "saved")):
         words = f"Now your {allowed['piece']} is safe."
+    elif good and not (fact.get("type") == "develop" and good.startswith("it attacks the pawn")):
+        words = f"{good[:1].upper()}{good[1:]}."
+    elif fact.get("type") == "develop":
+        words = _brings_out(fen, better, fact)
     elif fact.get("type") == "move":
-        words = ""      # "it puts your queen on b6": they just did that
+        # "it puts your queen on b6" is no news: they just did that.
+        words = _steps_away(fen, better)
     elif fact.get("type") == "capture":
         words = _swap(fen, better) or _as_this(fact["text"])
     else:
         words = _as_this(fact.get("text") or "")
     last["speak"] = f"Yes, that’s the move. {words}".strip()
+
+
+# The game review's reasons for the better move that hold up on their own here.
+_GOOD = {"better_attacks", "better_hits_a_pawn", "takes_attacker", "centre_pawn"}
+
+
+def _good_reason(fen: str, played: Optional[str], better: str,
+                 row: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """What the better move does, proved by the game review's reasons."""
+    from services.card_reason import _better_reason, _parse
+
+    board = chess.Board(fen)
+    mine, best = _parse(board, played), _parse(board, better)
+    if mine is None or best is None or mine == best:
+        return None
+    row = row if row and row.get("move") == played and row.get("best_move") == better else {}
+    reason = _better_reason(board, mine, best, list(row.get("pv_after_played") or []),
+                            list(row.get("pv_after_best") or []))
+    return reason["better"] if reason and reason["kind"] in _GOOD else None
+
+
+def _minors_at_home(board: chess.Board, colour: chess.Color) -> int:
+    from services.opening_coach import _MINOR_HOME
+
+    return sum(board.piece_at(square) == chess.Piece(kind, colour)
+               for kind, squares in _MINOR_HOME[colour].items() for square in squares)
+
+
+def _what_was_missed(fen: str, played: str, better: str, fact: Mapping[str, Any],
+                     good: Optional[str]) -> str:
+    """Why their move was not the best one, from the board. Said before they
+    look for the better move, so it never names it. Empty when the board
+    shows no reason."""
+    from services.opening_coach import _MINOR_HOME, _under_fire
+
+    board = chess.Board(fen)
+    mine, best = board.parse_san(played), board.parse_san(better)
+    me, mover = board.turn, board.piece_type_at(mine.from_square)
+    kind, piece = fact.get("type"), fact.get("piece")
+    if kind == "free":
+        return f"There was a {piece} you could take for free."
+    if kind == "win_back":
+        return f"You could have won a {piece} back."
+    if kind == "take_back":
+        return "You could have taken back."
+    if kind == "saved":
+        after = board.copy(stack=False)
+        after.push(best)
+        spots = [sq for sq in _under_fire(board, me)
+                 if sq not in _under_fire(after, me) and sq != mine.from_square
+                 and chess.piece_name(board.piece_type_at(sq)) == piece]
+        if len(spots) == 1:
+            return f"Your {piece} on {chess.square_name(spots[0])} was already under attack."
+    if kind == "castle" and not board.is_castling(mine):
+        return "Your king was still in the middle."
+    if good and good.endswith(" at once"):
+        return "You had a chance to attack two pieces at once."
+    if kind == "attack":
+        return f"You had a chance to attack their {piece}."
+    new_piece = kind == "develop"
+    if new_piece and mover in _MINOR_HOME[me] and mine.from_square not in _MINOR_HOME[me][mover]:
+        return f"That {chess.piece_name(mover)} had moved before, and other pieces were still waiting to come out."
+    if new_piece and mover == chess.QUEEN and _minors_at_home(board, me) >= 3:
+        return "Your queen came out before your other pieces were ready."
+    if (mover == chess.PAWN and chess.square_file(mine.from_square) in (5, 6)
+            and not board.is_capture(mine) and board.king(me) == (chess.E1 if me else chess.E8)
+            and best.from_square != mine.from_square):
+        return "That pawn was helping to keep your king safe."
+    if new_piece:
+        return f"Your {piece} was still waiting to come out."
+    return ""
+
+
+def _brings_out(fen: str, better: str, fact: Mapping[str, Any]) -> str:
+    """The better move brings out a piece, and what else it does."""
+    from services.card_reason import _better_hits_a_pawn
+
+    board = chess.Board(fen)
+    move = board.parse_san(better)
+    out = f"It brings out your {fact['piece']}"
+    after = board.copy(stack=False)
+    after.push(move)
+    if after.is_check():
+        return f"{out}, and it’s check."
+    hit = _better_hits_a_pawn(board, move)
+    if hit:
+        return f"{out}, and {hit['better']}."
+
+    def can_castle(position: chess.Board) -> bool:
+        position = position.copy(stack=False)
+        position.turn, position.ep_square = board.turn, None
+        return any(position.is_castling(m) for m in position.legal_moves)
+    if can_castle(after) and not can_castle(board):
+        return f"{out}, so you can castle next."
+    return f"{out}, a piece that hadn’t moved yet."
+
+
+def _steps_away(fen: str, better: str) -> str:
+    """The better move takes a piece out of a cheaper piece's reach."""
+    board = chess.Board(fen)
+    move, me = board.parse_san(better), board.turn
+    mover = board.piece_type_at(move.from_square)
+    if mover not in _WORTH:
+        return ""
+
+    def chased(position: chess.Board, square: chess.Square) -> bool:
+        return any(_WORTH.get(position.piece_type_at(s), 99) < _WORTH[mover]
+                   for s in position.attackers(not me, square))
+    after = board.copy(stack=False)
+    after.push(move)
+    safe = not after.is_attacked_by(not me, move.to_square)
+    if chased(board, move.from_square) and safe:
+        return f"Now your {chess.piece_name(mover)} is safe."
+    return ""
 
 
 # What a student counts with. A bishop and a knight are worth the same.

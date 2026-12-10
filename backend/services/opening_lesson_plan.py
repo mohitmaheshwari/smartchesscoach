@@ -420,13 +420,17 @@ async def _add_speech(db, user_id: str, opening_key: str, chapter: Dict[str, Any
     if chapter.get("key") == "main_line":
         add_line_speech(opening_key, chapter)
     elif chapter.get("objective_key") and obj:
-        from services.opening_coach import _as_dt, _game_date
+        from services.opening_coach import _as_dt, _engine_rows, _game_date, _pos
         rows = await db.games.find(
             {"user_id": user_id, "game_id": {"$in": list(obj.get("game_ids") or [])}},
             {"_id": 0, "played_at_utc": 1, "date_played_iso": 1},
         ).to_list(50)
         dates = [d for d in (_as_dt(_game_date(row)) for row in rows) if d]
-        add_own_game_speech(chapter, obj, max(dates, default=None))
+        found = await _engine_rows(db, list(obj.get("game_ids") or []))
+        stored = [r for r in (game.get(_pos(obj["fen"])) for game in found.values())
+                  if r and r.get("move") == obj.get("played_san")]
+        add_own_game_speech(chapter, obj, max(dates, default=None),
+                            row=stored[0] if stored else None)
 
 
 async def build_lesson_plan(
