@@ -23,7 +23,6 @@ import json
 import logging
 import re
 import time
-from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -69,38 +68,32 @@ _TURNED_ON = {
 
 
 def losses(games: Sequence[je.Row], rows: je.Moves) -> List[Dict[str, Any]]:
-    from services.player_coach_habit import EVIDENCE_GAMES, HABIT_GAMES
-    from services.student_evidence import MIN_LOST, _ran_out_of_time, _topic_of, _turning_move, taken_piece
+    """Whether one thing turns his losses is services.student_evidence's answer,
+    not a second opinion: Coach Chat asks the same function about the same 30
+    games, so a student cannot be told two different things. Only how strongly
+    to say it, and which boards to show, are decided here."""
+    from services.player_coach_habit import HABIT_GAMES
+    from services.student_evidence import one_cause, turning_points
 
     window = games[:HABIT_GAMES]
-    lost = [g for g in window if je.user_lost(g)]
-    found: Dict[str, List[je.Row]] = defaultdict(list)
-    for g in lost:
-        mine = rows[g["game_id"]]
-        if _ran_out_of_time(g, mine):
-            found["time_management"].append(mine[-1])
-            continue
-        i = _turning_move(mine, g.get("user_color") or "white")
-        if i is not None:
-            topic = "piece_safety" if taken_piece(mine[i], mine[i + 1]) else _topic_of(mine[i])
-            if topic:
-                found[topic].append(mine[i])
-    if len(lost) < MIN_LOST or not found:
+    lost, found = turning_points(window, rows)
+    got = one_cause(lost, found)
+    if not got:
         return []
-    (topic, at), *others = sorted(found.items(), key=lambda kv: -len(kv[1]))
-    if len(at) < EVIDENCE_GAMES or len(at) * 5 < len(lost):
-        return []
+    topic, items = got
+    at = [r for r, _ in items if r]
+    others = sorted((len(v) for key, v in found.items() if key != topic), reverse=True)
     # Something always comes first. It is the one thing only if it is most of
     # them and well clear of the next; until then it is something he noticed.
-    main = len(at) * 5 >= len(lost) * 2 and not (others and len(at) < 2 * len(others[0][1]))
+    main = len(items) * 5 >= len(lost) * 2 and not (others and len(items) < 2 * others[0])
     return [je.fact(
         "thinking.losses", "thinking", "difficulty" if main else "noticed",
         "One thing keeps turning your games" if main else "Something I noticed in the games you lost",
-        f"You lost {len(lost)} of your last {len(window)} games. In {len(at)} of those {len(lost)}, the game turned "
+        f"You lost {len(lost)} of your last {len(window)} games. In {len(items)} of those {len(lost)}, the game turned "
         f"when {_TURNED_ON[topic]}.",
         sure="likely" if main else "wondering",
         other="I haven't found one thing that links the others.", at=at, topic=topic,
-        counts=[je.count("Lost games that turned on it", len(at), len(lost), False)],
+        counts=[je.count("Lost games that turned on it", len(items), len(lost), False)],
         how="For each game you lost, I look at the last moment you were still about level, and at the move you played "
             "there.",
         ask=je.ask("Does that match how those games felt?", "Yes, I know that feeling", "No, it surprises me"),

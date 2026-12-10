@@ -130,6 +130,17 @@ def after_move(row: Row) -> Optional[float]:
     return None if mine is None else mine - loss
 
 
+def still_all_right(rows: Sequence[Row], floor: float = -150) -> bool:
+    """Was he no worse than `floor` after his last move? False when unknown.
+
+    Never write `after_move(...) or SOMETHING`: a dead level game stands at 0,
+    and `0 or -300` is -300, so every level game came out as whatever the
+    fallback said. A missing score and a level score are different answers.
+    """
+    got = after_move(rows[-1]) if rows else None
+    return got is not None and got > floor
+
+
 def big_mistake(row: Row) -> bool:
     """A move that really changed how he stood.
 
@@ -415,7 +426,7 @@ def time_use(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
     """Only the clock itself. A game lost on time that was lost on the board
     anyway was not taken by the clock, so it is left out."""
     lost = [g for g in games if user_lost(g)]
-    fine = [g for g in lost if lost_on_time(g) and (after_move(rows[g["game_id"]][-1]) or BEHIND) > -150]
+    fine = [g for g in lost if lost_on_time(g) and still_all_right(rows[g["game_id"]])]
     if len(fine) >= 3 and len(fine) * 6 >= len(lost):
         return [fact(
             "time.flag", "time", "difficulty", "The clock is taking games from you",
@@ -463,40 +474,23 @@ def _reached(rows: Sequence[Row], test: Callable[[int], bool]) -> Optional[int]:
 
 
 def judgment(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
+    """Not here, on purpose: "you resigned in a position that was not lost" and
+    "you drew while standing better".
+
+    Both need the score of the FINAL position, and nothing stores it. The
+    nearest stored score is the one after his last MOVE, and he resigns or
+    shakes hands after his opponent has answered it -- usually the very move
+    that decided him. So that score is a ply early, and reading it as the
+    position he gave up in told him something nobody had worked out. Dropped
+    2026-12-10. To bring it back, score the last position in the background
+    refresh and say nothing on a first visit.
+    """
     out: List[Dict[str, Any]] = []
-    ended = lambda g: str(g.get("termination") or "").lower()                      # noqa: E731
-    stopped = [rows[g["game_id"]][-1] for g in games if user_lost(g) and ended(g).startswith("resign")
-               and (after_move(rows[g["game_id"]][-1]) or -999) > -150]
-    if stopped:
-        n = len(stopped)
-        out.append(fact(
-            "judgment.resigned", "judgment", "noticed", "Did you stop a little early?",
-            ("You resigned a game" if n == 1 else f"You resigned {n} of your last {len(games)} games")
-            + f" in {'a position that was' if n == 1 else 'positions that were'} not lost yet.",
-            sure="wondering",
-            may_mean="You might have judged your own position as worse than it was.",
-            other="You may have had to leave, or something else came up. I only see the board.",
-            at=[shown(r, "You resigned soon after this, and it was not lost yet.", False) for r in stopped],
-            ask=ask("What made you stop?", "I thought I was lost", "Something else"),
-            next={"text": "Next time, ask what your opponent would still have to find.", **_PLAY},
-            weight=3 if n > 1 else 1.5))
-    settled = [rows[g["game_id"]][-1] for g in games if user_outcome(g) == "draw"
-               and any(w in ended(g) for w in ("agree", "repet"))
-               and (after_move(rows[g["game_id"]][-1]) or 0) >= 150]
-    if settled:
-        n = len(settled)
-        out.append(fact(
-            "judgment.draws", "judgment", "noticed", "A better game that ended in a draw" if n == 1 else
-            "Better games that ended in a draw",
-            f"{'One' if n == 1 else n} of your last {len(games)} games ended in a draw while you were standing better.",
-            sure="wondering", may_mean="You might not have believed you were the one who was better.",
-            other="You may have been short of time, or happy with the half point.",
-            at=[shown(r, "The game ended in a draw soon after this, and you were standing better.", False) for r in settled],
-            ask=ask("Did you know you were better there?", "No, I didn't", "Yes, and I was happy to draw"),
-            weight=2.5 if n > 1 else 1.4))
 
     saved = _saved(games, rows)
-    if len(saved) >= 3 and len(stopped) < 2:
+    # No "unless he resigns a lot" guard: the only measure we had of that was
+    # the ply-early score above. This stands on the board and the result.
+    if len(saved) >= 3:
         out.append(fact(
             "judgment.keeps_playing", "judgment", "strength", "You keep playing when the game has gone against you",
             f"You were clearly behind in {len(saved)} of these games, and you still didn't lose them.",
@@ -604,7 +598,10 @@ def preferences(games: Sequence[Row], rows: Moves) -> List[Dict[str, Any]]:
     for g in games:
         row = next((r for r in rows[g["game_id"]] if (r.get("move_number") or 0) >= 20), None)
         board = _board(row.get("fen_before")) if row else None
-        if board is not None and user_outcome(g) != "unknown" and abs(standing(row) or 0) <= 100:
+        stood = standing(row) if row else None
+        # `abs(standing(row) or 0) <= 100` counted a game with NO score as level
+        # and let it into the comparison.
+        if board is not None and user_outcome(g) != "unknown" and stood is not None and abs(stood) <= 100:
             (on if board.queens else off).append(g)
     (off_won, off_all), (on_won, on_all) = _score(off), _score(on)
     gap = off_won / off_all - on_won / on_all if off_all and on_all else 0

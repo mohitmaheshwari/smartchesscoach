@@ -91,11 +91,18 @@ def test_every_difficulty_is_a_guess_that_can_be_answered_or_doubted():
 def test_what_he_does_well_is_praised_with_his_own_moves():
     _, _, page, _ = thought(objective=TACTICS)
     recurring = {s["id"]: s for s in page["strengths"] if s["kind"] == "recurring"}
-    assert {"strength.took", "thinking.punishes", "judgment.keeps_playing"} <= set(recurring)
+    assert {"strength.took", "thinking.punishes"} <= set(recurring)
     assert recurring["thinking.punishes"]["headline"] == "You notice when they slip"
     for s in recurring.values():
         assert len(s["examples"]) >= 2 and all(e["good"] for e in s["examples"]), s["id"]
-    for e in recurring["judgment.keeps_playing"]["examples"]:
+    # "You keep playing when the game has gone against you" is the only fact
+    # left in its dimension now that resigned/drawn-too-early are gone, so
+    # `arrange` shows it there rather than in the strengths. Either way it is
+    # praise, and either way it has to arrive with his own moves on a board.
+    keeps = next(i for d in page["player"]["dimensions"] for i in d["insights"]
+                 if i["id"] == "judgment.keeps_playing")
+    assert len(keeps["examples"]) >= 2 and all(e["good"] for e in keeps["examples"])
+    for e in keeps["examples"]:
         assert e["text"].startswith("You were clearly behind here, and you ")
 
 
@@ -283,6 +290,40 @@ def test_hard_positions_are_told_as_they_happened_and_never_as_a_reason():
         else:
             assert card["what_it_may_mean"] is None
     assert not any(f["kind"] == "difficulty" for f in got["facts"])
+
+
+def test_the_whole_card_list_for_the_made_up_student():
+    """Every card he gets, word for word, so a moved threshold cannot pass quietly.
+
+    A card's `tone` is not decoration: it paints the bar (Situations.jsx), it
+    decides whether `_as_insight` calls the card a strength or a question, and
+    `arrange` promotes a "watch" card to The Player Behind the Moves ahead of
+    everything else. So the tone belongs under a test as much as the words do.
+    """
+    games, rows = student()
+    cards = {c["key"]: c for c in je.situations(je.with_moves(games, rows), rows, games)}
+    assert [(k, cards[k]["tone"], cards[k]["part"], cards[k]["whole"]) for k in sorted(cards)] == [
+        ("after_a_mistake", "watch", 76, 108),
+        ("complicated", "neutral", 130, 151),
+        ("familiar_openings", "neutral", 22, 56),
+        ("losing", "good", 6, 32),
+        ("quiet", "neutral", 329, 364),
+        ("stronger_opponents", "neutral", 6, 20),
+        ("weaker_opponents", "watch", 7, 20),
+        ("winning", "neutral", 23, 34),
+    ]
+    assert cards["after_a_mistake"]["what_i_see"] == "After a big mistake, your next move was sound 76 of 108 times."
+    assert cards["winning"]["what_i_see"] == ("You were clearly ahead in 34 of your last 60 games and won 23 of "
+                                              "the 34.")
+    assert cards["losing"]["what_i_see"] == ("You were clearly behind in 32 of your last 60 games, and you still "
+                                             "saved 6 of them.")
+    assert cards["quiet"]["what_i_see"] == ("In quiet positions, with little to capture, 329 of your 364 moves were "
+                                            "sound.")
+    # Only a card the coach wants to look at carries a reading, and it is a
+    # question, never a reason.
+    for key, card in cards.items():
+        assert (card["what_it_may_mean"] is None) == (card["tone"] != "watch"), key
+        assert card["at"], key
 
 
 def test_every_situation_comes_with_one_of_his_own_games():
