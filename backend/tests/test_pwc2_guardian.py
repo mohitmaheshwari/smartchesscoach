@@ -276,7 +276,7 @@ def test_a_forced_mate_is_named_before_a_lost_piece(monkeypatch):
     response = _run(monkeypatch, fen=fen, uci=uci, color="black", engine=_engine(-1.0, 100.0))
     assert _held(response)
     assert response["coachingDecision"]["text"] == (
-        "Are you sure? After Kg6, your opponent can force checkmate. "
+        "Are you sure? After Kg6, I can force checkmate. "
         "Look again before you play it."
     )
     # No mate in it: the piece is the news.

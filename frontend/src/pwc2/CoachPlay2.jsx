@@ -1054,6 +1054,7 @@ const CoachPlay = ({ user }) => {
   // state read). "Play on" puts the offer away.
   const [takeBackBusy, setTakeBackBusy] = useState(false);
   const [takeBackDeclined, setTakeBackDeclined] = useState(null);
+  const [tookBackTo, setTookBackTo] = useState(null);
   const takeBack = (
     unifiedExperience && isPlayerTurn && !gameOver
     && session?.take_back?.fen === currentFen
@@ -3139,7 +3140,8 @@ const CoachPlay = ({ user }) => {
       if (data.game_over) {
         setGameOver(true);
         setGameResult(data.result);
-        if (data.result === "win") {
+        // Here the coach says it himself, in the panel.
+        if (data.result === "win" && !unifiedExperience) {
           toast.success("You won! Great game!");
         }
         return true;
@@ -3347,7 +3349,9 @@ const CoachPlay = ({ user }) => {
             if (data.game_over || data.session.status === "completed") {
               setGameOver(true);
               setGameResult(data.session.result);
-              if (data.session.result === "loss") {
+              if (unifiedExperience) {
+                // The coach says it himself, in the panel.
+              } else if (data.session.result === "loss") {
                 toast.info("I won that one — but that's not the point. Let's see what you can take from it.");
               } else if (data.session.result === "draw") {
                 toast.info("It's a draw.");
@@ -3820,6 +3824,7 @@ const CoachPlay = ({ user }) => {
       cancelFlowPendingMove();
       setSession(data.session);
       setCurrentFen(data.current_fen);
+      setTookBackTo(data.current_fen);
       setIsPlayerTurn(data.is_player_turn);
       if (data.evaluation) setEvaluation(data.evaluation);
       applyV5Coaching(null);
@@ -4890,8 +4895,9 @@ const CoachPlay = ({ user }) => {
             onTakeBack={takeBackMove}
             onPlayOn={playOnAfterLoss}
             goodMove={
-              isPlayerTurn && session?.good_move?.fen === currentFen
-                ? session.good_move.text : null
+              !isPlayerTurn ? null
+                : tookBackTo === currentFen ? "Have another look before you move."
+                : session?.good_move?.fen === currentFen ? session.good_move.text : null
             }
             helpAnswer={spokenHere || unifiedHelp}
             helpLoading={unifiedHelpLoading || Boolean(spokenHere?.loading)}
