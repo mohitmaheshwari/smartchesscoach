@@ -99,11 +99,47 @@ def test_the_pause_asks_instead_of_giving_the_answer(monkeypatch):
     assert "Qxf3" not in response["coachingDecision"]["text"]
 
 
-def test_a_blunder_with_nothing_to_point_at_keeps_its_verified_caption(monkeypatch):
+def test_a_blunder_with_nothing_to_point_at_is_not_stopped(monkeypatch):
+    """The board proves no danger, so there is nothing true to warn about.
+    The verified caption is still said, once the move has been played."""
     response = _run(monkeypatch, fen=chess.STARTING_FEN, uci="a2a3", caption={
-        **CAPTION, "caption": "a3 was a bad mistake."})
+        **CAPTION, "caption": "a3 was a bad mistake. e4 was better."})
+    assert response["shouldAutoCommit"] is True
+    assert response["coachingMoment"] is None
+    assert response["coachingDecision"]["layer"] == "advisory"
+    assert response["coachingDecision"]["text"] == (
+        "a3 was a bad mistake. e4 was better.")
+
+
+def test_a_stop_never_carries_the_better_move_anywhere(monkeypatch):
+    engine = lambda *_a, **_k: {**_engine(0.5, -8.0)(), "best_move": "Qxf3"}
+    response = _run(monkeypatch, caption=CAPTION, engine=engine)
     assert _held(response)
-    assert response["coachingDecision"]["text"] == "a3 was a bad mistake."
+    public = {k: v for k, v in response.items() if k != "_engineEvidence"}
+    assert "Qxf3" not in repr(public)
+
+
+@pytest.mark.parametrize("fen,uci,why", [
+    ("4k3/8/2n5/4p3/8/5N2/8/4K2R w - - 0 1", "f3e5",
+     "a knight for a pawn is a real loss, so this is the control"),
+    ("4k3/8/2n5/4n3/8/5N2/8/4K3 w - - 0 1", "f3e5",
+     "a knight for a knight is a trade, not a danger"),
+    ("3qk3/8/8/8/3P4/8/3B4/3QK3 w - - 0 1", "d2c3",
+     "the pawn it leaves behind is protected twice"),
+])
+def test_only_a_danger_that_really_costs_something_stops_a_move(
+        monkeypatch, fen, uci, why):
+    response = _run(monkeypatch, fen=fen, uci=uci, engine=_engine(0.0, -3.5))
+    assert _held(response) is ("control" in why), (why, response)
+
+
+def test_a_piece_left_behind_is_a_danger_too(monkeypatch):
+    """The student moves something else while a pawn attacks the knight."""
+    fen = "4k3/p7/8/8/2n5/1P6/8/4K2R b - - 0 1"
+    response = _run(monkeypatch, fen=fen, uci="a7a6", color="black",
+                    engine=_engine(1.0, 5.0))
+    assert _held(response), response["coachingDecision"]
+    assert "your knight on c4 can be taken" in response["coachingDecision"]["text"]
 
 
 FOOLS_MATE = "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2"

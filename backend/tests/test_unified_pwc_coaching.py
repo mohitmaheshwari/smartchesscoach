@@ -4,7 +4,6 @@ import pytest
 from services import fast_eval_service
 from services import unified_pwc_coaching as unified
 from services.unified_pwc_coaching import (
-    MAX_CRITICAL_PER_SESSION,
     UNIFIED_DECISION_SOURCE,
     answer_unified_help,
     attach_unified_postgame_to_end_result,
@@ -70,22 +69,20 @@ def test_verified_but_hollow_caption_stays_silent():
     assert _select(caption=hollow)["layer"] == "silent"
 
 
-def test_verified_rating_aware_blunder_gets_explicit_hold():
+def test_a_caption_about_a_blunder_waits_until_the_move_is_played():
+    """Mohit, 2026-12-10: the coach was stopping students before a mistake and
+    telling them the better move in the same breath, which plays it for them."""
     result = _select()
-    assert result["layer"] == "critical_interrupt"
-    assert result["requires_hold"] is True
+    assert result["layer"] == "advisory"
+    assert result["requires_hold"] is False
     assert result["focus_match"] is True
     assert result["proof"]["caption_verified"] is True
 
 
-def test_critical_interventions_stop_after_inherited_session_cap():
-    previous = [
-        {"source": UNIFIED_DECISION_SOURCE, "layer": "critical_interrupt"}
-        for _ in range(MAX_CRITICAL_PER_SESSION)
-    ]
-    result = _select(coaching_decisions=previous)
-    assert result["layer"] == "advisory"
-    assert result["requires_hold"] is False
+def test_a_blunder_may_speak_once_more_than_the_usual_limit():
+    said = {"source": UNIFIED_DECISION_SOURCE, "layer": "advisory"}
+    assert _select(coaching_decisions=[said] * 2)["layer"] == "advisory"
+    assert _select(coaching_decisions=[said] * 3)["layer"] == "silent"
 
 
 def test_noncritical_cadence_is_at_most_two_in_recent_six():
@@ -139,7 +136,8 @@ async def test_live_evaluation_carries_private_engine_evidence_for_persistence(
         "eval_before": 0.2,
         "eval_after": -4.0,
     }
-    assert result["coachingDecision"]["layer"] == "critical_interrupt"
+    assert result["coachingDecision"]["layer"] == "advisory"
+    assert result["shouldAutoCommit"] is True
 
 
 @pytest.mark.asyncio
@@ -160,57 +158,47 @@ async def test_focus_help_reuses_the_canonical_instruction():
 
 
 @pytest.mark.asyncio
-async def test_explain_last_move_abstains_when_there_is_no_verified_move():
+async def test_asking_why_before_the_coach_has_moved():
     result = await answer_unified_help(
         session_doc={"move_history": [], "coaching_context": {}},
         action="explain_last_move",
     )
-    assert result["proof"] == {
-        "caption_verified": False,
-        "abstained": True,
-    }
-    assert "won’t guess" in result["answer"]
+    assert result["proof"]["abstained"] is True
+    assert "haven’t made a move yet" in result["answer"]
 
 
 @pytest.mark.asyncio
-async def test_explain_last_move_uses_the_verified_caption_pipeline(monkeypatch):
+async def test_why_did_you_play_that_is_always_answered():
+    """The coach used to say "I won't guess" about most of its own moves."""
     board = chess.Board()
     board.push_san("e4")
-    before_e5 = board.fen()
-    board.push_san("e5")
-    captured = {}
-
-    monkeypatch.setattr(
-        fast_eval_service,
-        "fast_eval",
-        lambda *_args: {**BASE_EVAL, "best_move": "e7e5", "depth": 10},
-    )
-
-    def verified_caption(**kwargs):
-        captured.update(kwargs)
-        return VERIFIED
-
-    monkeypatch.setattr(unified, "build_verified_caption", verified_caption)
     result = await answer_unified_help(
         session_doc={
             "user_color": "white",
-            "user_rating": 1200,
-            "coaching_context": {},
             "move_history": [
-                {"by": "player", "move": "e4"},
-                {
-                    "by": "coach",
-                    "move": "e5",
-                    "uci": "e7e5",
-                    "fen_before": before_e5,
-                },
+                {"by": "player", "move": "e4", "uci": "e2e4"},
+                {"by": "coach", "move": "e5", "uci": "e7e5",
+                 "fen_before": board.fen()},
             ],
         },
         action="explain_last_move",
     )
-    assert captured["mover_is_user"] is False
-    assert result["answer"] == VERIFIED["caption"]
-    assert result["proof"]["caption_verified"] is True
+    assert result["answer"].startswith("I moved my pawn to e5.")
+    assert "guess" not in result["answer"]
+    assert result["proof"]["board_verified"] is True
+
+
+@pytest.mark.parametrize("caption,left", [
+    ("Qa5 was a small mistake. Nb6 was better. 6 of your pieces are still on "
+     "your side of the board.", "Qa5 was a small mistake. Nb6 was better."),
+    ("Qa5 was a mistake. Nb6 was better \u2014 6 of your pieces are still on "
+     "your side of the board.", "Qa5 was a mistake. Nb6 was better."),
+    # Nothing but the move's own name is left: there is nothing to say.
+    ("Qa5. 6 of your pieces are still on your side of the board.", ""),
+    ("Qa5 leaves your knight alone.", "Qa5 leaves your knight alone."),
+])
+def test_counting_the_pieces_at_home_is_never_the_reason(caption, left):
+    assert unified._without_the_piece_count(caption, "Qa5") == left
 
 
 @pytest.mark.asyncio
