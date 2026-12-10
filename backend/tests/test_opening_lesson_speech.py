@@ -110,3 +110,71 @@ def test_a_trade_under_attack_says_why():
 def test_a_game_that_starts_at_move_one_is_offered_as_a_game():
     from services import opening_practice_play as op
     assert op._ask({"fen": chess.STARTING_FEN, "user_color": "white"}) == "Let’s play it. I’m Black."
+
+
+# ── why their move was not the best one ────────────────────────────────────
+
+def _lesson(fen, played, better, line=None, row=None, **more):
+    chapter = {"play": [{"move": better}]}
+    sp.add_own_game_speech(chapter, {
+        "fen": fen, "better_san": better, "played_san": played, "kind": "one_game",
+        "moment": {"type": "develop"}, "line_san": line or [], **more,
+    }, datetime(2026, 12, 9, 6, tzinfo=timezone.utc), NOW, row=row)
+    last = chapter["play"][-1]
+    start = chapter["speak_start"].split(" here. ", 1)[1]
+    return start.replace("Let’s find something better.", "").strip(), last["speak"].split("move. ", 1)[-1]
+
+
+SCOTCH = "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4"
+
+
+def test_the_same_piece_twice_while_others_wait():
+    assert _lesson(SCOTCH, "Ng5", "Bc4") == (
+        "That knight had moved before, and other pieces were still waiting to come out.",
+        "It brings out your bishop, so you can castle next.")
+
+
+def test_the_king_in_the_middle():
+    fen = "r2qk2r/pp1nbppp/3p1n2/1NpP2B1/2B3b1/5N2/PPP2PPP/R2QR1K1 b kq - 9 11"
+    assert _lesson(fen, "Qb6", "O-O") == ("Your king was still in the middle.", "Now your king is safe.")
+
+
+def test_the_queen_out_first():
+    fen = "rnbqkbnr/pp2pppp/8/3P4/8/8/PP1P1PPP/RNBQKBNR b KQkq - 0 4"
+    assert _lesson(fen, "Qd6", "Nf6") == (
+        "Your queen came out before your other pieces were ready.",
+        "It brings out your knight, and it attacks the pawn on d5.")
+
+
+def test_a_pawn_already_under_attack():
+    fen = "rnbqkb1r/pppp1ppp/5n2/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3"
+    start, yes = _lesson(fen, "g4", "d3")
+    assert start == "Your pawn on e4 was already under attack."
+    assert yes == "It saves your pawn."
+
+
+def test_two_pieces_at_once():
+    fen = "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 5 4"
+    row = {"move": "a6", "best_move": "Nd4", "pv_after_played": ["Bxc6", "bxc6"],
+           "pv_after_best": ["Qd3", "c6", "Ba4"]}
+    start, yes = _lesson(fen, "a6", "Nd4", row=row)
+    assert start == "You had a chance to attack two pieces at once."
+    assert yes == "It attacks the queen on f3 and the bishop on b5 at once."
+
+
+def test_a_free_pawn_passed_by():
+    line = "e4 e5 Nc3 c6 d4 Bb4".split()
+    fen = "rnbqk1nr/pp1p1ppp/2p5/4p3/1b1PP3/2N5/PPP2PPP/R1BQKBNR w KQkq - 1 4"
+    assert _lesson(fen, "Ne2", "dxe5", line) == (
+        "There was a pawn you could take for free.", "It takes a pawn for free.")
+
+
+def test_nothing_is_made_up_when_the_board_shows_no_reason():
+    fen = "r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2BPP3/2P2N2/PP3PPP/RNBQ1RK1 b - - 0 6"
+    assert _lesson(fen, "exd4", "Bb6") == ("", "Now your bishop is safe.")
+
+
+def test_the_reason_never_gives_the_move_away():
+    for fen, played, better in ((SCOTCH, "Ng5", "Bc4"),
+                                ("rnbqkb1r/pppp1ppp/5n2/4P3/2Bp4/8/PPP2PPP/RNBQK1NR b KQkq - 0 4", "Bb4+", "d5")):
+        assert better not in _lesson(fen, played, better)[0]
