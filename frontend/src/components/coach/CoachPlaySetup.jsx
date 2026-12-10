@@ -148,6 +148,7 @@ const CoachPlaySetup = ({
   timeControl = "15+10",
   onUnifiedModeSelected,
   onPlayVsHuman,
+  onLearnOpening,
 }) => {
   const navigate = useNavigate();
   const openingPractice = practiceMode && isOpeningPractice(practicePosition);
@@ -186,6 +187,7 @@ const CoachPlaySetup = ({
         startGame={startGame}
         onModeSelected={onUnifiedModeSelected}
         onPlayVsHuman={onPlayVsHuman}
+        onLearnOpening={onLearnOpening}
       />
     );
   }

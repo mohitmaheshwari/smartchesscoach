@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Brain, Check, Lock, Play, Settings2, Target, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, Brain, Check, Lock, Play, Settings2, Target, Users } from "lucide-react";
 
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
@@ -69,6 +69,7 @@ const UnifiedCoachPlaySetup = ({
   startGame,
   onModeSelected,
   onPlayVsHuman,
+  onLearnOpening,
 }) => {
   const navigate = useNavigate();
   const [showSettings, setShowSettings] = useState(false);
@@ -248,6 +249,19 @@ const UnifiedCoachPlaySetup = ({
             }}
             testId="unified-mode-play"
           />
+          {onLearnOpening && (
+            <div className="md:col-span-2">
+              <ModeChoice
+                active={false}
+                blocked={false}
+                label="Learn an opening with me"
+                description="We go through it one move at a time. Then you play it against me."
+                icon={BookOpen}
+                onClick={onLearnOpening}
+                testId="unified-learn-opening"
+              />
+            </div>
+          )}
           {onPlayVsHuman && (
             <div className="md:col-span-2">
               <ModeChoice

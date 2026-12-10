@@ -40,6 +40,7 @@ import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
 import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
 import OpeningLessonRoom from "./OpeningLessonRoom";
+import { openingToLearn } from "./openingToLearn";
 import { openingPracticeFromSearch } from "@/lib/openingPractice";
 import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
@@ -119,6 +120,7 @@ const CoachPlay = ({ user }) => {
     color: searchParams.get("color"),
     objective: searchParams.get("objective"),
   } : null));
+  const choosingOpeningRef = useRef(false);
   const [startAfterLesson, setStartAfterLesson] = useState(false);
   // The game this URL names. `actuallyStartGame` stamps ?session=<id> into the
   // address bar the moment a game starts, so a reload, a bookmark or a link
@@ -4451,7 +4453,7 @@ const CoachPlay = ({ user }) => {
           setOpeningLesson(null);
           startGame({ gameMode: "coach" });
         }}
-        onExit={() => navigate("/home")}
+        onExit={() => (openingLesson.fromSetup ? setOpeningLesson(null) : navigate("/home"))}
       />
     );
   }
@@ -4503,6 +4505,15 @@ const CoachPlay = ({ user }) => {
         upgradeInfo={upgradeInfo}
         timeControl={timeControl}
         onPlayVsHuman={() => setPlayVsHuman(true)}
+        onLearnOpening={async () => {
+          if (choosingOpeningRef.current) return;
+          choosingOpeningRef.current = true;
+          const start = startRequestRef.current;
+          const lesson = await openingToLearn();
+          choosingOpeningRef.current = false;
+          if (start !== startRequestRef.current) return; // they began a game instead
+          setOpeningLesson({ ...lesson, fromSetup: true });
+        }}
         onUnifiedModeSelected={(mode) => track(
           ANALYTICS_EVENTS.PWC_UNIFIED_MODE_SELECTED,
           { experience_version: "unified_v1", game_mode: mode }

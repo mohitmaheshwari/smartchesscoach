@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Chess } from "chess.js";
 
@@ -76,6 +76,8 @@ async function judge(step, fen, tried) {
 const OpeningLessonRoom = ({ user, lessonKey, color, objective, starting, onPlay, onPlayAnyway, onExit }) => {
   const [plan, setPlan] = useState(null);
   const [failed, setFailed] = useState(false);
+  // Opened from the start screen, which is taller than a phone.
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, []);
   const [phase, setPhase] = useState("intro"); // intro | moving | asking | found | done
   const [played, setPlayed] = useState(0);
   const [tried, setTried] = useState(null); // { fen, words }
