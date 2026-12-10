@@ -4620,8 +4620,15 @@ const CoachPlay = ({ user }) => {
     );
   }
 
-  // The coach just named a better move: point at it until the next one is made.
-  const namedMove = gameOver || openingVoice?.speaking ? null : coachFlow.activeStripCoaching?.betterMove;
+  // What my last move now threatens, while that position is on the board.
+  const threatNow = isPlayerTurn && session?.coach_threat?.fen === currentFen
+    ? session.coach_threat.text : null;
+  // The coach just named a better move: point at it while those words are up.
+  // Left behind by itself on the student's turn it reads as "play this now".
+  const saidInstead = threatNow || takeBack || spokenHere?.answer || spokenHere?.loading
+    || unifiedHelp?.answer || unifiedHelpLoading;
+  const namedMove = gameOver || saidInstead || openingVoice?.speaking
+    ? null : coachFlow.activeStripCoaching?.betterMove;
   const betterMoveArrow = namedMove ? [[namedMove.from, namedMove.to, "green"]] : [];
 
   const lastCoachMoveInGame = [...(session?.move_history || [])]
@@ -4886,10 +4893,7 @@ const CoachPlay = ({ user }) => {
             coachHasAnswered={currentFen.split(" ")[1] === selectedColor[0]}
             practiceObjective={practiceMode ? practicePosition : null}
             practiceVerdict={practiceMode ? practiceVerdict : null}
-            threat={
-              isPlayerTurn && session?.coach_threat?.fen === currentFen
-                ? session.coach_threat.text : null
-            }
+            threat={threatNow}
             takeBack={takeBack}
             takeBackBusy={takeBackBusy}
             onTakeBack={takeBackMove}
