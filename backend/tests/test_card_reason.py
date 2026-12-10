@@ -4,6 +4,7 @@
 question the king again, the Why an unguarded rook. Stockfish: a5 is best and
 ...Rf8 is the reply; after a5 the same ...Rf8 simply loses the bishop on b6.
 """
+import asyncio
 import sys
 from pathlib import Path
 
@@ -291,3 +292,77 @@ class TestTheRealReason:
     def test_another_caption_is_left_alone(self):
         assert cr.reword("Qe6 was better — it castles.", fen_before=PIRC, played_san="Qc3",
                          best_san="a5", pv_after_played=[], pv_after_best=[]) is None
+
+
+# ── the real game loop ──────────────────────────────────────────────────
+
+class _NoRows:
+    """A database with nothing in it."""
+
+    def __getattr__(self, _name):
+        return _NoRows()
+
+    def __getitem__(self, _name):
+        return _NoRows()
+
+    def __call__(self, *_a, **_k):
+        return _NoRows()
+
+    def __await__(self):
+        async def none():
+            return None
+        return none().__await__()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
+    async def to_list(self, *_a, **_k):
+        return []
+
+    async def find_one(self, *_a, **_k):
+        return None
+
+
+SCOTCH = "r1bqkbnr/pppp1ppp/2n5/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4"
+
+
+def _scotch_card(monkeypatch, played, pv, pgn):
+    """The card for the student's fourth move, and the square reword was handed."""
+    from services.game_decryption_v5_service import generate_game_decryption_v5
+    handed = []
+    real = cr.reword
+
+    def spy(caption, **kw):
+        handed.append(kw["last_capture"])
+        return real(caption, **kw)
+    monkeypatch.setattr(cr, "reword", spy)
+    evaluation = dict(move_number=4 if "4." in pgn else 1, move=played, fen_before=SCOTCH,
+                      best_move="Nxd4", best_move_uci="f3d4", cp_loss=192, eval_before=17,
+                      eval_after=-175, pv_after_best=["Nf6", "Nxc6", "bxc6", "Bd3"],
+                      pv_after_played=pv, phase="opening", is_critical=True,
+                      critical_reason="tactical_error", cognitive_gap="missed_tactic",
+                      is_opponent_move=False, evaluation="mistake")
+    cards = asyncio.run(generate_game_decryption_v5(
+        pgn, "white", [evaluation], "u1", _NoRows(), game_id="g1",
+        opponent_move_evaluations=[], persist_learning_side_effects=False,
+        allow_llm_polish=False))
+    return next(c for c in cards if c["move_san"] == played), handed[-1]
+
+
+class TestInTheGameLoop:
+    def test_their_capture_is_the_one_handed_over(self, monkeypatch):
+        card, handed = _scotch_card(monkeypatch, "Ng5", ["Be7", "Nf3", "Nf6", "Nbd2"],
+                                    "1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Ng5 *")
+        assert handed == "d4"
+        assert card["caption"] == "Ng5 was a mistake. Nxd4 was better — it takes the pawn back."
+
+    def test_the_students_own_capture_is_not_theirs(self, monkeypatch):
+        # Nothing was taken before; the student's own move takes on d4.
+        _card, handed = _scotch_card(
+            monkeypatch, "Qxd4", ["Nxd4", "Nxd4"],
+            f'[SetUp "1"]\n[FEN "{SCOTCH.replace(" 0 4", " 0 1")}"]\n\n1. Qxd4 *')
+        assert handed is None
+

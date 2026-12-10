@@ -3232,7 +3232,7 @@ async def generate_game_decryption_v5(
         decryption_data = []
         board = game.board()
         prev_move = None
-        prev_capture = None  # the square their last move took on, if it took something
+        prev_capture = None  # the square the move before took on, if it took something
         # v72 (2026-05-23) — P2 detector memory. Buffer pattern-miss
         # events as user mistakes get captioned; flush in bulk to the
         # user_pattern_events collection at the end of the game so the
@@ -4312,6 +4312,7 @@ async def generate_game_decryption_v5(
 
             # Build move output
             prev_move = move
+            last_capture = prev_capture  # theirs: this move's own is for the next card
             prev_capture = chess.square_name(move.to_square) if board.is_capture(move) else None
             board.push(move)
 
@@ -5038,7 +5039,7 @@ async def generate_game_decryption_v5(
                                           else None) or best_move,
                                 pv_after_played=pv_after_played or [],
                                 pv_after_best=pv_after_best or [],
-                                last_capture=prev_capture,
+                                last_capture=last_capture,
                             ) if _caption_source is None else None
                             if _said:
                                 caption_payload["caption"] = _said["caption"]
