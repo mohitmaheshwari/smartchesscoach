@@ -277,6 +277,6 @@ Two levels, as the brief asks. **Sample size limits what can be claimed.** There
 - Where a student is in the lesson is kept on the account (`users.first_lesson`, saved through `/settings/profile`, returned by `/onboarding/status`). A closed tab or another device carries on at the same scene. The place reached last wins.
 - Once a first game has been chosen, its being read no longer counts as having finished. Until they leave the lesson themselves, any page that checks onboarding brings them back to it.
 - The waiting page asks every 2 seconds, gives up on a question after 12, and asks at once when a phone is unlocked or the signal returns.
-- An account is signed in on one device at a time. Being signed out mid-lesson goes to the sign-in page and then back.
+- A session can end mid-lesson (it expired, or the password was changed elsewhere). That goes to the sign-in page and then back.
 - "Longer than usual" appears after 10 minutes, not 3: eight real first games took 2 to 98 minutes, half of them over 8.
 - `onboarding_return_visit` fires once per sitting. A reload is not a visit.
