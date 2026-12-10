@@ -41,6 +41,11 @@ from services import move_clock as mc
 
 logger = logging.getLogger(__name__)
 
+# Nothing here is a caption. Every sentence this module builds goes into a
+# model prompt as evidence and is never rendered to a student, so the central
+# caption layer does not own it -- hence the `allow-noncentral-caption` marks
+# below. If any of this text ever reaches a page, that stops being true.
+
 #: How many games the reader is handed, unless asked for fewer.
 GAMES_FOR_A_READING = 10
 
@@ -197,7 +202,7 @@ BUCKETS: Tuple[Tuple[str, str], ...] = (
     ("saved_it", "he was losing and did not lose"),
     ("short_of_time", "he was short of time"),
     ("plenty_of_time", "he had plenty of time and still went wrong"),
-    ("stronger_opponent", "the opponent was stronger than him"),
+    ("stronger_opponent", "the opponent was stronger than him"),  # allow-noncentral-caption
     ("weaker_opponent", "the opponent was weaker than him"),
     ("won", "he won"),
     ("lost", "he lost"),
@@ -448,7 +453,7 @@ def _engine_note(row: Mapping[str, Any]) -> str:
     quality = str(row.get("evaluation") or "").strip()
     bits = []
     if better:
-        bits.append(f"{better} was better")
+        bits.append(f"{better} was better")  # allow-noncentral-caption
     if quality:
         bits.append(quality)
     bits.append(f"{loss}cp from the engine's choice")
@@ -571,7 +576,7 @@ def student_text(student: Any) -> str:
         if line:
             lines.append(
                 f"As {play.get('side')} he plays {line}"
-                + (f"; there he played {play.get('his_move')} where "
+                + (f"; there he played {play.get('his_move')} where "  # allow-noncentral-caption
                    f"{play.get('better')} was better" if play.get("his_move") else ""))
     if len(lines) == 1:
         return ""
