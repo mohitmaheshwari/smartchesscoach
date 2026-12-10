@@ -687,6 +687,7 @@ from routes import reviewer as reviewer_routes
 from routes import diagnostic as diagnostic_routes
 from routes import reply_check as reply_check_routes
 from routes import product_events as product_events_routes
+from routes import pressure_test as pressure_test_routes
 from routes import micro_assessment as micro_assessment_routes
 from routes import behavior_study as behavior_study_routes
 from routes import live_play as live_play_routes  # Play vs Human (Lichess)
@@ -761,6 +762,7 @@ billing_routes.set_db(db)
 reviewer_routes.set_db(db)
 diagnostic_routes.set_db(db)
 product_events_routes.set_db(db)
+pressure_test_routes.set_db(db)
 micro_assessment_routes.set_db(db)
 behavior_study_routes.set_db(db)
 live_play_routes.set_db(db)
@@ -888,6 +890,9 @@ app.include_router(academy_games_routes.router, prefix="/api")
 app.include_router(
     product_events_routes.router, prefix="/api/analytics"
 )
+# The calm-then-clock test (COACH_KNOWS_THE_PERSON.md): does this student not
+# know the idea, or know it and lose it under pressure?
+api_router.include_router(pressure_test_routes.router)
 # The micro-assessment. Gated by MICRO_ASSESSMENT_ENABLED and, per
 # user, by feature_flags.micro_assessment.enabled, so a limited pilot
 # cohort is a flag grant rather than a deploy.
