@@ -83,10 +83,13 @@ import argparse
 from dataclasses import dataclass
 import hashlib
 import json
+import logging
 import sys
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 import chess
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from services.stored_line_verifier import StoredLineEvent, StoredLineReplay
