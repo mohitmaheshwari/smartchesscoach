@@ -813,3 +813,62 @@ class TestALongSavedLine:
         assert said(12) == said(4)
         assert (cr.real_reason(fen, played, best, theirs, ours)
                 == cr.real_reason(fen, played, best, theirs[:4], ours[:4]))
+
+
+class TestAlreadyWonOrLost:
+    """Coordinator, 2026-12-10: say it only when it is clear both ways."""
+
+    BARE = "Qb3 was a mistake. c5 was better."
+
+    def test_still_winning(self):
+        assert cr.already_decided(self.BARE, 700, 600) == (
+            self.BARE + " You were still winning after both moves, so this changed little.")
+
+    def test_losing(self):
+        assert cr.already_decided(self.BARE, -600, -800) == (
+            self.BARE + " You were losing after both moves, so this changed little.")
+
+    @pytest.mark.parametrize("better,played", [
+        (700, 300), (300, 250), (-300, -700), (1200, 500), (None, 600), (600, -600)])
+    def test_not_when_it_is_not_clear(self, better, played):
+        assert cr.already_decided(self.BARE, better, played) is None
+
+    def test_a_card_with_a_reason_keeps_it(self):
+        assert cr.already_decided(self.BARE[:-1] + " \u2014 it wins the queen.", 700, 600) is None
+
+    def test_an_empty_card_names_the_better_move(self):
+        assert cr.already_decided("", 700, 600, played_san="gxh4", best_san="d3") == (
+            "You played gxh4; d3 was stronger. You were still winning after both moves, "
+            "so this changed little.")
+
+
+class TestAMateIsNeverABareCard:
+    FEN = "6k1/pp4p1/2p5/4P3/PP2pP2/4P1Pp/3r4/2R2K2 w - - 1 38"
+
+    def card(self, caption, better, played, **kw):
+        said = cr.mate_on_the_card(caption, better, played, **{**dict(
+            fen_before=self.FEN, played_san="Re1", best_san="Kg1", pv_after_played=["h2"]), **kw})
+        return said and said[0]
+
+    def test_a_mate_allowed(self):
+        assert self.card("You played Re1; Kg1 was the stronger move here.", -84, -9950) == (
+            "Re1 lets them force mate, and h2 starts it. Kg1 was better.")
+
+    def test_a_mate_missed(self):
+        assert self.card("Re1 was a mistake. Kg1 was better.", 9970, 600) == (
+            "You missed a forced mate: Kg1 starts it. You were still winning.")
+
+    def test_a_far_mate_in_a_won_game_is_not_a_lesson(self):
+        assert self.card("Re1 was a mistake. Kg1 was better.", 9760, 808) is None
+
+    def test_a_far_mate_that_cost_the_win(self):
+        assert self.card("Re1 was a mistake. Kg1 was better.", 9900, -23) == (
+            "You were winning. Kg1 starts a forced mate, and after Re1 the win is gone.")
+
+    def test_a_card_that_says_mate_already(self):
+        assert self.card("Re1 allows a forced mate.", -84, -9950) is None
+
+    def test_mate_in_one(self):
+        assert self.card("", 9990, 9880, fen_before="6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+                         played_san="Ra7", best_san="Ra8#") == (
+            "You missed checkmate: Ra8# ends the game at once.")

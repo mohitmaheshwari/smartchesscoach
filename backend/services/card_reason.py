@@ -1157,6 +1157,81 @@ def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_p
             [_arrow(reply, "red"), _arrow(best, "blue")])
 
 
+# Past this, in centipawns, a game is clearly won or lost; past MATE it is a
+# forced mate, which is its own lesson and never "changed little".
+DECIDED_CP, MATE_SCORE_CP, LITTLE_CP = 450, 9000, 300
+# A mate further off than this is the engine's, not a student's: a deeper look
+# often finds one after both moves.
+NEAR_MATE_MOVES = 5
+
+
+def already_decided(caption: Optional[str], better: Optional[int], played: Optional[int],
+                    *, played_san: str = "", best_san: Optional[str] = None) -> Optional[str]:
+    """A card with no reason to give, in a game both moves leave won (or lost).
+
+    `better` and `played` are what the two moves leave, from the mover's side.
+    """
+    text = (caption or "").strip()
+    if better is None or played is None or (text and not _BARE.match(text)):
+        return None
+    if not text:
+        if not best_san or best_san == played_san:
+            return None
+        text = f"You played {played_san}; {best_san} was stronger."
+    # A mate score on one side only is a long mate here: mate_on_the_card has
+    # already spoken for the short ones.
+    if max(abs(better), abs(played)) < MATE_SCORE_CP and better - played > LITTLE_CP:
+        return None
+    if min(better, played) >= DECIDED_CP:
+        return f"{text} You were still winning after both moves, so this changed little."
+    if max(better, played) <= -DECIDED_CP:
+        return f"{text} You were losing after both moves, so this changed little."
+    return None
+
+
+# Reasons too small to leave on a card whose move let a forced mate go.
+_SMALL_BESIDE_MATE = re.compile(
+    r"out of danger|gives check, forcing|comes straight back|runs into|come in with check")
+
+
+def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Optional[int], *,
+                     fen_before: str, played_san: str, best_san: Optional[str],
+                     pv_after_played: Sequence[str] = ()):
+    """(caption, arrows) when the engine saw a forced mate and the card does not say so."""
+    text = (caption or "").strip()
+    if better is None or played is None or "mate" in text or "draw" in text:
+        return None
+    try:
+        before = chess.Board(fen_before)
+    except ValueError:
+        return None
+    mine, best = _parse(before, played_san), _parse(before, best_san)
+    if mine is None or best is None or mine == best:
+        return None
+    if best_san.endswith("#"):
+        return (f"You missed checkmate: {best_san} ends the game at once.",
+                [_arrow(best, "blue")])
+    silent = not text or _BARE.match(text) or _SMALL_BESIDE_MATE.search(text)
+    near = (10_000 - max(abs(better), abs(played))) // 10 <= NEAR_MATE_MOVES
+    if better >= MATE_SCORE_CP and abs(played) < MATE_SCORE_CP:
+        if near:
+            rest = " You were still winning." if played >= DECIDED_CP else ""
+            return f"You missed a forced mate: {best_san} starts it.{rest}", [
+                _arrow(best, "blue")]
+        if played < 100 and silent:
+            return (f"You were winning. {best_san} starts a forced mate, and after "
+                    f"{played_san} the win is gone."), [_arrow(best, "blue")]
+    if near and played <= -MATE_SCORE_CP and abs(better) < MATE_SCORE_CP:
+        reply = _parse(_after(before, mine)[0], (list(pv_after_played or []) or [None])[0])
+        if reply is None:
+            return f"{played_san} lets them force mate. {best_san} was better.", [
+                _arrow(best, "blue")]
+        name = _after(before, mine)[0].san(reply)
+        return (f"{played_san} lets them force mate, and {name} starts it. {best_san} was better.",
+                [_arrow(reply, "red"), _arrow(best, "blue")])
+    return None
+
+
 def _same_either_way(reason, before, played, best) -> bool:
     """Both moves take the same man, so taking it does not tell them apart."""
     return bool(reason.get("better")) and before.is_capture(played) and (
