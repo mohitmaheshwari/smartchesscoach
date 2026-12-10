@@ -78,6 +78,9 @@ class DB:
     def __getattr__(self, name):
         return self._c.setdefault(name, Rows())
 
+    def __getitem__(self, name):
+        return self._c.setdefault(name, Rows())
+
 
 FOCUS_CHURN = [
     # The picker rerun five times in 50 minutes on one afternoon. One decision.
@@ -289,6 +292,47 @@ def test_games_that_could_not_be_read_are_not_silence():
 
 
 # -- every coaching experience, section 11 ---------------------------------
+def test_watching_a_game_through_is_told_without_calling_it_learned():
+    db = DB(user_active_focus=FOCUS_REAL,
+            watch_sessions=[{"user_id": "u", "status": "ready", "created_at": ago(2),
+                             "game_id": "g1", "stops": [{"ply": 30}, {"ply": 44}]}],
+            watch_answers=[{"user_id": "u", "game_id": "g1", "ply": 30, "tier": "best",
+                            "san": "Ng6", "at": ago(1)},
+                           {"user_id": "u", "game_id": "g1", "ply": 44, "tier": "mistake",
+                            "san": "Rf2", "at": ago(1)}])
+    out = run(db)
+    watch = next(s for s in out["surfaces"] if s["key"] == "watch")
+    assert watch["state"] == "used"
+    assert "had a go yourself at 2 moments" in watch["text"]
+    assert "finding the move once" in watch["text"]
+    assert "went through 1 game to the end" in watch["text"]
+    # Watching is never evidence on the objective itself.
+    assert all(k["state"] == "nothing_yet" for k in out["objectives"][0]["evidence"]
+               if k["key"] in ("understood", "with_help", "alone"))
+    assert any(r["kind"] == "watch" for r in out["timeline"])
+
+
+def test_a_stop_answered_but_the_game_not_finished_is_not_called_finished():
+    db = DB(user_active_focus=FOCUS_REAL,
+            watch_sessions=[{"user_id": "u", "status": "ready", "created_at": ago(2),
+                             "game_id": "g1", "stops": [{"ply": 30}, {"ply": 44}]}],
+            watch_answers=[{"user_id": "u", "game_id": "g1", "ply": 30, "tier": "good",
+                            "san": "Ng6", "at": ago(1)}])
+    watch = next(s for s in run(db)["surfaces"] if s["key"] == "watch")
+    assert "had a go yourself at 1 moment" in watch["text"]
+    assert "to the end" not in watch["text"]
+
+
+def test_another_students_answers_are_not_his():
+    db = DB(user_active_focus=FOCUS_REAL,
+            watch_sessions=[{"user_id": "u", "status": "ready", "created_at": ago(2),
+                             "game_id": "g1", "stops": [{"ply": 30}]}],
+            watch_answers=[{"user_id": "other", "game_id": "g1", "ply": 30,
+                            "tier": "best", "at": ago(1)}])
+    watch = next(s for s in run(db)["surfaces"] if s["key"] == "watch")
+    assert watch["state"] == "nothing_yet"
+
+
 def test_a_prepared_watch_session_is_not_a_watched_one():
     db = DB(user_active_focus=FOCUS_REAL,
             watch_sessions=[{"user_id": "u", "status": "ready", "created_at": ago(1),

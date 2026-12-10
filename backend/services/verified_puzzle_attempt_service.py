@@ -201,10 +201,25 @@ async def _emit_shadow_learning_result(
         LessonResult,
     )
 
+    from services import practice_assistance as help_state
+    from services.personal_curriculum import AssistanceKind
+
     rating = attempt.get("rating") or {}
     admission = attempt.get("admission") or {}
     measurement = attempt.get("measurement") or {}
-    limitations = tuple(measurement.get("evidence_limitations") or ())
+    # `evidence_complete` stays False here, so the ledger needs a reason: one
+    # answer to one position is not complete evidence about a skill. That is
+    # true whether or not the help state was measured, and keeping it means
+    # measuring the help state cannot start granting states on its own.
+    limitations = tuple(measurement.get("evidence_limitations") or ()) or (
+        "skill_state_not_claimed_from_one_position",)
+    assistance = str(measurement.get("assistance") or "")
+    measured = assistance in (help_state.NONE,) + help_state.HELPED
+    given: Tuple[AssistanceKind, ...] = ()
+    if assistance == help_state.ANSWER:
+        given = (AssistanceKind.ANSWER_REVEALED,)
+    elif assistance == help_state.HINT:
+        given = (AssistanceKind.HINT,)
     result = LessonResult(
         content_kind=identity["content_kind"],
         content_id=identity["content_id"],
@@ -212,7 +227,8 @@ async def _emit_shadow_learning_result(
         content_version=identity["content_version"],
         skill_id=identity["skill_id"],
         primary_skill_id=identity["skill_id"],
-        attempt_kind=AttemptKind.INDEPENDENT,
+        attempt_kind=(AttemptKind.GUIDED if given else AttemptKind.INDEPENDENT),
+        assistance=given,
         occurred_at=datetime.fromisoformat(str(attempt["created_at"])),
         correct=bool(grade.get("correct")),
         position_id=str(attempt["puzzle_id"]),
@@ -228,9 +244,9 @@ async def _emit_shadow_learning_result(
         attempt_id=str(attempt["attempt_id"]),
         response_move_uci=str(attempt["played_uci"]),
         response_time_ms=attempt.get("time_taken_ms"),
-        first_answer=True,
-        retry_index=0,
-        assistance_measured=False,
+        first_answer=bool(measurement.get("first_answer", True)),
+        retry_index=int(measurement.get("retry_index") or 0),
+        assistance_measured=measured,
         evidence_complete=False,
         evidence_limitations=limitations,
         rating=rating.get("value"),
@@ -298,7 +314,15 @@ async def record_verified_puzzle_attempt(
     rating, rating_limitation = await _rating_snapshot(db, user_id)
     verdict = dict(puzzle.get("verified_admission") or {})
     identity = _pic_identity(puzzle)
-    limitations = ["assistance_and_reveal_state_not_measured"]
+    # What was on screen when he answered: read from the server's own records
+    # (`puzzle_reveals`, `landing_checks`, his earlier rows for this position)
+    # before this attempt is stored, never from the request. Progress cannot
+    # tell "practised with help" from "practised on his own" without it.
+    from services import practice_assistance as help_state
+
+    help_given = await help_state.help_before_attempt(
+        db, user_id, puzzle_id, now=now)
+    limitations = [] if help_given["measured"] else [help_given["limitation"]]
     if not idempotency_proven:
         limitations.append("client_submission_identity_not_supplied")
     if rating_limitation:
@@ -355,14 +379,21 @@ async def record_verified_puzzle_attempt(
         "grader_version": GRADER_VERSION,
         "grade_result": dict(grade),
         "measurement": {
-            "first_answer": True,
-            "retry_index": 0,
+            "first_answer": (help_given["first_answer"]
+                             if help_given["first_answer"] is not None else True),
+            "retry_index": (help_given["retry_index"]
+                            if help_given["retry_index"] is not None else 0),
             "response_time_source": (
                 "client_reported" if time_taken_ms is not None else "not_measured"
             ),
-            "assistance": "not_measured",
-            "answer_revealed_before_attempt": "not_measured",
-            "measurement_status": "partial",
+            "assistance": help_given["assistance"],
+            "answer_revealed_before_attempt": help_given["answer_revealed_before_attempt"],
+            "hint_shown_before_attempt": help_given["hint_shown_before_attempt"],
+            "measurement_status": "measured" if help_given["measured"] else "partial",
+            # Still False, and deliberately: one answer to one position is not
+            # complete evidence about a skill, however well measured it is.
+            # What has changed is that the help state is no longer among the
+            # things we cannot say.
             "evidence_complete": False,
             "evidence_limitations": limitations,
         },

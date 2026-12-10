@@ -202,7 +202,8 @@ async def _attempts(db, user_id: str) -> List[Dict[str, Any]]:
         {"_id": 0, "puzzle_id": 1, "correct": 1, "at": 1, "topic": 1,
          "attempt_context": 1, "admission.quality_id": 1,
          "measurement.assistance": 1, "measurement.first_answer": 1,
-         "measurement.retry_index": 1, "measurement.answer_revealed_before_attempt": 1},
+         "measurement.retry_index": 1, "measurement.answer_revealed_before_attempt": 1,
+         "measurement.measurement_status": 1},
     ).sort("at", -1).to_list(200)
 
 
@@ -278,9 +279,31 @@ async def _coach_games(db, user_id: str) -> List[Dict[str, Any]]:
 
 
 async def _watch(db, user_id: str) -> List[Dict[str, Any]]:
-    return await db.watch_sessions.find(
-        {"user_id": user_id}, {"_id": 0, "game_id": 1, "status": 1, "created_at": 1},
-    ).sort("created_at", -1).to_list(10)
+    """The games prepared for him, with what he did at their stops.
+
+    The stop count comes from the session document; what he did comes from
+    `watch_answers`, which is deliberately not in that document because the
+    worker rewrites the whole thing (`scripts/watch_session_worker.py:193`).
+    """
+    from services import watch_answers
+
+    sessions, answers = await asyncio.gather(
+        db.watch_sessions.find(
+            {"user_id": user_id},
+            {"_id": 0, "game_id": 1, "status": 1, "created_at": 1, "stops.ply": 1},
+        ).sort("created_at", -1).to_list(10),
+        watch_answers.answers_for(db, user_id, limit=200),
+    )
+    done = watch_answers.by_game(answers)
+    for row in sessions:
+        mine = done.get(str(row.get("game_id") or "")) or []
+        stops = list(row.get("stops") or [])
+        row["went_through"] = watch_answers.went_through(stops, mine)
+        row["stops"] = len(stops)
+        row["answered"] = len(mine)
+        row["found"] = watch_answers.found_count(mine)
+        row["last_try"] = max((a.get("at") for a in mine if a.get("at")), default=None)
+    return sessions
 
 
 async def _openings(db, user_id: str) -> List[Dict[str, Any]]:
@@ -469,8 +492,57 @@ def _understood(topic: str, lessons: Sequence[Mapping[str, Any]],
                  "the answer.")
 
 
-def _assisted(topic: str, attempts: Sequence[Mapping[str, Any]],
-              reveals: Mapping[str, datetime],
+HELP_NONE, HELP_GIVEN, HELP_UNKNOWN = "none", "helped", "unknown"
+
+
+def _help_read(attempts: Sequence[Mapping[str, Any]],
+               reveals: Mapping[str, datetime]) -> List[Tuple[Mapping[str, Any], str]]:
+    """What was on screen for each attempt: none, help, or not knowable.
+
+    An attempt written since `services/practice_assistance.py` carries the
+    answer, measured on the server. An older one says `"not_measured"` and
+    means it, so two things are still readable about it: whether the answer
+    had been revealed for that position, and whether the student had already
+    answered that same position before (`first_answer` was hard-coded `True`
+    on every old row, so it proves nothing and is not used). The second
+    matters because the motif and theme drills hand the answer back with every
+    try, which makes a later try at the same position a try after seeing it.
+    """
+    from services import practice_assistance as pa
+
+    _when, _d, _n, _gl = _h()
+    ordered = sorted(attempts, key=lambda r: _when(r.get("at")) or datetime.min.replace(
+        tzinfo=timezone.utc))
+    answered: set = set()
+    read: List[Tuple[Mapping[str, Any], str]] = []
+    for row in ordered:
+        pid = str(row.get("puzzle_id") or "")
+        measure = row.get("measurement") or {}
+        assistance = str(measure.get("assistance") or "")
+        retried = bool(measure.get("retry_index")) or measure.get("first_answer") is False
+        if assistance in pa.HELPED:
+            state = HELP_GIVEN
+        elif assistance == pa.NONE:
+            # Nothing was on screen. A later guess at the same position is
+            # still unaided, but it is not "found it first time", so it is
+            # not put in either column.
+            state = HELP_UNKNOWN if retried else HELP_NONE
+        else:
+            at = _when(row.get("at"))
+            shown = reveals.get(pid)
+            if shown and at and shown <= at:
+                state = HELP_GIVEN
+            elif retried or pid in answered:
+                state = HELP_UNKNOWN
+            else:
+                state = HELP_NONE
+        answered.add(pid)
+        read.append((row, state))
+    read.reverse()
+    return read
+
+
+def _assisted(topic: str, attempts: Sequence[Tuple[Mapping[str, Any], str]],
               solves: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """Got there, with something helping: a hint, or the answer shown once.
 
@@ -481,14 +553,12 @@ def _assisted(topic: str, attempts: Sequence[Mapping[str, Any]],
     """
     _when, day, _n, _gl = _h()
     steps: List[Dict[str, Any]] = []
-    for row in attempts:
-        if not row.get("correct") or not _belongs(
+    for row, help_state in attempts:
+        if not row.get("correct") or help_state != HELP_GIVEN or not _belongs(
                 ((row.get("admission") or {}) or {}).get("quality_id"), topic):
             continue
-        at = _when(row.get("at"))
-        shown = reveals.get(str(row.get("puzzle_id") or ""))
-        if shown and at and shown <= at:
-            steps.append(_step("You found it after I showed you the answer once.", at, None, "practice"))
+        steps.append(_step("You found it, with the answer or a hint already in front "
+                           "of you.", _when(row.get("at")), None, "practice"))
     for row in solves:
         if row.get("solved") and row.get("assistance") not in (None, "none"):
             steps.append(_step("You found it in practice, with a hint.",
@@ -503,34 +573,27 @@ def _assisted(topic: str, attempts: Sequence[Mapping[str, Any]],
                  "put on screen for that position before.")
 
 
-def _alone(topic: str, attempts: Sequence[Mapping[str, Any]],
-           reveals: Mapping[str, datetime],
+def _alone(topic: str, attempts: Sequence[Tuple[Mapping[str, Any], str]],
            solves: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """On your own -- and only when the records can prove nothing was showing.
+    """On your own -- and only where the records can show nothing was showing.
 
-    `measurement.assistance` is `"not_measured"` on every one of this
-    student's 154 attempts, and the documents say so themselves
-    (`evidence_limitations: ["assistance_and_reveal_state_not_measured"]`).
-    A correct first answer to a puzzle with no reveal recorded against it is
-    the one case this can be claimed from, so it is the only one claimed.
+    Every attempt written before 10 December 2026 carries
+    `measurement.assistance: "not_measured"` and says so in its own
+    `evidence_limitations`, so for those this rests on what is still readable
+    (see `_help_read`). Attempts written since carry the server's own answer.
     """
     _when, day, _n, _gl = _h()
     steps: List[Dict[str, Any]] = []
     tried = unprovable = 0
-    for row in attempts:
+    for row, help_state in attempts:
         if not _belongs(((row.get("admission") or {}) or {}).get("quality_id"), topic):
             continue
         tried += 1
-        if not row.get("correct"):
+        if not row.get("correct") or help_state == HELP_GIVEN:
             continue
-        at = _when(row.get("at"))
-        measure = row.get("measurement") or {}
-        shown = reveals.get(str(row.get("puzzle_id") or ""))
-        first = measure.get("first_answer") is not False and not measure.get("retry_index")
-        if shown and at and shown <= at:
-            continue                      # help was on screen: counted above
-        if first:
-            steps.append(_step("You found it first time, with nothing showing.", at, None, "practice"))
+        if help_state == HELP_NONE:
+            steps.append(_step("You found it first time, with nothing showing.",
+                               _when(row.get("at")), None, "practice"))
         else:
             unprovable += 1
     for row in solves:
@@ -717,14 +780,26 @@ def _surfaces(reflections: Sequence[Mapping[str, Any]],
                        _when(openings[0].get("last_practiced_at")
                              or openings[0].get("introduced_at")), "/openings"))
 
-    if watch and not any(w.get("status") not in (None, "ready") for w in watch):
+    tried_at = [w for w in watch if w.get("answered")]
+    if tried_at:
+        # Having a go at a stop is practice at a position I chose, so this
+        # says what he did and stops short of calling it learnt.
+        answered = sum(w["answered"] for w in tried_at)
+        found = sum(w["found"] for w in tried_at)
+        through = [w for w in tried_at if w.get("went_through")]
+        text = (f"We have watched together, and you had a go yourself at "
+                f"{_n(answered, 'moment')}" + (f", finding the move {_n(found, 'time')}."
+                                               if found else "."))
+        if through:
+            text += f" You went through {_n(len(through), 'game')} to the end with me."
+        out.append(row("watch", "used", text,
+                       _when(tried_at[0].get("last_try") or tried_at[0].get("created_at")),
+                       "/watch"))
+    elif watch:
         out.append(row("watch", "nothing_yet",
                        "Your games are prepared for us to watch together. We have "
                        "not sat through one yet.", _when(watch[0].get("created_at")),
                        "/watch"))
-    elif watch:
-        out.append(row("watch", "used", "We have watched a game together.",
-                       _when(watch[0].get("created_at")), "/watch"))
 
     order = {k: i for i, k in enumerate(SURFACE_ORDER)}
     return sorted(out, key=lambda r: order.get(r["key"], 99))
@@ -737,7 +812,7 @@ def _timeline(runs: Sequence[Mapping[str, Any]], lessons: Sequence[Mapping[str, 
               reflections: Sequence[Mapping[str, Any]], accepted: Sequence[Mapping[str, Any]],
               replies: Sequence[Mapping[str, Any]], lines: Sequence[Mapping[str, Any]],
               coach_games: Sequence[Mapping[str, Any]], attempts: Sequence[Mapping[str, Any]],
-              titles: Mapping[str, str]) -> List[Dict[str, Any]]:
+              watch: Sequence[Mapping[str, Any]], titles: Mapping[str, str]) -> List[Dict[str, Any]]:
     _when, day, _n, _gl = _h()
     rows: List[Tuple[datetime, Dict[str, Any]]] = []
 
@@ -773,6 +848,12 @@ def _timeline(runs: Sequence[Mapping[str, Any]], lessons: Sequence[Mapping[str, 
                 _gl(row.get("game_id"), None))
     for row in coach_games[:3]:
         add(_when(row.get("created_at")), "play", "You played a game with me.", "/play-with-coach")
+    for row in [w for w in watch if w.get("answered")][:3]:
+        add(_when(row.get("last_try")), "watch",
+            ("You watched a game through with me and had a go at its moments."
+             if row.get("went_through")
+             else "We watched a game together and you had a go at its moments."),
+            "/watch")
     for row in [a for a in attempts if a.get("correct")][:4]:
         add(_when(row.get("at")), "practice", "You found the right move in practice.", "/training")
 
@@ -849,6 +930,7 @@ async def development_for(db, user_id: str, objective: Optional[Mapping[str, Any
 
     from services.coaching_objective import objective_title
 
+    help_read = _help_read(attempts, reveals)
     runs = _runs(focus_rows)[:OBJECTIVES_SHOWN]
     if topic and not any(r["topic"] == topic for r in runs):
         # The objective came from the coach file rather than a focus document
@@ -869,8 +951,8 @@ async def development_for(db, user_id: str, objective: Optional[Mapping[str, Any
         evidence = [
             _explored(run["topic"], lessons, plan),
             _understood(run["topic"], lessons, accepted),
-            _assisted(run["topic"], attempts, reveals, solves if current else []),
-            _alone(run["topic"], attempts, reveals, solves if current else []),
+            _assisted(run["topic"], help_read, solves if current else []),
+            _alone(run["topic"], help_read, solves if current else []),
         ]
         if current:
             evidence.append(_in_games(change))
@@ -901,7 +983,7 @@ async def development_for(db, user_id: str, objective: Optional[Mapping[str, Any
     surfaces = _surfaces(reflections, accepted, replies, lines, coach_games,
                          watch, lessons, openings, attempts)
     timeline = _timeline(runs, lessons, reflections, accepted, replies, lines,
-                         coach_games, attempts, titles)
+                         coach_games, attempts, watch, titles)
 
     if not objectives and not timeline:
         return None
