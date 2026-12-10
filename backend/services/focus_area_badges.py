@@ -138,6 +138,26 @@ def _build_topic_badge(
     }
 
 
+def _checked_time_flag(row: Dict[str, Any]) -> Optional[str]:
+    """The stored flag, unless the move's own clock says otherwise.
+
+    "Time — pressure" was decided from the clock AFTER the move, so a long
+    think that used the clock up carries it too. Nothing stored is changed:
+    the check is made when the tag is shown. An unknown clock shows no tag.
+    """
+    flag = row.get("time_flag")
+    if flag != "time_pressure_blunder":
+        return flag
+    from services.move_clock import was_short_of_time
+    if was_short_of_time(row):
+        return flag
+    from services.move_observation_deriver import SLOW_THINK_SECONDS
+    spent = row.get("time_spent_seconds")
+    if isinstance(spent, (int, float)) and spent > SLOW_THINK_SECONDS:
+        return "slow_paralysis"
+    return None
+
+
 def _build_time_badge(time_flag: Optional[str], time_spent: Optional[float]) -> Optional[Dict[str, Any]]:
     """Badge for the time-management classification. None if no flag."""
     if not time_flag:
@@ -170,7 +190,8 @@ async def get_badges_for_game(db, game_id: str, user_id: str) -> Dict[int, List[
     async for o in db.move_observations.find(
         {"game_id": game_id, "user_id": user_id},
         {"move_number": 1, "missed_pattern": 1, "subtype": 1,
-         "time_flag": 1, "time_spent_seconds": 1, "cp_loss": 1,
+         "time_flag": 1, "time_spent_seconds": 1, "time_left_seconds": 1,
+         "cp_loss": 1,
          "severity": 1},
     ):
         mn = o.get("move_number")
@@ -187,7 +208,7 @@ async def get_badges_for_game(db, game_id: str, user_id: str) -> Dict[int, List[
             b_topic["severity"] = o.get("severity")
             badges.append(b_topic)
         # Time badge (from time_flag)
-        b_time = _build_time_badge(o.get("time_flag"), o.get("time_spent_seconds"))
+        b_time = _build_time_badge(_checked_time_flag(o), o.get("time_spent_seconds"))
         if b_time:
             b_time["cp_loss"] = o.get("cp_loss")
             b_time["severity"] = o.get("severity")
