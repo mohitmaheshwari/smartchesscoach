@@ -131,10 +131,18 @@ def title_for(objective: Mapping[str, Any]) -> str:
     from services.coaching_objective import objective_title
 
     topic = str(objective.get("topic_key") or "")
-    return (objective_title(topic)
+    return (str(objective.get("title") or "").strip()
+            or objective_title(topic)
             or _OTHER_TITLES.get(topic)
             or str(objective.get("habit_label") or "").strip()
             or "What we are working on")
+
+
+def is_next_idea(objective: Optional[Mapping[str, Any]]) -> bool:
+    """The coach is teaching him something new, not fixing something he gets
+    wrong (`objective.teaching`, from services.focus_choice). His mistakes are
+    not counted under it, and nothing says it is going better or worse."""
+    return ((objective or {}).get("teaching") or {}).get("kind") == "next_idea"
 
 
 # --------------------------------------------------------------------------
@@ -219,7 +227,8 @@ def verdict_on_change(before: Sequence[Mapping[str, Any]],
 
 
 def count_sentence(topic: str, where: str, games: Sequence[Mapping[str, Any]]) -> Optional[str]:
-    """What was counted, as a fact. No rate, no verdict.
+    """What was counted, as a fact: how often it came up, and how often it went
+    wrong. One without the other says nothing. No verdict.
 
     A zero is worded as what the coach SAW. The counters are narrower than the
     idea (no pawn or king moves in piece safety, only a free piece or a mate
@@ -232,16 +241,24 @@ def count_sentence(topic: str, where: str, games: Sequence[Mapping[str, Any]]) -
         return (f"{where} you lost {_n(missed, 'game')} on the clock." if missed
                 else f"{where} you did not lose one on the clock.")
     if topic == "piece_safety":
-        return (f"{where} you put a piece where it could be taken {_n(missed, 'time')}." if missed
-                else f"{where} I did not see you put a piece where it could be taken.")
+        seen = f"{where} you put a piece where it could be taken {_n(chances, 'time')}"
+        if not missed:
+            return f"{seen}, and it was fine." if chances == 1 else f"{seen}, and it was fine each time."
+        if missed == chances:
+            return f"{seen}, and it would have cost you." if chances == 1 else (
+                f"{seen}, and it would have cost you each time.")
+        fine = chances - missed
+        return (f"{seen}. It was fine {_n(fine, 'time')}, and {_n(missed, 'time')} it would have cost you.")
     if topic in ("king_safety", "opponent_threats"):
         seen = f"{where} I saw them threaten something {_n(chances, 'time')}"
         return f"{seen}, and {missed} got past you." if missed else f"{seen}, and you answered it."
     hit = sum(1 for g in games if g["missed"])
+    # Nearly every move is a chance here, so the games are what it is out of.
+    often = "" if len(games) == 1 else " in all of them" if hit == len(games) else f" in {hit} of them"
     if topic == "missed_tactic":
-        return (f"{where} you walked past something you could have won in {_n(hit, 'game')}." if hit
+        return (f"{where} you walked past something you could have won{often}." if hit
                 else f"{where} I did not see you walk past anything you could have won.")
-    return (f"{where} you missed a {topic} in {_n(hit, 'game')}." if hit
+    return (f"{where} you missed a {topic}{often}." if hit
             else f"{where} I did not see you miss a {topic}.")
 
 
@@ -429,7 +446,9 @@ def working_on_section(loaded: bool, objective: Optional[Mapping[str, Any]],
         return {"status": "none", "message": _no_focus_message(games_read)["message"]}
     topic = str(objective.get("topic_key") or "")
     why = None
-    if counts:
+    if is_next_idea(objective):
+        why = "It's the next idea I'd like to show you."
+    elif counts:
         recent = (list(counts["since"]) + list(counts["before"]))[:WHY_GAMES]
         where = "In your last game," if len(recent) == 1 else f"In your last {len(recent)} games,"
         if any(g["missed"] for g in recent):
@@ -589,7 +608,7 @@ async def read_base(db, user_id: str) -> Dict[str, Any]:
         game_read = None
 
     working_on = working_on_section(objective_ok, objective, counts, (games or {}).get("read"))
-    change = change_section(objective, own, counts_ok, counts)
+    change = None if is_next_idea(objective) else change_section(objective, own, counts_ok, counts)
     _, development = await _safe("development", development_for(
         db, user_id, objective, change=change, why=working_on.get("why")))
     return {

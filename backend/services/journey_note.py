@@ -74,12 +74,14 @@ and do not say the same thing again in the same way.
 What you may not do
 - Say any chess that is not in a note: no move, square, piece, opening, tactic or game.
 - Say they are improving, getting worse, or have mastered something, unless a note marked CHANGE says so.
-- Say they go wrong more when they are losing, short of time, after a mistake, or in a messy position. Those \
-positions are harder for everybody, so it says nothing about this player. And never set two things against each \
-other unless a note already has.
-- Put a label on them as a person: careless, impulsive, nervous, lazy, overconfident, not confident, afraid.
+- Say they play worse BECAUSE they are losing, short of time, just after a mistake, or in a messy position, or that \
+they go wrong more there. Those positions are harder for everybody. You may say what happened there as a plain \
+fact ("after a mistake you nearly always find a sound move"), and where you don't know why, say so and offer to look \
+at one together.
+- Put a label on them as a person: careless, impulsive, nervous, rattled, lazy, overconfident, not confident, afraid.
 - Call anything "what we are working on" except the one thing named under WORKING ON. Anything else is only \
-something you have noticed.
+something you have noticed. If it is marked NEXT IDEA, it is simply the next thing to learn. Be glad to show it to \
+them. Never call it a problem, or say how often it goes wrong, or that it is getting better or worse.
 - Promise what you will do, or say that a mistake lost them games, or that it always or never happens.
 - Use these words: data, counted, measured, sample, rate, percent, statistics, engine, rating, analysis, pattern.
 
@@ -99,7 +101,9 @@ A sentence is WRONG if it
 - states as a fact something about the student's play that is in no note
 - joins a count to a different thing from the one it counts, or changes what was counted
 - says WHY something happens as if it were known, when it is a guess
-- says the student does worse, or better, in one kind of position than another when no note says so
+- says the student does worse in one kind of position than another, or plays worse because of it (saying what \
+happened there, as a note says it, is fine)
+- calls the thing under WORKING ON a problem, or says it goes wrong, when it is marked NEXT IDEA
 - says the student is improving or getting worse, when no note marked CHANGE says so
 - names something as what they are working on that is not the thing under WORKING ON
 - contradicts a note
@@ -136,7 +140,8 @@ def told(brief: Mapping[str, Any]) -> str:
         lines.append(line)
     work = brief.get("working_on")
     out = ["YOUR NOTES", *lines, "",
-           "WORKING ON: " + (f"{work['title']}. {work.get('what') or ''}".strip() if work else
+           "WORKING ON" + (" (NEXT IDEA)" if (work or {}).get("next_idea") else "") + ": "
+           + (f"{work['title']}. {work.get('what') or ''}".strip() if work else
                              "nothing is settled yet. Do not name anything.")]
     if brief.get("previous"):
         out += ["", "YOUR LAST LETTER", *brief["previous"]]
@@ -173,14 +178,27 @@ _CAUSE_RX = re.compile(
 _GUESS_RX = re.compile(
     r"\b(?:may|might|maybe|perhaps|could|seems?|looks? like|I think|I wonder|I suspect|probably|possibly|my guess|"
     r"I'm not sure|I don't know|can't tell|feels like|if)\b", re.I)
-# What everybody does in a harder position is not news about him (journey_evidence).
+# Going wrong more in a harder position is not news about him (journey_evidence).
+# What happened there may be said; that it is worse there, or why, may not.
+_RATTLED_RX = re.compile(
+    r"\brattl\w*|\btilt\w*|\bshak(?:en|es you)\b|\blos(?:e|es|ing) your (?:nerve|cool|head)\b|"
+    r"\bone mistake (?:\w+ ){1,3}(?:another|next|more)\b", re.I)
 _HARDER_RX = re.compile(
     r"\b(?:after|following) (?:a|an|one|any|your|the|that|each|every) (?:\w+ )?(?:mistake|slip|blunder|error)s?\b|"
-    r"\bone mistake (?:\w+ ){1,3}(?:another|next|more)\b|\brattl\w*|\btilt\w*|\bshak(?:en|es you)\b|"
-    r"\blos(?:e|ing) your (?:nerve|cool|head)\b|\b(?:when|once|if|while) (?:you(?:'re| are) (?:behind|losing|worse|"
-    r"short of time|low on time)|your (?:clock|time) (?:is|gets|runs)|"
-    r"the (?:position|game|board) (?:gets|is|turns|becomes) (?:\w+ )?(?:busy|crowded|messy|sharp|complicated|tense|bad))\b|"
-    r"\bunder pressure\b|\btime trouble\b|\b(?:busy|messy|sharp|complicated|crowded) positions\b", re.I)
+    r"\b(?:when|once|if|while) (?:you(?:'re| are| get) (?:ahead|winning|behind|losing|worse|short of time|low on time)|"
+    r"your (?:clock|time) (?:is|gets|runs)|"
+    r"(?:the (?:position|game|board)|it|things) (?:gets?|is|are|turns?|becomes?) (?:\w+ )?"
+    r"(?:busy|crowded|messy|sharp|complicated|tense|quiet))\b|"
+    r"\bunder pressure\b|\btime trouble\b|\b(?:busy|messy|sharp|complicated|crowded|quiet) positions?\b|"
+    r"\b(?:stronger|weaker|lower-rated|higher-rated) (?:players?|opponents?)\b", re.I)
+_WORSE_RX = re.compile(
+    r"\bbecause\b|\bworse\b|\bharder\b|\bmore (?:mistakes|slips|often|likely)\b|\bless (?:sound|often|sure|well)\b|"
+    r"\bstruggl\w*|\bfall(?:s|ing)? apart\b|\b(?:go|goes|going|went) wrong\b|(?<!time )\btrouble\b|\bweak(?:er|ness)\b(?! p| o)|"
+    r"\banother\b(?! look)|\brelax\w*|\brush\w*|\bstop (?:looking|thinking)\b|\bgive up\b|\blose (?:focus|your way)\b|"
+    r"\bnot as (?:good|sharp|careful)\b|\bsettle\b", re.I)
+_A_PROBLEM_RX = re.compile(
+    r"\b(?:problem|trouble|weak\w*|struggl\w*|mistakes?|slips?|miss(?:es|ed|ing)?|goes wrong|going wrong|holding you back|"
+    r"gets? in your way|let(?:s|ting)? you down|cost\w*|better at|worse|less often|more often|fix\w*)\b", re.I)
 _LOST_RX = re.compile(r"\b(?:lost|loses|losing|costs?|costing) you (?:the |some |a |several |many )?games?\b", re.I)
 _BETTER_RX = re.compile(
     r"\b(?:less often than|more often than) (?:before|you used to)\b|\bused to\b|\byou(?:'ve| have) (?:become|grown|"
@@ -247,9 +265,12 @@ def _said_wrong(sentence: str, ground: str, *, may_change: bool, has_told: bool)
         return "puts a label on them as a person. Say what they do"
     if not may_change and (_GROWTH_RX.search(plain) or _BETTER_RX.search(plain)):
         return "says they have changed, and no note marked CHANGE says so"
+    if _RATTLED_RX.search(plain):
+        return "says they get shaken. Nobody can see that on a board"
     harder = _HARDER_RX.search(plain)
-    if harder and harder.group(0).lower() not in ground.lower():
-        return f"says something about \"{harder.group(0)}\". Those positions are harder for everybody"
+    if harder and _WORSE_RX.search(plain):
+        return (f"says it goes worse \"{harder.group(0)}\", or why. Those positions are harder for everybody. Say only "
+                "what happened there")
     if _LOST_RX.search(plain):
         return "says a mistake lost them games. Nobody has worked that out"
     if _CAUSE_RX.search(plain) and not _GUESS_RX.search(plain) and not re.search(r"\bwe(?:'re| are)\b", plain, re.I):
@@ -309,6 +330,9 @@ def violations(payload: Mapping[str, Any], brief: Mapping[str, Any]) -> List[str
         wrong = _said_wrong(sentence, everything, may_change=may_change, has_told=has_told)
         if wrong:
             out.append(f"\"{sentence}\" {wrong}.")
+        elif (work and work.get("next_idea") and _A_PROBLEM_RX.search(sentence)
+              and (_WORKING_RX.search(sentence) or _speaks_of(work, sentence))):
+            out.append(f"\"{sentence}\" calls the next idea a problem. It is only the next thing to learn.")
         elif _WORKING_RX.search(sentence):
             if not work:
                 out.append(f"\"{sentence}\" says what you are working on, and nothing is settled yet.")
@@ -445,7 +469,8 @@ def plain(brief: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
         paragraphs.append(_lead("What I keep coming back to", trouble))
     if work:
         title = str(work["title"])
-        paragraphs.append(f"Right now we're working on one thing: {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
+        start = "The next thing I'd like to show you is:" if work.get("next_idea") else "Right now we're working on one thing:"
+        paragraphs.append(f"{start} {title[:1].lower()}{title[1:]}. {work.get('what') or ''}".strip())
     if not paragraphs:
         return None
     return {"title": next((n["headline"] for n in (good, trouble) if n and n.get("headline")), None), "paragraphs": [" ".join(p.split()) for p in paragraphs],

@@ -8,6 +8,7 @@ almost nothing, and one whose newest game is still being read.
 import asyncio
 import copy
 import json
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -87,11 +88,34 @@ def test_every_difficulty_is_a_guess_that_can_be_answered_or_doubted():
             assert jn._GUESS_RX.search(f["may_mean"] or "may"), f["id"]
 
 
-def test_a_good_decision_is_never_called_something_he_does_well():
-    """"You do this often" needs the times he did not, and how often anybody would."""
+def test_what_he_does_well_is_praised_with_his_own_moves():
+    _, _, page, _ = thought(objective=TACTICS)
+    recurring = {s["id"]: s for s in page["strengths"] if s["kind"] == "recurring"}
+    assert {"strength.took", "thinking.punishes", "judgment.keeps_playing"} <= set(recurring)
+    assert recurring["thinking.punishes"]["headline"] == "You notice when they slip"
+    for s in recurring.values():
+        assert len(s["examples"]) >= 2 and all(e["good"] for e in s["examples"]), s["id"]
+    for e in recurring["judgment.keeps_playing"]["examples"]:
+        assert e["text"].startswith("You were clearly behind here, and you ")
+
+
+def test_often_needs_several_games():
     _, got, page, _ = thought()
-    assert {m["kind"] for m in got["moves"]} == {"moment"}
-    assert [s["text"] for s in page["strengths"] if s["kind"] == "recurring"] == [LEVEL[0]["text"]]
+    often = [m for m in got["moves"] if m["kind"] == "recurring"]
+    assert often and all(len({r["game_id"] for r, _ in m["at"]}) >= 3 for m in often)
+    # While pieces are what they work on, one good one is a good decision and no more.
+    assert {s["kind"] for s in page["strengths"] if s["id"] in ("strength.left", "strength.saved")} == {"moment"}
+    two, rows = student(2)
+    assert all(m["kind"] == "moment" for m in je.good_moves(two, rows))
+
+
+def test_the_same_strength_is_not_said_twice():
+    """progress_student says "when they slip, you make them pay"; that is the same thing."""
+    _, _, page, _ = thought()
+    assert LEVEL[0]["text"] not in [s["text"] for s in page["strengths"]]
+    games, rows = played(game(i, [(False, False, {})] * 10) for i in range(10))
+    plan = j.arrange(j.gather_facts(games, rows, games), objective=SAFETY, earlier=LEVEL)
+    assert [s["text"] for s in j.draw(plan, games, {})["strengths"]] == [LEVEL[0]["text"]]
 
 
 # --------------------------------------------------------------------------
@@ -192,14 +216,16 @@ def test_quick_moves_are_not_blamed_for_the_positions_they_were_played_in():
     assert "thinking.quick" not in ids(games, rows)[0]
 
 
-@pytest.mark.parametrize("got_away, said", [(10, False), (13, False), (22, True)])
-def test_letting_them_off_is_only_said_when_it_is_more_than_other_players_do(got_away, said):
-    """Players let off about four in ten, so ten of 26 is ordinary and thirteen is luck."""
+@pytest.mark.parametrize("got_away, said", [(10, "strength"), (13, "noticed"), (22, "difficulty")])
+def test_letting_them_off_is_a_question_until_it_is_more_than_other_players_do(got_away, said):
+    """Players let off about four in ten, so thirteen of 26 is worth asking about and no more."""
     flags = [{"missed_opponent_blunder": i < got_away, "punished_opponent_blunder": i >= got_away} for i in range(26)]
     made = [game(i, [(False, False, flags[i] if k == 0 and i < 13 else flags[13 + i % 13] if k == 1 and i < 13 else {})
                      for k in range(10)]) for i in range(20)]
     games, rows = played(made)
-    assert ("thinking.lets_off" in ids(games, rows)[0]) is said
+    found = next(f for f in j.gather_facts(games, rows, games)["facts"] if f["id"] in (
+        "thinking.lets_off", "thinking.punishes"))
+    assert found["kind"] == said and ("most players" in found["text"]) is (said == "difficulty")
 
 
 def test_the_commonest_thing_in_his_losses_is_not_one_thing_unless_it_is_well_clear(monkeypatch):
@@ -211,22 +237,25 @@ def test_the_commonest_thing_in_his_losses_is_not_one_thing_unless_it_is_well_cl
     monkeypatch.setattr(se, "taken_piece", lambda a, b: None)
     monkeypatch.setattr(se, "_topic_of", lambda r: topic["of"][int(r["game_id"][1:])])
     games, rows = played(game(i, [(False, False, {})] * 10, result="0-1", termination="resign") for i in range(12))
-    for named, said in ((["missed_tactic"] * 5 + ["king_safety"] * 4 + [None] * 3, False),
-                        (["missed_tactic"] * 4 + [None] * 8, False),
-                        (["missed_tactic"] * 7 + ["king_safety"] * 2 + [None] * 3, True)):
+    for named, said in ((["missed_tactic"] * 5 + ["king_safety"] * 4 + [None] * 3, "noticed"),
+                        (["missed_tactic"] * 4 + [None] * 8, "noticed"),
+                        (["missed_tactic"] * 2 + [None] * 10, None),
+                        (["missed_tactic"] * 7 + ["king_safety"] * 2 + [None] * 3, "difficulty")):
         topic["of"] = named
-        assert bool(j.losses(games, rows)) is said, named
+        found = j.losses(games, rows)
+        assert (found[0]["kind"] if found else None) == said, named
+        assert said != "noticed" or "One thing" not in found[0]["headline"]
 
 
 # --------------------------------------------------------------------------
 # a harder position is not a weaker player
 # --------------------------------------------------------------------------
-WITHDRAWN = {"after_a_mistake", "losing", "complicated", "quiet", "short_clock", "time.short", "time.calm",
-             "time.unused", "thinking.not_hurry", "thinking.punishes", "judgment.held_back", "judgment.strikes_early"}
+COMPARES = ("than", "rest of the time", "usual", "because", "more often", "rattl", "settle", "careless", "overconfident")
 
 
-def test_a_student_who_only_goes_wrong_in_hard_positions_is_told_nothing_about_himself():
-    """Behind, short of time, right after a mistake, and in crowded positions: 1 in 4. Otherwise, 1 in 40."""
+def test_hard_positions_are_told_as_they_happened_and_never_as_a_reason():
+    """Behind, short of time, right after a mistake, and in crowded positions: 1 in 4. Otherwise, 1 in 40.
+    Everybody goes wrong more there. He is told what happened, shown one, and asked."""
     hard = [{"eval_before": -200}, {"time_left_seconds": 20}, {"fen_before": CROWDED}]
     made = []
     for n in range(50):
@@ -238,26 +267,75 @@ def test_a_student_who_only_goes_wrong_in_hard_positions_is_told_nothing_about_h
             since = 1 if bad else since + 1
         made.append(game(n, moves))
     games, rows = played(made)
-    soon = sum(je.big_mistake(r) for v in rows.values() for r in v)
-    assert soon >= 100                                             # he does go wrong, and often
-    facts, cards = ids(games, rows)
-    assert not facts & WITHDRAWN and not set(cards) & WITHDRAWN
-    assert not any(c["tone"] != "neutral" for c in cards.values())
-    assert not any(f.startswith(("thinking.", "time.", "judgment.")) for f in facts)
+    got = j.gather_facts(games, rows, games)
+    cards = {c["key"]: c for c in got["cards"]}
+    assert {"after_a_mistake", "short_clock", "complicated", "quiet"} <= set(cards)
+    assert re.fullmatch(r"After a big mistake, your next move was sound \d+ of \d+ times\.",
+                        cards["after_a_mistake"]["what_i_see"])
+    for card in cards.values():
+        said = f"{card['title']} {card['what_i_see']} {card['what_it_may_mean'] or ''}".lower()
+        assert not any(w in said for w in COMPARES), said
+        assert card["usual_part"] is None
+        insight = j._as_insight(card)
+        assert insight["kind"] != "difficulty"
+        if card["tone"] == "watch":
+            assert card["what_it_may_mean"].endswith("Shall we look at one together?") and insight["ask"]
+        else:
+            assert card["what_it_may_mean"] is None
+    assert not any(f["kind"] == "difficulty" for f in got["facts"])
 
 
-def test_none_of_the_withdrawn_claims_comes_back_anywhere():
+def test_every_situation_comes_with_one_of_his_own_games():
+    _, got, page, _ = thought()
+    assert {"winning", "losing", "after_a_mistake", "complicated", "quiet", "stronger_opponents",
+            "weaker_opponents"} <= {c["key"] for c in got["cards"]}
+    drawn = {c["key"]: c for c in page["situations"]}
+    moved = [i for i in insights(page) if i["id"].startswith("situation.")]
+    assert len(moved) == 1 and moved[0]["examples"] and len(drawn) == len(got["cards"]) - 1
+    assert all(c["example"] for c in drawn.values())
+    texts = [c["example"]["text"] for c in drawn.values()]
+    assert len(set(texts)) == len(texts)
+
+
+def test_what_is_said_about_a_situation_board_is_true_of_that_game():
+    games, rows = student()
+    by_id = {g["game_id"]: g for g in games}
+    for card in je.situations(games, rows, games):
+        for r in card["at"]:
+            g, said = by_id[r["game_id"]], r["said"]
+            assert "went on to win" not in said and "won it" not in said and "won this one" not in said or je.user_won(g)
+            assert "saved a draw" not in said or je.user_outcome(g) == "draw"
+            assert "got away" not in said or not je.user_won(g)
+            assert "clearly ahead" not in said or je.standing(r) >= je.AHEAD
+            assert "clearly behind" not in said or je.standing(r) <= je.BEHIND
+            assert "sound move" not in said or r["cp_loss"] <= 20
+            if "rated" in said:
+                assert (je._gap(g) < 0) == ("above" in said)
+
+
+def test_the_coach_asks_where_he_does_not_know():
+    """The clock ran out twice in a game he was not losing. That is worth asking about, not a finding."""
+    made = [game(i, [(False, False, {})] * 10, result="0-1", termination="timeout" if i < 2 else "checkmate")
+            for i in range(12)]
+    games, rows = played(made)
+    flag = next(f for f in j.gather_facts(games, rows, games)["facts"] if f["id"] == "time.flag")
+    assert flag["kind"] == "noticed" and flag["sure"] == "wondering" and flag["ask"]
+    assert flag["may_mean"] == je.WONDER
+
+
+def test_a_gap_that_could_be_luck_is_a_question():
+    games, rows = spread(12, 188, 32, 768)                        # 6% against 4%
+    quick = next(f for f in j.gather_facts(games, rows, games)["facts"] if f["id"] == "thinking.quick")
+    assert quick["kind"] == "noticed" and quick["headline"].endswith("?") and quick["sure"] == "wondering"
+
+
+def test_the_page_never_says_the_situation_is_why():
     _, got, page, brief = thought(noticed=j.noticed_habit(HABIT, SAFETY))
-    said = json.dumps([page, jn.told(brief), jn.plain(brief)])
-    assert not {f["id"] for f in got["facts"]} & WITHDRAWN and not {c["key"] for c in got["cards"]} & WITHDRAWN
-    assert not jn._HARDER_RX.search(said), jn._HARDER_RX.search(said)
+    for text in [c["what_i_see"] for c in got["cards"]] + jn.plain(brief)["paragraphs"]:
+        for s in jn.sentences(text):
+            assert jn._said_wrong(s, text, may_change=False, has_told=False) is None, s
+    assert "thinking.not_hurry" not in {f["id"] for f in got["facts"]}
     assert not je.style([{"trait": "plays_on_when_lost", "sentence": "You keep playing when it has gone wrong."}], [])
-
-
-def test_winning_positions_are_counted_and_nothing_is_read_into_them():
-    _, got, _, _ = thought()
-    winning = next(c for c in got["cards"] if c["key"] == "winning")
-    assert winning["tone"] == "neutral" and winning["what_it_may_mean"] is None
 
 
 def meet(won, lost, gap):
@@ -268,12 +346,14 @@ def meet(won, lost, gap):
             for i in range(won + lost)]
 
 
-def test_losing_to_stronger_players_is_what_their_ratings_say():
-    """3 of 10 against stronger and 6 of 10 against weaker is two ratings doing their job."""
-    ordinary = meet(3, 7, -120) + meet(6, 4, 120)
-    assert not {"stronger_opponents", "weaker_opponents"} & set(ids([], {}, ordinary)[1])
-    better = meet(13, 3, -120) + meet(8, 8, 120)
-    assert ids([], {}, better)[1]["stronger_opponents"]["tone"] == "good"
+def test_results_against_stronger_and_weaker_players_are_just_results():
+    cards = ids([], {}, meet(3, 7, -120) + meet(6, 4, 120))[1]
+    assert cards["stronger_opponents"]["what_i_see"] == "You won 3 of the 10 games against players rated above you."
+    assert cards["weaker_opponents"]["what_i_see"] == "You won 6 of the 10 games against players rated below you."
+    assert all(c["what_it_may_mean"] is None and c["usual_part"] is None for c in cards.values())
+    low = ids([], {}, meet(4, 6, 120))[1]["weaker_opponents"]
+    assert low["tone"] == "watch" and low["what_it_may_mean"].endswith("Shall we look at one together?")
+    assert "stronger_opponents" not in ids([], {}, meet(2, 2, -120))[1]
 
 
 def test_a_queen_swap_made_while_winning_says_nothing_about_liking_it():
@@ -291,7 +371,7 @@ def test_a_queen_swap_made_while_winning_says_nothing_about_liking_it():
     assert "preferences.queens" in ids(*played(level))[0]
 
 
-def test_familiar_openings_are_not_praised_for_weaker_opponents():
+def test_known_and_new_openings_are_two_plain_facts():
     def one(n, fen, rating, won):
         g, rows = game(n, [(False, False, {"fen_before": fen})] * 12, result="1-0" if won else "0-1", white_rating=1200,
                        black_rating=rating)
@@ -301,10 +381,11 @@ def test_familiar_openings_are_not_praised_for_weaker_opponents():
     def fen(n):
         return f"4k3/8/8/8/8/8/{'P' * (n % 8 + 1)}{7 - n % 8 or ''}/{n // 8 or ''}K{7 - n // 8 or ''} w - - 0 1"
 
-    easy = [one(i, CALM, 900, i % 5 != 0) for i in range(20)] + [one(20 + i, fen(i), 1300, i % 5 < 2) for i in range(20)]
-    assert not {"familiar_openings", "new_openings"} & set(ids(*played(easy))[1])
-    same = [one(i, CALM, 1200, i % 10 != 0) for i in range(20)] + [one(20 + i, fen(i), 1200, i % 4 == 0) for i in range(20)]
-    assert "familiar_openings" in ids(*played(same))[1]
+    made = [one(i, CALM, 900, i % 5 != 0) for i in range(20)] + [one(20 + i, fen(i), 1300, i % 5 < 2) for i in range(20)]
+    cards = ids(*played(made))[1]
+    assert cards["familiar_openings"]["what_i_see"] == "You won 16 of the 20 games that started the way yours often do."
+    assert cards["new_openings"]["what_i_see"] == "You won 8 of the 20 games that went somewhere new early on."
+    assert cards["familiar_openings"]["tone"] == cards["new_openings"]["tone"] == "neutral"
 
 
 # --------------------------------------------------------------------------
@@ -453,7 +534,7 @@ HABIT = {"habit": {"label": "Your king comes under attack and you play on somewh
 GOOD = {"title": "You see what they get wrong", "paragraphs": [
     {"text": "What strikes me about you is how quickly you pounce when the other side slips. You look at their move, not "
              "only at your own plan. Plenty of players take years to get there, so hold on to it.",
-     "from": ["strength.level.0"]},
+     "from": ["thinking.punishes"]},
     {"text": "The puzzle for me is your own fast moves. A good many of your big mistakes come on those, and I wonder if "
              "the move simply feels obvious. Maybe the eye you turn on their moves goes to sleep for yours.",
      "from": ["thinking.quick"]},
@@ -527,11 +608,14 @@ def test_a_good_letter_is_sent():
     ("I'll remind you next week.", ""),
     ("He plays well when he is calm.", "instead of to them"),
     ("After a mistake you often make another.", "harder for everybody"),
-    ("One mistake seems to bring another.", "harder for everybody"),
-    ("Maybe you get rattled.", "harder for everybody"),
+    ("After a mistake, I think things may go wrong more often.", "harder for everybody"),
+    ("One mistake seems to bring another.", "shaken"),
+    ("Maybe you get rattled.", "shaken"),
     ("It goes wrong when you are behind.", "harder for everybody"),
-    ("It may happen under pressure.", "harder for everybody"),
+    ("Maybe you struggle under pressure.", "harder for everybody"),
     ("I wonder if busy positions are the trouble.", "harder for everybody"),
+    ("Maybe you relax when you are ahead.", "harder for everybody"),
+    ("You are overconfident against weaker players.", "label"),
 ])
 def test_what_the_letter_may_not_say(sentence, complaint):
     _, _, _, brief = thought()
@@ -539,6 +623,44 @@ def test_what_the_letter_may_not_say(sentence, complaint):
     bad["paragraphs"][1]["text"] += " " + sentence
     wrong = jn.violations(bad, brief)
     assert wrong and any(complaint in v for v in wrong), wrong
+
+
+@pytest.mark.parametrize("sentence", [
+    "After a mistake, your next move is usually a sound one.",
+    "Even when you are behind, you keep looking for a chance.",
+    "I'm not sure what happens when your time is short. Shall we look at one together?",
+    "You have beaten several stronger players, and I like that.",
+    "When the board gets busy, you mostly find your way.",
+])
+def test_what_the_letter_may_say_about_situations(sentence):
+    _, _, _, brief = thought()
+    fine = copy.deepcopy(GOOD)
+    fine["paragraphs"][0]["text"] += " " + sentence
+    assert jn.violations(fine, brief) == []
+
+
+IDEA = {**TACTICS, "title": "Put your rooks on open files", "what_to_do": "Find the file with no pawns on it.",
+        "teaching": {"kind": "next_idea", "principle": "Find the file with no pawns on it.", "lesson_status": "open"}}
+
+
+def test_the_next_idea_is_never_called_a_problem():
+    """P3: teaching.kind "next_idea" is the next thing to learn."""
+    _, got, _, brief = thought(objective=IDEA)
+    assert "WORKING ON (NEXT IDEA): Put your rooks on open files" in jn.told(brief)
+    assert not any(f["topic"] == "missed_tactic" and f["kind"] != "strength" for f in got["facts"])
+    plain = jn.plain(brief)["paragraphs"][-1]
+    assert plain.startswith("The next thing I'd like to show you is: put your rooks on open files.")
+    letter = copy.deepcopy(GOOD)
+    letter["paragraphs"][2]["text"] = ("Next I'd love to show you what rooks do on open files. It is a lovely idea, and it "
+                                       "suits the way you play.")
+    assert jn.violations(letter, brief) == []
+    for bad in ("Your rooks are a problem on open files.", "You often miss open files for your rooks.",
+                "We are working on this because it goes wrong a lot, maybe."):
+        spoiled = copy.deepcopy(letter)
+        spoiled["paragraphs"][2]["text"] += " " + bad
+        assert any("next idea" in v for v in jn.violations(spoiled, brief)), bad
+    weakness = thought(objective={**IDEA, "teaching": {**IDEA["teaching"], "kind": "weakness"}})[3]
+    assert "NEXT IDEA" not in jn.told(weakness) and j.words_key(weakness) != j.words_key(brief)
 
 
 def test_a_true_number_in_the_wrong_place_is_caught():

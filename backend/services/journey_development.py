@@ -643,7 +643,9 @@ _GAMES_SAID = {
 }
 
 
-def _in_games(change: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+def _in_games(change: Optional[Mapping[str, Any]], *, next_idea: bool = False) -> Dict[str, Any]:
+    if next_idea:
+        return _kind("in_games", "unknown", "This idea is new, so there is nothing to look for in your games yet.")
     if not change:
         return _kind("in_games", "unknown", _GAMES_SAID["unavailable"][1])
     state, text = _GAMES_SAID.get(str(change.get("status")), _GAMES_SAID["unavailable"])
@@ -929,6 +931,7 @@ async def development_for(db, user_id: str, objective: Optional[Mapping[str, Any
     )
 
     from services.coaching_objective import objective_title
+    from services.progress_student import is_next_idea
 
     help_read = _help_read(attempts, reveals)
     runs = _runs(focus_rows)[:OBJECTIVES_SHOWN]
@@ -943,6 +946,8 @@ async def development_for(db, user_id: str, objective: Optional[Mapping[str, Any
 
     titles = {r["topic"]: (objective_title(r["topic"]) or r["topic"].replace("_", " "))
               for r in runs}
+    if topic and (objective or {}).get("title"):
+        titles[topic] = str(objective["title"])            # the name every other page uses
 
     objectives: List[Dict[str, Any]] = []
     for run in runs:
@@ -955,7 +960,7 @@ async def development_for(db, user_id: str, objective: Optional[Mapping[str, Any
             _alone(run["topic"], help_read, solves if current else []),
         ]
         if current:
-            evidence.append(_in_games(change))
+            evidence.append(_in_games(change, next_idea=is_next_idea(objective)))
         else:
             # Past objectives get no verdict: `change_section` measures the
             # window since the CURRENT objective started, and reusing it for
@@ -1037,6 +1042,10 @@ def _coach_next(objective: Optional[Mapping[str, Any]], topic: str) -> Optional[
     text = str((objective or {}).get("what_to_do") or "").strip()
     if not text:
         return None
+    teaching = (objective or {}).get("teaching") or {}
+    if teaching.get("principle") and teaching.get("lesson_status") != "done":
+        # The idea first, the puzzles after (services.area_practice_links).
+        return {"text": text, "label": "Learn this idea", "href": "/training/lesson"}
     from services.objective_practice import practice_objective_for
 
     try:

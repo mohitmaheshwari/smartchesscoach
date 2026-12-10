@@ -88,21 +88,24 @@ def losses(games: Sequence[je.Row], rows: je.Moves) -> List[Dict[str, Any]]:
     if len(lost) < MIN_LOST or not found:
         return []
     (topic, at), *others = sorted(found.items(), key=lambda kv: -len(kv[1]))
-    # Something always comes first. It is one thing only if it is most of them
-    # and well clear of the next.
-    if len(at) < EVIDENCE_GAMES or len(at) * 5 < len(lost) * 2 or (others and len(at) < 2 * len(others[0][1])):
+    if len(at) < EVIDENCE_GAMES or len(at) * 5 < len(lost):
         return []
+    # Something always comes first. It is the one thing only if it is most of
+    # them and well clear of the next; until then it is something he noticed.
+    main = len(at) * 5 >= len(lost) * 2 and not (others and len(at) < 2 * len(others[0][1]))
     return [je.fact(
-        "thinking.losses", "thinking", "difficulty", "One thing keeps turning your games",
+        "thinking.losses", "thinking", "difficulty" if main else "noticed",
+        "One thing keeps turning your games" if main else "Something I noticed in the games you lost",
         f"You lost {len(lost)} of your last {len(window)} games. In {len(at)} of those {len(lost)}, the game turned "
         f"when {_TURNED_ON[topic]}.",
-        sure="likely",
+        sure="likely" if main else "wondering",
         other="I haven't found one thing that links the others.", at=at, topic=topic,
         counts=[je.count("Lost games that turned on it", len(at), len(lost), False)],
         how="For each game you lost, I look at the last moment you were still about level, and at the move you played "
             "there.",
         ask=je.ask("Does that match how those games felt?", "Yes, I know that feeling", "No, it surprises me"),
-        next={"text": "It is worth a look at one of them together.", "label": "Look at one", "href": None}, weight=3.5)]
+        next={"text": "It is worth a look at one of them together.", "label": "Look at one", "href": None},
+        weight=3.5 if main else 2.4)]
 
 
 # --------------------------------------------------------------------------
@@ -110,12 +113,14 @@ def losses(games: Sequence[je.Row], rows: je.Moves) -> List[Dict[str, Any]]:
 # --------------------------------------------------------------------------
 def learning(objective: Optional[Mapping[str, Any]], practice: Optional[Mapping[str, int]],
              change: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
-    from services.progress_student import title_for
+    from services.progress_student import is_next_idea, title_for
 
     out: List[Dict[str, Any]] = []
     if objective and practice and practice.get("tried", 0) >= 3:
         tried, alone = practice["tried"], practice["found_alone"]
         able = alone * 2 >= tried
+        if not able and is_next_idea(objective):     # a new idea is allowed to be new
+            return out
         title = title_for(objective)
         out.append(je.fact(
             "learning.practice", "learning", "learning",
@@ -145,7 +150,7 @@ def lately(charts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
             continue
         was, now = chart["bars"]
         p = was["part"] / was["whole"]
-        if min(je.odds(now["part"], now["whole"], p), je.odds(now["part"], now["whole"], p, at_least=False)) < 0.01:
+        if min(je.odds(now["part"], now["whole"], p), je.odds(now["part"], now["whole"], p, at_least=False)) < 0.05:
             out.append(je.fact(
                 f"lately.{chart['key']}", "learning", "lately", chart["title"],
                 f"{chart['what_it_says']} In the {was['games']} games before that it was {was['part']} of "
@@ -157,6 +162,8 @@ def lately(charts: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
 # putting it together
 # --------------------------------------------------------------------------
 _USE = {
+    "thinking.punishes": "So I can ask more of you: not only taking what they give, but making them give it.",
+    "judgment.keeps_playing": "That fight is worth keeping. We'll use it earlier in the game too.",
     "preferences.castles": "With your king already safe, we can talk about what to do next.",
 }
 
@@ -173,33 +180,56 @@ def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Ro
                  style: Sequence[Mapping[str, str]] = ()) -> Dict[str, Any]:
     """Every fact, and every situation card, for one student. Pure."""
     charts = je.charts(games, rows)
-    facts = (losses(games, rows) + je.thinking(games, rows) + je.time_use(games, rows) + je.judgment(games, rows)
-             + je.preferences(games, rows) + learning(objective, practice, change) + lately(charts))
+    facts = learning(objective, practice, change) + lately(charts)
+    if len(games) >= FEW_GAMES:
+        facts += (losses(games, rows) + je.thinking(games, rows) + je.time_use(games, rows)
+                  + je.judgment(games, rows) + je.preferences(games, rows))
     cards = sorted(je.situations(games, rows, listed), key=lambda c: -c["weight"])
     facts += je.style(style, facts)
+    if objective:
+        from services.progress_student import is_next_idea
+
+        if is_next_idea(objective):       # the next thing to learn is not something he gets wrong
+            own = _topic(objective.get("topic_key"))
+            facts = [f for f in facts if not (f["kind"] in ("difficulty", "noticed", "lately")
+                                              and own in (_topic(f["topic"]), _topic(f["id"].split(".")[-1])))]
     return {"facts": sorted(facts, key=lambda f: -f["weight"]), "charts": charts,
             "cards": cards,
             "moves": je.good_moves(games, rows)}
 
 
 _SITUATION = {
-    ("stronger_opponents", "good"): "Stronger players don't put you off",
-    ("weaker_opponents", "watch"): "Lower-rated players give you trouble",
-    ("familiar_openings", "good"): "You do well when you know the start",
-    ("new_openings", "good"): "You cope well in new openings",
+    ("winning", "good"): "When you get ahead, you usually win",
+    ("winning", "watch"): "Some winning games get away",
+    ("losing", "good"): "You can save a game that looks lost",
+    ("after_a_mistake", "good"): "You come back with a sound move",
+    ("after_a_mistake", "watch"): "The move right after a mistake",
+    ("short_clock", "good"): "You find sound moves with little time left",
+    ("short_clock", "watch"): "Your moves when the clock is low",
+    ("complicated", "good"): "You find your way in busy positions",
+    ("complicated", "watch"): "Your moves when it gets busy",
+    ("quiet", "good"): "You play quiet positions well",
+    ("quiet", "watch"): "Your moves when nothing is happening",
+    ("stronger_opponents", "good"): "You can beat players rated above you",
+    ("weaker_opponents", "watch"): "Your games against lower-rated players",
 }
 
 
 def _as_insight(card: Mapping[str, Any]) -> Dict[str, Any]:
+    """What happened, and never a difficulty: nothing here says why."""
+    watch = card["tone"] == "watch"
     return je.fact(
-        f"situation.{card['key']}", "situations",
-        {"good": "strength", "watch": "difficulty"}.get(card["tone"], "noticed"),
+        f"situation.{card['key']}", "situations", "strength" if card["tone"] == "good" else "noticed",
         _SITUATION.get((card["key"], card["tone"]), card["title"]), card["what_i_see"],
-        sure="wondering" if card["tone"] == "watch" else "likely", may_mean=card["what_it_may_mean"],
-        counts=[je.count(card["title"], card["part"], card["whole"], card["tone"] == "good")] if card["whole"] else [],
+        sure="likely", may_mean=card["what_it_may_mean"],
+        counts=[je.count(card["part_label"].capitalize(), card["part"], card["whole"], not watch)]
+        if card["whole"] else [],
         at=card["at"], weight=card["weight"],
-        ask=je.ask("Does it feel that way to you?", "Yes, it does", "No, not really")
-        if card["tone"] == "watch" else None)
+        ask=je.ask("Does that feel familiar?", "Yes, it does", "No, not really") if watch else None)
+
+
+# One good one is praised. "You know when a piece can stay" is not, while pieces are the work.
+_KEEPS_SAFE = ("strength.left", "strength.saved")
 
 
 def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
@@ -210,8 +240,14 @@ def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
     what he does well goes to strengths, unless its dimension would be empty.
     `earlier` is the v1 strengths list.
     """
+    from services.progress_student import is_next_idea
+
     own = _topic((objective or {}).get("topic_key"))
-    situation = next((c for c in got["cards"] if c["tone"] != "neutral"), None)
+    ids = {f["id"] for f in got["facts"]}
+    open_to_question = [c for c in got["cards"] if c["tone"] == "watch"]
+    good = [c for c in got["cards"] if c["tone"] == "good"
+            and not (c["key"] == "losing" and "judgment.keeps_playing" in ids)]
+    situation = next(iter(open_to_question + good), None)
     facts = list(got["facts"]) + ([_as_insight(situation)] if situation else [])
     chosen, strengths = [], []
     for key, _ in je.DIMENSIONS:
@@ -221,9 +257,13 @@ def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
         strengths += [f for f in mine if f["kind"] == "strength" and f not in show]
     # Never praise the very thing the page says to work on.
     strengths = [f for f in strengths if not own or _topic(f["topic"]) != own]
+    moves = [{**m, **m["once"]} if m["id"] in _KEEPS_SAFE and own == "piece_safety" and not is_next_idea(objective)
+             else m for m in got["moves"]]
+    level = [e for e in earlier if e["kind"] == "level"
+             and not (e["text"].startswith("When they slip") and "thinking.punishes" in ids)]
     return {"insights": chosen, "situation_cards": [c for c in got["cards"] if c is not situation],
-            "strong_facts": strengths, "good_moves": got["moves"], "level": [e for e in earlier if e["kind"] == "level"],
-            "moments": [e for e in earlier if e["kind"] == "moment"] if not got["moves"] else []}
+            "strong_facts": strengths, "good_moves": moves, "level": level,
+            "moments": [e for e in earlier if e["kind"] == "moment"] if not moves else []}
 
 
 def _examples_for(rows: Sequence[je.Row], most: int = 2) -> List[je.Row]:
@@ -273,7 +313,8 @@ def draw(plan: Mapping[str, Any], games: Sequence[je.Row], better: Mapping[Tuple
     by_id = {g["game_id"]: g for g in games}
 
     def show(rows: Sequence[je.Row], most: int = 2) -> List[Dict[str, Any]]:
-        return [e for e in (je.example(r, by_id.get(r["game_id"]), better_san=better.get(_key(r)))
+        return [e for e in (je.example(r, by_id.get(r["game_id"]), text=r.get("said"), good=bool(r.get("good")),
+                                       better_san=better.get(_key(r)))
                             for r in _examples_for(rows, most)) if e]
 
     dimensions = []
@@ -282,7 +323,7 @@ def draw(plan: Mapping[str, Any], games: Sequence[je.Row], better: Mapping[Tuple
         for f in plan["insights"]:
             if f["dimension"] != key:
                 continue
-            boards = show(f["at"]) if f["kind"] != "strength" else []
+            boards = show(f["at"])
             step = dict(f["next"]) if f["next"] else None
             if step and not step.get("href"):
                 step["href"] = boards[0]["href"] if boards else None
@@ -305,9 +346,10 @@ def draw(plan: Mapping[str, Any], games: Sequence[je.Row], better: Mapping[Tuple
         strengths.append({**{k: s[k] for k in ("id", "kind", "headline", "why_it_was_good", "how_we_use_it", "text")},
                           "examples": boards, "href": boards[0]["href"] if boards else None})
     for f in plan["strong_facts"]:
+        boards = show(f["at"], 3)
         strengths.append({"id": f["id"], "kind": "recurring", "headline": f["headline"], "text": f["text"],
-                          "why_it_was_good": f["may_mean"], "how_we_use_it": _USE.get(f["id"]), "examples": [],
-                          "href": None})
+                          "why_it_was_good": f["may_mean"], "how_we_use_it": _USE.get(f["id"]), "examples": boards,
+                          "href": boards[0]["href"] if boards else None})
     for i, old in enumerate(plan["level"]):
         strengths.append({"id": f"strength.level.{i}", "kind": "recurring", "headline": None, "text": old["text"],
                           "why_it_was_good": None, "how_we_use_it": None, "examples": [], "href": None})
@@ -333,7 +375,7 @@ def draw(plan: Mapping[str, Any], games: Sequence[je.Row], better: Mapping[Tuple
 def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
                development: Optional[Mapping[str, Any]], noticed: Optional[str], games_read: int,
                answers: Sequence[Mapping[str, Any]] = (), before: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    from services.progress_student import title_for
+    from services.progress_student import is_next_idea, title_for
 
     on_card = {f["id"] for f in plan["insights"]}
     rest = [f for f in got["facts"] if f["id"] not in on_card]
@@ -341,7 +383,9 @@ def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Op
     seen = {f["id"] for f in got["facts"]}
     facts = [f for f in plan["insights"] + rest if f["id"] in seen] + [c for c in cards if c["id"] not in seen]
     facts += [je.fact(m["id"], "judgment", "strength", m["headline"],
-                      f"{m['headline']}. I saw it in one of your games.", weight=1) for m in plan["good_moves"]]
+                      f"{m['headline']}. " + (m["text"] if m["kind"] == "recurring" else
+                                              "I saw it in one of your games."),
+                      weight=2.2 if m["kind"] == "recurring" else 1) for m in plan["good_moves"]]
     facts += [je.fact(f"strength.level.{i}", "judgment", "strength", "", s["text"], weight=2)
               for i, s in enumerate(plan["level"])]
     facts.sort(key=lambda f: -f["weight"])
@@ -368,7 +412,7 @@ def make_brief(plan: Mapping[str, Any], got: Mapping[str, Any], *, objective: Op
     work = None
     if objective:
         work = {"topic": objective.get("topic_key"), "title": title_for(objective),
-                "what": objective.get("what_to_do") or ""}
+                "what": objective.get("what_to_do") or "", "next_idea": is_next_idea(objective)}
     letter = (before or {}).get("note") or {}
     return {"notes": notes, "working_on": work, "games_read": games_read,
             "previous": letter.get("paragraphs") if letter.get("status") == "coach" else None}
@@ -407,7 +451,7 @@ def words_key(brief: Mapping[str, Any]) -> str:
             if not n["id"].startswith(("told.", "work."))]
     heard = [_COUNTS_RX.sub("#", n["text"]) for n in brief["notes"] if n["id"].startswith(("told.", "work."))]
     work = brief["working_on"] or {}
-    return hashlib.sha256(json.dumps([sorted(said, key=str), heard, work.get("topic"), work.get("what")],
+    return hashlib.sha256(json.dumps([sorted(said, key=str), heard, work.get("topic"), work.get("what"), *(["next"] if work.get("next_idea") else [])],
                                      default=str).encode()).hexdigest()[:16]
 
 
