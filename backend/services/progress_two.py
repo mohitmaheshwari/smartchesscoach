@@ -429,8 +429,10 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
         # carries "Open your game on ...", so the thing left to offer is the
         # place to practise what we just talked about (ad, 10 Dec).
         "next": {
-            "text": (f"Next time, {what_to_do}. " if what_to_do else "")
-                    + "The place to practise that is a game.",
+            # "that" is the thing to do differently, so without one the
+            # sentence points at nothing (ad, 10 Dec).
+            "text": (f"Next time, {what_to_do}. The place to practise that is a game."
+                     if what_to_do else "Shall we play a game?"),
             "href": "/play-with-coach-2",
             "label": "Play a game",
         },
