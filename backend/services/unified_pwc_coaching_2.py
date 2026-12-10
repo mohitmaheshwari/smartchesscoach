@@ -144,6 +144,30 @@ _BETTER_DOES = {
 }
 
 
+def _queen_out_too_soon(
+    board: chess.Board, move: chess.Move, best_san: str,
+) -> bool:
+    """The queen leaves home for nothing while most of the pieces that should
+    come first are still at home, and bringing one of them out was better."""
+    me = board.turn
+    rank = 0 if me == chess.WHITE else 7
+    home = {chess.square(file, rank): kind for file, kind in (
+        (1, chess.KNIGHT), (2, chess.BISHOP), (5, chess.BISHOP), (6, chess.KNIGHT))}
+    waiting = [s for s, kind in home.items() if board.piece_at(s) == chess.Piece(kind, me)]
+    try:
+        best = board.parse_san(best_san)
+    except ValueError:
+        return False
+    return bool(
+        board.fullmove_number <= 8
+        and move.from_square == chess.square(3, rank)
+        and board.piece_type_at(move.from_square) == chess.QUEEN
+        and not board.is_capture(move) and not board.gives_check(move)
+        and not board.is_check()
+        and len(waiting) >= 3 and best.from_square in waiting
+    )
+
+
 def better_move_words(
     fen_before: str, uci: str, eval_result: Mapping[str, Any],
 ) -> str:
@@ -155,6 +179,8 @@ def better_move_words(
     board = chess.Board(fen_before)
     best_san = str(eval_result.get("best_move") or "")
     bare = f"{best_san} was better here."
+    if _queen_out_too_soon(board, chess.Move.from_uci(uci), best_san):
+        return f"{bare} Bring out your knights and bishops before your queen."
     line_best = eval_result.get("line_best") or []
     reason = real_reason(
         fen_before, board.san(chess.Move.from_uci(uci)), best_san,

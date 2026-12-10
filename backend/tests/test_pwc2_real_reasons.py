@@ -104,6 +104,17 @@ def test_the_better_move_is_the_last_resort():
     assert said == {"kind": "better_move", "words": "e4 was better here. It puts a pawn in the middle and lets your bishop out."}
 
 
+def test_the_queen_out_too_soon():
+    import chess
+    start = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+    assert _plain(start, "d1h5", best_move="Nf3", line_played=["d6"])["words"] == (
+        "Nf3 was better here. Bring out your knights and bishops before your queen.")
+    # Not when the queen takes something, or when a pawn move was the better one.
+    assert not u._queen_out_too_soon(chess.Board(start), chess.Move.from_uci("d1h5"), "d4")
+    takes = chess.Board("rnb1kbnr/pppp1ppp/8/4p3/4P2q/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3")
+    assert not u._queen_out_too_soon(takes, chess.Move.from_uci("g1f3"), "Nc3")
+
+
 def test_the_engine_disagreeing_with_itself_says_nothing():
     import chess
     assert _plain(chess.STARTING_FEN, "e2e4", best_move="e4") is None
