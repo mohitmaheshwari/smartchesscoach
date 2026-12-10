@@ -139,6 +139,8 @@ const CoachPlay = ({ user }) => {
   const [experienceLoading, setExperienceLoading] = useState(true);
   const [unifiedHelp, setUnifiedHelp] = useState(null);
   const [unifiedHelpLoading, setUnifiedHelpLoading] = useState(false);
+  // The coach's answer to "What should I look for here?", about one position.
+  const [spokenAnswer, setSpokenAnswer] = useState(null);
   const unifiedExperience = (
     session?.experience_version === "unified_v1"
     || (!gameStarted && experienceConfig?.experience_version === "unified_v1")
@@ -157,6 +159,7 @@ const CoachPlay = ({ user }) => {
   useEffect(() => {
     setUnifiedHelp(null);
     setUnifiedHelpLoading(false);
+    setSpokenAnswer(null);
   }, [session?.session_id]);
 
   // Which setup variant to render. This read gates the whole setup screen,
@@ -3848,6 +3851,7 @@ const CoachPlay = ({ user }) => {
     }
   };
 
+  const spokenHere = spokenAnswer?.fen === currentFen ? spokenAnswer : null;
   const requestUnifiedHelp = async (action) => {
     const sessionId = session?.session_id;
     if (!sessionId || !unifiedExperience || gameMode !== "coach") return;
@@ -3857,6 +3861,7 @@ const CoachPlay = ({ user }) => {
       help_action: action,
     });
     setUnifiedHelpLoading(true);
+    setSpokenAnswer(null);
     try {
       const response = await fetch(`${API}/coach/play/help`, {
         method: "POST",
@@ -4888,9 +4893,9 @@ const CoachPlay = ({ user }) => {
               isPlayerTurn && session?.good_move?.fen === currentFen
                 ? session.good_move.text : null
             }
-            helpAnswer={unifiedHelp}
-            helpLoading={unifiedHelpLoading}
-            onDismissHelp={() => setUnifiedHelp(null)}
+            helpAnswer={spokenHere || unifiedHelp}
+            helpLoading={unifiedHelpLoading || Boolean(spokenHere?.loading)}
+            onDismissHelp={() => { setUnifiedHelp(null); setSpokenAnswer(null); }}
             onTryAnother={tryAnotherUnifiedMove}
             onPlayAnyway={playUnifiedMoveAnyway}
             onNewGame={newGame}
@@ -5016,6 +5021,7 @@ const CoachPlay = ({ user }) => {
               won={Boolean(gameOver) && gameResult === "win"}
               fen={currentFen}
               docked={unifiedExperience}
+              onSpeak={unifiedExperience ? setSpokenAnswer : undefined}
               quickAsks={unifiedExperience && !gameOver && lastCoachMoveInGame ? [{
                 label: `Why did you play ${lastCoachMoveInGame}?`,
                 onAsk: () => requestUnifiedHelp("explain_last_move"),
