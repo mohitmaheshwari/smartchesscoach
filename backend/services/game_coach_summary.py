@@ -155,6 +155,8 @@ def _extract_facts(move_evaluations: List[Dict], user_color: str) -> Dict:
             "eval_before": raw_before * sign,
             "eval_after": raw_after * sign,
             "best_move": best_move,
+            "fen_before": m.get("fen_before"),
+            "pv_after_played": m.get("pv_after_played"),
             "phase": _phase_from_move_number(move_number),
             "user_mate_after": user_mate_after,
             "user_mate_before": (mate_info.get("before") * sign) if isinstance(mate_info, dict)
@@ -360,8 +362,8 @@ def _describe_decisive_moment(profile: Dict) -> str:
     # earlier than the player's worst move — otherwise it's redundant.
     if decisive["move_number"] >= worst["move_number"] - 2:
         return ""
-    hung = _infer_hung_piece(decisive.get("san", ""), decisive.get("best_move", ""), decisive.get("cp_loss", 0))
-    if hung not in ("material", ""):
+    hung = _hung_piece(decisive)
+    if hung:
         return f"The game was really decided at move {decisive['move_number']}, when {decisive['san']} hung {hung}."
     return f"The game was really decided at move {decisive['move_number']}, when {decisive['san']} tilted the eval past recovery."
 
@@ -467,9 +469,9 @@ def _summarize_loss(profile: Dict, opening_name: str, termination: str) -> Dict:
     if profile["threw_from_winning"]:
         t = profile["throw_move"]
         peak = profile["peak_user_eval"]
-        hung = _infer_hung_piece(t.get("san", ""), t.get("best_move", ""), t.get("cp_loss", 0))
+        hung = _hung_piece(t)
         headline = "You were winning. You let it slip."
-        if hung not in ("material", ""):
+        if hung:
             subline = f"Move {t['move_number']} {t['san']} cost you {hung}."
         else:
             subline = f"Move {t['move_number']} {t['san']} gave it back."
@@ -488,9 +490,9 @@ def _summarize_loss(profile: Dict, opening_name: str, termination: str) -> Dict:
 
     # 3. Repeated blunders — 4+ single-move errors. The pattern IS the story.
     if len(blunders) >= 4:
-        hung = _infer_hung_piece(worst.get("san", ""), worst.get("best_move", ""), worst.get("cp_loss", 0))
+        hung = _hung_piece(worst)
         headline = f"{len(blunders)} single-move blunders in one game."
-        if hung not in ("material", ""):
+        if hung:
             subline = f"Worst was Move {worst['move_number']} {worst['san']} — hung {hung}."
         else:
             subline = f"Worst was Move {worst['move_number']} {worst['san']}."
@@ -509,17 +511,18 @@ def _summarize_loss(profile: Dict, opening_name: str, termination: str) -> Dict:
 
     # 4. Piece giveaway — 1 to 3 blunders, worst is a real material loss (≥ 300cp).
     if blunders and worst["cp_loss"] >= 300:
-        hung = _infer_hung_piece(worst.get("san", ""), worst.get("best_move", ""), worst.get("cp_loss", 0))
-        if hung not in ("material", ""):
+        hung = _hung_piece(worst)
+        if hung:
             headline = f"You hung {hung}."
         else:
-            headline = "Single-move blunder cost you material."
+            headline = "One move turned the game."
         subline = f"Move {worst['move_number']} {worst['san']}."
         extra = [
-            f"{worst['cp_loss'] / 100:.1f} pawns of material gone on that move",
+            f"{worst['cp_loss'] / 100:.1f} pawns of advantage gone on that move",
         ]
         if worst.get("best_move"):
-            extra.append(f"{worst['best_move']} would have saved {hung}")
+            extra.append(f"{worst['best_move']} would have saved {hung}" if hung
+                         else f"{worst['best_move']} was better")
         extra.append(
             "Position was equal before this"
             if abs(worst.get("eval_before", 0)) < 100
@@ -1197,57 +1200,38 @@ def _cp_to_pieces(cp: int) -> str:
         return "a small advantage"
 
 
-def _infer_hung_piece(played_san: str, best_san: str, cp_loss: int) -> str:
+def _hung_piece(row: Dict) -> str:
+    """The piece this move lost, when the board proves it, else "".
+
+    It used to be guessed from the notation: whichever kind of piece the better
+    move would have used was taken to be the one lost. A game that lost a
+    knight, a rook and a queen was told "You hung a bishop", because one of
+    the better moves was Bf4.
     """
-    Name what the user just lost. Used to turn generic "you gave away material"
-    into specific "you hung your queen."
-
-    Strategy: when the best move and the played move are DIFFERENT piece types,
-    the best move almost always saves the piece that was under attack — so the
-    first char of the best-move SAN tells us which piece was meant to be saved.
-    When the pieces match (or no best_move), fall back on cp_loss magnitude.
-    """
-    def _piece_letter(san: str) -> str:
-        if not san:
-            return ""
-        s = san.lstrip("O").lstrip("-")  # strip castling noise
-        if not s:
-            return ""
-        return s[0] if s[0].isupper() else "P"
-
-    played_piece = _piece_letter(played_san)
-    best_piece = _piece_letter(best_san)
-    names = {
-        "Q": "your queen",
-        "R": "a rook",
-        "B": "a bishop",
-        "N": "a knight",
-        "P": "a pawn",
-    }
-
-    # If the best move is a CAPTURE (contains 'x'), the user missed an
-    # opportunity to take opponent material — they did NOT hang a piece of
-    # their own. Returning a piece name here would mislead: e.g. best=Nxc3
-    # vs played=Bd6 would say "cost you a knight" when the user actually
-    # missed capturing opponent's knight. Return empty so callers fall
-    # back to the "gave it back" phrasing instead of "cost you X".
-    best_is_capture = "x" in (best_san or "")
-    played_is_capture = "x" in (played_san or "")
-    if best_is_capture and not played_is_capture:
+    values = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+    names = {chess.KNIGHT: "a knight", chess.BISHOP: "a bishop",
+             chess.ROOK: "a rook", chess.QUEEN: "your queen"}
+    line = row.get("pv_after_played") or []
+    if not row.get("fen_before") or not line:
         return ""
-
-    if best_piece and played_piece and best_piece != played_piece:
-        return names.get(best_piece, "material")
-
-    # Fallback — cp_loss bands. A hung queen usually shows ~700+; a minor
-    # piece with some positional compensation can land around 300-500.
-    if cp_loss >= 700:
-        return "your queen"
-    if cp_loss >= 400:
-        return "a major piece"
-    if cp_loss >= 250:
-        return "a piece"
-    return "material"
+    try:
+        board = chess.Board(row["fen_before"])
+        move = board.parse_san(row["san"])
+        won = values.get(board.piece_type_at(move.to_square), 0)
+        board.push(move)
+        reply = board.parse_san(str(line[0]))
+        lost = board.piece_type_at(reply.to_square)
+        if lost not in names:
+            return ""
+        board.push(reply)
+        back = 0
+        if len(line) > 1:
+            answer = board.parse_san(str(line[1]))
+            if answer.to_square == reply.to_square:
+                back = values.get(board.piece_type_at(answer.to_square), 0)
+    except (ValueError, AssertionError):
+        return ""
+    return names[lost] if values[lost] - won - back >= 2 else ""
 
 
 def _get_phase(move_index: int) -> str:
