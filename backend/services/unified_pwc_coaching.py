@@ -60,6 +60,17 @@ _DESCRIBES_THE_MOVE = ("r_fallback", "r15_", "r16_", "r03_")
 _CRITICISES_THE_MOVE = ("r12_", "r_tier3")
 
 
+# "Kf2 was a mistake. g3 was better." is a verdict with nothing to learn in it,
+# and a pin somewhere else on the board in front of it does not change that.
+_ONLY_A_VERDICT = re.compile(
+    r"(?:Your \w+ on [a-h][1-8] is pinned to your \w+ by [^.]+\. )?"
+    r"\S+ was an? (?:\w+ )?(?:mistake|blunder|inaccuracy)\.(?: \S+ was better\.)?")
+
+
+def _gives_no_reason(text: str) -> bool:
+    return bool(_ONLY_A_VERDICT.fullmatch(text.strip()))
+
+
 def _worth_saying(caption: Mapping[str, Any], quality: str) -> bool:
     """Whether this tells the student anything they did not just do themselves.
 
@@ -67,10 +78,51 @@ def _worth_saying(caption: Mapping[str, Any], quality: str) -> bool:
     is the student's own move read back to them. On a small slip only a sentence
     that says what was wrong is worth their attention.
     """
+    if _gives_no_reason(str(caption.get("caption") or "")):
+        return False
     rule = str(caption.get("rule_name") or "").lower()
     if quality == "inaccuracy":
         return rule.startswith(_CRITICISES_THE_MOVE)
     return not rule.startswith(_DESCRIBES_THE_MOVE)
+
+
+def real_reason_words(
+    fen_before: str, uci: str, eval_result: Mapping[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """What went wrong with a move just played, proved on the board, or None.
+
+    The reasons are the game review's (services/card_reason.py). It may say
+    which move was better; in a live game that stays unsaid, so the reasons
+    that only make sense with the better move in them are left out.
+    """
+    from services.card_reason import real_reason
+
+    board = chess.Board(fen_before)
+    played_san = board.san(chess.Move.from_uci(uci))
+    best_san = eval_result.get("best_move") or ""
+    reason = real_reason(
+        fen_before, played_san, best_san,
+        eval_result.get("line_played") or [], eval_result.get("line_best") or [],
+    )
+    kind = (reason or {}).get("kind")
+    if kind in {"reply_wins", "left_hanging", "trapped"}:
+        words = re.sub(r"^It (lets|blocks)\b", r"That \1", reason["played"])
+    elif kind == "better_takes":
+        prize = re.search(r"the \w+ on [a-h][1-8]", reason["better"])
+        if not prize:
+            return None
+        free = "for free" if "can't take back" in reason["better"] else "and you come out ahead"
+        words = f"Look back one move: you could take {prize.group(0)} {free}."
+    elif kind == "keeps_pin":
+        pin = re.search(r"keeps (their .+?) pinned to the (\w+)", reason["better"])
+        if not pin:
+            return None
+        words = f"{pin.group(1).capitalize()} was pinned to the {pin.group(2)}. Now it is free again."
+    else:
+        return None
+    if best_san and best_san.rstrip("+#") in words:
+        return None
+    return {"kind": kind, "words": words}
 
 
 def _history_san(move_history: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -186,6 +238,7 @@ def select_unified_decision(
     user_color: str,
     user_rating: int,
     coaching_context: Mapping[str, Any] | None,
+    reason: Mapping[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Choose at most one visible action for one pending move."""
     silent = {
@@ -197,7 +250,7 @@ def select_unified_decision(
         "concept_key": None,
         "focus_match": False,
     }
-    if game_mode != "coach" or not eval_valid or not caption.get("verified"):
+    if game_mode != "coach" or not eval_valid:
         return silent
 
     from services.realtime_coaching_feedback import _classify_move_quality
@@ -223,14 +276,27 @@ def select_unified_decision(
     # is falling apart is not left alone with it.
     limit = MAX_NONCRITICAL_PER_WINDOW + (1 if quality == "blunder" else 0)
     if (
-        quality in {"inaccuracy", "mistake", "blunder"}
-        and bool(caption.get("has_teaching_content"))
-        and _worth_saying(caption, quality)
-        and recent_noncritical < limit
+        quality not in {"inaccuracy", "mistake", "blunder"}
+        or recent_noncritical >= limit
     ):
-        layer = "advisory"
-    else:
         return {**silent, "move_quality": quality}
+    if not (
+        caption.get("verified")
+        and caption.get("has_teaching_content")
+        and _worth_saying(caption, quality)
+    ):
+        # The caption has nothing to teach here. Say the real reason instead.
+        if not reason:
+            return {**silent, "move_quality": quality}
+        return {
+            **silent,
+            "layer": "advisory",
+            "text": reason["words"],
+            "move_quality": quality,
+            "proof": {"caption_verified": True, "board_verified": True,
+                      "rule_name": f"reason_{reason['kind']}"},
+        }
+    layer = "advisory"
 
     primary = (coaching_context or {}).get("primary_focus") or {}
     category = caption.get("category")
@@ -704,7 +770,13 @@ async def evaluate_unified_pending(
             move_history=session_doc.get("move_history") or [],
         ),
     )
+    try:
+        reason = real_reason_words(fen_before, uci, eval_result)
+    except Exception as error:
+        logger.warning("[unified] no reason for this move: %s", str(error)[:160])
+        reason = None
     decision = select_unified_decision(
+        reason=reason,
         game_mode=str(session_doc.get("game_mode") or "coach"),
         eval_result=eval_result,
         eval_valid=eval_valid,
