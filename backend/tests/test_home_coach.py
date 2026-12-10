@@ -451,7 +451,18 @@ def test_a_different_choice_needs_the_students_own_evidence():
     assert hc.check({**say, "because": "e1"}, b)[0]
 
 
+def test_the_first_release_is_the_rules_alone(db, monkeypatch):
+    student(db); with_game(db, days=9); with_mistake(db)
+    monkeypatch.setattr(hc, "_start", lambda *a: pytest.fail("the AI was asked"))
+    got = home(db)
+    assert got["decided_by"] == "plain" and got["updating"] is False
+    last = db.users.rows[0]["home_coach"]["last"]                               # an answer left from before is not used
+    db.users.rows[0]["home_coach"]["ai"] = {"id": "watch", "key": last["key"], "why": "x", "greeting": "y"}
+    assert home(db)["decided_by"] == "plain"
+
+
 def test_the_ais_pick_stands_until_something_happens(db, monkeypatch):
+    monkeypatch.setattr(hc, "USE_AI", True)
     student(db); with_game(db, days=9); with_mistake(db)
     started = []
     monkeypatch.setattr(hc, "_start", lambda _db, uid, key, brief: started.append((key, brief)) or True)

@@ -37,6 +37,10 @@ VERSION = "home_coach.v1"
 FIELD = "home_coach"
 MODEL = os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
 EFFORT = os.environ.get("HOME_COACH_EFFORT", "low")
+# The first release chooses by the plain rules. Tried twice on made-up students
+# (scripts/home_ai_trial.py): of the last 11 the AI agreed with the rules on 9,
+# had one answer rejected, and its wording was no better. Turn on to try again.
+USE_AI = False
 VISIT_GAP = timedelta(minutes=30)        # away this long and it's a new visit
 LONG_AWAY = timedelta(days=7)
 TRY_AGAIN_S = 3600.0
@@ -411,7 +415,7 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
     key = _key(options, events, focus, opened)
 
     # --- the AI's pick, when it has looked at exactly this ---
-    saved = state.get("ai") or {}
+    saved = (state.get("ai") or {}) if USE_AI else {}
     mine = next((o for o in fair_choices(options, events, now) if o["id"] == saved.get("id")), None) if saved.get("key") == key else None
     choice = dict(mine or plain)
     decided_by = "coach" if mine else "plain"
@@ -432,7 +436,7 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
         choice["why"] = f"Still this one. {choice['why']}"
 
     updating = False
-    if may_write and not mine and len(options) > 1 and stage == "ready":
+    if USE_AI and may_write and not mine and len(options) > 1 and stage == "ready":
         updating = _start(db, user_id, key, _brief(options, events, focus, was, opened, now))
     if may_write:
         keep: Dict[str, Any] = {"seen_at": now.isoformat()}
