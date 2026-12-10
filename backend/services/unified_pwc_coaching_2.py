@@ -1262,7 +1262,14 @@ def build_unified_postgame_summary(
     the row is written when the game is finished, so the page offers the link
     when it is really there and says nothing when it is not (ad, 10 Dec).
     """
-    review = {"label": "Look at this game", "href": review_href} if review_href else None
+    def offer(step_href: Optional[str]) -> Optional[Dict[str, Any]]:
+        """The game itself, under the button -- unless the button already
+        opens it. Two ways onto one page is one of them too many (ad, 10 Dec).
+        """
+        if not review_href or review_href == step_href:
+            return None
+        return {"label": "Look at this game", "href": review_href}
+
     coaching_context = student_view_of_context(
         session_doc.get("coaching_context")
     ) or {}
@@ -1280,7 +1287,7 @@ def build_unified_postgame_summary(
                 "label": "Review the game",
                 "href": review_href or "/lab",
             },
-            "review": review,
+            "review": offer(review_href or "/lab"),
             "evidence": {
                 "verified_moments": 0,
                 "focus_moments": 0,
@@ -1300,6 +1307,7 @@ def build_unified_postgame_summary(
     story, detail = _closing_words(session_doc, turning)
     instruction = str(primary.get("instruction_text") or "").strip()
     detail = detail or instruction or None
+    step = str(next_action.get("href") or review_href or "/lab")
     return {
         "focus_label": focus_label,
         "story": story,
@@ -1315,11 +1323,12 @@ def build_unified_postgame_summary(
         ),
         "next_action": {
             "label": str(next_action.get("label") or "Review the game"),
-            "href": str(next_action.get("href") or review_href or "/lab"),
+            "href": step,
         },
         # Beside whatever the plan says to do next, the game he has just
-        # played. Absent when it has not been written yet.
-        "review": review,
+        # played. Absent when it has not been written yet, and absent when
+        # the button above is already that same review.
+        "review": offer(step),
         "evidence": {
             "verified_moments": len(decisions),
             "focus_moments": focus_moments,

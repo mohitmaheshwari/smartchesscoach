@@ -124,15 +124,34 @@ def test_no_review_is_offered_while_the_game_is_not_written():
     assert _words([])["review"] is None
 
 
-def test_the_review_offered_is_this_game():
-    summary = coach.build_unified_postgame_summary(
-        session_doc=_game([]), review_href="/game/coach_abc123")
-    assert summary["review"] == {"label": "Look at this game",
-                                 "href": "/game/coach_abc123"}
-
-
 def test_an_uncoached_game_is_reviewed_where_it_was_played_too():
     summary = coach.build_unified_postgame_summary(
         session_doc=dict(_game([]), game_mode="play"), review_href="/game/coach_abc123")
-    assert summary["review"]["href"] == "/game/coach_abc123"
     assert summary["next_action"]["href"] == "/game/coach_abc123"
+    # And it is offered once: the button above is already that review.
+    assert summary["review"] is None
+
+
+def test_the_review_is_not_offered_twice_when_there_is_no_plan():
+    """With no plan the button falls back to this game's review, so the link
+    under it would open the page the button opens (ad, 10 Dec)."""
+    summary = coach.build_unified_postgame_summary(
+        session_doc=_game([]), review_href="/game/coach_abc123")
+    assert summary["next_action"]["href"] == "/game/coach_abc123"
+    assert summary["review"] is None
+
+
+def test_the_review_is_offered_beside_a_plan_that_goes_somewhere_else():
+    with_plan = dict(_game([]), coaching_context={
+        "schema_version": coach.COACHING_CONTEXT_SCHEMA_VERSION
+        if hasattr(coach, "COACHING_CONTEXT_SCHEMA_VERSION") else "ccv1",
+        "state": "primary_only",
+        "primary_focus": {"label": "Keeping your pieces safe", "topic_key": "piece_safety"},
+        "next_action": {"type": "practice", "label": "Practise this",
+                        "href": "/training/pattern/piece_safety"},
+    })
+    summary = coach.build_unified_postgame_summary(
+        session_doc=with_plan, review_href="/game/coach_abc123")
+    assert summary["next_action"]["href"] == "/training/pattern/piece_safety"
+    assert summary["review"] == {"label": "Look at this game",
+                                 "href": "/game/coach_abc123"}
