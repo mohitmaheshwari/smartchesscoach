@@ -672,6 +672,21 @@ async def get_coach_play_experience(
     return await build_experience_config(db, user.user_id)
 
 
+@router.get("/welcome")
+async def get_coach_welcome(user: User = Depends(get_current_user)):
+    """What the coach says on the second page before a game; often nothing."""
+    from routes.page_two import require_page_two
+
+    await require_page_two(user)
+    global db
+    if db is None:
+        raise HTTPException(status_code=500, detail="Database not initialized")
+
+    from services.pwc2_welcome import last_finished_game, welcome_words
+
+    return {"words": welcome_words(await last_finished_game(db, user.user_id))}
+
+
 @router.get("/history")
 async def get_coach_play_history(
     user: User = Depends(get_current_user),

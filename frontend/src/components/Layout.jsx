@@ -261,6 +261,14 @@ const Layout = ({ children, user, fullBleed = false }) => {
     (href === '/admin' && location.pathname.startsWith('/admin')) ||
     (href === '/review' && location.pathname.startsWith('/review'));
 
+  /* The first Play with Coach is a gold call to action, so it reads as the
+     selected item wherever you are. On the second coach page that makes two
+     things look current at once and the wrong one look chosen (4b, 10 Dec).
+     On that page it is drawn as an ordinary link instead, so the only thing
+     wearing the accent is the page you are on. Home needs no such care: it
+     matches its own path exactly, so /home-2 leaves it alone. */
+  const onCoachTwo = location.pathname === '/play-with-coach-2';
+
   const isReviewer = !!user?.is_reviewer;
 
   const handleLogout = async () => {
@@ -354,9 +362,11 @@ const Layout = ({ children, user, fullBleed = false }) => {
           <div className={`pt-5 ${sidebarCollapsed ? 'px-0' : 'px-0'}`}>
             <Link to="/play-with-coach">
               <div
-                className={`experience-coach-cta relative w-full flex items-center gap-2.5 px-3 py-3 rounded-xl transition-all duration-200 text-black font-semibold hover:scale-[1.02] active:scale-[0.98] ${
+                className={`relative w-full flex items-center gap-2.5 px-3 py-3 rounded-xl transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
                   sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
-                }`}
+                } ${onCoachTwo
+                  ? 'text-muted-foreground hover:text-foreground hover:bg-white/5'
+                  : 'experience-coach-cta text-black font-semibold'}`}
                 data-testid="nav-play-coach"
                 title={sidebarCollapsed ? "Play with Coach" : undefined}
               >
@@ -365,7 +375,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
               </div>
             </Link>
             {homeTwo && (
-              <Link to="/home-2">
+              <Link to="/home-2" aria-current={location.pathname === '/home-2' ? 'page' : undefined}>
                 <div
                   className={`mt-2 w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] transition-all duration-200 ${
                     sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
@@ -379,7 +389,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
               </Link>
             )}
             {playTwo && (
-              <Link to="/play-with-coach-2">
+              <Link to="/play-with-coach-2" aria-current={onCoachTwo ? 'page' : undefined}>
                 <div
                   className={`mt-2 w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] transition-all duration-200 ${
                     sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
@@ -572,7 +582,12 @@ const Layout = ({ children, user, fullBleed = false }) => {
                 ); })}
                 <div className="border-t border-border my-2" />
                 <Link to="/play-with-coach" onClick={() => setMobileMenuOpen(false)}>
-                  <Button className="experience-coach-cta w-full justify-start gap-3 text-black font-semibold hover:opacity-90 border-0">
+                  <Button
+                    variant={onCoachTwo ? "ghost" : undefined}
+                    className={`w-full justify-start gap-3 ${onCoachTwo
+                      ? ''
+                      : 'experience-coach-cta text-black font-semibold hover:opacity-90 border-0'}`}
+                  >
                     <Swords className="w-4 h-4" /> Play with Coach
                   </Button>
                 </Link>
@@ -650,7 +665,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
           })}
           <Link
             to="/play-with-coach"
-            className={`experience-mobile-coach ${location.pathname === '/play-with-coach' ? 'is-active' : ''}`}
+            className={`experience-mobile-coach ${location.pathname === '/play-with-coach' ? 'is-active' : ''} ${onCoachTwo ? 'opacity-60' : ''}`}
             aria-current={location.pathname === '/play-with-coach' ? 'page' : undefined}
           >
             <Swords aria-hidden="true" />
