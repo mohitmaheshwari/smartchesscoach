@@ -45,6 +45,7 @@ import PredictMovePanel from "@/components/coach/PredictMovePanel";
 import RateMovePanel from "@/components/coach/RateMovePanel";
 import SessionReflectionCard from "@/components/coach/SessionReflectionCard";
 import "@/styles/pwc-theme.css";
+import "@/styles/pwc-room.css";
 
 // KILL-SWITCHES (2026-06-11): the "withhold the reveal after /move applied it" approach LEAKS — the
 // coach move shows on the board + in the COACH PLAYED sidebar while the panel still asks you to predict
@@ -129,6 +130,16 @@ const CoachPlay = ({ user }) => {
     session?.experience_version === "unified_v1"
     || (!gameStarted && experienceConfig?.experience_version === "unified_v1")
   );
+
+  // Manrope and Newsreader, self-hosted. The same link the first lesson adds.
+  useEffect(() => {
+    const href = "/fonts/fonts.css";
+    if (!unifiedExperience || document.querySelector(`link[href="${href}"]`)) return;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    document.head.appendChild(link);
+  }, [unifiedExperience]);
 
   useEffect(() => {
     setUnifiedHelp(null);
@@ -4432,6 +4443,10 @@ const CoachPlay = ({ user }) => {
     );
   }
 
+  const lastCoachMoveInGame = [...(session?.move_history || [])]
+    .reverse()
+    .find((entry) => entry?.by === "coach")?.move;
+
   // Game screen
   console.log("[CoachPlay] RENDERING - gameMode IS:", gameMode, "gameStarted:", gameStarted);
   return (
@@ -4553,7 +4568,7 @@ const CoachPlay = ({ user }) => {
           by overriding the shadcn CSS vars — scoped to PWC only. The shell below
           is responsive: two-column on desktop, board + coach bottom-sheet on
           mobile/tablet. Teaching logic in the child components is unchanged. */}
-      <div className="experience-page experience-pwc-page pwc-root flex flex-col flex-1 min-h-0">
+      <div className={`experience-page experience-pwc-page pwc-root flex flex-col flex-1 min-h-0${unifiedExperience ? " pwc-unified" : ""}`}>
       {/* The "Play with Coach / 15+10 / you - white" strip used to sit here in
           its own 44px band inside a max-w-[1320px] centred container. The
           reference layout has no such band: who you are playing, the time
@@ -4685,12 +4700,10 @@ const CoachPlay = ({ user }) => {
             gameOver={gameOver}
             gameResult={gameResult}
             summary={summary}
-            canExplainLastMove={Boolean(
-              session?.move_history?.some((entry) => entry?.by === "coach")
-            )}
+            moveHistory={session?.move_history}
+            userColor={selectedColor}
             helpAnswer={unifiedHelp}
             helpLoading={unifiedHelpLoading}
-            onAskCoach={requestUnifiedHelp}
             onDismissHelp={() => setUnifiedHelp(null)}
             onTryAnother={tryAnotherUnifiedMove}
             onPlayAnyway={playUnifiedMoveAnyway}
@@ -4815,6 +4828,12 @@ const CoachPlay = ({ user }) => {
               onOpenChange={(next) => (next ? openChat() : setChatOpen(false))}
               gameOver={Boolean(gameOver)}
               fen={currentFen}
+              docked={unifiedExperience}
+              quickAsks={unifiedExperience && !gameOver && lastCoachMoveInGame ? [{
+                label: `Why did you play ${lastCoachMoveInGame}?`,
+                onAsk: () => requestUnifiedHelp("explain_last_move"),
+                disabled: unifiedHelpLoading,
+              }] : []}
             />
           )}
           </div>

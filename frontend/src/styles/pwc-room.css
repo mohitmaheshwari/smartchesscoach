@@ -1,0 +1,286 @@
+/* Play with Coach, the new game screen (experience unified_v1 only).
+   Board and coach are one centred block; everything here is scoped to
+   .pwc-unified so the old screen keeps its own look.
+   Colours: HOME_PROGRESS_SPEC part F1, same values as Home's coach palette. */
+
+.pwc-root.pwc-unified {
+  --background: 42 36% 95%;          /* warm ivory  #F6F3EC */
+  --foreground: 220 25% 12%;         /* ink         #171C26 */
+  --card: 0 0% 100%;
+  --card-foreground: 220 25% 12%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 25% 12%;
+  --primary: 233 72% 50%;            /* royal cobalt #263CDB */
+  --primary-foreground: 0 0% 100%;
+  --secondary: 41 28% 89%;           /* parchment   #EAE5DA */
+  --secondary-foreground: 220 25% 12%;
+  --muted: 41 28% 92%;
+  --muted-foreground: 218 9% 36%;    /* #555B65 */
+  --accent: 226 100% 93%;            /* periwinkle  #D9E2FF */
+  --accent-foreground: 220 25% 12%;
+  --border: 40 16% 82%;              /* #D8D3C9 */
+  --input: 40 16% 82%;
+  --ring: 233 72% 50%;
+  --room-speech: 226 100% 96%;
+  --room-jade: 165 72% 28%;          /* #147D64 */
+  --room-copper: 18 55% 52%;         /* #C86B43 */
+  font-family: 'Manrope VF', 'Manrope', system-ui, sans-serif;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+
+.dark .pwc-root.pwc-unified {
+  --background: 220 40% 10%;         /* midnight navy #101725 */
+  --foreground: 42 36% 95%;
+  --card: 220 34% 14%;
+  --card-foreground: 42 36% 95%;
+  --popover: 220 34% 14%;
+  --popover-foreground: 42 36% 95%;
+  --primary: 226 86% 72%;            /* cobalt lifted: 2:1 on navy otherwise */
+  --primary-foreground: 220 40% 10%;
+  --secondary: 220 28% 20%;
+  --secondary-foreground: 42 36% 95%;
+  --muted: 220 28% 18%;
+  --muted-foreground: 220 14% 72%;
+  --accent: 226 36% 24%;
+  --accent-foreground: 42 36% 95%;
+  --border: 220 22% 26%;
+  --input: 220 22% 26%;
+  --ring: 226 86% 72%;
+  --room-speech: 226 36% 20%;
+  --room-jade: 165 48% 56%;
+  --room-copper: 18 70% 66%;
+}
+
+/* ── Name bars above and below the board ── */
+.pwc-room-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 48px;
+  padding: 0.25rem 0.25rem;
+}
+.pwc-room-who {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+.pwc-room-dot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 999px;
+  border: 2px solid hsl(var(--border));
+}
+.pwc-room-dot[data-color="white"] { background: #fff; }
+.pwc-room-dot[data-color="black"] { background: #171c26; }
+.pwc-room-bar[data-active="true"] .pwc-room-dot {
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.35);
+  border-color: hsl(var(--primary));
+}
+.pwc-room-turn {
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: hsl(var(--primary-foreground));
+  background: hsl(var(--primary));
+  white-space: nowrap;
+}
+.pwc-room-clock {
+  padding: 0.25rem 0.7rem;
+  border-radius: 0.6rem;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pwc-room-bar[data-active="true"] .pwc-room-clock {
+  border-color: hsl(var(--primary));
+}
+.pwc-room-tools { display: flex; align-items: center; gap: 0.5rem; }
+.pwc-room-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 0.8rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.7rem;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.pwc-room-tool:hover { background: hsl(var(--accent)); }
+.pwc-room-tool:focus-visible,
+.pwc-room-chip:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+/* ── The coach ── */
+.pwc-room-panel { display: flex; flex-direction: column; gap: 1rem; padding: 1.25rem; }
+.pwc-room-head { display: flex; align-items: center; gap: 0.75rem; }
+.pwc-room-face {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 999px;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  font-size: 1.65rem;
+  line-height: 1;
+}
+.pwc-room-name { font-size: 0.9375rem; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.pwc-room-now { font-size: 1.25rem; font-weight: 800; line-height: 1.2; }
+.pwc-room-now[data-mine="true"] { color: hsl(var(--primary)); }
+
+.pwc-room-speech {
+  position: relative;
+  padding: 1.1rem 1.2rem;
+  border-radius: 1rem;
+  background: hsl(var(--room-speech));
+}
+.pwc-room-speech::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 1.45rem;
+  border: 8px solid transparent;
+  border-top: 0;
+  border-bottom-color: hsl(var(--room-speech));
+}
+.pwc-room-speech[data-kind="stop"] { background: hsl(var(--room-copper) / 0.14); }
+.pwc-room-speech[data-kind="stop"]::before { border-bottom-color: transparent; }
+.pwc-room-words {
+  font-family: 'Newsreader VF', 'Newsreader', Georgia, serif;
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+.pwc-room-words + .pwc-room-words { margin-top: 0.6rem; }
+.pwc-room-small { font-size: 0.9375rem; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+.pwc-room-today { font-size: 0.9375rem; line-height: 1.45; color: hsl(var(--muted-foreground)); }
+.pwc-room-today strong { color: hsl(var(--foreground)); font-weight: 700; }
+
+.pwc-room-moves {
+  margin-top: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.9rem;
+  overflow: hidden;
+}
+.pwc-room-movehead, .pwc-room-moves li {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  padding: 0.4rem 1rem;
+}
+.pwc-room-movehead {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted));
+}
+.pwc-room-moves ol { max-height: 15rem; overflow-y: auto; }
+.pwc-room-moves li { font-size: 1rem; font-weight: 600; }
+.pwc-room-moves li + li { border-top: 1px solid hsl(var(--border) / 0.6); }
+.pwc-room-moves li[data-last="true"] { background: hsl(var(--accent) / 0.55); }
+
+/* ── Asking ── */
+.pwc-room-ask { flex: none; border-top: 1px solid hsl(var(--border)); padding: 0.9rem 1.25rem 1.1rem; }
+.pwc-room-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+.pwc-room-chip {
+  min-height: 44px;
+  padding: 0 0.95rem;
+  border: 1px solid hsl(var(--primary) / 0.4);
+  border-radius: 999px;
+  background: hsl(var(--card));
+  color: hsl(var(--primary));
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.pwc-room-chip:hover { background: hsl(var(--accent)); }
+.pwc-room-chip:disabled { opacity: 0.55; }
+
+@media (max-width: 1023px) {
+  .pwc-unified .pwc-coach-col { background: hsl(var(--card)); }
+  .pwc-unified .pwc-room-bar { min-height: 44px; }
+  .pwc-unified .pwc-room-clock { font-size: 1rem; padding: 0.2rem 0.55rem; }
+  .pwc-unified .pwc-room-tools { gap: 0.35rem; }
+  .pwc-unified .pwc-room-tool { padding: 0 0.6rem; }
+  .pwc-unified .pwc-room-tool span { display: none; }
+  /* The app header has its own sound button. */
+  .pwc-unified .pwc-room-sound { display: none; }
+  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-moves { display: none; }
+  .pwc-unified { --pwc-sheet-full: min(86dvh, calc(100dvh - 10.5rem)); }
+  .pwc-root.pwc-unified { background: none; }
+  /* The app's page gutter (index.css) is worth a bigger board here. */
+  .pwc-unified .pwc-shell { margin-inline: -1rem; }
+  .experience-v1 .pwc-unified.experience-pwc-page .pwc-shell { background: none; }
+  .pwc-unified .pwc-board-col > div { padding: 4px 8px; justify-content: flex-start; }
+  .pwc-unified .pwc-board-col > div > div { max-width: min(100%, calc(100dvh - 440px + 2rem)); }
+  .pwc-unified .pwc-room-panel { gap: 0.6rem; padding: 0.25rem 1rem 0.5rem; }
+  .pwc-unified .pwc-room-words { font-size: 1.125rem; line-height: 1.35; }
+  .pwc-unified .pwc-room-speech { padding: 0.65rem 0.85rem; }
+  .pwc-unified .pwc-room-ask { padding: 0.5rem 1rem 0.6rem; }
+  /* Resting, the sheet holds the coach's words and the box to answer in. */
+  .pwc-unified { --pwc-sheet-peek: min(236px, 30vh); }
+  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open):not(.pwc-sheet-hold) .pwc-room-head,
+  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-chips,
+  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-today { display: none; }
+  .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-speech::before { display: none; }
+  .pwc-unified .pwc-sheet-hold [data-testid="coach-chat"] { display: none; }
+}
+
+/* ── Desktop: one centred block, coach beside the board ── */
+@media (min-width: 1280px) {
+  .pwc-unified .pwc-room-words { font-size: 1.625rem; }
+}
+@media (min-width: 1024px) {
+  .pwc-unified { container-type: inline-size; justify-content: center; }
+  .pwc-unified .pwc-shell {
+    --room-coach: clamp(300px, 27cqw, 430px);
+    --room-gap: clamp(16px, 2cqw, 32px);
+    --room-bar: 40px;
+    --room-board: max(300px, min(
+      calc(100dvh - 176px),
+      calc(100cqw - var(--room-coach) - var(--room-gap) - var(--room-bar) - 56px)
+    ));
+    height: auto;
+    justify-content: center;
+    align-items: stretch;
+    gap: var(--room-gap);
+    padding: 16px 24px;
+    background: none !important;
+  }
+  .pwc-unified .pwc-board-col {
+    flex: 0 0 auto;
+    width: calc(var(--room-board) + var(--room-bar) + 8px);
+    overflow: visible;
+  }
+  .pwc-unified .pwc-board-col > div { padding: 0; overflow: visible; }
+  .pwc-unified .pwc-board-col > div > div { max-width: none; }
+  .experience-v1 .pwc-unified.experience-pwc-page .pwc-coach-col {
+    /* Takes the board's height instead of setting its own. */
+    contain: size;
+    flex: 0 0 var(--room-coach);
+    width: var(--room-coach);
+    max-height: none;
+    border: 1px solid hsl(var(--border));
+    border-radius: 1.25rem;
+    background: hsl(var(--card));
+    box-shadow: 0 18px 48px hsl(220 25% 12% / 0.08);
+  }
+}

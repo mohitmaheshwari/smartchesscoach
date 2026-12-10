@@ -18,7 +18,14 @@ const STARTERS = {
   over: ["Where did this game go wrong?", "What should I work on next?"],
 };
 
-const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => {
+/**
+ * `docked` (the new game screen): the box to ask in is always there, under the
+ * coach's words, and the conversation opens above it. `quickAsks` are extra
+ * one-tap questions: [{ label, onAsk, disabled }].
+ */
+const CoachChat = ({
+  sessionId, open, onOpenChange, gameOver = false, fen, docked = false, quickAsks = [],
+}) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -40,10 +47,10 @@ const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => 
 
   useEffect(() => {
     // Desktop only: on a phone this would throw the keyboard over the board.
-    if (open && window.matchMedia?.("(min-width: 1024px)").matches) {
+    if (open && !docked && window.matchMedia?.("(min-width: 1024px)").matches) {
       inputRef.current?.focus();
     }
-  }, [open]);
+  }, [open, docked]);
 
   const ask = async (text) => {
     const question = (text ?? input).trim();
@@ -54,6 +61,7 @@ const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => 
       .slice(-6)
       .map(({ role, content }) => ({ role, content }));
     setInput("");
+    if (docked) onOpenChange?.(true);
     setSending(true);
     setMessages((prev) => [...prev, { role: "user", content: question }]);
 
@@ -90,7 +98,8 @@ const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => 
     }
   };
 
-  if (!open) {
+  const log = messages.length > 0 || sending;
+  if (!open && !docked) {
     return (
       <button
         type="button"
@@ -106,96 +115,121 @@ const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => 
 
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col border-t border-border lg:h-[56%] lg:flex-none"
+      className={docked
+        ? `flex min-h-0 flex-col ${log ? "flex-1 border-t border-border" : "flex-none"}`
+        : "flex min-h-0 flex-1 flex-col border-t border-border lg:h-[56%] lg:flex-none"}
       aria-label="Ask your coach"
       data-testid="coach-chat"
     >
-      <div className="flex flex-none items-center justify-between pl-4 pr-1.5 pt-1">
-        <p className="text-sm font-semibold text-foreground">Ask your coach</p>
-        <button
-          type="button"
-          onClick={() => onOpenChange(false)}
-          className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Close"
-          data-testid="coach-chat-close"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+      {!docked && (
+        <div className="flex flex-none items-center justify-between pl-4 pr-1.5 pt-1">
+          <p className="text-sm font-semibold text-foreground">Ask your coach</p>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Close"
+            data-testid="coach-chat-close"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
-      <div
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3"
-        role="log"
-        aria-live="polite"
-      >
-        {messages.length === 0 && (
-          <div className="space-y-2">
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              Ask about this game, or about your chess.
+      {(!docked || log) && (
+        <div
+          className={`min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3 ${docked ? "pt-3" : ""}`}
+          role="log"
+          aria-live="polite"
+        >
+          {!docked && messages.length === 0 && (
+            <div className="space-y-2">
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Ask about this game, or about your chess.
+              </p>
+              <div className="flex flex-col items-start gap-2">
+                {STARTERS[gameOver ? "over" : "playing"].map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    onClick={() => ask(starter)}
+                    className="min-h-[44px] rounded-control border border-border px-3.5 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    data-testid="coach-chat-starter"
+                  >
+                    {starter}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map((msg, index) =>
+            msg.role === "user" ? (
+              <p
+                key={index}
+                className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-3.5 py-2 text-sm leading-relaxed text-foreground"
+              >
+                {msg.content}
+              </p>
+            ) : (
+              <div key={index} className="max-w-[92%]" data-testid="coach-chat-answer">
+                <p className="group break-words text-body leading-relaxed text-foreground">
+                  {msg.content}
+                  {!msg.failed && (
+                    <InlineFlag
+                      section="coach_chat_response"
+                      flaggedText={msg.content}
+                      context={{
+                        source: "play_with_coach",
+                        sessionId,
+                        fen: msg.fen || "",
+                        component: "CoachChat",
+                      }}
+                    />
+                  )}
+                </p>
+                {msg.failed && index === messages.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => ask(msg.question)}
+                    className="mt-1 min-h-[44px] text-sm font-medium text-primary hover:underline"
+                  >
+                    Ask again
+                  </button>
+                )}
+              </div>
+            )
+          )}
+
+          {sending && (
+            <p className="text-sm text-muted-foreground motion-safe:animate-pulse" data-testid="coach-chat-thinking">
+              Thinking…
             </p>
-            <div className="flex flex-col items-start gap-2">
-              {STARTERS[gameOver ? "over" : "playing"].map((starter) => (
-                <button
-                  key={starter}
-                  type="button"
-                  onClick={() => ask(starter)}
-                  className="min-h-[44px] rounded-control border border-border px-3.5 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  data-testid="coach-chat-starter"
-                >
+          )}
+          <div ref={endRef} />
+        </div>
+      )}
+
+      {docked && (
+        <div className="pwc-room-ask !pb-0">
+          {!log && (
+            <div className="pwc-room-chips !mb-0">
+              {quickAsks.map(({ label, onAsk, disabled }) => (
+                <button key={label} type="button" className="pwc-room-chip" onClick={onAsk} disabled={disabled} data-testid="coach-quick-ask">
+                  {label}
+                </button>
+              ))}
+              {STARTERS[gameOver ? "over" : "playing"].slice(0, 1).map((starter) => (
+                <button key={starter} type="button" className="pwc-room-chip" onClick={() => ask(starter)} data-testid="coach-chat-starter">
                   {starter}
                 </button>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      )}
 
-        {messages.map((msg, index) =>
-          msg.role === "user" ? (
-            <p
-              key={index}
-              className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-3.5 py-2 text-sm leading-relaxed text-foreground"
-            >
-              {msg.content}
-            </p>
-          ) : (
-            <div key={index} className="max-w-[92%]" data-testid="coach-chat-answer">
-              <p className="group break-words text-body leading-relaxed text-foreground">
-                {msg.content}
-                {!msg.failed && (
-                  <InlineFlag
-                    section="coach_chat_response"
-                    flaggedText={msg.content}
-                    context={{
-                      source: "play_with_coach",
-                      sessionId,
-                      fen: msg.fen || "",
-                      component: "CoachChat",
-                    }}
-                  />
-                )}
-              </p>
-              {msg.failed && index === messages.length - 1 && (
-                <button
-                  type="button"
-                  onClick={() => ask(msg.question)}
-                  className="mt-1 min-h-[44px] text-sm font-medium text-primary hover:underline"
-                >
-                  Ask again
-                </button>
-              )}
-            </div>
-          )
-        )}
-
-        {sending && (
-          <p className="text-sm text-muted-foreground motion-safe:animate-pulse" data-testid="coach-chat-thinking">
-            Thinking…
-          </p>
-        )}
-        <div ref={endRef} />
-      </div>
-
-      <div className="flex flex-none items-end gap-2 border-t border-border p-3">
+      <div className={`flex flex-none items-end gap-2 ${docked ? "px-5 pb-4 pt-3 max-lg:px-4 max-lg:pb-3 max-lg:pt-1" : "border-t border-border p-3"}`}>
         <Textarea
           ref={inputRef}
           value={input}
@@ -203,9 +237,10 @@ const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => 
           onKeyDown={onKeyDown}
           maxLength={500}
           rows={1}
-          placeholder="Ask a question"
+          placeholder={docked ? "Ask your coach anything" : "Ask a question"}
+          onFocus={docked ? () => onOpenChange?.(true) : undefined}
           aria-label="Your question"
-          className="max-h-[96px] min-h-[44px] resize-none text-base lg:text-sm"
+          className={`max-h-[96px] min-h-[44px] resize-none text-base ${docked ? "" : "lg:text-sm"}`}
           data-testid="coach-chat-input"
         />
         <Button

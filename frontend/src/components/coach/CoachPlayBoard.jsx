@@ -33,6 +33,11 @@ import {
   VolumeX,
 } from "lucide-react";
 
+const clockText = (seconds) => {
+  const left = Math.max(0, Math.floor(seconds ?? 900));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+};
+
 const CoachPlayBoard = forwardRef(function CoachPlayBoard(
   {
     user,
@@ -121,19 +126,32 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
           rank 8 and the opponent bar both disappeared. */}
       <div className="w-full mx-auto max-w-[min(96vw,calc(100dvh-340px))] lg:max-w-[min(calc(100vh-230px),100%)]">
         {/* Coach info bar */}
-        <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm">
-          <div className="flex items-center gap-2">
-            <Brain className="w-4 h-4 text-primary" />
-            <span className="font-medium">Coach</span>
+        {unifiedExperience ? (
+          <div className="pwc-room-bar" data-active={!isPlayerTurn && !gameOver}>
+            <div className="pwc-room-who">
+              <span className="pwc-room-dot" data-color={selectedColor === "white" ? "black" : "white"} />
+              Coach
+              {!isPlayerTurn && !gameOver && (
+                <span className="pwc-room-turn">{coachThinking ? "Thinking…" : "To move"}</span>
+              )}
+            </div>
+            <span className="pwc-room-clock">{clockText(session?.coach_time_remaining)}</span>
           </div>
-          <Badge variant="outline" className="text-xs">
-            <Clock className="w-3 h-3 mr-1" />
-            {Math.floor((session?.coach_time_remaining || 900) / 60)}:
-            {String(
-              Math.floor((session?.coach_time_remaining || 900) % 60)
-            ).padStart(2, "0")}
-          </Badge>
-        </div>
+        ) : (
+          <div className="flex items-center justify-between mb-2 p-2 rounded-lg bg-muted/50 text-sm">
+            <div className="flex items-center gap-2">
+              <Brain className="w-4 h-4 text-primary" />
+              <span className="font-medium">Coach</span>
+            </div>
+            <Badge variant="outline" className="text-xs">
+              <Clock className="w-3 h-3 mr-1" />
+              {Math.floor((session?.coach_time_remaining || 900) / 60)}:
+              {String(
+                Math.floor((session?.coach_time_remaining || 900) % 60)
+              ).padStart(2, "0")}
+            </Badge>
+          </div>
+        )}
 
         {/* Board + eval bar. The bar was removed on 2026-04-15 (043cc7fe)
             because "coach doesn't give away the position", and Mohit asked
@@ -157,7 +175,7 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               hide_eval, and that is what the April removal note was guarding
               ("coach doesn't give away the position") -- he chose the plain
               bar over that. One prop to put the masking back. */}
-          <div className="w-5 md:w-6 shrink-0" data-testid="coach-play-eval-bar">
+          <div className={`${unifiedExperience ? "w-9 lg:w-10" : "w-5 md:w-6"} shrink-0`} data-testid="coach-play-eval-bar">
             <EvalBar
               evaluation={evaluation}
               userColor={selectedColor}
@@ -424,96 +442,120 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
             so the only control that ends a game was 30px off-screen and
             untappable. Wrapping costs one line of height when it is needed
             and nothing when it is not. */}
-        <div className="flex flex-wrap items-center justify-between gap-y-2 mt-2 px-1.5 py-2 sm:p-2 rounded-lg bg-muted/50 text-sm">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <div
-              className={`w-4 h-4 rounded-full shrink-0 ${
-                selectedColor === "white" ? "bg-white border" : "bg-gray-900"
-              }`}
-            />
-            {/* "You" is dropped on the narrowest phones: the colour dot
-                identifies the side and the badge beside it already begins
-                "Your". It is the last 28px needed to keep this row on one
-                line at 360px, below which it wrapped and pushed the pre-move
-                checklist under the coach sheet. */}
-            <span className="font-medium hidden sm:inline">You</span>
-            {isPlayerTurn && !gameOver && (
-              <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-xs">
-                Your turn
-              </Badge>
-            )}
-            {!isPlayerTurn && !gameOver && !coachThinking && (
-              <Badge className="bg-amber-500/20 text-amber-500 border-amber-200 text-xs">
-                Coach's turn
-              </Badge>
-            )}
-            {coachThinking && (
-              <Badge className="bg-blue-500/20 text-blue-500 border-blue-500/30 text-xs animate-pulse">
-                <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-                Thinking...
-              </Badge>
-            )}
+        {unifiedExperience ? (
+          <div className="pwc-room-bar mt-2" data-active={isPlayerTurn && !gameOver}>
+            <div className="pwc-room-who">
+              <span className="pwc-room-dot" data-color={selectedColor} />
+              You
+              {isPlayerTurn && !gameOver && <span className="pwc-room-turn">Your move</span>}
+            </div>
+            <div className="pwc-room-tools">
+              <button type="button" className="pwc-room-tool pwc-room-sound !px-0" onClick={() => setSoundOff(!soundOff)} title={soundOff ? "Board sound off" : "Board sound on"} aria-label={soundOff ? "Turn board sound on" : "Turn board sound off"} aria-pressed={!soundOff} data-testid="board-sound-toggle">
+                {soundOff ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+              </button>
+              <button type="button" className="pwc-room-tool" onClick={flipBoard} aria-label="Flip the board">
+                <RotateCcw className="h-5 w-5" /><span>Flip</span>
+              </button>
+              {!gameOver && (
+                <button type="button" className="pwc-room-tool" onClick={resignGame} data-testid="resign-btn" aria-label="Resign the game">
+                  <Flag className="h-5 w-5" /><span>Resign</span>
+                </button>
+              )}
+              <div className="pwc-room-clock">{clockText(session?.user_time_remaining)}</div>
+            </div>
           </div>
-          {/* One bottom bar instead of three stacked rows. Flip and Resign
-              used to sit in their own centered row below this one, so the
-              board was pushed up by furniture it did not need. */}
-          {/* gap-1.5 rather than gap-2: with the labels hidden the two groups
-              came to 331px against 326px of inner width -- five pixels short
-              of fitting, so the row wrapped, grew 20px, and slid the pre-move
-              checklist under the coach sheet. Measured at 390x844. */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* The player clock steps aside under 340px (iPhone 5 and the
-                like). At 320 the row is still 30px over even with both
-                labels hidden, and a wrapped row slides the pre-move
-                checklist under the coach sheet. Resign and Flip have to stay
-                reachable; the clock is the one thing here that is also shown
-                elsewhere on the screen. */}
-            <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex">
-              <Clock className="w-3 h-3 mr-1" />
-              {Math.floor((session?.user_time_remaining || 900) / 60)}:
-              {String(
-                Math.floor((session?.user_time_remaining || 900) % 60)
-              ).padStart(2, "0")}
-            </Badge>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSoundOff(!soundOff);
-              }}
-              className="h-7 w-7 px-0"
-              title={soundOff ? "Board sound off" : "Board sound on"}
-              aria-label={soundOff ? "Turn board sound on" : "Turn board sound off"}
-              aria-pressed={!soundOff}
-              data-testid="board-sound-toggle"
-            >
-              {soundOff ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </Button>
-            {/* Label hidden on the narrowest phones. Wrapping this row is the
-                safety net, but a wrapped row makes the board column taller
-                than the padding that reserves space for the coach sheet, and
-                the pre-move checklist then slid 11px under it at 360px wide.
-                Dropping one word keeps the row on one line instead. */}
-            <Button variant="outline" size="sm" onClick={flipBoard}
-                    className="h-7 px-2.5" aria-label="Flip the board">
-              <RotateCcw className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Flip</span>
-            </Button>
-            {!gameOver && (
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-y-2 mt-2 px-1.5 py-2 sm:p-2 rounded-lg bg-muted/50 text-sm">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <div
+                className={`w-4 h-4 rounded-full shrink-0 ${
+                  selectedColor === "white" ? "bg-white border" : "bg-gray-900"
+                }`}
+              />
+              {/* "You" is dropped on the narrowest phones: the colour dot
+                  identifies the side and the badge beside it already begins
+                  "Your". It is the last 28px needed to keep this row on one
+                  line at 360px, below which it wrapped and pushed the pre-move
+                  checklist under the coach sheet. */}
+              <span className="font-medium hidden sm:inline">You</span>
+              {isPlayerTurn && !gameOver && (
+                <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-xs">
+                  Your turn
+                </Badge>
+              )}
+              {!isPlayerTurn && !gameOver && !coachThinking && (
+                <Badge className="bg-amber-500/20 text-amber-500 border-amber-200 text-xs">
+                  Coach's turn
+                </Badge>
+              )}
+              {coachThinking && (
+                <Badge className="bg-blue-500/20 text-blue-500 border-blue-500/30 text-xs animate-pulse">
+                  <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                  Thinking...
+                </Badge>
+              )}
+            </div>
+            {/* One bottom bar instead of three stacked rows. Flip and Resign
+                used to sit in their own centered row below this one, so the
+                board was pushed up by furniture it did not need. */}
+            {/* gap-1.5 rather than gap-2: with the labels hidden the two groups
+                came to 331px against 326px of inner width -- five pixels short
+                of fitting, so the row wrapped, grew 20px, and slid the pre-move
+                checklist under the coach sheet. Measured at 390x844. */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* The player clock steps aside under 340px (iPhone 5 and the
+                  like). At 320 the row is still 30px over even with both
+                  labels hidden, and a wrapped row slides the pre-move
+                  checklist under the coach sheet. Resign and Flip have to stay
+                  reachable; the clock is the one thing here that is also shown
+                  elsewhere on the screen. */}
+              <Badge variant="outline" className="text-xs hidden min-[340px]:inline-flex">
+                <Clock className="w-3 h-3 mr-1" />
+                {Math.floor((session?.user_time_remaining || 900) / 60)}:
+                {String(
+                  Math.floor((session?.user_time_remaining || 900) % 60)
+                ).padStart(2, "0")}
+              </Badge>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={resignGame}
-                data-testid="resign-btn"
-                aria-label="Resign the game"
-                className="h-7 px-2.5 text-muted-foreground"
+                onClick={() => {
+                  setSoundOff(!soundOff);
+                }}
+                className="h-7 w-7 px-0"
+                title={soundOff ? "Board sound off" : "Board sound on"}
+                aria-label={soundOff ? "Turn board sound on" : "Turn board sound off"}
+                aria-pressed={!soundOff}
+                data-testid="board-sound-toggle"
               >
-                <Flag className="w-3.5 h-3.5 sm:mr-1" />
-                <span className="hidden sm:inline">Resign</span>
+                {soundOff ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </Button>
-            )}
+              {/* Label hidden on the narrowest phones. Wrapping this row is the
+                  safety net, but a wrapped row makes the board column taller
+                  than the padding that reserves space for the coach sheet, and
+                  the pre-move checklist then slid 11px under it at 360px wide.
+                  Dropping one word keeps the row on one line instead. */}
+              <Button variant="outline" size="sm" onClick={flipBoard}
+                      className="h-7 px-2.5" aria-label="Flip the board">
+                <RotateCcw className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Flip</span>
+              </Button>
+              {!gameOver && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={resignGame}
+                  data-testid="resign-btn"
+                  aria-label="Resign the game"
+                  className="h-7 px-2.5 text-muted-foreground"
+                >
+                  <Flag className="w-3.5 h-3.5 sm:mr-1" />
+                  <span className="hidden sm:inline">Resign</span>
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Pre-Move Checklist */}
         {session &&
