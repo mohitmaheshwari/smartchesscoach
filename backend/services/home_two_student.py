@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import chess
 
@@ -74,22 +74,128 @@ HEARD = {
 }
 HEARD_TYPED = "Thank you. That tells me more than the move does."
 
-ASK = "s1q"
+# Which taker a coach names when more than one can do it: the cheapest. The
+# king is last on purpose -- `first_steps.VALUE` scores it 0, which would make
+# "their king can take it" the answer whenever the king is one of them.
+WORTH = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3,
+         chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 10}
+
+# What the coach says back to each answer, before anything else.
+WONDERED = "What were you hoping they would do?"
+SHOW_ME = "Which of their pieces can take it?"
+# The words beside the tap say what the tap does: the piece to play is one of
+# THEIRS, which "play it on the board" never said (ad, 10 Dec).
+PLAY_IT = "Show me: play their move on the board."
+
+ASK = "s1q"        # when you played Nxe5, what were you looking at?
+AGAIN = "s1q2"     # what were you hoping they would do?
+BOARD = "s1b"      # the same position, to be answered with a move
+BOARD_ASK = "s1bq"
 PLAY = "s1p"
 
 
-def _after(one: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+def _position(one: Mapping[str, Any]) -> Optional[tuple]:
     """The position the student left behind, and the move that made it."""
-    uci = str(((one.get("played") or {}).get("uci")) or "")
+    uci = str(((one or {}).get("played") or {}).get("uci") or "")
     try:
-        board = chess.Board(str(one.get("fen")))
+        board = chess.Board(str((one or {}).get("fen")))
         played = chess.Move.from_uci(uci)
         if played not in board.legal_moves:
             return None
         board.push(played)
     except (ValueError, TypeError):
         return None
-    return {"fen": board.fen(), "last_move": [uci[:2], uci[2:4]]}
+    return board, played
+
+
+def _after(one: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The position the student left behind, in the page's own words."""
+    found = _position(one)
+    if not found:
+        return None
+    board, played = found
+    return {"fen": board.fen(), "last_move": [played.uci()[:2], played.uci()[2:4]]}
+
+
+def _wins_it(board: chess.Board, square: int, target: int) -> bool:
+    """Does taking on `target` from `square` really win the piece?
+
+    Read off this position and one answer deep, which is as far as a board
+    can be said to show it: the capture must be legal, and then either he
+    cannot take back, or taking back still leaves them ahead. A piece that
+    only trades itself for his has not won it, so it is not an answer the
+    coach calls right.
+    """
+    move = chess.Move(square, target)
+    if move not in board.legal_moves:
+        return False
+    worth = WORTH[board.piece_type_at(target)]
+    cost = WORTH[board.piece_type_at(square)]
+    board.push(move)
+    try:
+        back = any(m.to_square == target for m in board.legal_moves)
+    finally:
+        board.pop()
+    return worth > cost if back else True
+
+
+def _loose(one: Optional[Mapping[str, Any]]) -> Optional[tuple]:
+    """The position after his move, and the piece of his left loose in it."""
+    from services.first_steps import is_hanging
+
+    found = _position(one)
+    if not found:
+        return None
+    board, played = found
+    target = played.to_square
+    his = board.piece_at(target)
+    if his is None or his.color == board.turn or not is_hanging(board, target):
+        return None
+    return board, played, target, his
+
+
+def winners(one: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """Every piece of theirs that really wins it, cheapest first.
+
+    More than one of them may: when the piece is simply loose, each of its
+    attackers wins it, and calling any of those "not that one" would be
+    false (ad, 10 Dec). The cheapest is the one the coach names first.
+    """
+    found = _loose(one)
+    if not found:
+        return []
+    board, _played, target, _his = found
+    squares = sorted((square for square in board.attackers(board.turn, target)
+                      if _wins_it(board, square, target)),
+                     key=lambda sq: WORTH[board.piece_type_at(sq)])
+    return [{"from": chess.square_name(square),
+             "to": chess.square_name(target),
+             "theirs": chess.piece_name(board.piece_type_at(square))}
+            for square in squares]
+
+
+def taker(one: Optional[Mapping[str, Any]]) -> Optional[Dict[str, str]]:
+    """The one the coach names: the cheapest piece of theirs that wins it.
+
+    Read off the position after his move and nowhere else -- the piece must
+    really be loose there (the same `is_hanging` the note is written from),
+    and the capture must win it. None means the board cannot show this, and
+    then the coach says what it said before (ad, 10 Dec).
+    """
+    found = _loose(one)
+    hits = winners(one)
+    if not found or not hits:
+        return None
+    board, played, target, his = found
+    first = dict(hits[0])
+    first.update({
+        "his": chess.piece_name(his.piece_type),
+        "orientation": "black" if his.color == chess.BLACK else "white",
+        "fen": board.fen(),
+        "side_to_move": "black" if board.turn == chess.BLACK else "white",
+        "last_move": [played.uci()[:2], played.uci()[2:4]],
+    })
+    return first
 
 
 def turns_for(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
@@ -122,21 +228,20 @@ def _label(choice: str) -> str:
     return next((one["label"] for one in CHOICES if one["id"] == choice), "")
 
 
-def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> List[Dict[str, Any]]:
-    """What he said, then the one reply that teaches, then a game.
+def _you(turn_id: str, said: str) -> Dict[str, Any]:
+    """His answer, back in his own words. The page reads it as the line
+    between what has been said and what is still open."""
+    return {"id": f"{turn_id}:you", "kind": "student", "said": said}
 
-    His own answer comes back first and in his own words, the way the written
-    talks do it (`home_talk.answer`): the page reads it as the line between
-    what has been said and what is still open.
-    """
-    heard = HEARD_TYPED if said else HEARD.get(choice, HEARD["unsure"])
-    teach = TEACH.get(str((one or {}).get("pattern") or ""), GENERAL_TEACH)
-    # The note is already under the board, a finger's width above this. Said
-    # again here it is the coach repeating himself (ad, 10 Dec).
-    lines = [heard, teach]
+
+def _habit(one: Optional[Mapping[str, Any]]) -> str:
+    return TEACH.get(str((one or {}).get("pattern") or ""), GENERAL_TEACH)
+
+
+def _then_a_game(lines: Sequence[str]) -> List[Dict[str, Any]]:
+    """The last thing the coach says, and the two places to go."""
     return [
-        {"id": f"{ASK}:you", "kind": "student", "said": said or _label(choice) or "I am not sure"},
-        {"id": "s1r", "kind": "say", "lines": lines},
+        {"id": "s1r", "kind": "say", "lines": [line for line in lines if line]},
         {"id": PLAY, "kind": "ask",
          "text": "Shall we put it to work?",
          "input": "choice",
@@ -148,6 +253,88 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
               "href": "/progress-2"},
          ]},
     ]
+
+
+def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> List[Dict[str, Any]]:
+    """The answer to what he actually said.
+
+    Four answers, four replies (ad, 10 Dec). The two that look at the board
+    need the board to show one thing -- which of their pieces could take his
+    -- so when it cannot, they fall back to what the coach said before. The
+    reply is never longer than one extra step, and the step always ends at a
+    game.
+    """
+    them = taker(one)
+    mine = _you(ASK, said or _label(choice) or "I am not sure")
+
+    if said:
+        # His own words. Nothing is read into them, and nothing is asked back:
+        # he has just told the coach what it wanted to know.
+        return [mine] + _then_a_game([HEARD_TYPED, _habit(one)])
+
+    if choice == "plan":
+        # A plan is a thing to ask about, not to correct.
+        return [mine,
+                {"id": "s1h", "kind": "say", "lines": [HEARD["plan"]]},
+                {"id": AGAIN, "kind": "ask", "text": WONDERED,
+                 "input": "choice", "choices": []}]
+
+    if choice == "missed" and them:
+        # He did not see it, so it is shown rather than described: the arrow
+        # is their piece and the square it can take on, both off the board.
+        return [mine,
+                {"id": "s1h", "kind": "say", "lines": [HEARD["missed"]]},
+                {"id": BOARD, "kind": "moment", "replaces": "s1",
+                 "fen": them["fen"], "orientation": them["orientation"],
+                 "last_move": them["last_move"],
+                 "arrows": [[them["from"], them["to"], "red"]],
+                 "note": f"Their {them['theirs']} on {them['from']} can take it.",
+                 "href": (one or {}).get("href") or None}] + _then_a_game([_habit(one)])
+
+    if choice == "unsure" and them:
+        # Not sure is a place to look, not a place to be told. One small
+        # question about this board, answered on the board.
+        return [mine,
+                {"id": "s1h", "kind": "say", "lines": [HEARD["unsure"]]},
+                {"id": BOARD, "kind": "moment", "replaces": "s1",
+                 "fen": them["fen"], "orientation": them["orientation"],
+                 "last_move": them["last_move"],
+                 "side_to_move": them["side_to_move"],
+                 "note": f"Your {them['his']} is on {them['to']}.",
+                 "input": "move"},
+                {"id": BOARD_ASK, "kind": "ask", "text": SHOW_ME,
+                 "input": "move", "move_prompt": PLAY_IT}]
+
+    # The board cannot show it, so the coach says what it said before.
+    return [mine] + _then_a_game([HEARD.get(choice, HEARD["unsure"]), _habit(one)])
+
+
+def after_the_second_question(one: Optional[Mapping[str, Any]],
+                              turn_id: str,
+                              payload: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """The end of the talk, once the extra step has been answered."""
+    if turn_id == AGAIN:
+        said = str(payload.get("said") or "").strip()
+        if not said:
+            return None
+        return [_you(AGAIN, said)] + _then_a_game([HEARD_TYPED, _habit(one)])
+
+    if turn_id in (BOARD, BOARD_ASK):
+        them = taker(one)
+        played = str(payload.get("move") or "")
+        san = str(payload.get("move_san") or "").strip()
+        if not them or len(played) < 4:
+            return None
+        # Any of them that really wins it is right, not only the one the
+        # coach would have named. "Not that one" is for a piece that cannot
+        # take it, or that loses by taking it (ad, 10 Dec).
+        hit = next((w for w in winners(one)
+                    if played[:2] == w["from"] and played[2:4] == w["to"]), None)
+        found = (f"Yes, their {hit['theirs']} can take it." if hit else
+                 f"Not that one. It is their {them['theirs']} on {them['from']}.")
+        return [_you(BOARD_ASK, san or played)] + _then_a_game([found, _habit(one)])
+
+    return None
 
 
 def conversation_id(one: Mapping[str, Any], today: Optional[date] = None) -> str:
@@ -182,19 +369,35 @@ async def talk(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
     return {"id": conversation_id(one), "mine": True, "turns": turns}
 
 
-async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
-    """What the coach says back. No turns means the talk is done for today."""
+async def _the_moment_again(db: Any, user_id: str, conversation: Any) -> Optional[Dict[str, Any]]:
+    """The moment this talk is about, looked up again. None if his newest
+    game has changed under him, and then the coach claims nothing about it."""
     from services import progress_two
 
-    if str(payload.get("turn_id") or "") != ASK:
-        return {"turns": []}
-    game_id, ply = _said_of(payload.get("conversation_id"))
-    one = None
+    game_id, ply = _said_of(conversation)
     try:
         for found in await progress_two.read_moments(db, user_id, most=1, order="age"):
             if str(found.get("game_id")) == game_id and str(found.get("ply")) == ply:
-                one = found
+                return found
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("home_two_student: moment gone for %s (%s)", user_id, str(exc)[:160])
-    return {"turns": reply_turns(one, str(payload.get("choice") or ""),
-                                 str(payload.get("said") or "").strip())}
+    return None
+
+
+async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the coach says back. No turns means the talk is done for today."""
+    turn_id = str(payload.get("turn_id") or "")
+    # A move is played ON THE BOARD, so it arrives under the board's own id,
+    # not the question's: the question beside it only holds the words. Taking
+    # BOARD_ASK alone ended the talk the moment he found the piece.
+    if turn_id == BOARD:
+        turn_id = BOARD_ASK
+    if turn_id not in (ASK, AGAIN, BOARD_ASK):
+        return {"turns": []}
+    one = await _the_moment_again(db, user_id, payload.get("conversation_id"))
+    if turn_id == ASK:
+        return {"turns": reply_turns(one, str(payload.get("choice") or ""),
+                                     str(payload.get("said") or "").strip())}
+    # The second step of the two replies that have one. Nothing to say to an
+    # answer that did not arrive, so the talk waits rather than moving on.
+    return {"turns": after_the_second_question(one, turn_id, payload) or []}
