@@ -1483,6 +1483,47 @@ class SafetyAttemptRequest(BaseModel):
     move: str
 
 
+class FocusLessonAttempt(BaseModel):
+    position_id: str
+    move: str
+    tries: int = 1
+
+
+@router.get("/focus-lesson/status")
+async def focus_lesson_status(user: User = Depends(get_current_user)):
+    """Does this student still have to meet the idea behind their focus?"""
+    from services import focus_lesson
+
+    return await focus_lesson.status(db, user.user_id)
+
+
+@router.get("/focus-lesson")
+async def get_focus_lesson(user: User = Depends(get_current_user)):
+    """The idea, his own position, and where to practise it afterwards."""
+    from services import focus_lesson
+
+    return await focus_lesson.build(db, user.user_id)
+
+
+@router.post("/focus-lesson/attempt")
+async def try_focus_lesson(request: FocusLessonAttempt,
+                           user: User = Depends(get_current_user)):
+    from services import focus_lesson
+
+    result = await focus_lesson.attempt(
+        db, user.user_id, request.position_id, request.move, request.tries)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Position not found")
+    return result
+
+
+@router.post("/focus-lesson/done")
+async def finish_focus_lesson(user: User = Depends(get_current_user)):
+    from services import focus_lesson
+
+    return {"done": await focus_lesson.finish(db, user.user_id)}
+
+
 @router.get("/safety-lesson")
 async def get_safety_lesson(user: User = Depends(get_current_user)):
     """The next lesson built from this player's own games.
