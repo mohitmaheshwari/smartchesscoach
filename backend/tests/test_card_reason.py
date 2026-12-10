@@ -748,3 +748,27 @@ class TestATradeNeedsAWhy:
             "Nc4 was a mistake. Qd6 was better.",
             "r2q1rk1/ppp2ppp/8/8/2n5/8/PPP2PPP/R2Q1RK1 w - - 0 14", "h3", "Qd6",
             ["Qxd6"], ["Qxd6"]) is None
+
+
+class TestALongSavedLine:
+    """Live games keep a dozen moves of each line; a card reads the first four."""
+
+    @pytest.mark.parametrize("fen,played,best,theirs,ours", [
+        ("1r1q1r2/4b1pk/2n4p/p1ppp3/Pp4P1/1P1P1N1P/2P1QP2/1KBR3R b - - 1 21", "Bd6", "Qe8",
+         "g5 g6 gxh6 Qf6 Ng5+ Kh8 Be3 Nd4 Bxd4 Qxg5 Bb2 Qh5",
+         "Rhg1 Qf7 Rg3 Rbe8 g5 g6 gxh6 Nd4 Nxd4 exd4 Qg4 Bd6"),
+        ("r1r3k1/2qb1p2/p2p1npB/4p3/2P1P2N/3P2N1/5PPP/2Q2RK1 b - - 0 25", "Bb5", "a5",
+         "Ngf5 Nh7 cxb5 gxf5 Qd1 Kh8 Nxf5 Rg8 bxa6 Rxa6 Qh5 d5",
+         "Ngf5 Qd8 Qg5 Bxf5 exf5 Nh7 Qg4 g5 f4 exf4 Nf3 Qf6"),
+    ])
+    def test_says_what_the_first_four_moves_say(self, fen, played, best, theirs, ours):
+        theirs, ours = theirs.split(), ours.split()
+
+        def said(n):
+            return cr.reword(f"You played {played}; {best} was stronger.", fen_before=fen,
+                             played_san=played, best_san=best,
+                             pv_after_played=theirs[:n], pv_after_best=ours[:n])
+
+        assert said(12) == said(4)
+        assert (cr.real_reason(fen, played, best, theirs, ours)
+                == cr.real_reason(fen, played, best, theirs[:4], ours[:4]))
