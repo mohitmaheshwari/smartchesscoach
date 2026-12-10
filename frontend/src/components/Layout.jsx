@@ -694,7 +694,9 @@ const Layout = ({ children, user, fullBleed = false }) => {
           })}
           <Link
             to="/play-with-coach"
-            className={`experience-mobile-coach ${location.pathname === '/play-with-coach' ? 'is-active' : ''} ${onPageTwo ? 'opacity-60' : ''}`}
+            /* On a second page it is an ordinary tile, like the sidebar's
+               ordinary link: dimming the gold still left the gold. */
+            className={`${onPageTwo ? '' : 'experience-mobile-coach'} ${location.pathname === '/play-with-coach' ? 'is-active' : ''}`}
             aria-current={location.pathname === '/play-with-coach' ? 'page' : undefined}
           >
             <Swords aria-hidden="true" />
