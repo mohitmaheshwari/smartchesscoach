@@ -11,6 +11,8 @@
   },
   "requires": ["move_san", "trap_name"],
   "select_variant": [
+    {"when": {"trap_user_is_victim": true, "this_move_by_user": false, "trap_next_expected_move": "present", "trap_description": "present"}, "variant": "victim_next_with_desc"},
+    {"when": {"trap_user_is_victim": true, "this_move_by_user": false, "trap_next_expected_move": "present"}, "variant": "victim_next"},
     {"when": {"trap_user_is_victim": true, "trap_next_expected_move": "present", "trap_description": "present"}, "variant": "victim_warning_with_desc"},
     {"when": {"trap_user_is_victim": true, "trap_next_expected_move": "present"}, "variant": "victim_warning"},
     {"when": {"trap_user_is_victim": true, "trap_description": "present"}, "variant": "victim_warning_no_punish_with_desc"},
@@ -25,8 +27,10 @@
     "by_opp_with_desc": "{move_san} — {trap_name} setup. {trap_description}",
     "by_user": "{move_san} — you set up the {trap_name}.",
     "by_user_with_desc": "{move_san} — you set up the {trap_name}. {trap_description}",
-    "victim_warning": "{move_san} — watch out, you're now in {trap_name} territory. The punisher will play {trap_next_expected_move} next.",
-    "victim_warning_with_desc": "{move_san} — watch out, you're now in {trap_name} territory. {trap_description} The punisher will play {trap_next_expected_move} next.",
+    "victim_warning": "{move_san} — watch out, you're now in {trap_name} territory. Your opponent may play {trap_next_expected_move} next.",
+    "victim_warning_with_desc": "{move_san} — watch out, you're now in {trap_name} territory. {trap_description} Your opponent may play {trap_next_expected_move} next.",
+    "victim_next": "{move_san} — watch out, you're now in {trap_name} territory. Be careful with {trap_next_expected_move}: that is how the trap starts.",
+    "victim_next_with_desc": "{move_san} — watch out, you're now in {trap_name} territory. {trap_description} Be careful with {trap_next_expected_move}: that is how the trap starts.",
     "victim_warning_no_punish": "{move_san} — watch out, you're now in {trap_name} territory.",
     "victim_warning_no_punish_with_desc": "{move_san} — watch out, you're now in {trap_name} territory. {trap_description}"
   }

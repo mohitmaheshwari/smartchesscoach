@@ -4816,6 +4816,7 @@ async def generate_game_decryption_v5(
             # call out the RECURRENCE / the moment they finally play it. All
             # claims are engine/board truth (best move + board principle), so
             # this is verify-safe. Memory feedback_coverage_is_first_class.
+            _passed_up = ""
             try:
                 if is_user:
                     _bp = (caption_facts or {}).get("best_move_principle")
@@ -4824,23 +4825,28 @@ async def generate_game_decryption_v5(
                     _pp = {"center": "taking the center", "develop": "developing a piece",
                            "castle": "getting castled", "rook_open_file": "taking the open file"}
                     if _missed_opp and move_san == _missed_opp.get("best_san"):
-                        # finally played the move they'd been passing up
-                        _ph = _pp.get(_missed_opp.get("principle"), "the strong move")
-                        caption_payload["caption"] = (
-                            f"You finally play {move_san} — {_ph}, the plan you had been "
-                            f"missing. Good.")
-                        caption_payload["rule_name"] = (
-                            (caption_payload.get("rule_name") or "") + "→XMOVE_FINALLY")
+                        # finally played the move they'd been passing up, and
+                        # it is still a good one
+                        if int(cp_loss or 0) < 70:
+                            _ph = _pp.get(_missed_opp.get("principle"), "the strong move")
+                            caption_payload["caption"] = (
+                                f"You finally play {move_san}, the move you had been missing. Good."
+                                if "x" in move_san else
+                                f"You finally play {move_san} — {_ph}, the plan you had been "
+                                f"missing. Good.")
+                            caption_payload["rule_name"] = (
+                                (caption_payload.get("rule_name") or "") + "→XMOVE_FINALLY")
                         _missed_opp = None
                     elif (_bp in _pp and _best and _best != move_san
                           and int(cp_loss or 0) >= 70):
                         if _missed_opp and _missed_opp.get("best_san") == _best:
+                            # The card keeps its own reason; this is added last.
                             _missed_opp["count"] += 1
-                            caption_payload["caption"] = (
-                                f"Again you pass up {_best} ({_pp[_bp]}) — it's still the "
-                                f"strongest move here. Look for it before you move.")
-                            caption_payload["rule_name"] = (
-                                (caption_payload.get("rule_name") or "") + "→XMOVE_AGAIN")
+                            _n = _missed_opp["count"]
+                            _passed_up = (
+                                f"You passed up {_best} on your last move too." if _n == 2 else
+                                f"That is {['three', 'four', 'five'][_n - 3]} moves in a row "
+                                f"without {_best}." if _n < 6 else "")
                         else:
                             _missed_opp = {"best_san": _best, "principle": _bp, "count": 1}
                     else:
@@ -5001,7 +5007,10 @@ async def generate_game_decryption_v5(
                             _tg_sentence, _tg_arrows = describe(
                                 _tg, fen_before=fen_before, played_san=move_san,
                                 mover_is_user=bool(is_user),
-                                better_san=(_inputs.best_move_san or best_move))
+                                better_san=(_inputs.best_move_san or best_move),
+                                line=([_tg.get("move")] + list(_inputs.pv_after_best or [])
+                                      if _tg.get("kind") == "missed"
+                                      else list(_inputs.pv_after_played or [])))
                             if _tg_sentence:
                                 _old = str(caption_payload.get("caption") or "").strip()
                                 # Drop the v247 answer line; the tactic says it better.
@@ -5153,6 +5162,24 @@ async def generate_game_decryption_v5(
                 except Exception as _cr_err:            # noqa: BLE001
                     logger.warning(
                         f"[card_reason] m{full_move_number} {move_san} skipped: {_cr_err}")
+
+            if _passed_up and _caption_source is None:
+                caption_payload["caption"] = " ".join(
+                    s for s in ((caption_payload.get("caption") or "").strip(), _passed_up) if s)
+                caption_llm_polished = None
+                caption_payload["rule_name"] = (
+                    (caption_payload.get("rule_name") or "") + "→XMOVE_AGAIN")
+            if (not is_user and _caption_source is None
+                    and not (caption_payload.get("caption") or "").strip()):
+                from services.card_reason import they_missed_mate
+                _theirs = they_missed_mate(
+                    (_inputs.best_move_san if _inputs is not None else None) or best_move,
+                    fen_before=fen_before, played_san=move_san,
+                    before_cp=opp_eval_before, after_cp=opp_eval_after, loss=opp_cp_loss)
+                if _theirs:
+                    caption_payload["caption"], caption_payload["arrows"] = _theirs
+                    caption_payload["rule_name"] = (
+                        (caption_payload.get("rule_name") or "") + "→THEY_MISSED_MATE")
 
             move_output = {
                 "move_number": full_move_number,

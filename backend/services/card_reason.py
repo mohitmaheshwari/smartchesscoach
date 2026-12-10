@@ -1604,8 +1604,10 @@ def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Opti
         if played < 100 and silent:
             return (f"You were winning. {best_san} starts a forced mate, and after "
                     f"{played_san} the win is gone."), [_arrow(best, "blue")]
-    if near and played <= -MATE_SCORE_CP and abs(better) < MATE_SCORE_CP:
-        reply = _parse(_after(before, mine)[0], (list(pv_after_played or []) or [None])[0])
+    reply = _parse(_after(before, mine)[0], (list(pv_after_played or []) or [None])[0])
+    # A long mate is said too when the card has nothing about the move played.
+    unsaid = reply is not None and played_san not in text
+    if (near or unsaid) and played <= -MATE_SCORE_CP and abs(better) < MATE_SCORE_CP:
         if reply is None:
             return f"{played_san} lets them force mate. {best_san} was better.", [
                 _arrow(best, "blue")]
@@ -1618,6 +1620,30 @@ def mate_on_the_card(caption: Optional[str], better: Optional[int], played: Opti
 _SAYS_IT_ALREADY = re.compile(
     r"\b(winning|losing|this won|being mated|changed little|change much|draw|stalemate)\b", re.I)
 _SAYS_WHICH_WAS_BETTER = re.compile(r"\b(was better(?! on [a-h][1-8]\.)|was stronger|stronger move)\b")
+
+
+def they_missed_mate(best_san: Optional[str], *, fen_before: str, played_san: str,
+                     before_cp: Optional[int], after_cp: Optional[int],
+                     loss: Optional[int]):
+    """(caption, arrows) for an opponent's move that let a forced mate go.
+
+    The scores are White's, and at mate scores one can be the mover's, so the
+    loss has to tell the same story.
+    """
+    if before_cp is None or after_cp is None or (loss or 0) < MATE_SCORE_CP // 2:
+        return None
+    if abs(before_cp) < MATE_SCORE_CP or abs(after_cp) >= MATE_SCORE_CP:
+        return None
+    board = chess.Board(fen_before)
+    best, mine = _parse(board, best_san), _parse(board, played_san)
+    if best is None or best == mine or (before_cp > 0) != (board.turn == chess.WHITE):
+        return None
+    if _after(board, best)[0].is_checkmate():
+        said = f"Your opponent missed checkmate: {board.san(best).rstrip('#')} ended the game."
+    else:
+        said = f"Your opponent missed a forced mate: {board.san(best)} starts it."
+    return (f"{said} You got another chance. Before you move, look at every check they have.",
+            [_arrow(best, "red")])
 
 
 def it_was_already_decided(caption: Optional[str], better: Optional[int],
@@ -1678,8 +1704,6 @@ def _same_either_way(reason, before, played, best) -> bool:
 # "it puts your rook on a line where none of your own pawns are in the way."
 _LINE = re.compile(r"(?: —|:) it puts your (?:rook|queen) on a line where none of your own pawns "
                    r"are in the way\.")
-_AGAIN = re.compile(r"^Again you pass up (?P<move>\S+) \(taking the open file\) — it's still the "
-                    r"strongest move here\. Look for it before you move\.")
 
 
 def _on_a_new_line(before: chess.Board, best: chess.Move) -> Optional[str]:
@@ -1710,8 +1734,8 @@ def _on_a_new_line(before: chess.Board, best: chess.Move) -> Optional[str]:
 def _settle_open_line(text: str, *, fen_before, played_san, best_san, pv_after_played,
                       pv_after_best, last_capture):
     """(caption, arrows or None): an open line is the reason only when nothing more is proved."""
-    line, again = _LINE.search(text), _AGAIN.match(text)
-    if not (line or again):
+    line = _LINE.search(text)
+    if not line:
         return text, None
     before = chess.Board(fen_before)
     played, best = _parse(before, played_san), _parse(before, best_san)
@@ -1720,12 +1744,6 @@ def _settle_open_line(text: str, *, fen_before, played_san, best_san, pv_after_p
     reason = _better_reason(before, played, best, pv_after_played, pv_after_best, last_capture)
     why = reason["better"] if reason else _on_a_new_line(before, best)
     arrows = reason["arrows"] if reason else [_arrow(best, "blue")]
-    if again:
-        if reason is None and why is None:
-            return _AGAIN.sub("Again you pass up {move}. It is still the strongest move here."
-                              .replace("{move}", before.san(best)), text), arrows
-        return _AGAIN.sub(f"Again you pass up {before.san(best)}. It was better — {why}.",
-                          text), arrows
     sep = line.group(0)[:line.group(0).index(" it puts")]
     return _LINE.sub(f"{sep} {why}." if why else ".", text), arrows
 
