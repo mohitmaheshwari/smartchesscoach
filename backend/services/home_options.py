@@ -6,6 +6,11 @@ is there, may pick a different one from the same list and nothing outside it.
 
     {id, kind, key, title, why, button, where, href, rank}
 
+Three marks say why an option may be recommended while the student is working
+on something: `about` (it teaches that), `first` (something of theirs is
+waiting: a game half played, a new one to look at), `after` (it follows what
+they just did). With a focus on the page, nothing else is recommended.
+
 `why` is always a whole reason in itself, so Home reads properly with the AI
 switched off.
 """
@@ -23,6 +28,7 @@ JUST_NOW = timedelta(hours=12)
 FULL_SESSION = 5            # this many things done in...
 SESSION = timedelta(hours=2)
 LEFT_TWICE = 2
+FRESH = 60                  # a review ranked at least this is of a game just played
 
 
 def _option(kind: str, key: str, title: str, why: str, button: Optional[str], *, where: str = "page",
@@ -71,10 +77,17 @@ def lesson_option(lesson: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any
     return _option("lesson", key, title, why, "Start", where="here", rank=90)
 
 
-def position_option(moment: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+def position_option(moment: Optional[Mapping[str, Any]], focus_topic: Optional[str] = None) -> Optional[Dict[str, Any]]:
     if not moment:
         return None
     s = moment["situation"]
+    if s.get("diagnostic"):
+        return _option("position", s["position_id"], "One you tried before",
+                       "This one was hard the first time. Let's see if you can find it now.", "Try it", where="here", rank=71)
+    if focus_topic == "time_management":
+        return _option("position", s["position_id"], "One position from your own game",
+                       "We're working on giving the hard moves more time. So take your time over this one.", "Try it",
+                       where="here", rank=68)
     why = {"piece_safety": "They could take the piece you moved here. Let's see if you can keep it safe this time.",
            "opponent_threats": "They had something planned here. Let's see if you can stop it this time.",
            "missed_tactic": "There was something good here for you. Let's see if you can find it this time."}.get(
@@ -127,7 +140,8 @@ def opening_option(learning: Optional[Mapping[str, Any]]) -> Optional[Dict[str, 
 
 def diagnostic_option(seen: Mapping[str, Any], link: Optional[Mapping[str, str]], stage: str
                       ) -> Optional[Dict[str, Any]]:
-    """What the diagnostic would do next, while there are few games to go on."""
+    """What the diagnostic would ask next, while there are few games to go on.
+    What it found is the focus, and `taught_option` is the way to it."""
     if not seen:
         return None
     if seen.get("run") in ("none", "in_progress") and not seen.get("answered") and stage == "no_games":
@@ -139,13 +153,19 @@ def diagnostic_option(seen: Mapping[str, Any], link: Optional[Mapping[str, str]]
     found = seen.get("next") or {}
     if not seen.get("leads") or not found or not link:
         return None
-    if found["kind"] == "lesson":
-        return _option("practice", f"shown:{found['idea']}", str(found["name"]),
-                       f"{found['say']} It was hard in the positions you tried.", "Practise", href=link["href"], rank=72)
     if found["kind"] == "ask_again":
         return _option("practice", f"shown:{found['idea']}", str(found["name"]), str(found["say"]), "Try it",
                        href=link["href"], rank=62)
     return None
+
+
+def taught_option(focus: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The page that teaches what the diagnostic found hard."""
+    link = (focus or {}).get("link")
+    if not link or not focus.get("idea"):
+        return None
+    return _option("practice", f"shown:{focus['idea']}", str(focus["title"]),
+                   f"{focus['what_to_do']} It was hard in the positions you tried.", str(link["label"]), href=link["href"], rank=72)
 
 
 def clock_option(focus_topic: Optional[str], advice: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -188,7 +208,7 @@ def _set(options: List[Dict[str, Any]], match, by: int, why: Optional[str] = Non
         if match(o):
             o["rank"] += by
             if why:
-                o["why"] = why
+                o.update(why=why, after=True)
 
 
 def rank(options: List[Dict[str, Any]], events: Sequence[Mapping[str, Any]], *,
@@ -205,7 +225,7 @@ def rank(options: List[Dict[str, Any]], events: Sequence[Mapping[str, Any]], *,
         cause = last.get("cause")
         if last["outcome"] == ha.ALONE:
             _set(options, lambda o: o["kind"] == "position", -15, "You found the last one on your own. Here's another.")
-            _set(options, lambda o: o["kind"] == "play" and o["key"] == "new", 40,
+            _set(options, lambda o: o["kind"] == "play" and o["key"] in ("new", "first"), 40,
                  "You found that on your own. Now see if it holds up in a game.")
         elif last["outcome"] == ha.HELP and cause in (None, "unknown"):
             _set(options, lambda o: o["kind"] == "position", 5,
@@ -234,10 +254,12 @@ def rank(options: List[Dict[str, Any]], events: Sequence[Mapping[str, Any]], *,
         well = last.get("all_right") or last["outcome"] == ha.ALONE
         _set(options, lambda o: o["kind"] == "practice", -35)
         if well:
-            _set(options, lambda o: o["kind"] == "play" and o["key"] == "new", 30,
+            _set(options, lambda o: o["kind"] == "play" and o["key"] in ("new", "first"), 30,
                  "Those puzzles went well. Now see if you spot it in a game.")
         _set(options, lambda o: o["kind"] == "position", 8,
              "You've done some puzzles. Now the same idea, in a position from your own game.")
+        _set(options, lambda o: o["id"].startswith("position:dx:"), 0,
+             "You've done some puzzles. Now the same idea, in one you tried before.")
     elif last and last["kind"] == "game":
         _set(options, lambda o: o["kind"] == "review", 20)
         _set(options, lambda o: o["kind"] == "play" and o["key"] == "new", -25)
@@ -266,4 +288,17 @@ def rank(options: List[Dict[str, Any]], events: Sequence[Mapping[str, Any]], *,
 
     if done_lately(events, now) >= FULL_SESSION:
         options.append({**REST, "rank": 200})
-    return sorted(options, key=lambda o: -o["rank"])
+    options.sort(key=lambda o: -o["rank"])
+    if any(o.get("about") for o in options) and not fits(options[0]):
+        # Never name one thing and recommend another. Left twice, they've said no to that one.
+        left = opened["id"] if opened and int(opened.get("count") or 0) >= LEFT_TWICE else None
+        best = next((o for o in options if fits(o) and o["id"] != left), None)
+        if best:
+            options.remove(best)
+            options.insert(0, {**best, "rank": options[0]["rank"] + 1})
+    return options
+
+
+def fits(option: Mapping[str, Any]) -> bool:
+    """May be recommended while something is named as what we're working on."""
+    return option["kind"] == "rest" or any(option.get(k) for k in ("about", "first", "after"))

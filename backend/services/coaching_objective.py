@@ -254,21 +254,24 @@ async def _from_diagnostic(db, user_id: str) -> Optional[Dict[str, Any]]:
     """What the diagnostic found, for a student whose games can't say yet.
 
     Only a weakness they showed more than once, at their own level
-    (services/diagnostic_reader.py). Once there are games, games lead.
+    (services/diagnostic_reader.py), and only one we have something to teach it
+    with (services/diagnostic_teaching.py). Once there are games, games lead.
     """
     try:
+        from services import diagnostic_teaching
         from services.diagnostic_reader import GAMES_LEAD_AT, load_diagnostic_reading
 
         games = await db.games.count_documents({"user_id": user_id, "is_analyzed": True}, limit=GAMES_LEAD_AT)
         if games >= GAMES_LEAD_AT:
             return None
         reading = await load_diagnostic_reading(db, user_id, analyzed_games=games)
-        found = (reading or {}).get("next") or {}
-        if not (reading or {}).get("leads") or found.get("kind") != "lesson":
+        found = await diagnostic_teaching.pick(db, user_id, reading)
+        if not found:
             return None
         idea = str(found.get("idea") or "")
         return {"topic_key": _DIAGNOSTIC_TOPICS.get(idea, idea), "title": found.get("name"),
-                "what_to_do": found.get("say"), "since": None, "chosen_from": "diagnostic", "idea": idea}
+                "what_to_do": found.get("say"), "since": None, "chosen_from": "diagnostic", "idea": idea,
+                "link": found.get("link")}
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("objective: diagnostic read failed: %s", exc)
         return None

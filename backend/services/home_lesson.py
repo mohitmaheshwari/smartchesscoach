@@ -78,9 +78,10 @@ async def _ready(db, user: Mapping[str, Any]):
             alone = {i["key"] for i in seen.get("ideas") or [] if i.get("showed") == "alone" and i.get("sure")}
             if level is None and alone & set(KNOWS_THE_MOVES):
                 level = max(fs.LEVEL_START)
-            found = seen.get("next") or {}
-            if found.get("kind") == "lesson" and level is not None:
-                first = LESSON_FOR.get(found.get("idea"))
+            if level is not None:
+                from services.diagnostic_teaching import weak
+
+                first = next((LESSON_FOR[w["idea"]] for w in weak(seen) if w["idea"] in LESSON_FOR), None)
         student["first_steps"] = {"level": level} if level is not None else {}
     return student, sessions, first
 

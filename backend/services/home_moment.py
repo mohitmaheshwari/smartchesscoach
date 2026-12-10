@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import chess
 
+from services import diagnostic_teaching as dt
 from services import objective_practice as op
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def sort_of(s: Mapping[str, Any]) -> str:
+    """Which conversation to have. Everything from the diagnostic has one move to find."""
+    return TACTIC if s.get("diagnostic") else str(s["topic_key"])
+
+
 def _colour(white: bool) -> str:
     return "white" if white else "black"
 
@@ -113,18 +119,20 @@ def still_good(moment: Optional[Mapping[str, Any]], now: Optional[datetime] = No
 
 
 def topics_to_try(focus_topic: Optional[str]) -> List[str]:
-    """Today's focus first. When that is not something a board can ask, or
-    there is no focus yet, keeping pieces safe: the one needing no engine."""
-    out = []
+    """Only what we're working on: naming one thing and teaching another is
+    worse than no board. With no focus yet, or when it's time to think (any
+    position will do), keeping pieces safe: the one needing no engine."""
     if op.practice_objective_for(focus_topic):
-        out.append(str(focus_topic))
-    if SAFETY not in out:
-        out.append(SAFETY)
-    return out
+        return [str(focus_topic)]
+    return [SAFETY] if focus_topic in (None, "", "time_management") else []
 
 
-async def choose(db, user_id: str, focus_topic: Optional[str]) -> Optional[Dict[str, Any]]:
-    """A new position to teach, or None. May ask the engine: not for every visit."""
+async def choose(db, user_id: str, focus_topic: Optional[str], idea: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """A new position to teach, or None. May ask the engine: not for every visit.
+    With `idea`, one they missed in the diagnostic: no engine, and nothing else."""
+    if idea:
+        got = await dt.missed_position(db, user_id, idea)
+        return {"situation": got, "user_id": user_id, "at": _now().isoformat(), "tries": 0, "hint": False} if got else None
     for topic in topics_to_try(focus_topic):
         got = await op.select_practice_situation(db, user_id, focus={"topic_key": topic})
         if got.get("has_practice") and _legal(got.get("fen")):
@@ -144,13 +152,16 @@ def _legal(fen: Optional[str]) -> bool:
 # ---------------------------------------------------------------------------
 def _first_step(s: Mapping[str, Any]) -> Dict[str, Any]:
     board = chess.Board(s["fen"])
-    return {"step": "move", "ask": ASK.get(s["topic_key"], "What would you play?"), "fen": s["fen"],
+    return {"step": "move", "ask": dt.ask(s) if s.get("diagnostic") else ASK.get(s["topic_key"], "What would you play?"),
+            "fen": s["fen"],
             "side_to_move": _colour(board.turn), "input": "move", "choices": None}
 
 
 def _recall(s: Mapping[str, Any]) -> str:
     """Which moment this was. What the board and the stored proof say, no more:
     that a piece COULD be taken, not that it was."""
+    if s.get("diagnostic"):
+        return dt.recall(s)
     board = chess.Board(s["fen"])
     side = f"You had {_colour(board.turn).capitalize()} here"
     uci = op._as_uci(s["fen"], s.get("played_before_uci") or s.get("played_before") or "")
@@ -166,13 +177,17 @@ def _recall(s: Mapping[str, Any]) -> str:
 
 def view(moment: Mapping[str, Any]) -> Dict[str, Any]:
     s = moment["situation"]
-    white = chess.Board(s["fen"]).turn == chess.WHITE
-    return {"type": "position", "position_id": s["position_id"], "title": "From your own game", "from_game": True,
-            "about": title_for(s["topic_key"]), "say": _recall(s),
+    idea = s.get("diagnostic")
+    white = (chess.Board(s["fen"]).turn == chess.WHITE) != bool(s.get("theirs"))
+    return {"type": "position", "position_id": s["position_id"],
+            "title": "One you tried before" if idea else "From your own game", "from_game": not idea,
+            "about": dt.about(idea) if idea else title_for(s["topic_key"]), "say": _recall(s),
             "orientation": _colour(white), "hint_ready": True, "step": _first_step(s)}
 
 
 def hint(s: Mapping[str, Any]) -> str:
+    if s.get("diagnostic"):
+        return dt.hint(s)
     if s.get("topic_key") == THREATS:
         return op.practice_hint(s)
     return HINT.get(str(s.get("topic_key")), "Look at what they can do after your move.")
@@ -181,7 +196,7 @@ def hint(s: Mapping[str, Any]) -> str:
 def _thought_step(s: Mapping[str, Any], fen: str, about: str) -> Dict[str, Any]:
     return {"step": "thought", "ask": about, "fen": fen, "side_to_move": _colour(chess.Board(fen).turn),
             "input": "choice",
-            "choices": [{"id": k, "label": v} for k, v in CHOICES[s["topic_key"]].items()]}
+            "choices": [{"id": k, "label": v} for k, v in CHOICES[sort_of(s)].items()]}
 
 
 def _answer(verdict: str, say: str, fen: str, *, last_move=None, arrows=None, next=None,
@@ -300,8 +315,9 @@ def _move(moment, text):
                        next=_first_step(s)), None, None
     played = chess.Move.from_uci(uci)
     squares = [uci[:2], uci[2:4]]
-    graded = op.grade_attempt(s, uci)
-    verdict, topic = graded.get("verdict"), s["topic_key"]
+    graded = dt.grade(s, uci) if s.get("diagnostic") else op.grade_attempt(s, uci)
+    verdict, topic = graded.get("verdict"), sort_of(s)
+    so = f" {dt.explain(s)}".rstrip() if s.get("diagnostic") else ""
     if verdict == "unmeasured":
         # Looked at, not marked. Nothing is written down as right or wrong.
         moment["not_scored"] = int(moment.get("not_scored") or 0) + 1
@@ -337,21 +353,21 @@ def _move(moment, text):
         else:
             say = {SAFETY: f"Yes. Your {piece} is safe on {squares[1]}.",
                    THREATS: "Yes. That deals with what they wanted.",
-                   TACTIC: f"Yes! {_named(san)}."}.get(topic, "Yes.")
+                   TACTIC: f"Yes! {_named(san)}.{so}"}.get(topic, "Yes.")
             out = _answer("right", say, after.fen(), last_move=squares, finished=True)
         return out, record(out), None
 
     moment["result"] = "missed"
     moment["helped"] = helped
     if topic == TACTIC:
-        if moment["tries"] == 1:
-            out = _answer("not_yet", "There's something better here. Look at every check and every capture, then try once more.",
-                          s["fen"], next=_first_step(s))
+        if moment["tries"] == 1 and not s.get("theirs"):
+            look = dt.hint(s) if s.get("diagnostic") else "Look at every check and every capture, then try once more."
+            out = _answer("not_yet", f"There's something better here. {look}", s["fen"], next=_first_step(s))
             return out, record(out), None
         target = str((s.get("target_moves") or [""])[0])
         want = op._as_san(s["fen"], target)
         moment["waiting"] = "thought"
-        out = _answer("shown", f"The move I was looking for is {_named(want)}.", s["fen"],
+        out = _answer("shown", f"The move {'to watch for' if s.get('theirs') else 'I was looking for'} is {_named(want)}.{so}", s["fen"],
                       arrows=[[target[:2], target[2:4], "green"]],
                       next=_thought_step(s, s["fen"], f"What happened with {want.rstrip('#+')}?"))
         return out, record(out), None
@@ -406,10 +422,10 @@ def _reply(moment, text):
 def _thought(moment, choice):
     if moment.get("waiting") != "thought":
         raise CannotAnswer("no question was asked")
-    if choice not in CHOICES[moment["situation"]["topic_key"]]:
-        raise CannotAnswer("not one of the choices")
     s = moment["situation"]
+    if choice not in CHOICES[sort_of(s)]:
+        raise CannotAnswer("not one of the choices")
     _finish(moment)
     moment["cause"] = CAUSE[choice]
-    return (_answer("thanks", AFTER_TAP[s["topic_key"]][choice], s["fen"], finished=True, can_retry=True),
+    return (_answer("thanks", AFTER_TAP[sort_of(s)][choice], s["fen"], finished=True, can_retry=True),
             None, {"thought": choice, "cause": CAUSE[choice], "cause_from": "student"})

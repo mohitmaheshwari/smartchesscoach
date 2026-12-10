@@ -524,6 +524,7 @@ def test_the_diagnostic_is_the_focus_until_there_are_games(db, monkeypatch):
     from services.coaching_objective import active_objective
 
     student(db)
+    puzzles(db, "defensiveMove")
     saw(monkeypatch, THREATS)
     got = run(active_objective(db, "asha"))
     assert (got["topic_key"], got["title"], got["chosen_from"]) == ("king_safety", "Answering threats", "diagnostic")
@@ -611,14 +612,20 @@ def took(db, name, uid="asha", games=None, level=None):
         with_game(db, uid, days=n + 9, game_id=f"g{n}")
 
 
+def puzzles(db, *themes):
+    db.lichess_puzzles.rows += [{"puzzle_id": t, "themes": t, "rating": 1200} for t in themes]
+
+
 def test_a_shown_weakness_is_the_focus_everywhere(db):
     from services.coaching_objective import active_objective
 
     took(db, "Asha", level="plays_regularly")
+    puzzles(db, "pin")
     got = home(db)
     assert got["focus"]["title"] == "Pins" and got["focus"]["why"] == "It comes from the positions you tried."
     assert got["focus"]["title"] == run(active_objective(db, "asha"))["title"]
-    assert got["do_next"]["href"] != "/training/pattern/pin"                   # nothing there to practise, so not sent there
+    assert got["do_next"]["href"].startswith("/training/theme/theme-pin")      # puzzles about pins, not tactics in general
+    assert got["focus"]["href"] == got["do_next"]["href"]
 
 
 def test_it_goes_to_the_practice_when_there_is_some(db, monkeypatch):
@@ -636,6 +643,7 @@ def test_nine_games_then_ten(db):
     from services.coaching_objective import active_objective
 
     took(db, "Asha", games=9)
+    puzzles(db, "pin")
     assert run(active_objective(db, "asha"))["chosen_from"] == "diagnostic"
     with_game(db, days=30, game_id="g_ten")
     assert run(active_objective(db, "asha")) is None
@@ -683,3 +691,174 @@ def test_one_students_answers_are_not_anothers(db):
     took(db, "Asha", uid="ben", level="plays_regularly")
     student(db)
     assert home(db)["focus"] is None and home(db)["teach"]["session"]["kind"] == "placement"
+
+
+# ---------------------------------------------------------------------------
+# what we name, we teach (services/diagnostic_teaching.py)
+# ---------------------------------------------------------------------------
+PIN = "4k3/8/4n3/8/8/8/5PPP/R5K1 w - - 0 1"                                     # Re1 pins the knight
+
+
+def in_the_pool(db, puzzle_id="pin1", concept="pin", fen=PIN, line=("a1e1", "e8d7", "e1e6"), right=()):
+    """One position the diagnostic could have asked, every legal move graded."""
+    from services.diagnostic_service import DIAGNOSTIC_GRADE_VERSION, diagnostic_grade_fingerprint
+
+    grades = {m.uci(): {"verdict": "UNDERSTOOD" if m.uci() in (line[0], *right) else "MISSING", "cp_loss": 0, "eval_after_cp": 0}
+              for m in chess.Board(fen).legal_moves}
+    doc = {"puzzle_id": puzzle_id, "concept": concept, "fen": fen, "moves": list(line), "puzzle_rating": 1200,
+           "grade_version": DIAGNOSTIC_GRADE_VERSION,
+           "step_grades": [{"step": 0, "fen": fen, "solution_uci": line[0], "grade_by_uci": grades}]}
+    db.diagnostic_pool.rows.append({**doc, "grade_fingerprint": diagnostic_grade_fingerprint(doc)})
+
+
+def missed(db, *ideas, uid="asha", level="plays_regularly"):
+    """A student who missed each of these twice, the first one first."""
+    student(db, uid, self_assessed_level=level)
+    db.diagnostic_sessions.rows.append({
+        "user_id": uid, "version": 2, "status": "complete", "opening_tier": "mid", "started_at": NOW.isoformat(),
+        "attempts": [{"concept": i, "tier": "low", "verdict": "MISSING", "puzzle_id": f"{i}{n}", "attempted_at": NOW.isoformat()}
+                     for i in ideas for n in (1, 2)]})
+
+
+def test_every_idea_has_something_or_is_known_not_to():
+    """If the diagnostic learns a new idea, somebody has to decide what teaches it."""
+    from services import diagnostic_teaching as dt
+    from services.diagnostic_reader import IDEAS
+    from services.topic_practice_themes import blurb_for, themes_for
+
+    taught = {**dt.PUZZLES, **dt.LESSONS, **dt.PAGES}
+    assert set(IDEAS) - set(taught) == {"opponent_reply", "piece_activity"}
+    assert all(themes_for(t) and blurb_for(t) for t in dt.PUZZLES.values())
+    assert all(dt.lesson(i) for i in (*dt.LESSONS, *dt.PAGES))
+
+
+def test_with_no_puzzles_the_one_they_missed_is_taught_on_the_board(db):
+    missed(db, "pin")
+    in_the_pool(db)
+    got = home(db)
+    assert got["focus"]["title"] == "Pins" and got["focus"]["href"] is None
+    assert got["do_next"]["id"] == "position:dx:pin:pin1" and got["do_next"]["where"] == "here"
+    t = got["teach"]
+    assert (t["about"], t["from_game"], t["orientation"]) == ("Pins", False, "white")
+    assert "your own game" not in json.dumps(t) and "e1" not in json.dumps(t)  # no answer in the page
+
+
+def test_a_missed_one_found_alone_is_explained_and_recorded(db):
+    missed(db, "pin")
+    in_the_pool(db)
+    home(db)
+    got = answer(db, "move", pid="dx:pin:pin1", move="a1e1")
+    assert got["verdict"] == "right" and got["say"] == "Yes! Re1. If they play Kd7, you can take their knight on e6."
+    row = db.training_solve_attempts.rows[-1]
+    assert row["solved"] and row["pattern_type"] == "missed_tactic" and row["position_id"] == "dx:pin:pin1"
+    event = run(ha.recent(db, "asha"))[0]
+    assert event["text"] == "You solved a position about pins, on your own." and event["outcome"] == ha.ALONE
+    assert home(db)["do_next"]["id"] != "position:dx:pin:pin1"                  # not the same one again
+
+
+def test_a_missed_one_missed_again_is_shown_and_then_asked_about(db):
+    missed(db, "pin")
+    in_the_pool(db)
+    home(db)
+    got = answer(db, "move", pid="dx:pin:pin1", move="a1a8")
+    assert got["verdict"] == "not_yet" and "line" in got["say"] and got["next"]["step"] == "move"
+    got = answer(db, "move", pid="dx:pin:pin1", move="g1f1")
+    assert got["verdict"] == "shown" and "Re1. If they play Kd7" in got["say"] and got["next"]["step"] == "thought"
+    assert home(db)["teach"]["position_id"] == "dx:pin:pin1"                    # halfway: it waits for them
+    got = answer(db, "thought", pid="dx:pin:pin1", choice="not_seen")
+    assert got["finished"] and db.training_solve_attempts.rows[-1]["cause"] == "not_seen"
+
+
+def test_another_good_move_is_praised_not_marked_wrong(db):
+    missed(db, "pin")
+    in_the_pool(db, right=("a1a6",))
+    home(db)
+    got = answer(db, "move", pid="dx:pin:pin1", move="a1a6")
+    assert got["verdict"] == "good_move" and not db.training_solve_attempts.rows[-1]["solved"]
+
+
+def test_a_position_that_changed_since_is_not_used(db):
+    missed(db, "pin")
+    in_the_pool(db)
+    db.diagnostic_pool.rows[0]["fen"] = FEN                                     # no longer what was checked
+    assert home(db)["focus"] is None
+
+
+def test_what_nothing_can_teach_waits_and_the_next_one_is_named(db):
+    from services.coaching_objective import active_objective
+
+    missed(db, "fork", "pin")
+    puzzles(db, "pin")
+    got = home(db)
+    assert got["focus"]["title"] == "Pins" and got["do_next"]["href"].startswith("/training/theme/theme-pin")
+    assert run(active_objective(db, "asha"))["title"] == "Pins"                 # Progress agrees
+    puzzles(db, "fork")
+    assert home(db)["focus"]["title"] == "Forks"                                # the first one comes back
+
+
+def test_with_nothing_to_teach_nothing_is_named(db):
+    missed(db, "pin")
+    assert home(db)["focus"] is None
+
+
+def test_their_best_reply_is_played_for_them(db):
+    from services.detector_probe import load_item_bank
+
+    item = next(i for i in load_item_bank().values() if i.task == "opponent_reply")
+    student(db, self_assessed_level="plays_regularly")
+    others = [i for i in load_item_bank().values() if i.task == "opponent_reply"][:2]
+    db.diagnostic_probe_attempts.rows += [{"user_id": "asha", "item_id": i.item_id, "verdict": "incorrect",
+                                           "created_at": NOW.isoformat()} for i in others]
+    reading = {"leads": True, "next": {"kind": "lesson", "idea": "opponent_reply", "name": "Their best reply", "say": "x"}}
+    from services import diagnostic_teaching as dt
+    s = run(dt.missed_position(db, "asha", "opponent_reply"))
+    assert run(dt.pick(db, "asha", reading))["link"] is None and s["theirs"]
+    v = hm.view({"situation": s})
+    assert v["step"]["side_to_move"] != v["orientation"]                        # their own side stays at the bottom
+    moment = {"situation": s, "user_id": "asha"}
+    wrong = next(m.uci() for m in chess.Board(s["fen"]).legal_moves if m.uci() != s["target_moves"][0])
+    got, _, _ = hm.play(moment, "move", move=wrong)
+    assert got["verdict"] == "shown" and "better" not in got["say"]             # theirs may be as good; it isn't called worse
+    assert item
+
+
+@pytest.mark.parametrize("line,theirs,want", [
+    (("a1e1", "e8d7", "e1e6"), False, "If they play Kd7, you can take their knight on e6."),
+    (("a1e1",), False, ""),
+])
+def test_the_answer_is_explained_from_its_own_moves(line, theirs, want):
+    from services import diagnostic_teaching as dt
+
+    assert dt.explain({"fen": PIN, "line": list(line), "theirs": theirs}) == want
+
+
+def test_a_tactic_in_a_game_is_not_called_the_pin_they_missed(db):
+    missed(db, "pin")
+    puzzles(db, "pin")
+    with_game(db, days=0.1)
+    db.move_observations.rows.append({"user_id": "asha", "game_id": "g1", "move_number": 9, "derived_at": NOW,
+                                      "tactic_opportunity": {"free_material": {"coachable": True}}})
+    assert "What we're working on" not in json.dumps(home(db))
+
+
+OPTIONS = [hop._option("practice", "pin", "p", "w", "b", rank=50), hop._option("play", "new", "t", "w", "b", rank=80)]
+
+
+def test_what_we_are_working_on_comes_first_unless_they_did_something():
+    on, other = {**OPTIONS[0], "about": True}, OPTIONS[1]
+    assert hop.rank([on, other], [])[0]["id"] == on["id"]
+    assert hop.rank([on, {**other, "first": True}], [])[0]["id"] == other["id"]           # a game of theirs is waiting
+    assert hop.rank(OPTIONS, [])[0]["id"] == other["id"]                                  # nothing named
+    assert hop.rank([on, other], [], opened={"id": on["id"], "count": 2})[0]["id"] == other["id"]
+    done = [{"kind": "puzzles", "outcome": ha.NOT_SCORED, "all_right": True, "at": NOW, "key": "", "topic": "theme-pin"}]
+    assert hop.rank([on, other], done)[0]["id"] == other["id"]                            # went well: take it to a game
+
+
+def test_the_ai_stays_with_what_we_are_working_on():
+    on, other = {**OPTIONS[0], "rank": 70, "about": True}, OPTIONS[1]
+    assert [o["id"] for o in hc.fair_choices([on, other], [], NOW)] == [on["id"]]
+
+
+def test_a_position_about_something_else_is_not_offered():
+    assert hm.topics_to_try("missed_tactic") == ["missed_tactic"] and hm.topics_to_try("endgame") == []
+    assert hm.topics_to_try(None) == ["piece_safety"] == hm.topics_to_try("time_management")

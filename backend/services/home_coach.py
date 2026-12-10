@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from services import home_activity as ha
-from services import home_lesson, home_moment
+from services import diagnostic_teaching, home_lesson, home_moment
 from services import home_options as hop
 from services.objective_practice import _as_datetime
 
@@ -164,6 +164,35 @@ def more(stage: str) -> List[Dict[str, Any]]:
     return [dict(MORE[k]) for k in keys]
 
 
+def _page_topic(topic: Any) -> str:
+    """The name the practice pages know this by."""
+    from services.objective_practice import practice_objective_for
+
+    objective = practice_objective_for(topic)
+    key = objective.topic_key if objective else str(topic or "")
+    return {home_moment.THREATS: "king_safety"}.get(key, key)
+
+
+def _in_games(focus: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The focus, as something that can be recognised in a game. A pin can't be:
+    "missed a tactic" is not the same as "missed a pin"."""
+    topic, idea = (focus or {}).get("topic_key"), (focus or {}).get("idea")
+    if idea:
+        return topic if idea in ("piece_safety", "threat_response", "tactics") else None
+    return topic
+
+
+def _want(focus: Optional[Mapping[str, Any]]) -> str:
+    """What a position on Home should be about."""
+    idea = (focus or {}).get("idea")
+    return f"{diagnostic_teaching.PREFIX}{idea}" if idea else str((focus or {}).get("topic_key") or "")
+
+
+def _teachable(focus: Mapping[str, Any], moment: Optional[Mapping[str, Any]]) -> bool:
+    """Is there anything here that teaches what we'd be naming?"""
+    return bool(focus.get("link") or moment or focus.get("topic_key") == "time_management")
+
+
 async def _focus(db, user_id: str) -> Optional[Dict[str, Any]]:
     from services.area_practice_links import practice_link
     from services.coaching_objective import active_objective
@@ -171,9 +200,11 @@ async def _focus(db, user_id: str) -> Optional[Dict[str, Any]]:
     got = await active_objective(db, user_id)
     if not got or not got.get("what_to_do"):
         return None
-    link = await _safe(practice_link(db, user_id, str(got.get("topic_key") or "")), None, "practice link")
+    idea = got.get("idea")                       # only when the diagnostic chose it, and then it knows the way
+    link = got.get("link") if idea else await _safe(practice_link(db, user_id, _page_topic(got.get("topic_key"))), None,
+                                                    "practice link")
     since = _as_datetime(got.get("since"))
-    return {"topic_key": got.get("topic_key"), "title": got.get("title") or "What we're working on",
+    return {"topic_key": got.get("topic_key"), "idea": idea, "title": got.get("title") or "What we're working on",
             "what_to_do": got["what_to_do"],
             "why": ("It comes from the positions you tried." if got.get("chosen_from") == "diagnostic" else
                     "It comes from what I saw in your games." if got.get("from_game_read") else None),
@@ -182,17 +213,10 @@ async def _focus(db, user_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def _link_for(db, user_id: str, found: Optional[Mapping[str, Any]]) -> Optional[Dict[str, str]]:
-    """Somewhere to practise what the diagnostic found, checked not to be empty."""
-    from services.area_practice_links import _has_pool_supply, practice_link
-    from services.coaching_objective import _DIAGNOSTIC_TOPICS
-
-    if not found:
+    """Somewhere to try again what the diagnostic wasn't sure about, checked not to be empty."""
+    if not found or found.get("kind") != "ask_again":
         return None
-    href = str(found.get("practice_href") or "")
-    if href.startswith("/training/pattern/") and await _has_pool_supply(db, user_id, href.rsplit("/", 1)[-1]):
-        return {"href": href, "label": "Practise this"}
-    topic = _DIAGNOSTIC_TOPICS.get(str(found.get("idea") or ""))
-    return await practice_link(db, user_id, topic) if topic else None
+    return await diagnostic_teaching.link_for(db, user_id, str(found.get("idea") or ""), found.get("practice_href"))
 
 
 # The thing we're working on, met in a real game: (it went wrong, it went right).
@@ -249,15 +273,17 @@ async def _moment(db, user_id: str, state: Mapping[str, Any], focus: Optional[Ma
     """The kept one while it lasts, else a new one. The engine is only asked
     when there is something new to look for."""
     kept = state.get("moment")
-    if home_moment.still_good(kept):
+    want = _want(focus)
+    if home_moment.still_good(kept) and (kept.get("tries") or kept.get("for", want) == want):
         return dict(kept)
-    topic = (focus or {}).get("topic_key")
-    key = f"{topic}|{newest}|{(kept or {}).get('finished_at')}"
+    key = f"{want}|{newest}|{(kept or {}).get('finished_at')}"
     none = state.get("no_moment") or {}
     at = _as_datetime(none.get("at"))
     if none.get("key") == key and at and _now() - at < home_moment.LOOK_AGAIN:
         return None
-    got = await _safe(home_moment.choose(db, user_id, topic), None, "a position to teach")
+    got = await _safe(home_moment.choose(db, user_id, (focus or {}).get("topic_key"), (focus or {}).get("idea")), None, "a position to teach")
+    if got:
+        got["for"] = want
     if may_write:
         if got:
             await _save(db, user_id, {"moment": got})
@@ -269,23 +295,34 @@ async def _moment(db, user_id: str, state: Mapping[str, Any], focus: Optional[Ma
 # ---------------------------------------------------------------------------
 # reading everything
 # ---------------------------------------------------------------------------
-async def _options(stage: str, *, lesson, moment, events, focus, learning, seen=None, link_seen=None, applied=None,
+async def _options(stage: str, *, lesson, moment, on_focus=True, events, focus, learning, seen=None, link_seen=None, applied=None,
                    clock=None) -> List[Dict[str, Any]]:
-    out: List[Optional[Dict[str, Any]]] = [hop.resume_option(events)]
+    topic, link = (focus or {}).get("topic_key"), (focus or {}).get("link")
+
+    def about(option):
+        return {**option, "about": True} if option and focus else option
+
+    def first(option):
+        return {**option, "first": True} if option else None
+
+    taught, position = about(hop.taught_option(focus)), hop.position_option(moment, topic)
+    # A position started earlier, on something else, may still be finished.
+    position = about(position) if on_focus else first(position)
+    out: List[Optional[Dict[str, Any]]] = [first(hop.resume_option(events)), taught]
     if stage in ("beginner", "no_games"):
         # Someone who already plays isn't sent to the rook; the lessons are in "Teach me something".
         out.append(hop.lesson_option(lesson) if stage == "beginner" else None)
-        out.append(hop.diagnostic_option(seen or {}, link_seen, stage))
+        out += [hop.diagnostic_option(seen or {}, link_seen, stage), position]
         out += [hop.play_option("no_games"), dict(hop.CONNECT) if stage == "no_games" else None]
     else:
-        link = (focus or {}).get("link")
         if lesson and lesson["state"] != "all_done":
-            out.append({**hop.lesson_option(lesson), "rank": 90 if lesson.get("begun") else 63})
-        out.append(hop.diagnostic_option(seen or {}, link_seen, stage))
+            out.append({**hop.lesson_option(lesson), "rank": 90 if lesson.get("begun") else 63, "first": bool(lesson.get("begun"))})
+        out += [hop.diagnostic_option(seen or {}, link_seen, stage), position,
+                about(hop.practice_option(topic, link)) if focus and not focus.get("idea") else None]
         if stage == "ready":
-            out += [hop.position_option(moment), hop.game_option(events, applied),
-                    hop.clock_option((focus or {}).get("topic_key"), clock),
-                    hop.practice_option((focus or {}).get("topic_key"), link), dict(hop.COUNT)]
+            review, time = hop.game_option(events, applied), hop.clock_option(topic, clock)
+            out += [first(review) if review and review["rank"] >= hop.FRESH else review,
+                    about(time) if topic == "time_management" else time, dict(hop.COUNT)]
         out += [hop.opening_option(learning), hop.play_option(stage), dict(hop.WATCH)]
     return [o for o in out if o]
 
@@ -342,7 +379,16 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
             lesson = await _safe(home_lesson.lesson_state(db, user), None, "the lesson")
         newest = next((e["key"] for e in events if e["kind"] == "game"), None)
         moment, noticed = await asyncio.gather(
-            _safe(_moment(db, user_id, state, focus, newest, may_write), None, "a position to teach"), _safe(_noticed(db, user_id), [], "good moves"))
+            _safe(_moment(db, user_id, state, focus, newest, may_write), None, "a position to teach"),
+            _safe(_noticed(db, user_id), [], "good moves"))
+    if stage not in ("beginner", "ready") and ((focus or {}).get("idea") or (state.get("moment") or {}).get("tries")):
+        moment = await _safe(_moment(db, user_id, state, focus, None, may_write), None, "a position to teach")
+    on_focus = not moment or moment.get("for") == _want(focus)
+    if moment and moment.get("tries") and not on_focus:
+        focus = None                               # halfway through something else: finish that first
+    if focus and not _teachable(focus, moment if on_focus else None):
+        logger.info("home: nothing can teach %s to %s today, so it isn't named", focus.get("topic_key"), user_id)
+        focus = None
 
     if moment and moment.get("tries"):
         # Halfway through this one: it isn't something they've done yet.
@@ -353,12 +399,12 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
     if stage == "ready":
         read = next((e for e in events if e["kind"] == "game" and e.get("read")), None)
         applied, clock = await asyncio.gather(
-            _safe(_applied(db, user_id, (focus or {}).get("topic_key"), (read or {}).get("key")), None, "the last game"),
+            _safe(_applied(db, user_id, _in_games(focus), (read or {}).get("key")), None, "the last game"),
             _safe(_clock(db, user_id), None, "the clock"))
         if clock and len(noticed) < 2:
             noticed = noticed + [{"kind": "habit", "text": f"{clock['headline']} {clock['detail']}", "href": None}]
     opened = still_open(state.get("opened"), events)
-    options = hop.rank(await _options(stage, lesson=lesson, moment=moment, events=events, focus=focus, learning=learning,
+    options = hop.rank(await _options(stage, lesson=lesson, moment=moment, on_focus=on_focus, events=events, focus=focus, learning=learning,
                                       seen=seen, link_seen=link_seen, applied=applied, clock=clock),
                        events, opened=opened, now=now)
     plain = options[0]
@@ -522,6 +568,8 @@ def fair_choices(options: Sequence[Mapping[str, Any]], events: Sequence[Mapping[
     for o in options[1:]:
         if usual["kind"] in ("rest", "lesson") or o["rank"] < usual["rank"] - 35:
             continue
+        if usual.get("about") and not hop.fits(o):
+            continue                                   # we've just named what we're working on
         drill = o["kind"] == "position" or (o["kind"] == "practice" and o["key"] != "calculation")
         if last and drill and last["kind"] in ("position", "puzzles") and (
                 last["outcome"] == ha.ALONE or last.get("all_right")):

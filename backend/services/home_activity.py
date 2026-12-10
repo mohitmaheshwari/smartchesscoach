@@ -22,6 +22,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
+from services import diagnostic_teaching as dt
 from services.coaching_objective import OBJECTIVE_TITLES
 from services.home_moment import ABOUT
 from services.objective_practice import ASSIST_HINT, _as_datetime
@@ -40,7 +41,11 @@ NAMES = {**OBJECTIVE_TITLES, **ABOUT, "tactical_oversight": "Spotting what you c
 
 
 def topic_name(topic: Optional[str]) -> Optional[str]:
-    name = NAMES.get(str(topic or ""))
+    from services.diagnostic_reader import IDEAS
+
+    key = str(topic or "")
+    key = dt.idea_of_page(key) or key
+    name = NAMES.get(key) or (IDEAS.get(key) or (None,))[0]
     return name[:1].lower() + name[1:] if name else None
 
 
@@ -83,14 +88,14 @@ async def _positions(db, user_id):
         verdict = r.get("verdict")
         outcome = (NOT_SCORED if verdict == "unmeasured" else
                    (HELP if helped else ALONE) if verdict in ("met", "sound_alternative") else TRIED)
-        name = topic_name(r.get("objective_key"))
-        about = f" about {name}" if name else ""
-        text = {ALONE: f"You solved a position from your own game{about}, on your own.",
-                HELP: f"You solved a position from your own game{about}, with my help.",
-                TRIED: f"You worked on a position from your own game{about}.",
-                NOT_SCORED: f"You tried a position from your own game{about}."}[outcome]
+        idea = dt.idea_of(ref)                         # one they missed in the diagnostic, not a game
+        topic = idea or r.get("objective_key")
+        name = topic_name(topic)
+        what = f"a position{'' if idea else ' from your own game'}{f' about {name}' if name else ''}"
+        text = {ALONE: f"You solved {what}, on your own.", HELP: f"You solved {what}, with my help.",
+                TRIED: f"You worked on {what}.", NOT_SCORED: f"You tried {what}."}[outcome]
         out.append(_event("position", r.get("attempted_at"), outcome, text, key=str(ref or ""),
-                          topic=r.get("objective_key"), cause=why.get(ref) if outcome != ALONE else None))
+                          topic=topic, cause=why.get(ref) if outcome != ALONE else None))
     return out
 
 
