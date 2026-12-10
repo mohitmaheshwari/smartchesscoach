@@ -868,6 +868,82 @@ def _only_the_better_move(before, played, best, reason: Optional[Dict[str, Any]]
     return f"You played {before.san(played)}; {best_san} was stronger{why}."
 
 
+# A card that only names the better move: "Nd5 was a mistake. h4 was better."
+_BARE = re.compile(
+    r"^(?:(?P<grade>(?P<san>\S+) was (?:a (?:big |serious )?mistake|the mistake here"
+    r"|not the best move))\. (?P<b1>\S+) was better\."
+    r"|You played \S+; (?P<b2>\S+) was (?:stronger|the stronger move here)\.)$")
+
+
+def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                      pv_after_best, last_capture=None):
+    """(caption, arrows or None): the reason the board proves, on a card that gives none."""
+    said = _BARE.match(text.strip())
+    if text.strip() and not said:
+        return text, None
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None or played == best:
+        return text, None
+    grade = (said["grade"] if said else None) or f"You played {before.san(played)}"
+    reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                         last_capture)
+    if reason and _same_either_way(reason, before, played, best, pv_after_played):
+        return text, None
+    if reason and reason.get("better"):
+        lead = f"{grade}. " if said and said["grade"] else ""
+        return f"{lead}{before.san(best)} was better — {reason['better']}.", reason["arrows"]
+    if reason:
+        return (f"{grade}. {reason['played']} {before.san(best)} was better.",
+                reason["arrows"])
+    if not said or len(list(pv_after_played or [])) < 3:
+        return text, None
+    follows = _what_follows(before, played, best, pv_after_played, pv_after_best)
+    if not follows or not follows[1]:
+        return text, None
+    # Only when the better move does not lose the same man.
+    instead, theirs = set(), chess.Board(fen_before)
+    theirs.push(best)
+    for san in _line(before, best, pv_after_best):
+        move = _parse(theirs, san)
+        if move is None:
+            break
+        if theirs.turn != before.turn and theirs.is_capture(move):
+            instead.add(move.to_square)
+        theirs.push(move)
+    boards = _after(before, played, list(pv_after_played)[:3])
+    hits = {m.to_square for b, s in zip(boards[0::2], list(pv_after_played)[0::2])
+            if (m := _parse(b, s)) is not None and b.is_capture(m)}
+    if hits & instead:
+        return text, None
+    ends, us = _after(before, played, list(pv_after_played))[-1], before.turn
+    if (_material(before, us) - _material(before, not us)
+            - _material(ends, us) + _material(ends, not us)) < 100:
+        return text, None                        # we win it straight back
+    reply = _parse(boards[0], list(pv_after_played)[0])
+    words = follows[0]
+    if said["grade"]:
+        words = f"{said['grade']}. It{words[len(before.san(played)):]}"
+    return (f"{words} {before.san(best)} was better.",
+            [_arrow(reply, "red"), _arrow(best, "blue")])
+
+
+def _same_either_way(reason, before, played, best, pv_after_played) -> bool:
+    """Nothing separates the two moves: both take the same man, or their taking it is a trade."""
+    if reason.get("better"):
+        return before.is_capture(played) and played.to_square == best.to_square
+    if reason["kind"] != "reply_wins":
+        return False
+    boards = _after(before, played, list(pv_after_played or [])[:3])
+    if len(boards) < 2 or before.is_capture(played):
+        return False
+    reply = _parse(boards[0], list(pv_after_played)[0])
+    # "takes your knight" when the knight's loss is mostly won back is a trade, not a loss.
+    return (reply.to_square == played.to_square and _worth(boards[0], reply.to_square) >= 300
+            and legal_exchange_gain(boards[0], reply.to_square, not before.turn,
+                                    first_move=reply) < 200)
+
+
 # "it puts your rook on a line where none of your own pawns are in the way."
 _LINE = re.compile(r"(?: —|:) it puts your (?:rook|queen) on a line where none of your own pawns "
                    r"are in the way\.")
@@ -1109,6 +1185,9 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
         settled = _name_the_better_move(_settle_going_back(settled, **facts), **facts)
     except ValueError:
         return None
+    filled, pointed = _fill_a_bare_card(settled, **facts)
+    if filled != settled:
+        return {"kind": "filled", "caption": filled, "arrows": pointed}
     said = _reword(settled, **facts)
     # Last: the sentences above are found by the words this one may change.
     final, arrows = _settle_what_follows(said["caption"] if said else settled, **facts)
