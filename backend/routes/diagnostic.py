@@ -541,7 +541,7 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         graded = {
             "verdict": "UNGRADED", "is_exact": False, "cp_loss": None,
             "user_move_san": board.san(played), "solution_san": None,
-            "explanation": "I'm not sure about that move. Let's try another position.",
+            "explanation": "Let's try another position.",
         }
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

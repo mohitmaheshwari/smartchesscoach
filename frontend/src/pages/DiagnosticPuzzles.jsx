@@ -486,10 +486,10 @@ const DiagnosticPuzzles = () => {
             </div>
           )}
 
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <Button
               variant="default"
-              className="cg-primary-action flex-1"
+              className="cg-primary-action sm:flex-1"
               onClick={() => {
                 track(ANALYTICS_EVENTS.DIAGNOSTIC_TRAINING_STARTED, { headline_gap: headline_gap || null });
                 if (next?.practice_href) navigate(next.practice_href);
@@ -503,7 +503,7 @@ const DiagnosticPuzzles = () => {
             </Button>
             <Button
               variant="outline"
-              className="flex-1"
+              className="sm:flex-1"
               onClick={() => navigate("/home")}
               data-testid="diagnostic-continue-home"
             >
@@ -601,7 +601,7 @@ const DiagnosticPuzzles = () => {
                 {verdict && (
                   <motion.div
                     key={`verdict-${puzzleNumber}`}
-                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                    className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0, transition: { duration: 0.18 } }}
