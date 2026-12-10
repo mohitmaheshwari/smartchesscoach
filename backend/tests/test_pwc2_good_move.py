@@ -94,7 +94,7 @@ def test_a_piece_saved():
     # My pawn on d5 attacks the bishop on c4; it steps back.
     board = chess.Board("rnbqkbnr/ppp2ppp/4p3/3p4/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 3")
     found = good_move(board, board.parse_san("exd5"), chess.Move.from_uci("g8f6"))
-    assert found and found[0] in {"saved", "won", "took_back"}
+    assert found and found[0] in {"saved", "won_pawn", "took_back"}
     board = chess.Board("rnbqkb1r/ppp2ppp/4pn2/3p4/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 0 4")
     found = good_move(board, board.parse_san("Bb3"), chess.Move.from_uci("f8e7"))
     assert found == ("saved", "I was attacking your bishop, and you saved it.")
@@ -140,7 +140,7 @@ def test_nothing_is_won_when_i_take_as_much():
     now = earlier.copy()
     now.push_san("Bxg7")
     found = about(now.fen(), "Nxf7", "Rf8", chess.G7, earlier)
-    assert found[0] != "won" and "nothing of mine" not in found[1]
+    assert not found[0].startswith("won") and "nothing of mine" not in found[1]
 
 
 def test_a_pawn_i_take_next_wins_nothing():
@@ -151,7 +151,7 @@ def test_a_pawn_i_take_next_wins_nothing():
 def test_a_piece_taken_for_nothing_is_still_said():
     board = "r4rk1/pp3ppp/3bp3/5n2/4B2q/6P1/PP3P1P/R1BQ1RK1 b - - 0 16"
     assert about(board, "Qxe4", "f3") == (
-        "won", "You took my bishop, and nothing of mine could take back.")
+        "won_bishop", "You took my bishop, and nothing of mine could take back.")
 
 
 def test_a_king_out_of_check_attacks_nothing():

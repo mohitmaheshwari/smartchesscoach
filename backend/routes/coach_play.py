@@ -1260,9 +1260,10 @@ async def get_coach_play_state(
                 )
                 from services.pwc2_good_move import good_move_for_player
 
-                state["session"]["good_move"] = good_move_for_player(session_doc)
-                from services.pwc2_take_back import take_back_offer
+                from services.pwc2_take_back import take_back_offer, what_i_took
 
+                state["session"]["good_move"] = (
+                    good_move_for_player(session_doc) or what_i_took(session_doc))
                 state["session"]["take_back"] = take_back_offer(session_doc)
         except Exception as _threat_error:
             logger.warning(f"coach threat failed: {_threat_error}")

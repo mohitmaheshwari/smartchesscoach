@@ -93,6 +93,44 @@ def _in_my_words(text: str) -> str:
     return re.sub(r"^It blocks\b", "That blocks", text)
 
 
+def _as_said_at_the_board(
+    caption: Mapping[str, Any], *, fen_before: str, uci: str, eval_result: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """The review's caption made fit to say in a game: its weak reasons put
+    right by the review's own filter, and the opponent called "I". A sentence
+    still written for somebody else goes, down to the bare better move."""
+    from services.card_reason import reword
+
+    text = str(caption.get("caption") or "")
+    rule = str(caption.get("rule_name") or "").lower()
+    if not text:
+        return dict(caption)
+    # Small lessons written ahead for the review, about "Black" and "White".
+    # One opens with "Good move", and the student has just made a mistake.
+    if rule.startswith("distilled"):
+        return {**caption, "verified": False, "caption": ""}
+    board = chess.Board(fen_before)
+    try:
+        again = reword(
+            text, fen_before=fen_before, played_san=board.san(chess.Move.from_uci(uci)),
+            best_san=eval_result.get("best_move") or "",
+            pv_after_played=eval_result.get("line_played") or [],
+            pv_after_best=eval_result.get("line_best") or [],
+        )
+        text = (again or {}).get("caption") or text
+    except Exception as error:
+        logger.warning("[unified] caption not checked again: %s", str(error)[:160])
+    text = re.sub(rf"(?<=\. ){_SAN} takes your", "That lets me take your", text)
+    text = re.sub(rf"(?<=\. )It lets {_SAN} take your", "That lets me take your", text)
+    text = re.sub(r"\btheir\b", "my", re.sub(r"\bthey have\b", "I have", text))
+    someone = r"\b(?:they|them|opponent|enemy|Black|White)\b"
+    if re.search(someone, text):
+        text = re.sub(r"( was better) — .*", r"\1.", text)
+    if re.search(someone, text):
+        return {**caption, "verified": False, "caption": ""}
+    return {**caption, "caption": text}
+
+
 def real_reason_words(
     fen_before: str, uci: str, eval_result: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
@@ -122,7 +160,7 @@ def real_reason_words(
         prize = re.search(r"the \w+ on [a-h][1-8]", reason["better"])
         if not prize:
             return None
-        free = "for free" if "can't take back" in reason["better"] else "and you come out ahead"
+        free = "for free" if "can't take back" in reason["better"] else "and come out ahead"
         words = f"Look back one move: you could take my {prize.group(0)[len('the '):]} {free}."
     elif kind == "keeps_pin":
         pin = re.search(r"keeps (their .+?) pinned to the (\w+)", reason["better"])
@@ -628,7 +666,7 @@ def _guardian_stop(
         if blunder and _allows_checkmate(board_after):
             return {
                 "text": (
-                    f"Are you sure? After {san}, your opponent can checkmate "
+                    f"Are you sure? After {san}, I can checkmate "
                     "you on the next move. Look for it before you play."
                 ),
                 "category": "king_safety",
@@ -649,7 +687,7 @@ def _guardian_stop(
                 # thing.
                 return {
                     "text": (
-                        f"Are you sure? After {san}, your opponent can force "
+                        f"Are you sure? After {san}, I can force "
                         "checkmate. Look again before you play it."
                     ),
                     "category": "king_safety",
@@ -795,7 +833,7 @@ def _degraded_advisory(
         concept = "hung_pieces"
     elif missed:
         piece = str(missed.get("piece") or "piece")
-        text = f"Check what your opponent is threatening — your {piece} is not safe."
+        text = f"Check what I'm threatening — your {piece} is not safe."
         concept = "missed_threat"
     else:
         return None
@@ -951,6 +989,8 @@ async def evaluate_unified_pending(
             move_history=session_doc.get("move_history") or [],
         ),
     )
+    caption = _as_said_at_the_board(
+        caption, fen_before=fen_before, uci=uci, eval_result=eval_result)
     reason = plain = None
     try:
         reason = real_reason_words(fen_before, uci, eval_result)
@@ -1268,7 +1308,9 @@ def _closing_words(
             if danger else
             "I asked you to look again there, because I could checkmate you."
         )
-    return story, _looking_back(str(turning["text"]))
+    # "hxg5 was a mistake." has just been said.
+    detail = re.sub(rf"^{re.escape(san)} was an? (?:\w+ )?mistake\.\s*", "", str(turning["text"]))
+    return story, _looking_back(detail) or None
 
 
 def build_unified_postgame_summary(
