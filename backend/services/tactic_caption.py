@@ -56,6 +56,19 @@ def _arrow(a: str, b: str, colour: str) -> Dict[str, Any]:
     return {"from": a, "to": b, "color": colour, "teach": True}
 
 
+def _slider_behind(board: chess.Board, side: chess.Color, front: str, rear: str) -> Optional[str]:
+    """That side's bishop, rook or queen that looks at `rear` through `front`."""
+    f, r = chess.parse_square(front), chess.parse_square(rear)
+    for sq in board.attackers(side, f):
+        piece = board.piece_at(sq)
+        if (piece.piece_type in (chess.BISHOP, chess.ROOK, chess.QUEEN)
+                and f in chess.SquareSet(chess.between(sq, r))
+                and not (chess.SquareSet(chess.between(sq, r))
+                         & board.occupied & ~chess.BB_SQUARES[f])):
+            return chess.square_name(sq)
+    return None
+
+
 def pick_tag(tags: List[Dict[str, Any]], story: Optional[str]) -> Optional[Dict[str, Any]]:
     """The tag a fault card leads with: immediate tactics only, the story's kind
     first, and within a kind the order tactic_tags stores (mate first)."""
@@ -150,12 +163,24 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
         front, rear = _piece_name(tafter, fs), _piece_name(tafter, rs)
         if not (front and rear):
             return None, []
-        if motif == "pin":
-            body = f"{own} {mover_piece} pins {other} {front} on {fs} to {other} {rear} on {rs}"
+        # The piece on the line is the one that pins, and it is not always the
+        # one that moved: a knight on f5 cannot pin a pawn on g6, and a pawn
+        # stepping off a bishop's diagonal only opens it.
+        line_sq = _slider_behind(tafter, tboard.turn, fs, rs)
+        if line_sq is None or line_sq == _slider_behind(tboard, tboard.turn, fs, rs):
+            return None, []                  # no such line, or it was there already
+        if line_sq == to:
+            lead = f"{own} {mover_piece}"
         else:
-            body = (f"{own} {mover_piece} attacks {other} {front} on {fs}, and when it moves, "
+            lead = (f"your {mover_piece} opens the line, and your " if reader_plays_it else
+                    f"their {mover_piece} opens the line, and their "
+                    ) + f"{_piece_name(tafter, line_sq)} on {line_sq}"
+        if motif == "pin":
+            body = f"{lead} pins {other} {front} on {fs} to {other} {rear} on {rs}"
+        else:
+            body = (f"{lead} attacks {other} {front} on {fs}, and when it moves, "
                     f"{other} {rear} on {rs} falls")
-        arrows = [_arrow(frm, to, "blue"), _arrow(to, fs, "red"), _arrow(fs, rs, "red")]
+        arrows = [_arrow(frm, to, "blue"), _arrow(line_sq, fs, "red"), _arrow(fs, rs, "red")]
     else:
         return None, []
 
