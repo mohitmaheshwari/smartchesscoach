@@ -46,7 +46,6 @@ on the stored move.
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -266,9 +265,10 @@ def decide(
     # text. Without it, 78 of 93 such cards keep the pipeline's rule text
     # (written from engine facts), 15 go bare or empty. A false reason does
     # more harm than a bare one; the gaps are for board-proved captions to
-    # fill. REVIEW_STORED_MODEL_CAPTIONS=1 restores the old behaviour.
-    if os.environ.get("REVIEW_STORED_MODEL_CAPTIONS", "0").strip().lower() not in (
-            "1", "true", "yes", "on"):
+    # fill. REVIEW_STORED_MODEL_CAPTIONS=1 restores the old behaviour, and
+    # it is the same switch the analysis writes by (llm_caption.captions_wanted).
+    from services.llm_caption import stored_captions_shown
+    if not stored_captions_shown():
         llm = None
 
     # The stored sentence must agree with THIS card's grade. It was written
