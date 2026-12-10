@@ -374,7 +374,8 @@ def good_move(db, uid="asha", game="g1", n=9):
     """Their rook stood unguarded on d5, and Asha's bishop took it."""
     db.move_observations.rows.append({
         "user_id": uid, "game_id": game, "move_number": n, "fen_before": LOOSE_ROOK, "move_san": "Bxd5",
-        "move_uci": "c4d5", "color": "white", "derived_at": NOW, "punished_opponent_blunder": True})
+        "move_uci": "c4d5", "color": "white", "derived_at": NOW, "punished_opponent_blunder": True,
+        "opponent_previous": {"move_san": "Rd5"}})
 
 
 LOOSE_ROOK = "r5k1/ppp2ppp/8/3r4/2B5/8/PPP2PPP/R3R1K1 w - - 0 18"
@@ -386,10 +387,21 @@ def test_a_good_move_of_theirs_is_noticed(db):
                                     "href": "/game/g1?move=9"}]
 
 
+@pytest.mark.parametrize("theirs,said", [
+    ("Rd5", True), ("R8d5", True), ("O-O", True), ("Qxb2", True),
+    ("Rxd5", False), ("Rxd5+", False), ("R8xd5", False), ("cxd5", False), ("e8d8", False), ("", False), (None, False)])
+def test_taking_back_is_not_spotting_a_loose_piece(theirs, said):
+    from services.caption_pipeline import build_strength_note
+    note = build_strength_note("punished_opponent_blunder", {
+        "fen_before": LOOSE_ROOK, "move_san": "Bxd5", "move_uci": "c4d5", "opponent_previous": {"move_san": theirs}})
+    assert ("loose" in note["text"]) is said
+
+
 def test_a_guarded_piece_was_not_loose():
     from services.caption_pipeline import build_strength_note
     note = build_strength_note("punished_opponent_blunder", {
-        "fen_before": "r5k1/pp3ppp/2p5/3r4/2B5/8/PPP2PPP/R3R1K1 w - - 0 18", "move_san": "Bxd5", "move_uci": "c4d5"})
+        "fen_before": "r5k1/pp3ppp/2p5/3r4/2B5/8/PPP2PPP/R3R1K1 w - - 0 18", "move_san": "Bxd5", "move_uci": "c4d5",
+        "opponent_previous": {"move_san": "Rd5"}})
     assert "loose" not in note["text"]
 
 

@@ -1401,6 +1401,7 @@ STRENGTH_KINDS = (
 STRENGTH_PROJECTION = {
     "_id": 0, "fen_before": 1, "move_san": 1, "move_uci": 1, "game_id": 1,
     "move_number": 1, "phase": 1, "destination_safety_exact": 1,
+    "opponent_previous.move_san": 1,
 }
 
 
