@@ -189,11 +189,7 @@ KNOWN_ADMIN_PATH_FAULTS: dict[str, str] = {
     "GET /api/admin/detectors":
         "any signed-in user can read the detector list; left alone for now, 2026-12-10",
 }
-KNOWN_DUPLICATES: dict[str, str] = {
-    "GET /api/academy/me":
-        "two handlers in routes/academy.py and only the first ever answers; "
-        "the fix-child-login branch removes one",
-}
+KNOWN_DUPLICATES: dict[str, str] = {}
 
 
 def _decorator_route(node: ast.AST) -> tuple[str, str] | None:
