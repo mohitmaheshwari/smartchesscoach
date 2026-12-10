@@ -479,4 +479,10 @@
   font-family: var(--jy-serif);
   color: var(--jy-ink);
 }
+.jy-st-next {
+  margin: clamp(14px, 2vw, 20px) 0 0;
+  padding-left: clamp(12px, 1.6vw, 18px);
+  color: var(--jy-ink);
+}
+.jy-st-go { color: var(--jy-cobalt); white-space: nowrap; }
 .jy-st-thanks { margin: 0; padding-left: clamp(12px, 1.6vw, 18px); color: var(--jy-muted); }

@@ -53,7 +53,24 @@ function Sheet({ example, onClose }) {
   );
 }
 
-function Ask({ ask, onSend }) {
+/** The one thing to do next. It waits until they have answered: at rest the
+ *  question is the last thing on the page, which is where a coach stops. */
+function Next({ todo }) {
+  if (!todo?.text) return null;
+  return (
+    <p className="jy-st-next" data-testid="journey-story-next">
+      {todo.text}
+      {todo.href && (
+        <>
+          {" "}
+          <a className="jy-st-go" href={todo.href}>{todo.label || "Let's go"} →</a>
+        </>
+      )}
+    </p>
+  );
+}
+
+function Ask({ ask, todo, onSend }) {
   const [said, setSaid] = useState("");
   const [state, setState] = useState("open");   // open | sending | sent | failed
   const [thanks, setThanks] = useState("");
@@ -77,6 +94,7 @@ function Ask({ ask, onSend }) {
         <p className="jy-st-q">{ask.question}</p>
         <p className="jy-st-said">“{said.trim()}”</p>
         <p className="jy-st-thanks">{thanks}</p>
+        <Next todo={todo} />
       </div>
     );
   }
@@ -135,7 +153,9 @@ export default function Story({ story, onAnswer }) {
         </div>
       ))}
 
-      {story.ask && onAnswer && <Ask ask={story.ask} onSend={onAnswer} />}
+      {story.ask && onAnswer
+        ? <Ask ask={story.ask} todo={story.next} onSend={onAnswer} />
+        : <Next todo={story.next} />}
 
       {open && moments[open] && <Sheet example={moments[open]} onClose={() => setOpen(null)} />}
     </div>
