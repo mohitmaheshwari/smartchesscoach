@@ -38,6 +38,7 @@ import Layout from "@/components/Layout";
 import ChessLoader from "@/components/ChessLoader";
 import LichessBoard from "@/components/LichessBoard";
 import CoachChat from "@/components/coach-play/CoachChat";
+import CoachLesson from "@/components/Home/coach/CoachLesson";
 import CoachMoment from "@/components/Home/coach/CoachMoment";
 import { Focus, More, News, Noticed } from "@/components/Home/coach/HomeAside";
 import { API } from "@/App";
@@ -161,6 +162,11 @@ export default function HomePageNew({ user }) {
   const Icon = KIND_ICON[doNext?.kind] || Sparkles;
   const resting = doNext?.kind === "rest";
 
+  /* Is there anything to put beside the teaching moment? */
+  const hasAside = Boolean(
+    !failed && (data?.focus || data?.noticed?.length || data?.news?.length)
+  );
+
   const moreLinks = useMemo(
     () => (failed ? FALLBACK_LINKS : data?.more || []),
     [failed, data]
@@ -233,10 +239,8 @@ export default function HomePageNew({ user }) {
                 />
               )}
 
-              {started && teach && teach.type !== "position" && (
-                <p className="mt-6 text-body text-muted-foreground" data-testid="home-teach-pending">
-                  {teach.title}
-                </p>
+              {started && teach?.type === "lesson" && (
+                <CoachLesson teach={teach} onFinished={() => load({ keepBoard: false })} />
               )}
 
               {!started && (
@@ -282,16 +286,22 @@ export default function HomePageNew({ user }) {
 
         {/* Beside the teaching moment on a wide screen, under it on a phone:
             what we are working on, what the coach noticed, what is new. */}
-        <aside className="min-w-0 lg:pt-14">
-          {!failed && (
-            <>
-              <Focus focus={data?.focus} />
-              <Noticed items={data?.noticed} />
-              <News items={data?.news} />
-            </>
-          )}
-          <More items={moreLinks} onTalk={() => setChatOpen(true)} />
-        </aside>
+        {/* One column beside the moment -- but only when the coach has
+            something to put in it. A student it has nothing to say about yet
+            would otherwise get a column holding four links and a lot of
+            nothing, so then the links run under the page instead. */}
+        {hasAside ? (
+          <aside className="min-w-0 lg:pt-14">
+            <Focus focus={data?.focus} />
+            <Noticed items={data?.noticed} />
+            <News items={data?.news} />
+            <More items={moreLinks} onTalk={() => setChatOpen(true)} />
+          </aside>
+        ) : (
+          <div className="min-w-0 lg:col-span-2">
+            <More items={moreLinks} onTalk={() => setChatOpen(true)} />
+          </div>
+        )}
         </div>
 
         <CoachChat
