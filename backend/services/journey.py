@@ -302,7 +302,9 @@ def draw(plan: Mapping[str, Any], games: Sequence[je.Row], better: Mapping[Tuple
             said, sure = answers.get(f["id"]), f["sure"]
             asked = None
             if f["ask"]:
-                asked = {**f["ask"], "answered": said, "thanks": _thanks(f["ask"], said) if said else None}
+                # "Let's look together" needs something to look at.
+                choices = [a for a in f["ask"]["answers"] if boards or a["key"] != "unsure"]
+                asked = {**f["ask"], "answers": choices, "answered": said, "thanks": _thanks(f["ask"], said) if said else None}
             insights.append({
                 "id": f["id"], "headline": f["headline"], "what_i_see": f["text"], "what_it_may_mean": f["may_mean"],
                 "other_reading": f["other"], "sure": sure, "sure_text": je.SURE[sure], "counts": f["counts"],

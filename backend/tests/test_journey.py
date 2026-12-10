@@ -106,7 +106,9 @@ def test_how_he_plays_still_reaches_him():
     # His quick moves have a card of their own, with the games to show for it.
     assert style["what_i_see"] == ("When you can swap pieces, you usually do. You take long thinks. When a position gets "
                                    "hard, you stop and work.")
-    assert style["ask"] and style["sure_text"]
+    assert style["sure_text"]
+    for i in insights(page):                    # nothing to look at, so no "Let's look together"
+        assert not i["ask"] or bool(i["examples"]) == any(a["key"] == "unsure" for a in i["ask"]["answers"])
 
 
 @pytest.mark.parametrize("trait", ["trade_seeking", "thinks_long", "moves_fast", "clock_front_loaded",
