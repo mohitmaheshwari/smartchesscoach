@@ -76,7 +76,14 @@ const firstWords = ({ practising, userColor, coachHasMoved }) => {
 const afterMyReply = (text, myMove) => {
   if (!text || myMove?.by !== "coach" || !myMove.uci) return text;
   const found = /^(?:That lets me|Now I can) (take|attack) your (\w+) on ([a-h][1-8])/.exec(text);
-  if (!found) return text;
+  if (!found) {
+    // "Your king was guarding the pawn on d2. Now I can take it."
+    const where = text.match(/ on ([a-h][1-8])/g)?.at(-1).slice(-2);
+    const took = myMove.uci.slice(2, 4) === where;
+    return text
+      .replace(/\bNow I can take it\.$/, took ? "Then I took it." : "I could have taken it.")
+      .replace(/\bso I can take it\.$/, took ? "so I took it." : "so I could have taken it.");
+  }
   const [opening, verb, piece, square] = found;
   const rest = text.slice(opening.length);
   if (verb === "take" && myMove.uci.slice(2, 4) === square) {
@@ -136,8 +143,8 @@ const UnifiedCoachPanel = ({
       || verdict?.message
       || summary?.coach_summary
       || (gameResult === "win"
-        ? "You finished the game. I’m checking what changed in your thinking."
-        : "The game is over. I’m checking the moment that will help most next time.");
+        ? "Well played, you won. Let me look back over our game."
+        : "Good game. Let me look back over it.");
     const detail = unifiedSummary?.detail
       || verdict?.detail
       || summary?.instruction_verdict?.message
