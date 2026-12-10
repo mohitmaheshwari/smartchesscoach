@@ -844,6 +844,32 @@ def _only_the_better_move(before, played, best, reason: Optional[Dict[str, Any]]
     return f"You played {before.san(played)}; {best_san} was stronger{why}."
 
 
+# "You reposition the king; a more active try was available here." says nothing,
+# and "You finally play Be7 ... Good." is praise on a card that calls it a mistake.
+_SAYS_NOTHING = re.compile(
+    r"^(?:You reposition the \w+; a more active try was available here\.|You take the \w+\."
+    r"|You finally play .* Good\.)$")
+
+
+def _name_the_better_move(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                          pv_after_best, last_capture) -> str:
+    """A mistake's caption always says which move was better."""
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if not text.strip() or played is None or best is None or played == best:
+        return text
+    move = before.san(best).rstrip("+#")
+    if (re.search(rf"(?<![\w]){re.escape(move)}(?![\w=])", text)
+            or re.search(r"\b(?:was|would have been) (?:the )?(?:better|stronger)\b", text)):
+        return text                              # it names one already
+    reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                         last_capture)
+    if _SAYS_NOTHING.match(text.strip()):
+        return _only_the_better_move(before, played, best, reason)
+    why = f" — {reason['better']}" if reason and reason.get("better") else ""
+    return f"{text.strip()} {before.san(best)} was better{why}."
+
+
 def _settle_going_back(text: str, *, fen_before, played_san, best_san, pv_after_played,
                        pv_after_best, last_capture) -> str:
     """Keep "the move loses time" only when that is what went wrong."""
@@ -875,7 +901,7 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
                  pv_after_played=pv_after_played, pv_after_best=pv_after_best,
                  last_capture=last_capture)
     try:
-        settled = _settle_going_back(caption or "", **facts)
+        settled = _name_the_better_move(_settle_going_back(caption or "", **facts), **facts)
     except ValueError:
         return None
     said = _reword(settled, **facts)

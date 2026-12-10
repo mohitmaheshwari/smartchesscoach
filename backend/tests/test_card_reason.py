@@ -399,6 +399,29 @@ class TestComesStraightBack:
                               "Bxh2+", ["Kh1", "Be5"]) is None
 
 
+class TestTheBetterMoveIsNamed:
+    FEN = "4r1k1/1p1q1ppp/4pn2/1P6/2RP4/2P1Q2P/r2N1PP1/2R3K1 b - - 2 25"
+    LINES = dict(pv_after_played=["Rc5", "Qd7"], pv_after_best=["Qd3", "Rb2"])
+
+    @pytest.mark.parametrize("empty", [
+        "You reposition the queen; a more active try was available here.",
+        "You take the pawn.",
+        "You finally play Qxb5 — the plan you had been missing. Good."])
+    def test_a_caption_that_says_nothing_is_replaced(self, empty):
+        now = cr.reword(empty, fen_before=self.FEN, played_san="Qxb5", best_san="Nd5", **self.LINES)
+        assert now["caption"] == "You played Qxb5; Nd5 was stronger — it attacks the queen on e3."
+
+    def test_a_caption_that_forgot_it_gets_it(self):
+        now = cr.reword("Qxb5 was a small mistake.", fen_before=self.FEN, played_san="Qxb5",
+                        best_san="Nd5", **self.LINES)
+        assert now["caption"] == ("Qxb5 was a small mistake. Nd5 was better — it attacks the "
+                                  "queen on e3.")
+
+    def test_a_caption_that_names_it_is_left_alone(self):
+        assert cr.reword("Qxb5 was a small mistake. Nd5 was better.", fen_before=self.FEN,
+                         played_san="Qxb5", best_san="Nd5", **self.LINES) is None
+
+
 # ── the real game loop ──────────────────────────────────────────────────
 
 class _NoRows:
