@@ -223,6 +223,22 @@ _WEAK = (
 )
 
 
+# "it attacks the X on Y": true, but Y has to be what is really under threat.
+_ATTACKS = re.compile(
+    r" — it attacks the \w+ on ([a-h][1-8])"
+    r"(?: that nothing is guarding, and your \w+ can take it next move"
+    r"|, which only their \w+ defends)?\."
+    r"(?: When a pawn attacks a piece, they have to stop and answer it\.)?")
+
+# Said about any loose pawn, so it turned up on move thirteen.
+_LATE = re.compile(r" Late in the game, go looking for pawns nobody guards\.")
+
+
+def _late_in_the_game(board: chess.Board) -> bool:
+    return sum(len(board.pieces(kind, side)) for side in chess.COLORS
+               for kind in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)) <= 6
+
+
 def _and(parts: Sequence[str]) -> str:
     return " and ".join(parts)
 
@@ -242,6 +258,8 @@ def _reply_wins(before, played, best, pv_after_played) -> Optional[Dict[str, Any
     after = before.copy(stack=False)
     after.push(played)
     reply = _parse(after, (list(pv_after_played or []) or [None])[0])
+    if reply is None:
+        reply = _biggest_loss(after)             # no line was stored for the move played
     if reply is None or not after.is_capture(reply) or after.is_en_passant(reply):
         return None
     target = reply.to_square
@@ -273,8 +291,19 @@ def _reply_wins(before, played, best, pv_after_played) -> Optional[Dict[str, Any
             "arrows": [_arrow(reply, "darkred"), _arrow(best, "blue")]}
 
 
-def _better_takes(before, best) -> Optional[Dict[str, Any]]:
-    """The better move simply wins what it takes."""
+def _biggest_loss(after: chess.Board) -> Optional[chess.Move]:
+    """Their capture that wins the most, when it wins at least a minor piece's worth."""
+    best_gain, found = MIN_THREAT_CP - 1, None
+    for move in after.legal_moves:
+        if after.is_capture(move) and not after.is_en_passant(move):
+            gain = legal_exchange_gain(after, move.to_square, after.turn, first_move=move)
+            if gain > best_gain:
+                best_gain, found = gain, move
+    return found
+
+
+def _better_takes(before, best, last_capture=None) -> Optional[Dict[str, Any]]:
+    """The better move simply wins what it takes, or takes back what they just took."""
     if not before.is_capture(best) or before.is_en_passant(best):
         return None
     gain = legal_exchange_gain(before, best.to_square, before.turn, first_move=best)
@@ -285,7 +314,9 @@ def _better_takes(before, best) -> Optional[Dict[str, Any]]:
     after.push(best)
     free = not any(m.to_square == best.to_square for m in after.legal_moves)
     return {"kind": "better_takes",
-            "better": f"it takes the {prize}, and they can't take back" if free
+            "better": f"it takes the {_name(before, best.to_square)} back"
+            if last_capture == chess.square_name(best.to_square)
+            else f"it takes the {prize}, and they can't take back" if free
             else f"it wins the {prize}" if gain >= _worth(before, best.to_square)
             else f"it takes the {prize} and comes out ahead",
             "arrows": [_arrow(best, "green")]}
@@ -319,8 +350,10 @@ def _better_attacks(before, best, pv_after_best) -> Optional[Dict[str, Any]]:
     if not hit:
         return None
     hit = sorted(hit, key=lambda sq: -_worth(after, sq))[:2]
+    if len(hit) == 2 and _worth(after, hit[0]) >= 500 and _worth(after, hit[1]) < 300:
+        hit = hit[:1]                            # a queen and a pawn: the queen
     names = _and([f"the {_at(after, sq)}" for sq in hit])
-    return {"kind": "better_attacks",
+    return {"kind": "better_attacks", "squares": [chess.square_name(sq) for sq in hit],
             "better": f"it attacks {names}" + (" at once" if len(hit) > 1 else ""),
             "arrows": [_arrow(best, "blue")] + [
                 _arrow(chess.Move(best.to_square, sq), "blue") for sq in hit]}
@@ -388,42 +421,87 @@ def _left_hanging(before, played, best, pv_after_played) -> Optional[Dict[str, A
             "arrows": [_arrow(late, "darkred"), _arrow(best, "blue")]}
 
 
-def _gets_trapped(before, played, pv_after_played) -> Optional[Dict[str, Any]]:
-    """In the stored line something cheaper attacks the moved piece and it has no safe square."""
+def _gets_trapped(before, played, best, pv_after_played) -> Optional[Dict[str, Any]]:
+    """In the stored line something cheaper attacks a piece of ours and it has no safe square."""
     us = before.turn
-    piece = before.piece_at(played.from_square)
-    if piece is None or piece.piece_type in (chess.PAWN, chess.KING):
-        return None
     line = list(pv_after_played or [])
     boards = _after(before, played, line)
     for ply in (0, 2):
         if len(boards) <= ply + 1:
             break
         hunt, board = _parse(boards[ply], line[ply]), boards[ply + 1]
-        here = board.piece_at(played.to_square)
-        if (hunt is None or here != piece or board.is_check()
-                or played.to_square not in board.attacks(hunt.to_square)
-                or _worth(board, hunt.to_square) >= _worth(board, played.to_square)):
+        if hunt is None or board.is_check() or boards[ply].is_capture(hunt):
             continue
-        for move in board.legal_moves:
-            if move.from_square != played.to_square and move.to_square != hunt.to_square:
+        for target in board.attacks(hunt.to_square):
+            piece = board.piece_at(target)
+            if (piece is None or piece.color != us
+                    or piece.piece_type in (chess.PAWN, chess.KING)
+                    or _worth(board, hunt.to_square) >= _worth(board, target)
+                    or hunt.to_square in boards[ply].attackers(not us, target)
+                    or not _no_way_out(board, target, hunt.to_square, us)):
                 continue
-            trial = board.copy(stack=False)
-            took = _worth(trial, move.to_square)
-            trial.push(move)
-            spot = move.to_square if move.from_square == played.to_square else None
-            lost = legal_exchange_gain(trial, spot, not us) if spot is not None else 0
-            if lost - took < MIN_THREAT_CP:
-                break
-        else:
-            name = chess.piece_name(piece.piece_type)
+            if ply == 0:
+                # The better move has to leave it a way out.
+                instead = _after(before, best)[0]
+                if hunt in instead.legal_moves:
+                    there = instead.copy(stack=False)
+                    there.push(hunt)
+                    where = best.to_square if target == played.to_square else target
+                    if (there.piece_at(where) == piece
+                            and hunt.to_square in there.attackers(not us, where)
+                            and _no_way_out(there, where, hunt.to_square, us)):
+                        continue
+            elif target != played.to_square:
+                continue
             return {"kind": "trapped",
-                    "played": (f"{boards[ply].san(hunt)} attacks your {name} on "
-                               f"{chess.square_name(played.to_square)}, and it has "
-                               "nowhere safe to go."),
+                    "played": (f"Then {boards[ply].san(hunt)} attacks your {_at(board, target)}, "
+                               "and it has nowhere safe to go."),
                     "arrows": [_arrow(hunt, "red"),
-                               _arrow(chess.Move(hunt.to_square, played.to_square), "darkred")]}
+                               _arrow(chess.Move(hunt.to_square, target), "darkred")]}
     return None
+
+
+def _no_way_out(board: chess.Board, target: int, hunter: int, us: chess.Color,
+                deeper: bool = True) -> bool:
+    """Every move of the attacked piece, and every way of taking the attacker, still loses a lot.
+
+    A check or a counter-threat elsewhere is not looked at, so this is only
+    asked about moves the stored engine line really plays.
+    """
+    piece = board.piece_at(target)
+    if legal_exchange_gain(_passed(board), target, not us) < MIN_THREAT_CP:
+        return False
+    for move in board.legal_moves:
+        if move.from_square != target and move.to_square != hunter:
+            continue
+        took = _worth(board, move.to_square)
+        trial = board.copy(stack=False)
+        trial.push(move)
+        spot = move.to_square if move.from_square == target else target
+        here = trial.piece_at(spot)
+        lost = (legal_exchange_gain(trial, spot, not us)
+                if here is not None and here.color == us else 0)
+        if lost - took >= MIN_THREAT_CP:
+            continue
+        # Taking the attacker does not help if what takes back attacks it again.
+        if not deeper or move.from_square == target or not any(
+                _attacked_again(trial, back, target, us) for back in trial.legal_moves
+                if back.to_square == hunter):
+            return False
+    return piece is not None
+
+
+def _attacked_again(board: chess.Board, back: chess.Move, target: int, us: chess.Color) -> bool:
+    again = board.copy(stack=False)
+    again.push(back)
+    return (back.to_square in again.attackers(not us, target)
+            and _no_way_out(again, target, back.to_square, us, deeper=False))
+
+
+def _passed(board: chess.Board) -> chess.Board:
+    work = board.copy(stack=False)
+    work.push(chess.Move.null())
+    return work
 
 
 def _reply_stopped(before, played, best, pv_after_played) -> Optional[Dict[str, Any]]:
@@ -518,7 +596,7 @@ def _keeps_pin(before, played, best) -> Optional[Dict[str, Any]]:
 
 def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
                 pv_after_played: Sequence[str], pv_after_best: Sequence[str],
-                ) -> Optional[Dict[str, Any]]:
+                last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The first reason that holds up: what they win, what we could have won,
     what we could have attacked."""
     try:
@@ -530,8 +608,8 @@ def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
         return None
     return (_reply_wins(before, played, best, pv_after_played)
             or _left_hanging(before, played, best, pv_after_played)
-            or _gets_trapped(before, played, pv_after_played)
-            or _better_takes(before, best)
+            or _gets_trapped(before, played, best, pv_after_played)
+            or _better_takes(before, best, last_capture)
             or _reply_stopped(before, played, best, pv_after_played)
             or _check_answered(before, played, best, pv_after_played, pv_after_best)
             or _better_attacks(before, best, pv_after_best)
@@ -539,19 +617,102 @@ def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
             or _better_hits_a_pawn(before, best))
 
 
+_FORK = re.compile(r"forking your \w+ on ([a-h][1-8]) and \w+ on ([a-h][1-8])")
+
+
+def _answers_it(text: str, before, played, best, pv_after_played) -> Optional[Dict[str, Any]]:
+    """The caption says what they do next; the better move is the one that deals with it."""
+    after, instead = _after(before, played)[0], _after(before, best)[0]
+    reply = _parse(after, (list(pv_after_played or []) or [None])[0])
+    if reply is None or after.san(reply).rstrip("+#") not in text.split(" was better")[0]:
+        return None
+    us, mover = before.turn, _name(before, best.from_square)
+    fork = _FORK.search(text)
+    if fork and chess.square_name(best.from_square) in fork.groups() and reply in instead.legal_moves:
+        there = instead.copy(stack=False)
+        there.push(reply)
+        if reply.to_square not in there.attackers(not us, best.to_square):
+            return {"kind": "dodges", "better": f"it gets your {mover} out of that fork",
+                    "arrows": [_arrow(reply, "red"), _arrow(best, "blue")]}
+    if (after.is_capture(reply) and not fork and reply.to_square != played.to_square
+            and reply.to_square not in before.attacks(best.from_square)
+            and best.to_square in instead.attackers(us, reply.to_square)
+            and reply in instead.legal_moves
+            and legal_exchange_gain(instead, reply.to_square, not us, first_move=reply)
+            < legal_exchange_gain(after, reply.to_square, not us, first_move=reply)):
+        return {"kind": "guards", "better": f"it guards the {_at(before, reply.to_square)}",
+                "arrows": [_arrow(reply, "red"), _arrow(best, "blue")]}
+    return None
+
+
+def _misses_the_point(text: str, before: chess.Board, played_san: str, best_san: Optional[str],
+                      pv_after_played: Sequence[str], pv_after_best: Sequence[str]) -> bool:
+    """The caption says the better move attacks something, and that is not the real threat."""
+    said = _ATTACKS.search(text)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if said is None or played is None or best is None:
+        return False
+    square = chess.parse_square(said.group(1))
+    if _answers_it(text, before, played, best, pv_after_played):
+        return True
+    real = _better_attacks(before, best, pv_after_best)
+    if real:
+        return said.group(1) not in real["squares"]
+    after = _after(before, best)[0]
+    if _gets_trapped(before, played, best, pv_after_played):
+        return True                              # a pawn is not why a queen was lost
+    if not after.is_check():
+        return False
+    # A check is answered first, so what else it hits only counts if it is taken next.
+    boards = _after(before, best, _line(before, best, pv_after_best))
+    return len(boards) < 3 or boards[2].piece_at(square) == after.piece_at(square)
+
+
+# "You attack e6 more often than they defend it": only when taking there wins something.
+_COUNT = re.compile(r" You attack ([a-h][1-8]) more often than they defend it\."
+                    r"(?: That is how a weak pawn falls\.)?")
+
+
+def _tidy(text: str, before: chess.Board, best: Optional[chess.Move]) -> str:
+    """The caption without the general advice that does not fit this position."""
+    if _LATE.search(text) and not _late_in_the_game(before):
+        text = _LATE.sub("", text)
+    count = _COUNT.search(text)
+    if count and best is not None:
+        square = chess.parse_square(count.group(1))
+        after = _after(before, best)[0]
+        wins = (best.to_square == square
+                or _capture_threats(before, before.turn).get(square, 0) >= 100
+                or _capture_threats(after, before.turn).get(square, 0) >= 100)
+        if not wins:
+            text = _COUNT.sub("", text)
+    return text.strip()
+
+
 def reword(caption: Optional[str], *, fen_before: str, played_san: str,
            best_san: Optional[str], pv_after_played: Sequence[str],
-           pv_after_best: Sequence[str]) -> Optional[Dict[str, Any]]:
+           pv_after_best: Sequence[str],
+           last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """A weak caption said again with the real reason, or None when it is not weak."""
     text = caption or ""
+    try:
+        before = chess.Board(fen_before)
+    except ValueError:
+        return None
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    text = _tidy(text, before, best)
     weak = next((rx for rx in _WEAK if rx.search(text)), None)
     if weak is None:
-        return None
+        weak = _ATTACKS if _misses_the_point(
+            text, before, played_san, best_san, pv_after_played, pv_after_best) else None
+    if weak is None:
+        return None if text == (caption or "") else {
+            "kind": "tidied", "caption": text, "arrows": None}
     bare = weak.sub(".", text).strip()
-    reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best)
+    reason = (_answers_it(text, before, played, best, pv_after_played)
+              if played and best else None) or real_reason(
+        fen_before, played_san, best_san, pv_after_played, pv_after_best, last_capture)
     if reason is None:
-        before = chess.Board(fen_before)
-        best = _parse(before, best_san)
         return {"kind": None, "caption": bare, "arrows": [_arrow(best, "blue")] if best else []}
     if reason.get("better"):
         said = weak.sub(f" — {reason['better']}.", text).strip()
