@@ -423,7 +423,8 @@
          "choices": [
           {
            "id": "play",
-           "label": "Let's play"
+           "label": "Let's play",
+           "href": "/play-with-coach"
           },
           {
            "id": "done",
@@ -473,7 +474,8 @@
          "choices": [
           {
            "id": "play",
-           "label": "Let's play"
+           "label": "Let's play",
+           "href": "/play-with-coach"
           },
           {
            "id": "done",
@@ -1065,7 +1067,8 @@
          "choices": [
           {
            "id": "play",
-           "label": "Let's play"
+           "label": "Let's play",
+           "href": "/play-with-coach"
           },
           {
            "id": "done",
@@ -1115,7 +1118,8 @@
          "choices": [
           {
            "id": "play",
-           "label": "Let's play"
+           "label": "Let's play",
+           "href": "/play-with-coach"
           },
           {
            "id": "done",
@@ -1165,7 +1169,8 @@
          "choices": [
           {
            "id": "play",
-           "label": "Let's play"
+           "label": "Let's play",
+           "href": "/play-with-coach"
           },
           {
            "id": "done",

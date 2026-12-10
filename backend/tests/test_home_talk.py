@@ -125,19 +125,25 @@ def _person(role, email):
     return User(user_id="u", name="n", role=role, email=email)
 
 
-@pytest.mark.parametrize("role,email", [("user", "someone@example.com"), ("admin", "someone@example.com"),
+@pytest.mark.parametrize("role,email", [("user", "someone@example.com"), ("super_admin", "someone@example.com"),
                                         ("user", None)])
-def test_nobody_else_can_open_home_2(role, email):
+def test_nobody_else_can_open_home_2(monkeypatch, role, email):
+    monkeypatch.setenv("PAGE_TWO_EMAILS", "me@example.com")
     web = _client(_person(role, email))
-    assert web.get("/api/home-2/talk").status_code == 403
-    assert web.post("/api/home-2/talk/answer", json={}).status_code == 403
+    assert web.get("/api/home-2/talk").status_code == 404
+    assert web.post("/api/home-2/talk/answer", json={}).status_code == 404
 
 
-def test_the_owner_can_play_it_through():
-    from routes import admin
-    web = _client(_person("super_admin", sorted(admin._ADMIN_EMAILS)[0]))
+def test_the_one_account_can_play_it_through(monkeypatch):
+    monkeypatch.setenv("PAGE_TWO_EMAILS", "me@example.com")
+    web = _client(_person("user", "me@example.com"))
     talk = web.get("/api/home-2/talk?which=b").json()["conversation"]
     got = web.post("/api/home-2/talk/answer", json={"conversation_id": talk["id"], "turn_id": "b1q", "choice": "bishop"})
     assert got.status_code == 200 and got.json()["turns"][0]["said"] == "Move my bishop"
     assert web.get("/api/home-2/talk?which=z").status_code == 404
     assert web.post("/api/home-2/talk/answer", json={"conversation_id": talk["id"], "turn_id": "b2", "move": "a1a1"}).status_code == 409
+
+
+def test_lets_play_goes_to_play_with_coach(talk):
+    end = home_talk._find(talk, "end")
+    assert {c["id"]: c.get("href") for c in end["choices"]} == {"play": "/play-with-coach", "done": None}
