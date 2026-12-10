@@ -19,6 +19,14 @@ import watch_session_worker as w  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def not_the_live_folders(monkeypatch, tmp_path):
+    """The real worker runs on this PC and sends every file in its pending folder to prod.
+    2026-12-10: a made-up lesson from here landed in it and failed on every pass."""
+    monkeypatch.setattr(w, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(w, "PENDING_DIR", tmp_path / "pending")
+
+
+@pytest.fixture(autouse=True)
 def pauses(monkeypatch):
     slept = []
     monkeypatch.setattr(w.time, "sleep", slept.append)
