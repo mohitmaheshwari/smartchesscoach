@@ -4510,6 +4510,10 @@ const CoachPlay = ({ user }) => {
     );
   }
 
+  // The coach just named a better move: point at it until the next one is made.
+  const namedMove = gameOver ? null : coachFlow.activeStripCoaching?.betterMove;
+  const betterMoveArrow = namedMove ? [[namedMove.from, namedMove.to, "green"]] : [];
+
   const lastCoachMoveInGame = [...(session?.move_history || [])]
     .reverse()
     .find((entry) => entry?.by === "coach")?.move;
@@ -4687,7 +4691,7 @@ const CoachPlay = ({ user }) => {
           setOpeningCorrectionCount={setOpeningCorrectionCount}
           coachingLocked={unifiedExperience ? false : coachingLocked}
           hideEvalBar={hideEvalBar}
-          coachArrows={gameMode === "play" || unifiedExperience ? [] : coachArrows}
+          coachArrows={gameMode === "play" ? [] : unifiedExperience ? betterMoveArrow : coachArrows}
           coachThinking={coachThinking}
           undoLoading={undoLoading}
           hasCastled={hasCastled}

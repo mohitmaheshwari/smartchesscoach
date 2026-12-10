@@ -79,3 +79,46 @@ def test_a_quiet_first_move_by_the_coach_needs_no_words():
     fen = "rnbqkb1r/pp3pp1/2p2B1p/3p4/3P4/2N2N2/PP2PPPP/R2QKB1R b KQkq - 0 7"
     session, practice = _practice([{"by": "coach", "move": "a6", "uci": "a7a6", "fen_before": fen}], fen)
     assert op.position_note(session, practice) is None
+
+
+def _plain(fen, uci, **ev):
+    return u.plain_words(fen, uci, {"eval_before": 0, "eval_after": -2, **ev})
+
+
+def test_a_dropped_piece_is_named():
+    said = _plain(LOSES_A_KNIGHT, "a2a3", best_move="Nd4")
+    assert said["words"] == "Now I can take your knight on f3."
+
+
+def test_a_missed_mate_is_named():
+    fen = "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1"
+    said = _plain(fen, "h2h3", eval_before=100.0, eval_after=5.0, best_move="Re8#")
+    assert said["words"] == "You could force checkmate here, starting with Re8#."
+    assert u._better_move_squares(fen, "Re8#", said["words"]) == {"from": "e1", "to": "e8"}
+
+
+def test_the_better_move_is_the_last_resort():
+    import chess
+    said = _plain(chess.STARTING_FEN, "a2a3", best_move="e4", line_played=["e5"])
+    assert said == {"kind": "better_move", "words": "e4 was better here."}
+
+
+def test_the_engine_disagreeing_with_itself_says_nothing():
+    import chess
+    assert _plain(chess.STARTING_FEN, "e2e4", best_move="e4") is None
+
+
+def test_the_board_points_only_at_a_move_the_words_named():
+    import chess
+    assert u._better_move_squares(chess.STARTING_FEN, "e4", "Now I can take your pawn on e4.") is None
+    assert u._better_move_squares(chess.STARTING_FEN, "e4", "a3 was a mistake. e4 was better.") == {"from": "e2", "to": "e4"}
+
+
+def test_a_real_mistake_is_never_met_with_silence():
+    decision = u.select_unified_decision(
+        game_mode="coach", eval_valid=True,
+        eval_result={"eval_before": 0.0, "eval_after": -3.0, "depth": 10},
+        caption={"verified": False}, coaching_decisions=[], user_color="white",
+        user_rating=1100, coaching_context=None, reason=None,
+        plain={"kind": "better_move", "words": "e4 was better here."})
+    assert decision["text"] == "e4 was better here."

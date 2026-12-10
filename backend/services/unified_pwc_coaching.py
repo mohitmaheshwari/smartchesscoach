@@ -116,6 +116,75 @@ def real_reason_words(
     return {"kind": kind, "words": words}
 
 
+# fast_eval writes a forced mate as this many pawns.
+_MATE = 90.0
+
+
+def plain_words(
+    fen_before: str, uci: str, eval_result: Mapping[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """The simplest true thing about a real mistake that nothing else explains.
+
+    The coach is the opponent here, so what the student allowed is something
+    the coach can now do. Only when the board shows nothing of the kind does
+    it name the better move, and then the board points at it.
+    """
+    from services.caption_facts import PIECE_VALUE_CP
+    from services.coach_move_answer import coach_threat, material_lost_on
+
+    board = chess.Board(fen_before)
+    move = chess.Move.from_uci(uci)
+    best_san = str(eval_result.get("best_move") or "")
+    if best_san == board.san(move):
+        return None
+    me = board.turn
+    side = 1 if me == chess.WHITE else -1
+    before = side * float(eval_result.get("eval_before") or 0)
+    after_score = side * float(eval_result.get("eval_after") or 0)
+    if after_score <= -_MATE < before:
+        return {"kind": "lets_mate", "words": "Now I can force checkmate."}
+    if before >= _MATE > after_score and best_san:
+        return {"kind": "missed_mate", "words": f"You could force checkmate here, starting with {best_san}."}
+
+    took = board.piece_at(move.to_square) if board.is_capture(move) else None
+    won = PIECE_VALUE_CP.get(took.piece_type, 0) if took else 0
+    after = board.copy(stack=False)
+    after.push(move)
+    lost = [s for s in chess.SquareSet(after.occupied_co[me])
+            if after.piece_type_at(s) != chess.KING and material_lost_on(after, s, won)]
+    if lost:
+        square = max(lost, key=lambda s: PIECE_VALUE_CP.get(after.piece_type_at(s), 0))
+        piece = chess.piece_name(after.piece_type_at(square))
+        return {"kind": "can_take", "words": f"Now I can take your {piece} on {chess.square_name(square)}."}  # allow-noncentral-caption: board fact
+
+    reply = (eval_result.get("line_played") or [None])[0]
+    try:
+        threat = coach_threat(after, after.parse_san(reply)) if reply else None
+    except ValueError:
+        threat = None
+    if threat:
+        words = threat.replace("Careful: I'm threatening", "Now I can threaten")
+        words = words.replace("I'm attacking", "Now I can attack").replace(" now.", ".")
+        return {"kind": "can_attack", "words": words}
+    if best_san:
+        return {"kind": "better_move", "words": f"{best_san} was better here."}
+    return None
+
+
+def _better_move_squares(fen_before: str, best_san: Any, text: Any) -> Optional[Dict[str, str]]:
+    """Where to point when the words name the better move."""
+    named = re.escape(str(best_san or "").rstrip("+#"))
+    if not named or not re.search(
+        rf"(?:^|\s){named}[+#]? was better|starting with {named}(?!\w)", str(text or "")
+    ):
+        return None
+    try:
+        move = chess.Board(fen_before).parse_san(str(best_san))
+    except ValueError:
+        return None
+    return {"from": chess.square_name(move.from_square), "to": chess.square_name(move.to_square)}
+
+
 def _history_san(move_history: Sequence[Mapping[str, Any]]) -> list[str]:
     return [
         str(item.get("move") or "").strip()
@@ -230,6 +299,7 @@ def select_unified_decision(
     user_rating: int,
     coaching_context: Mapping[str, Any] | None,
     reason: Mapping[str, Any] | None = None,
+    plain: Mapping[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Choose at most one visible action for one pending move."""
     silent = {
@@ -263,14 +333,20 @@ def select_unified_decision(
     # the student. Stopping them first is the guardian's job alone
     # (_guardian_stop), which says what is in danger and not what to play.
     #
-    # A blunder may speak once more than the usual limit, so that a student who
-    # is falling apart is not left alone with it.
-    limit = MAX_NONCRITICAL_PER_WINDOW + (1 if quality == "blunder" else 0)
-    if (
-        quality not in {"inaccuracy", "mistake", "blunder"}
-        or recent_noncritical >= limit
+    # The limit is for small talk. A coach always speaks when a piece is dropped.
+    if quality not in {"inaccuracy", "mistake", "blunder"} or (
+        quality != "blunder"
+        and recent_noncritical >= MAX_NONCRITICAL_PER_WINDOW
     ):
         return {**silent, "move_quality": quality}
+    caption_speaks = bool(
+        caption.get("verified")
+        and caption.get("has_teaching_content")
+        and _worth_saying(caption, quality)
+    )
+    if not caption_speaks and quality != "inaccuracy":
+        # Never silent on a real mistake, however little can be proved.
+        reason = reason or plain
     # A reason proved on the board comes before any caption.
     if reason:
         return {
@@ -282,11 +358,7 @@ def select_unified_decision(
             "proof": {"caption_verified": True, "board_verified": True,
                       "rule_name": f"reason_{reason['kind']}"},
         }
-    if not (
-        caption.get("verified")
-        and caption.get("has_teaching_content")
-        and _worth_saying(caption, quality)
-    ):
+    if not caption_speaks:
         return {**silent, "move_quality": quality}
     layer = "advisory"
 
@@ -762,13 +834,15 @@ async def evaluate_unified_pending(
             move_history=session_doc.get("move_history") or [],
         ),
     )
+    reason = plain = None
     try:
         reason = real_reason_words(fen_before, uci, eval_result)
+        plain = plain_words(fen_before, uci, eval_result)
     except Exception as error:
         logger.warning("[unified] no reason for this move: %s", str(error)[:160])
-        reason = None
     decision = select_unified_decision(
         reason=reason,
+        plain=plain,
         game_mode=str(session_doc.get("game_mode") or "coach"),
         eval_result=eval_result,
         eval_valid=eval_valid,
@@ -834,6 +908,8 @@ async def evaluate_unified_pending(
         "visual": {
             "arrows": decision.get("arrows") or [],
             "highlightSquares": decision.get("highlight_squares") or [],
+            "betterMove": _better_move_squares(
+                fen_before, eval_result.get("best_move"), decision.get("text")),
         },
     }
     response["_engineEvidence"] = _engine_evidence(
