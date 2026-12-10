@@ -9984,6 +9984,10 @@ async def _unified_coach_turn(
                 coach_move_san = requested_reply
             except (ValueError, chess.InvalidMoveError, chess.IllegalMoveError):
                 coach_move_san = None
+        if not coach_move_san and session_doc.get("pwc2"):
+            from services.finish_the_game import finishing_move
+
+            coach_move_san = await _asyncio.to_thread(finishing_move, fen_after_user)
         if not coach_move_san:
             coach_move_san = await opponent.get_move(fen_after_user)
         if not coach_move_san:
