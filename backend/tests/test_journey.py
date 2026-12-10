@@ -1140,6 +1140,24 @@ def test_something_new_to_say_does():
     assert j.needs_a_letter(stale, brief, 60)
 
 
+def test_a_reading_goes_when_the_words_it_was_written_for_change():
+    """The model's reading of a card is kept across refreshes while the counts
+    underneath move. It belongs to the words it was written for."""
+    player = {"dimensions": [{"key": "thinking", "insights": [
+        {"id": "thinking.quick", "what_i_see": "One move in 6 is a big mistake.",
+         "what_it_may_mean": None, "other_reading": None}]}]}
+    cards = {"thinking.quick": {"may_mean": "Maybe the move simply feels obvious.", "other": "Or they were quick games."}}
+    heard = {"thinking.quick": "One move in 6 is a big mistake."}
+    kept = copy.deepcopy(player)
+    j._with_readings(kept, cards, heard)
+    assert kept["dimensions"][0]["insights"][0]["what_it_may_mean"].startswith("Maybe the move")
+    moved = copy.deepcopy(player)
+    moved["dimensions"][0]["insights"][0]["what_i_see"] = "One move in 9 is a big mistake."
+    j._with_readings(moved, cards, heard)
+    assert moved["dimensions"][0]["insights"][0]["what_it_may_mean"] is None
+    assert moved["dimensions"][0]["insights"][0]["other_reading"] is None
+
+
 def test_a_count_moving_by_one_is_nothing_new():
     _, _, _, brief = thought()
     moved = copy.deepcopy(brief)

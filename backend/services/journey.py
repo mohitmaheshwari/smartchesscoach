@@ -580,10 +580,22 @@ def _as_note(words: Mapping[str, Any], status: str, page: Mapping[str, Any], bec
     return {"id": jn.note_id(note), **note}
 
 
-def _with_readings(player: Optional[Dict[str, Any]], cards: Mapping[str, Mapping[str, str]]) -> None:
+def _with_readings(player: Optional[Dict[str, Any]], cards: Mapping[str, Mapping[str, str]],
+                   heard: Mapping[str, str] = {}) -> None:
+    """The model's own reading of a card, kept from the letter that was written.
+
+    Only where the card still says what it said then. `heard` holds each note's
+    words at the time (`refresh`), and the readings are kept across refreshes
+    while the counts underneath move -- so "one move in 6 is a big mistake, and
+    I wonder if the move simply feels obvious" went on sitting under a card
+    that had come to say one move in 9. A reading is about the words it was
+    written for, and when they change it is simply gone until the next letter.
+    """
     for d in (player or {}).get("dimensions") or []:
         for i in d["insights"]:
             mine = cards.get(i["id"]) or {}
+            if heard and heard.get(i["id"]) != i["what_i_see"]:
+                continue
             i["what_it_may_mean"] = mine.get("may_mean") or i["what_it_may_mean"]
             i["other_reading"] = mine.get("other") or i["other_reading"]
 
@@ -636,7 +648,7 @@ async def refresh(db: Any, user_id: str, base: Optional[Mapping[str, Any]] = Non
                 out["note"] = _as_note(easy, "plain", page, None, now) if easy else None
             # else: the last good letter stays.
             out["retry_note_after"] = now + RETRY_NOTE_AFTER if enough and not words else None
-        _with_readings(out.get("player"), out.get("cards") or {})
+        _with_readings(out.get("player"), out.get("cards") or {}, out.get("heard") or {})
         await _coll(db).update_one({"user_id": user_id}, {"$set": {"journey": out}})
         return out
     finally:

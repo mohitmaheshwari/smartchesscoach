@@ -923,13 +923,63 @@ def took_for_free(row: Row) -> Optional[str]:
             "ahead.")
 
 
-def left_on_purpose(row: Row) -> Optional[str]:
-    """A piece went where it could be taken, and taking it did not work.
+def _taking_fails(move: chess.Move, after: chess.Board) -> bool:
+    """Is there a line that shows taking this piece does not work?
 
-    Three things have to hold together: the exchange really loses material,
-    the engine still calls the move as good as anything, and he still stands
-    better although he is not ahead in material. If he was simply a queen up,
-    losing a bishop "worked" too, and praising that would be wrong.
+    Every capture of it is answered, off the board and without the engine: he
+    either mates at once, or takes back at least as much as he just lost.
+
+    Measured on the 60-game fixture: 3 moves reach `left_on_purpose`'s gate and
+    0 of them have a line this can find. One is the Giuoco Piano
+    `r2q1k1r/pppb1ppp/2np1n2/2b1p1B1/2B1P3/2NP1N2/PPP2PPP/R2Q1RK1` Nxe5, where
+    taking really does fail -- after Nxe5 Nxe5, d4 forks the bishop and the
+    knight. d4 is a quiet move, so neither this nor `tactic_payoff`'s
+    exhaustive 3-ply (ply 3 counts only captures) can see the payoff. So this
+    is a floor, not the truth: True means a line was found, False means none
+    was found, NOT that taking works.
+
+    Which is why it decides the WORDING and never whether to speak. Dropping
+    the praise where no line is found would have deleted a true strength in
+    the position above.
+    """
+    mine = after.piece_at(move.to_square)
+    takes = [m for m in after.legal_moves if m.to_square == move.to_square]
+    if mine is None or not takes:
+        return False                 # nothing could take it, so there is nothing to claim
+    lost = _WORTH[mine.piece_type]
+    for take in takes:
+        then = _pushed(after, take)
+        if any(_mates(_pushed(then, reply)) for reply in then.legal_moves):
+            continue                                  # mate answers anything
+        theirs = [square for square, piece in then.piece_map().items()
+                  if piece.color != then.turn and then.attackers(then.turn, square)]
+        back = max([_exchange(then, square) for square in theirs] or [0])
+        if back < lost:
+            return False                              # this capture works for them
+    return True
+
+
+def _pushed(board: chess.Board, move: chess.Move) -> chess.Board:
+    out = board.copy(stack=False)
+    out.push(move)
+    return out
+
+
+def left_on_purpose(row: Row) -> Optional[str]:
+    """A piece went where it could be taken, and the move was still the best one.
+
+    Three things have to hold together: the exchange really loses material, the
+    engine still calls the move as good as anything, and he still stands better
+    although he is not ahead in material. If he was simply a queen up, losing a
+    bishop "worked" too, and praising that would be wrong.
+
+    What this may NOT say is that taking fails. "The move was as good as
+    anything" and "your opponent should not take" are different claims: the
+    opponent's best reply may well be the capture, winning a pawn, with him
+    still the better off for having played it. The old sentence said the second
+    thing on the strength of the first. Now it says the first, which is what
+    the engine actually checked, and only `_taking_fails` -- a real line -- is
+    allowed to say the second.
     """
     from services.destination_safety_detector import grade_destination_safety_candidate
 
@@ -947,8 +997,11 @@ def left_on_purpose(row: Row) -> Optional[str]:
         return None
     if _men(after, board.turn) - _men(after, not board.turn) > 1:
         return None
-    return (f"Your {chess.piece_name(board.piece_at(move.from_square).piece_type)} on "
-            f"{chess.square_name(move.to_square)} could be taken, but taking it would not have worked for your opponent.")
+    where = (f"Your {chess.piece_name(board.piece_at(move.from_square).piece_type)} on "
+             f"{chess.square_name(move.to_square)} could be taken")
+    if _taking_fails(move, after):
+        return f"{where}, but taking it would not have worked for your opponent."
+    return f"{where}, and you played it anyway. It was still as good a move as any on the board."
 
 
 def saved_a_piece(row: Row) -> Optional[str]:
@@ -974,8 +1027,11 @@ def saved_a_piece(row: Row) -> Optional[str]:
 # kind -> (headline if he does it often, headline if once, why it was good, what we do with it)
 _STRENGTH = {
     "left": ("You know when a piece can stay where it is", "You put a piece where it could be taken, and it was right",
-             "It is easy to rule a move like that out. Taking the piece would not have worked, so it was strong, not "
-             "careless.",
+             # Not "taking it would not have worked": see left_on_purpose. What
+             # was checked is that the move was as good as any, with the piece
+             # standing where it could be taken.
+             "Most players rule a move like that out without looking. You looked, and it was as good a move as any "
+             "on the board.",
              "That is a good eye. I'd like to give you more positions where the safe-looking move is not the best one."),
     "saved": ("You see it when they attack something", "You saw what was coming",
               "Your opponent's move carried a threat. You dealt with it before getting on with your own plan.",
