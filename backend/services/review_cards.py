@@ -68,13 +68,32 @@ def _drop_pool() -> None:
 async def warm() -> None:
     """Load the generator once, so the first student to click does not wait for it."""
     try:
-        await asyncio.get_running_loop().run_in_executor(_executor(), _import_generator)
+        await asyncio.get_running_loop().run_in_executor(_executor(), _load_generator)
     except Exception as exc:  # noqa: BLE001 - the first click loads it instead
         logger.warning("[review-cards] warm-up failed: %r", exc)
 
 
-def _import_generator() -> None:
-    import services.game_decryption_v5_service  # noqa: F401
+# Four moves with a blunder in them: enough for the generator to load what it loads.
+_WARM_UP_GAME = "1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0"
+_WARM_UP_ROW = {
+    "move_number": 3, "move": "Nf6", "move_uci": "g8f6", "best_move": "g6", "best_move_uci": "g7g6",
+    "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+    "eval_before": 0, "eval_after": 900, "cp_loss": 900, "evaluation": "blunder",
+    "eval_line_played": ["Qxf7#"], "pv_after_best": ["g6", "Qf3", "Nf6"],
+}
+
+
+def _load_generator() -> None:
+    from services.game_decryption_v5_service import generate_game_decryption_v5
+    logging.disable(logging.ERROR)  # it has no database, and says so on every move
+    try:
+        asyncio.run(generate_game_decryption_v5(
+            _WARM_UP_GAME, "black", [_WARM_UP_ROW], "", None, game_id="warm-up",
+            opponent_move_evaluations=[], game_teaching_plan_output={},
+            persist_learning_side_effects=False, allow_llm_polish=False,
+            concept_corrections={"checked": []}))
+    finally:
+        logging.disable(logging.NOTSET)
 
 
 def skeleton_rows(game: Mapping[str, Any], analysis: Optional[Mapping[str, Any]] = None

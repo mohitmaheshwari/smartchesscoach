@@ -1435,7 +1435,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             arrows={lb.active ? lb.arrows : arrows}
             highlights={lb.active ? [] : highlights}
             moveClassification={(() => {
-              if (!currentMove || lb.active || showingFutureMoves) return null;
+              // No badge before the captions: an ungraded move would read as "Best".
+              if (!currentMove || captionsPending || lb.active || showingFutureMoves) return null;
               const squares = getLastMoveSquares(currentMove);
               if (!squares) return null;
               const tier = resolveBadgeTier(currentMove);

@@ -13,12 +13,12 @@ jest.mock("react-router-dom", () => ({
 jest.mock("@/App", () => ({ API: "https://api.test" }), { virtual: true });
 jest.mock("@/components/LichessBoard", () => {
   const ReactModule = require("react");
-  return ReactModule.forwardRef(({ fen }, ref) => {
+  return ReactModule.forwardRef(({ fen, moveClassification }, ref) => {
     ReactModule.useImperativeHandle(ref, () => ({
       cancelVariation: jest.fn(),
       playVariation: jest.fn(),
     }));
-    return <div data-testid="review-board">{fen}</div>;
+    return <div data-testid="review-board" data-badge={moveClassification?.type || ""}>{fen}</div>;
   });
 }, { virtual: true });
 jest.mock("@/components/EvalBar", () => () => null, { virtual: true });
@@ -253,6 +253,8 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(pending().textContent).toContain("writing up this game");
     await press("ArrowRight");
     expect(board()).toBe(AFTER_E4);
+    const badge = () => container.querySelector("[data-testid='review-board']").dataset.badge;
+    expect(badge()).toBe(""); // an ungraded move is not a good one
 
     act(() => jest.advanceTimersByTime(1000));
     await flush();
@@ -263,6 +265,7 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(pending()).toBeNull();
     expect(board()).toBe(AFTER_E4);
     expect(container.textContent).toContain("READY NARRATIVE");
+    expect(badge()).not.toBe("");
     act(() => jest.advanceTimersByTime(10000));
     await flush();
     expect(global.fetch.mock.calls.filter(([url]) => url.includes("/decryption/v5/"))).toHaveLength(3);

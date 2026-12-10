@@ -1333,7 +1333,7 @@ const LabV2 = ({ user }) => {
                     )}
                   </div>
                   <p className="text-meta text-muted-foreground/80 mt-0.5 truncate">
-                    {game?.opening_name || game?.opening || "I found the moment that shaped this game."}
+                    {game?.opening_name || game?.opening || "Let's go through it move by move."}
                   </p>
                 </div>
               </div>
