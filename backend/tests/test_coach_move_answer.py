@@ -1,0 +1,76 @@
+"""The coach answers "Why did you play that?" about every move it can make."""
+from __future__ import annotations
+
+import random
+import sys
+from pathlib import Path
+
+import chess
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from services.coach_move_answer import coach_move_answer, material_lost_on  # noqa: E402
+
+START = "r2q1rk1/pp1n1ppp/2p1bn2/3p4/3P4/2N1P3/PP3PPP/R1BQ1RK1 w - - 0 12"
+
+
+def _why(fen, san, previous=None):
+    board = chess.Board(fen)
+    return coach_move_answer(board, board.parse_san(san), previous)
+
+
+@pytest.mark.parametrize("line,san,expected", [
+    ([], "Qd3", "pointing at your pawn on h7"),
+    (["Qd3", "Re8"], "Bd2", "bringing it into the game"),
+    (["Qd3", "Re8", "Bd2", "Nb6", "Ne2", "Nc4"], "b3",
+     "attacking your knight on c4"),
+])
+def test_the_moves_of_a_real_game(line, san, expected):
+    board = chess.Board(START)
+    for move in line:
+        board.push_san(move)
+    assert expected in _why(board.fen(), san)
+
+
+def test_a_recapture_says_so():
+    fen = "4k3/8/8/4n3/8/5N2/8/4K3 w - - 0 1"
+    assert "so I took back" in _why(fen, "Nxe5", chess.E5)
+
+
+def test_check_and_checkmate():
+    assert "It gives check" in _why("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", "Ra8+")
+    assert "checkmate" in _why("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "Ra8#")
+
+
+def test_castling():
+    assert "I castled" in _why("4k3/8/8/8/8/8/8/4K2R w K - 0 1", "O-O")
+
+
+def test_a_protected_piece_is_not_called_lost():
+    board = chess.Board("4k3/8/2n5/4N3/3P4/8/8/4K3 b - - 0 1")
+    assert material_lost_on(board, chess.E5, 320) == 0
+
+
+def test_every_legal_move_gets_a_plain_true_answer():
+    """No move of any game may raise, shrug, or name a move to play."""
+    rng = random.Random(7)
+    seen = 0
+    for _ in range(12):
+        board = chess.Board()
+        for _ply in range(70):
+            if board.is_game_over():
+                break
+            moves = list(board.legal_moves)
+            for move in rng.sample(moves, min(4, len(moves))):
+                text = coach_move_answer(board, move)
+                seen += 1
+                assert text.startswith("I "), text
+                assert "guess" not in text and "better" not in text, text
+                if "can't take back there" in text:
+                    after = board.copy()
+                    after.push(move)
+                    assert not any(r.to_square == move.to_square
+                                   for r in after.legal_moves)
+            board.push(rng.choice(moves))
+    assert seen > 1000

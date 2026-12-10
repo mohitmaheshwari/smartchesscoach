@@ -617,8 +617,21 @@ async def get_coach_play_stats(user: User = Depends(get_current_user)):
     }
 
 
+def _unified_coaching(session_doc):
+    """The coach for this game. Games started on the second page
+    (/play-with-coach-2) have their own; every other game keeps today's."""
+    if session_doc.get("pwc2"):
+        from services import unified_pwc_coaching_2
+
+        return unified_pwc_coaching_2
+    from services import unified_pwc_coaching
+
+    return unified_pwc_coaching
+
+
 @router.get("/active")
 async def get_active_coach_sessions(
+    pwc2: bool = False,
     user: User = Depends(get_current_user)
 ):
     """
@@ -631,7 +644,9 @@ async def get_active_coach_sessions(
         raise HTTPException(status_code=500, detail="Database not initialized")
     
     sessions = await db.coach_sessions.find(
-        {"user_id": user.user_id, "status": "active"},
+        {"user_id": user.user_id, "status": "active",
+         # Each page picks up only a game of its own.
+         "pwc2": True if pwc2 else {"$ne": True}},
         {"_id": 0}
     ).sort("created_at", -1).limit(5).to_list(5)
     from coach_play.coach_game_session import public_session_document
@@ -1193,6 +1208,15 @@ async def get_coach_play_state(
         state["session_objective"] = session_doc.get("session_objective")
     except Exception as _moment_error:
         logger.warning(f"session moment projection failed: {_moment_error}")
+
+    if session_doc.get("pwc2"):
+        try:
+            if isinstance(state.get("session"), dict):
+                state["session"]["coach_threat"] = (
+                    _unified_coaching(session_doc).coach_threat_for_player(session_doc)
+                )
+        except Exception as _threat_error:
+            logger.warning(f"coach threat failed: {_threat_error}")
 
     return state
 
@@ -6105,7 +6129,8 @@ async def evaluate_pending_move(
              "behavior_summary": 1, "experience_version": 1, "game_mode": 1,
              "coaching_context": 1, "user_rating": 1, "current_fen": 1,
              "pwc_v2_shadow_enabled": 1, "remaining_interventions": 1,
-             "v5_fired_principles": 1, "v5_fired_state_keys": 1}
+             "v5_fired_principles": 1, "v5_fired_state_keys": 1,
+             "pwc2": 1}
         )
         if not session_doc:
             return {"shouldAutoCommit": True, "coachingMoment": None, "coachingDecision": {"layer": "silent"}, "checklist": {}, "weaknesses": [], "playerProfile": None, "commentary": None}
@@ -6117,7 +6142,7 @@ async def evaluate_pending_move(
         # opening enforcer, or behavioral message generator can compete.
         from services.pwc_experience import UNIFIED_V1_EXPERIENCE
         if session_doc.get("experience_version") == UNIFIED_V1_EXPERIENCE:
-            from services.unified_pwc_coaching import evaluate_unified_pending
+            evaluate_unified_pending = _unified_coaching(session_doc).evaluate_unified_pending
 
             unified_response = await evaluate_unified_pending(
                 session_doc=session_doc,
@@ -7101,7 +7126,7 @@ async def request_unified_coach_help(
     if session_doc.get("status") == "completed":
         raise HTTPException(status_code=409, detail="This game is already complete.")
 
-    from services.unified_pwc_coaching import answer_unified_help
+    answer_unified_help = _unified_coaching(session_doc).answer_unified_help
 
     try:
         result = await answer_unified_help(
@@ -8015,7 +8040,7 @@ async def opening_practice_card(
     session_doc = await db.coach_sessions.find_one(
         {"session_id": str(request.get("session_id") or ""), "user_id": user.user_id},
         {"_id": 0, "session_id": 1, "user_id": 1, "opening_practice": 1,
-         "move_history": 1, "coaching_decisions.layer": 1,
+         "pwc2": 1, "move_history": 1, "coaching_decisions.layer": 1,
          "coaching_decisions.move_index": 1},
     )
     if not session_doc:
@@ -8102,6 +8127,13 @@ async def start_play_with_coach(
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
+    # A game from the second page, for the accounts that may open it.
+    pwc2 = bool(request.get("pwc2")) and experience_version == UNIFIED_V1_EXPERIENCE
+    if pwc2:
+        from routes.page_two import require_page_two
+
+        await require_page_two(user)
+
     # V2 shadow is pinned at session start and is deliberately narrower than
     # experience eligibility: the first adapter compares only Unified V1's
     # already-verified decision. It cannot alter the response or admit V2 UI.
@@ -8169,6 +8201,7 @@ async def start_play_with_coach(
             evidence_mode=evidence_mode,
             experience_version=experience_version,
             pwc_v2_shadow_enabled=pwc_v2_shadow_enabled,
+            pwc2=pwc2,
         )
 
         # Practising an opening from one position (T1 section 7).
@@ -9167,6 +9200,8 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
         or session.get("last_move_at")
         or session.get("created_at")
     ) or completed_at_iso
+    from services.helped_games import coach_named_threats
+
     game_doc = {
         "game_id": game_id,
         "user_id": user_id,
@@ -9180,6 +9215,10 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
         "analysis_status": "completed",
         "analyzed_at": completed_at,
         "coach_session_id": session_id,
+        # The coach named its threats in this game, so what the student saw
+        # here is not proof they see it alone. Kept off the progress counters
+        # (services/helped_games.py). Only the second page's coach does that.
+        **({"coach_helped": True} if coach_named_threats(session) else {}),
         "opponent_name": "Coach",
         "time_control": "untimed",
         "opening": opening_name.replace("_", " ").title() if opening_name else "",

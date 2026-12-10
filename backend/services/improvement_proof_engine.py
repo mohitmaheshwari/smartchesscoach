@@ -19,6 +19,8 @@ import logging
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timezone
 
+from services.helped_games import NOT_HELPED
+
 logger = logging.getLogger(__name__)
 
 
@@ -90,7 +92,7 @@ async def compute_improvement_proof(db, user_id: str) -> Dict:
     """
     # Get all analyzed games with move evaluations
     games = await db.games.find(
-        {"user_id": user_id, "is_analyzed": True},
+        {"user_id": user_id, "is_analyzed": True, **NOT_HELPED},
         {"_id": 0, "game_id": 1, "imported_at": 1, "result": 1, "user_color": 1}
     ).sort("imported_at", -1).to_list(50)
 

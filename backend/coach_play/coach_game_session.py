@@ -94,6 +94,9 @@ class CoachGameSession:
     # Read-only PWC V2 policy comparison. This never changes the selected
     # experience or authorizes a player-facing V2 decision.
     pwc_v2_shadow_enabled: bool = False
+    # Started on the second Play with Coach page. Kept through every save, and
+    # left out of the document of any other game.
+    pwc2: bool = False
     # Evidence intent is separate from presentation mode.  Coach mode is
     # assisted practice; a silent Play-mode game becomes a checkpoint only
     # when the player explicitly selected that purpose.
@@ -225,6 +228,8 @@ class CoachGameSession:
             data['last_move_at'] = self.last_move_at.isoformat()
         if self.ended_at:
             data['ended_at'] = self.ended_at.isoformat()
+        if not self.pwc2:
+            data.pop('pwc2')
         return data
 
     def to_public_dict(self) -> Dict:
@@ -277,6 +282,7 @@ async def start_coach_session(
     evidence_mode: str = None,
     experience_version: str = "legacy",
     pwc_v2_shadow_enabled: bool = False,
+    pwc2: bool = False,
 ) -> CoachGameSession:
     """
     Start a new Play With Coach session.
@@ -302,7 +308,9 @@ async def start_coach_session(
     # time makes resume unambiguous.
     try:
         await db.coach_sessions.update_many(
-            {"user_id": user_id, "status": "active"},
+            {"user_id": user_id, "status": "active",
+             # Each Play with Coach page closes only its own unfinished game.
+             "pwc2": True if pwc2 else {"$ne": True}},
             {"$set": {
                 "status": "abandoned",
                 "termination_reason": "superseded_by_new_session",
@@ -573,6 +581,7 @@ async def start_coach_session(
         evidence_mode=effective_evidence_mode,
         experience_version=experience_version,
         pwc_v2_shadow_enabled=bool(pwc_v2_shadow_enabled),
+        pwc2=bool(pwc2),
     )
 
     logger.info(f"[start_coach_session] Created session with game_mode={session.game_mode}")
