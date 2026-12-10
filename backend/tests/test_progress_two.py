@@ -147,6 +147,61 @@ def test_the_story_asks_about_the_move_it_showed_and_stops_there():
     assert story["moments"][story["show"]]["href"] == "/game/g1?move=2" 
 
 
+# -- what the coach says back ----------------------------------------------
+# Home 2's moment, in the same student's newest game. Nxe5 after 1.e4 e5
+# 2.Nf3 Nc6 3.Bc4 Bc5 -- a piece_safety moment, the same habit as ROW's.
+NEWER = {"game_id": "g9", "user_color": "white", "platform": "lichess",
+         "played_at_utc": datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc)}
+NEWER_ROW = {"game_id": "g9", "ply": 7, "move_number": 4, "color": "white",
+             "fen_before": "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+             "move_uci": "f3e5", "missed_pattern": "piece_safety",
+             "subtype": "simple_hang", "severity": "critical", "cp_loss": 300}
+
+
+def _home_two_moment(pattern="piece_safety"):
+    return p2.moments_from([NEWER], [dict(NEWER_ROW, missed_pattern=pattern)],
+                           most=1, order="age")
+
+
+def test_the_answer_is_met_with_the_coachs_own_words_not_a_receipt():
+    from services import home_two_student as h2
+
+    story = p2.compose({"working_on": WORKING}, CAUSE, p2.moments_from([GAME], [ROW]))
+    reply = story["ask"]["reply"]
+    assert reply[0] == h2.HEARD_TYPED
+    # The habit is Home 2's, word for word, not a second copy of it.
+    assert reply[-1] == h2.TEACH["piece_safety"]
+    assert "I have that now" not in " ".join(reply)
+
+
+def test_a_habit_home_two_is_teaching_tonight_is_not_taught_twice():
+    from services import home_two_student as h2
+
+    here = p2.moments_from([GAME], [ROW])
+    same = _home_two_moment("piece_safety")
+    other = _home_two_moment("king_safety")
+    assert h2.turns_for(same[0]), "Home 2 must really have a talk to say it in"
+
+    assert p2.says_back(here[0], same) == [h2.HEARD_TYPED]
+    assert p2.says_back(here[0], other) == [h2.HEARD_TYPED, h2.TEACH["piece_safety"]]
+    assert p2.says_back(here[0], []) == [h2.HEARD_TYPED, h2.TEACH["piece_safety"]]
+    # And the step under it is still the game, which is where he goes instead.
+    story = p2.compose({"working_on": WORKING}, CAUSE, here, same)
+    assert story["ask"]["reply"] == [h2.HEARD_TYPED]
+    assert story["next"]["href"] == "/play-with-coach-2"
+
+
+def test_a_home_two_moment_with_no_talk_does_not_silence_this_page():
+    from services import home_two_student as h2
+
+    # Same habit, but the move is not one the board can play, so Home 2 falls
+    # back to a written talk and never says it.
+    broken = [dict(_home_two_moment()[0], played={"uci": "a1a8", "san": "Ra8"})]
+    assert h2.turns_for(broken[0]) is None
+    assert p2.says_back(p2.moments_from([GAME], [ROW])[0], broken) == [
+        h2.HEARD_TYPED, h2.TEACH["piece_safety"]]
+
+
 def test_nothing_points_at_a_that_there_is_no_word_for():
     """With no "Next time, ..." the old line said "practise that" with
     nothing for "that" to mean (ad, 10 Dec)."""

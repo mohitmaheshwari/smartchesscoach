@@ -91,6 +91,7 @@ ASK = "s1q"        # when you played Nxe5, what were you looking at?
 AGAIN = "s1q2"     # what were you hoping they would do?
 BOARD = "s1b"      # the same position, to be answered with a move
 BOARD_ASK = "s1bq"
+TAKEN = "s1t"      # the same board with the piece actually gone
 PLAY = "s1p"
 
 
@@ -198,6 +199,32 @@ def taker(one: Optional[Mapping[str, Any]]) -> Optional[Dict[str, str]]:
     return first
 
 
+def taken_board(one: Optional[Mapping[str, Any]],
+                hit: Mapping[str, str]) -> Optional[Dict[str, Any]]:
+    """The same board with the piece he found actually taken.
+
+    When he gets it right the capture stays on the board, so he is looking at
+    what it costs while the coach says so; when he gets it wrong nothing is
+    sent and the board springs back to the position, which is where he has to
+    look again (ad, 10 Dec).
+    """
+    found = _loose(one)
+    if not found:
+        return None
+    board, _played, _target, his = found
+    try:
+        move = chess.Move(chess.parse_square(hit["from"]), chess.parse_square(hit["to"]))
+    except (ValueError, KeyError, TypeError):
+        return None
+    if move not in board.legal_moves:
+        return None
+    board.push(move)
+    return {"id": TAKEN, "kind": "moment", "replaces": "s1",
+            "fen": board.fen(),
+            "orientation": "black" if his.color == chess.BLACK else "white",
+            "last_move": [hit["from"], hit["to"]]}
+
+
 def turns_for(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
     """What the coach opens with. None when the board cannot be read."""
     after = _after(one)
@@ -234,7 +261,9 @@ def _you(turn_id: str, said: str) -> Dict[str, Any]:
     return {"id": f"{turn_id}:you", "kind": "student", "said": said}
 
 
-def _habit(one: Optional[Mapping[str, Any]]) -> str:
+def habit(one: Optional[Mapping[str, Any]]) -> str:
+    """The habit behind this kind of mistake. Public because Progress 2 says
+    it in the same words rather than keeping a second copy (ad, 10 Dec)."""
     return TEACH.get(str((one or {}).get("pattern") or ""), GENERAL_TEACH)
 
 
@@ -270,7 +299,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     if said:
         # His own words. Nothing is read into them, and nothing is asked back:
         # he has just told the coach what it wanted to know.
-        return [mine] + _then_a_game([HEARD_TYPED, _habit(one)])
+        return [mine] + _then_a_game([HEARD_TYPED, habit(one)])
 
     if choice == "plan":
         # A plan is a thing to ask about, not to correct.
@@ -289,7 +318,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                  "last_move": them["last_move"],
                  "arrows": [[them["from"], them["to"], "red"]],
                  "note": f"Their {them['theirs']} on {them['from']} can take it.",
-                 "href": (one or {}).get("href") or None}] + _then_a_game([_habit(one)])
+                 "href": (one or {}).get("href") or None}] + _then_a_game([habit(one)])
 
     if choice == "unsure" and them:
         # Not sure is a place to look, not a place to be told. One small
@@ -306,7 +335,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                  "input": "move", "move_prompt": PLAY_IT}]
 
     # The board cannot show it, so the coach says what it said before.
-    return [mine] + _then_a_game([HEARD.get(choice, HEARD["unsure"]), _habit(one)])
+    return [mine] + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)])
 
 
 def after_the_second_question(one: Optional[Mapping[str, Any]],
@@ -317,7 +346,7 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
         said = str(payload.get("said") or "").strip()
         if not said:
             return None
-        return [_you(AGAIN, said)] + _then_a_game([HEARD_TYPED, _habit(one)])
+        return [_you(AGAIN, said)] + _then_a_game([HEARD_TYPED, habit(one)])
 
     if turn_id in (BOARD, BOARD_ASK):
         them = taker(one)
@@ -332,7 +361,9 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
                     if played[:2] == w["from"] and played[2:4] == w["to"]), None)
         found = (f"Yes, their {hit['theirs']} can take it." if hit else
                  f"Not that one. It is their {them['theirs']} on {them['from']}.")
-        return [_you(BOARD_ASK, san or played)] + _then_a_game([found, _habit(one)])
+        shown = taken_board(one, hit) if hit else None
+        return ([_you(BOARD_ASK, san or played)] + ([shown] if shown else [])
+                + _then_a_game([found, habit(one)]))
 
     return None
 
