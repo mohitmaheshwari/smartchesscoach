@@ -149,7 +149,7 @@ def played_text(game: Mapping[str, Any]) -> str:
 
     word = OUTCOME.get(user_outcome(game))
     colour = str(game.get("user_color") or "").capitalize()
-    side = f", with {colour}" if colour in ("White", "Black") else ""
+    side = (" with me" if game.get("platform") == "coach" else "") + (f", with {colour}" if colour in ("White", "Black") else "")
     if not word:
         return f"You played a game{side}."
     return {"won": f"You won a game{side}.", "lost": f"You lost a game{side}.", "drew": f"You drew a game{side}."}[word]

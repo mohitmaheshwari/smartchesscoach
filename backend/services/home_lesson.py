@@ -11,9 +11,12 @@ Everyone else gets lessons under their own id, with no class behind them.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Mapping, Optional
 
 from services import first_steps as fs
+
+logger = logging.getLogger(__name__)
 
 # What the student told us at sign-up. Someone learning the moves needs no
 # level check to be told to start with the rook.
@@ -41,15 +44,44 @@ def own_level(sessions: List[Mapping[str, Any]], told: Optional[str]) -> Optiona
     return 0 if told == LEARNING else None
 
 
+# What the diagnostic found -> the lesson about it.
+LESSON_FOR = {"threat_response": "threats", "piece_safety": "loose_pieces", "mate_patterns": "checkmate",
+              "opening": "opening_basics", "tactics": "captures"}
+# Solving one of these alone shows more than the level check would.
+KNOWS_THE_MOVES = ("threat_response", "piece_safety", "mate_patterns", "fork", "pin", "skewer", "tactics")
+
+
+async def diagnostic(db, user_id: str) -> Dict[str, Any]:
+    """What the diagnostic saw (services/diagnostic_reader.py), or nothing."""
+    try:
+        from services.diagnostic_reader import load_diagnostic_reading
+
+        games = await db.games.count_documents({"user_id": user_id, "is_analyzed": True}, limit=10)
+        return await load_diagnostic_reading(db, user_id, analyzed_games=games) or {}
+    except Exception as exc:                                   # noqa: BLE001
+        logger.info("home: no diagnostic to read (%s)", type(exc).__name__)
+        return {}
+
+
 async def _ready(db, user: Mapping[str, Any]):
+    """(student, sessions, the lesson the diagnostic asks for or None)"""
     from routes import academy
 
     student = await student_for(db, user)
     sessions = await academy._sessions(student["student_id"])
+    first = None
     if student.get("_own"):
+        seen = await diagnostic(db, str(user["user_id"]))
         level = own_level(sessions, user.get("self_assessed_level"))
+        if seen.get("leads"):
+            alone = {i["key"] for i in seen.get("ideas") or [] if i.get("showed") == "alone"}
+            if level is None and alone & set(KNOWS_THE_MOVES):
+                level = max(fs.LEVEL_START)
+            found = seen.get("next") or {}
+            if found.get("kind") == "lesson" and level is not None:
+                first = LESSON_FOR.get(found.get("idea"))
         student["first_steps"] = {"level": level} if level is not None else {}
-    return student, sessions
+    return student, sessions, first
 
 
 def _summary(view: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -83,34 +115,34 @@ async def lesson_state(db, user: Mapping[str, Any]) -> Dict[str, Any]:
     """
     from routes import academy
 
-    student, sessions = await _ready(db, user)
+    student, sessions, first = await _ready(db, user)
     passed = [s.get("class_id") for s in sessions if s.get("kind") == "class" and s.get("passed")]
     open_ = next((s for s in reversed(sessions) if not s.get("finished_at")), None)
     if open_:
         begun = any((v or {}).get("tries") for v in (open_.get("item_state") or {}).values())
         return {"view": for_home(academy._session_view(open_)), "state": "open", "begun": begun,
                 "passed": passed, "sessions": sessions}
-    planned = academy.plan_class((student.get("first_steps") or {}).get("level"), sessions)
+    planned = academy.plan_class((student.get("first_steps") or {}).get("level"), sessions, first)
     if planned is None:
         return {"view": None, "state": "all_done", "passed": passed, "sessions": sessions}
     kind, class_id, title, refs = planned
     draft = {"session_id": None, "kind": kind, "class_id": class_id, "title": title, "items": refs,
              "index": 0, "item_state": {}}
     return {"view": for_home(academy._session_view(draft)), "state": "next", "begun": False,
-            "passed": passed, "sessions": sessions}
+            "passed": passed, "sessions": sessions, "asked": bool(first and class_id == first)}
 
 
 async def start(db, user: Mapping[str, Any]) -> Dict[str, Any]:
     from routes import academy
 
-    student, _ = await _ready(db, user)
-    return for_home(await academy.start_class(student))
+    student, _, first = await _ready(db, user)
+    return for_home(await academy.start_class(student, first))
 
 
 async def answer(db, user: Mapping[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     from routes import academy
 
-    student, _ = await _ready(db, user)
+    student, _, _ = await _ready(db, user)
     got = await academy.answer_class(student, payload)
     return {**got, "session": for_home(got["session"])}
 
@@ -118,12 +150,12 @@ async def answer(db, user: Mapping[str, Any], payload: Dict[str, Any]) -> Dict[s
 async def next_item(db, user: Mapping[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     from routes import academy
 
-    student, _ = await _ready(db, user)
+    student, _, _ = await _ready(db, user)
     return for_home(await academy.next_class(student, payload))
 
 
 async def retry(db, user: Mapping[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
     from routes import academy
 
-    student, _ = await _ready(db, user)
+    student, _, _ = await _ready(db, user)
     return for_home(await academy.retry_class(student, payload))

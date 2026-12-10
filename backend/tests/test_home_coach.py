@@ -400,20 +400,55 @@ def test_activity_the_app_knows_and_the_last_one_counts(db):
 # ---------------------------------------------------------------------------
 # the AI
 # ---------------------------------------------------------------------------
-OPTIONS = [{"id": "position:x"}, {"id": "play:new"}]
+def event(kind="position", outcome="alone", minutes=2, **kw):
+    return {"kind": kind, "key": "k", "at": NOW - timedelta(minutes=minutes), "outcome": outcome, "text": "You did something.",
+            "href": None, "topic": "piece_safety", **kw}
+
+
+def brief_for(*events):
+    options = hop.rank([hop.position_option({"situation": {"topic_key": "piece_safety", "position_id": "p"}}),
+                        hop.practice_option("piece_safety", {"href": "/x", "label": "x"}), dict(hop.COUNT),
+                        hop.play_option("ready"), dict(hop.WATCH)], list(events), now=NOW)
+    return hc._brief(options, list(events), {"title": "Keeping your pieces safe"}, None, None, NOW)
 
 
 @pytest.mark.parametrize("why", [
-    "Play Nf3 and you win.", "You always lose pieces.", "You rushed because you were nervous.", "Your knight was hanging.",
-    "You are 40% better.", "Great work!", "", "word " * 60, "This is a habit of yours.", "You mastered this."])
+    "Play Nf3 and take the queen.", "You always lose pieces.", "You rushed because you were nervous.", "Your knight was hanging.",
+    "You are 40% better.", "Great work!", "", "word " * 60, "This is a habit of yours.", "You mastered this.",
+    "You saw the danger here, so let's look again.", "You missed it in your game."])
 def test_words_that_may_not_be_printed(why):
-    assert hc.check({"id": "play:new", "why": why, "greeting": "Hello."}, OPTIONS) is None
+    b = brief_for()
+    assert hc.check({"id": b["usual choice"]["id"], "why": why, "greeting": "Hello."}, b)[0] is None
 
 
 def test_the_ai_can_only_pick_from_the_list():
-    assert hc.check({"id": "opening:made_up", "why": "Let's look at this together."}, OPTIONS) is None
-    got = hc.check({"id": "play:new", "why": "You worked on it alone, so let's try it for real.", "greeting": "You are a blunder."}, OPTIONS)
-    assert got == {"id": "play:new", "why": "You worked on it alone, so let's try it for real.", "greeting": ""}
+    b = brief_for()
+    assert hc.check({"id": "opening:made_up", "why": "Let's look at this together."}, b)[1] == "not one of the choices"
+    got, _ = hc.check({"id": b["usual choice"]["id"], "why": "Let's try it for real.", "greeting": "You are a blunder."}, b)
+    assert got == {"id": b["usual choice"]["id"], "why": "Let's try it for real.", "greeting": ""}
+
+
+def test_after_finding_it_alone_the_same_again_is_not_a_choice():
+    b = brief_for(event())
+    ids = [b["usual choice"]["id"]] + [o["id"] for o in b["other choices"]]
+    assert ids[0] == "play:new" and not any(i.startswith("position") or i == "practice:piece_safety" for i in ids)
+    again = brief_for(event(outcome="with_help"))
+    assert again["usual choice"]["id"] == "practice:piece_safety"
+
+
+def test_a_success_has_to_be_said():
+    b = brief_for(event())
+    pick = {"id": "play:new", "greeting": "Ready?"}
+    assert hc.check({**pick, "why": "We're working on keeping your pieces safe, so let's play."}, b)[1] == "doesn't say what went well"
+    assert hc.check({**pick, "why": "You found that on your own, so let's try it in a real match."}, b)[0]
+
+
+def test_a_different_choice_needs_the_students_own_evidence():
+    b = brief_for(event(outcome="tried", cause="miscounted"))
+    other = b["other choices"][0]["id"]
+    say = {"id": other, "why": "You saw it and worked it out wrong, so let's slow down on one.", "greeting": ""}
+    assert hc.check(say, b)[0] is None and hc.check({**say, "because": "working on"}, b)[0] is None
+    assert hc.check({**say, "because": "e1"}, b)[0]
 
 
 def test_the_ais_pick_stands_until_something_happens(db, monkeypatch):
@@ -422,12 +457,13 @@ def test_the_ais_pick_stands_until_something_happens(db, monkeypatch):
     monkeypatch.setattr(hc, "_start", lambda _db, uid, key, brief: started.append((key, brief)) or True)
     assert home(db)["updating"] is True
     key, brief = started[-1]
+    watch = brief["other choices"][-1]["id"]
 
     async def llm(system, user, **kw):
-        return '{"id": "watch", "why": "Let\'s start somewhere quiet today.", "greeting": "Nice to see you."}'
+        return json.dumps({"id": watch, "because": "e1", "why": "Let's start somewhere quiet today.", "greeting": "Nice to see you."})
     assert run(hc.think(db, "asha", key, brief, llm))
     got = home(db)
-    assert (got["do_next"]["kind"], got["decided_by"], got["updating"]) == ("watch", "coach", False)
+    assert (got["do_next"]["id"], got["decided_by"], got["updating"]) == (watch, "coach", False)
     assert got["greeting"] == "Nice to see you." and got["teach"] is None
     db.puzzle_attempts.rows.append({"user_id": "asha", "puzzle_id": "p1", "at": datetime.now(timezone.utc), "correct": True})
     got = home(db)
@@ -440,7 +476,7 @@ def test_a_bad_ai_answer_changes_nothing(db):
 
     async def llm(system, user, **kw):
         return "sorry, I can't"
-    assert run(hc.think(db, "asha", "k", {"list": OPTIONS}, llm)) is None
+    assert run(hc.think(db, "asha", "k", brief_for(), llm)) is None
     assert home(db)["decided_by"] == "plain"
 
 
@@ -448,3 +484,111 @@ def test_the_brief_holds_no_name_and_no_chess(db):
     student(db); with_game(db); with_mistake(db)
     brief = hc._brief([hop.play_option("ready")], [], {"title": "Keeping your pieces safe"}, None, None, NOW)
     assert "Asha" not in json.dumps(brief) and "fen" not in json.dumps(brief)
+
+
+# ---------------------------------------------------------------------------
+# the diagnostic
+# ---------------------------------------------------------------------------
+def saw(monkeypatch, nxt, alone=(), leads=True, run="finished"):
+    """Stand in for services/diagnostic_reader.py, in the shape it promises."""
+    import types
+
+    async def load(_db, _uid, analyzed_games=None):
+        return {"answered": 3 if run == "finished" or nxt else 0, "run": run, "leads": leads and (analyzed_games or 0) < 10,
+                "next": nxt, "ideas": [{"key": k, "showed": "alone"} for k in alone]}
+    mod = types.ModuleType("services.diagnostic_reader")
+    mod.load_diagnostic_reading, mod.GAMES_LEAD_AT = load, 10
+    monkeypatch.setitem(sys.modules, "services.diagnostic_reader", mod)
+
+
+THREATS = {"kind": "lesson", "idea": "threat_response", "name": "Answering threats", "say": "Let's learn how to answer a threat.",
+           "practice_href": "/training/pattern/ignore_threat"}
+
+
+def test_the_diagnostic_picks_a_beginners_first_lesson(db, monkeypatch):
+    student(db)
+    saw(monkeypatch, THREATS, alone=["fork"])
+    got = home(db)
+    assert got["teach"]["session"]["class_id"] == "threats"                    # not the level check, not the rook
+    assert "questions you answered" in got["do_next"]["why"]
+    assert run(hl.start(db, {"user_id": "asha"}))["class_id"] == "threats"     # and that is the one that starts
+
+
+def test_one_miss_is_not_a_lesson(db, monkeypatch):
+    student(db)
+    saw(monkeypatch, {**THREATS, "kind": "ask_again"})
+    assert home(db)["teach"]["session"]["kind"] == "placement"
+
+
+def test_the_diagnostic_is_the_focus_until_there_are_games(db, monkeypatch):
+    from services.coaching_objective import active_objective
+
+    student(db)
+    saw(monkeypatch, THREATS)
+    got = run(active_objective(db, "asha"))
+    assert (got["topic_key"], got["title"], got["chosen_from"]) == ("king_safety", "Answering threats", "diagnostic")
+    for n in range(10):
+        db.games.rows.append({"user_id": "asha", "game_id": f"g{n}", "is_analyzed": True})
+    assert run(active_objective(db, "asha")) is None                           # nothing else known here: games lead
+    saw(monkeypatch, {**THREATS, "kind": "ask_again"})
+    db.games.rows.clear()
+    assert run(active_objective(db, "asha")) is None                           # a question is not a focus
+
+
+def test_a_new_player_is_offered_the_diagnostic_and_only_once(db, monkeypatch):
+    student(db, self_assessed_level="plays_regularly")
+    saw(monkeypatch, None, run="none")
+    assert home(db)["do_next"]["href"] == "/diagnostic"
+    saw(monkeypatch, None, run="skipped")
+    assert home(db)["do_next"]["href"] != "/diagnostic"                        # skipped it: not asked again
+
+
+def test_an_empty_practice_page_is_never_offered(db, monkeypatch):
+    student(db, self_assessed_level="plays_regularly")
+    saw(monkeypatch, {**THREATS, "idea": "calculation", "practice_href": "/training/pattern/calculation_depth"})
+    assert home(db)["do_next"]["kind"] == "play"
+
+
+def test_home_works_with_no_diagnostic_reader(db, monkeypatch):
+    monkeypatch.setitem(sys.modules, "services.diagnostic_reader", None)
+    student(db)
+    assert home(db)["teach"]["session"]["kind"] == "placement"
+
+
+# ---------------------------------------------------------------------------
+# the thing we're working on, in a real game; time; openings
+# ---------------------------------------------------------------------------
+def test_a_new_game_where_it_came_up(db):
+    student(db); with_game(db)
+    assert run(hc._applied(db, "asha", "piece_safety", "g1")) is None          # it didn't come up: say nothing
+    db.move_observations.rows.append({"user_id": "asha", "game_id": "g1", "move_number": 12,
+                                      "destination_safety_exact": {"outcome": "handled", "fires": False}})
+    got = run(hc._applied(db, "asha", "piece_safety", "g1"))
+    assert got["went_well"] and got["href"] == "/game/g1?move=12"
+    with_mistake(db)
+    assert not run(hc._applied(db, "asha", "piece_safety", "g1"))["went_well"]
+    assert run(hc._applied(db, "ben", "piece_safety", "g1")) is None           # somebody else's game
+
+
+def test_working_on_time_gets_a_game_with_time_to_think():
+    o = hop.clock_option("time_management", None)
+    assert o["rank"] > 68 and o["href"] == "/play-with-coach"
+    assert hop.clock_option("piece_safety", None) is None
+
+
+def test_looking_at_an_opening_is_not_learning_it():
+    learning = {"objectives": [{"bucket": "studied", "href": "/openings/x", "lesson_key": "x", "opening_name": "Italian Game"}]}
+    options = [hop.opening_option(learning), hop.play_option("ready"), dict(hop.WATCH)]
+    looked = [event("opening", "opened", 20)]
+    best = hop.rank(options, looked, now=NOW)[0]
+    assert best["kind"] == "opening" and best["why"] == "You've looked at this one. Now find the move yourself."
+
+
+def test_not_trusting_it_is_its_own_answer():
+    m = _moment(hm.TACTIC, "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", target_moves=["d1d8"])
+    hm.play(m, "move", move="g2g3"); hm.play(m, "move", move="h2h3")
+    _, _, facts = hm.play(m, "thought", choice="doubted")
+    assert facts["cause"] == "doubted"
+    with pytest.raises(hm.CannotAnswer):
+        m2 = {**_moment(hm.SAFETY, FEN), "waiting": "thought"}
+        hm.play(m2, "thought", choice="doubted")                               # only asked where it makes sense

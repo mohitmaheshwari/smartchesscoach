@@ -1383,26 +1383,27 @@ async def class_start(token: str):
 
 # The four class actions, once the student is known. The class link finds the
 # student by token; Home (services/home_lesson.py) finds the signed-in one.
-async def start_class(student: Dict[str, Any]) -> Dict[str, Any]:
+async def start_class(student: Dict[str, Any], first: Optional[str] = None) -> Dict[str, Any]:
     sessions = await _sessions(student["student_id"])
     open_ = next((s for s in reversed(sessions) if not s.get("finished_at")), None)
     if open_:
         return _session_view(open_)
-    planned = plan_class((student.get("first_steps") or {}).get("level"), sessions)
+    planned = plan_class((student.get("first_steps") or {}).get("level"), sessions, first)
     if planned is None:
         raise HTTPException(409, "Every class is done. Time for real games!")
     return await _new_session(student, *planned)
 
 
-def plan_class(level: Optional[int], sessions: List[Dict[str, Any]]):
-    """(kind, class_id, title, items) of the next class, or None when all are done."""
+def plan_class(level: Optional[int], sessions: List[Dict[str, Any]], first: Optional[str] = None):
+    """(kind, class_id, title, items) of the next class, or None when all are done.
+    `first` asks for one class by name, if it isn't done yet."""
     if level is None:
         placement = fs.load_content()["placement"]
         refs = [{"owner": "placement", "item_id": i["id"], "part": i["part"]} for i in placement["items"]]
         kind, class_id, title = "placement", None, placement["title"]
     else:
         passed = _passed(sessions)
-        cls = fs.next_class(level, passed)
+        cls = (fs.class_by_id(first) if first and first not in passed else None) or fs.next_class(level, passed)
         if cls is None:
             return None
         prev_cls = next((c for c in reversed(fs.classes())

@@ -41,7 +41,8 @@ HINT = {SAFETY: "Pick a piece, then look hard at the square it's going to. Could
         TACTIC: "Check every capture first, then every check."}
 
 # What each tap means. "unsure" is a real answer and means we don't know.
-CAUSE = {"not_seen": "not_seen", "miscounted": "miscounted", "worth_it": "misjudged", "unsure": "unknown"}
+CAUSE = {"not_seen": "not_seen", "miscounted": "miscounted", "worth_it": "misjudged",
+         "doubted": "doubted", "unsure": "unknown"}
 CHOICES = {
     SAFETY: {"not_seen": "I didn't see they could take it",
              "miscounted": "I saw it, but thought I'd get it back",
@@ -53,6 +54,7 @@ CHOICES = {
               "unsure": "I'm not sure"},
     TACTIC: {"not_seen": "I didn't see that move",
              "miscounted": "I saw it, but thought it didn't work",
+             "doubted": "I saw it, but didn't trust it",
              "worth_it": "I saw it, and liked mine better",
              "unsure": "I'm not sure"},
 }
@@ -67,6 +69,7 @@ AFTER_TAP = {
               "unsure": "That's fine. Next time, ask what their last move wants before you choose yours."},
     TACTIC: {"not_seen": "That helps me. So look at every check and capture first, even the silly ones.",
              "miscounted": "That helps me. So we'll practise playing their best reply in your head before you say no.",
+             "doubted": "That helps me. So next time, look for their best answer to it. If you can't find one, trust it.",
              "worth_it": "That helps me. When there's something to win, it usually comes before a quiet move. Let's look at how to tell.",
              "unsure": "That's fine. Next time, go through every check and capture before you settle on a move."},
 }
@@ -403,7 +406,7 @@ def _reply(moment, text):
 def _thought(moment, choice):
     if moment.get("waiting") != "thought":
         raise CannotAnswer("no question was asked")
-    if choice not in CAUSE:
+    if choice not in CHOICES[moment["situation"]["topic_key"]]:
         raise CannotAnswer("not one of the choices")
     s = moment["situation"]
     _finish(moment)

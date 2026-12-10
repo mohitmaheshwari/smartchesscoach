@@ -62,6 +62,8 @@ def lesson_option(lesson: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any
     last = next((s for s in reversed(lesson.get("sessions") or []) if s.get("finished_at")), None)
     if last and last.get("class_id") == key and not last.get("passed"):
         why = "The check at the end didn't go through last time, so let's do it once more."
+    elif lesson.get("asked"):
+        why = "It's the thing that was hard in the questions you answered."
     elif done:
         why = "You finished the one before it, so this is the next step."
     else:
@@ -80,13 +82,16 @@ def position_option(moment: Optional[Mapping[str, Any]]) -> Optional[Dict[str, A
     return _option("position", s["position_id"], "One position from your own game", why, "Try it", where="here", rank=68)
 
 
-def game_option(events: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+def game_option(events: Sequence[Mapping[str, Any]], applied: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Their newest game that has been read and not gone through yet."""
     been = {e["key"] for e in events if e["kind"] == "review" and e["outcome"] == ha.DONE}
     newest = next((e for e in events if e["kind"] == "game" and e.get("read") and e["href"]), None)
     if not newest or newest["key"] in been:
         return None
     fresh = datetime.now(timezone.utc) - newest["at"] < timedelta(days=3)
+    if applied and applied["game_id"] == newest["key"]:
+        return _option("review", newest["key"], "Your last game", f"{applied['text']} Let's look at that moment.",
+                       "Look at it with me", href=applied["href"], rank=74 if fresh else 58)
     return _option("review", newest["key"], "Your last game",
                    f"{newest['text']} I've read it. Let's look at the moment that mattered." if fresh
                    else "We haven't gone through your last game yet.", "Look at it with me",
@@ -118,6 +123,42 @@ def opening_option(learning: Optional[Mapping[str, Any]]) -> Optional[Dict[str, 
     item = min(items, key=lambda i: list(why).index(i["bucket"]))
     return _option("opening", str(item.get("lesson_key") or ""), str(item.get("opening_name") or "Your opening"),
                    why[item["bucket"]], "Carry on", href=item["href"], rank=40)
+
+
+def diagnostic_option(seen: Mapping[str, Any], link: Optional[Mapping[str, str]], stage: str
+                      ) -> Optional[Dict[str, Any]]:
+    """What the diagnostic would do next, while there are few games to go on."""
+    if not seen:
+        return None
+    if seen.get("run") in ("none", "in_progress") and not seen.get("answered") and stage == "no_games":
+        return _option("practice", "diagnostic", "Show me how you play", "A few positions, so I know where to start with you.",
+                       "Start", href="/diagnostic", rank=66)
+    if seen.get("run") == "in_progress" and stage == "no_games":
+        return _option("practice", "diagnostic", "Carry on with the positions", "You're partway through. The rest helps me know where to start.",
+                       "Carry on", href="/diagnostic", rank=66)
+    found = seen.get("next") or {}
+    if not seen.get("leads") or not found or not link:
+        return None
+    if found["kind"] == "lesson":
+        return _option("practice", f"shown:{found['idea']}", str(found["name"]),
+                       f"{found['say']} It was hard in the positions you tried.", "Practise", href=link["href"], rank=72)
+    if found["kind"] == "ask_again":
+        return _option("practice", f"shown:{found['idea']}", str(found["name"]), str(found["say"]), "Try it",
+                       href=link["href"], rank=62)
+    return None
+
+
+def clock_option(focus_topic: Optional[str], advice: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """A game with time to think, when time is what we're working on or what loses their games."""
+    if focus_topic != "time_management" and not advice:
+        return None
+    if advice:
+        return _option("play", "clock", "A game with time to think",
+                       f"{advice['headline']} So let's play one where you can stop and think.", "Play",
+                       href="/play-with-coach", rank=70 if focus_topic == "time_management" else 57)
+    return _option("play", "clock", "A game with time to think",
+                   "We're working on giving the hard moves more time. Let's try it in a game.", "Play",
+                   href="/play-with-coach", rank=70)
 
 
 def play_option(stage: str) -> Dict[str, Any]:
@@ -172,7 +213,10 @@ def rank(options: List[Dict[str, Any]], events: Sequence[Mapping[str, Any]], *,
             _set(options, lambda o: o["kind"] == "practice" and o["key"] != "calculation", 25,
                  "You got there with help. Let's see you find some alone.")
         elif last["outcome"] in (ha.HELP, ha.TRIED):
-            if cause == "miscounted":
+            if cause == "doubted":
+                _set(options, lambda o: o["key"] == "calculation", 60,
+                     "You saw it and didn't trust it. Let's practise checking an idea until you're sure.")
+            elif cause == "miscounted":
                 _set(options, lambda o: o["key"] == "calculation", 60,
                      "You saw it, and the counting went wrong. So let's practise working it out to the end.")
             elif cause == "misjudged":
@@ -210,6 +254,11 @@ def rank(options: List[Dict[str, Any]], events: Sequence[Mapping[str, Any]], *,
              "You worked on your opening. Now try it in a game.")
     elif last and last["kind"] == "chat":
         _set(options, lambda o: o["kind"] == "position", 5)
+
+    # Looked at an opening and stopped there: the next step is theirs to play.
+    newest = next((e for e in events if now - e["at"] < JUST_NOW), None)
+    if newest and newest["kind"] == "opening" and newest["outcome"] == ha.OPENED:
+        _set(options, lambda o: o["kind"] == "opening", 35)
 
     # Opened and left: the same thing again once, then something else.
     if opened and opened.get("id") and int(opened.get("count") or 0) >= LEFT_TWICE:

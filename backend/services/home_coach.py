@@ -24,7 +24,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from services import home_activity as ha
 from services import home_lesson, home_moment
@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 VERSION = "home_coach.v1"
 FIELD = "home_coach"
 MODEL = os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
+EFFORT = os.environ.get("HOME_COACH_EFFORT", "low")
 VISIT_GAP = timedelta(minutes=30)        # away this long and it's a new visit
 LONG_AWAY = timedelta(days=7)
 TRY_AGAIN_S = 3600.0
@@ -117,6 +118,10 @@ def greeting(stage: str, user: Mapping[str, Any], events: Sequence[Mapping[str, 
                 ("watch", ha.NOT_SCORED): "I liked watching that game with you"}.get((last["kind"], last["outcome"]))
         if text:
             return f"{text}{who}."
+    lesson = next((e for e in events if e["kind"] == "lesson" and e.get("passed")), None)
+    if stage == "beginner" and lesson and now - lesson["at"] > VISIT_GAP:
+        title = re.sub(r"^.*“(.+)”.*$", r"\1", lesson["text"])
+        return f"Last time we did “{title}”{who}. Let's build on that."
     if last_seen is None and stage in ("beginner", "no_games"):
         return f"Welcome{who}. I'm your coach."
     if last_seen and now - last_seen > LONG_AWAY:
@@ -124,7 +129,8 @@ def greeting(stage: str, user: Mapping[str, Any], events: Sequence[Mapping[str, 
     return f"Good to see you{who}."
 
 
-def news(events: Sequence[Mapping[str, Any]], since: Optional[datetime]) -> List[Dict[str, Any]]:
+def news(events: Sequence[Mapping[str, Any]], since: Optional[datetime],
+         applied: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
     """What happened since the last visit. Nothing on a first visit."""
     if not since:
         return []
@@ -137,6 +143,8 @@ def news(events: Sequence[Mapping[str, Any]], since: Optional[datetime]) -> List
             continue
         kinds.add(e["kind"])
         out.append({"text": e["text"], "href": e["href"]})
+        if applied and e["kind"] == "game" and e["key"] == applied["game_id"]:
+            out.append({"text": applied["text"], "href": applied["href"]})
     return out[:3]
 
 
@@ -167,9 +175,59 @@ async def _focus(db, user_id: str) -> Optional[Dict[str, Any]]:
     since = _as_datetime(got.get("since"))
     return {"topic_key": got.get("topic_key"), "title": got.get("title") or "What we're working on",
             "what_to_do": got["what_to_do"],
-            "why": "It comes from what I saw in your games." if got.get("from_game_read") else None,
+            "why": ("It comes from the positions you tried." if got.get("chosen_from") == "diagnostic" else
+                    "It comes from what I saw in your games." if got.get("from_game_read") else None),
             "since": f"{since.day} {since:%B}" if since else None,
             "href": (link or {}).get("href"), "link": link}
+
+
+async def _link_for(db, user_id: str, found: Optional[Mapping[str, Any]]) -> Optional[Dict[str, str]]:
+    """Somewhere to practise what the diagnostic found, checked not to be empty."""
+    from services.area_practice_links import _has_pool_supply, practice_link
+    from services.coaching_objective import _DIAGNOSTIC_TOPICS
+
+    if not found:
+        return None
+    href = str(found.get("practice_href") or "")
+    if href.startswith("/training/pattern/") and await _has_pool_supply(db, user_id, href.rsplit("/", 1)[-1]):
+        return {"href": href, "label": "Practise this"}
+    topic = _DIAGNOSTIC_TOPICS.get(str(found.get("idea") or ""))
+    return await practice_link(db, user_id, topic) if topic else None
+
+
+# The thing we're working on, met in a real game: (it went wrong, it went right).
+_MET_IN_A_GAME = {
+    "piece_safety": ({"destination_safety_exact.fires": True}, {"destination_safety_exact.outcome": "handled"}),
+    "king_safety": ({"ignored_opponent_threat": True}, {"responded_to_threat": True}),
+    "missed_tactic": ({"$or": [{"tactic_opportunity.free_material.coachable": True},
+                               {"tactic_opportunity.mate_in_one.coachable": True}]}, {"punished_opponent_blunder": True}),
+}
+
+
+async def _applied(db, user_id: str, topic: Optional[str], game_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Did what we're working on come up in this game? None when it didn't,
+    which is not the same as getting it right."""
+    if not game_id or topic not in _MET_IN_A_GAME:
+        return None
+    wrong, right = _MET_IN_A_GAME[topic]
+    for query, text in ((wrong, "What we're working on came up in your last game, and it got away."),
+                        (right, "What we're working on came up in your last game, and you got it right.")):
+        row = await db.move_observations.find_one({"user_id": user_id, "game_id": game_id, **query},
+                                                  {"_id": 0, "move_number": 1})
+        if row:
+            move = row.get("move_number")
+            return {"game_id": game_id, "text": text, "went_well": query is right,
+                    "href": f"/game/{game_id}?move={move}" if move else f"/game/{game_id}"}
+    return None
+
+
+async def _clock(db, user_id: str) -> Optional[Dict[str, Any]]:
+    """Which clock loses their games, from the clocks themselves. Home's own saved line."""
+    from services.player_coach_file import home_lines
+
+    lines = await asyncio.wait_for(home_lines(db, user_id), 3)
+    advice = (lines or {}).get("clock_advice")
+    return advice if advice and advice.get("headline") else None
 
 
 async def _noticed(db, user_id: str) -> List[Dict[str, Any]]:
@@ -211,18 +269,22 @@ async def _moment(db, user_id: str, state: Mapping[str, Any], focus: Optional[Ma
 # ---------------------------------------------------------------------------
 # reading everything
 # ---------------------------------------------------------------------------
-async def _options(stage: str, *, lesson, moment, events, focus, learning) -> List[Dict[str, Any]]:
+async def _options(stage: str, *, lesson, moment, events, focus, learning, seen=None, link_seen=None, applied=None,
+                   clock=None) -> List[Dict[str, Any]]:
     out: List[Optional[Dict[str, Any]]] = [hop.resume_option(events)]
     if stage in ("beginner", "no_games"):
         # Someone who already plays isn't sent to the rook; the lessons are in "Teach me something".
         out.append(hop.lesson_option(lesson) if stage == "beginner" else None)
+        out.append(hop.diagnostic_option(seen or {}, link_seen, stage))
         out += [hop.play_option("no_games"), dict(hop.CONNECT) if stage == "no_games" else None]
     else:
         link = (focus or {}).get("link")
         if lesson and lesson["state"] != "all_done":
             out.append({**hop.lesson_option(lesson), "rank": 90 if lesson.get("begun") else 63})
+        out.append(hop.diagnostic_option(seen or {}, link_seen, stage))
         if stage == "ready":
-            out += [hop.position_option(moment), hop.game_option(events),
+            out += [hop.position_option(moment), hop.game_option(events, applied),
+                    hop.clock_option((focus or {}).get("topic_key"), clock),
                     hop.practice_option((focus or {}).get("topic_key"), link), dict(hop.COUNT)]
         out += [hop.opening_option(learning), hop.play_option(stage), dict(hop.WATCH)]
     return [o for o in out if o]
@@ -267,7 +329,7 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
     stage = await _stage(db, user)
     events, focus, learning = await asyncio.gather(
         _safe(ha.recent(db, user_id, state), [], "recent activity"),
-        _safe(_focus(db, user_id), None, "the focus") if stage in ("ready", "reading") else _nothing(),
+        _safe(_focus(db, user_id), None, "the focus") if stage != "beginner" else _nothing(),
         _safe(_learning(db, user_id), None, "openings"))
     lesson = moment = None
     noticed: List[Dict[str, Any]] = []
@@ -285,15 +347,26 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
     if moment and moment.get("tries"):
         # Halfway through this one: it isn't something they've done yet.
         events = [e for e in events if not (e["kind"] == "position" and e["key"] == moment["situation"]["position_id"])]
+    seen: Dict[str, Any] = await home_lesson.diagnostic(db, user_id) if stage != "beginner" else {}
+    link_seen = await _safe(_link_for(db, user_id, seen.get("next")), None, "practice") if seen.get("leads") else None
+    applied = clock = None
+    if stage == "ready":
+        read = next((e for e in events if e["kind"] == "game" and e.get("read")), None)
+        applied, clock = await asyncio.gather(
+            _safe(_applied(db, user_id, (focus or {}).get("topic_key"), (read or {}).get("key")), None, "the last game"),
+            _safe(_clock(db, user_id), None, "the clock"))
+        if clock and len(noticed) < 2:
+            noticed = noticed + [{"kind": "habit", "text": f"{clock['headline']} {clock['detail']}", "href": None}]
     opened = still_open(state.get("opened"), events)
-    options = hop.rank(await _options(stage, lesson=lesson, moment=moment, events=events, focus=focus, learning=learning),
+    options = hop.rank(await _options(stage, lesson=lesson, moment=moment, events=events, focus=focus, learning=learning,
+                                      seen=seen, link_seen=link_seen, applied=applied, clock=clock),
                        events, opened=opened, now=now)
     plain = options[0]
     key = _key(options, events, focus, opened)
 
     # --- the AI's pick, when it has looked at exactly this ---
     saved = state.get("ai") or {}
-    mine = next((o for o in options if o["id"] == saved.get("id")), None) if saved.get("key") == key else None
+    mine = next((o for o in fair_choices(options, events, now) if o["id"] == saved.get("id")), None) if saved.get("key") == key else None
     choice = dict(mine or plain)
     decided_by = "coach" if mine else "plain"
     if mine:
@@ -337,7 +410,7 @@ async def for_page(db, user_id: str, *, may_write: bool = True) -> Dict[str, Any
     return {
         "schema_version": VERSION, "stage": stage,
         "greeting": (saved.get("greeting") if mine else None) or greeting(stage, user, events, last_visit, now),
-        "news": news(events, last_visit),
+        "news": news(events, last_visit, applied),
         "do_next": {**{k: choice[k] for k in ("id", "kind", "title", "why", "button", "where", "href")},
                     "same_as_before": same},
         "teach": teach,
@@ -408,25 +481,31 @@ async def position_hint(db, user_id: str, position_id: str) -> str:
 # ---------------------------------------------------------------------------
 # the AI, behind the page
 # ---------------------------------------------------------------------------
-SYSTEM = """You are a chess coach who knows this student. Pick ONE thing for them to do now, from the list you are given, and say why.
+SYSTEM = """You are a chess coach. This student has just opened the app. Tell them the ONE thing to do now, and why.
+
+You are given:
+- "just happened": the last thing the student did, and what it showed. Start from this.
+- "usual choice": what we would normally do next, with the reason. It is a good choice. Keep it unless the student's own evidence points somewhere better.
+- "other choices": the only other things you may pick.
+- "evidence": what the student did, each with an id.
+- "working on": the subject. Background only. It is never a reason by itself.
 
 Rules:
-- "id" must be one of the ids in the list, copied exactly.
-- "why": one or two short sentences to the student, under 30 words, in simple English a twelve-year-old understands. Give the reason from what they did or what you're working on together. Use only what you were told below.
-- "greeting": one short sentence, under 12 words. No name.
-- Never mention a move, a square, a piece being won or lost, a number, a rating or a percentage.
-- Never say why a mistake happened unless "they told you" says so. One wrong answer is one wrong answer, never a habit.
-- Never say they mastered, fixed or always do anything. "Opened" does not mean they did it. "With help" does not mean alone.
-- If it is the same thing as last time, say plainly why it is still the best thing.
-- Warm and plain, like a person. No exclamation marks, no bullet points.
+- "id": the usual choice, or one of the other choices, copied exactly.
+- "because": the id of the evidence your choice rests on. Required if you pick another choice. Use null if you keep the usual choice.
+- "why": one or two short sentences to the student, under 30 words, in simple English a twelve-year-old understands. Say what they just did, then what comes next and what they'll get from it. If they succeeded, say that first, in plain words. If they had help, say so kindly. If nothing just happened, give the reason for the choice.
+- "greeting": one short sentence, under 12 words, about them, not about you. No name.
+- Say only what you were told. You haven't seen the board: don't talk about a position, a move, a square, a piece, a danger or a threat, unless the words are in what you were given.
+- No numbers, ratings or percentages. No exclamation marks.
+- Never say why a mistake happened unless "they told you" says so. One wrong answer is one wrong answer, never a habit. Never say they mastered, fixed or always do anything.
 
-Answer with JSON only: {"id": "...", "why": "...", "greeting": "..."}"""
+Answer with JSON only: {"id": "...", "because": null, "why": "...", "greeting": "..."}"""
 
 _OUTCOME_WORDS = {ha.ALONE: "did it alone", ha.HELP: "did it with help", ha.TRIED: "tried, didn't get it",
                   ha.NOT_SCORED: "did it, not marked", ha.DONE: "finished it", ha.OPENED: "only opened it",
                   ha.UNFINISHED: "started, didn't finish"}
 _CAUSE_WORDS = {"not_seen": "they didn't see it", "miscounted": "they saw it but worked it out wrong",
-                "misjudged": "they saw it and preferred something else", "unknown": "they weren't sure why"}
+                "misjudged": "they saw it and preferred something else", "doubted": "they saw it but didn't trust it", "unknown": "they weren't sure why"}
 
 
 def _ago(at: datetime, now: datetime) -> str:
@@ -434,16 +513,57 @@ def _ago(at: datetime, now: datetime) -> str:
     return "just now" if h < 1 else "today" if h < 18 else "in the last few days" if h < 96 else "a while ago"
 
 
+def fair_choices(options: Sequence[Mapping[str, Any]], events: Sequence[Mapping[str, Any]],
+                 now: datetime) -> List[Mapping[str, Any]]:
+    """What the AI may choose from: the plain choice first, then the others that
+    still make sense after what the student just did."""
+    usual, last = options[0], hop.last_done(events, now)
+    out = [usual]
+    for o in options[1:]:
+        if usual["kind"] in ("rest", "lesson") or o["rank"] < usual["rank"] - 35:
+            continue
+        drill = o["kind"] == "position" or (o["kind"] == "practice" and o["key"] != "calculation")
+        if last and drill and last["kind"] in ("position", "puzzles") and (
+                last["outcome"] == ha.ALONE or last.get("all_right")):
+            continue                                   # they've shown it: not the same again
+        if last and last["kind"] == "game" and o["id"] == "play:new":
+            continue
+        if last and last["kind"] == o["kind"] and o["kind"] in ("review", "watch", "opening"):
+            continue
+        out.append(o)
+    return out[:4]
+
+
+def _success(last: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """alone, help or won, when the last thing they did went well."""
+    if not last:
+        return None
+    if last["kind"] == "game":
+        return "won" if last["text"].startswith("You won") else None
+    return {ha.ALONE: "alone", ha.HELP: "help"}.get(last["outcome"])
+
+
 def _brief(options, events, focus, was, opened, now) -> Dict[str, Any]:
+    """All the AI is told. Keys that start with _ are for the checks, not for it."""
+    choices = fair_choices(options, events, now)
+    recent = [e for e in events[:6] if now - e["at"] < timedelta(days=14)]
+    last = hop.last_done(events, now)
+
+    def told(e):
+        out = {"what": e["text"], "how it went": _OUTCOME_WORDS[e["outcome"]], "when": _ago(e["at"], now)}
+        if e.get("cause") in _CAUSE_WORDS:
+            out["they told you" if e["cause"] != "not_seen" else "what it showed"] = _CAUSE_WORDS[e["cause"]]
+        return out
+
     return {
-        "list": [{"id": o["id"], "what": o["title"], "a fair reason": o["why"]} for o in options],
+        "just happened": told(last) if last else "Nothing yet today.",
+        "usual choice": {"id": choices[0]["id"], "what": choices[0]["title"], "reason": choices[0]["why"]},
+        "other choices": [{"id": o["id"], "what": o["title"], "reason": o["why"]} for o in choices[1:]],
+        "evidence": [{"id": f"e{n}", **told(e)} for n, e in enumerate(recent, 1)],
         "working on": (focus or {}).get("title"),
-        "what they did lately": [
-            {"what": e["text"], "how": _OUTCOME_WORDS[e["outcome"]], "when": _ago(e["at"], now),
-             **({"they told you": _CAUSE_WORDS[e["cause"]]} if e.get("cause") in _CAUSE_WORDS else {})}
-            for e in events[:6] if now - e["at"] < timedelta(days=14)],
         "you last suggested": (was or {}).get("id"),
-        "they opened it": bool(opened and was and opened.get("id") == was.get("id")),
+        "they opened it and left": bool(opened and was and opened.get("id") == was.get("id")),
+        "_success": _success(last),
     }
 
 
@@ -452,19 +572,43 @@ _NOT_ALLOWED = re.compile(
     r"always|never|every time|mastered|fixed|cured|habit|weakness|because you (?:were|are|feel|felt)|impatien|careless|"
     r"nervous|afraid|lazy|tilt|rush|panic|confiden|blunder|talent|detector|data|algorithm|AI)\b", re.I)
 _PIECES = re.compile(r"\b(?:king|queen|rook|bishop|knight|pawn|castl)", re.I)
+# Things about a board or a game it wasn't shown, unless it was told in those words.
+_UNSEEN = re.compile(r"\b(?:danger|threat\w*|this position|that position|(?:in|from) (?:your|the|that|this) (?:last )?game|"
+                     r"lost a piece|won a piece|attack\w*|defen[cd]\w*)\b", re.I)
+_SAYS_SO = {
+    "alone": re.compile(r"\b(?:on your own|by yourself|yourself|alone|without (?:any )?help|no help)\b", re.I),
+    "help": re.compile(r"\b(?:help|hint|together|with me|showed you|pointed)\b", re.I),
+    "won": re.compile(r"\b(?:won|win|winning|victory)\b", re.I),
+}
 
 
-def check(got: Any, options: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, str]]:
-    """The AI's answer if it is safe to print, else None."""
-    if not isinstance(got, Mapping) or got.get("id") not in {o["id"] for o in options}:
-        return None
+def check(got: Any, brief: Mapping[str, Any]) -> Tuple[Optional[Dict[str, str]], str]:
+    """(the AI's answer if it is safe to print else None, what was wrong with it)."""
+    if not isinstance(got, Mapping):
+        return None, "not an answer"
+    usual = brief["usual choice"]
+    allowed = {usual["id"]: usual, **{o["id"]: o for o in brief["other choices"]}}
+    if got.get("id") not in allowed:
+        return None, "not one of the choices"
+    if got["id"] != usual["id"] and got.get("because") not in {e["id"] for e in brief["evidence"]}:
+        return None, "a different choice with nothing from the student behind it"
     why = " ".join(str(got.get("why") or "").split())
     hello = " ".join(str(got.get("greeting") or "").split())
-    if not why or len(why.split()) > 38 or _NOT_ALLOWED.search(why) or _PIECES.search(why) or "!" in why:
-        return None
-    if len(hello.split()) > 14 or _NOT_ALLOWED.search(hello) or _PIECES.search(hello) or "!" in hello:
+    if not why or len(why.split()) > 38 or "!" in why:
+        return None, "empty, too long or shouting"
+    if _NOT_ALLOWED.search(why) or _PIECES.search(why):
+        return None, "a word it may not use"
+    given = json.dumps([brief["evidence"], brief["just happened"], allowed[got["id"]]], ensure_ascii=False).lower()
+    if any(m.group(0).lower() not in given for m in _UNSEEN.finditer(why)):
+        return None, "about a position it was not shown"
+    won = brief.get("_success")
+    if won and not _SAYS_SO[won].search(why + " " + hello):
+        return None, "doesn't say what went well"
+    if len(hello.split()) > 14 or _NOT_ALLOWED.search(hello) or _PIECES.search(hello) or _UNSEEN.search(hello) or "!" in hello:
         hello = ""
-    return {"id": str(got["id"]), "why": why, "greeting": hello}
+        if won and not _SAYS_SO[won].search(why):
+            return None, "doesn't say what went well"
+    return {"id": str(got["id"]), "why": why, "greeting": hello}, ""
 
 
 async def _ask(brief: Mapping[str, Any], user_id: str, llm: Optional[LLM] = None) -> Any:
@@ -472,17 +616,18 @@ async def _ask(brief: Mapping[str, Any], user_id: str, llm: Optional[LLM] = None
 
     with usage_context(surface="home_coach", user_id=user_id):
         text = await asyncio.wait_for(
-            (llm or call_llm)(SYSTEM, json.dumps(brief, ensure_ascii=False), model=MODEL, max_tokens=2000, reasoning_effort="low"), 60)
+            (llm or call_llm)(SYSTEM, json.dumps({k: v for k, v in brief.items() if not k.startswith("_")}, ensure_ascii=False),
+                              model=MODEL, max_tokens=2000, reasoning_effort=EFFORT), 60)
     found = re.search(r"\{.*\}", str(text or ""), re.S)
     return json.loads(found.group(0)) if found else None
 
 
 async def think(db, user_id: str, key: str, brief: Mapping[str, Any], llm: Optional[LLM] = None) -> Optional[Dict[str, str]]:
-    got = check(await _ask(brief, user_id, llm), brief["list"])
+    got, wrong = check(await _ask(brief, user_id, llm), brief)
     if got:
         await _save(db, user_id, {"ai": {**got, "key": key, "at": _now().isoformat()}})
     else:
-        logger.info("home: the coach's pick was not usable for %s", user_id)
+        logger.info("home: the coach's pick was not used for %s: %s", user_id, wrong)
     return got
 
 

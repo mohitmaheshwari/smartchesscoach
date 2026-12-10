@@ -241,6 +241,39 @@ def _resolve(
     return None
 
 
+# What the diagnostic asks about -> the objective it belongs to, where there is
+# one. Anything else keeps its own name and simply has nothing to practise here.
+_DIAGNOSTIC_TOPICS = {
+    "piece_safety": "piece_safety", "threat_response": "king_safety", "king_safety": "king_safety",
+    "fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_tactic",
+    "discovered_attack": "missed_tactic", "mate_patterns": "missed_tactic", "tactics": "missed_tactic",
+}
+
+
+async def _from_diagnostic(db, user_id: str) -> Optional[Dict[str, Any]]:
+    """What the diagnostic found, for a student whose games can't say yet.
+
+    Only a weakness they showed more than once, at their own level
+    (services/diagnostic_reader.py). Once there are games, games lead.
+    """
+    try:
+        from services.diagnostic_reader import GAMES_LEAD_AT, load_diagnostic_reading
+
+        games = await db.games.count_documents({"user_id": user_id, "is_analyzed": True}, limit=GAMES_LEAD_AT)
+        if games >= GAMES_LEAD_AT:
+            return None
+        reading = await load_diagnostic_reading(db, user_id, analyzed_games=games)
+        found = (reading or {}).get("next") or {}
+        if not (reading or {}).get("leads") or found.get("kind") != "lesson":
+            return None
+        idea = str(found.get("idea") or "")
+        return {"topic_key": _DIAGNOSTIC_TOPICS.get(idea, idea), "title": found.get("name"),
+                "what_to_do": found.get("say"), "since": None, "chosen_from": "diagnostic", "idea": idea}
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("objective: diagnostic read failed: %s", exc)
+        return None
+
+
 async def active_objective(db, user_id: str) -> Optional[Dict[str, Any]]:
     """`resolve_objective` with the two reads done for you.
 
@@ -249,6 +282,10 @@ async def active_objective(db, user_id: str) -> Optional[Dict[str, Any]]:
     Never raises -- a surface that cannot read the objective shows the rest of
     itself rather than failing.
     """
+    shown = await _from_diagnostic(db, user_id)
+    if shown:
+        return shown
+
     focus = None
     game_read = None
     try:
