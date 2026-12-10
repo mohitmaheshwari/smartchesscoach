@@ -277,14 +277,19 @@ def sentences(text: str) -> List[str]:
     return [s.strip() for s in re.findall(r"[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*", text or "") if s.strip()]
 
 
-_MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December")
+# Short forms too: told to name the day of a game, the model writes "Dec 9" as
+# readily as "9 December", and the 9 was coming back as a count from nowhere.
+_MONTHS = ("Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|"
+           "Sep(?:t)?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?")
 # A move number and a calendar date are not counts of anything. Moment notes
 # say both ("you played Nxe5 at move 13", "On 8 December"), and once those
 # numerals counted, a letter still quoting last week's "one move in 13" looked
 # fresh because some unrelated game was played on the 13th -- while a letter
 # that named the day of a game looked stale for saying so. Neither side counts
 # them now, so both agree.
-_NOT_A_COUNT_RX = re.compile(r"\bmove \d+|\b\d{1,2} (?:" + _MONTHS + r")\b|\b(?:" + _MONTHS + r") \d{1,2}\b", re.I)
+_NOT_A_COUNT_RX = re.compile(
+    r"\bmove \d+|\b\d{1,2}(?:st|nd|rd|th)? (?:of )?(?:" + _MONTHS + r")\b|"
+    r"\b(?:" + _MONTHS + r")\.? \d{1,2}(?:st|nd|rd|th)?\b", re.I)
 
 
 def numbers(text: str) -> set:
@@ -391,7 +396,10 @@ def _left_out(texts: Sequence[str], notes: Mapping[str, Mapping[str, Any]]) -> L
     moments = [n for id, n in notes.items() if id.startswith("moment.")]
     if moments:
         theirs = {m.group(0).rstrip("+#") for n in moments for m in _SAN_RX.finditer(n["text"])}
-        theirs |= {m.group(0) for n in moments for m in _DATE_RX.finditer(n["text"])}
+        for note in moments:                      # "8 December", "December 8", "Dec 8" all name the day
+            for m in _DATE_RX.finditer(note["text"]):
+                day, month = m.group(0).split()
+                theirs |= {m.group(0), f"{month} {day}", f"{month[:3]} {day}", f"{month[:3]}. {day}"}
         if theirs and not any(one in whole for one in theirs):
             out.append("It could have been written about any student. Name one thing only this one did: the move "
                        f"or the day from a note marked NOTICED, such as \"{moments[0]['text'][:120]}\"")

@@ -260,6 +260,7 @@
 
 /* ── situations ── */
 .jy-sits { margin-top: clamp(24px, 3vw, 44px); }
+.jy-sits-more { margin-top: clamp(16px, 2vw, 28px); }
 .jy-sit { display: grid; gap: 14px; padding-block: 26px; border-top: 1px solid var(--jy-line); }
 .jy .jy-sit h3 { font-size: 1.5rem; line-height: 1.18; }
 .jy-sit-words { display: grid; gap: 8px; align-content: start; justify-items: start; color: var(--jy-body); font-size: 1.0625rem; }

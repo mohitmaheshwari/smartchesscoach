@@ -1445,3 +1445,24 @@ def test_a_lesson_he_never_saw_is_not_one_he_opened():
 
     out = asyncio.run(ps._practice(Db(), "u1", "piece_safety"))
     assert out == {"studied": 1, "tried": 0, "found_with_help": 0, "found_alone": 0}
+
+
+def test_the_day_of_a_game_is_not_a_count_however_it_is_written():
+    """Asked to name the day, the model writes "Dec 9" as readily as
+    "9 December", and the 9 came back as a count the notes do not say."""
+    for said in ("On Dec 9, after they played Ne5, you played Qg3.",
+                 "On 9 December you played Qg3.", "On December 9 you played Qg3.",
+                 "On Dec. 9 you played Qg3.", "You played Nxe5 at move 13."):
+        assert jn.numbers(said) == set(), said
+    assert jn.numbers("One move in 13 is a big mistake.") == {13}
+
+
+def test_naming_the_day_counts_however_the_letter_spells_it():
+    _, _, _, brief = thought()
+    moment = next(n for n in brief["notes"] if n["id"] == "moment.turning")
+    day = jn._DATE_RX.search(moment["text"]).group(0)
+    number, month = day.split()
+    for spelling in (day, f"{month} {number}", f"{month[:3]} {number}"):
+        said = copy.deepcopy(GOOD)
+        said["paragraphs"][1]["text"] = f"The one I keep coming back to is the game on {spelling}."
+        assert not any("any student" in v for v in jn.violations(said, brief)), spelling

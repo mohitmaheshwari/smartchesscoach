@@ -336,3 +336,21 @@ test.each([["http", undefined], ["network", new Error("offline")], ["malformed",
     expect(el("progress-working-on")).not.toBeNull();
   }
 );
+
+// Nine of these in a row read as a list of numbers, not as a coach talking.
+test("only the first few situations are shown, the rest wait behind a button", async () => {
+  const many = ["winning", "losing", "stronger_opponents", "after_a_mistake", "quiet"].map((key, i) => ({
+    key, title: `Card ${i}`, what_i_see: `You won ${i} of 14.`, what_it_may_mean: null,
+    part: i, whole: 14, part_label: "won", usual_part: null, usual_whole: null,
+    tone: "neutral", example: null,
+  }));
+  await showStudent({ situations: many });
+  const cards = () => container.querySelectorAll('[data-testid^="journey-situation-"]');
+  expect(cards()).toHaveLength(3);
+  const more = el("journey-situations-more");
+  expect(more.textContent).toContain("Show the other 2");
+  act(() => more.click());
+  expect(cards()).toHaveLength(5);
+  // Every card is still on the page, counts and all -- nothing was dropped.
+  expect(container.textContent).toContain("You won 4 of 14.");
+});
