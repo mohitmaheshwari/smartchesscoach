@@ -68,7 +68,7 @@ def test_every_kind_of_sentence_is_put_in_the_past():
 def test_the_mistake_is_named_once():
     out = _words([_decision("2:d1d3", "Qd3 was a mistake. Nf3 was better.")])
     assert out["story"] == "The move that cost you most was Qd3."
-    assert out["detail"] == "Nf3 was better."
+    assert out["detail"] is None  # a better move, and no reason: that is for the review
     out = _words([_decision("2:d1d3", "Your bishop on e2 is pinned to your king by the rook on e8. Qd3 was a mistake. Nf3 was better.")])
     assert out["detail"] == "Your bishop on e2 was pinned to your king by the rook on e8. Nf3 was better."
 
@@ -207,7 +207,7 @@ def test_a_mistake_nothing_was_said_about_still_counts():
         {**_scored("1:g8f6", None, 0.0, 6.0, layer="silent"), "best_move": "d5",
          "caption_verified": False}]))
     assert out["story"] == "The move that cost you most was Nf6."
-    assert out["detail"] == "d5 was better here."
+    assert out["detail"] is None
     assert out["evidence"]["verified_moments"] == 0
 
 

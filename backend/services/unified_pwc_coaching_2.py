@@ -252,6 +252,63 @@ def better_move_words(
     return f"{bare} {words[0].upper()}{words[1:]}."
 
 
+def better_move_question(
+    fen_before: str, best_san: str, line_best: Sequence[str],
+) -> Optional[str]:
+    """One thing to see about a better move nobody can give a reason for.
+
+    The board shows the move (_better_move_squares) and the student is asked
+    what it does. Only a check, or an attack I would have had to answer, has
+    an answer they can see; a move that does neither is not mentioned.
+    """
+    from services.coach_move_answer import _as_if_to_move, _attacked, material_lost_on
+
+    board = chess.Board(fen_before)
+    try:
+        best = board.parse_san(best_san)
+        after = board.copy(stack=False)
+        after.push(best)
+        reply = after.parse_san(line_best[1]) if len(line_best) > 1 else None
+    except ValueError:
+        return None
+    if after.is_game_over():
+        return None
+    # A piece I could simply take has not done anything yet.
+    if material_lost_on(after, best.to_square) or (
+        reply is not None and reply.to_square == best.to_square
+    ):
+        return None
+    if after.is_check():
+        king = after.king(after.turn)
+        if all(answer.from_square == king for answer in after.legal_moves):
+            return f"You could have played {best_san}. What would my king have to do?"
+        return f"You could have played {best_san}. How would I get out of check?"
+
+    def could_take(position: chess.Board) -> set:
+        mine = _as_if_to_move(position, board.turn)
+        if mine is None:
+            return set()
+        return {square for square in _attacked(position, best.to_square)
+                if position.piece_type_at(square) != chess.KING
+                and material_lost_on(mine, square)}
+
+    attacked = could_take(after) - _attacked(board, best.from_square)
+    if not attacked or reply is None:
+        return None
+    # An attack I would have left alone is not why the move is better.
+    answered = after.copy(stack=False)
+    answered.push(reply)
+    takes = None
+    if len(line_best) > 2:
+        try:
+            takes = answered.parse_san(line_best[2]).to_square
+        except ValueError:
+            pass
+    if attacked & could_take(answered) and takes not in attacked:
+        return None
+    return f"You could have played {best_san}. What would it attack?"
+
+
 # fast_eval writes a forced mate as this many pawns.
 _MATE = 90.0
 
@@ -263,7 +320,8 @@ def plain_words(
 
     The coach is the opponent here, so what the student allowed is something
     the coach can now do. Only when the board shows nothing of the kind does
-    it name the better move, and then the board points at it.
+    it turn to the better move, and then the board points at it: said with its
+    reason, or else asked about. A move with neither is left unsaid (ad, 10 Dec).
     """
     from services.caption_facts import PIECE_VALUE_CP
     from services.coach_move_answer import coach_threat
@@ -303,7 +361,12 @@ def plain_words(
         words = words.replace("I'm attacking", "Now I can attack").replace(" now.", ".")
         return {"kind": "can_attack", "words": words}
     if best_san:
-        return {"kind": "better_move", "words": better_move_words(fen_before, uci, eval_result)}
+        words = better_move_words(fen_before, uci, eval_result)
+        if not _NO_REASON.match(words):
+            return {"kind": "better_move", "words": words}
+        words = better_move_question(fen_before, best_san, eval_result.get("line_best") or [])
+        if words:
+            return {"kind": "better_move_question", "words": words}
     return None
 
 
@@ -311,7 +374,8 @@ def _better_move_squares(fen_before: str, best_san: Any, text: Any) -> Optional[
     """Where to point when the words name the better move."""
     named = re.escape(str(best_san or "").rstrip("+#"))
     if not named or not re.search(
-        rf"(?:^|\s){named}[+#]? was better|(?:starting with|checkmate here:) {named}(?!\w)", str(text or "")
+        rf"(?:^|\s){named}[+#]? was better|(?:starting with|checkmate here:) {named}(?!\w)"
+        rf"|^You could have played {named}[+#]?\. (?:What|How) would ", str(text or "")
     ):
         return None
     try:
@@ -332,7 +396,9 @@ def _history_san(move_history: Sequence[Mapping[str, Any]]) -> list[str]:
 # Says which move was better, and nothing about why.
 _NO_REASON = re.compile(
     r"^(?:\S+ was (?:a (?:\w+ )?mistake|an inaccuracy)\. )?"
-    r"(?:\S+ was better(?: here)?\.|You played \S+; \S+ was stronger\.)$")
+    r"(?:\S+ was better(?: here)?\.|You played \S+; \S+ was stronger\.)$"
+    # A question for the board in front of them, which is gone when the game is.
+    r"|^You could have played \S+\. (?:What|How) would ")
 
 
 def build_verified_caption(
@@ -489,7 +555,7 @@ def select_unified_decision(
         and _worth_saying(caption, quality)
     )
     if not caption_speaks and quality != "inaccuracy":
-        # Never silent on a real mistake, however little can be proved.
+        # A real mistake is spoken about whenever the board shows anything.
         reason = reason or plain
     # A reason proved on the board comes before any caption.
     if reason:
@@ -1327,10 +1393,13 @@ def _closing_words(
         # The same move twice in one game: say which one.
         index = int(str(turning["move_key"]).partition(":")[0])
         san = f"{san} on move {_move_number(session_doc, index)}"
+    # Which move was better, without why, is for the game's own review to show.
+    if _NO_REASON.match(text):
+        text = ""
     if turning.get("move_quality") not in _A_REAL_MISTAKE:
         opening = "Well played." if won else "Good game."
         return (f"{opening} One small thing to look at again is {san}.",
-                _looking_back(str(turning["text"])))
+                _looking_back(text) or None)
     if won:
         story = f"Well played. The move to look at again is {san}."
     elif result == "loss" and turning["cost_most"]:

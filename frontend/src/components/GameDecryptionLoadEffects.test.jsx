@@ -427,6 +427,10 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     await renderReview("game-1", { phoneTwo: true });
     await flush();
     expect(el("game-decryption-v5").dataset.layout).toBe("phone");
+    const phoneBoard = el("review-board");
+    await renderReview("game-1", { phoneTwo: true, wide: true });
+    expect(el("game-decryption-v5").dataset.layout).toBe("wide");
+    expect(el("review-board")).toBe(phoneBoard);   // turned, not started again
     act(() => el("phone-next-wide").dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(el("move-coaching-card-v5")).not.toBeNull();
   });

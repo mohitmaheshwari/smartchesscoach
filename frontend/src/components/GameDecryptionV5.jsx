@@ -85,7 +85,7 @@ import { reviewCoachLine } from "@/lib/reviewCoachLine";
 const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, reviewEnd = null, playHref = "/play-with-coach" }) => {
+const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSummary, coreLesson, gameResult, opponentName, coachReview, onPlayBestLine, phoneTwo = false, wide = false, reviewEnd = null, playHref = "/play-with-coach" }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedReviewVariant = searchParams.get("review_variant");
@@ -1321,7 +1321,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     </div>
   );
 
-  // The review's pieces, laid out twice below: side by side, or down a phone.
+  // The review's pieces, laid out twice below: the usual review, and the new
+  // one, which goes down a phone or, `wide`, side by side on a computer.
   const phoneLayout = phoneTwo;
   // The coach's question waits for him: what was wrong stays back until he has
   // answered or skipped. Hidden while the question is on its way too, or the
@@ -1330,9 +1331,11 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   const answerHidden = phoneLayout && askedHere && !(turnHere && (
     cc.follow || cc.error || turnHere.silent || turnHere.failed
     || !turnHere.act?.input_mode || turnHere.act.input_mode === "none"));
-  // Whatever changes the board on a phone brings the board back into sight.
+  // Whatever changes the board brings it back into sight, and the words with
+  // it. On a computer the two scroll inside the page, under its header.
   const seeBoard = () => {
     const page = containerRef.current;
+    if (wide) page?.parentElement?.scrollTo?.({ top: 0 });
     if (page && page.getBoundingClientRect().top < 50) page.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
   // While the coach's line is on the board, the marks are that line's: the
@@ -1343,7 +1346,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // the buttons would be behind the bottom menu.
   const openNamed = (i) => {
     openMove(i);
-    containerRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    if (!wide) containerRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
   const phoneMoves = phoneLayout ? {
     onBack: currentMoveIndex >= 0 ? () => openMove(currentMoveIndex - 1) : null,
@@ -1367,7 +1370,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         /* Board + vertical eval bar (2026-06-06). Bar reads the current
             move's white-POV eval; flips with orientation. */
   const board = (
-        <div className="flex gap-2 justify-center items-stretch max-w-[540px] mx-auto">
+        <div className={`flex gap-2 justify-center items-stretch mx-auto ${wide
+          ? "max-w-[min(680px,calc(100vh_-_15rem))]" : "max-w-[540px]"}`}>
           {!hasPersonalizedReview && (
             <EvalBar
               evalCp={
@@ -1390,7 +1394,9 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             Unnecessary too, because chessground diffs shapes by cgHash and
             appends fresh <g> elements for changed ones, so the CSS animation
             fires on them by itself. */}
-        <div className="aspect-square w-full max-w-[500px] relative engine-line-board">
+        <div className={`aspect-square w-full relative engine-line-board ${wide
+          // Eight equal squares, or the board's own rounding leaves a dark edge.
+          ? "shrink-0 [width:round(down,calc(100%_-_2.25rem),8px)]" : "max-w-[500px]"}`}>
           <LichessBoard
             ref={boardRef}
             vividArrows
@@ -1450,6 +1456,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             decryptionData={decryptionData}
             currentMoveIndex={currentMoveIndex}
             onMoveClick={phoneLayout ? openMove : goToMove}
+            follow={wide}
           />
         );
 
@@ -1949,9 +1956,16 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   );
 
   if (phoneLayout) return (
-    <div ref={containerRef} className="scroll-mt-14 space-y-3 p-4 pt-3" data-testid="game-decryption-v5" data-layout="phone">
-      {board}
-      {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
+    <div ref={containerRef} data-testid="game-decryption-v5" data-layout={wide ? "wide" : "phone"}
+         className={wide
+           ? "mx-auto grid max-w-[1240px] gap-6 p-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]"
+           : "scroll-mt-14 space-y-3 p-4 pt-3"}>
+      <div className={`min-w-0 space-y-3 ${wide ? "lg:sticky lg:top-5 lg:self-start" : ""}`}>
+        {board}
+        {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
+        {wide && evalGraph}
+      </div>
+      <div className="min-w-0 space-y-3">
       {walkDone ? (
         <>
           <p className="text-base leading-relaxed text-foreground" data-testid="walk-closing">{opening?.closing}</p>
@@ -1973,7 +1987,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             )}
           >
             {coachCard}
-            {evalGraph}
+            {!wide && evalGraph}
             {reviewExtras}
             {gameHighlights}
             {reviewEnd}
@@ -1989,13 +2003,14 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           {conversation}
           {coachCard}
           {feedbackPanel}
-          {evalGraph}
+          {!wide && evalGraph}
           {moveList}
           {reviewExtras}
           {gameHighlights}
           {reviewEnd}
         </>
       )}
+      </div>
     </div>
   );
 
@@ -3504,7 +3519,19 @@ const FeedbackPanel = ({ move, ruleName, feedbackText, setFeedbackText, onSubmit
 
 // ─── MOVE LIST V5 ───────────────────────────────────────────────────
 
-const MoveListV5 = ({ decryptionData, currentMoveIndex, onMoveClick }) => {
+// `follow`: it keeps the move on the board in view, and has room to be tall.
+const MoveListV5 = ({ decryptionData, currentMoveIndex, onMoveClick, follow = false }) => {
+  const listRef = useRef(null);
+  useEffect(() => {
+    if (!follow) return;
+    const list = listRef.current?.querySelector("[data-radix-scroll-area-viewport]");
+    const row = list?.querySelector("[aria-current]")?.parentElement;
+    // Moves the list alone. scrollIntoView would move the page too.
+    if (list) list.scrollTop = row
+      ? list.scrollTop + row.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2
+      : 0;
+  }, [follow, currentMoveIndex]);
+
   if (!decryptionData?.length) return null;
   
   const pairs = [];
@@ -3540,20 +3567,22 @@ const MoveListV5 = ({ decryptionData, currentMoveIndex, onMoveClick }) => {
   };
 
   return (
-    <ScrollArea className="h-[180px] rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5">
+    <ScrollArea ref={listRef} className={`${follow ? "h-[300px]" : "h-[180px]"} rounded-lg border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5`}>
       <div className="p-2 space-y-1">
         {pairs.map(p => (
           <div key={p.num} className="flex items-center gap-1 text-sm">
             <span className="w-8 text-gray-500 dark:text-zinc-400 text-right shrink-0">{p.num}.</span>
             <button 
-              onClick={() => onMoveClick(p.wi)} 
+              onClick={() => onMoveClick(p.wi)}
+              aria-current={currentMoveIndex === p.wi || undefined}
               className={`px-2 py-0.5 rounded font-mono transition-colors ${moveClass(p.w, p.wi)}`}
             >
               {p.w.move_san}{indicator(p.w)}
             </button>
             {p.b && (
               <button 
-                onClick={() => onMoveClick(p.bi)} 
+                onClick={() => onMoveClick(p.bi)}
+                aria-current={currentMoveIndex === p.bi || undefined}
                 className={`px-2 py-0.5 rounded font-mono transition-colors ${moveClass(p.b, p.bi)}`}
               >
                 {p.b.move_san}{indicator(p.b)}
