@@ -852,3 +852,28 @@ Mohit, 2026-12-09: no per-user gates. The coordinator set the bounds on what it 
   `pressed_usd`, `pressed_games`. A game is counted once, when its queue row is finished.
 - The worker log says, at each pass that queues or claims, how many students are active
   and what automatic builds have cost today against the cap.
+
+## 18. The board plays what the coach says (Mohit, 2026-12-10)
+
+Mohit, on 93caa134 move 11: the coach said "suppose you answered with g3 ... Nxf4 would
+take it" and nothing moved; f6-h5 stayed lit from the sentence before.
+
+Was: the writer gave each beat a line and a number of moves, beside the words, and nothing
+compared them with the words. A wrong pair passed every check and the board stayed still.
+
+Now, when a lesson is opened (`services/watch_session/board_steps.py`), so saved lessons
+need no rewriting:
+
+- Every move a beat names is found in the stop's own lines, replayed by the rules, and
+  played when it is named, one at a time, the moves in between included. Going to another
+  line takes the board back to what the two lines share first.
+- A move named as not played ("instead of Nxe5", "why didn't you play Qxb2") stays off the
+  board.
+- A named move that is not legal there, is in none of the lines, or could mean two
+  different things hides the stop. The count, the dots and the closing card follow what is
+  shown. Each hidden stop is logged once (`watch_stop_dropped`).
+- A game whose stops are all hidden says so ("no_lesson"), never "no mistakes to stop for".
+- With the voice off, the words come out at reading speed and wait for their moves; with it
+  on, the voice leads, as in section 11. This replaces section 11's rule that a named move
+  off the board's line moves nothing.
+- The marks of the last move clear when the board goes back.

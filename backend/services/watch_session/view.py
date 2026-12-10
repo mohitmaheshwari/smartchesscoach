@@ -1,11 +1,17 @@
 """What the review page receives from a watch_sessions row.
 
-Only stops whose every check passed are sent. Held stops, the facts packets,
+Only stops whose every check passed, and whose moves the board can play
+(board_steps), are sent. Held stops, the facts packets,
 the check results and the cost stay on the server.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List
+
+from services.watch_session.board_steps import Unplayable, board_steps
+
+logger = logging.getLogger(__name__)
 
 LINE_KEYS = ("played", "your_level", "your_level_2", "stronger", "trap", "book", "known_trap", "looks_free", "best")
 
@@ -19,29 +25,70 @@ def _lines(stop: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     t = stop.get("trap")
     if t:
         out["trap"] = {"san": t["line_san"][0], "moves": list(t["line_san"]), "happened": False}
-    return {k: v for k, v in out.items() if k in LINE_KEYS}
+    out = {k: v for k, v in out.items() if k in LINE_KEYS}
+    # When the played line is the punishment that was missed, what really came next is
+    # only the game's own reply: the words tell both, so the board has both.
+    for b in stop.get("branches") or []:
+        if b.get("missed") and b.get("game_reply_san"):
+            real = list(b.get("game_line_san") or [b["san"], b["game_reply_san"]])
+            out["game"] = {"san": real[0], "moves": real, "happened": True}
+    return out
 
 
 def public_stop(stop: Dict[str, Any]) -> Dict[str, Any]:
+    """One stop as the page receives it. `unplayable` (a reason) is set instead of the board
+    steps when the board cannot play what the words say; public_session drops those."""
     lines = _lines(stop)
     script = stop.get("script") or {}
-    beats: List[Dict[str, Any]] = []
-    for b in script.get("beats") or []:
-        board = b.get("board")
-        line = lines.get(board)
-        upto = int(b.get("upto") or 0)
-        beats.append({"say": b.get("say", ""), "board": board if line else "position",
-                      "upto": max(0, min(upto, len(line["moves"]))) if line else 0})
     out = {"ply": stop["ply"], "move_number": stop["move_number"], "fen": stop["fen"],
            "mover": stop["mover"], "is_user": stop["is_user"], "kinds": stop.get("kinds") or [],
-           "lines": lines, "beats": beats, "remember": script.get("remember", "")}
+           "lines": lines, "beats": [], "remember": script.get("remember", "")}
+    try:
+        out["beats"] = board_steps(stop["fen"], lines, script.get("beats") or [])
+    except Unplayable as exc:
+        out["unplayable"] = str(exc)
     if stop.get("known_trap"):
         out["trap_name"] = stop["known_trap"]["name"]
     return out
 
 
-def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
+# A stop left out is logged once per process, so the server log counts them:
+#   docker logs <backend> | grep watch_stop_dropped
+_logged: set = set()
+
+
+def _log_dropped(game_id: Any, version: Any, ply: Any, reason: str, n: int, total: int) -> None:
+    key = (game_id, version, ply)
+    if key in _logged:
+        return
+    if len(_logged) > 20000:
+        _logged.clear()
+    _logged.add(key)
+    logger.warning("watch_stop_dropped game=%s ply=%s dropped=%s of=%s reason=%s", game_id, ply, n, total, reason)
+
+
+def playable_stops(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The stops of a session whose words passed and whose moves the board can play."""
     stops = [public_stop(s) for s in doc.get("stops") or [] if s.get("status") == "passed"]
+    bad = [s for s in stops if s.get("unplayable")]
+    for s in bad:
+        _log_dropped(doc.get("game_id"), doc.get("created_at"), s["ply"], s["unplayable"], len(bad), len(stops))
+    return [s for s in stops if not s.get("unplayable")]
+
+
+def with_steps(session: Dict[str, Any]) -> Dict[str, Any]:
+    """A session saved in the public shape (a master game), with its board steps."""
+    stops = []
+    for s in session.get("stops") or []:
+        try:
+            stops.append({**s, "beats": board_steps(s["fen"], s.get("lines") or {}, s.get("beats") or [])})
+        except Unplayable as exc:
+            _log_dropped(session.get("game_id"), None, s.get("ply"), str(exc), 1, len(session["stops"]))
+    return {**session, "stops": stops}
+
+
+def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
+    stops = playable_stops(doc)
     op = doc.get("opening") or {}
     ttk = doc.get("trap_to_know") or None
     return {"game_id": doc["game_id"], "user_color": doc.get("user_color"),

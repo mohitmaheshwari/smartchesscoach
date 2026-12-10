@@ -1,0 +1,104 @@
+"""The board plays the moves the coach names (docs/coach_session_engine_scope.md section 18)."""
+import chess
+import pytest
+
+from services.watch_session.board_steps import Unplayable, board_steps, moves_named
+from services.watch_session.view import public_session
+
+# A Pirc like 93caa134 move 11: White takes on e5, Black's knight hits the bishop on f4.
+PIRC = "rnbq1rk1/ppp2pbp/5np1/4p3/3PPB2/2N2N2/PPPQ1PPP/R3KB1R w KQ - 0 11"
+LINE = ["Nxe5", "Nh5", "g3", "Be6", "Be2", "Nxf4", "gxf4"]
+Q = ("What would you play here?", "position", 0)
+
+
+def _stop(*beats, ply=20, line=LINE, reply="Nh5", fen=PIRC):
+    def branch(label, sans, **kw):
+        return {"label": label, "san": sans[0], "line_san": sans, "happened": False, **kw}
+    return {"ply": ply, "move_number": ply // 2 + 1, "fen": fen, "mover": "white", "is_user": True,
+            "kinds": ["played_vs_stronger"], "status": "passed", "trap": None,
+            "branches": [branch("played", line, missed=True, game_reply_san=reply), branch("best", ["dxe5", "Qxd2+"])],
+            "script": {"beats": [{"say": s, "board": b, "upto": u} for s, b, u in beats],
+                       "remember": "Look at what they can take."}}
+
+
+def _session(*stops):
+    return public_session({"game_id": "g", "user_color": "white", "moves_uci": [], "stops": list(stops)})
+
+
+PIRC_STOP = _stop(
+    Q,
+    ("You played Nxe5, so your bishop on f4 was safe again. But Nxe5 was a mistake.", "played", 1),
+    ("Your opponent played Nh5, attacking your bishop on f4, but missed the chance to continue.", "played", 2),
+    ("Suppose you answered with g3, protecting your bishop. After the moves in between, Nxf4 would take it, "
+     "as gxf4 would take their knight.", "position", 0))
+
+
+def test_the_pirc_stop_plays_every_move_it_names_one_at_a_time():
+    beats = _session(PIRC_STOP)["stops"][0]["beats"]
+    board, played = chess.Board(PIRC), []
+    for b in beats:
+        for s in b["steps"]:
+            move = chess.Move.from_uci("".join(s["move"]))
+            assert move in board.legal_moves
+            played.append(board.san(move))
+            board.push(move)
+            assert s["fen"] == board.fen()
+    assert played == LINE
+    assert [len(b["steps"]) for b in beats] == [0, 1, 1, 5]
+    last = beats[3]
+    words = [last["say"][s["at"]:].split()[0] for s in last["steps"]]
+    assert words == ["g3,", "After", "After", "Nxf4", "gxf4"]        # the moves in between play before Nxf4
+    # What really happened is never called what could have been, and the other way round.
+    assert [s["line"] for b in beats for s in b["steps"]] == ["game", "game"] + ["played"] * 5
+
+
+def test_a_move_that_is_not_possible_there_hides_the_stop():
+    bad = _stop(Q, ("You played Nxe5. Suppose they answered with Qxh2, taking your pawn.", "played", 2), ply=30)
+    assert [s["ply"] for s in _session(PIRC_STOP, bad)["stops"]] == [20]
+    # A line with an illegal move in it is only good up to that move.
+    broken = _stop(Q, ("You played Nxe5. Then Nh5 and g3, and Rxa1 wins.", "played", 4), ply=40,
+                   line=["Nxe5", "Nh5", "g3", "Rxa1"])
+    assert _session(broken)["stops"] == []
+
+
+def test_a_lesson_with_nothing_playable_has_no_stops():
+    bad = _stop(Q, ("Suppose you played Qxh7.", "played", 1))
+    out = _session(bad)
+    assert out["stops"] == [] and out["game_id"] == "g"
+
+
+def test_going_to_another_line_takes_the_board_back_first():
+    stop = _stop(Q, ("You played Nxe5, and they played Nh5.", "played", 2),
+                 ("Suppose you play dxe5 instead.", "best", 1))
+    steps = _session(stop)["stops"][0]["beats"][2]["steps"]
+    assert steps[0] == {"at": 0, "fen": PIRC, "move": None, "line": "position"}
+    assert steps[1]["move"] == ["d4", "e5"] and steps[1]["line"] == "best"
+
+
+def test_a_move_named_as_not_played_stays_off_the_board():
+    stop = _stop(Q, ("Suppose you play dxe5 instead of Nxe5.", "best", 1))
+    assert [s["move"] for s in _session(stop)["stops"][0]["beats"][1]["steps"]] == [["d4", "e5"]]
+    stop["script"]["beats"][0]["say"] = "Why didn't you play dxe5?"
+    assert _session(stop)["stops"][0]["beats"][0]["steps"] == []
+
+
+def test_the_board_waits_for_a_move_the_next_beat_names():
+    # The writer asked for four moves, but the third belongs to the next sentence.
+    stop = _stop(Q, ("You played Nxe5.", "played", 4), ("Suppose they play Nh5 and you play g3.", "played", 4))
+    beats = _session(stop)["stops"][0]["beats"]
+    assert [len(b["steps"]) for b in beats] == [0, 1, 3]
+
+
+def test_a_move_two_lines_give_differently_is_not_guessed():
+    lines = {"a": {"moves": ["e4", "e5", "Nf3"]}, "b": {"moves": ["d4", "d5", "Nf3"]}}
+    with pytest.raises(Unplayable):
+        board_steps(chess.STARTING_FEN, lines, [{"say": "?"}, {"say": "Then Nf3.", "board": "position", "upto": 0}])
+
+
+def test_squares_are_not_moves():
+    assert moves_named("Your bishop on f4 hits the e5 pawn and attacks d6.") == []
+    assert [m["san"] for m in moves_named("You play e5, then O-O and cxd4.")] == ["e5", "O-O", "cxd4"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

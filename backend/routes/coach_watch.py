@@ -26,7 +26,7 @@ from routes.auth import User, get_current_user
 from services.access_scope import user_scope_filter
 from services.standard_chess import without_variants
 from services.watch_session import SCHEMA_VERSION, progress
-from services.watch_session.view import public_session
+from services.watch_session.view import public_session, with_steps
 
 logger = logging.getLogger(__name__)
 
@@ -104,8 +104,9 @@ async def _state(game_id: str) -> Dict[str, Any]:
     # An old session being remade: show the progress, not the old session.
     if doc and not (_stale(doc) and status in ("queued", "running")):
         session = public_session(doc)
-        return {"state": "ready" if session["stops"] else "no_moment", "session": session,
-                "old_rules": _stale(doc)}
+        # A game whose stops all had to be left out did have moments: never "no mistakes".
+        state = "ready" if session["stops"] else ("no_lesson" if doc.get("stops") else "no_moment")
+        return {"state": state, "session": session, "old_rules": _stale(doc)}
     if status in ("queued", "running"):
         return {"state": "preparing", "progress": await _progress(q)}
     if status == "failed":
@@ -255,7 +256,10 @@ async def get_model(fen: str, color: str, move: str | None = None, user: User = 
     row = await _model_session(fen, move, color, build=True)
     if not row or row.get("status") != "ready":
         raise HTTPException(status_code=404, detail="No master game reached this position")
-    return {"state": "ready", "session": row["session"]}
+    session = with_steps(row["session"])
+    if not session["stops"]:
+        raise HTTPException(status_code=404, detail="No master game reached this position")
+    return {"state": "ready", "session": session}
 
 
 @router.get("/{game_id}")
@@ -280,7 +284,7 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
             {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None,
                       "attempts": 0}})
         return await _state(game_id)
-    if current["state"] in ("ready", "no_moment", "preparing", "unsupported"):
+    if current["state"] in ("ready", "no_moment", "no_lesson", "preparing", "unsupported"):
         return current
     await db.watch_queue.update_one(
         {"game_id": game_id},
