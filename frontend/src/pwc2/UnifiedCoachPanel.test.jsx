@@ -104,6 +104,32 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).toContain("Your move");
   });
 
+  test("what I could do is put right once I have moved", () => {
+    const stripMoment = { text: "That lets me take your pawn on e4." };
+    const mine = { move: "Nf3", uci: "g1f3", by: "player" };
+    renderPanel({ stripMoment, moveHistory: [mine] });
+    expect(container.textContent).toContain("That lets me take your pawn on e4.");
+    renderPanel({ stripMoment, moveHistory: [{ move: "d5", uci: "d7d5", by: "coach" }], coachHasAnswered: false });
+    expect(container.textContent).toContain("That lets me take your pawn on e4.");
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: [mine, { move: "Nf6", uci: "g8f6", by: "coach" }] });
+    expect(container.textContent).toContain("I could have taken your pawn on e4.");
+    renderPanel({ stripMoment, coachHasAnswered: true, moveHistory: [mine, { move: "dxe4", uci: "d5e4", by: "coach" }] });
+    expect(container.textContent).toContain("That let me take your pawn on e4.");
+  });
+
+  test("a good move is explained, and gives way to anything more pressing", () => {
+    const goodMove = "Your knight comes out and looks at my pawn on e5.";
+    const moveHistory = [{ move: "Nf3", by: "player" }];
+    renderPanel({ goodMove, moveHistory });
+    expect(container.textContent).toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, threat: "I'm attacking your bishop on g4 now." });
+    expect(container.textContent).not.toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, stripMoment: { text: "Bg4 was a small mistake." } });
+    expect(container.textContent).not.toContain(goodMove);
+    renderPanel({ goodMove, moveHistory, openingVoice: { practising: true, speaking: false } });
+    expect(container.textContent).not.toContain(goodMove);
+  });
+
   test("what the coach now threatens comes before talk about the student's move", () => {
     const props = {
       threat: "I'm attacking your bishop on g4 now.",

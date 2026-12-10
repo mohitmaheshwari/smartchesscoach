@@ -6621,6 +6621,33 @@ def _p_tac_hanging_piece(
     }
 
 
+def _lost_defender_lead(
+    board_before: chess.Board,
+    played_san: Optional[str],
+    evidence: Dict[str, Any],
+) -> str:
+    """How the move played left a piece with nobody defending it.
+
+    The piece that stopped defending is not always the piece that moved: a
+    pawn pushed to d5 cuts the queen on a5 off from e5. That card used to say
+    "d5 was a mistake - you moved your queen away from defending e5".
+    """
+    guard, target = evidence.get("lost_defender_square"), evidence.get("hanging_piece_square")
+    name = evidence.get("lost_defender_piece")
+    if not (guard and target and name):
+        return ""
+    try:
+        move = board_before.parse_san(str(played_san))
+    except ValueError:
+        return ""
+    if chess.parse_square(guard) == move.from_square or board_before.is_castling(move):
+        return f"you moved your {name} away from defending {target}"
+    if move.to_square in chess.SquareSet.between(
+            chess.parse_square(guard), chess.parse_square(target)):
+        return f"it blocks your {name} from defending {target}"
+    return ""
+
+
 # ── Detector #6: OP_KNIGHT_ON_RIM ───────────────────────────────────
 #
 # Edge cases enumerated:
@@ -12860,12 +12887,8 @@ def extract_facts(
                 continue
             if not e.get("mover_is_user"):
                 continue
-            moved_piece = e.get("lost_defender_piece")
-            hanging_sq = e.get("hanging_piece_square")
-            if moved_piece and hanging_sq:
-                facts["lost_defender_lead_clause"] = (
-                    f"you moved your {moved_piece} away from defending {hanging_sq}"
-                )
+            facts["lost_defender_lead_clause"] = _lost_defender_lead(
+                board_before, facts.get("played_san"), e)
             break
 
     # A second lead clause for the abandoned-guard shape was built here and
