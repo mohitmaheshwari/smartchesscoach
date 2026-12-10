@@ -392,6 +392,7 @@ async def get_opening_lesson_plan(
     opening_key: str,
     player_color: Optional[str] = None,
     objective: Optional[str] = None,
+    speak: bool = False,
     user: User = Depends(get_current_user),
 ):
     """One ordered thread for this student, with nothing to choose first.
@@ -408,6 +409,7 @@ async def get_opening_lesson_plan(
         opening_key,
         player_color=player_color,
         objective=objective,
+        speak=speak,
     )
     if not plan:
         raise HTTPException(status_code=404, detail="No lesson for this opening")

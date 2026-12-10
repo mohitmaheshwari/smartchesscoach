@@ -895,6 +895,12 @@ app.include_router(micro_assessment_routes.router, prefix="/api")
 app.include_router(behavior_study_routes.router, prefix="/api")
 app.include_router(coaching_patterns_routes.router, prefix="/api")
 
+# Who sees a page 2. One server-side decision for every page-2 surface
+# (Home 2 today; Progress 2 and the rest next), so three sessions cannot
+# drift into three different answers. See services/page_two.py.
+from routes import page_two as page_two_routes  # noqa: E402
+app.include_router(page_two_routes.router, prefix="/api")
+
 
 # ==================== CORS ====================
 

@@ -1,0 +1,227 @@
+import { RotateCcw } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
+
+import { Button } from "@/components/ui/button";
+
+
+const Face = () => (
+  <span className="pwc-room-face" aria-hidden="true">♞</span>
+);
+
+const Head = ({ now, mine = false }) => (
+  <header className="pwc-room-head pwc-hold-aside">
+    <Face />
+    <div className="min-w-0">
+      <p className="pwc-room-name">Your coach</p>
+      <p className="pwc-room-now" data-mine={mine} data-testid="unified-whose-turn">{now}</p>
+    </div>
+  </header>
+);
+
+/** What the coach is saying now. One voice: the caller picks a single speech. */
+const Speech = ({ words, after, kind, children }) => (
+  <div className="pwc-room-speech" data-kind={kind} data-testid="unified-speech">
+    <p className="pwc-room-words">{words}</p>
+    {after && !words.includes(after) && <p className="pwc-room-words">{after}</p>}
+    {children}
+  </div>
+);
+
+/** The game so far, two moves to a row. A game from a set position can begin
+ *  with Black, so the first row may start half empty. */
+const Moves = ({ history, userColor }) => {
+  const end = useRef(null);
+  const count = history?.length || 0;
+  useEffect(() => {
+    if (end.current) end.current.scrollTop = end.current.scrollHeight;
+  }, [count]);
+  if (!count) return null;
+  const coachIsWhite = userColor === "black";
+  const cells = history.map((entry) => entry.move);
+  if ((history[0].by === "coach") !== coachIsWhite) cells.unshift("…");
+  const rows = [];
+  for (let i = 0; i < cells.length; i += 2) rows.push(cells.slice(i, i + 2));
+  return (
+    <div className="pwc-room-moves" data-testid="unified-moves">
+      <p className="pwc-room-movehead">
+        <span>White{coachIsWhite ? " (coach)" : " (you)"}</span>
+        <span>Black{coachIsWhite ? " (you)" : " (coach)"}</span>
+      </p>
+      <ol ref={end}>
+        {rows.map(([white, black], i) => (
+          <li key={i} data-last={i === rows.length - 1}>
+            <span>{white}</span>
+            <span>{black}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+};
+
+const UnifiedCoachPanel = ({
+  gameMode,
+  coachingContext,
+  activeMoment,
+  stripMoment,
+  pendingMove,
+  isPlayerTurn,
+  isCoachThinking,
+  gameOver,
+  gameResult,
+  summary,
+  helpAnswer,
+  helpLoading,
+  onDismissHelp,
+  onTryAnother,
+  onPlayAnyway,
+  onNewGame,
+  onPostgameAction,
+  moveHistory,
+  userColor,
+  // A position from one of the student's own games, opened to practise one decision.
+  practiceObjective,
+  practiceVerdict,
+  // What the coach's last move threatens. It comes before anything else the
+  // coach could say about the move the student made.
+  threat,
+  // While an opening is being practised its own card speaks, above this panel.
+  openingVoice,
+}) => {
+  const navigate = useNavigate();
+  const primaryFocus = coachingContext?.primary_focus;
+  const verdict = summary?.pattern_verdict;
+  const visibleMoment = openingVoice?.speaking ? null : activeMoment || stripMoment;
+
+  if (gameOver) {
+    const unifiedSummary = summary?.unified_summary;
+    const story = unifiedSummary?.story
+      || verdict?.message
+      || summary?.coach_summary
+      || (gameResult === "win"
+        ? "You finished the game. I’m checking what changed in your thinking."
+        : "The game is over. I’m checking the moment that will help most next time.");
+    const detail = unifiedSummary?.detail
+      || verdict?.detail
+      || summary?.instruction_verdict?.message
+      || null;
+    const actionLabel = unifiedSummary?.next_action?.label
+      || verdict?.cta_label
+      || (summary?.has_data ? "Use the next step" : "Play another game");
+
+    const takeNextAction = () => {
+      const actionHref = unifiedSummary?.next_action?.href || verdict?.cta_href;
+      onPostgameAction?.(
+        actionHref ? "recommended_next_action" : "new_game"
+      );
+      if (actionHref) {
+        navigate(actionHref);
+      } else {
+        onNewGame();
+      }
+    };
+
+    return (
+      <section className="pwc-room-panel" data-testid="unified-coach-panel">
+        <Head now="Game over" />
+        <Speech words={story}>
+          {detail && <p className="pwc-room-small mt-3">{detail}</p>}
+        </Speech>
+        {unifiedSummary?.focus_label && (
+          <p className="pwc-room-today">
+            Today’s work: <strong>{unifiedSummary.focus_label}</strong>
+          </p>
+        )}
+        <Button className="h-12 w-full text-base" onClick={takeNextAction}>
+          {actionLabel}
+        </Button>
+      </section>
+    );
+  }
+
+  const now = isCoachThinking
+    ? "I’m thinking…"
+    : isPlayerTurn ? "Your move" : "My move";
+  const mine = !isCoachThinking && Boolean(isPlayerTurn);
+
+  if (gameMode === "play") {
+    return (
+      <section className="pwc-room-panel" data-testid="unified-coach-panel">
+        <Head now={now} mine={mine} />
+        <Speech words="Your game. No hints." />
+        <p className="pwc-room-small">We can look back over it together afterwards.</p>
+      </section>
+    );
+  }
+
+  const stopping = Boolean(activeMoment && pendingMove);
+  const askedAbout = helpAnswer?.action === "explain_last_move"
+    ? "About my last move:" : null;
+  const todaysWords = primaryFocus?.instruction_text;
+  const myMoves = (moveHistory || []).filter((m) => m?.by === "player").length;
+  // The one move the position was about; after the next it is an ordinary game.
+  const verdictWords = myMoves <= 1 ? practiceVerdict?.coaching : null;
+  const goal = practiceObjective?.objectiveKey && myMoves === 0
+    ? practiceObjective : null;
+  const quiet = !stopping && !threat && !verdictWords && !goal && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
+
+  return (
+    <section
+      className="pwc-room-panel"
+      data-testid="unified-coach-panel"
+      aria-live="polite"
+    >
+      <Head now={stopping ? `Before you play ${pendingMove.san}…` : now} mine={mine} />
+
+      {stopping ? (
+        <Speech words={activeMoment.text} after={activeMoment.instruction} kind="stop">
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button className="h-11" onClick={onTryAnother} data-testid="unified-try-another">
+              <RotateCcw className="mr-2 h-4 w-4" />
+              Try another
+            </Button>
+            <Button className="h-11" variant="outline" onClick={onPlayAnyway} data-testid="unified-play-anyway">
+              Play it anyway
+            </Button>
+          </div>
+        </Speech>
+      ) : helpLoading ? (
+        <Speech words="Let me look…" />
+      ) : verdictWords && !helpAnswer?.answer ? (
+        <Speech words={verdictWords} kind={practiceVerdict.verdict} />
+      ) : threat && !helpAnswer?.answer && !openingVoice?.speaking ? (
+        <Speech words={threat} />
+      ) : visibleMoment?.text && !helpAnswer?.answer ? (
+        <Speech words={visibleMoment.text} />
+      ) : goal?.question && !helpAnswer?.answer ? (
+        <div data-testid="unified-practice-goal">
+          <p className="pwc-room-small mb-3">{goal.recall || "From one of your own games."}</p>
+          <Speech words={goal.question} />
+        </div>
+      ) : helpAnswer?.answer ? (
+        <div>
+          {askedAbout && <p className="pwc-room-small mb-3">{askedAbout}</p>}
+          <Speech words={helpAnswer.answer} after={helpAnswer.instruction}>
+            <Button variant="ghost" size="sm" className="-ml-3 mt-2 h-11 text-base" onClick={onDismissHelp}>
+              Got it
+            </Button>
+          </Speech>
+        </div>
+      ) : !openingVoice?.practising && (
+        <Speech words={todaysWords || (isPlayerTurn ? "Take your time. What do you see?" : "Let me think about that one.")} />
+      )}
+
+      {!openingVoice?.practising && primaryFocus?.label && (!quiet || todaysWords) && (
+        <p className="pwc-room-today pwc-hold-aside">
+          Today we’re working on <strong>{primaryFocus.label.charAt(0).toLowerCase() + primaryFocus.label.slice(1)}</strong>.
+        </p>
+      )}
+      <Moves history={moveHistory} userColor={userColor} />
+    </section>
+  );
+};
+
+
+export { Head, Moves, Speech };
+export default UnifiedCoachPanel;

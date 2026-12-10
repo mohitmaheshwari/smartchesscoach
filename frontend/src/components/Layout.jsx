@@ -1,5 +1,6 @@
 import BoardSoundToggle from "@/components/BoardSoundToggle";
 import LiveGameBar from "@/components/LiveGameBar";
+import usePageTwo from "@/pwc2/usePageTwo";
 import { readRefusal } from "@/lib/liveGameNotice";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -239,6 +240,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
   const isAdmin =
     (user?.role === 'super_admin' || user?.role === 'admin')
     && ADMIN_EMAILS.has((user?.email || '').trim().toLowerCase());
+  const playTwo = usePageTwo("play_2", user?.user_id);
   const isActive = (href) => location.pathname === href ||
     (href === '/learn' && [
       '/training',
@@ -361,6 +363,20 @@ const Layout = ({ children, user, fullBleed = false }) => {
                 {!sidebarCollapsed && <span className="text-[13px]">Play with Coach</span>}
               </div>
             </Link>
+            {playTwo && (
+              <Link to="/play-with-coach-2">
+                <div
+                  className={`mt-2 w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] transition-all duration-200 ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
+                  } ${location.pathname === '/play-with-coach-2' ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-white/5'}`}
+                  data-testid="nav-play-coach-2"
+                  title={sidebarCollapsed ? "Play with Coach 2" : undefined}
+                >
+                  <Swords className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={2} />
+                  {!sidebarCollapsed && <span>Play with Coach 2</span>}
+                </div>
+              </Link>
+            )}
           </div>
 
           {isReviewer && (
@@ -545,6 +561,13 @@ const Layout = ({ children, user, fullBleed = false }) => {
                     <Swords className="w-4 h-4" /> Play with Coach
                   </Button>
                 </Link>
+                {playTwo && (
+                  <Link to="/play-with-coach-2" onClick={() => setMobileMenuOpen(false)}>
+                    <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-play-coach-2">
+                      <Swords className="w-4 h-4" /> Play with Coach 2
+                    </Button>
+                  </Link>
+                )}
                 {isReviewer && (
                   <Link to="/review" onClick={() => setMobileMenuOpen(false)}>
                     <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-review">

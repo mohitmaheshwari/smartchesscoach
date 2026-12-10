@@ -455,9 +455,10 @@ async def update_user_mastery_for_recent_games(
     # both the wrong set and the wrong order -- and streaks accumulate over
     # that order. See services/game_dates.py.
     from services.game_dates import sort_games_by_played_at
+    from services.helped_games import NOT_HELPED
 
     rows = await db.games.find(
-        {"user_id": user_id, "is_analyzed": True},
+        {"user_id": user_id, "is_analyzed": True, **NOT_HELPED},
         {"_id": 0, "game_id": 1, "imported_at": 1, "date_played": 1},
     ).to_list(length=None)
     games = sort_games_by_played_at(rows, newest_first=False)[:max_games]
