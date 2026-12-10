@@ -52,7 +52,7 @@ describe("CanonicalReviewFocus", () => {
     expect(onMoveSelect).toHaveBeenCalledWith(12);
   });
 
-  test("shows the honest no-opportunity message without a false clean claim", () => {
+  test("says nothing about a game it knows nothing about", () => {
     const context = {
       primary_focus: {
         label: "Keeping your pieces safe",
@@ -60,16 +60,44 @@ describe("CanonicalReviewFocus", () => {
       },
       surface_context: {
         focus_evidence_state: "not_observed",
-        message: "What you're working on didn't come up in this game. That does not mean the problem is fixed, so keep doing the same check in your next games.",
+        message: null,
         primary_matches: [],
+        handled_matches: [],
       },
     };
 
     act(() => root.render(<CanonicalReviewFocus context={context} />));
 
-    expect(container.textContent).toContain("does not mean the problem is fixed");
-    expect(container.textContent.toLowerCase()).not.toContain("you improved");
-    expect(container.textContent.toLowerCase()).not.toContain("you followed");
+    expect(container.textContent).toBe(
+      "Your focusBefore every move, ask: can this piece be taken?"
+    );
+  });
+
+  test("shows the student's own good move and opens it", () => {
+    const onMoveSelect = jest.fn();
+    act(() => root.render(
+      <CanonicalReviewFocus
+        onMoveSelect={onMoveSelect}
+        context={{
+          primary_focus: { instruction_text: "Look at every check." },
+          surface_context: {
+            focus_evidence_state: "handled",
+            message: "You found checkmate with Qf2#. That is what you are working on.",
+            primary_matches: [],
+            handled_matches: [{ move_number: 13, move_san: "Qf2#" }],
+          },
+        }}
+      />
+    ));
+
+    expect(container.textContent).toContain("Your focus in this game");
+    expect(container.textContent).toContain("You found checkmate with Qf2#.");
+    act(() => {
+      container.querySelector("[data-testid='canonical-review-move']").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    expect(onMoveSelect).toHaveBeenCalledWith(13);
   });
 
   test("shows nothing to a student with no focus yet", () => {
