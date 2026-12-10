@@ -949,3 +949,145 @@ class TestAMateIsNeverABareCard:
         row = dict(eval_before=700, eval_after=600, cp_loss=400)
         assert cr.what_each_move_leaves(row, "white") == (None, None)
         assert cr.what_each_move_leaves(dict(row, cp_loss=100), "white") == (700, 600)
+
+
+class TestReasonsForTheLiveCoach:
+    """Positions from real coach games where the better move came with no reason."""
+
+    def why(self, fen, played, best, line_played, line_best=()):
+        said = cr.real_reason(fen, played, best, line_played, line_best)
+        return said and (said.get("played") or said.get("better"))
+
+    def test_trade_first_then_the_same_move_is_check(self):
+        assert self.why("3n1rk1/6q1/pn2p3/8/2RP1P1p/b1PB4/P5QP/5RK1 w - - 2 30", "Rc7", "Qxg7+",
+                        ["Qxg2+"], ["Qxg7+", "Kxg7", "Rc7+", "Rf7"]) == (
+            "it trades queens first, and then Rc7+ comes with check")
+
+    def test_the_same_trade_is_no_reason(self):
+        # Both moves let the queens come off, and no check follows here.
+        assert self.why("3n1rk1/6q1/pn2p3/8/2RP1P1p/b1PB4/P5QP/5RK1 w - - 2 30", "Rc7", "Qxg7+",
+                        ["Qxg2+"], ["Qxg7+", "Kxg7", "Kh1"]) is None
+
+    def test_an_attacker_they_simply_take(self):
+        assert self.why("8/5p1k/p5p1/5r1p/1P5P/2p3P1/3r1PK1/5R2 w - - 0 47", "Kg1", "g4",
+                        ["c2", "f4", "Rd1", "Kf2"], ["g4", "hxg4", "Kg3", "c2"]) is None
+
+    def test_a_pinned_piece_cannot_run(self):
+        assert self.why("3k4/3b4/4p1p1/p1P3p1/1P6/8/P4PPP/3R2K1 w - - 0 38", "bxa5", "c6",
+                        ["Kc7", "f3", "Bc6", "Rd6"], ["c6", "g4", "cxd7", "g3"]) == (
+            "it attacks the bishop on d7, which can't move because it is pinned to their king")
+
+    def test_a_check_that_costs_castling(self):
+        assert self.why("r1b1k1nr/1pp2pp1/p1n2q2/4pN1p/1b1pP3/N2P4/PPPB1PPP/RQ2KB1R w KQkq - 2 11",
+                        "Be2", "Bxb4", ["Bxd2+", "Kxd2", "g6", "g4"], ["Bxb4"]) == (
+            "Bxd2+ makes your king move, so you can't castle any more.")
+
+    def test_take_it_before_it_moves(self):
+        assert self.why("r1bq1rk1/p2n2pp/2p5/1pb5/5n1P/P4P2/6K1/RNBQ1B1R w - - 0 18", "Kg3", "Bxf4",
+                        ["Nh5+", "Kg2", "Qc7", "Qe1"], ["Bxf4", "Rxf4", "Bd3", "Kh8"]) == (
+            "it takes the knight on f4 before it can play Nh5+")
+
+    @pytest.mark.parametrize("fen,played,best,line", [
+        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "f3", "e4", ["e5"]),
+        ("rnbqkbnr/pp1p1ppp/2p5/4p3/4P3/5P2/PPPP2PP/RNBQKBNR w KQkq - 0 3", "h3", "d4", ["Bc5"])])
+    def test_a_pawn_in_the_middle(self, fen, played, best, line):
+        assert self.why(fen, played, best, line) == (
+            "it puts a pawn in the middle and lets your bishop out")
+
+    def test_another_middle_pawn_gets_no_such_reason(self):
+        assert self.why("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "c3", "e4",
+                        ["e5"]) is None
+
+    def test_bring_a_piece_out(self):
+        fen = "r1bq1rk1/p2n2pp/2p2n2/1pb5/7P/5P2/P3N1K1/RNBQ1B1R w - - 0 16"
+        assert self.why(fen, "a3", "Nbc3", ["Qe8", "Nbc3", "Ne5", "Nf4"]) == (
+            "it brings out your knight")
+        # Their reply takes something: there is a sharper story than that.
+        assert self.why(fen, "Nd4", "Nbc3", ["Bxd4"]) != "it brings out your knight"
+
+
+class TestABlackPlayersOwnMate:
+    """`eval_after` is +10000 for any delivered mate; a Black one is not a loss."""
+
+    def build(self, pgn, **row):
+        from services.game_decryption_v5_service import generate_game_decryption_v5
+        row = dict(dict(is_opponent_move=False, is_critical=False, cp_loss=0,
+                        pv_after_best=[], pv_after_played=[]), **row)
+        kept = dict(row)
+        cards = asyncio.run(generate_game_decryption_v5(
+            pgn, "black", [row], "u1", _NoRows(), game_id="g1",
+            opponent_move_evaluations=[], persist_learning_side_effects=False,
+            allow_llm_polish=False))
+        assert row == kept              # the stored record is never edited
+        return next(c for c in cards if c["is_user_move"] and c["move_san"] == row["move"])
+
+    KEEPS = '[SetUp "1"]\n[FEN "6k1/8/8/8/8/1r6/r7/6K1 b - - 0 1"]\n\n1... Rc3 2. Kf1 *'
+
+    def test_the_engine_writes_a_delivered_mate_as_whites(self):
+        from stockfish_service import _mate_cp
+        assert _mate_cp(0) == 10_000
+
+    def test_checkmate(self):
+        card = self.build("1. f3 e5 2. g4 Qh4# 0-1", move_number=2, move="Qh4#",
+                          fen_before="rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+                          best_move="Qh4#", eval_before=-9990, eval_after=10_000,
+                          mate_info={"before": -1, "after": 0})
+        assert (card["severity"], card["severity_practical"], card["cp_loss"]) == ("good", "good", 0)
+        assert card["mover_state_after"] == "winning"
+
+    @pytest.mark.parametrize("before,info", [
+        (-9990, {"before": -1, "after": -2}), (-900, {"before": None, "after": -2}), (-900, None)])
+    def test_a_mate_still_to_come(self, before, info):
+        card = self.build(self.KEEPS, move_number=1, move="Rc3", best_move="Rb1#",
+                          fen_before="6k1/8/8/8/8/1r6/r7/6K1 b - - 0 1",
+                          eval_before=before, eval_after=9980, mate_info=info)
+        assert card["severity"] == "good" and not card["is_mistake"]
+
+    def test_a_move_that_really_walks_into_mate_is_still_a_blunder(self):
+        card = self.build(self.KEEPS, move_number=1, move="Rc3", best_move="Rb1",
+                          fen_before="6k1/8/8/8/8/1r6/r7/6K1 b - - 0 1",
+                          eval_before=-900, eval_after=9980, mate_info={"before": None, "after": 2})
+        assert card["severity"] == "blunder"
+
+    SCHOLAR = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+
+    def test_a_white_opponents_mate_among_a_black_players_rows(self):
+        """Some stored games keep the opponent's rows in move_evaluations too."""
+        from services.mate_state import with_whites_eval_after
+        row = dict(fen_before=self.SCHOLAR, move="Qxf7#", eval_before=9990, eval_after=10_000,
+                   cp_loss=0, mate_info={"before": 1, "after": 0}, is_opponent_move=True)
+        assert with_whites_eval_after(row, "black") is row
+        assert with_whites_eval_after(dict(row, eval_before=-50, mate_info=None), "black")[
+            "eval_after"] == 10_000
+
+    def test_the_game_they_lost_is_not_shown_as_won(self):
+        from services.game_decryption_v5_service import generate_game_decryption_v5
+        mating = dict(move_number=4, fen_before=self.SCHOLAR, move="Qxf7#", best_move="Qxf7#",
+                      eval_before=9990, eval_after=10_000, cp_loss=0, is_opponent_move=True,
+                      mate_info={"before": 1, "after": 0}, pv_after_best=[], pv_after_played=[])
+        mine = dict(move_number=3, move="Nf6", best_move="g6", cp_loss=0, is_opponent_move=False,
+                    fen_before="r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+                    eval_before=20, eval_after=9990, mate_info={"before": None, "after": 1},
+                    pv_after_best=[], pv_after_played=["Qxf7#"])
+        cards = asyncio.run(generate_game_decryption_v5(
+            "1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0", "black", [mine, mating], "u1",
+            _NoRows(), game_id="g1", opponent_move_evaluations=[],
+            persist_learning_side_effects=False, allow_llm_polish=False))
+        theirs = next(c for c in cards if c["move_san"] == "Qxf7#")
+        assert not theirs["is_user_move"] and theirs["eval_after"] != -10_000
+        assert next(c for c in cards if c["move_san"] == "Nf6")["severity"] == "blunder"
+
+    def test_a_black_opponents_mate_among_a_white_players_rows(self):
+        from services.mate_state import with_whites_eval_after
+        row = dict(move="Qh4#", eval_before=-9990, eval_after=10_000, cp_loss=0,
+                   mate_info={"before": -1, "after": 0},
+                   fen_before="rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2")
+        assert with_whites_eval_after(row, "white")["eval_after"] == -10_000
+        assert row["eval_after"] == 10_000
+
+    def test_a_white_player_is_left_alone(self):
+        from services.mate_state import with_whites_eval_after
+        row = dict(eval_before=200, eval_after=-9980, cp_loss=0, mate_info=None)
+        assert with_whites_eval_after(row, "white") is row
+        ordinary = dict(eval_before=200, eval_after=350, cp_loss=150)
+        assert with_whites_eval_after(ordinary, "black") is ordinary
