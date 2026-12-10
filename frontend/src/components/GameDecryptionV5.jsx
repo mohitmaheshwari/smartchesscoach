@@ -2608,23 +2608,23 @@ const MoveCoachingCardV5 = ({
             narrative/plan — each field renders only when populated, so a
             future unauthored variant degrades instead of blanking. */}
         {move.socratic_coaching && (move.socratic_coaching.narrative || move.socratic_coaching.plan) && (
-          <div className="mt-3 pt-3 border-t border-violet-200/60 dark:border-violet-800/40" data-testid="socratic-coaching">
+          <div className="mt-3 pt-3 border-t border-violet-200/60" data-testid="socratic-coaching">
             <div className="flex items-start gap-2">
               <Lightbulb className="w-4 h-4 text-violet-500 flex-shrink-0 mt-0.5" />
               <div>
                 {move.socratic_coaching.narrative && (
-                  <p className="text-sm text-violet-800 dark:text-violet-300 leading-relaxed">
+                  <p className="text-sm text-violet-800 leading-relaxed">
                     {move.socratic_coaching.narrative}
                   </p>
                 )}
                 {move.socratic_coaching.plan && (
-                  <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed mt-1.5">
+                  <p className="text-sm text-gray-600 leading-relaxed mt-1.5">
                     {move.socratic_coaching.plan}
                   </p>
                 )}
                 {move.socratic_coaching.question && (
                   <p
-                    className="text-sm font-medium text-violet-900 dark:text-violet-200 leading-relaxed mt-2"
+                    className="text-sm font-medium text-violet-900 leading-relaxed mt-2"
                     data-testid="socratic-question"
                   >
                     {move.socratic_coaching.question}
@@ -2633,7 +2633,7 @@ const MoveCoachingCardV5 = ({
                 {move.socratic_coaching.question && move.socratic_coaching.hint && (
                   socraticHintOpen ? (
                     <p
-                      className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed mt-1.5"
+                      className="text-sm text-gray-600 leading-relaxed mt-1.5"
                       data-testid="socratic-hint"
                     >
                       {move.socratic_coaching.hint}
@@ -2644,7 +2644,7 @@ const MoveCoachingCardV5 = ({
                     <button
                       type="button"
                       onClick={() => setSocraticHintOpen(true)}
-                      className="text-xs font-medium text-violet-600 dark:text-violet-400 hover:underline mt-1.5"
+                      className="text-xs font-medium text-violet-600 hover:underline mt-1.5"
                       data-testid="socratic-hint-reveal"
                     >
                       Show me how to work it out
