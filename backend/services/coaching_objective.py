@@ -150,7 +150,10 @@ def resolve_objective(
     """The one objective, with the name every page shows it under."""
     out = _resolve(focus, game_read)
     if out:
-        out["title"] = objective_title(out.get("topic_key"), out.get("habit_label"))
+        taught = out.get("teaching") or {}
+        own_title = taught.get("title") if taught.get("kind") == "next_idea" else None
+        out["title"] = own_title or objective_title(
+            out.get("topic_key"), out.get("habit_label"))
     return out
 
 
@@ -165,6 +168,9 @@ def _resolve(
 
     Order, and the reason for each step:
 
+    0. The principle the focus teaches. The lesson, Home, Progress and Play
+       with Coach must all say the same one sentence, or the student hears
+       two coaches.
     1. A focus with a written instruction. Someone wrote that sentence for this
        student's focus; nothing here beats it.
     2. A focus whose topic can be practised. The canonical assignment decides
@@ -190,6 +196,22 @@ def _resolve(
     topic = (focus or {}).get("topic_key")
     instruction = ((focus or {}).get("instruction_text") or "").strip()
     started = (focus or {}).get("started_at")
+
+    teaching = (focus or {}).get("teaching")
+    if topic and teaching and teaching.get("principle"):
+        same = _same_practice_objective(topic, habit_practice)
+        weakness = teaching.get("kind") != "next_idea"
+        return {
+            "topic_key": topic,
+            "what_to_do": teaching["principle"],
+            "since": started,
+            # His own examples belong under a weakness. Under the next idea
+            # they would read as proof that he is bad at it.
+            "from_game_read": False,
+            "habit_label": habit.get("label") if (same and weakness) else None,
+            "chosen_from": "principle",
+            "teaching": dict(teaching),
+        }
 
     if topic and instruction:
         return {"topic_key": topic, "what_to_do": instruction,

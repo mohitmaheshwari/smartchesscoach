@@ -307,7 +307,7 @@ def _objective_note(student: StudentContext) -> str:
     habit = (student.game_read or {}).get("habit") or {}
     # A sentence written for this student, or a mistake more particular than
     # its topic, says more than the topic's idea does.
-    own_words = (objective.get("chosen_from") == "focus_instruction"
+    own_words = (objective.get("chosen_from") in ("focus_instruction", "principle")
                  or (objective.get("from_game_read") and habit.get("pattern")))
     idea = what if own_words else _IDEA.get(_topic(key), what)
     note = ("THE ONE THING HE IS WORKING ON" + (f": {about}." if about else ".")

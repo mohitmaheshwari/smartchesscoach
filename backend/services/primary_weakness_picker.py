@@ -735,8 +735,12 @@ def _severity_weighted_count(subtypes_dict: Dict[str, Dict[str, int]]) -> float:
     return total
 
 
-async def pick_next_focus(db, user_id: str) -> Optional[Dict[str, Any]]:
+async def pick_next_focus(db, user_id: str,
+                          ignore_active: bool = False) -> Optional[Dict[str, Any]]:
     """Returns the topic dict to lock, or None if we shouldn't assign yet.
+
+    `ignore_active` answers "what would we pick today?" for a student who
+    already has a focus. It is for reports; nothing is written here.
 
     Scoring per docs/piece_safety_subtype_scope.md:
         score = severity_weighted_count(pattern)
@@ -746,7 +750,7 @@ async def pick_next_focus(db, user_id: str) -> Optional[Dict[str, Any]]:
     Rating is a signal, not a hard input. Evidence dominates.
     """
     # Gate 1: don't pick if user already has an active focus
-    if await _get_active_focus(db, user_id):
+    if not ignore_active and await _get_active_focus(db, user_id):
         return None
 
     # Gate 2: enough analyzed games
@@ -1007,11 +1011,32 @@ async def pick_next_focus(db, user_id: str) -> Optional[Dict[str, Any]]:
     for c in plannable:
         if not await _in_cooldown(db, user_id, c["topic"]):
             fresh.append(c)
-    if not fresh:
-        return None
 
     # Sort desc by score.
     fresh.sort(key=lambda c: -c["score"])
+
+    # A slip is not a weakness (Mohit, 2026-12-10). The ranking above says
+    # which mistake came up most; it never asked whether the mistake is
+    # something he normally avoids. services/focus_choice.py asks that.
+    from services import focus_choice, principle_library
+
+    level = principle_library.level_of(rating)
+    slips = []
+    real = []
+    for c in fresh:
+        verdict = await focus_choice.check(db, user_id, c["topic"], level)
+        c["slip_check"] = verdict
+        (slips if verdict["verdict"] == focus_choice.SLIP else real).append(c)
+    if not real:
+        # Nothing he keeps getting wrong. Teach him the next idea for his
+        # level instead, and never call it a weakness.
+        idea = await focus_choice.next_idea(db, user_id, level)
+        if not idea:
+            return None
+        return _next_idea_pick(idea, band=band, rating=rating,
+                               confidence=confidence, pic_enabled=pic_enabled,
+                               slips=slips)
+    fresh = real
     winner = fresh[0]
 
     # Evidence-driven narrative from THIS user's own subtype histogram
@@ -1030,6 +1055,15 @@ async def pick_next_focus(db, user_id: str) -> Optional[Dict[str, Any]]:
     winner["instruction_text"] = narrative_pack["instruction_text"]
     winner["dominant_subtype_at_assignment"] = narrative_pack["dominant_subtype"]
     winner["pic_enabled"] = pic_enabled
+    winner["slips"] = [c["slip_check"] for c in slips]
+
+    from services.detector_quality import gap_quality_id
+    taught = principle_library.tag(
+        principle_library.habit_for_focus(
+            winner["topic"],
+            gap_quality_id(winner["topic"], narrative_pack["dominant_subtype"])),
+        level, bool(winner["slip_check"].get("worse_than_level")))
+    winner["teaching"] = {"kind": principle_library.WEAKNESS, **(taught or {})}
 
     winner["runners_up"] = [
         {
@@ -1051,6 +1085,39 @@ async def pick_next_focus(db, user_id: str) -> Optional[Dict[str, Any]]:
         for c in sorted(not_plannable, key=lambda c: -c["score"])[:4]
     ]
     return winner
+
+
+def _next_idea_pick(idea: Dict[str, Any], *, band: str, rating: Optional[int],
+                    confidence: str, pic_enabled: bool,
+                    slips: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The same shape a weakness pick has, with nothing said against him.
+
+    No counts and no histogram: those describe mistakes, and this focus is not
+    about one. The topic is the half of the game the idea is practised on.
+    """
+    return {
+        "topic": idea["topic"],
+        "score": 0.0,
+        "evidence_count": 0,
+        "severity_weighted_count": 0.0,
+        "per_100_moves": None,
+        "impact_weight": None,
+        "rating_prior": None,
+        "rating_band": band,
+        "rating_used": rating,
+        "rating_confidence": confidence,
+        "coaching_label": idea.get("title"),
+        "coaching_narrative": "Your next idea: %s" % idea["principle"],
+        "subtype_histogram": {},
+        "instruction_text": None,
+        "dominant_subtype_at_assignment": idea.get("subtype"),
+        "pic_enabled": pic_enabled,
+        "slips": [c["slip_check"] for c in slips],
+        "teaching": {"kind": "next_idea", "reason": "doesnt_know",
+                     "principle_id": idea["principle_id"]},
+        "runners_up": [],
+        "not_plannable": [],
+    }
 
 
 async def _instruction_fields_eligible_for_write(db, user_id: str) -> bool:
@@ -1132,6 +1199,11 @@ async def assign_focus(db, user_id: str) -> Optional[Dict[str, Any]]:
         # Topics the evidence supported but no graded detector can
         # act on. Persisted so a thin-looking focus can be explained.
         "not_plannable": picked.get("not_plannable", []),
+        # What this focus teaches (ids only; the sentences live in
+        # data/coaching_principles.json), and the mistakes we saw and decided
+        # were slips rather than something to improve.
+        "teaching": picked.get("teaching"),
+        "slips": picked.get("slips", []),
         "started_at": now.isoformat(),
         "locked_until": (now + timedelta(days=LOCK_DURATION_DAYS)).isoformat(),
         "baseline_metric": baseline,
@@ -1443,6 +1515,11 @@ async def check_focus_outcome(db, focus: Dict[str, Any]) -> Dict[str, Any]:
     topic = focus["topic_key"]
     user_id = focus["user_id"]
     started_at = focus.get("started_at")
+    if (focus.get("teaching") or {}).get("kind") == "next_idea":
+        # We never said he was bad at this, so there is nothing to call
+        # better or worse. It runs its time and the next idea follows.
+        return {"resolution": "idea_taught", "action": "extend",
+                "delta_pct": None, "current_metric": None}
     if not started_at:
         return {"resolution": "measurement_pending", "action": "hold",
                 "delta_pct": None, "current_metric": None}

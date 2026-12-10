@@ -155,6 +155,46 @@ async def practice_link(db, user_id: str, key: str) -> Optional[Dict[str, str]]:
     return None
 
 
+async def objective_practice_link(db, user_id: str, objective: Dict[str, Any]
+                                  ) -> Optional[Dict[str, str]]:
+    """Where to send him for what he is working on.
+
+    Teach first, puzzles later (Mohit, 2026-12-10): until he has met the idea
+    behind this focus, the link is the lesson. After it, the puzzles.
+    """
+    teaching = objective.get("teaching") or {}
+    if teaching.get("principle") and teaching.get("lesson_status") != "done":
+        return {"href": "/training/lesson", "label": "Learn this idea"}
+    topic = str(objective.get("topic_key") or "").strip()
+    return await idea_practice_link(db, user_id, topic, teaching) if topic else None
+
+
+async def idea_practice_link(db, user_id: str, topic: str,
+                             teaching: Optional[Dict[str, Any]]
+                             ) -> Optional[Dict[str, str]]:
+    """The puzzles for the idea he was taught.
+
+    The topic's own link can be about another idea: for tactics it offers the
+    pin or skewer drill whatever the lesson was. /training/pattern/<topic>
+    reads the focus, so it serves the puzzles of the same idea.
+    """
+    from services.principle_library import puzzles_for
+
+    idea = puzzles_for((teaching or {}).get("principle_id")) if topic else None
+    if not idea:
+        return await practice_link(db, user_id, topic)
+    # No puzzles on this idea: no link, and the lesson says "Try it in a
+    # game". Never other puzzles under its name.
+    # A cheap look, as Home asks this; the page says so too if it finds none.
+    from services.coaching_puzzle_service import IDEA_HARDER, idea_themes
+
+    rating = int(await _rating_of(db, user_id) or 1200)
+    if not await db.lichess_puzzles.count_documents(
+            {"themes": idea_themes(idea), "rating": {"$lte": rating + IDEA_HARDER}}, limit=1):
+        return None
+    return {"href": "/training/pattern/%s" % topic, "label": "Practise this"}
+
+
 async def _rating_of(db, user_id: str):
     """The player's own rating, for choosing a difficulty band."""
     profile = await db.player_profiles.find_one(

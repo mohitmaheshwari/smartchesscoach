@@ -337,7 +337,7 @@ async def test_selection_returns_the_position_and_the_recall():
     assert out["to_move"] == "white"
     assert out["position_id"] == "game_g1_m17"
     assert out["recall"] == ("You played Rxf7, putting your rook on f7, "
-                             "and Rxf7 took it.")
+                             "where Rxf7 takes it.")
 
 
 @pytest.mark.asyncio

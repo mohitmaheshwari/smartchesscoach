@@ -119,7 +119,7 @@ async def _signals(db, user_id: str, patterns: Mapping[str, Any],
 
 async def build_session(db, user_id: str) -> Dict[str, Any]:
     """Today's session for this player."""
-    from services.area_practice_links import practice_link
+    from services.area_practice_links import objective_practice_link
     from services.pattern_decay_service import refresh_user_pattern_decay
 
     # Read the cached decay rather than recomputing it. Measured: a live
@@ -148,8 +148,10 @@ async def build_session(db, user_id: str) -> Dict[str, Any]:
         # The supply check is not optional: king_safety has 151 community
         # puzzles and 341 coach positions and none that pass verification, so a
         # focus can exist with nowhere to practise it.
-        focus_link = await practice_link(
-            db, user_id, str(focus.get("topic_key") or ""))
+        from services.principle_library import teaching_for_focus
+        focus_link = await objective_practice_link(
+            db, user_id, {"topic_key": focus.get("topic_key"),
+                          "teaching": teaching_for_focus(focus)})
         has_practice = bool(focus_link)
 
     good_move = cached.get("good_move")
