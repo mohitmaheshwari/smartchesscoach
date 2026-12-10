@@ -239,6 +239,33 @@ def test_the_piece_he_finds_is_judged_on_the_board():
         assert _last_is_a_game(turns)
 
 
+def test_the_piece_he_found_stays_taken():
+    """Right: the capture stays on the board while the coach says so. Wrong:
+    nothing is sent, so the board springs back to the position he must look
+    at again (ad, 10 Dec)."""
+    right = h2.after_the_second_question(
+        _newest(), h2.BOARD_ASK, {"move": "c6e5", "move_san": "Nxe5"})
+    boards = [t for t in right if t["kind"] == "moment"]
+    assert len(boards) == 1 and boards[0]["replaces"] == "s1"
+    after = chess.Board(boards[0]["fen"])
+    # His knight is gone and theirs is standing on the square.
+    assert after.piece_at(chess.E5) == chess.Piece(chess.KNIGHT, chess.BLACK)
+    assert boards[0]["last_move"] == ["c6", "e5"]
+    # It comes before the coach speaks, and the board is still his way round.
+    assert right.index(boards[0]) < next(
+        i for i, t in enumerate(right) if t["kind"] == "say")
+    assert boards[0]["orientation"] == "white"
+
+    wrong = h2.after_the_second_question(
+        _newest(), h2.BOARD_ASK, {"move": "d8h4", "move_san": "Qh4"})
+    assert [t for t in wrong if t["kind"] == "moment"] == []
+
+
+def test_a_capture_the_board_refuses_leaves_it_alone():
+    assert h2.taken_board(_newest(), {"from": "a1", "to": "a8"}) is None
+    assert h2.taken_board(SAFE_ONE, {"from": "c6", "to": "e5"}) is None
+
+
 def test_the_second_board_redraws_the_first_one():
     """Two boards never sit side by side, so the second one names the first
     (HomeConversation.jsx's own rule; ad chose this way on 10 Dec)."""
