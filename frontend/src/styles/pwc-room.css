@@ -236,9 +236,9 @@
   .pwc-unified .pwc-room-speech { padding: 0.65rem 0.85rem; }
   .pwc-unified .pwc-room-ask { padding: 0.4rem 1rem 0.3rem; border-top: 0; }
   .pwc-unified .pwc-room-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .pwc-unified .pwc-room-chip { flex: 1 0 auto; padding: 0 0.7rem; font-size: 0.875rem; white-space: nowrap; }
+  .pwc-unified .pwc-room-chip { flex: 1 0 auto; padding: 0 0.55rem; font-size: 0.8125rem; white-space: nowrap; }
   /* Resting, the sheet holds the coach's words and the box to answer in. */
-  .pwc-unified { --pwc-sheet-peek: min(262px, 32vh); }
+  .pwc-unified { --pwc-sheet-peek: min(238px, 30vh); }
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open):not(.pwc-sheet-hold) .pwc-room-head,
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-today { display: none; }
   .pwc-unified .pwc-coach-col:not(.pwc-sheet-open) .pwc-room-speech::before { display: none; }
@@ -258,6 +258,7 @@
   .pwc-unified .pwc-coach-body > .pwc-room-panel { overflow: hidden; }
   .pwc-unified .pwc-room-panel > :not(.pwc-room-moves) { flex: none; }
   .pwc-unified .pwc-room-moves { flex: 1 1 0; min-height: 6rem; }
+  .pwc-unified .pwc-sheet-hold .pwc-room-head.pwc-hold-aside { display: flex; }
 }
 @media (min-width: 1024px) {
   .pwc-unified { container-type: inline-size; justify-content: center; }

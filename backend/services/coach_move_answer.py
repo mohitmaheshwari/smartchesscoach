@@ -189,8 +189,7 @@ def coach_move_answer(
         watched = [s for s in after.attacks(move.to_square)
                    if after.piece_at(s) is None]
         if watched:
-            return say(f"It guards {_squares(watched)}, so you can't put a "
-                       "piece there for free.")
+            return say(f"It guards {_squares(watched)}.")
     if piece.piece_type == chess.ROOK and not (
         after.pieces(chess.PAWN, me) | after.pieces(chess.PAWN, not me)
     ) & chess.BB_FILES[chess.square_file(move.to_square)]:

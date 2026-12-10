@@ -197,7 +197,7 @@ const UnifiedCoachPanel = ({
           Today we’re working on <strong>{primaryFocus.label.charAt(0).toLowerCase() + primaryFocus.label.slice(1)}</strong>.
         </p>
       )}
-      {!stopping && <Moves history={moveHistory} userColor={userColor} />}
+      <Moves history={moveHistory} userColor={userColor} />
     </section>
   );
 };
