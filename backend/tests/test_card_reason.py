@@ -1320,3 +1320,45 @@ class TestFourMoreReasons:
         full = chess.Board("3qr3/1p3bkp/2p1b1p1/p1P1p3/4P1P1/P1PB3P/2K2N2/Q4R2 b - - 0 26")
         assert cr._king_comes_up(full, full.parse_san("a4"), full.parse_san("Kh6"),
                                  ["Rd1", "Re7", "Rf1", "Kg5"]) is None
+
+
+class TestWhoStoppedDefending:
+    """d5 was a pawn move, and the card said "you moved your queen away"."""
+    GAME = "1. e4 e5 2. Nf3 c6 3. Nc3 Qa5 4. Be2 d5 5. Nxe5 d4 1-0"
+    BEFORE = "rnb1kbnr/pp1p1ppp/2p5/q3p3/4P3/2N2N2/PPPPBPPP/R1BQK2R b KQkq - 4 4"
+
+    def lead(self, fen, played, best):
+        from services.caption_facts import extract_facts
+        return extract_facts(
+            fen_before=fen, played_san=played, best_move_san=best, eval_before_cp=0,
+            eval_after_cp=150, cp_loss=150, pv_after_played=["Nxe5"], pv_after_best=[],
+            move_history_san=[], full_move_number=4, mover_is_user=True,
+            opp_cp_loss=0)["lost_defender_lead_clause"]
+
+    def test_a_pawn_in_the_way_is_said_as_that(self):
+        assert self.lead(self.BEFORE, "d5", "d6") == "it blocks your queen from defending e5"
+
+    def test_the_card_it_was_seen_on(self):
+        fen = "r1b1kbnr/p1pp1ppp/8/1pq1p3/1n2P3/1B1P1N2/PPP2PPP/RNBQ1RK1 b kq - 1 7"
+        assert self.lead(fen, "d5", "Nc6") == "it blocks your queen from defending e5"
+
+    def test_a_piece_that_really_left(self):
+        assert self.lead(self.BEFORE, "Qb6", "d6") == (
+            "you moved your queen away from defending e5")
+
+    def test_castling_moves_the_rook_away(self):
+        assert self.lead("4k3/q7/8/8/8/8/P7/R3K3 w Q - 0 1", "O-O-O", "a3") == (
+            "you moved your rook away from defending a2")
+
+    def test_the_card(self):
+        from services.game_decryption_v5_service import generate_game_decryption_v5
+        row = dict(move_number=4, move="d5", best_move="Bb4", cp_loss=150, is_opponent_move=False,
+                   fen_before=self.BEFORE, eval_before=0, eval_after=150, mate_info=None,
+                   evaluation="mistake", pv_after_best=["O-O", "Nf6"],
+                   pv_after_played=["Nxe5", "d4"])
+        cards = asyncio.run(generate_game_decryption_v5(
+            self.GAME, "black", [row], "u1", _NoRows(), game_id="g1",
+            opponent_move_evaluations=[], persist_learning_side_effects=False,
+            allow_llm_polish=False))
+        caption = next(c for c in cards if c["move_san"] == "d5")["caption"]
+        assert caption.startswith("d5 was a mistake \u2014 it blocks your queen from defending e5.")
