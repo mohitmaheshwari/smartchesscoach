@@ -142,8 +142,18 @@ def test_the_story_asks_about_the_move_it_showed_and_stops_there():
     assert story["ask"]["question"].count("?") == 1       # one question, not three
     assert story["next"]["href"] == "/play-with-coach-2"
     assert "ask whether they can take it" in story["next"]["text"]
+    assert "practise that" in story["next"]["text"]
     # The game is still one tap away, on the board itself.
     assert story["moments"][story["show"]]["href"] == "/game/g1?move=2" 
+
+
+def test_nothing_points_at_a_that_there_is_no_word_for():
+    """With no "Next time, ..." the old line said "practise that" with
+    nothing for "that" to mean (ad, 10 Dec)."""
+    nothing = {"working_on": {"status": "ready", "title": "Keeping your pieces safe"}}
+    story = p2.compose(nothing, CAUSE, p2.moments_from([GAME], [ROW]))
+    assert story["next"]["text"] == "Shall we play a game?"
+    assert story["next"]["href"] == "/play-with-coach-2"
 
 
 def test_the_shown_moment_is_pointed_at_from_the_words():

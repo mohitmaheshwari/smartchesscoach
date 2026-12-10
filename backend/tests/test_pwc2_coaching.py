@@ -402,3 +402,29 @@ def test_legacy_end_response_is_unchanged_by_unified_projection():
     assert returned is result
     assert returned["summary"] is original_summary
     assert "unified_summary" not in returned["summary"]
+
+
+@pytest.mark.parametrize("fen,san,words", [
+    # Taking the rook or the knight would let the student mate.
+    ("1R1k4/r2P4/2P5/1K6/1B6/8/8/8 b - - 2 60", "Kc7", None),
+    ("r4r1k/pp4p1/2p3np/P3b2Q/6R1/2P3P1/1P4BP/2B1q2K w - - 0 26", "Bf1", None),
+    # The student has mate.
+    ("8/1p2R3/1kp2p1p/p3nP2/3pNKPN/3q3P/PP6/7R w - - 4 29", "Nxf6",
+     "I'm attacking your knight on e5 now. But look for your own chance first."),
+    # The student can take a queen.
+    ("r3r1k1/p4pp1/1p5p/1Q6/2b5/7P/PP3PP1/2q2RK1 w - - 0 21", "Rxc1",
+     "I'm attacking your bishop on c4 now. But look for your own chance first."),
+    # The rook was there to be taken before the check.
+    ("r3rk2/1bp2p2/1p5Q/pP2p3/2B1P3/P1qP3P/2P3P1/R6K b - - 2 25", "Ke7",
+     "I'm still attacking your rook on a1."),
+])
+def test_the_threat_does_not_point_the_student_the_wrong_way(fen, san, words):
+    board = chess.Board(fen)
+    move = board.parse_san(san)
+    board.push(move)
+    said = unified.coach_threat_for_player({
+        "experience_version": "unified_v1", "game_mode": "coach",
+        "move_history": [{"by": "coach", "fen_before": fen, "uci": move.uci()}],
+        "current_fen": board.fen(),
+    })
+    assert (said and said["text"]) == words
