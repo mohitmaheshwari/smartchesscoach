@@ -122,12 +122,20 @@ export function News({ items }) {
   );
 }
 
-export function More({ items, onTalk }) {
+export function More({ items, onTalk, compact = false }) {
   if (!items?.length) return null;
+  /* On a page with no board these are the only things on it, so they must
+     not read as the main event. */
+  const row = compact
+    ? "flex flex-wrap gap-2"
+    : "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1";
+  const cell = compact
+    ? "inline-flex items-center gap-2 rounded-control border border-border px-3 py-2 text-note text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+    : "group flex w-full items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-note font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground";
   return (
     <Block delay={0.1}>
       <nav data-testid="home-more" aria-label="Elsewhere in the academy">
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+        <ul className={row}>
           {items.map((item) =>
             item.key === "talk" || !item.href ? (
               <li key={item.key}>
@@ -135,20 +143,24 @@ export function More({ items, onTalk }) {
                   type="button"
                   onClick={onTalk}
                   data-testid="home-more-talk"
-                  className="group flex w-full items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-left text-note font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                  className={`${cell} text-left`}
                 >
                   {item.label}
-                  <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  {!compact && (
+                    <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  )}
                 </button>
               </li>
             ) : (
               <li key={item.key}>
                 <Link
                   to={item.href}
-                  className="group flex w-full items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-note font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                  className={cell}
                 >
                   {item.label}
-                  <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  {!compact && (
+                    <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  )}
                 </Link>
               </li>
             )

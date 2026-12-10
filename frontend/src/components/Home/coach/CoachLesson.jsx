@@ -19,6 +19,16 @@ import { API } from "@/App";
 
 const EASE = [0.22, 1, 0.36, 1];
 const MOVE_KINDS = new Set(["move_goal", "game"]);
+/* `outcome` only picks a colour. "progress" is part of a right answer, not a
+   half-wrong one, so it reads as encouragement. */
+const OUTCOME_TONE = {
+  right: "text-emerald-700 dark:text-emerald-300",
+  progress: "text-emerald-700 dark:text-emerald-300",
+  done: "text-emerald-700 dark:text-emerald-300",
+  wrong: "text-amber-700 dark:text-amber-300",
+  skipped: "text-muted-foreground",
+  revealed: "text-muted-foreground",
+};
 
 async function post(path, body) {
   const res = await fetch(`${API}/home/lesson/${path}`, {
@@ -87,10 +97,11 @@ function Demonstration({ item, onWatched }) {
   );
 }
 
-export default function CoachLesson({ teach, onFinished }) {
+export default function CoachLesson({ teach, onFinished, onFirstTouch }) {
   const reduce = useReducedMotion();
   const [view, setView] = useState(teach?.session || null);
   const [said, setSaid] = useState(null);
+  const [outcome, setOutcome] = useState(null);
   const [marks, setMarks] = useState([]);
   const [flash, setFlash] = useState([]);
   const [pick, setPick] = useState(null);
@@ -111,7 +122,7 @@ export default function CoachLesson({ teach, onFinished }) {
   useEffect(() => {
     const session = teach?.session || null;
     setView(session);
-    setSaid(null); setMarks([]); setFlash([]); setPick(null);
+    setSaid(null); setOutcome(null); setMarks([]); setFlash([]); setPick(null);
     if (session && !session.session_id) {
       post("start", {}).then((next) => { if (live.current) setView(next); }).catch(() => {});
     }
@@ -121,6 +132,7 @@ export default function CoachLesson({ teach, onFinished }) {
 
   const answer = useCallback(async (payload) => {
     if (!view?.session_id || !item || busy.current) return;
+    onFirstTouch?.();
     busy.current = true;
     try {
       const out = await post("answer", {
@@ -130,7 +142,16 @@ export default function CoachLesson({ teach, onFinished }) {
       });
       if (!live.current) return;
       const result = out.result || {};
-      setSaid(result.say || null);
+      /* The class API's own wording for a revealed answer, so a student who
+         pressed "Show me" is actually shown it. */
+      let text = result.say || "";
+      if (result.reveal?.choice) text = `${text} The answer is ${result.reveal.choice}.`.trim();
+      if (result.reveal?.sans?.length) {
+        const label = result.reveal.sans.length === 1 ? "The move is" : "Moves that work:";
+        text = `${text} ${label} ${result.reveal.sans.join(", ")}.`.trim();
+      }
+      setOutcome(result.outcome || null);
+      setSaid(text || null);
       setMarks(result.hint_marks || []);
       if (result.arrows?.length) {
         setFlash(result.arrows);
@@ -145,24 +166,26 @@ export default function CoachLesson({ teach, onFinished }) {
     } finally {
       busy.current = false;
     }
-  }, [view, item]);
+  }, [view, item, onFirstTouch]);
 
   const step = async (path) => {
     if (!view?.session_id) return;
     try {
       const next = await post(path, { session_id: view.session_id });
       if (!live.current) return;
-      setSaid(null); setMarks([]); setFlash([]); setPick(null);
+      setSaid(null); setOutcome(null); setMarks([]); setFlash([]); setPick(null);
       setView(next);
     } catch {
       /* leave the student where they are rather than on a blank item */
     }
   };
 
-  if (!item) return null;
+  /* On the last item the server clears `current`. Checking the item first
+     hid the summary, so the lesson ended on a blank panel. */
+  const finished = Boolean(view?.finished_at);
+  if (!item && !finished) return null;
 
-  const finished = Boolean(view.finished_at);
-  const moving = MOVE_KINDS.has(item.kind);
+  const moving = item ? MOVE_KINDS.has(item.kind) : false;
 
   const onSquare = (square) => {
     if (finished) return;
@@ -195,10 +218,16 @@ export default function CoachLesson({ teach, onFinished }) {
       )}
 
       {item.kind === "show" ? (
-        <Demonstration item={item} onWatched={() => answer({ watched: true })} />
+        <Demonstration
+          item={item}
+          /* Answering only records that it was watched; the class page moves
+             the student on itself (FirstStepsClass.jsx:225-229). */
+          onWatched={async () => { await answer({ watched: true }); await step("next"); }}
+        />
       ) : (
-        <div className="flex flex-col gap-6">
-          <div className="experience-board-stage w-full max-w-[24rem]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+          {item.fen && (
+          <div className="order-2 experience-board-stage w-full max-w-[30rem] xl:order-1">
             <LichessBoard
               fen={item.fen}
               arrows={flash.length ? flash : item.arrows || []}
@@ -218,8 +247,9 @@ export default function CoachLesson({ teach, onFinished }) {
               onSquareClick={onSquare}
             />
           </div>
+          )}
 
-          <div className="min-w-0">
+          <div className="order-1 min-w-0 xl:order-2">
             <h3 className="font-heading text-xl font-semibold leading-snug tracking-tight text-foreground">
               {item.say}
             </h3>
@@ -227,6 +257,26 @@ export default function CoachLesson({ teach, onFinished }) {
               <p className="mt-2 max-w-[54ch] text-body leading-relaxed text-muted-foreground">
                 {item.sub}
               </p>
+            )}
+
+            {/* A `choose` item is answered from these, not from the board.
+                Without them the level check's second question has no way
+                forward at all. */}
+            {item.kind === "choose" && (item.options || []).length > 0 && !item.finished && (
+              <ul className="mt-5 grid grid-cols-1 gap-2">
+                {(item.options || []).map((option) => (
+                  <li key={option.id}>
+                    <button
+                      type="button"
+                      data-testid="home-lesson-option"
+                      onClick={() => answer({ choice: option.id })}
+                      className="w-full rounded-card border border-border bg-card/60 px-4 py-3 text-left text-body text-foreground transition-colors hover:bg-card"
+                    >
+                      {option.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
 
             <AnimatePresence initial={false}>
@@ -237,7 +287,7 @@ export default function CoachLesson({ teach, onFinished }) {
                   animate={{ opacity: 1, y: 0 }}
                   exit={reduce ? undefined : { opacity: 0 }}
                   transition={{ duration: 0.3, ease: EASE }}
-                  className="mt-4 text-lead leading-relaxed text-foreground"
+                  className={`mt-4 text-lead leading-relaxed ${OUTCOME_TONE[outcome] || "text-foreground"}`}
                   aria-live="polite"
                 >
                   {said}
@@ -246,17 +296,20 @@ export default function CoachLesson({ teach, onFinished }) {
             </AnimatePresence>
 
             <div className="mt-6 flex flex-wrap gap-3">
-              {item.solved && (
+              {/* `finished`, not `solved`: a student who said "I don't know
+                  yet" or asked to be shown has finished with this item too,
+                  and there has to be a way on. */}
+              {item.finished && (
                 <button type="button" className="cg-primary-action" onClick={() => step("next")}>
                   Next <ArrowRight className="h-4 w-4" aria-hidden />
                 </button>
               )}
-              {item.can_skip && !item.solved && (
+              {item.can_skip && !item.finished && (
                 <button type="button" className="cg-secondary-action" onClick={() => answer({ skip: true })}>
                   <HelpCircle className="h-4 w-4" aria-hidden /> I don’t know yet
                 </button>
               )}
-              {item.can_reveal && !item.solved && (
+              {item.can_reveal && !item.finished && (
                 <button type="button" className="cg-secondary-action" onClick={() => answer({ reveal: true })}>
                   <Eye className="h-4 w-4" aria-hidden /> Show me
                 </button>

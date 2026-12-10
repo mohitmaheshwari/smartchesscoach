@@ -32,7 +32,7 @@ const VERDICT_TONE = {
   cannot_tell: "text-muted-foreground",
 };
 
-export default function CoachMoment({ teach, onFinished, onConflict }) {
+export default function CoachMoment({ teach, onFinished, onConflict, onFirstTouch }) {
   const reduce = useReducedMotion();
   const first = teach?.step || null;
   const [step, setStep] = useState(first);
@@ -56,6 +56,9 @@ export default function CoachMoment({ teach, onFinished, onConflict }) {
 
   const send = useCallback(async (body) => {
     if (!positionId || busy) return;
+    /* The board IS the start button now, so the first answer is what tells
+       the coach this was opened. */
+    onFirstTouch?.();
     setBusy(true);
     try {
       const res = await fetch(`${API}/home/position/answer`, {
@@ -75,7 +78,7 @@ export default function CoachMoment({ teach, onFinished, onConflict }) {
     } finally {
       if (liveRef.current) setBusy(false);
     }
-  }, [positionId, step, busy, onConflict]);
+  }, [positionId, step, busy, onConflict, onFirstTouch]);
 
   const askForHint = async () => {
     if (!positionId) return;
@@ -120,10 +123,11 @@ export default function CoachMoment({ teach, onFinished, onConflict }) {
 
   return (
     <section data-testid="home-moment" className="mt-6">
-      {/* Board above the words, at every width. Beside them it would have to
-          be small, and the board is the thing being taught on. */}
-      <div className="flex flex-col gap-6">
-        <div className="experience-board-stage w-full max-w-[26rem]">
+      {/* On a phone the question comes first, so the thing to do is on screen
+          without scrolling past a board. On a wide screen the board takes the
+          room and the coach talks beside it. */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] xl:items-start xl:gap-8 2xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] 2xl:gap-10">
+        <div className="order-2 experience-board-stage w-full max-w-[32rem] xl:order-1">
           <LichessBoard
             fen={showing.fen}
             orientation={teach.orientation === "black" ? "black" : "white"}
@@ -139,7 +143,7 @@ export default function CoachMoment({ teach, onFinished, onConflict }) {
           />
         </div>
 
-        <div className="min-w-0">
+        <div className="order-1 min-w-0 xl:order-2">
           {teach.about && <p className="cg-eyebrow">{teach.about}</p>}
           {teach.say && (
             <p className="mt-2 text-body leading-relaxed text-foreground">{teach.say}</p>
@@ -209,7 +213,10 @@ export default function CoachMoment({ teach, onFinished, onConflict }) {
                   </p>
                 )}
 
-                {teach.hint_ready && !hint && step.input === "move" && (
+                {/* Only on the first question. On the reply step the student is
+                  playing the opponent's move, and a hint there would answer
+                  the thing they are being asked to find. */}
+              {teach.hint_ready && !hint && step.step === "move" && (
                   <button
                     type="button"
                     onClick={askForHint}

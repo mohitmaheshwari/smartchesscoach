@@ -85,13 +85,17 @@ export default function HomePageNew({ user }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [started, setStarted] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+
+  /* How the coach tells "opened" from "finished": the id of the thing the
+     student has already touched. Declared here because `engagedRef` below
+     is derived from it. */
+  const openedRef = useRef(null);
 
   /* True while the student is answering on the board. Nothing may swap the
      page under them while this is true. */
   const engagedRef = useRef(false);
-  engagedRef.current = started && Boolean(data?.teach);
+  engagedRef.current = Boolean(openedRef.current) && Boolean(data?.teach);
   const hiddenAtRef = useRef(0);
   const updatingRef = useRef(false);
 
@@ -102,7 +106,7 @@ export default function HomePageNew({ user }) {
       const next = await res.json();
       setData(next);
       setFailed(false);
-      if (!keepBoard) setStarted(false);
+      if (!keepBoard) openedRef.current = null;
       return next;
     } catch {
       setFailed(true);
@@ -142,29 +146,35 @@ export default function HomePageNew({ user }) {
   const doNext = data?.do_next || null;
   const teach = data?.teach || null;
 
-  const begin = () => {
-    if (!doNext) return;
-    /* How the coach tells "opened" from "finished". Not waited on: the
-       student should never watch a spinner to start. */
+  /* Sent once, not waited on: the student should never watch a spinner to
+     start. */
+  const markOpened = useCallback(() => {
+    const id = doNext?.id;
+    if (!id || openedRef.current === id) return;
+    openedRef.current = id;
     fetch(`${API}/home/coach/opened`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: doNext.id }),
+      body: JSON.stringify({ id }),
     }).catch(() => {});
-    if (doNext.where === "page" && doNext.href) {
-      navigate(doNext.href);
-      return;
-    }
-    setStarted(true);
+  }, [doNext]);
+
+  const begin = () => {
+    if (!doNext) return;
+    markOpened();
+    if (doNext.where === "page" && doNext.href) navigate(doNext.href);
   };
 
   const Icon = KIND_ICON[doNext?.kind] || Sparkles;
   const resting = doNext?.kind === "rest";
 
+  /* No board means a short page. Beside what, then? */
+  const hasBoard = Boolean(data?.teach);
+
   /* Is there anything to put beside the teaching moment? */
   const hasAside = Boolean(
-    !failed && (data?.focus || data?.noticed?.length || data?.news?.length)
+    hasBoard && !failed && (data?.focus || data?.noticed?.length || data?.news?.length)
   );
 
   const moreLinks = useMemo(
@@ -185,7 +195,13 @@ export default function HomePageNew({ user }) {
   return (
     <Layout user={user}>
       <main className="experience-page cg-page cg-page--wide" data-testid="home-page">
-        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] lg:gap-14 xl:gap-20">
+        <div
+          className={
+            hasBoard
+              ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] lg:gap-12 xl:gap-16"
+              : "mx-auto max-w-[46rem]"
+          }
+        >
         <div className="min-w-0">
         <motion.header
           initial={reduce ? false : { opacity: 0, y: 12 }}
@@ -193,8 +209,15 @@ export default function HomePageNew({ user }) {
           transition={{ duration: 0.5, ease: EASE }}
           data-testid="home-greeting"
         >
-          <p className="cg-eyebrow">Your coach</p>
-          <h1 className="cg-title mt-2 max-w-[22ch]">
+          <div className="flex items-center gap-2.5">
+            {/* The onboarding mark. There is no separate coach character in
+                the repo -- this is the face the student already knows. */}
+            <img src="/chessguru-logo.svg" alt="" className="h-7 w-7" />
+            <p className="cg-eyebrow">Your coach</p>
+          </div>
+          {/* The coach's own line, set in the editorial serif rather than the
+              interface face: it is speech, not a page title. */}
+          <h1 className="mt-3 max-w-[24ch] font-serif text-3xl font-medium leading-[1.15] tracking-tight text-foreground sm:text-4xl">
             {failed ? timeOfDayGreeting() : data?.greeting}
           </h1>
         </motion.header>
@@ -229,48 +252,40 @@ export default function HomePageNew({ user }) {
                 </div>
               </div>
 
-              {/* Started, and the coach has something for the board: this is
-                  the teaching moment itself, here, on Home. */}
-              {started && teach?.type === "position" && (
+              {/* The teaching is here from the moment the page opens. A
+                  button in front of it only put the one thing to do below the
+                  fold on a phone, behind the bottom bar. The first move or
+                  tap is the start. */}
+              {teach?.type === "position" && (
                 <CoachMoment
                   teach={teach}
+                  onFirstTouch={markOpened}
                   onFinished={() => load({ keepBoard: false })}
                   onConflict={() => load({ keepBoard: false })}
                 />
               )}
 
-              {started && teach?.type === "lesson" && (
-                <CoachLesson teach={teach} onFinished={() => load({ keepBoard: false })} />
+              {teach?.type === "lesson" && (
+                <CoachLesson
+                  teach={teach}
+                  onFirstTouch={markOpened}
+                  onFinished={() => load({ keepBoard: false })}
+                />
               )}
 
-              {!started && (
+              {/* Work that happens somewhere else still needs its button. */}
+              {!teach && doNext.button && (
                 <div className="mt-6">
-                  {/* The board is already in its place, so pressing the
-                      button does not make the page jump. */}
-                  {teach?.type === "position" && teach.step?.fen && (
-                    <div className="experience-board-stage mb-6 max-w-[26rem] opacity-70" aria-hidden="true">
-                      <LichessBoard
-                        fen={teach.step.fen}
-                        orientation={teach.orientation === "black" ? "black" : "white"}
-                        viewOnly
-                        interactive={false}
-                        showDests={false}
-                        showCoordinates={false}
-                      />
-                    </div>
-                  )}
-                  {doNext.button && (
-                    <button
-                      type="button"
-                      onClick={begin}
-                      data-testid="home-do-next-button"
-                      className="cg-primary-action"
-                    >
-                      <PlayCircle className="h-4 w-4" aria-hidden />
-                      {doNext.button}
-                      <ArrowRight className="h-4 w-4" aria-hidden />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={begin}
+                    data-testid="home-do-next-button"
+                    className="cg-primary-action"
+                  >
+                    <PlayCircle className="h-4 w-4" aria-hidden />
+                    {doNext.button}
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </button>
                 </div>
               )}
             </motion.section>
@@ -299,18 +314,30 @@ export default function HomePageNew({ user }) {
           </aside>
         ) : (
           <div className="min-w-0 lg:col-span-2">
-            <More items={moreLinks} onTalk={() => setChatOpen(true)} />
+            {!failed && !hasBoard && (
+              <>
+                <Focus focus={data?.focus} />
+                <Noticed items={data?.noticed} />
+                <News items={data?.news} />
+              </>
+            )}
+            <More items={moreLinks} onTalk={() => setChatOpen(true)} compact={!hasBoard} />
           </div>
         )}
         </div>
 
-        <CoachChat
-          sessionId={null}
-          open={chatOpen}
-          onOpenChange={setChatOpen}
-          gameOver={false}
-          fen={teach?.step?.fen || START_FEN}
-        />
+        {/* Mounted only once opened: left mounted it draws its own "Ask your
+            coach" bar, which said the same thing as the coach's own
+            "Talk to my coach" link and sat on top of it. */}
+        {chatOpen && (
+          <CoachChat
+            sessionId={null}
+            open
+            onOpenChange={setChatOpen}
+            gameOver={false}
+            fen={teach?.step?.fen || START_FEN}
+          />
+        )}
       </main>
     </Layout>
   );
