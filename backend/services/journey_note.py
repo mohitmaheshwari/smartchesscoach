@@ -107,10 +107,17 @@ happened there, as a note says it, is fine)
 - says the student is improving or getting worse, when no note marked CHANGE says so
 - names something as what they are working on that is not the thing under WORKING ON
 - contradicts a note
+- talks about the student in the third person instead of to them ("he keeps", "the player does"). Writing \
+about the OPPONENT that way is fine: "his rook was loose" is the coach talking to the student.
 
 A sentence is FINE if it is encouragement, an opinion about chess in general, something the coach would like \
 to see, or a guess said as a guess ("maybe", "it looks like", "I wonder") that fits the notes. Putting two \
-notes side by side is fine. Do not be fussy about wording.
+notes side by side is fine.
+
+Do not be fussy about wording. A sentence that says what a note says in the coach's own words is FINE, and \
+that is what the coach was asked to do: different words, a shorter way of putting it, two notes joined into \
+one sentence, a count given as "most of them" instead of the figure. Only call a sentence wrong when it says \
+something DIFFERENT from the notes, not when it says the same thing differently.
 
 Answer with JSON only: {"wrong": [{"sentence": "copied exactly", "why": "short"}]}. If all is well: {"wrong": []}"""
 
@@ -166,7 +173,9 @@ _NUMBERS = {w: i for i, w in enumerate(
 _NUMBER_RX = re.compile(r"(?<![\w.-])(\d+|" + "|".join(_NUMBERS) + r")(?![\w-])", re.I)
 _BANNED_RX = re.compile(
     r"\b(?:call(?:ing)? it yet|data|counted|measur\w+|samples?|rates?|per ?cent|percentage\w*|statistic\w*|engine|rating|elo|"
-    r"centipawns?|analys\w+|detector\w*|patterns?|metrics?|evaluat\w+|eligible|opportunit\w+)\b|%", re.I)
+    # "opportunity" is not jargon. It sat in this list beside "percentage" and
+    # "detector", and it is the plainest word there is for a chance that came up.
+    r"centipawns?|analys\w+|detector\w*|patterns?|metrics?|evaluat\w+|eligible)\b|%", re.I)
 _LABEL_RX = re.compile(
     r"\byou(?:'re| are| can be| tend to be| seem| might be| may be)? (?:a |an |too |so |very |often |a bit |a little )*"
     r"(?:impulsive|careless|lazy|impatient|nervous|anxious|afraid|scared|timid|cowardly|arrogant|reckless|stubborn|"
@@ -209,7 +218,11 @@ _WORKING_RX = re.compile(
     r"(?:now |still |also |both )?(?:work\w*|train\w*|practi\w+|focus\w*|stay\w*|keep\w*|build\w*)\b", re.I)
 _PROMISE_RX = re.compile(
     r"\b(?:I'll|I will|I'm going to) (?:remind|send|check|watch|tell|let you know|prepare|keep (?:an eye|track))\b", re.I)
-_HE_RX = re.compile(r"\b(?:he|his|him|she|her|the student|this student|the player)\b", re.I)
+# No _HE_RX. "his rook was loose on that file, and you saw it" is the coach
+# talking TO the student ABOUT THE OPPONENT, and a pattern cannot tell that
+# apart from talking about the student in the third person. The judge can, and
+# it is asked to (JUDGE, last rule). The chess in such a sentence is still
+# checked: naming a piece that is in no note fails on _TOPICS, as it should.
 _STOP = {"your", "what", "when", "with", "that", "this", "the", "more", "they", "them", "from", "into"}
 
 
@@ -279,8 +292,6 @@ def _said_wrong(sentence: str, ground: str, *, may_change: bool, has_told: bool)
         return "says they told you something. They have not"
     if _PROMISE_RX.search(plain):
         return "promises something you may not do"
-    if _HE_RX.search(plain):
-        return "talks about the student instead of to them"
     bad = [m.group(0) for a, b in _TOPICS for m in [a.search(plain)] if m and not b.search(ground) and not a.search(ground)]
     if bad:
         return f"brings up {', '.join(bad)}, which is in no note"
@@ -313,7 +324,10 @@ def violations(payload: Mapping[str, Any], brief: Mapping[str, Any]) -> List[str
         unknown = [i for i in cited if i not in notes]
         if unknown:
             out.append(f"There is no note called {', '.join(unknown)}.")
-        own = " ".join(f"{notes[i]['text']} {notes[i].get('may_mean') or ''}" for i in cited if i in notes)
+        # WORKING ON is not a note and cannot be cited, but every letter has to
+        # name it, so its own numbers were coming back as numbers from nowhere.
+        own = " ".join([f"{notes[i]['text']} {notes[i].get('may_mean') or ''}" for i in cited if i in notes]
+                       + [str((work or {}).get("title") or ""), str((work or {}).get("what") or "")])
         loose = numbers(text) - numbers(own)
         if loose:
             out.append(f"\"{text[:60]}...\" gives {', '.join(map(str, sorted(loose)))}, which the notes it names do "
@@ -377,6 +391,71 @@ def good_cards(payload: Mapping[str, Any], brief: Mapping[str, Any]) -> Dict[str
 # --------------------------------------------------------------------------
 # writing it
 # --------------------------------------------------------------------------
+# A sentence that opens by pointing back cannot be kept once the one before it goes.
+_LEANS_BACK_RX = re.compile(r"^(?:that|this|those|these|it|so|and|but|which|then|there|either way|even so)\b", re.I)
+
+
+def _same(one: str, other: str) -> bool:
+    a, b = (" ".join(s.replace("’", "'").split()).strip().rstrip(".").lower() for s in (one, other))
+    return bool(a) and bool(b) and (a in b or b in a)
+
+
+def _salvage(payload: Mapping[str, Any], brief: Mapping[str, Any],
+             judged: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
+    """The letter with the sentences we cannot send taken out, if what is left stands.
+
+    One bad sentence used to cost the whole letter. Two tries, one objection
+    each, and the student got `plain` -- which says less, in nobody's voice,
+    about notes that fire for everyone. A letter is mostly sentences nothing is
+    wrong with, so the ones that are wrong come out and the rest is read again
+    from the top: `violations` has to pass on what is left, so the result is
+    held to exactly the standard a first-try letter is, including naming the
+    objective, its two-to-four paragraphs and its 45 words. Nothing is
+    rewritten here and nothing is softened -- sentences are only removed.
+
+    A sentence that opens by pointing back ("That is why...", "It shows...")
+    goes with the one it points at, or what is left would refer to something
+    the student cannot see. The title cannot be dropped, so a letter whose
+    title is the problem is not salvaged at all. The model's card readings go
+    too: they were checked against a letter that no longer exists.
+    """
+    notes = {n["id"]: n for n in brief.get("notes") or []}
+    everything = known(brief)
+    may_change = any(n["kind"] == "change" for n in notes.values())
+    has_told = any(n["kind"] == "told" for n in notes.values())
+
+    def send(s: str) -> bool:
+        return (_said_wrong(s, everything, may_change=may_change, has_told=has_told) is None
+                and not any(_same(s, j) for j in judged))
+
+    title = str(payload.get("title") or "")
+    if not send(title):
+        return None
+    kept = []
+    for p in payload.get("paragraphs") or []:
+        out, cut = [], False
+        for s in sentences(str(p.get("text") or "")):
+            if not send(s) or (cut and _LEANS_BACK_RX.match(s)):
+                cut = True
+                continue
+            cut = False
+            out.append(s)
+        if out:
+            kept.append({"text": " ".join(out), "from": list(p.get("from") or [])})
+    had = sum(len(sentences(str(p.get("text") or ""))) for p in payload.get("paragraphs") or [])
+    left = sum(len(sentences(k["text"])) for k in kept)
+    if not kept or left == had:
+        # Nothing was cut, so the letter failed on something no cut can fix:
+        # too long, or it never named the objective. `plain` is the answer.
+        return None
+    trimmed = {"title": title, "paragraphs": kept}
+    if violations(trimmed, brief):
+        return None
+    logger.info("journey note: sent a letter with %d of %d sentences taken out", had - left, had)
+    return {"title": title.strip().rstrip("."), "paragraphs": [" ".join(k["text"].split()) for k in kept],
+            "from": sorted({str(i).strip("[]") for k in kept for i in k["from"]}), "cards": {}}
+
+
 async def _ask(llm: LLM, system: str, user: str) -> Optional[Dict[str, Any]]:
     try:
         return parse_act_payload(await llm(system, user, model=MODEL, max_tokens=MAX_TOKENS))
@@ -404,11 +483,14 @@ async def write(brief: Mapping[str, Any], *, user_id: Optional[str] = None,
     llm = llm or _call
     notes = told(brief)
     correction = ""
+    last: Optional[Dict[str, Any]] = None       # the newest letter, and the judge's objections to it
+    judged: List[str] = []
     with usage_context(surface="journey_note", user_id=user_id):
         for attempt in range(TRIES):
             payload = await _ask(llm, SYSTEM, notes + correction)
             if payload is None:
                 continue
+            last, judged = dict(payload), []
             wrong = violations(payload, brief)
             if not wrong:
                 cards = good_cards(payload, brief)
@@ -423,10 +505,12 @@ async def write(brief: Mapping[str, Any], *, user_id: Optional[str] = None,
                                if str(w["sentence"]).strip().rstrip(".") in " ".join(c.values())}
                     cards = {id: c for id, c in cards.items() if id not in spoiled}
                     letter = _letter(payload, {})
-                    wrong = [f"\"{w['sentence']}\" {w.get('why') or 'is in no note'}" for w in found
-                             if str(w["sentence"]).strip().rstrip(".") in letter
-                             or not any(str(w["sentence"]).strip().rstrip(".") in " ".join(c.values())
-                                        for c in good_cards(payload, brief).values())]
+                    against = [w for w in found
+                               if str(w["sentence"]).strip().rstrip(".") in letter
+                               or not any(str(w["sentence"]).strip().rstrip(".") in " ".join(c.values())
+                                          for c in good_cards(payload, brief).values())]
+                    judged = [str(w["sentence"]) for w in against]
+                    wrong = [f"\"{w['sentence']}\" {w.get('why') or 'is in no note'}" for w in against]
                     if not wrong:
                         return {"title": str(payload["title"]).strip().rstrip("."),
                                 "paragraphs": [" ".join(str(p["text"]).split()) for p in payload["paragraphs"]],
@@ -437,7 +521,8 @@ async def write(brief: Mapping[str, Any], *, user_id: Optional[str] = None,
             correction = ("\n\nYOU WROTE\n" + json.dumps(payload, ensure_ascii=False)
                           + "\n\nThat cannot be sent:\n" + "\n".join(f"- {w}" for w in wrong[:6])
                           + "\nWrite it again.")
-    return None
+    # Out of tries: keep the sentences nothing is wrong with, if they stand alone.
+    return _salvage(last, brief, judged) if last else None
 
 
 def _lead(how: str, note: Mapping[str, Any]) -> str:

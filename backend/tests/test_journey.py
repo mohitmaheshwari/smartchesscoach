@@ -284,32 +284,36 @@ def test_hard_positions_are_told_as_they_happened_and_never_as_a_reason():
         assert not any(w in said for w in COMPARES), said
         assert card["usual_part"] is None
         insight = j._as_insight(card)
-        assert insight["kind"] != "difficulty"
-        if card["tone"] == "watch":
-            assert card["what_it_may_mean"].endswith("Shall we look at one together?") and insight["ask"]
-        else:
-            assert card["what_it_may_mean"] is None
+        assert insight["kind"] == "noticed"          # never a difficulty, and never a strength either
+        assert card["tone"] == "neutral"             # no share here is good or bad news
+        # The coach asks when there is a move of his to look at, not when a share is low.
+        asks, bad = card["what_it_may_mean"], [r for r in card["at"] if not r["good"]]
+        assert (asks is not None) == bool(bad), card["key"]
+        assert asks is None or asks.endswith("Shall we look at one together?")
     assert not any(f["kind"] == "difficulty" for f in got["facts"])
 
 
 def test_the_whole_card_list_for_the_made_up_student():
     """Every card he gets, word for word, so a moved threshold cannot pass quietly.
 
-    A card's `tone` is not decoration: it paints the bar (Situations.jsx), it
-    decides whether `_as_insight` calls the card a strength or a question, and
-    `arrange` promotes a "watch" card to The Player Behind the Moves ahead of
-    everything else. So the tone belongs under a test as much as the words do.
+    Every card is neutral, and that is the point of the list: 76 sound moves
+    out of 108 after a mistake used to make this student's `after_a_mistake`
+    card a "watch" one, 6 saved games out of 32 made `losing` a "good" one,
+    and 7 wins out of 20 against lower-rated players made `weaker_opponents`
+    a concern -- each off a cut-off nobody chose from anything. The counts are
+    unchanged; only the verdict is gone. If a tone ever reappears here, the
+    position-difficulty comparison has come back as a colour.
     """
     games, rows = student()
     cards = {c["key"]: c for c in je.situations(je.with_moves(games, rows), rows, games)}
     assert [(k, cards[k]["tone"], cards[k]["part"], cards[k]["whole"]) for k in sorted(cards)] == [
-        ("after_a_mistake", "watch", 76, 108),
+        ("after_a_mistake", "neutral", 76, 108),
         ("complicated", "neutral", 130, 151),
         ("familiar_openings", "neutral", 22, 56),
-        ("losing", "good", 6, 32),
+        ("losing", "neutral", 6, 32),
         ("quiet", "neutral", 329, 364),
         ("stronger_opponents", "neutral", 6, 20),
-        ("weaker_opponents", "watch", 7, 20),
+        ("weaker_opponents", "neutral", 7, 20),
         ("winning", "neutral", 23, 34),
     ]
     assert cards["after_a_mistake"]["what_i_see"] == "After a big mistake, your next move was sound 76 of 108 times."
@@ -319,11 +323,13 @@ def test_the_whole_card_list_for_the_made_up_student():
                                              "saved 6 of them.")
     assert cards["quiet"]["what_i_see"] == ("In quiet positions, with little to capture, 329 of your 364 moves were "
                                             "sound.")
-    # Only a card the coach wants to look at carries a reading, and it is a
-    # question, never a reason.
+    # A card carries a reading only where he has a move of his own to look at,
+    # and it is a question, never a reason. Every card keeps its boards.
     for key, card in cards.items():
-        assert (card["what_it_may_mean"] is None) == (card["tone"] != "watch"), key
+        assert (card["what_it_may_mean"] is not None) == any(not r["good"] for r in card["at"]), key
         assert card["at"], key
+    assert cards["winning"]["what_it_may_mean"].startswith("I'm not sure why those got away")
+    assert cards["losing"]["what_it_may_mean"] is None      # all six boards are games he saved
 
 
 def test_every_situation_comes_with_one_of_his_own_games():
@@ -331,8 +337,10 @@ def test_every_situation_comes_with_one_of_his_own_games():
     assert {"winning", "losing", "after_a_mistake", "complicated", "quiet", "stronger_opponents",
             "weaker_opponents"} <= {c["key"] for c in got["cards"]}
     drawn = {c["key"]: c for c in page["situations"]}
+    # Every card stays in its own section: none is lifted into The Player
+    # Behind the Moves any more, because the colour that chose one is gone.
     moved = [i for i in insights(page) if i["id"].startswith("situation.")]
-    assert len(moved) == 1 and moved[0]["examples"] and len(drawn) == len(got["cards"]) - 1
+    assert not moved and len(drawn) == len(got["cards"])
     assert all(c["example"] for c in drawn.values())
     texts = [c["example"]["text"] for c in drawn.values()]
     assert len(set(texts)) == len(texts)
@@ -392,8 +400,13 @@ def test_results_against_stronger_and_weaker_players_are_just_results():
     assert cards["stronger_opponents"]["what_i_see"] == "You won 3 of the 10 games against players rated above you."
     assert cards["weaker_opponents"]["what_i_see"] == "You won 6 of the 10 games against players rated below you."
     assert all(c["what_it_may_mean"] is None and c["usual_part"] is None for c in cards.values())
+    assert all(c["tone"] == "neutral" for c in cards.values())
+    # Losing more of them than he wins is still just a result. Winning 4 of 10
+    # against lower-rated players used to turn this card amber and ask him
+    # about it -- with nothing to look at, because these results carry no
+    # moves. A question with no board behind it is not a question.
     low = ids([], {}, meet(4, 6, 120))[1]["weaker_opponents"]
-    assert low["tone"] == "watch" and low["what_it_may_mean"].endswith("Shall we look at one together?")
+    assert low["tone"] == "neutral" and low["what_it_may_mean"] is None and not low["at"]
     assert "stronger_opponents" not in ids([], {}, meet(2, 2, -120))[1]
 
 
@@ -647,7 +660,6 @@ def test_a_good_letter_is_sent():
     ("I'm not calling it yet.", "calling it yet"),
     ("You told me you like attacking.", "told you"),
     ("I'll remind you next week.", ""),
-    ("He plays well when he is calm.", "instead of to them"),
     ("After a mistake you often make another.", "harder for everybody"),
     ("After a mistake, I think things may go wrong more often.", "harder for everybody"),
     ("One mistake seems to bring another.", "shaken"),
@@ -664,6 +676,19 @@ def test_what_the_letter_may_not_say(sentence, complaint):
     bad["paragraphs"][1]["text"] += " " + sentence
     wrong = jn.violations(bad, brief)
     assert wrong and any(complaint in v for v in wrong), wrong
+
+
+def test_who_his_rook_belongs_to_is_the_judges_to_decide():
+    """The third-person check is the judge's now, because a pattern cannot tell
+    the opponent's rook from the student. "His rook was loose" was being sent
+    back as talking about the student."""
+    _, _, _, brief = thought()
+    for sentence in ("His rook was loose on the open file, and you saw it.",
+                     "She had nowhere left to go.", "He plays well when he is calm."):
+        bad = copy.deepcopy(GOOD)
+        bad["paragraphs"][1]["text"] += " " + sentence
+        assert jn.violations(bad, brief) == [], sentence
+    assert "third person instead of to them" in jn.JUDGE and "his rook was loose" in jn.JUDGE
 
 
 @pytest.mark.parametrize("sentence", [
@@ -748,6 +773,41 @@ def test_what_the_judge_finds_is_put_right():
     llm = fake(GOOD, {"wrong": [{"sentence": first, "why": "no note says so"}]}, GOOD, {"wrong": []})
     assert asyncio.run(jn.write(brief, llm=llm))
     assert "no note says so" in llm.asked[2][1]
+
+
+def test_one_bad_sentence_costs_that_sentence_and_not_the_letter():
+    """The judge objects to the same sentence twice. The rest of the letter is sent."""
+    _, _, _, brief = thought()
+    spare = "Plenty of players take years to get there, so hold on to it."
+    assert spare in GOOD["paragraphs"][0]["text"]
+    complaint = {"wrong": [{"sentence": spare, "why": "no note says anything about years"}]}
+    out = asyncio.run(jn.write(brief, llm=fake(GOOD, complaint, GOOD, complaint)))
+    assert out and spare not in " ".join(out["paragraphs"])
+    assert out["title"] == GOOD["title"] and len(out["paragraphs"]) == 3
+    assert "how quickly you pounce when the other side slips" in out["paragraphs"][0]
+    assert out["cards"] == {}                      # checked against a letter that no longer exists
+    # What is left is held to the same bar as a first-try letter.
+    assert jn.violations({"title": out["title"], "paragraphs": [{"text": t, "from": out["from"]}
+                                                                for t in out["paragraphs"]]}, brief) == []
+
+
+def test_a_sentence_that_points_back_goes_with_the_one_it_points_at():
+    _, _, _, brief = thought()
+    letter = copy.deepcopy(GOOD)
+    letter["paragraphs"][1]["text"] = ("The puzzle for me is your own fast moves. A good many of your big mistakes "
+                                       "come on those. That is what costs you most, I'd say.")
+    complaint = {"wrong": [{"sentence": "A good many of your big mistakes come on those.", "why": "not in a note"}]}
+    out = asyncio.run(jn.write(brief, llm=fake(letter, complaint, letter, complaint)))
+    assert out is None or "That is what costs you" not in " ".join(out["paragraphs"])
+
+
+def test_nothing_is_salvaged_when_no_single_sentence_is_the_problem():
+    """Too long is not a sentence's fault, so the letter is not quietly trimmed to fit."""
+    _, _, _, brief = thought()
+    long = copy.deepcopy(GOOD)
+    long["paragraphs"][0]["text"] += " " + ("I like the way you play. " * 40)
+    assert any("words" in v for v in jn.violations(long, brief))
+    assert asyncio.run(jn.write(brief, llm=fake(long, {"wrong": []}))) is None
 
 
 def test_a_judge_who_paraphrases_is_still_heard():

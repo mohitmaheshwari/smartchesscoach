@@ -191,34 +191,26 @@ def gather_facts(games: Sequence[je.Row], rows: je.Moves, listed: Sequence[je.Ro
             "moves": je.good_moves(games, rows)}
 
 
-_SITUATION = {
-    ("winning", "good"): "When you get ahead, you usually win",
-    ("winning", "watch"): "Some winning games get away",
-    ("losing", "good"): "You can save a game that looks lost",
-    ("after_a_mistake", "good"): "You come back with a sound move",
-    ("after_a_mistake", "watch"): "The move right after a mistake",
-    ("short_clock", "good"): "You find sound moves with little time left",
-    ("short_clock", "watch"): "Your moves when the clock is low",
-    ("complicated", "good"): "You find your way in busy positions",
-    ("complicated", "watch"): "Your moves when it gets busy",
-    ("quiet", "good"): "You play quiet positions well",
-    ("quiet", "watch"): "Your moves when nothing is happening",
-    ("stronger_opponents", "good"): "You can beat players rated above you",
-    ("weaker_opponents", "watch"): "Your games against lower-rated players",
-}
-
-
 def _as_insight(card: Mapping[str, Any]) -> Dict[str, Any]:
-    """What happened, and never a difficulty: nothing here says why."""
-    watch = card["tone"] == "watch"
+    """What happened, and never a difficulty: nothing here says why.
+
+    Every card is "noticed", never a strength, and its own title is the
+    headline. The old headline table said the verdict out loud -- "When you
+    get ahead, you usually win" against "Some winning games get away" for the
+    same card, picked by whether 62% or 71% of them were won -- so when the
+    cards went neutral (`je.situations`) it went with them. This is the only
+    way a card reaches the coach's note, so the note cannot call a count good
+    or bad either.
+
+    No `counts` either, and that is not the count being dropped: the card keeps
+    its own part and whole, `card["what_i_see"]` says them in words, and that
+    sentence is what the note is written from. `je.count` carries a `good` flag
+    that paints the fraction green or amber (PlayerBehind.jsx), and there is no
+    third value for "neither" -- so a card has no business filling one in.
+    """
     return je.fact(
-        f"situation.{card['key']}", "situations", "strength" if card["tone"] == "good" else "noticed",
-        _SITUATION.get((card["key"], card["tone"]), card["title"]), card["what_i_see"],
-        sure="likely", may_mean=card["what_it_may_mean"],
-        counts=[je.count(card["part_label"].capitalize(), card["part"], card["whole"], not watch)]
-        if card["whole"] else [],
-        at=card["at"], weight=card["weight"],
-        ask=je.ask("Does that feel familiar?", "Yes, it does", "No, not really") if watch else None)
+        f"situation.{card['key']}", "situations", "noticed", card["title"], card["what_i_see"],
+        sure="likely", may_mean=card["what_it_may_mean"], at=card["at"], weight=card["weight"])
 
 
 # One good one is praised. "You know when a piece can stay" is not, while pieces are the work.
@@ -232,16 +224,21 @@ def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
     Difficulties, likings and open questions go to The Player Behind the Moves;
     what he does well goes to strengths, unless its dimension would be empty.
     `earlier` is the v1 strengths list.
+
+    No situation card is promoted here any more. The card that used to lead
+    this section was chosen by colour -- the first "watch" card, else the first
+    "good" one -- and `je.situations` no longer paints any, because the shares
+    behind the colours were arbitrary. Promoting one by weight instead would
+    put it back on the strength of the same numbers, so none is promoted: the
+    cards all stay in their own section, and this section carries no
+    "situations" dimension. (Its fifth entry in `je.DIMENSIONS` is now only
+    reached by the brief, through `_as_insight`.)
     """
     from services.progress_student import is_next_idea
 
     own = _topic((objective or {}).get("topic_key"))
     ids = {f["id"] for f in got["facts"]}
-    open_to_question = [c for c in got["cards"] if c["tone"] == "watch"]
-    good = [c for c in got["cards"] if c["tone"] == "good"
-            and not (c["key"] == "losing" and "judgment.keeps_playing" in ids)]
-    situation = next(iter(open_to_question + good), None)
-    facts = list(got["facts"]) + ([_as_insight(situation)] if situation else [])
+    facts = list(got["facts"])
     chosen, strengths = [], []
     for key, _ in je.DIMENSIONS:
         mine = [f for f in facts if f["dimension"] == key and not f["id"].startswith("lately.")]
@@ -254,7 +251,7 @@ def arrange(got: Mapping[str, Any], *, objective: Optional[Mapping[str, Any]],
              else m for m in got["moves"]]
     level = [e for e in earlier if e["kind"] == "level"
              and not (e["text"].startswith("When they slip") and "thinking.punishes" in ids)]
-    return {"insights": chosen, "situation_cards": [c for c in got["cards"] if c is not situation],
+    return {"insights": chosen, "situation_cards": list(got["cards"]),
             "strong_facts": strengths, "good_moves": moves, "level": level,
             "moments": [e for e in earlier if e["kind"] == "moment"] if not moves else []}
 

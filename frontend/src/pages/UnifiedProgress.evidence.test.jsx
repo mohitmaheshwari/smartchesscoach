@@ -71,7 +71,7 @@ const student = (over = {}) => ({
       { key: "preferences", title: "How you like to play", insights: [insight({ id: "pref.e4", headline: "You open with 1.e4", examples: [], ask: null, counts: [] })] },
     ],
   },
-  situations: [{ key: "winning", title: "When you are winning", what_i_see: "You won 10 of 14.", what_it_may_mean: null, part: 10, whole: 14, part_label: "won", usual_part: null, usual_whole: null, tone: "good", example: null }],
+  situations: [{ key: "winning", title: "When you are winning", what_i_see: "You won 10 of 14.", what_it_may_mean: null, part: 10, whole: 14, part_label: "won", usual_part: null, usual_whole: null, tone: "neutral", example: null }],
   strengths: [{ id: "s1", kind: "moment", kind_text: "A good decision", text: "You found Nf3.", headline: "You hit back", why_it_was_good: "You took first.", examples: [], href: "/game/g2?move=9" }],
   charts: [{ key: "piece_safety", title: "Keeping your pieces safe", good_label: "safe", bars: [{ key: "before", label: "Earlier games", part: 180, whole: 212 }, { key: "recent", label: "Your last 10 games", part: 46, whole: 49 }], what_it_says: "46 of 49 lately.", too_few: false, details: "How." }],
   development: {

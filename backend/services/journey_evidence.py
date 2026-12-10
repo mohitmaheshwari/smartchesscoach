@@ -705,17 +705,29 @@ def _saved(games: Sequence[Row], rows: Moves) -> List[Row]:
 
 
 def _sound_card(key: str, title: str, these: Sequence[Row], least: int, say: Callable[[int, int], str],
-                good: str, bad: str, wonder: str = WONDER, watch: float = 0.75, well: float = 0.85) -> List[Dict[str, Any]]:
-    """How many of these moves were sound, and one of them on a board."""
+                good: str, bad: str, wonder: str = WONDER) -> List[Dict[str, Any]]:
+    """How many of these moves were sound, and one of them on a board.
+
+    No tone, and no bar. A share is not a verdict: 76 sound moves out of 108
+    after a mistake is neither a strength nor a concern, and the cut-offs that
+    used to decide which (0.75 and 0.85, or 0.85 and 0.92 in a busy position)
+    were chosen by nobody out of nothing. Said as a count, it is a fact; given
+    a colour, it became the position-difficulty comparison we removed.
+
+    What he is asked about is whether there is something to look AT -- a move
+    of his own in this kind of position that was not sound. That is a fact
+    about his games, not a judgement on them, and the question the card asks
+    is exactly the offer to look at that move. `at` holds one kind or the
+    other, never both: `_examples_for` picks the board by what it can explain,
+    so a mixed list would show praise or a mistake at random.
+    """
     n, fine = len(these), [r for r in these if _fine(r)]
     if n < least:
         return []
-    share = len(fine) / n
-    tone = "watch" if share <= watch else "good" if share >= well else "neutral"
-    at = ([shown(r, bad, False) for r in these if big_mistake(r)] if tone == "watch"
-          else [shown(r, good) for r in fine if (r.get("cp_loss") or 0) <= 20])
-    return [_card(key, title, say(len(fine), n), part=len(fine), whole=n, label="sound moves", tone=tone,
-                  may_mean=wonder if tone == "watch" else None, at=at, weight=3 if tone == "watch" else 2)]
+    off = [shown(r, bad, False) for r in these if big_mistake(r)]
+    return [_card(key, title, say(len(fine), n), part=len(fine), whole=n, label="sound moves",
+                  may_mean=wonder if off else None, weight=2,
+                  at=off or [shown(r, good) for r in fine if (r.get("cp_loss") or 0) <= 20])]
 
 
 def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List[Dict[str, Any]]:
@@ -725,6 +737,19 @@ def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List
     Nothing is set against anything else here and no reason is given: most of
     these positions are harder for everybody. Where it is worth a look, the
     coach asks to look.
+
+    No card is called good or bad. Every one of them is `tone="neutral"`: the
+    shares that used to decide (62% and 71% of winning positions, three games
+    saved, half the games against lower-rated players) were arbitrary in the
+    same way the difficulty comparison we removed was arbitrary, and a colour
+    on a count is that comparison coming back as decoration. What varies now
+    is only the board -- a game or move of this kind that did not go his way,
+    when he has one -- and the question that offers to look at it.
+
+    A consequence to keep in mind, not a bug: `arrange` promoted a coloured
+    card into The Player Behind the Moves, so with every card neutral that
+    section no longer carries a "situations" dimension at all. The cards all
+    stay on the page.
     """
     if len(games) < 5 and len(listed) < 5:
         return []
@@ -734,21 +759,20 @@ def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List
              and _reached(rows[g["game_id"]], lambda s: s >= AHEAD) is not None]
     won, n = _score(ahead)
     if n >= 3:
-        watch, good = won * 100 <= n * 62 and n - won >= 3, won * 100 >= n * 71
-        at = []
+        got_away, kept = [], []
         for g in ahead:
             mine = rows[g["game_id"]]
-            if user_won(g) and not watch:
-                at += [shown(r, "You were clearly ahead here, and you went on to win.")
-                       for r in mine if (standing(r) or 0) >= AHEAD and (r.get("cp_loss") or 0) <= 20][:1]
-            elif watch and not user_won(g):
-                at += [shown(r, "You were clearly ahead here, and this one got away.", False)
-                       for r in mine if big_mistake(r) and (standing(r) or 0) >= AHEAD][-1:]
+            if user_won(g):
+                kept += [shown(r, "You were clearly ahead here, and you went on to win.")
+                         for r in mine if (standing(r) or 0) >= AHEAD and (r.get("cp_loss") or 0) <= 20][:1]
+            else:
+                got_away += [shown(r, "You were clearly ahead here, and this one got away.", False)
+                             for r in mine if big_mistake(r) and (standing(r) or 0) >= AHEAD][-1:]
         out.append(_card("winning", "When you are winning",
                          f"You were clearly ahead in {n} of your last {len(games)} games and won {of(won, n)}.",
-                         part=won, whole=n, tone="watch" if watch else "good" if good else "neutral",
-                         may_mean="I'm not sure why those got away. Shall we look at one together?" if watch else None,
-                         at=at, weight=3 if watch else 2.5))
+                         part=won, whole=n, weight=2.5, at=got_away or kept,
+                         may_mean="I'm not sure why those got away. Shall we look at one together?"
+                         if got_away else None))
 
     behind = [g for g in games if user_outcome(g) != "unknown"
               and _reached(rows[g["game_id"]], lambda s: s <= BEHIND) is not None]
@@ -758,8 +782,8 @@ def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List
                          f"You were clearly behind in {n} of your last {len(games)} games"
                          + (f", and you still saved {len(saved)} of them." if saved else
                             ". None of those came back this time."),
-                         part=len(saved), whole=n, label="saved", tone="good" if len(saved) >= 3 else "neutral",
-                         at=[r for g in reversed(saved or behind) for r in [_behind(g, rows)] if r], weight=2.4))
+                         part=len(saved), whole=n, label="saved", weight=2.4,
+                         at=[r for g in reversed(saved or behind) for r in [_behind(g, rows)] if r]))
 
     short, after, busy, quiet = [], [], [], []
     for g in games:
@@ -792,12 +816,12 @@ def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List
             "complicated", "When it gets complicated", busy, 20,
             lambda k, n: f"In busy positions, with lots of captures on the board, {k} of your {n} moves were sound.",
             "There was a lot going on here, and you found a sound move.", "There was a lot going on here.",
-            "I'm not sure what you look at first in those. Shall we look at one together?", 0.85, 0.92)
+            "I'm not sure what you look at first in those. Shall we look at one together?")
         out += _sound_card(
             "quiet", "When it is quiet", quiet, 20,
             lambda k, n: f"In quiet positions, with little to capture, {k} of your {n} moves were sound.",
             "Nothing much was happening here, and you found a sound move.", "Nothing much was happening here.",
-            "I wonder what you look for when nothing is going on. Shall we look at one together?", 0.85, 0.92)
+            "I wonder what you look for when nothing is going on. Shall we look at one together?")
 
     for key, title, side, strong in (("stronger_opponents", "Against stronger players", "above", True),
                                      ("weaker_opponents", "Against lower-rated players", "below", False)):
@@ -805,20 +829,20 @@ def situations(games: Sequence[Row], rows: Moves, listed: Sequence[Row]) -> List
         k, n = _score(these)
         if n < 5:
             continue
-        watch = not strong and k * 2 <= n
-        at = []
+        lost, beat = [], []
         for g in these:
             mine = rows.get(g["game_id"]) or []
-            if user_won(g) and not watch:
-                at += [shown(r, f"You won this one against a player rated {side} you.") for r in mine if _sound(r)
-                       and (r.get("move_number") or 0) > OPENING_OVER][-1:]
-            elif watch and user_lost(g):
-                at += [shown(r, f"This was against a player rated {side} you, and it got away.", False)
-                       for r in mine if big_mistake(r)][-1:]
+            if user_won(g):
+                beat += [shown(r, f"You won this one against a player rated {side} you.") for r in mine if _sound(r)
+                         and (r.get("move_number") or 0) > OPENING_OVER][-1:]
+            elif user_lost(g):
+                # Not "it got away": against a stronger player that would claim he had it.
+                lost += [shown(r, f"You lost this one, against a player rated {side} you.", False)
+                         for r in mine if big_mistake(r)][-1:]
         out.append(_card(
-            key, title, f"You won {of(k, n)} games against players rated {side} you.", part=k, whole=n, tone="watch" if watch else "good" if strong and k * 5 >= n * 2 else "neutral",
-            may_mean="I can't tell why from the results. Shall we look at one together?" if watch else None,
-            at=at, weight=2.8 if watch else 2.2 if strong else 1.2))
+            key, title, f"You won {of(k, n)} games against players rated {side} you.", part=k, whole=n,
+            may_mean="I can't tell why from the results. Shall we look at one together?" if lost else None,
+            at=lost or beat, weight=2.2 if strong else 1.2))
 
     seen: Dict[str, List[Row]] = defaultdict(list)
     fifth: Dict[str, Row] = {}
