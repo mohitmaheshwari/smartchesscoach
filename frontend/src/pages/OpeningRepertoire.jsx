@@ -1,358 +1,348 @@
+/**
+ * /openings — the personal opening coach (T1 §2 and §10).
+ *
+ * The page is read top to bottom as one coaching conversation, in the order
+ * the brief sets out:
+ *
+ *   1. what the coach has read in the student's games
+ *   2. the ONE session to do next, on a large board
+ *   3. the lesson they opened and have not finished, when there is one
+ *   4. what the newest games changed
+ *   5. their own repertoire, grouped into families
+ *   6. the whole library, last and closed
+ *
+ * Every sentence on it is the backend's own (GET /api/openings/coach --
+ * services/opening_coach.py). This file chooses layout, order and motion; it
+ * does not write chess and it does not compute a verdict. Where the API has
+ * nothing to say, the section is absent rather than filled with a guess.
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Chess } from "chess.js";
 import {
+  ArrowRight,
   BookOpen,
-  ChevronDown,
-  ChevronRight,
   Crown,
-  Sparkles,
+  Eye,
+  Info,
+  PlayCircle,
   Swords,
-  Target,
-  X,
 } from "lucide-react";
+
 import Layout from "@/components/Layout";
 import ChessLoader from "@/components/ChessLoader";
-import LichessBoard from "@/components/LichessBoard";
+import OpeningStoryBoard from "@/components/openings/OpeningStoryBoard";
+import OpeningLibrary from "@/components/openings/OpeningLibrary";
 import { API } from "@/App";
 import { ANALYTICS_EVENTS, trackCurriculum } from "@/lib/analytics";
 
-/* Grouped by how well the player handles the OPENING itself, not the whole
-   game. An opening played accurately and then lost later is not an opening
-   problem, and putting it in the same list as one they cannot navigate hides
-   that. The explanation lives on the band, once, instead of being repeated
-   word for word on every card inside it. */
-const KNOWLEDGE_BANDS = [
-  {
-    id: "learn",
-    title: "You don’t know these yet",
-    blurb: "You lose the most ground here in the first twelve moves. Best place to start.",
-    openByDefault: true,
-  },
-  {
-    id: "drill",
-    title: "Drill these",
-    blurb: "You half know them. A little work makes them reliable.",
-    openByDefault: true,
-  },
-  {
-    id: "know",
-    title: "You know these",
-    blurb:
-      "You handle the opening well. If you still lose these games, the problem is after the opening — not in it.",
-    openByDefault: false,
-  },
-  {
-    id: "unknown",
-    title: "Not enough games yet",
-    blurb: "I need a few more games in these before I can tell you anything useful.",
-    openByDefault: false,
-  },
-];
+const EASE = [0.22, 1, 0.36, 1];
 
-/* The library gives the opening's main line as SAN. Playing it out here is
-   what lets every card show the position it is actually about, instead of a
-   page of prose on a chess site. If the moves are missing or do not parse,
-   the card simply renders without a board rather than guessing a position. */
-function positionFromMoves(moves) {
-  if (!Array.isArray(moves) || moves.length === 0) return null;
-  try {
-    const game = new Chess();
-    for (const san of moves) {
-      if (typeof san !== "string" || !san.trim()) return null;
-      game.move(san);
-    }
-    const history = game.history({ verbose: true });
-    if (!history.length) return null;
-    const final = history[history.length - 1];
-    return { fen: game.fen(), lastMove: [final.from, final.to] };
-  } catch {
-    return null;
-  }
-}
+/* The API reports how often an opening appears and whether an early choice
+   keeps costing them. Both are facts about their games; these are the plain
+   English for them, kept here so the coach's own sentences stay untouched. */
+const FAMILIARITY_TEXT = {
+  regular: "One of your main openings",
+  occasional: "You play this sometimes",
+  rare: "You have played this once or twice",
+};
+const EARLY_TEXT = {
+  one_repeated_problem: "One early choice here keeps costing you",
+  repeated_problems: "More than one early choice here keeps costing you",
+  no_repeated_problem: "No early choice here keeps costing you",
+  too_few_games: "Too few games here to say anything yet",
+};
 
-function OpeningBoard({ position, orientation, className = "" }) {
-  if (!position) {
-    /* Openings we have no line for still hold their slot: without it one
-       card in a row starts at a different x than its neighbours. */
-    return <div aria-hidden="true" className={`rounded-xl bg-muted/40 ${className}`} />;
-  }
+function Section({ eyebrow, title, children, className = "", ...rest }) {
+  const reduce = useReducedMotion();
   return (
-    <div className={`overflow-hidden rounded-xl border border-border/60 ${className}`}>
-      <LichessBoard
-        fen={position.fen}
-        orientation={orientation === "black" ? "black" : "white"}
-        lastMove={position.lastMove}
-        viewOnly
-        interactive={false}
-        showDests={false}
-        /* Coordinates render inside the squares at thumbnail sizes, which at
-           96px is unreadable noise rather than a label. */
-        showCoordinates={false}
-      />
-    </div>
-  );
-}
-
-/* Real results, not a sentence that says the same thing on every card. */
-function RecordBar({ wins = 0, draws = 0, losses = 0 }) {
-  const total = wins + draws + losses;
-  if (!total) return null;
-  const pct = (n) => `${(n / total) * 100}%`;
-  return (
-    <div className="mt-3">
-      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        {wins > 0 && <span className="bg-emerald-500/75" style={{ width: pct(wins) }} />}
-        {draws > 0 && <span className="bg-foreground/25" style={{ width: pct(draws) }} />}
-        {losses > 0 && <span className="bg-rose-500/55" style={{ width: pct(losses) }} />}
-      </div>
-      <p className="mt-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-        {total} game{total === 1 ? "" : "s"}
-        <span className="mx-1.5 opacity-40">·</span>
-        {wins}W {draws}D {losses}L
-      </p>
-    </div>
-  );
-}
-
-function Pill({ children, tone = "neutral" }) {
-  const tones = {
-    neutral: "bg-muted text-muted-foreground",
-    ready: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200",
-    trap: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
-    solo: "bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
-    helped: "bg-amber-500/15 text-amber-800 dark:text-amber-200",
-  };
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${tones[tone]}`}
+    <motion.section
+      initial={reduce ? false : { opacity: 0, y: 18 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.15 }}
+      transition={{ duration: 0.5, ease: EASE }}
+      className={`mt-16 ${className}`}
+      {...rest}
     >
+      {eyebrow && <p className="cg-eyebrow">{eyebrow}</p>}
+      {title && (
+        <h2 className="mt-2 font-heading text-2xl font-semibold tracking-tight text-foreground">
+          {title}
+        </h2>
+      )}
       {children}
-    </span>
+    </motion.section>
   );
 }
 
-function OpeningCard({ opening, position, onClick, reduce }) {
-  const traps = opening.traps_learned?.length || 0;
-  const solo = Number(opening.independent_practice_completions || 0);
-  const helped = Number(opening.assisted_practice_completions || 0);
+/* ── 1. the read ────────────────────────────────────────────────────────── */
 
+function AssessmentBand({ assessment }) {
+  const reduce = useReducedMotion();
+  if (!assessment) return null;
+  const lines = (assessment.body || []).filter(Boolean);
   return (
-    <motion.button
-      type="button"
-      data-card="opening"
-      variants={{
-        hidden: reduce ? { opacity: 1 } : { opacity: 0, y: 14 },
-        shown: { opacity: 1, y: 0 },
-      }}
-      whileHover={reduce ? undefined : { y: -4 }}
-      transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-      onClick={onClick}
-      className="cg-panel group flex w-full gap-4 p-4 text-left"
-    >
-      <OpeningBoard
-        position={position}
-        orientation={opening.player_color}
-        className="aspect-square w-[76px] shrink-0 self-start transition-transform duration-300 group-hover:scale-[1.04] sm:w-[92px]"
-      />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-start justify-between gap-2">
-          <h4 className="font-heading text-sm font-semibold leading-snug text-foreground">
-            {opening.name}
-          </h4>
-          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-1" />
-        </div>
-        <RecordBar
-          wins={Number(opening.wins || 0)}
-          draws={Number(opening.draws || 0)}
-          losses={Number(opening.losses || 0)}
-        />
-        {(opening.in_library || traps > 0 || solo > 0 || helped > 0) && (
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {opening.in_library && <Pill tone="ready">Lesson ready</Pill>}
-            {traps > 0 && (
-              <Pill tone="trap">
-                <Target className="h-3 w-3" /> Trap met
-              </Pill>
-            )}
-            {solo > 0 && <Pill tone="solo">Found alone {solo}×</Pill>}
-            {helped > 0 && <Pill tone="helped">With help {helped}×</Pill>}
-          </div>
-        )}
+    <header className="cg-hero" data-testid="opening-assessment">
+      <div className="flex items-center gap-3">
+        <span className="grid h-10 w-10 place-items-center rounded-control bg-muted">
+          <BookOpen className="h-4 w-4 text-muted-foreground" aria-hidden />
+        </span>
+        <p className="cg-eyebrow">Your openings, read by your coach</p>
       </div>
-    </motion.button>
-  );
-}
 
-/* The one thing to do next, given the room a full-width card deserves. The
-   page used to give three recommendations equal weight in a three-up grid,
-   which asks the player to choose before they have been taught anything. */
-function NextLessonCard({ opening, position, stats, onClick, reduce }) {
-  return (
-    <motion.button
-      type="button"
-      data-testid="opening-next-lesson"
-      initial={reduce ? false : { opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileHover={reduce ? undefined : { y: -3 }}
-      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-      onClick={onClick}
-      className="experience-focus-card group w-full rounded-3xl border p-5 text-left sm:p-6"
-    >
-      <div className="flex flex-col gap-5 md:flex-row md:items-start md:gap-7">
-        <OpeningBoard
-          position={position}
-          orientation={opening.player_color}
-          className="w-full shrink-0 transition-transform duration-500 group-hover:scale-[1.03] md:max-w-[200px]"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
-            <p className="cg-eyebrow !mb-0">Start here</p>
-          </div>
-          {opening.focus_title && opening.focus_title !== opening.name && (
-            <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
-              {opening.name}
-            </p>
-          )}
-          <h3 className="mt-2 font-heading text-xl font-semibold leading-tight sm:text-2xl">
-            {opening.focus_title || opening.name}
-          </h3>
-          <p className="mt-2.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-            {opening.description}
-          </p>
-          {opening.reason && (
-            <p className="mt-3 max-w-[62ch] border-l-2 border-emerald-600/40 pl-3 text-sm font-medium leading-relaxed text-emerald-800 dark:text-emerald-200">
-              {opening.reason}
-            </p>
-          )}
-          <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            Open this lesson
-            <ChevronRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
-          </span>
-        </div>
-        {/* The recommendation already claims a record in prose. Showing it
-            puts the evidence beside the claim, and gives the wide card a
-            right-hand column instead of dead space. */}
-        {stats && (
-          <div className="shrink-0 border-t border-border/60 pt-4 lg:w-[180px] lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-              Your record here
-            </p>
-            <RecordBar
-              wins={Number(stats.wins || 0)}
-              draws={Number(stats.draws || 0)}
-              losses={Number(stats.losses || 0)}
-            />
-          </div>
-        )}
-      </div>
-    </motion.button>
-  );
-}
-
-function AlsoCard({ opening, position, onClick, reduce }) {
-  return (
-    <motion.button
-      type="button"
-      variants={{
-        hidden: reduce ? { opacity: 1 } : { opacity: 0, y: 12 },
-        shown: { opacity: 1, y: 0 },
-      }}
-      whileHover={reduce ? undefined : { y: -3 }}
-      transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-      onClick={onClick}
-      className="cg-panel group flex w-full items-center gap-3.5 p-3.5 text-left"
-    >
-      <OpeningBoard
-        position={position}
-        orientation={opening.player_color}
-        className="w-[64px] shrink-0 transition-transform duration-300 group-hover:scale-[1.05]"
-      />
-      <div className="min-w-0 flex-1">
-        <h4 className="truncate font-heading text-sm font-semibold text-foreground">
-          {opening.focus_title || opening.name}
-        </h4>
-        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-          {opening.description}
-        </p>
-      </div>
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-1" />
-    </motion.button>
-  );
-}
-
-function Band({ band, openings, positionFor, onOpen, reduce }) {
-  const [open, setOpen] = useState(band.openByDefault);
-  if (openings.length === 0) return null;
-
-  return (
-    <section className="mt-8 first:mt-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="group flex w-full items-start justify-between gap-4 border-b border-border/70 pb-3 text-left"
+      {/* Line by line, so the read lands as speech rather than a paragraph. */}
+      <motion.h1
+        initial={reduce ? false : { opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.55, ease: EASE }}
+        className="cg-title"
       >
-        <div className="min-w-0">
-          <h3 className="flex items-center gap-2.5 font-heading text-lg font-semibold tracking-tight text-foreground">
-            {band.title}
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold tabular-nums text-muted-foreground">
-              {openings.length}
-            </span>
-          </h3>
-          <p className="mt-1 max-w-[68ch] text-xs leading-relaxed text-muted-foreground">
-            {band.blurb}
-          </p>
-        </div>
-        <ChevronDown
-          className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-300 ${
-            open ? "rotate-180" : ""
-          }`}
-        />
-      </button>
+        {assessment.headline}
+      </motion.h1>
 
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            key="body"
-            initial={reduce ? false : { height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
-            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden"
+      <div className="mt-4 max-w-[62ch] space-y-2.5">
+        {lines.map((line, i) => (
+          <motion.p
+            key={line}
+            initial={reduce ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: reduce ? 0 : 0.18 + i * 0.09, ease: EASE }}
+            className="text-lead leading-relaxed text-muted-foreground"
           >
-            <motion.div
-              variants={{ shown: { transition: { staggerChildren: reduce ? 0 : 0.045 } } }}
-              initial="hidden"
-              animate="shown"
-              className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
-            >
-              {openings.map((opening, index) => (
-                <OpeningCard
-                  key={opening.key || `${band.id}-${index}`}
-                  opening={opening}
-                  position={positionFor(opening)}
-                  onClick={() => onOpen(opening)}
-                  reduce={reduce}
-                />
-              ))}
-            </motion.div>
-          </motion.div>
+            {line}
+          </motion.p>
+        ))}
+      </div>
+
+      <p className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta uppercase text-muted-foreground">
+        <span className="tabular-nums">Read from {assessment.games_read} of your games</span>
+        {assessment.uncertainty && (
+          <>
+            <span aria-hidden className="opacity-40">·</span>
+            <span className="normal-case tracking-normal">{assessment.uncertainty}</span>
+          </>
         )}
-      </AnimatePresence>
-    </section>
+      </p>
+    </header>
   );
 }
 
-function SideTabs({ value, onChange, counts, reduce }) {
+/* ── 2. the one session ─────────────────────────────────────────────────── */
+
+function SessionCard({ recommendation, onStart, onWatch, watchHref }) {
+  const reduce = useReducedMotion();
+  const rec = recommendation;
+  const board = rec.board || {};
+  const evidence = rec.evidence || [];
+  const navigate = useNavigate();
+  /* Kept so the card can react later; the board owns the arrow legend. */
+  const [, setExploring] = useState(false);
+
+  return (
+    <motion.section
+      data-testid="opening-session"
+      initial={reduce ? false : { opacity: 0, y: 22 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.55, delay: reduce ? 0 : 0.1, ease: EASE }}
+      className="mt-12 overflow-hidden rounded-panel border border-border bg-card shadow-e2"
+    >
+      <div className="grid grid-cols-1 gap-8 p-6 lg:grid-cols-[minmax(0,480px)_minmax(0,1fr)] lg:gap-10 lg:p-8">
+        <div>
+          <OpeningStoryBoard
+            size="lg"
+            fen={board.fen}
+            orientation={board.orientation}
+            lineSan={board.line_san || []}
+            arrows={board.arrows || []}
+            explorable
+            onExploreChange={setExploring}
+            legend={[
+              { kind: "played", label: "The move you played" },
+              { kind: "better", label: "The stronger move" },
+            ]}
+            legendNote={
+              board.answer_hidden ? "The move is not drawn — you find it in the session." : null
+            }
+          />
+        </div>
+
+        <div className="flex min-w-0 flex-col lg:justify-center">
+          <p className="cg-eyebrow">Your next session</p>
+          <h2 className="mt-2 font-heading text-2xl font-semibold leading-snug tracking-tight text-foreground sm:text-3xl">
+            {rec.objective?.title}
+          </h2>
+          {rec.opening?.name && (
+            <p className="mt-1.5 text-note text-muted-foreground">
+              In the {rec.opening.name}, as {rec.opening.player_color === "black" ? "Black" : "White"}
+            </p>
+          )}
+
+          <p className="mt-5 text-base leading-relaxed text-foreground/90">{rec.objective?.why}</p>
+
+          {(rec.status_text || rec.because) && (
+            <div className="mt-5 space-y-2 border-l-2 border-border pl-4">
+              {rec.status_text && (
+                <p className="text-note leading-relaxed text-muted-foreground">{rec.status_text}</p>
+              )}
+              {rec.because && (
+                <p className="text-note leading-relaxed text-muted-foreground">{rec.because}</p>
+              )}
+            </div>
+          )}
+
+          {evidence.length > 0 && (
+            <div className="mt-6">
+              <p className="cg-eyebrow mb-2">Where I saw it</p>
+              <ul className="flex flex-wrap gap-2">
+                {evidence.map((e) => (
+                  <li key={`${e.game_id}-${e.move_number}`}>
+                    <button
+                      type="button"
+                      onClick={() => navigate(e.href)}
+                      className="inline-flex items-center gap-1.5 rounded-control border border-border px-2.5 py-1 text-meta text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <Eye className="h-3 w-3" aria-hidden />
+                      <span className="tabular-nums">{e.date || "your game"}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <motion.button
+              type="button"
+              onClick={onStart}
+              whileHover={reduce ? undefined : { y: -2 }}
+              whileTap={reduce ? undefined : { scale: 0.985 }}
+              transition={{ duration: 0.2, ease: EASE }}
+              className="inline-flex items-center gap-2 rounded-control bg-primary px-5 py-3 text-base font-semibold text-primary-foreground shadow-e1"
+            >
+              <PlayCircle className="h-4 w-4" aria-hidden />
+              {rec.cta?.label || "Start the session"}
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </motion.button>
+            {watchHref && (
+              <button
+                type="button"
+                onClick={onWatch}
+                className="inline-flex items-center gap-2 rounded-control border border-border px-4 py-3 text-note font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <Eye className="h-4 w-4" aria-hidden />
+                See a master in this position
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </motion.section>
+  );
+}
+
+/* ── 3. the lesson left open ────────────────────────────────────────────── */
+
+function ContinueStrip({ item, onOpen }) {
+  const reduce = useReducedMotion();
+  if (!item) return null;
+  return (
+    <Section data-testid="opening-continue">
+      <motion.button
+        type="button"
+        onClick={onOpen}
+        whileHover={reduce ? undefined : { y: -2 }}
+        transition={{ duration: 0.22, ease: EASE }}
+        className="flex w-full items-center gap-5 rounded-card border border-border bg-card/60 p-5 text-left transition-colors hover:bg-card"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="cg-eyebrow block">Where you left off</span>
+          <span className="mt-1.5 block font-heading text-lg font-semibold text-foreground">
+            {item.name}
+          </span>
+          <span className="mt-1 block text-note text-muted-foreground">
+            You opened this lesson as {item.player_color === "black" ? "Black" : "White"} and have
+            not practised it yet.
+          </span>
+        </span>
+        <ArrowRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+      </motion.button>
+    </Section>
+  );
+}
+
+/* ── 4. what the new games changed ──────────────────────────────────────── */
+
+function Developments({ items, onOpenGame }) {
+  const reduce = useReducedMotion();
+  if (!items?.length) return null;
+  /* Only indent for a board column when there IS one somewhere in the list;
+     a single boardless note should not sit in an empty gutter. */
+  const anyBoard = items.some((i) => i.fen);
+  return (
+    <Section eyebrow="From your newest games" title="What changed since last time" data-testid="opening-developments">
+      <ol className="mt-6 space-y-0">
+        {items.map((item, i) => (
+          <motion.li
+            key={`${item.game_id}-${item.event}-${i}`}
+            initial={reduce ? false : { opacity: 0, x: -12 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            viewport={{ once: true, amount: 0.4 }}
+            transition={{ duration: 0.45, delay: reduce ? 0 : i * 0.08, ease: EASE }}
+            className="relative flex items-start gap-4 pb-7 pl-6 last:pb-0"
+          >
+            {/* The rail: one line down the page, a dot per game. */}
+            <span
+              aria-hidden
+              className={`absolute left-0 top-2 h-full w-px bg-border ${i === items.length - 1 ? "hidden" : ""}`}
+            />
+            <span
+              aria-hidden
+              className={`absolute -left-[3px] top-1.5 h-[7px] w-[7px] rounded-full ${
+                item.event === "chose_better" ? "bg-emerald-600" : "bg-muted-foreground/60"
+              }`}
+            />
+            {item.fen ? (
+              <OpeningStoryBoard
+                size="sm"
+                fen={item.fen}
+                orientation={item.player_color}
+                className="hidden shrink-0 sm:block"
+                moveLabel={false}
+              />
+            ) : anyBoard ? (
+              /* No position for this one -- a game that was simply new. The
+                 spacer keeps every sentence on the same left edge. */
+              <span aria-hidden className="hidden w-[168px] shrink-0 sm:block" />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <p className="text-meta uppercase tabular-nums text-muted-foreground">{item.date}</p>
+              <p className="mt-1.5 max-w-[56ch] text-base leading-relaxed text-foreground">{item.text}</p>
+              <button
+                type="button"
+                onClick={() => onOpenGame(item)}
+                className="mt-2 inline-flex items-center gap-1.5 text-note font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Open that game
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </div>
+          </motion.li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
+/* ── 5. their own repertoire ────────────────────────────────────────────── */
+
+function SideTabs({ value, onChange, counts }) {
+  const reduce = useReducedMotion();
   const sides = [
     { id: "white", label: "As White", Icon: Crown },
     { id: "black", label: "As Black", Icon: Swords },
   ];
   return (
-    <div role="tablist" aria-label="Which colour" className="inline-flex rounded-2xl bg-muted/60 p-1.5">
+    <div role="tablist" aria-label="Which colour" className="inline-flex rounded-card bg-muted/60 p-1.5">
       {sides.map(({ id, label, Icon }) => {
         const active = value === id;
         return (
@@ -362,26 +352,21 @@ function SideTabs({ value, onChange, counts, reduce }) {
             type="button"
             aria-selected={active}
             onClick={() => onChange(id)}
-            className="relative inline-flex items-center gap-2 rounded-xl px-5 py-2 text-sm font-semibold transition-colors duration-200"
+            className="relative inline-flex items-center gap-2 rounded-control px-5 py-2 text-note font-semibold transition-colors duration-200"
           >
             {active && (
               <motion.span
                 layoutId="opening-side-pill"
-                /* The pill slides between the two sides instead of snapping,
-                   which is the one place on this page where a movement
-                   actually tells you something: where you just came from. */
-                transition={
-                  reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 36 }
-                }
-                className="absolute inset-0 rounded-xl bg-background shadow-sm"
+                /* The pill slides between the two sides instead of snapping:
+                   the one movement here that tells you where you came from. */
+                transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 36 }}
+                className="absolute inset-0 rounded-control bg-background shadow-e1"
               />
             )}
             <span className={`relative z-10 flex items-center gap-2 ${active ? "text-foreground" : "text-muted-foreground"}`}>
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4" aria-hidden />
               {label}
-              {counts[id] > 0 && (
-                <span className="tabular-nums opacity-55">{counts[id]}</span>
-              )}
+              {counts[id] > 0 && <span className="tabular-nums opacity-55">{counts[id]}</span>}
             </span>
           </button>
         );
@@ -390,137 +375,191 @@ function SideTabs({ value, onChange, counts, reduce }) {
   );
 }
 
+function FamilyRow({ family, index, onOpen }) {
+  const reduce = useReducedMotion();
+  const studied = family.studied || {};
+  const practised = Number(studied.assisted || 0) + Number(studied.independent || 0);
+  const seen = Number(studied.lesson_views || 0);
+
+  return (
+    <motion.li
+      initial={reduce ? false : { opacity: 0, y: 16 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.25 }}
+      transition={{ duration: 0.45, delay: reduce ? 0 : index * 0.07, ease: EASE }}
+      data-card="opening-family"
+    >
+      <div className="flex flex-col gap-6 border-t border-border py-8 sm:flex-row sm:items-start sm:gap-8">
+        {/* The family's own line, played out. Small, but it is a board. */}
+        <OpeningStoryBoard
+          size="md"
+          fen={family.preview_fen}
+          orientation={family.player_color}
+          lineSan={family.preview_line_san || []}
+          showPawns
+          className="shrink-0 sm:w-[260px] lg:w-[300px]"
+        />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <h3 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+              {family.name}
+            </h3>
+            {family.lesson_key && (
+              <button
+                type="button"
+                onClick={() => onOpen(family)}
+                className="inline-flex shrink-0 items-center gap-2 rounded-control border border-border px-4 py-2 text-note font-semibold text-foreground transition-colors hover:bg-muted"
+              >
+                {practised > 0 ? "Practise it again" : seen > 0 ? "Finish this lesson" : "Open this lesson"}
+                <ArrowRight className="h-4 w-4" aria-hidden />
+              </button>
+            )}
+          </div>
+          <p className="mt-1.5 text-note text-muted-foreground">
+            {FAMILIARITY_TEXT[family.familiarity] || "In your games"}
+            <span aria-hidden className="mx-1.5 opacity-40">·</span>
+            <span className="tabular-nums">
+              {family.games} game{family.games === 1 ? "" : "s"}
+            </span>
+          </p>
+
+          <p className="mt-4 max-w-[52ch] text-base leading-relaxed text-foreground/90">
+            {EARLY_TEXT[family.early_decisions]}
+          </p>
+
+          {(family.variations || []).length > 0 && (
+            <ul className="mt-4 flex flex-wrap gap-2">
+              {family.variations.map((v) => (
+                <li
+                  key={v.name}
+                  className="rounded-control bg-muted px-2.5 py-1 text-meta text-muted-foreground"
+                >
+                  {v.name}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <p className="mt-4 text-note text-muted-foreground">
+            {practised > 0
+              ? "You have practised this lesson."
+              : seen > 0
+                ? "You have opened this lesson but not practised it."
+                : "You have not opened this lesson yet."}
+          </p>
+        </div>
+      </div>
+    </motion.li>
+  );
+}
+
+/* ── the page ───────────────────────────────────────────────────────────── */
+
 export default function OpeningRepertoire({ user }) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const reduce = useReducedMotion();
-  const shownRecommendationRef = useRef(null);
-  const [repertoire, setRepertoire] = useState(null);
+
+  const [coach, setCoach] = useState(null);
+  const [library, setLibrary] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("white");
-  const [showAllOpenings, setShowAllOpenings] = useState(false);
-  const [allOpenings, setAllOpenings] = useState([]);
+  const [failed, setFailed] = useState(false);
+  const [side, setSide] = useState("white");
+  const [watchHref, setWatchHref] = useState(null);
+  const shownRef = useRef(null);
 
   useEffect(() => {
-    const fetchRepertoire = async () => {
+    let alive = true;
+    (async () => {
       try {
-        const res = await fetch(`${API}/openings/repertoire`, { credentials: "include" });
-        if (res.ok) setRepertoire(await res.json());
-
-        const libraryResponse = await fetch(`${API}/openings/library`, { credentials: "include" });
-        if (libraryResponse.ok) {
-          const data = await libraryResponse.json();
-          setAllOpenings(data.openings || []);
+        const [coachRes, libRes] = await Promise.all([
+          fetch(`${API}/openings/coach`, { credentials: "include" }),
+          fetch(`${API}/openings/library`, { credentials: "include" }),
+        ]);
+        if (!alive) return;
+        if (coachRes.ok) setCoach(await coachRes.json());
+        else setFailed(true);
+        if (libRes.ok) {
+          const data = await libRes.json();
+          setLibrary(data.openings || []);
         }
       } catch (error) {
-        console.error("Error fetching repertoire:", error);
+        if (alive) setFailed(true);
       } finally {
-        setLoading(false);
+        if (alive) setLoading(false);
       }
-    };
-    fetchRepertoire();
+    })();
+    return () => { alive = false; };
   }, []);
 
-  /* The library is already fetched for the "every lesson" browser. Joining it
-     to the repertoire by library_key is what gives each card its position,
-     with no extra request. */
-  const positionsByKey = useMemo(() => {
-    const map = new Map();
-    for (const entry of allOpenings) {
-      const position = positionFromMoves(entry.first_moves);
-      if (position) map.set(entry.key, position);
-    }
-    return map;
-  }, [allOpenings]);
+  /* The side the student has most games on opens first: the colour they
+     play more is the one they came to look at. */
+  useEffect(() => {
+    if (!coach) return;
+    const w = (coach.repertoire?.white || []).reduce((n, f) => n + (f.games || 0), 0);
+    const b = (coach.repertoire?.black || []).reduce((n, f) => n + (f.games || 0), 0);
+    if (b > w) setSide("black");
+  }, [coach]);
 
-  /* The same opening appears in both lists; joining them lets the
-     recommendation show the record it is talking about. */
-  const playedByKey = useMemo(() => {
-    const map = new Map();
-    for (const entry of [...(repertoire?.white_repertoire || []), ...(repertoire?.black_repertoire || [])]) {
-      const key = entry.library_key || entry.key;
-      if (key && !map.has(key)) map.set(key, entry);
-    }
-    return map;
-  }, [repertoire]);
+  /* Watch With Coach builds the master game on the first ask, so the button
+     appears only once the backend says there is one. */
+  useEffect(() => {
+    const watch = coach?.recommendation?.practice?.watch_with_coach;
+    if (!watch?.availability_url) return undefined;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API}${watch.availability_url.replace(/^\/api/, "")}`, {
+          credentials: "include",
+        });
+        if (!alive || !res.ok) return;
+        const data = await res.json();
+        if (data?.available) setWatchHref(watch.href);
+      } catch {
+        /* no master game offered; the section simply does not appear */
+      }
+    })();
+    return () => { alive = false; };
+  }, [coach]);
 
-  const positionFor = (opening) =>
-    positionsByKey.get(opening.library_key || opening.key) || null;
-
-  const sections = useMemo(
-    () => ({
-      white: {
-        recommendations: repertoire?.recommended_white || [],
-        played: repertoire?.white_repertoire || [],
-        empty:
-          "Play naturally as White. I’ll build this part of your repertoire from the positions you reach.",
-      },
-      black: {
-        recommendations: repertoire?.recommended_black || [],
-        played: repertoire?.black_repertoire || [],
-        empty:
-          "Play naturally as Black. I’ll build this part of your repertoire from the positions you reach.",
-      },
-    }),
-    [repertoire]
-  );
-
-  const current = sections[activeTab];
-
-  /* Two recommendations that point at the same lesson and carry the same
-     explanation are one recommendation shown twice. That is a bug in what the
-     coach suggests, but the page should not repeat itself while it stands. */
-  const recommendations = useMemo(() => {
-    const seen = new Set();
-    return (current.recommendations || []).filter((opening) => {
-      const signature = `${opening.library_key || opening.key}::${opening.description || ""}`;
-      if (seen.has(signature)) return false;
-      seen.add(signature);
-      return true;
-    });
-  }, [current.recommendations]);
+  const rec = coach?.recommendation || null;
 
   useEffect(() => {
-    const recommendation = recommendations[0];
-    if (!recommendation) return;
-    const contentId = recommendation.library_key || recommendation.key;
-    if (!contentId) return;
-    const decisionId = `${activeTab}:${contentId}`;
-    if (shownRecommendationRef.current === decisionId) return;
-    shownRecommendationRef.current = decisionId;
+    if (!rec?.objective?.key) return;
+    if (shownRef.current === rec.objective.key) return;
+    shownRef.current = rec.objective.key;
     trackCurriculum(ANALYTICS_EVENTS.CURRICULUM_DECISION_SHOWN, {
-      surface: "opening_repertoire",
-      decision_id: decisionId,
-      decision_source: recommendation.from_your_games ? "player_games" : "new_ground",
-      recommendation_kind:
-        recommendation.focus_title && recommendation.focus_title !== recommendation.name
-          ? "recurring_decision"
-          : "opening_family",
+      surface: "opening_coach",
+      decision_id: rec.objective.key,
+      decision_source: "player_games",
+      recommendation_kind: rec.objective.kind,
       content_type: "opening",
-      content_id: contentId,
-      tab: activeTab,
+      content_id: rec.opening?.lesson_key || rec.objective.key,
+      tab: rec.opening?.player_color || "white",
       is_recommended: true,
     });
-  }, [activeTab, recommendations]);
+  }, [rec]);
 
-  const openLesson = (opening, isRecommended = false) => {
-    const key = opening.library_key || opening.key;
-    const playerColor = opening.player_color || activeTab;
-    if (key && isRecommended) {
-      trackCurriculum(ANALYTICS_EVENTS.CURRICULUM_PRIMARY_CLICKED, {
-        surface: "opening_repertoire",
-        decision_id: `${playerColor}:${key}`,
-        decision_source: opening.from_your_games ? "player_games" : "new_ground",
-        recommendation_kind:
-          opening.focus_title && opening.focus_title !== opening.name
-            ? "recurring_decision"
-            : "opening_family",
-        content_type: "opening",
-        content_id: key,
-        tab: playerColor,
-        is_recommended: true,
-      });
-    }
-    if (key) navigate(`/openings/${key}?player_color=${playerColor}`);
+  const startSession = () => {
+    if (!rec?.cta?.href) return;
+    trackCurriculum(ANALYTICS_EVENTS.CURRICULUM_PRIMARY_CLICKED, {
+      surface: "opening_coach",
+      decision_id: rec.objective?.key,
+      decision_source: "player_games",
+      recommendation_kind: rec.objective?.kind,
+      content_type: "opening",
+      content_id: rec.opening?.lesson_key || rec.objective?.key,
+      tab: rec.opening?.player_color || "white",
+      is_recommended: true,
+    });
+    navigate(rec.cta.href);
+  };
+
+  const families = useMemo(() => coach?.repertoire?.[side] || [], [coach, side]);
+  const counts = {
+    white: (coach?.repertoire?.white || []).length,
+    black: (coach?.repertoire?.black || []).length,
   };
 
   if (loading) {
@@ -533,11 +572,20 @@ export default function OpeningRepertoire({ user }) {
     );
   }
 
-  const counts = {
-    white: sections.white.played.length,
-    black: sections.black.played.length,
-  };
-  const needWork = current.played.filter((o) => o.knowledge_band === "learn").length;
+  if (failed || !coach) {
+    return (
+      <Layout user={user}>
+        <main className="experience-page cg-page" data-testid="opening-repertoire-page">
+          <header className="cg-hero">
+            <h1 className="cg-title">Your openings</h1>
+            <p className="cg-lede">
+              I could not read your openings just now. Reload in a moment and I will try again.
+            </p>
+          </header>
+        </main>
+      </Layout>
+    );
+  }
 
   return (
     <Layout user={user}>
@@ -545,192 +593,90 @@ export default function OpeningRepertoire({ user }) {
         className="experience-page experience-learning-page experience-repertoire-page cg-page"
         data-testid="opening-repertoire-page"
       >
-        <header className="cg-hero">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-emerald-500/15 p-2.5">
-              <BookOpen className="h-5 w-5 text-emerald-800 dark:text-emerald-300" />
-            </div>
-            <p className="cg-eyebrow">Openings with your coach</p>
-          </div>
-          <h1 className="cg-title">Build openings you understand.</h1>
-          <p className="cg-lede">
-            We’ll learn the plans behind the positions you actually reach—not memorise a tree of
-            moves you may never play.
-          </p>
-        </header>
+        <AssessmentBand assessment={coach.assessment} />
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
-          <SideTabs value={activeTab} onChange={setActiveTab} counts={counts} reduce={reduce} />
-          {current.played.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              <span className="font-semibold text-foreground tabular-nums">
-                {current.played.length}
-              </span>{" "}
-              openings seen
-              {needWork > 0 && (
-                <>
-                  <span className="mx-1.5 opacity-40">·</span>
-                  <span className="font-semibold text-foreground tabular-nums">{needWork}</span>{" "}
-                  to work on
-                </>
-              )}
+        {rec ? (
+          <SessionCard
+            recommendation={rec}
+            onStart={startSession}
+            onWatch={() => watchHref && navigate(watchHref)}
+            watchHref={watchHref}
+          />
+        ) : (
+          <Section>
+            <p className="cg-coach-card text-base leading-relaxed text-muted-foreground">
+              There is no session to give you yet. Play a few games and I will read them.
             </p>
-          )}
-        </div>
+          </Section>
+        )}
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={reduce ? false : { opacity: 0, x: 12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, x: -12 }}
-            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-7"
-          >
-            {recommendations.length > 0 && (
-              <section>
-                <NextLessonCard
-                  opening={recommendations[0]}
-                  position={positionFor(recommendations[0])}
-                  stats={playedByKey.get(recommendations[0].library_key || recommendations[0].key)}
-                  onClick={() => openLesson(recommendations[0], true)}
-                  reduce={reduce}
-                />
-                {recommendations.length > 1 && (
-                  <>
-                    <p className="cg-eyebrow mb-3 mt-7">Also worth a look</p>
-                    <motion.div
-                      variants={{
-                        shown: { transition: { staggerChildren: reduce ? 0 : 0.05 } },
-                      }}
-                      initial="hidden"
-                      animate="shown"
-                      className={`grid grid-cols-1 gap-3 ${recommendations.length > 2 ? "md:grid-cols-2" : ""}`}
-                    >
-                      {recommendations.slice(1).map((opening, index) => (
-                        <AlsoCard
-                          key={opening.key || index}
-                          opening={opening}
-                          position={positionFor(opening)}
-                          onClick={() => openLesson(opening, true)}
-                          reduce={reduce}
-                        />
-                      ))}
-                    </motion.div>
-                  </>
-                )}
-              </section>
-            )}
+        <ContinueStrip
+          item={coach.continue}
+          onOpen={() => coach.continue?.href && navigate(coach.continue.href)}
+        />
 
-            <section className="mt-12">
-              <h2 className="font-heading text-2xl font-semibold tracking-tight">
-                Openings I’ve seen in your games
-              </h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Choose one and we’ll work on the idea that matters most.
-              </p>
+        <Developments
+          items={coach.recent_developments}
+          onOpenGame={(item) =>
+            navigate(item.move_number ? `/game/${item.game_id}?move=${item.move_number}` : `/game/${item.game_id}`)
+          }
+        />
 
-              {current.played.length > 0 ? (
-                <div className="mt-6">
-                  {KNOWLEDGE_BANDS.map((band) => (
-                    <Band
-                      key={band.id}
-                      band={band}
-                      openings={current.played.filter((opening) =>
-                        band.id === "unknown"
-                          ? !opening.knowledge_band
-                          : opening.knowledge_band === band.id
-                      )}
-                      positionFor={positionFor}
-                      onOpen={(opening) => openLesson(opening)}
-                      reduce={reduce}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="cg-coach-card mt-5 text-sm leading-relaxed text-muted-foreground">
-                  {current.empty}
-                </div>
-              )}
-            </section>
-          </motion.div>
-        </AnimatePresence>
-
-        <button
-          type="button"
-          className="cg-secondary-action mt-10 w-full"
-          onClick={() => setShowAllOpenings(true)}
-        >
-          <BookOpen className="h-4 w-4" /> Explore every opening lesson
-        </button>
-
-        <AnimatePresence>
-          {showAllOpenings && (
-            <motion.div
-              initial={reduce ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4 backdrop-blur-sm"
-              onClick={() => setShowAllOpenings(false)}
-            >
-              <motion.section
-                initial={reduce ? false : { opacity: 0, y: 18, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                onClick={(event) => event.stopPropagation()}
-                className="cg-panel max-h-[82vh] w-full max-w-3xl overflow-hidden"
+        {(families.length > 0 || counts.white + counts.black > 0) && (
+          <Section eyebrow="Your repertoire" title="The openings you actually play" data-testid="opening-repertoire">
+            <div className="mt-5">
+              <SideTabs value={side} onChange={setSide} counts={counts} />
+            </div>
+            <AnimatePresence mode="wait">
+              <motion.ul
+                key={side}
+                initial={reduce ? false : { opacity: 0, x: 10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, x: -10 }}
+                transition={{ duration: 0.26, ease: EASE }}
+                className="mt-2"
               >
-                <header className="flex items-center justify-between border-b border-border p-5">
-                  <div>
-                    <p className="cg-eyebrow mb-1">Explore</p>
-                    <h2 className="font-heading text-xl font-semibold">Opening lessons</h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllOpenings(false)}
-                    className="rounded-full p-2 transition-colors hover:bg-muted"
-                    aria-label="Close opening lessons"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </header>
-                <div className="max-h-[65vh] overflow-y-auto p-5">
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    {allOpenings.map((opening) => {
-                      const position = positionsByKey.get(opening.key);
-                      return (
-                        <button
-                          key={opening.key}
-                          type="button"
-                          className="group flex items-center gap-3 rounded-2xl border border-border bg-card/60 p-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-700/25"
-                          onClick={() => {
-                            navigate(`/openings/${opening.key}?player_color=${opening.color}`);
-                            setShowAllOpenings(false);
-                          }}
-                        >
-                          <OpeningBoard
-                            position={position}
-                            orientation={opening.color}
-                            className="w-[56px] shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <h3 className="truncate font-medium">{opening.name}</h3>
-                            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                              Learn the plan, the danger, and the positions to aim for.
-                            </p>
-                          </div>
-                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-1" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </motion.section>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                {families.length === 0 ? (
+                  <li className="border-t border-border py-8 text-base text-muted-foreground">
+                    I have not seen enough of your games on this side yet. Play naturally and I will
+                    build this part from the positions you reach.
+                  </li>
+                ) : (
+                  families.map((family, i) => (
+                    <FamilyRow
+                      key={family.family_key}
+                      family={family}
+                      index={i}
+                      onOpen={(f) =>
+                        navigate(`/openings/${f.lesson_key}?player_color=${f.player_color}`)
+                      }
+                    />
+                  ))
+                )}
+              </motion.ul>
+            </AnimatePresence>
+          </Section>
+        )}
+
+        <OpeningLibrary
+          openings={library}
+          count={coach.library?.count}
+          defaultOpen={params.get("view") === "library"}
+          onOpen={(opening) => navigate(`/openings/${opening.key}?player_color=${opening.color}`)}
+        />
+
+        {(coach.unsupported || []).length > 0 && (
+          <footer className="mt-12 flex items-start gap-3 rounded-card border border-border/70 bg-muted/30 p-5">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="space-y-1.5">
+              {coach.unsupported.map((line) => (
+                <p key={line} className="text-note leading-relaxed text-muted-foreground">
+                  {line}
+                </p>
+              ))}
+            </div>
+          </footer>
+        )}
       </main>
     </Layout>
   );
