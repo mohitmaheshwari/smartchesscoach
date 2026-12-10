@@ -1339,6 +1339,12 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // played move's grade and squares would sit on pieces that are not there.
   const lineOnBoard = coachLinePlaybackIdx !== -1 && coachLinePlaybackIdx === currentMoveIndex;
   const openMove = (i) => { stopLinePlayback(); goToMove(i); seeBoard(); };
+  // To a move the coach named: the board goes to the top, or on the first one
+  // the buttons would be behind the bottom menu.
+  const openNamed = (i) => {
+    openMove(i);
+    containerRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  };
   const phoneMoves = phoneLayout ? {
     onBack: currentMoveIndex >= 0 ? () => openMove(currentMoveIndex - 1) : null,
     onNext: decryptionData && currentMoveIndex < decryptionData.length - 1
@@ -1347,7 +1353,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     canShow: !lb.active && !questionOnBoard,
     // While the walk is on, the wide button goes to the next named move.
     onMain: !walk.walking ? undefined
-      : walk.next ? () => openMove(walk.next.index) : () => { openMove(currentMoveIndex); setWalkDone(true); },
+      : walk.next ? () => openNamed(walk.next.index) : () => { openMove(currentMoveIndex); setWalkDone(true); },
     mainLabel: !walk.walking ? undefined : walk.here ? "Next" : `Next: ${walk.next.san}`,
   } : null;
 
@@ -1959,7 +1965,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             start={(
               <>
                 <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead mainOff={!opening}
-                              onMain={named.length ? () => openMove(named[0].index) : undefined} />
+                              onMain={named.length ? () => openNamed(named[0].index) : undefined} />
                 {/* Said once, at the start: under a card it sat half behind the bottom menu. */}
                 {!lb.active && !showingFutureMoves && <LineBoardHint />}
               </>
