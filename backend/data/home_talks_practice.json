@@ -522,8 +522,8 @@
      "id": "b0",
      "kind": "say",
      "lines": [
-      "You're a fighter. In one game your king had been chased up the board, you were well behind, and you found a knight check that turned it all round.",
-      "But you give yourself too much to fight for. I think trouble wakes you up: when things are bad you stop and look. When they're good, you often play the first move you like. Here's one."
+      "You're a fighter. I think trouble wakes you up.",
+      "But when you're winning, you often play the first move you like. Like here."
      ]
     },
     {
@@ -1070,7 +1070,14 @@
          "kind": "say",
          "lines": [
           "That's it. The check comes first, and their queen can't get away.",
-          "In the game you took the queen at once, and their king took your knight. That's the fighter I want when you're ahead."
+          "In the game you took the queen at once, and their king took your knight."
+         ]
+        },
+        {
+         "id": "b9",
+         "kind": "say",
+         "lines": [
+          "I meant it about the fighter. In one game your king had been chased up the board, you were well behind, and you found a knight check that turned it all round. I want that same player when you're ahead."
          ]
         },
         {
@@ -1125,6 +1132,13 @@
          ]
         },
         {
+         "id": "b9",
+         "kind": "say",
+         "lines": [
+          "I meant it about the fighter. In one game your king had been chased up the board, you were well behind, and you found a knight check that turned it all round. I want that same player when you're ahead."
+         ]
+        },
+        {
          "id": "end",
          "kind": "ask",
          "text": "Shall we play one?",
@@ -1173,6 +1187,13 @@
          "lines": [
           "Take the bishop on f8 first. It's check, so they have no time to save the queen. Then you take that too.",
           "When you're ahead, the move you want to play will usually still be there. Look for theirs first."
+         ]
+        },
+        {
+         "id": "b9",
+         "kind": "say",
+         "lines": [
+          "I meant it about the fighter. In one game your king had been chased up the board, you were well behind, and you found a knight check that turned it all round. I want that same player when you're ahead."
          ]
         },
         {
