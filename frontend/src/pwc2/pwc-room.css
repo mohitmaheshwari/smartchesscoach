@@ -345,7 +345,8 @@
   .pwc-unified.pwc-door .pwc-room-panel { padding-bottom: 0.25rem; }
   .pwc-unified.pwc-door .pwc-room-words { font-size: 1.25rem; }
   .pwc-unified.pwc-door .pwc-sheet-hold { max-height: none; }
-  .pwc-unified.pwc-door .pwc-board-col > div > div { max-width: min(100%, calc(100dvh - 490px)); }
+  .pwc-unified.pwc-door .pwc-board-col > div > div { max-width: min(100%, max(210px, calc(100dvh - 500px))); }
+  .pwc-unified.pwc-door .pwc-room-tool span { white-space: nowrap; }
 }
 @media (min-width: 1024px) {
   /* Nothing to frame: the coach simply stands beside the board. */
