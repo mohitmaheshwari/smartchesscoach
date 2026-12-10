@@ -473,6 +473,10 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error initializing home answer indexes: {e}")
 
+    # Review cards are built in their own process; load it before someone clicks.
+    from services import review_cards
+    app.state.review_cards_warmup = asyncio.create_task(review_cards.warm())
+
     _background_sync_task = asyncio.create_task(background_sync_loop())
     logger.info("Background sync scheduler started (6 hour interval)")
 
@@ -540,6 +544,7 @@ async def lifespan(app: FastAPI):
             except asyncio.CancelledError:
                 pass
 
+    review_cards.shutdown()
     client.close()
     logger.info("Application shutdown complete")
 

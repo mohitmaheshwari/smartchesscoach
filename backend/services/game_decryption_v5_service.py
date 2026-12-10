@@ -3119,7 +3119,7 @@ def _concept_idea_already_said(caption_rule, skill_id):
         return False
 
 
-async def _verified_correction_lookup(pgn, user_color, move_evaluations):
+async def _verified_correction_lookup(pgn, user_color, move_evaluations, saved=None):
     """Check, before the review is written, which corrections are true.
 
     A correction says a move the player did NOT play was better. The detectors
@@ -3131,7 +3131,14 @@ async def _verified_correction_lookup(pgn, user_color, move_evaluations):
     This finds the candidates, hands them to an engine OFF the event loop, and
     returns a lookup the per-move loop can read without blocking. Bounded at
     MAX_CHECKS_PER_GAME, and anything it cannot settle stays unsaid.
+
+    `saved` is the game's stored answers, as {"checked": [...]}. With them the
+    engine is not asked again; without them they are filled in for the caller
+    to store.
     """
+    if saved and "checked" in saved:
+        from services.caption_concept_corrections import verdict_lookup
+        return verdict_lookup({(c["fen"], c["san"]): c["holds"] for c in saved["checked"]})
     try:
         import asyncio as _asyncio
         import io as _io
@@ -3187,10 +3194,16 @@ async def _verified_correction_lookup(pgn, user_color, move_evaluations):
             board.push(move)
 
         if not candidates:
+            if saved is not None:
+                saved["checked"] = []
             return None
         verdicts = await _asyncio.to_thread(verify_corrections, candidates)
         if not verdicts:
             return None
+        if saved is not None:
+            saved["checked"] = [
+                {"fen": fen, "san": san, "holds": holds}
+                for (fen, san), holds in verdicts.items()]
         logger.info(
             "[CONCEPT_CORRECTION] checked %d, %d hold",
             len(verdicts), sum(1 for v in verdicts.values() if v),
@@ -3215,6 +3228,7 @@ async def generate_game_decryption_v5(
     candidate_evidence_builder: Optional[
         Callable[[Mapping[str, Any]], tuple[Any, Mapping[str, Any]]]
     ] = None,
+    concept_corrections: Optional[Dict[str, Any]] = None,
 ) -> List[Dict]:
     """
     Generate V5 "Thinking Simulator" coaching for a game.
@@ -3330,7 +3344,7 @@ async def generate_game_decryption_v5(
         # Corrections are checked once, up front, off the event loop. The
         # per-move loop then only reads the answer.
         _correction_verifier = await _verified_correction_lookup(
-            pgn, user_color, move_evaluations
+            pgn, user_color, move_evaluations, concept_corrections
         )
 
         # Build eval lookup by FEN

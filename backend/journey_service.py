@@ -31,8 +31,7 @@ from config import (
 logger = logging.getLogger(__name__)
 
 # The worker's "just finished, the player is waiting" priority. The worker
-# sorts priority DESC, so this outranks routine syncs (5..9) and bulk
-# re-analysis (0 / missing), and stays below a first sync (20..30).
+# sorts priority DESC; sync_priority below holds the whole order.
 LIVE_GAME_PRIORITY = 10
 
 # How recently a synced game must have STARTED to count as live. Measured
@@ -55,6 +54,28 @@ def is_fresh_game(played_at: Any, now: Optional[datetime] = None) -> bool:
         played_at = played_at.replace(tzinfo=timezone.utc)
     now = now or datetime.now(timezone.utc)
     return timedelta(0) <= now - played_at <= FRESH_GAME_WINDOW
+
+
+# A new student's first games, which they are waiting to see read.
+FIRST_SYNC_FRONT_GAMES = 3
+
+
+def sync_priority(newest_first_index: int, *, is_first_sync: bool, fresh: bool) -> int:
+    """Where a synced game goes in the analysis queue.
+
+    Mohit's order, 2026-12-10: a new student's first 3 games, then games just
+    finished, then the rest of a new student's games, then everything else.
+    The one game a new student opens on is above all of it
+    (services/first_game.FIRST_GAME_PRIORITY, 100).
+    """
+    if is_first_sync and newest_first_index < FIRST_SYNC_FRONT_GAMES:
+        return 20 + FIRST_SYNC_FRONT_GAMES - 1 - newest_first_index  # 22, 21, 20
+    if fresh:
+        return LIVE_GAME_PRIORITY                                    # 10
+    if is_first_sync:
+        return LIVE_GAME_PRIORITY - 1                                # 9
+    return 4 + max(0, 4 - newest_first_index)                        # 8..4
+
 
 # Configuration (from config.py)
 MAX_GAMES_PER_DAY = DAILY_SYNC_MAX_GAMES
@@ -1488,10 +1509,10 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
 
     games_to_analyze = []
     
-    # Determine how many games to analyze
-    # First sync: analyze up to 15 games to build player profile
-    # Regular sync: analyze up to 3 games per day
-    max_games = INITIAL_GAMES_TO_ANALYZE if is_first_sync else MAX_GAMES_PER_DAY
+    # How many games to queue for analysis. A first sync brings in months of
+    # games, so it reads the newest 15. After that every game is read: this was
+    # 3 per sync until 2026-12-10, and the games past it were never read at all.
+    max_games = INITIAL_GAMES_TO_ANALYZE if is_first_sync else None
 
     if is_first_sync:
         logger.info(f"First sync for {user_id} - will analyze up to {max_games} games to build player profile")
@@ -1499,8 +1520,8 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
     # Markers to advance each platform's watermark to once the loop is done.
     next_marker: Dict[str, int] = {}
 
-    # Every ELIGIBLE game is imported, uncapped. `max_games` now limits only
-    # how many get queued for engine analysis below — see
+    # Every ELIGIBLE game is imported, uncapped. `max_games` limits only a
+    # first sync, and only how many get queued for engine analysis below — see
     # select_games_for_analysis for why conflating the two lost games.
     if chesscom_username:
         chesscom_games = await fetch_recent_chesscom_games(chesscom_username, platform_since["chess.com"])
@@ -1528,7 +1549,7 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
     # itself on the games the player just finished rather than the oldest ones
     # in the window.
     games_to_analyze.sort(key=lambda item: _fetch_sort_key(item), reverse=True)
-    analysis_budget = max_games
+    analysis_budget = max_games  # None = no limit
 
     analyzed_count = 0
     imported_count = 0
@@ -1542,59 +1563,27 @@ async def sync_user_games(db, user_id: str, user_doc: Dict) -> int:
             imported_count += 1
             logger.info(f"Auto-synced game {game_doc['game_id']} for user {user_id} from {item['platform']}")
 
-            # Analysis is capped; importing is not. Games past the budget are
-            # stored and stay unanalysed, which a later sync or a manual
-            # request can pick up — they are no longer dropped unseen.
-            if analysis_budget <= 0:
-                continue
-            analysis_budget -= 1
+            # A first sync's analysis is capped; importing is not. Games past
+            # the cap are stored and stay unanalysed until someone asks.
+            if analysis_budget is not None:
+                if analysis_budget <= 0:
+                    continue
+                analysis_budget -= 1
 
             # Queue the game for analysis by the worker
             try:
                 existing_queue = await db.analysis_queue.find_one({"game_id": game_doc['game_id']})
                 if not existing_queue:
-                    # PRIORITY (2026-09-16). This row used to carry no
-                    # priority at all. The worker sorts
-                    # [("priority", -1), ("queued_at", 1)] and MongoDB sorts a
-                    # missing field as null, which under DESC sorts LAST — so
-                    # a brand-new user's imported games went to the very back
-                    # of the global queue, behind every other job in the
-                    # system including month-old pending rows. Farhan Hassan
-                    # onboarded with 45 games and waited ~1h39m for them at
-                    # ~4.5 min/game; his first review was one of the last
-                    # things to arrive rather than one of the first.
-                    #
-                    # A first sync outranks live games (10) because onboarding
-                    # is the one moment the product has to be fast. Later
-                    # syncs sit at 5: ahead of bulk/backfill, behind a game
-                    # the player just finished and is waiting on.
-                    #
-                    # games_to_analyze is newest-first (see
-                    # select_games_for_analysis, which sorts reverse=True), so
-                    # the index boost makes the most recent games analyse
-                    # first — the player opens their latest game, not their
-                    # oldest.
-                    # A live game (priority 10) is one the player has just
-                    # finished and is waiting on, so a routine background sync
-                    # must stay BELOW it: base 5 with the boost capped at 4
-                    # gives 5..9. A first sync is the exception and outranks
-                    # everything, because onboarding is the one moment the
-                    # product has to feel fast.
-                    if is_first_sync:
-                        _base_priority, _max_boost = 20, 10
-                    else:
-                        _base_priority, _max_boost = 5, 4
-                    _recency_boost = max(0, _max_boost - _queue_index)
-                    _priority = _base_priority + _recency_boost
-                    # A game the player finished on lichess or chess.com a few
-                    # minutes ago is a live game too: it is the one they open
-                    # the app to see. It used to sit at 5..9 behind every
-                    # priority-10 job; on 2026-11-09 Mohit's just-finished game
-                    # had 46 jobs ahead of it, about five hours at the worker
-                    # rate that day. A routine sync still stays at 5..9 for
-                    # anything older.
-                    if not is_first_sync and is_fresh_game(game_doc.get("played_at_utc")):
-                        _priority = max(_priority, LIVE_GAME_PRIORITY)
+                    # PRIORITY. The worker sorts [("priority", -1), ("queued_at", 1)]
+                    # and a missing priority sorts LAST, so every row carries one
+                    # (2026-09-16: a new student's games waited 1h39m behind
+                    # month-old rows). The order is sync_priority's.
+                    # games_to_analyze is newest first, so is _queue_index.
+                    _priority = sync_priority(
+                        _queue_index,
+                        is_first_sync=is_first_sync,
+                        fresh=is_fresh_game(game_doc.get("played_at_utc")),
+                    )
                     queue_item = {
                         "game_id": game_doc['game_id'],
                         "user_id": user_id,

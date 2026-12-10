@@ -11,7 +11,9 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from journey_service import FRESH_GAME_WINDOW, LIVE_GAME_PRIORITY, is_fresh_game  # noqa: E402
+from journey_service import (  # noqa: E402
+    FRESH_GAME_WINDOW, is_fresh_game, sync_priority)
+from services.first_game import FIRST_GAME_PRIORITY  # noqa: E402
 
 NOW = datetime(2026, 11, 9, 12, 0, tzinfo=timezone.utc)
 
@@ -44,14 +46,18 @@ def test_a_start_time_in_the_future_is_not_fresh():
     assert not is_fresh_game(NOW + timedelta(minutes=10), now=NOW)
 
 
-def test_live_priority_sits_above_routine_sync_and_below_first_sync():
-    assert 9 < LIVE_GAME_PRIORITY < 20
+def test_the_queue_order_is_first_three_then_just_finished_then_the_rest_of_the_fifteen():
+    first = [sync_priority(i, is_first_sync=True, fresh=False) for i in range(15)]
+    just_finished = sync_priority(0, is_first_sync=False, fresh=True)
+    routine = [sync_priority(i, is_first_sync=False, fresh=False) for i in range(200)]
+    assert FIRST_GAME_PRIORITY > first[0] > first[1] > first[2] > just_finished
+    assert just_finished > max(first[3:]) >= min(first[3:]) > max(routine)
+    assert min(routine) > 3  # an academy's weekly games (routes/academy.py)
 
 
-def test_the_sync_raises_a_fresh_game_to_live_priority():
-    src = open(os.path.join(os.path.dirname(__file__), "..", "journey_service.py"), encoding="utf-8").read()
-    assert 'is_fresh_game(game_doc.get("played_at_utc"))' in src
-    assert '"priority": _priority,' in src
+def test_a_new_students_just_finished_game_is_not_held_back_with_the_rest():
+    assert sync_priority(5, is_first_sync=True, fresh=True) == sync_priority(
+        0, is_first_sync=False, fresh=True)
 
 
 def test_home_picks_the_last_game_and_streak_by_play_time():
