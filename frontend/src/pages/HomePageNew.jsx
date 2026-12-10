@@ -40,6 +40,7 @@ import LichessBoard from "@/components/LichessBoard";
 import CoachChat from "@/components/coach-play/CoachChat";
 import CoachLesson from "@/components/Home/coach/CoachLesson";
 import CoachMoment from "@/components/Home/coach/CoachMoment";
+import HomeConversation from "@/components/Home/conversation/HomeConversation";
 import { Focus, More, News, Noticed } from "@/components/Home/coach/HomeAside";
 import { API } from "@/App";
 import "@/styles/coach-palette.css";
@@ -146,6 +147,10 @@ export default function HomePageNew({ user }) {
 
   const doNext = data?.do_next || null;
   const teach = data?.teach || null;
+  /* The coach talking (COACH_KNOWS_THE_PERSON.md). When it has something to
+     say, that IS the page: no greeting block above it, no column beside it,
+     no links under it. One thing at a time. */
+  const talk = data?.conversation || null;
 
   /* Sent once, not waited on: the student should never watch a spinner to
      start. */
@@ -188,6 +193,24 @@ export default function HomePageNew({ user }) {
     () => (failed ? FALLBACK_LINKS : data?.more || []),
     [failed, data]
   );
+
+  if (talk) {
+    return (
+      <Layout user={user}>
+        <div
+          className="cg-coach-surface experience-page cg-page"
+          data-testid="home-page"
+        >
+          {talk.sample_wording && (
+            <p className="mx-auto mb-8 max-w-[36rem] text-meta uppercase tracking-[0.2em] text-muted-foreground sm:max-w-[38rem]">
+              Sample wording
+            </p>
+          )}
+          <HomeConversation talk={talk} onFirstTouch={markOpened} />
+        </div>
+      </Layout>
+    );
+  }
 
   if (loading) {
     return (
