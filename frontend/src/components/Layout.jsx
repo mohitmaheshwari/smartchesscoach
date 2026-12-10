@@ -242,6 +242,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
     && ADMIN_EMAILS.has((user?.email || '').trim().toLowerCase());
   const playTwo = usePageTwo("play_2", user?.user_id);
   const homeTwo = usePageTwo("home_2", user?.user_id);
+  const progressTwo = usePageTwo("progress_2", user?.user_id);
   const isActive = (href) => location.pathname === href ||
     (href === '/learn' && [
       '/training',
@@ -399,6 +400,20 @@ const Layout = ({ children, user, fullBleed = false }) => {
                 >
                   <Swords className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={2} />
                   {!sidebarCollapsed && <span>Play with Coach 2</span>}
+                </div>
+              </Link>
+            )}
+            {progressTwo && (
+              <Link to="/progress-2">
+                <div
+                  className={`mt-2 w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] transition-all duration-200 ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
+                  } ${location.pathname === '/progress-2' ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-white/5'}`}
+                  data-testid="nav-progress-2"
+                  title={sidebarCollapsed ? "Progress 2" : undefined}
+                >
+                  <TrendingUp className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={2} />
+                  {!sidebarCollapsed && <span>Progress 2</span>}
                 </div>
               </Link>
             )}
@@ -602,6 +617,13 @@ const Layout = ({ children, user, fullBleed = false }) => {
                   <Link to="/play-with-coach-2" onClick={() => setMobileMenuOpen(false)}>
                     <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-play-coach-2">
                       <Swords className="w-4 h-4" /> Play with Coach 2
+                    </Button>
+                  </Link>
+                )}
+                {progressTwo && (
+                  <Link to="/progress-2" onClick={() => setMobileMenuOpen(false)}>
+                    <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-progress-2">
+                      <TrendingUp className="w-4 h-4" /> Progress 2
                     </Button>
                   </Link>
                 )}
