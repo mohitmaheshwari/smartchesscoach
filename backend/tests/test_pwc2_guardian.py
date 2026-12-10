@@ -250,3 +250,35 @@ def test_delivering_checkmate_is_worth_the_most_not_the_least(fen, uci, color):
     info = {"score": chess.engine.PovScore(chess.engine.Mate(0), not color)}
     assert fast_eval_service._white_pawns(info) == (
         100.0 if color == chess.WHITE else -100.0)
+
+
+@pytest.mark.parametrize("fen,san,color", [
+    # Qxd4 Bxh2+ wins the queen.
+    ("r2q1rk1/pp3ppp/2nbp3/8/3PB3/8/PP3PPP/R1BQ1RK1 b - - 0 13", "Nxd4", "black"),
+    # Kxe4 lets the pawn become a queen.
+    ("8/1p6/p2P2p1/2P2k1p/1P2Rb2/P7/6K1/7R w - - 1 37", "d7", "white"),
+    # Rxc1 Bxb5: queen for queen, and a rook already won.
+    ("r3r1k1/p4pp1/1p5p/1Q6/2b5/7P/PPq2PP1/2R2RK1 b - - 1 20", "Qxc1", "black"),
+    # The new queen was only ever a pawn.
+    ("1r4k1/P7/8/8/8/8/8/7K w - - 0 1", "a8=Q", "white"),
+])
+def test_no_warning_about_a_piece_that_cannot_be_taken_for_gain(monkeypatch, fen, san, color):
+    worse = -8.0 if color == "white" else 8.0
+    response = _run(monkeypatch, fen=fen, uci=chess.Board(fen).parse_san(san).uci(),
+                    color=color, engine=_engine(0.0, worse))
+    assert not _held(response)
+    assert "can be taken" not in str(response["coachingDecision"].get("text"))
+
+
+def test_a_forced_mate_is_named_before_a_lost_piece(monkeypatch):
+    fen = "r2q3r/ppp2kpp/2np4/b5N1/3Pn1b1/2P1B3/PP4PP/RN1Q1RK1 b - - 1 11"
+    uci = chess.Board(fen).parse_san("Kg6").uci()
+    response = _run(monkeypatch, fen=fen, uci=uci, color="black", engine=_engine(-1.0, 100.0))
+    assert _held(response)
+    assert response["coachingDecision"]["text"] == (
+        "Are you sure? After Kg6, your opponent can force checkmate. "
+        "Look again before you play it."
+    )
+    # No mate in it: the piece is the news.
+    response = _run(monkeypatch, fen=fen, uci=uci, color="black", engine=_engine(-1.0, 8.0))
+    assert "your bishop on g4 can be taken" in response["coachingDecision"]["text"]

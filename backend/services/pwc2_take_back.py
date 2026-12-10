@@ -12,26 +12,60 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import chess
 
-from services.caption_facts import _captured_value_for_legal_move
-from services.coach_move_answer import material_lost_on
+from services.caption_facts import (
+    _captured_value_for_legal_move,
+    _promotion_gain_for_move,
+    legal_exchange_gain,
+)
+from services.coach_move_answer import capture_backfires, material_lost_on
 
 # A piece for a pawn is a loss; a fair trade is not.
 A_PIECE = 200
 _MISTAKES = {"mistake", "blunder"}
 
 
+def _won_by(board: chess.Board, move: chess.Move) -> int:
+    return _captured_value_for_legal_move(board, move) + _promotion_gain_for_move(move)
+
+
+def _could_be_saved(board: chess.Board, square: chess.Square) -> bool:
+    """Had the student any move after which this piece is not simply lost?"""
+    for move in list(board.legal_moves):
+        after = board.copy(stack=False)
+        after.push(move)
+        stands = move.to_square if move.from_square == square else square
+        if material_lost_on(after, stands, _won_by(board, move)) < A_PIECE:
+            return True
+    return False
+
+
 def _what_took_it(player: Mapping[str, Any], reply: Mapping[str, Any]) -> Optional[str]:
     """"My pawn took your bishop on c4." when the move really lost it."""
     board = chess.Board(str(player.get("fen_before") or ""))
     move = board.parse_uci(str(player["uci"]))
-    won = _captured_value_for_legal_move(board, move) if board.is_capture(move) else 0
+    won = _won_by(board, move)
+    before = board.copy(stack=False)
     board.push(move)
     took = board.parse_uci(str(reply["uci"]))
     lost = board.piece_at(took.to_square)
-    if (lost is None or not board.is_capture(took) or lost.piece_type == chess.PAWN
-            or material_lost_on(board, took.to_square, won) < A_PIECE):
+    if lost is None or not board.is_capture(took) or lost.piece_type == chess.PAWN:
         return None
     mine = chess.piece_name(board.piece_type_at(took.from_square))
+    # It is my capture that counts, not the best one I had, and what the
+    # student can now take back, or a piece to take somewhere else.
+    after = board.copy(stack=False)
+    after.push(took)
+    back = 0
+    for m in list(after.legal_moves):
+        if after.is_capture(m):
+            gain = legal_exchange_gain(after, m.to_square, after.turn, first_move=m)
+            if m.to_square == took.to_square or gain >= A_PIECE:
+                back = max(back, gain)
+    stood = move.from_square if took.to_square == move.to_square else took.to_square
+    real = _won_by(board, took) - back - won
+    if (real < A_PIECE or capture_backfires(board, took, real, lost.color)
+            or not _could_be_saved(before, stood)):
+        return None
     return (f"My {mine} took your {chess.piece_name(lost.piece_type)} "
             f"on {chess.square_name(took.to_square)}.")
 
