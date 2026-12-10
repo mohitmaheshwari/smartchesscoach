@@ -140,8 +140,10 @@ def test_the_story_asks_about_the_move_it_showed_and_stops_there():
     story = p2.compose({"working_on": WORKING}, CAUSE, p2.moments_from([GAME], [ROW]))
     assert "Nf3" in story["ask"]["question"]
     assert story["ask"]["question"].count("?") == 1       # one question, not three
-    assert story["next"]["href"] == "/game/g1?move=2"
+    assert story["next"]["href"] == "/play-with-coach-2"
     assert "ask whether they can take it" in story["next"]["text"]
+    # The game is still one tap away, on the board itself.
+    assert story["moments"][story["show"]]["href"] == "/game/g1?move=2" 
 
 
 def test_the_shown_moment_is_pointed_at_from_the_words():

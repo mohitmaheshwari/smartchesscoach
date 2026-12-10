@@ -21,10 +21,12 @@ const STARTERS = {
 /**
  * `docked` (the new game screen): the box to ask in is always there, under the
  * coach's words, and the conversation opens above it. `quickAsks` are extra
- * one-tap questions: [{ label, onAsk, disabled }].
+ * one-tap questions: [{ label, onAsk, disabled }]. `onSpeak({ fen, loading,
+ * answer })` lets the coach answer the one-tap question in his own words above,
+ * like the others, instead of opening the conversation.
  */
 const CoachChat = ({
-  sessionId, open, onOpenChange, gameOver = false, won = false, fen, docked = false, quickAsks = [],
+  sessionId, open, onOpenChange, gameOver = false, won = false, fen, docked = false, quickAsks = [], onSpeak,
 }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -52,7 +54,7 @@ const CoachChat = ({
     }
   }, [open, docked]);
 
-  const ask = async (text) => {
+  const ask = async (text, spoken = false) => {
     const question = (text ?? input).trim();
     if (!question || sending) return;
     const asked = sessionId;
@@ -61,7 +63,8 @@ const CoachChat = ({
       .slice(-6)
       .map(({ role, content }) => ({ role, content }));
     setInput("");
-    if (docked) onOpenChange?.(true);
+    if (spoken) onSpeak({ fen, loading: true });
+    else if (docked) onOpenChange?.(true);
     setSending(true);
     setMessages((prev) => [...prev, { role: "user", content: question }]);
 
@@ -89,6 +92,7 @@ const CoachChat = ({
     if (sessionRef.current !== asked) return;
     setMessages((prev) => [...prev, reply]);
     setSending(false);
+    if (spoken) onSpeak({ fen, answer: reply.content });
   };
 
   const onKeyDown = (event) => {
@@ -222,7 +226,7 @@ const CoachChat = ({
                 </button>
               ))}
               {STARTERS[gameOver ? "over" : "playing"].slice(won ? 1 : 0, won ? 2 : 1).map((starter) => (
-                <button key={starter} type="button" className="pwc-room-chip" onClick={() => ask(starter)} data-testid="coach-chat-starter">
+                <button key={starter} type="button" className="pwc-room-chip" onClick={() => ask(starter, Boolean(onSpeak) && !gameOver)} disabled={sending} data-testid="coach-chat-starter">
                   {starter}
                 </button>
               ))}

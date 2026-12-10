@@ -673,6 +673,24 @@ async def get_coach_play_experience(
     return await build_experience_config(db, user.user_id)
 
 
+async def _review_of_this_game(session_id: str) -> Optional[str]:
+    """Where this coach game is reviewed, or None while it is not there yet.
+
+    The row is written when the game finishes (`coach_session_id` on `games`),
+    so this asks rather than assumes: a link to a review that does not exist
+    is worse than no link (ad, 10 Dec).
+    """
+    if db is None or not session_id:
+        return None
+    try:
+        game = await db.games.find_one(
+            {"coach_session_id": session_id}, {"_id": 0, "game_id": 1})
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach_play: no review for %s (%s)", session_id, str(exc)[:160])
+        return None
+    return f"/game/{game['game_id']}" if game and game.get("game_id") else None
+
+
 @router.get("/welcome")
 async def get_coach_welcome(user: User = Depends(get_current_user)):
     """What the coach says on the second page before a game; often nothing."""
@@ -1240,6 +1258,9 @@ async def get_coach_play_state(
                 from services.pwc2_good_move import good_move_for_player
 
                 state["session"]["good_move"] = good_move_for_player(session_doc)
+                from services.pwc2_take_back import take_back_offer
+
+                state["session"]["take_back"] = take_back_offer(session_doc)
         except Exception as _threat_error:
             logger.warning(f"coach threat failed: {_threat_error}")
 
@@ -7172,6 +7193,29 @@ async def request_unified_coach_help(
     return result
 
 
+@router.post("/take-back")
+async def take_back_last_move(
+    request: Dict = Body(...),
+    user: User = Depends(get_current_user),
+):
+    """Put the game back before the move that lost a piece. Page 2, once a game."""
+    from services.pwc2_take_back import take_back_change, take_back_offer
+
+    session_id = str(request.get("session_id") or "").strip()
+    session_doc = await db.coach_sessions.find_one(
+        {"session_id": session_id, "user_id": user.user_id}) if session_id else None
+    if not session_doc:
+        raise HTTPException(status_code=404, detail="Session not found")
+    offer = take_back_offer(session_doc)
+    if not offer or offer["fen"] != request.get("fen"):
+        raise HTTPException(status_code=409, detail="That move can't be taken back now.")
+    condition, change = take_back_change(session_doc)
+    result = await db.coach_sessions.update_one(condition, {"$set": change})
+    if not result.modified_count:
+        raise HTTPException(status_code=409, detail="That move can't be taken back now.")
+    return {"success": True, "current_fen": change["current_fen"]}
+
+
 @router.post("/intervention/revise")
 async def record_unified_intervention_revision(
     request: Dict = Body(...),
@@ -12484,6 +12528,7 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
 
             response["unified_summary"] = build_unified_postgame_summary(
                 session_doc=session,
+                review_href=await _review_of_this_game(session_id),
             )
         return response
 
@@ -12513,6 +12558,7 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
 
             response["unified_summary"] = build_unified_postgame_summary(
                 session_doc=session,
+                review_href=await _review_of_this_game(session_id),
             )
         return response
 

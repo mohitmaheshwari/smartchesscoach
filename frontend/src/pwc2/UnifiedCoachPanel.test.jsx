@@ -104,6 +104,23 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).toContain("Your move");
   });
 
+  test("a real loss names what took it and offers the move back", () => {
+    const onTakeBack = jest.fn();
+    const onPlayOn = jest.fn();
+    renderPanel({
+      takeBack: { text: "My pawn took your bishop on c4." }, onTakeBack, onPlayOn,
+      threat: "I'm attacking your knight on f3 now.",
+    });
+    expect(container.textContent).toContain("My pawn took your bishop on c4.");
+    expect(container.textContent).not.toContain("attacking your knight");
+    act(() => {
+      container.querySelector('[data-testid="unified-take-back"]').click();
+      container.querySelector('[data-testid="unified-play-on"]').click();
+    });
+    expect(onTakeBack).toHaveBeenCalledTimes(1);
+    expect(onPlayOn).toHaveBeenCalledTimes(1);
+  });
+
   test("what I could do is put right once I have moved", () => {
     const stripMoment = { text: "That lets me take your pawn on e4." };
     const mine = { move: "Nf3", uci: "g1f3", by: "player" };

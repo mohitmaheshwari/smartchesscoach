@@ -114,6 +114,11 @@ const UnifiedCoachPanel = ({
   // What the coach's last move threatens. It comes before anything else the
   // coach could say about the move the student made.
   threat,
+  // What the coach just won, with one chance to take the move back.
+  takeBack,
+  takeBackBusy,
+  onTakeBack,
+  onPlayOn,
   // Why the student's last move was good. Anything else the coach has to say
   // comes before it.
   goodMove,
@@ -177,6 +182,23 @@ const UnifiedCoachPanel = ({
             Play again
           </Button>
         )}
+        {/* The game he has just played. The panel already says "we can look
+            back over it together afterwards", and until now nothing here
+            did (ad, 10 Dec). The server sends this only once the review is
+            really written. */}
+        {unifiedSummary?.review?.href && (
+          <button
+            type="button"
+            className="pwc-room-small mt-3 w-full text-center underline underline-offset-4 hover:text-foreground"
+            data-testid="unified-review-this-game"
+            onClick={() => {
+              onPostgameAction?.("review_this_game");
+              navigate(unifiedSummary.review.href);
+            }}
+          >
+            {unifiedSummary.review.label || "Look at this game"}
+          </button>
+        )}
       </section>
     );
   }
@@ -205,7 +227,7 @@ const UnifiedCoachPanel = ({
   const verdictWords = myMoves <= 1 ? practiceVerdict?.coaching : null;
   const goal = practiceObjective?.objectiveKey && myMoves === 0
     ? practiceObjective : null;
-  const quiet = !stopping && !threat && !verdictWords && !goal && !goodMove && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
+  const quiet = !stopping && !takeBack && !threat && !verdictWords && !goal && !goodMove && !visibleMoment?.text && !helpAnswer?.answer && !helpLoading;
 
   return (
     <section
@@ -224,6 +246,17 @@ const UnifiedCoachPanel = ({
             </Button>
             <Button className="h-11" variant="outline" onClick={onPlayAnyway} data-testid="unified-play-anyway">
               Play it anyway
+            </Button>
+          </div>
+        </Speech>
+      ) : takeBack ? (
+        <Speech words={takeBack.text} after="Take that move back?" kind="stop">
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button className="h-11" onClick={onTakeBack} disabled={takeBackBusy} data-testid="unified-take-back">
+              Take it back
+            </Button>
+            <Button className="h-11" variant="outline" onClick={onPlayOn} disabled={takeBackBusy} data-testid="unified-play-on">
+              Play on
             </Button>
           </div>
         </Speech>

@@ -1254,8 +1254,15 @@ def _closing_words(
 def build_unified_postgame_summary(
     *,
     session_doc: Mapping[str, Any],
+    review_href: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Project one honest postgame story from stored canonical evidence."""
+    """Project one honest postgame story from stored canonical evidence.
+
+    `review_href` is this game's own review, and only the caller can know it:
+    the row is written when the game is finished, so the page offers the link
+    when it is really there and says nothing when it is not (ad, 10 Dec).
+    """
+    review = {"label": "Look at this game", "href": review_href} if review_href else None
     coaching_context = student_view_of_context(
         session_doc.get("coaching_context")
     ) or {}
@@ -1271,8 +1278,9 @@ def build_unified_postgame_summary(
             "turning_point": None,
             "next_action": {
                 "label": "Review the game",
-                "href": "/lab",
+                "href": review_href or "/lab",
             },
+            "review": review,
             "evidence": {
                 "verified_moments": 0,
                 "focus_moments": 0,
@@ -1307,8 +1315,11 @@ def build_unified_postgame_summary(
         ),
         "next_action": {
             "label": str(next_action.get("label") or "Review the game"),
-            "href": str(next_action.get("href") or "/lab"),
+            "href": str(next_action.get("href") or review_href or "/lab"),
         },
+        # Beside whatever the plan says to do next, the game he has just
+        # played. Absent when it has not been written yet.
+        "review": review,
         "evidence": {
             "verified_moments": len(decisions),
             "focus_moments": focus_moments,

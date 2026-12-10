@@ -16,7 +16,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { API } from "@/App";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { MOTIVATIONS, MOTIVATION_QUESTION } from "@/lib/coachingMotivations";
@@ -35,6 +35,7 @@ import StartScene from "@/components/firstLesson/StartScene";
 
 export default function ActivationHub({ startAt = "welcome" }) {
   const navigate = useNavigate();
+  const cameFrom = useLocation().state?.from || "";
   const [me, setMe] = useState(null);
   const [lesson, setLesson] = useState(null); // null until we know where to open
   const leaving = useRef(false);
@@ -131,7 +132,8 @@ export default function ActivationHub({ startAt = "welcome" }) {
   const openGame = () => finish(`/game/${lesson.gameId}`, "first_game");
   const skip = () => {
     track(ANALYTICS_EVENTS.ONBOARDING_INTRO_SKIPPED, { state: lesson.scene });
-    leave("/home");
+    // They asked for a game and were sent here first: skipping gives it to them.
+    leave(cameFrom.startsWith("/play-with-coach") ? cameFrom : "/home");
   };
 
   const onConnected = async (got, accounts, say) => {

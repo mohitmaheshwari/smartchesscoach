@@ -77,7 +77,7 @@ def test_a_piece_i_had_to_move():
     # 4.c3 5.d4 attacks the bishop on c5, and it goes.
     board = chess.Board("r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R w KQkq - 1 5")
     found = good_move(board, board.parse_san("b4"), chess.Move.from_uci("c5b6"))
-    assert found == ("attack", "You attacked my bishop, so I had to move it.")
+    assert found == ("attack", "You attacked my bishop, so I moved it.")
 
 
 def test_nothing_is_said_that_my_reply_made_untrue():
@@ -111,3 +111,67 @@ def test_no_words_over_another_position():
     doc = session(["e4", "e5"])
     doc["current_fen"] = chess.STARTING_FEN
     assert good_move_for_player(doc) is None
+
+
+# From 103 of its sentences read against the board: thirteen were false or misleading.
+
+def about(fen, san, reply, *more):
+    board = chess.Board(fen)
+    move = board.parse_san(san)
+    after = board.copy()
+    after.push(move)
+    return good_move(board, move, after.parse_san(reply), *more)
+
+
+def test_silent_about_the_move_before_when_i_have_just_taken_something():
+    # I took on e5, they took back, and I have just taken their queen.
+    queens = "rnbq1rk1/ppp2pbp/5np1/4p3/2P5/2N2NP1/PP2PPBP/R1BQK2R w KQ - 0 8"
+    assert about(queens, "Nxe5", "Qxd1+", chess.E5) is None
+    # The bishop comes out, and I take the knight beside it.
+    knight = "rnbqkb1r/ppp2pp1/5n1p/3p2B1/3P4/5N2/PPP1QPPP/RN2KB1R b KQkq - 1 6"
+    assert about(knight, "Be7", "Bxf6") is None
+
+
+def test_nothing_is_won_when_i_take_as_much():
+    # The king takes my pawn, and my rook takes one of theirs.
+    assert about("8/p1p2k2/1p6/3P4/1BP5/5p2/P4Kr1/4R3 w - - 2 43", "Kxf3", "Rxa2") is None
+    # I had just taken a rook; now they take a pawn, and my rook moves away.
+    earlier = chess.Board("2kr4/pp1b1pRp/2p1pn1b/3pN3/3P3P/2NBP3/PPP2P2/2K4R b - - 0 17")
+    now = earlier.copy()
+    now.push_san("Bxg7")
+    found = about(now.fen(), "Nxf7", "Rf8", chess.G7, earlier)
+    assert found[0] != "won" and "nothing of mine" not in found[1]
+
+
+def test_a_pawn_i_take_next_wins_nothing():
+    gambit = "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2"
+    assert about(gambit, "dxc4", "e4") is None
+
+
+def test_a_piece_taken_for_nothing_is_still_said():
+    board = "r4rk1/pp3ppp/3bp3/5n2/4B2q/6P1/PP3P1P/R1BQ1RK1 b - - 0 16"
+    assert about(board, "Qxe4", "f3") == (
+        "won", "You took my bishop, and nothing of mine could take back.")
+
+
+def test_a_king_out_of_check_attacks_nothing():
+    # Their queen attacked mine, and the knight, before my check.
+    assert about("2r1r3/3n1Rkp/pp4pN/2p1q1Q1/2Pp4/3P3P/PP4P1/R5K1 b - - 0 29", "Kh8", "Qh4") is None
+    assert about("2r2rk1/pb3ppB/4pb2/1p2N3/3q4/8/PP3PPP/RQ2K2R b KQ - 0 18", "Kh8", "Nf3") is None
+
+
+def test_a_piece_that_moved_and_still_hangs():
+    assert about("r3r1k1/1p3p1p/pbnP1q2/6p1/QP1p4/3R3P/P4PPB/5RK1 b - - 5 23", "Ne5", "Rf3") is None
+
+
+def test_saved_by_their_own_move_and_nothing_else_lost():
+    # The queen gives itself up with check, and I take it.
+    assert about("8/1p3Q1p/p5pk/2PP4/1P1b4/P5qb/6B1/2R2R1K w - - 1 30", "Qf4+", "Qxf4") is None
+    # My bishop attacked the knight and the rook: only the knight got away.
+    both = "2rr2k1/pp3ppp/2q1p3/6B1/3b2Pn/1P3P2/P3Q2P/1R3R1K b - - 2 23"
+    assert about(both, "Ng6", "a3") is None
+
+
+def test_castling_with_my_queen_gone():
+    assert about("rnb2rk1/pp3pbp/2p2np1/4N3/2P5/6P1/PP2PPBP/R1BNK2R w KQ - 0 10", "O-O", "Nbd7") == (
+        "castled", "You castled, so your rook comes closer to the middle.")
