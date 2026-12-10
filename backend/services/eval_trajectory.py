@@ -17,28 +17,33 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 
-# eval is stored as pawns in stockfish_analysis.move_evaluations
-# (e.g. 0.46 = +46cp = white advantage of ~half a pawn). We convert
-# to centipawns inside the helper so callers get familiar units.
+# Stored game reviews hold whole centipawns; Play with Coach passes pawns
+# (0.46). detect_trajectory reads which one it was given.
 LOSING_THRESHOLD_CP = 150       # eval <= -150cp (= 1.5 pawns down) counts as "losing"
 LOOKBACK_USER_MOVES = 3         # require N consecutive user moves all losing
 MIN_USER_MOVE_INDEX = 6         # don't fire before move 6 (not enough history)
 
 
-def _eval_to_cp(eval_value: Any) -> Optional[int]:
-    """Normalize eval to centipawns. Stockfish stores in pawns
-    (-3.5 to +3.5 typical) but mate-territory values can be very
-    large numbers. Returns None when the value isn't numeric."""
+# "This spot got hard a few moves ago" is only true of a few moves.
+A_FEW_MOVES = 6
+
+
+def _in_pawns(move_evaluations: List[Dict[str, Any]]) -> bool:
+    """Centipawns are whole numbers, so one fraction means pawns. Guessing from
+    the size of each number read -6 centipawns as six pawns behind."""
+    values = [m.get("eval_before") for m in move_evaluations]
+    return any(isinstance(v, float) and not v.is_integer() for v in values)
+
+
+def _eval_to_cp(eval_value: Any, pawns: bool) -> Optional[int]:
+    """Normalize eval to centipawns. None when the value isn't numeric."""
     if eval_value is None:
         return None
     try:
         v = float(eval_value)
     except (TypeError, ValueError):
         return None
-    # Heuristic: if abs(v) > 100 it's already in centipawns; else pawns.
-    if abs(v) > 100:
-        return int(round(v))
-    return int(round(v * 100))
+    return int(round(v * 100)) if pawns else int(round(v))
 
 
 def detect_trajectory(
@@ -85,10 +90,11 @@ def detect_trajectory(
 
     # Pull the eval_before values for the last LOOKBACK_USER_MOVES
     # entries strictly before current_idx.
+    pawns = _in_pawns(move_evaluations)
     recent: List[Tuple[int, int]] = []  # (move_number, user_eval_cp)
     for i in range(current_idx - LOOKBACK_USER_MOVES, current_idx):
         m = move_evaluations[i]
-        cp = _eval_to_cp(m.get("eval_before"))
+        cp = _eval_to_cp(m.get("eval_before"), pawns)
         if cp is None:
             return result  # missing eval → can't decide; stay False
         user_cp = cp if user_is_white else -cp
@@ -101,7 +107,7 @@ def detect_trajectory(
     losing_since = recent[0][0]
     for i in range(current_idx - LOOKBACK_USER_MOVES - 1, -1, -1):
         m = move_evaluations[i]
-        cp = _eval_to_cp(m.get("eval_before"))
+        cp = _eval_to_cp(m.get("eval_before"), pawns)
         if cp is None:
             break
         user_cp = cp if user_is_white else -cp
@@ -112,5 +118,6 @@ def detect_trajectory(
 
     return {
         "position_was_already_losing": True,
-        "losing_since_move": losing_since,
+        "losing_since_move": (
+            losing_since if current_move_number - losing_since <= A_FEW_MOVES else None),
     }

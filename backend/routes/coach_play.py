@@ -9222,7 +9222,7 @@ def _build_enriched_coach_move_evaluations(move_history: list, user_color: str):
     reuses the depth-12 live evals. See docs/pwc_live_analysis_reuse_scope.md.
     """
     from analysis_interpreter import enrich_with_cognitive_gaps
-    from services.coach_game_scores import student_loss, white_scores
+    from services.coach_game_scores import student_loss, white_centipawns
     from stockfish_service import calculate_accuracy
 
     move_evaluations = []
@@ -9230,13 +9230,9 @@ def _build_enriched_coach_move_evaluations(move_history: list, user_color: str):
         if not isinstance(m, dict):
             continue
         is_user = m.get("by") == "player"
-        scores = white_scores(m, user_color) if is_user else None
+        scores = white_centipawns(m, user_color) if is_user else None
         has_eval = scores is not None
-        # Missing evals (the live session keeps none for the coach's moves)
-        # become level: downstream position-context classification can't
-        # handle None, and these moves carry cp_loss=0 so they are never
-        # classified as a user gap anyway.
-        eb, ea = scores or (0.0, 0.0)
+        eb, ea = scores or (0, 0)
         move_evaluations.append({
             "move": m.get("move"),
             "move_uci": m.get("uci", ""),
@@ -9246,14 +9242,31 @@ def _build_enriched_coach_move_evaluations(move_history: list, user_color: str):
             "is_user_move": is_user,
             "is_opponent_move": not is_user,
             # White's side and centipawns, like an imported game's rows.
-            "eval_before": int(round(eb * 100)),
-            "eval_after": int(round(ea * 100)),
+            "eval_before": eb,
+            "eval_after": ea,
             "has_eval": has_eval,
             "cp_loss": (student_loss(m) or 0) if has_eval else 0,
             "best_move": m.get("best_move"),
             "evaluation": m.get("evaluation"),
             "threat": m.get("threat"),
         })
+
+    # The live session keeps no score for the coach's moves, and a made-up
+    # level one between two real ones reads as the game swinging twice. It is
+    # where the student's last move left it, and where their next one found it.
+    for i, row in enumerate(move_evaluations):
+        if row["has_eval"]:
+            continue
+        last, following = (
+            move_evaluations[j] if 0 <= j < len(move_evaluations)
+            and move_evaluations[j]["has_eval"] else None
+            for j in (i - 1, i + 1)
+        )
+        if last or following:
+            row["eval_before"] = (last["eval_after"] if last
+                                  else following["eval_before"])
+            row["eval_after"] = (following["eval_before"] if following
+                                 else row["eval_before"])
 
     # Shared enrichment — tags cognitive_gap on every move in place.
     enrich_with_cognitive_gaps(move_evaluations, user_color)
@@ -9393,10 +9406,10 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
         mistakes = 0
         total_cp_loss = 0
 
-        from services.coach_game_scores import student_loss, white_scores
+        from services.coach_game_scores import student_loss, white_centipawns
 
         for m in user_moves_only:
-            scores = white_scores(m, user_color)
+            scores = white_centipawns(m, user_color)
             if scores is None:
                 continue
             cp_loss = student_loss(m) or 0
@@ -9410,8 +9423,8 @@ async def _promote_session_to_game(db, session_id: str, user_id: str):
             move_evaluations.append({
                 "move": m.get("move"),
                 "move_number": move_history.index(m) // 2 + 1,
-                "eval_before": int(round(scores[0] * 100)),
-                "eval_after": int(round(scores[1] * 100)),
+                "eval_before": scores[0],
+                "eval_after": scores[1],
                 "cp_loss": cp_loss,
                 "best_move": m.get("best_move"),
                 "fen_before": m.get("fen_before", ""),
@@ -10325,7 +10338,9 @@ async def _process_move_and_respond_inner(
         move_history = session_doc.get("move_history", [])
         # Index of the entry this block enriches, so the write below can target
         # that element's fields instead of replacing the whole array.
-        from services.coach_game_scores import student_loss, white_scores
+        from services.coach_game_scores import (
+            student_loss, white_centipawns, white_scores,
+        )
 
         _eval_index = -1
         for i in range(len(move_history) - 1, -1, -1):
@@ -10596,11 +10611,9 @@ async def _process_move_and_respond_inner(
             _eval_after_cp = None
             try:
                 # White's side, like the game review this layer comes from.
-                _white_before, _white_after = white_scores(
+                _eval_before_cp, _eval_after_cp = white_centipawns(
                     {**analysis, "move": user_move}, user_color
                 ) or (0, 0)
-                _eval_before_cp = int(round(_white_before * 100))
-                _eval_after_cp = int(round(_white_after * 100))
             except (TypeError, ValueError):
                 pass
 
@@ -10613,7 +10626,8 @@ async def _process_move_and_respond_inner(
             # since move_history alternates user/opp from move 1).
             _user_evals: List[Dict[str, Any]] = []
             for _idx, _m in enumerate(session_doc.get("move_history") or []):
-                _scores = white_scores(_m, user_color)
+                # Whole centipawns: what reads this tells the two apart.
+                _scores = white_centipawns(_m, user_color)
                 if _scores is None:
                     continue  # skip opp moves (PWC only evals user moves)
                 _eb, _ea = _scores
@@ -10625,8 +10639,8 @@ async def _process_move_and_respond_inner(
             # Synthetic entry for the current move (not yet in move_history).
             _user_evals.append({
                 "move_number": move_number,
-                "eval_before": (_eval_before_cp / 100.0) if _eval_before_cp is not None else None,
-                "eval_after": (_eval_after_cp / 100.0) if _eval_after_cp is not None else None,
+                "eval_before": _eval_before_cp,
+                "eval_after": _eval_after_cp,
             })
 
             _v5_block = v5_teaching_decision_for_live_move(

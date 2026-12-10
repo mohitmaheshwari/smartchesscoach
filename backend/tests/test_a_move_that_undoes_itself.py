@@ -164,4 +164,4 @@ class TestWhyItCannotStayThere:
         said = _say_the_move_is_undone(
             move_is_undone(FRENCH, "Qh4", FRENCH_LINE), False, [])
         assert "chases" not in said
-        assert "comes straight back to d8" in said
+        assert "was better on d8" in said

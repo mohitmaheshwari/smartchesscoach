@@ -342,9 +342,20 @@ def _r06_trigger(f):
 
 
 def _r06_render(f):
-    cap = render_rule("R06_check_plain", {
-        "played_san": _played(f),
-    }) or ""
+    cap = render_rule("R06_check_plain", {"played_san": _played(f)}) or ""
+    try:
+        import chess as _chess
+        from services.caption_facts import ways_out_of_check
+        ways = ways_out_of_check(_chess.Board(f["fen_after"]))
+    except (ImportError, KeyError, TypeError, ValueError):
+        ways = []
+    if ways:
+        # Only what is there: a check from next to the king cannot be blocked.
+        yours = f.get("mover_is_user") is False
+        who = "You" if yours else "They"
+        ways = [w.replace("the king", "your king" if yours else "their king") for w in ways]
+        said = ", ".join(ways[:-1]) + " or " + ways[-1] if ways[1:] else ways[0]
+        cap = f"{cap} {who} have to {said}."
     return CaptionOutput(
         cap,
         highlight_squares=[f.get("target_square", "")] if f.get("target_square") else [],

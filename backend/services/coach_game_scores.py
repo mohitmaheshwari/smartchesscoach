@@ -69,6 +69,16 @@ def white_scores(
     return white_side(scores[0], user_color), white_side(scores[1], user_color)
 
 
+def white_centipawns(
+    entry: Mapping[str, Any], user_color: Any,
+) -> Optional[Tuple[int, int]]:
+    """`white_scores` as a saved game holds them: whole centipawns."""
+    scores = white_scores(entry, user_color)
+    if scores is None:
+        return None
+    return int(round(scores[0] * 100)), int(round(scores[1] * 100))
+
+
 def student_loss(entry: Mapping[str, Any]) -> Optional[int]:
     """What the move cost the student, in centipawns. None when not known."""
     scores = student_scores(entry)

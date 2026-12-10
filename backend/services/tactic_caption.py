@@ -146,7 +146,9 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
     elif motif in ("forced_mate", "back_rank_mate"):
         how = " on the back rank" if motif == "back_rank_mate" else ""
         check = " with check" if tafter.is_check() else ""
-        body = f"{own} {mover_piece} comes to {to}{check}, and mate{how} cannot be stopped"
+        body = (f"{own} {mover_piece} comes to {to}, and it is checkmate{how}"
+                if tafter.is_checkmate() else
+                f"{own} {mover_piece} comes to {to}{check}, and mate{how} cannot be stopped")
         arrows = [_arrow(frm, to, "blue" if reader_plays_it else "red")]
     elif motif == "discovered_attack":
         slider_sq = facts.get("slider_square")

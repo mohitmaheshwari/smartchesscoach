@@ -397,7 +397,7 @@ class TestBuildInstructionVerdict:
         assert "hanging on move 14" in verdict["message"]
         assert "Same instruction next game" in verdict["message"]
 
-    def test_simple_hang_zero_matches_says_no_hang_detected_not_followed(self):
+    def test_simple_hang_with_nothing_found_says_nothing_about_the_game(self):
         sb = {
             "instruction_id": "inst_1",
             "instruction_text": "Before every move, ask: can this piece be taken?",
@@ -406,19 +406,29 @@ class TestBuildInstructionVerdict:
             "events": [],
         }
         verdict = build_instruction_verdict(sb)
-        assert verdict["outcome"] == "no_hang_detected"
-        # The exact honesty bar the review set: must say "detected," never "followed."
-        assert "no hang detected" in verdict["message"].lower()
-        assert "followed" not in verdict["message"].lower()
-        assert "checked" not in verdict["message"].lower()
+        # This reader only sees the square a piece moved to, so finding no hang
+        # is not evidence that there was none.
+        assert verdict["has_measured_outcome"] is False
+        assert "outcome" not in verdict
+        assert verdict["message"] == sb["instruction_text"]
+
+    def test_a_sound_sacrifice_is_not_a_hang(self):
+        sb = {
+            "instruction_id": "i", "instruction_text": "x",
+            "focus_subtype": "simple_hang", "matched_moments": 2,
+            "events": [{"move_number": 9, "outcome": "handled"},
+                       {"move_number": 11, "outcome": "partial"}],
+        }
+        assert build_instruction_verdict(sb)["message"] == "x"
 
     def test_simple_hang_missing_move_number_omits_clause_gracefully(self):
         sb = {
             "instruction_id": "inst_1", "instruction_text": "x",
             "focus_subtype": "simple_hang", "matched_moments": 1,
-            "events": [{"move": "Qd5"}],  # no move_number key
+            "events": [{"move": "Qd5", "outcome": "missed"}],  # no move_number key
         }
         verdict = build_instruction_verdict(sb)
+        assert verdict["outcome"] == "missed"
         assert "on move" not in verdict["message"]
 
     def test_exact_destination_safety_verdict_is_measured(self):
@@ -433,6 +443,49 @@ class TestBuildInstructionVerdict:
         assert verdict["has_measured_outcome"] is True
         assert verdict["outcome"] == "missed"
         assert "could be taken on move 9" in verdict["message"]
+
+    EXACT = {
+        "focus_topic": "piece_safety", "focus_subtype": "destination_safety_exact",
+        "instruction_id": "i", "instruction_text": "Can they take it?",
+    }
+    # Nxe5 takes a knight and can be taken back: an even trade.
+    TRADE = {
+        "by": "player", "move": "Nxe5", "uci": "f3e5",
+        "eval_before": 0.2, "eval_after": 0.2,
+        "fen_before": "r1bqkbnr/pppp1ppp/2n5/4n3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 4",
+    }
+    # Qh5 walks onto a square the f6 knight covers.
+    LOSS = {
+        "by": "player", "move": "Qh5", "uci": "d1h5",
+        "eval_before": 0.3, "eval_after": -8.0,
+        "fen_before": "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3",
+    }
+
+    def _verdict(self, *moves):
+        return build_instruction_verdict(
+            rebuild_scoreboard_from_history(self.EXACT, list(moves), "white"))
+
+    def test_a_piece_moved_safely_is_praised_not_blamed(self):
+        verdict = self._verdict(self.TRADE)
+        assert verdict["outcome"] == "handled"
+        assert verdict["message"].startswith("Every time you moved a piece")
+        assert "could be taken on move" not in verdict["message"]
+
+    def test_the_lost_piece_is_the_one_named(self):
+        verdict = self._verdict(self.TRADE, {"by": "coach"}, self.LOSS)
+        assert verdict["outcome"] == "missed"
+        assert "could be taken on move 2" in verdict["message"]
+
+    def test_nothing_is_said_when_it_cannot_be_proved(self):
+        # Given up for something better; a move that was never read; no piece
+        # ever moved where it could be taken; a score saved before this rule.
+        given_up = dict(self.LOSS, eval_after=0.3)
+        unread = dict(self.TRADE, eval_after=None)
+        for moves in ([self.TRADE, given_up], [self.TRADE, unread], []):
+            assert self._verdict(*moves)["message"] == "Can they take it?", moves
+        old = dict(self.EXACT, matched_moments=1,
+                   events=[{"move_number": 7, "outcome": "handled"}])
+        assert build_instruction_verdict(old)["message"] == "Can they take it?"
 
 
 class _FakeSessionsCollection:
@@ -496,7 +549,7 @@ class TestTwoConsecutiveSessionsIntegration:
             "user_id": "user_real_123",
             "status": "completed",
             "ended_at": "2026-08-07T10:00:00+00:00",
-            "result": "user_won",
+            "result": "win",
             "mission_scoreboard": {
                 "instruction_id": self.FOCUS["instruction_id"],
                 "matched_moments": 2, "handled_correctly": 2, "handled_incorrectly": 0,
@@ -512,6 +565,49 @@ class TestTwoConsecutiveSessionsIntegration:
         assert "Same instruction as last time" in greeting["text"]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("board, says", [
+        # Only hangs are ever counted for this focus: 0 of 1 was not a score.
+        ({"focus_subtype": "simple_hang", "matched_moments": 1,
+          "events": [{"outcome": "handled"}]}, "you won."),
+        ({"focus_subtype": "simple_hang", "matched_moments": 1,
+          "events": [{"outcome": "missed"}]}, "Last game, you left a piece hanging."),
+        ({"focus_subtype": "destination_safety_exact", "matched_moments": 2,
+          "moves_not_read": 0, "events": [
+              {"outcome": "handled", "safe": True},
+              {"outcome": "handled", "safe": True}]}, "won your opponent nothing."),
+        ({"focus_subtype": "destination_safety_exact", "matched_moments": 2,
+          "moves_not_read": 0, "events": [
+              {"outcome": "handled", "safe": True}, {"outcome": "missed"}]},
+         "Last game, you moved a piece where it could be taken."),
+        # Saved before the safe squares were recorded.
+        ({"focus_subtype": "destination_safety_exact", "matched_moments": 2,
+          "events": [{"outcome": "handled"}]}, "you won."),
+        ({"focus_subtype": "ignored_king_attack", "matched_moments": 9,
+          "handled_correctly": 3, "events": [{"outcome": "missed"}]}, "you won."),
+        ({}, "you won."),
+    ])
+    async def test_the_greeting_says_only_what_last_game_proved(self, board, says):
+        db = _TwoSessionFakeDB(self.FOCUS, {"role": "admin"}, [{
+            "user_id": "user_real_123", "status": "completed", "result": "win",
+            "ended_at": "2026-08-07T10:00:00+00:00", "mission_scoreboard": board,
+        }])
+        text = (await build_session_greeting(db, "user_real_123"))["text"]
+        assert says in text
+        assert "focus moments" not in text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("result, says", [
+        ("win", "you won"), ("loss", "you lost"), ("draw", "you drew"),
+        ("ongoing", None), (None, None)])
+    async def test_the_greeting_knows_how_last_game_ended(self, result, says):
+        db = _TwoSessionFakeDB(self.FOCUS, {"role": "admin"}, [{
+            "user_id": "user_real_123", "status": "completed", "result": result,
+            "ended_at": "2026-08-07T10:00:00+00:00"}])
+        text = (await build_session_greeting(db, "user_real_123"))["text"]
+        assert "game ended" not in text
+        assert (says in text) if says else ("Last time" not in text)
+
+    @pytest.mark.asyncio
     async def test_session_two_greeting_not_carried_forward_when_instruction_differs(self, monkeypatch):
         # Session one was under a DIFFERENT (now-resolved) instruction --
         # the current one must NOT be framed as carried forward.
@@ -520,7 +616,7 @@ class TestTwoConsecutiveSessionsIntegration:
             "user_id": "user_real_123",
             "status": "completed",
             "ended_at": "2026-08-01T10:00:00+00:00",
-            "result": "user_won",
+            "result": "win",
             "mission_scoreboard": {"instruction_id": "inst_some_other_old_one"},
         }
         db = _TwoSessionFakeDB(self.FOCUS, {"role": "admin"}, [session_one])

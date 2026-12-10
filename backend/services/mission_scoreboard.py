@@ -327,6 +327,7 @@ def update_scoreboard(
     # a MISTAKE (cp_loss >= 100) played FAST (<3s) is the impulse signal.
     # No need for critical-moment complexity gating; the mistake itself
     # is the evidence that thinking would have helped.
+    safe: Optional[bool] = None
     if (
         focus_topic == "piece_safety"
         and scoreboard.get("focus_subtype") == "destination_safety_exact"
@@ -340,6 +341,10 @@ def update_scoreboard(
         })
         handled = exact_fact.get("outcome") == "handled"
         missed = exact_fact.get("outcome") == "miss"
+        # "Handled" also covers a piece given up for something better. Safe is
+        # stricter: taking it wins the opponent nothing.
+        loss = exact_fact.get("net_material_loss_cp")
+        safe = isinstance(loss, (int, float)) and loss <= 0
     elif focus_topic == "time_management":
         handled = (time_spent_seconds is not None and time_spent_seconds >= 5)
         missed = (time_spent_seconds is not None and time_spent_seconds < 3
@@ -357,13 +362,16 @@ def update_scoreboard(
     else:
         outcome = "partial"
 
-    scoreboard.setdefault("events", []).append({
+    event = {
         "move_number": move_number,
         "move": move_san,
         "cp_loss": round(cp_loss, 1),
         "outcome": outcome,
         "time_spent": time_spent_seconds,
-    })
+    }
+    if safe is not None:
+        event["safe"] = safe
+    scoreboard.setdefault("events", []).append(event)
     return scoreboard
 
 
@@ -395,6 +403,7 @@ def rebuild_scoreboard_from_history(
         "handled_correctly": 0,
         "handled_incorrectly": 0,
         "events": [],
+        "moves_not_read": 0,
         # Sprint 2 (docs/one_surviving_instruction_scope.md, Correction #3):
         # this rebuild used to silently drop any key not in this dict --
         # confirmed the exact regression that would erase instruction_id/
@@ -410,6 +419,8 @@ def rebuild_scoreboard_from_history(
         if not isinstance(m, dict) or m.get("by") != "player":
             continue
         cp_loss = student_loss(m)
+        if cp_loss is None or not m.get("fen_before") or not m.get("uci"):
+            rebuilt["moves_not_read"] += 1
         if cp_loss is None:
             continue
         update_scoreboard(
@@ -424,6 +435,33 @@ def rebuild_scoreboard_from_history(
             time_spent_seconds=m.get("time_spent"),
         )
     return rebuilt
+
+
+def proved_focus_events(
+    mission_scoreboard: Optional[Dict[str, Any]],
+) -> tuple[Optional[str], list]:
+    """What one game's scoreboard proves: ("missed", those moments),
+    ("handled", all the moments), or (None, []) when it proves neither.
+
+    The one reader of good and bad moments. A focus moment by itself is only a
+    chance, and the moments another focus counts are guesses about the position.
+    """
+    sb = mission_scoreboard or {}
+    subtype = sb.get("focus_subtype")
+    if subtype not in ("simple_hang", "destination_safety_exact"):
+        return None, []
+    events = [e for e in (sb.get("events") or []) if isinstance(e, dict)]
+    missed = [e for e in events if e.get("outcome") == "missed"]
+    if missed:
+        return "missed", missed
+    if (
+        subtype == "destination_safety_exact"
+        and events
+        and sb.get("moves_not_read") == 0
+        and all(e.get("safe") is True for e in events)
+    ):
+        return "handled", events
+    return None, []
 
 
 def build_instruction_verdict(mission_scoreboard: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -442,17 +480,15 @@ def build_instruction_verdict(mission_scoreboard: Optional[Dict[str, Any]]) -> O
     unit tested without importing a route module that initializes a
     live Stockfish engine at import time.
 
-    Honest framing, not an overclaim: is_focus_moment() for simple_hang
-    only ever returns True when a real SEE-verified hang occurred, so
-    matched_moments > 0 means "at least one real hang happened" -- it
-    does NOT mean "checked every move and N were unsafe," and a count of
-    0 does NOT mean "correctly checked every move all game," only that
-    no hang was DETECTED. Reviewer's own suggested fix, applied: label
-    the zero case "no hang detected," never "instruction followed."
-    Only simple_hang gets a specific behavioral claim -- V1 only
-    board-verifies that one subtype (is_focus_moment above); every other
-    piece_safety subtype gets the instruction text with no verdict
-    claim, honestly reflecting that nothing was actually measured.
+    Proved, or nothing. A focus moment is a chance to get it right, not a
+    mistake: every piece moved where it could be taken is one, the safe ones
+    included. So blame needs a moment that was recorded as missed (the exchange
+    loses the piece and the engine agrees it cost something), and praise needs
+    every such square to be proved safe in a game read from start to finish.
+    Anything else repeats the instruction and says nothing about the game.
+
+    Only these two piece-safety subtypes are board-verified; every other one
+    gets the instruction text alone.
     """
     sb = mission_scoreboard or {}
     instruction_id = sb.get("instruction_id")
@@ -460,47 +496,41 @@ def build_instruction_verdict(mission_scoreboard: Optional[Dict[str, Any]]) -> O
     if not instruction_id or not instruction_text:
         return None
 
-    subtype = sb.get("focus_subtype")
-    matched = sb.get("matched_moments", 0)
-
-    if subtype not in ("simple_hang", "destination_safety_exact"):
-        return {
-            "instruction_id": instruction_id,
-            "instruction_text": instruction_text,
-            "has_measured_outcome": False,
-            "message": instruction_text,
-        }
-
-    if matched > 0:
-        first_event = next(iter(sb.get("events") or []), None)
-        move_number = first_event.get("move_number") if first_event else None
-        move_clause = f" on move {move_number}" if move_number else ""
-        return {
-            "instruction_id": instruction_id,
-            "instruction_text": instruction_text,
-            "has_measured_outcome": True,
-            "outcome": "missed",
-            "matched_moments": matched,
-            "message": (
-                f"The piece you moved could be taken{move_clause}. "
-                f"Same instruction next game: {instruction_text}"
-                if subtype == "destination_safety_exact"
-                else f"A piece was left hanging{move_clause}. Same instruction next game: {instruction_text}"
-            ),
-        }
-
-    return {
+    outcome, moments = proved_focus_events(sb)
+    verdict: Dict[str, Any] = {
         "instruction_id": instruction_id,
         "instruction_text": instruction_text,
-        "has_measured_outcome": True,
-        "outcome": "no_hang_detected",
-        "matched_moments": 0,
-        "message": (
-            f"No destination-safety miss detected this game. Same instruction next game: {instruction_text}"
-            if subtype == "destination_safety_exact"
-            else f"No hang detected this game. Same instruction next game: {instruction_text}"
-        ),
+        "has_measured_outcome": False,
+        "message": instruction_text,
     }
+    if outcome == "missed":
+        move_number = moments[0].get("move_number")
+        move_clause = f" on move {move_number}" if move_number else ""
+        what = (
+            "The piece you moved could be taken"
+            if sb.get("focus_subtype") == "destination_safety_exact"
+            else "A piece was left hanging"
+        )
+        verdict.update(
+            has_measured_outcome=True,
+            outcome="missed",
+            matched_moments=len(moments),
+            message=(
+                f"{what}{move_clause}. "
+                f"Same instruction next game: {instruction_text}"
+            ),
+        )
+    elif outcome == "handled":
+        verdict.update(
+            has_measured_outcome=True,
+            outcome="handled",
+            matched_moments=len(moments),
+            message=(
+                "Every time you moved a piece where it could be taken, taking "
+                "it won your opponent nothing. That is what you are working on."
+            ),
+        )
+    return verdict
 
 
 async def compute_today_focus_count(db, user_id: str, focus_topic: str, dominant_subtype: Optional[str]) -> int:

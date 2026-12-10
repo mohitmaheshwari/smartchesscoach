@@ -75,11 +75,11 @@ def _build_move_evaluations(
     moves. For coach moves, eval fields are absent — V5 looks up evals
     by fen_before so the missing-eval case becomes 'no cp_loss
     available', which V5 already handles (defaults to 0)."""
-    from services.coach_game_scores import student_loss, white_scores
+    from services.coach_game_scores import student_loss, white_centipawns
 
     out: List[Dict[str, Any]] = []
     for i, m in enumerate(move_history):
-        scores = white_scores(m, user_color)
+        scores = white_centipawns(m, user_color)
         entry: Dict[str, Any] = {
             "move_number": (i // 2) + 1,
             "move": m.get("move"),
@@ -88,8 +88,7 @@ def _build_move_evaluations(
             "fen_after": m.get("fen_after"),
         }
         if scores is not None:
-            entry["eval_before"] = int(round(scores[0] * 100))
-            entry["eval_after"] = int(round(scores[1] * 100))
+            entry["eval_before"], entry["eval_after"] = scores
             entry["cp_loss"] = student_loss(m) or 0
             entry["eval_swing"] = entry["eval_before"] - entry["eval_after"]
         best_move = m.get("best_move")

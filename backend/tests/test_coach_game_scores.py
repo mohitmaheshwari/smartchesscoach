@@ -142,6 +142,40 @@ def test_the_saved_game(kind, color):
         assert row["eval_after"] == pytest.approx(after * side * 100, abs=1)
 
 
+@every_game
+def test_the_coachs_moves_do_not_swing_the_game(kind, color):
+    rows, *_ = coach_play._build_enriched_coach_move_evaluations(
+        _history(kind, color), color)
+    for last, coach, following in zip(rows, rows[1:], rows[2:]):
+        if not coach["is_user_move"]:
+            assert coach["eval_before"] == last["eval_after"]
+            assert coach["eval_after"] == following["eval_before"]
+
+
+@every_game
+def test_whole_scores_are_not_taken_for_pawns_or_the_reverse(kind, color):
+    """eval_trajectory tells pawns from centipawns by a fraction, so a game
+    whose every score is a whole pawn must never reach it as pawns."""
+    from services.eval_trajectory import detect_trajectory
+
+    history = _history(kind, color)
+    for move in _players(history):
+        move.update(eval_before=-4.0, eval_after=-4.0, cp_loss=0)
+    history[-1]["move"] = "Qe7"         # not over yet
+    saved = [r for r in coach_play._build_enriched_coach_move_evaluations(
+        history, color)[0] if r["is_user_move"]]
+    live = [{"move_number": n, "eval_before": s[0], "eval_after": s[1]}
+            for n, s in enumerate((scores.white_centipawns(m, color)
+                                   for m in _players(history)), 1)]
+    for rows in (saved, live):
+        assert all(type(r["eval_before"]) is int for r in rows)
+        assert detect_trajectory(rows, 6, color == "white")[
+            "position_was_already_losing"]
+        # Four pawns AHEAD is not trouble, whichever side it is told from.
+        assert not detect_trajectory(rows, 6, color == "black")[
+            "position_was_already_losing"]
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_both_colours_get_the_same_accuracy_and_gaps(kind):
     white, black = (

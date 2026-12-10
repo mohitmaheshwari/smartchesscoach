@@ -9,6 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from services.focus_bridge import (
+    _build_review_surface_context,
     build_coaching_context,
     coaching_context_visible_in_mode,
     coaching_session_payload_for_mode,
@@ -401,7 +402,9 @@ def test_review_adapter_includes_only_exact_plan_authorized_focus_moves(monkeypa
     assert "fixed" not in review["message"].lower()
 
 
-def test_review_no_match_explicitly_says_it_is_not_proof_of_improvement(monkeypatch):
+def test_review_with_no_proof_either_way_says_nothing_about_the_game(monkeypatch):
+    """"What you're working on didn't come up" was said of every game with no
+    recorded miss, including one won by the checkmate it was about."""
     monkeypatch.setenv("COACHING_CONTEXT_V1_ENABLED", "true")
 
     context = _run(
@@ -416,7 +419,91 @@ def test_review_no_match_explicitly_says_it_is_not_proof_of_improvement(monkeypa
     review = context["surface_context"]
     assert review["focus_evidence_state"] == "not_observed"
     assert review["primary_matches"] == []
-    assert "does not mean the problem is fixed" in review["message"].lower()
+    assert review["handled_matches"] == []
+    assert review["message"] is None
+
+
+def _review(focus, rows, **primary):
+    return _run(_build_review_surface_context(
+        _DB(observations=rows), "u1", "g1",
+        {"detector_quality_id": focus, **primary}, [],
+    ))
+
+
+MATE = "gap:missed_tactic:missed_mate"
+SAFE = "gap:piece_safety:destination_safety_exact"
+
+
+def _mate_row(number, san, *, fires, missed=False):
+    return {
+        "move_number": number, "move_san": san,
+        "missed_pattern": "missed_tactic" if missed else None,
+        "subtype": "missed_mate" if missed else None,
+        "tactic_opportunity": {"mate_in_one": {
+            "eligible": True, "fires": fires,
+            "quality_id": "tactic_opportunity:mate_in_one"}},
+    }
+
+
+def _safe_row(number, loss, *, status="ok", eligible=True):
+    return {"move_number": number, "move_san": "Nd5",
+            "destination_safety_exact": {
+                "derivation_status": status, "eligible": eligible,
+                "net_material_loss_cp": loss}}
+
+
+def test_a_checkmate_the_student_played_counts():
+    review = _review(MATE, [_mate_row(13, "Qf2#", fires=False)])
+    assert review["focus_evidence_state"] == "handled"
+    assert review["message"] == (
+        "You found checkmate with Qf2#. That is what you are working on.")
+    assert review["handled_matches"][0]["move_number"] == 13
+    assert review["primary_matches"] == []
+
+
+def test_a_missed_mate_then_a_found_one_says_both():
+    review = _review(MATE, [_mate_row(20, "Qd1", fires=True, missed=True),
+                            _mate_row(24, "Qh7#", fires=False)])
+    assert review["focus_evidence_state"] == "observed"
+    assert review["message"].startswith("You found checkmate with Qh7#.")
+    assert [m["move_number"] for m in review["primary_matches"]] == [20]
+
+
+def test_a_mate_walked_past_but_not_called_a_mistake_is_not_denied():
+    review = _review(MATE, [_mate_row(20, "Qd1", fires=True)])
+    assert review["focus_evidence_state"] == "not_observed"
+    assert review["message"] is None
+
+
+@pytest.mark.parametrize("rows, said", [
+    ([_safe_row(7, 0), _safe_row(9, -300), _safe_row(11, None, eligible=False)], True),
+    # One square was not fully safe, one could not be read, none was tested.
+    ([_safe_row(7, 0), _safe_row(9, 100)], False),
+    ([_safe_row(7, 0), _safe_row(9, None, status="unavailable")], False),
+    ([_safe_row(7, 0), {"move_number": 9, "move_san": "Nd5"}], False),
+    ([_safe_row(7, None, eligible=False)], False),
+    ([], False),
+])
+def test_safe_squares_are_praised_only_when_every_one_is_proved(rows, said):
+    review = _review(SAFE, rows)
+    assert (review["focus_evidence_state"] == "handled") is said
+    assert bool(review["message"]) is said
+
+
+@pytest.mark.parametrize("focus", [
+    "gap:time_management:time_pressure_blunder", "knowledge:development",
+    "gap:missed_tactic:missed_fork", "gap:king_safety:ignored_king_attack",
+])
+def test_a_focus_with_no_proof_of_doing_it_right_is_left_unsaid(focus):
+    review = _review(focus, [_mate_row(13, "Qf2#", fires=False), _safe_row(7, 0)])
+    assert review["message"] is None
+
+
+def test_a_habit_shown_in_place_of_the_focus_is_not_compared():
+    review = _review(MATE, [_mate_row(13, "Qf2#", fires=False)],
+                     instruction_source="game_read")
+    assert review["focus_evidence_state"] == "not_compared"
+    assert review["message"] is None
 
 
 def test_training_adapter_carries_one_exact_assignment(monkeypatch):
