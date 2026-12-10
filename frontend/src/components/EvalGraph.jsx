@@ -60,20 +60,21 @@ export default function EvalGraph({ data = [], currentIndex = -1, onSeek }) {
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        className="w-full h-[72px] cursor-pointer rounded bg-neutral-900/90 border border-border/40"
+        className={"w-full h-[72px] cursor-pointer rounded border border-border/40 "
+          + "bg-neutral-200 text-neutral-600 dark:bg-neutral-900/90 dark:text-neutral-200"}
         onClick={handleClick}
       >
         {/* midline (eval 0) */}
-        <line x1="0" y1={midY} x2={W} y2={midY} stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
+        <line x1="0" y1={midY} x2={W} y2={midY} stroke="currentColor" strokeOpacity="0.35" strokeWidth="1" />
         {/* area fill — white-ish, advantage shading */}
-        <path d={areaPath} fill="rgba(230,230,230,0.55)" />
+        <path d={areaPath} className="fill-white dark:fill-neutral-200/55" />
         {/* eval line */}
-        <path d={linePath} fill="none" stroke="rgba(255,255,255,0.9)" strokeWidth="1.5" />
+        <path d={linePath} fill="none" stroke="currentColor" strokeWidth="1.5" />
         {/* current-move marker */}
         {curX != null && (
           <>
-            <line x1={curX} y1="0" x2={curX} y2={H} stroke="#22d3ee" strokeWidth="1.5" />
-            <circle cx={curX} cy={yFor(plies[currentIndex].eval_after)} r="3.5" fill="#22d3ee" />
+            <line x1={curX} y1="0" x2={curX} y2={H} className="stroke-cyan-600 dark:stroke-cyan-400" strokeWidth="1.5" />
+            <circle cx={curX} cy={yFor(plies[currentIndex].eval_after)} r="3.5" className="fill-cyan-600 dark:fill-cyan-400" />
           </>
         )}
       </svg>
