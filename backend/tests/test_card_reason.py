@@ -949,3 +949,54 @@ class TestAMateIsNeverABareCard:
         row = dict(eval_before=700, eval_after=600, cp_loss=400)
         assert cr.what_each_move_leaves(row, "white") == (None, None)
         assert cr.what_each_move_leaves(dict(row, cp_loss=100), "white") == (700, 600)
+
+
+class TestABlackPlayersOwnMate:
+    """`eval_after` is +10000 for any delivered mate; a Black one is not a loss."""
+
+    def build(self, pgn, **row):
+        from services.game_decryption_v5_service import generate_game_decryption_v5
+        row = dict(dict(is_opponent_move=False, is_critical=False, cp_loss=0,
+                        pv_after_best=[], pv_after_played=[]), **row)
+        kept = dict(row)
+        cards = asyncio.run(generate_game_decryption_v5(
+            pgn, "black", [row], "u1", _NoRows(), game_id="g1",
+            opponent_move_evaluations=[], persist_learning_side_effects=False,
+            allow_llm_polish=False))
+        assert row == kept              # the stored record is never edited
+        return next(c for c in cards if c["is_user_move"] and c["move_san"] == row["move"])
+
+    KEEPS = '[SetUp "1"]\n[FEN "6k1/8/8/8/8/1r6/r7/6K1 b - - 0 1"]\n\n1... Rc3 2. Kf1 *'
+
+    def test_the_engine_writes_a_delivered_mate_as_whites(self):
+        from stockfish_service import _mate_cp
+        assert _mate_cp(0) == 10_000
+
+    def test_checkmate(self):
+        card = self.build("1. f3 e5 2. g4 Qh4# 0-1", move_number=2, move="Qh4#",
+                          fen_before="rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+                          best_move="Qh4#", eval_before=-9990, eval_after=10_000,
+                          mate_info={"before": -1, "after": 0})
+        assert (card["severity"], card["severity_practical"], card["cp_loss"]) == ("good", "good", 0)
+        assert card["mover_state_after"] == "winning"
+
+    @pytest.mark.parametrize("before,info", [
+        (-9990, {"before": -1, "after": -2}), (-900, {"before": None, "after": -2}), (-900, None)])
+    def test_a_mate_still_to_come(self, before, info):
+        card = self.build(self.KEEPS, move_number=1, move="Rc3", best_move="Rb1#",
+                          fen_before="6k1/8/8/8/8/1r6/r7/6K1 b - - 0 1",
+                          eval_before=before, eval_after=9980, mate_info=info)
+        assert card["severity"] == "good" and not card["is_mistake"]
+
+    def test_a_move_that_really_walks_into_mate_is_still_a_blunder(self):
+        card = self.build(self.KEEPS, move_number=1, move="Rc3", best_move="Rb1",
+                          fen_before="6k1/8/8/8/8/1r6/r7/6K1 b - - 0 1",
+                          eval_before=-900, eval_after=9980, mate_info={"before": None, "after": 2})
+        assert card["severity"] == "blunder"
+
+    def test_a_white_player_is_left_alone(self):
+        from services.mate_state import with_whites_eval_after
+        row = dict(eval_before=200, eval_after=-9980, cp_loss=0, mate_info=None)
+        assert with_whites_eval_after(row, "white") is row
+        ordinary = dict(eval_before=200, eval_after=350, cp_loss=150)
+        assert with_whites_eval_after(ordinary, "black") is ordinary
