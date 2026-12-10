@@ -1,4 +1,5 @@
 """A live comment says why a move was wrong, or the coach stays quiet."""
+import chess
 import pytest
 
 from services import opening_practice_play as op
@@ -122,3 +123,24 @@ def test_a_real_mistake_is_never_met_with_silence():
         user_rating=1100, coaching_context=None, reason=None,
         plain={"kind": "better_move", "words": "e4 was better here."})
     assert decision["text"] == "e4 was better here."
+
+
+@pytest.mark.parametrize("fen, move, best, played_line, best_line, words", [
+    ("3r1rk1/1Bpqbpp1/p2p1n1p/1p5b/1n2P2B/2N2N1P/PPPQ1PP1/3RR1K1 w - - 6 18", "a3", "e5",
+     ["Bxf3"], ["e5", "Nh7", "g4", "Bg6"], "e5 was better here. It attacks my knight on f6."),
+    ("r3k2r/1p1b1p2/p3pq1p/2bp2p1/3nP3/2NB1N2/PPP1QPPP/R4RK1 w kq - 1 15", "Qd1", "Nxd4",
+     ["Nxf3+", "Qxf3"], ["Nxd4", "Bxd4"],
+     "Nxd4 was better here. It takes my knight, which was about to take your queen on e2."),
+    # The rook it attacks is not the point: the attacker is simply taken.
+    ("8/5p1k/p5p1/5r1p/1P5P/2p3P1/3r1PK1/5R2 w - - 0 47", "Kg1", "g4",
+     ["c2", "f4"], ["g4", "hxg4", "Kg3"], "g4 was better here."),
+    # The queens come off after the move played, too.
+    ("3n1rk1/6q1/pn2p3/8/2RP1P1p/b1PB4/P5QP/5RK1 w - - 2 30", "Rc7", "Qxg7+",
+     ["Qxg2+"], ["Qxg7+", "Kxg7"], "Qxg7+ was better here."),
+])
+def test_the_better_move_says_what_it_does(fen, move, best, played_line, best_line, words):
+    uci = chess.Board(fen).parse_san(move).uci()
+    said = u.better_move_words(
+        fen, uci, {"best_move": best, "line_played": played_line, "line_best": best_line})
+    assert said == words
+    assert u._better_move_squares(fen, best, said)

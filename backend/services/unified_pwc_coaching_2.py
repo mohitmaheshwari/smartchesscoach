@@ -108,12 +108,58 @@ def real_reason_words(
         pin = re.search(r"keeps (their .+?) pinned to the (\w+)", reason["better"])
         if not pin:
             return None
-        words = f"{pin.group(1).capitalize()} was pinned to the {pin.group(2)}. Now it is free again."
+        words = f"My {pin.group(1)[len('their '):]} was pinned to the {pin.group(2)}. Now it is free again."
     else:
         return None
     if best_san and best_san.rstrip("+#") in words:
         return None
     return {"kind": kind, "words": words}
+
+
+# What the better move does, where the review's words hold up on their own.
+_BETTER_DOES = {
+    "better_attacks", "takes_attacker", "saves_by_trade", "reply_stopped",
+    "threatens_mate", "guards", "saves", "dodges", "takes_it_first", "castles_next",
+}
+
+
+def better_move_words(
+    fen_before: str, uci: str, eval_result: Mapping[str, Any],
+) -> str:
+    """"e5 was better here. It attacks my knight on f6." The second sentence
+    only when the game review proves one (services/card_reason.py): it calls
+    the opponent "they", and in this game that is the coach."""
+    from services.card_reason import real_reason
+
+    board = chess.Board(fen_before)
+    best_san = str(eval_result.get("best_move") or "")
+    bare = f"{best_san} was better here."
+    line_best = eval_result.get("line_best") or []
+    reason = real_reason(
+        fen_before, board.san(chess.Move.from_uci(uci)), best_san,
+        eval_result.get("line_played") or [], line_best,
+    ) or {}
+    if reason.get("kind") not in _BETTER_DOES or not reason.get("better"):
+        return bare
+    if reason["kind"] == "better_attacks" and len(line_best) > 1:
+        after, best = board.copy(stack=False), board.parse_san(best_san)
+        after.push(best)
+        try:
+            if after.parse_san(line_best[1]).to_square == best.to_square:
+                return bare  # the attacker is simply taken
+        except ValueError:
+            return bare
+
+    def whose(match: "re.Match[str]") -> str:
+        owner = board.color_at(chess.parse_square(match.group(2)))
+        return f"{'your' if owner == board.turn else 'my'} {match.group(1)} on {match.group(2)}"
+
+    words = re.sub(r"\bthe (pawn|knight|bishop|rook|queen|king) on ([a-h][1-8])", whose, reason["better"])
+    words = re.sub(r"\bthe (\w+) that was about\b", r"my \1, which was about", words)
+    words = re.sub(r"\btheir\b", "my", words)
+    if re.search(r"\b(?:they|them|opponent)\b", words):
+        return bare
+    return f"{bare} {words[0].upper()}{words[1:]}."
 
 
 # fast_eval writes a forced mate as this many pawns.
@@ -167,7 +213,7 @@ def plain_words(
         words = words.replace("I'm attacking", "Now I can attack").replace(" now.", ".")
         return {"kind": "can_attack", "words": words}
     if best_san:
-        return {"kind": "better_move", "words": f"{best_san} was better here."}
+        return {"kind": "better_move", "words": better_move_words(fen_before, uci, eval_result)}
     return None
 
 
