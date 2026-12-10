@@ -205,15 +205,6 @@ export default function FocusLesson({ user }) {
                   {reply.coaching || "Not that one. Have another look."}
                 </p>
               )}
-              <Remember text={lesson.principle} />
-              {tries >= 2 && (
-                <button
-                  onClick={() => setStep("done")}
-                  className="mt-4 inline-flex min-h-[44px] items-center text-note text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                >
-                  Leave this one
-                </button>
-              )}
             </section>
           )}
 
@@ -240,7 +231,7 @@ export default function FocusLesson({ user }) {
             </section>
           )}
 
-          {step !== "done" && position && (
+          {step === "idea" && position && (
             <div>
               <button
                 onClick={leave}
@@ -256,6 +247,9 @@ export default function FocusLesson({ user }) {
           <div className="lg:order-1">
             <div
               className="aspect-square w-full max-w-[520px] overflow-hidden rounded-xl ring-1 ring-border"
+              // The board draws whole squares, so a width that is not a
+              // multiple of eight leaves a dark strip down one edge.
+              style={{ width: "round(down, 100%, 8px)" }}
               data-testid="focus-lesson-board"
             >
               <LichessBoard
@@ -271,6 +265,14 @@ export default function FocusLesson({ user }) {
                 edgeCoordinates
               />
             </div>
+            {step === "try" && !solved && tries >= 2 && (
+              <button
+                onClick={() => setStep("done")}
+                className="mt-3 inline-flex min-h-[44px] items-center text-note text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              >
+                Leave this one
+              </button>
+            )}
             {arrows.length > 0 && (
               <p className="mt-3 text-note text-muted-foreground">
                 Red is {position.from_your_game ? "the move you played" : "the move to avoid"}.
@@ -286,7 +288,7 @@ export default function FocusLesson({ user }) {
 
 function Remember({ text }) {
   return (
-    <p className="mt-4 border-l-2 border-border pl-3 text-note text-muted-foreground">{text}</p>
+    <p className="mt-4 hidden border-l-2 border-border pl-3 text-note text-muted-foreground lg:block">{text}</p>
   );
 }
 
