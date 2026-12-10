@@ -730,10 +730,21 @@ def _summarize_win(profile: Dict) -> Dict:
     """Win classification — clean vs opponent-blunder win."""
     user_moves = profile["user_moves"]
     blunders = profile["blunders"]
+    mistakes = profile["mistakes"]
     total_cp_loss = profile["total_cp_loss"]
     worst = profile["worst_move"]
     opp_blunders = len(profile["opponent_blunders"])
 
+    if not blunders and mistakes:
+        # "Accurately throughout" has to be true of every move.
+        return _build_summary(
+            GameDiagnosis.WON_CLEAN,
+            "Solid win.",
+            f"No blunders, but {len(mistakes)} mistake{'s' if len(mistakes) > 1 else ''} along the way.",
+            None,
+            _win_context(user_moves, total_cp_loss, opp_blunders),
+            f"A good win. Look at {'those mistakes' if len(mistakes) > 1 else 'that mistake'} before your next game.",
+        )
     if not blunders:
         return _build_summary(
             GameDiagnosis.WON_CLEAN,

@@ -966,7 +966,7 @@ async def _build_lab_coaching(db, user_id, enriched_games, pattern_history, anal
 
         # === WINS ===
         if result == "W":
-            if blunders == 0 and mistakes <= 1:
+            if blunders == 0 and mistakes == 0:
                 return "Clean win."
             if gr_cat == "opponent_blundered":
                 return "Won — opponent cracked first."

@@ -423,5 +423,34 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
       click("btn-go-forward");
       expect(el("review-board").dataset).toMatchObject({ badge: "mistake", last: "e7e5" });
     });
+
+    test("both lines: the first one's last move stays up, then the second plays, then the game is back", async () => {
+      mistake.candidate_comparison = {
+        headline: "Two ways", played: { summary: "What happened", moves: ["e4", "e5"] },
+        stronger: { summary: "What was better", moves: ["d4"] },
+      };
+      await open(Promise.resolve(answer));
+      jest.useFakeTimers();
+      try {
+        click("candidate-comparison-play");
+        expect(mockLine.moves).toEqual(["e4", "e5"]);
+        act(() => mockLine.onComplete());
+        expect(mockLine.moves).toEqual(["e4", "e5"]);   // still looking at e5
+        act(() => jest.advanceTimersByTime(2000));
+        expect(mockLine.moves).toEqual(["d4"]);
+        act(() => mockLine.onComplete());
+        act(() => jest.advanceTimersByTime(2000));
+        expect(el("review-board").dataset).toMatchObject({ badge: "mistake", last: "e2e4" });
+        // Leaving during the pause leaves the second line unplayed.
+        click("candidate-comparison-play");
+        act(() => mockLine.onComplete());
+        click("btn-go-forward");
+        act(() => jest.advanceTimersByTime(4000));
+        expect(mockLine.moves).toEqual(["e4", "e5"]);
+      } finally {
+        jest.useRealTimers();
+        delete mistake.candidate_comparison;
+      }
+    });
   });
 });

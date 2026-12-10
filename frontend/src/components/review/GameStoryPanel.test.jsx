@@ -110,6 +110,12 @@ describe("GameStoryPanel", () => {
     expect(container.textContent.replace(/Kg3|b4/g, "")).not.toMatch(/\d/);
   });
 
+  test("a headline that is the story's own title is said once", async () => {
+    mock(200, { ...PLAN_STORY, headline: { title: "A win with narrow escapes", teaching: "Look first." } });
+    await render();
+    expect(container.textContent.match(/A win with narrow escapes/g)).toHaveLength(1);
+  });
+
   // ─── The ledger story (docs/game_story_by_phase_scope.md v2) ───
 
   const PLAN_STORY = {

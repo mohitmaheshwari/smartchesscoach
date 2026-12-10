@@ -314,8 +314,12 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     const played = comparison?.played?.moves || [];
     const stronger = comparison?.stronger?.moves || [];
     if (!board?.playVariation || !startFen || !played.length || !stronger.length) return;
+    stopLinePlayback();
     setCoachLinePlaybackIdx(moveIndex);
     setCoachLineStepIndex(-1);
+    // The card's arrows belong to the card's position.
+    setArrows([]);
+    setHighlights([]);
     track(ANALYTICS_EVENTS.REVIEW_COACH_COMPARISON_OPENED, {
       source: "game_review_board",
       move_number: decryptionData?.[moveIndex]?.move_number,
@@ -340,9 +344,16 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     board.playVariation(startFen, played, {
       stepDelayMs: 1500,
       onStep: onLineStep,
-      onComplete: playStronger,
+      // The first line ends on the move that punishes it. Going straight on
+      // to the second line took that move off the board as it landed.
+      onComplete: () => {
+        lineTimerRef.current = setTimeout(() => {
+          lineTimerRef.current = null;
+          playStronger();
+        }, 1800);
+      },
     });
-  }, [decryptionData, applyCaptionArrows, onLineStep]);
+  }, [decryptionData, applyCaptionArrows, onLineStep, stopLinePlayback]);
 
   // TESTER: Claude-gold captions for side-by-side evaluation. Keyed by
   // "{move_number}:{move_san}". Empty for games that haven't been gold-baked,
@@ -1359,7 +1370,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // Whatever changes the board on a phone brings the board back into sight.
   const seeBoard = () => {
     const page = containerRef.current;
-    if (page && page.getBoundingClientRect().top < 50) page.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (page && page.getBoundingClientRect().top < 50) page.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
   // While the coach's line is on the board, the marks are that line's: the
   // played move's grade and squares would sit on pieces that are not there.
@@ -1503,6 +1514,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           && cc.hasMoment(currentMove?.move_number) && (
           <CoachingConversationPanel
             cc={cc}
+            compact={phoneLayout}
             moveNumber={Number(currentMove?.move_number)}
           />
         );
@@ -1613,6 +1625,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               );
             }}
             onCancelCoachLine={(restoreFen) => {
+              stopLinePlayback();
               boardRef.current?.cancelVariation?.();
               if (restoreFen && boardRef.current?.setPosition) {
                 boardRef.current.setPosition(restoreFen);
@@ -1621,11 +1634,11 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
               setCoachLinePlaybackIdx(-1);
               setCoachLineStepIndex(-1);
             }}
-            onCompareCandidate={(comparison) => playCandidateComparison(
-              comparison,
-              currentMove.fen_before,
-              currentMoveIndex,
-            )}
+            onCompareCandidate={(comparison) => {
+              // The button sits under the board on a phone, out of its sight.
+              seeBoard();
+              playCandidateComparison(comparison, currentMove.fen_before, currentMoveIndex);
+            }}
             // Caption move click: draw arrow on the main board for any
             // SAN clicked in the narrative or principle_cue. Arrow
             // colour amber so it visually differs from green (last move).
@@ -1949,7 +1962,6 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     <div ref={containerRef} className="scroll-mt-14 space-y-3 p-4 pt-3" data-testid="game-decryption-v5" data-layout="phone">
       {board}
       {lb.active && <LineBoardPanel lb={lb} gameFen={boardFen} />}
-      {questionHint}
       {conversation}
       {currentMoveIndex === -1 && <PhoneMoveBar onNext={phoneMoves.onNext} nextLabel="Start" lead />}
       {coachCard}
