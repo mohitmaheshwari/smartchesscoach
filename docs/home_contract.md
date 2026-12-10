@@ -4,6 +4,9 @@ Owner: smartchesscoach-93 (branch `home-brain`). Reader: UI AND UX (branch `home
 Made-up students: **`HOME_fixture.json`** in this folder. Build on those until the API is pushed. Field names won't change without a line in the change log.
 
 Change log (newest first)
+- 10 Dec, evening: no field names changed. A `position` can now come from the diagnostic: `from_game` is false, and `title`
+  and `say` say so. Lesson `result` also carries `outcome`, `reveal`, `fen_after` and `played`, as the class page gets them. `choose` items list
+  their buttons in `current.options`. `session.index` starts at 0.
 - 10 Dec: first version.
 
 ## The calls
