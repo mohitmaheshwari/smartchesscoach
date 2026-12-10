@@ -157,6 +157,11 @@ export default function Story({ story, onAnswer }) {
     (p) => p.some((x) => x && typeof x === "object" && x.moment === story.show),
   );
   const at = under === -1 ? 0 : under;
+  /* What that paragraph says, so the board does not caption itself with a
+     sentence the reader has just read. */
+  const saidAbove = (said[at] || [])
+    .map((piece) => (typeof piece === "string" ? piece : piece?.words || ""))
+    .join("");
 
   return (
     <div className="mx-auto max-w-[34rem]" data-testid="progress-two-story">
@@ -177,7 +182,7 @@ export default function Story({ story, onAnswer }) {
           >
             <Words pieces={pieces} onOpen={setOpen} here={story.show} />
           </p>
-          {shown && i === at && <MomentBoard moment={shown} />}
+          {shown && i === at && <MomentBoard moment={shown} saidAbove={saidAbove} />}
         </div>
       ))}
 

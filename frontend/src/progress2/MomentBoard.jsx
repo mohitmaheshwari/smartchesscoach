@@ -11,6 +11,11 @@
  * server's own move pushed onto it, and a move chess.js refuses is left out
  * rather than drawn: a board that shows a move we could not make is worse
  * than a board that shows none.
+ *
+ * `saidAbove` is the paragraph the board sits under. A caption that repeats a
+ * sentence from it is not printed: on the page the two sat about a line
+ * apart, so the coach said "You played Nxe5." twice in a row (ad, 10 Dec).
+ * In the sheet there is no paragraph, so nothing is dropped there.
  */
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -43,7 +48,14 @@ function framesFor(moment) {
   }
 }
 
-export default function MomentBoard({ moment, autoPlay = true, className = "" }) {
+/** Whether the words under the board have just been read above it. */
+function alreadyRead(saidAbove, say) {
+  const flat = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const sentence = flat(say);
+  return !!sentence && flat(saidAbove).includes(sentence);
+}
+
+export default function MomentBoard({ moment, autoPlay = true, className = "", saidAbove = "" }) {
   const reduce = useReducedMotion();
   const frames = useMemo(() => framesFor(moment), [moment]);
   const last = frames.length - 1;
@@ -60,6 +72,7 @@ export default function MomentBoard({ moment, autoPlay = true, className = "" })
 
   if (!frames.length) return null;
   const frame = frames[Math.min(at, last)];
+  const caption = alreadyRead(saidAbove, frame.say) ? "" : frame.say;
 
   return (
     <figure className={`mt-5 ${className}`} data-testid="progress-two-board">
@@ -78,8 +91,10 @@ export default function MomentBoard({ moment, autoPlay = true, className = "" })
         />
       </div>
       <figcaption className="mt-3 max-w-[34rem]">
-        <p className="text-note text-muted-foreground" aria-live="polite">{frame.say}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-4">
+        {caption && (
+          <p className="text-note text-muted-foreground" aria-live="polite">{caption}</p>
+        )}
+        <div className={`flex flex-wrap items-center gap-4 ${caption ? "mt-2" : ""}`}>
           {frames.length > 1 && (
             <button
               type="button"
