@@ -328,3 +328,34 @@
   .pwc-unified [data-testid="opening-practice-card"] > p:first-child { display: none; }
   .pwc-unified [data-testid="opening-practice-card"] > p + p { font-size: 1.125rem; line-height: 1.35; }
 }
+
+/* ── The start: the board set up, one thing said, one thing to press ── */
+.pwc-door-links { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 1.5rem; }
+.pwc-door-links button {
+  min-height: 44px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+}
+.pwc-door-links button:hover { color: hsl(var(--foreground)); }
+.pwc-door-links button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.pwc-door-waiting { min-height: 4rem; border-radius: 1rem; background: hsl(var(--room-speech)); }
+.pwc-unified.pwc-door .pwc-room-tool span { display: inline; }
+@media (max-width: 1023px) {
+  .pwc-unified.pwc-door .pwc-room-panel { padding-bottom: 0.25rem; }
+  .pwc-unified.pwc-door .pwc-room-words { font-size: 1.25rem; }
+  .pwc-unified.pwc-door .pwc-sheet-hold { max-height: none; }
+  .pwc-unified.pwc-door .pwc-board-col > div > div { max-width: min(100%, max(210px, calc(100dvh - 500px))); }
+  .pwc-unified.pwc-door .pwc-room-tool span { white-space: nowrap; }
+}
+@media (min-width: 1024px) {
+  /* Nothing to frame: the coach simply stands beside the board. */
+  .experience-v1 .pwc-unified.experience-pwc-page.pwc-door .pwc-coach-col {
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .pwc-unified.pwc-door .pwc-coach-body { justify-content: center; }
+  .pwc-unified.pwc-door .pwc-coach-body > .pwc-room-panel { flex: none; padding-inline: 0.5rem; }
+  .pwc-unified.pwc-door .pwc-room-words { font-size: clamp(1.625rem, 2cqw, 2.125rem); }
+}

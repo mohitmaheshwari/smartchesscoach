@@ -39,6 +39,7 @@ import useCoachFlow from "./useCoachFlow";
 import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
 import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
+import StartDoor from "./StartDoor";
 import OpeningLessonRoom from "./OpeningLessonRoom";
 import { openingToLearn } from "./openingToLearn";
 import { openingPracticeFromSearch } from "@/lib/openingPractice";
@@ -4427,6 +4428,16 @@ const CoachPlay = ({ user }) => {
     }
   };
 
+  const learnAnOpening = async () => {
+    if (choosingOpeningRef.current) return;
+    choosingOpeningRef.current = true;
+    const start = startRequestRef.current;
+    const lesson = await openingToLearn();
+    choosingOpeningRef.current = false;
+    if (start !== startRequestRef.current) return; // they began a game instead
+    setOpeningLesson({ ...lesson, fromSetup: true });
+  };
+
   // ========================================
   // RENDER
   // ========================================
@@ -4475,6 +4486,31 @@ const CoachPlay = ({ user }) => {
     );
   }
 
+  if (!gameStarted && unifiedExperience) {
+    return (
+      <StartDoor
+        user={user}
+        loading={loading}
+        experienceLoading={experienceLoading}
+        experienceConfig={experienceConfig}
+        upgradeInfo={upgradeInfo}
+        practiceMode={practiceMode}
+        practicePosition={practicePosition}
+        selectedColor={selectedColor}
+        setSelectedColor={setSelectedColor}
+        startGame={(options) => {
+          setGameMode(options.gameMode);
+          startGame(options);
+        }}
+        onLearnOpening={learnAnOpening}
+        onModeSelected={(mode) => track(
+          ANALYTICS_EVENTS.PWC_UNIFIED_MODE_SELECTED,
+          { experience_version: "unified_v1", game_mode: mode }
+        )}
+      />
+    );
+  }
+
   if (!gameStarted) {
     // `pwc-root` carries the PWC design tokens. The setup screen used to
     // render outside it, so a player met the app's own palette here and a
@@ -4510,15 +4546,6 @@ const CoachPlay = ({ user }) => {
         upgradeInfo={upgradeInfo}
         timeControl={timeControl}
         onPlayVsHuman={() => setPlayVsHuman(true)}
-        onLearnOpening={async () => {
-          if (choosingOpeningRef.current) return;
-          choosingOpeningRef.current = true;
-          const start = startRequestRef.current;
-          const lesson = await openingToLearn();
-          choosingOpeningRef.current = false;
-          if (start !== startRequestRef.current) return; // they began a game instead
-          setOpeningLesson({ ...lesson, fromSetup: true });
-        }}
         onUnifiedModeSelected={(mode) => track(
           ANALYTICS_EVENTS.PWC_UNIFIED_MODE_SELECTED,
           { experience_version: "unified_v1", game_mode: mode }
