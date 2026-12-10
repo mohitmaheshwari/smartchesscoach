@@ -181,6 +181,8 @@ const CoachPlayBoard = forwardRef(function CoachPlayBoard(
               evaluation={evaluation}
               userColor={selectedColor}
               orientation={boardOrientation}
+              fen={currentFen}
+              gameOver={Boolean(gameOver)}
               hidden={false}
             />
           </div>
