@@ -662,6 +662,23 @@ def _check_answered(before, played, best, pv_after_played, pv_after_best) -> Opt
             "arrows": [_arrow(reply, "red"), _arrow(best, "blue"), _arrow(answer, "blue")]}
 
 
+def _threatens_mate(before, best) -> Optional[Dict[str, Any]]:
+    """After the better move, checkmate is next unless they stop it."""
+    after = _after(before, best)[0]
+    if after.is_check():
+        return None
+    ours = _passed(after)
+    for move in ours.legal_moves:
+        ours.push(move)
+        mate = ours.is_checkmate()
+        ours.pop()
+        if mate:
+            return {"kind": "threatens_mate",
+                    "better": f"it threatens checkmate with {ours.san(move).rstrip('#')}",
+                    "arrows": [_arrow(best, "blue"), _arrow(move, "blue")]}
+    return None
+
+
 def _keeps_pin(before, played, best) -> Optional[Dict[str, Any]]:
     """The moved piece was pinning something to their king or queen; only the better move keeps it."""
     if before.is_capture(played) or before.is_capture(best):
@@ -716,6 +733,13 @@ def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
     return (_reply_wins(before, played, best, pv_after_played, pv_after_best)
             or _left_hanging(before, played, best, pv_after_played, pv_after_best)
             or _gets_trapped(before, played, best, pv_after_played)
+            or _better_reason(before, played, best, pv_after_played, pv_after_best, last_capture))
+
+
+def _better_reason(before, played, best, pv_after_played, pv_after_best,
+                   last_capture=None) -> Optional[Dict[str, Any]]:
+    """What the better move does."""
+    return (_threatens_mate(before, best)
             or _better_takes(before, best, pv_after_best, last_capture)
             or _better_trade(before, best, pv_after_best, last_capture)
             or _reply_stopped(before, played, best, pv_after_played)
@@ -842,6 +866,61 @@ def _only_the_better_move(before, played, best, reason: Optional[Dict[str, Any]]
         return f"{reason['played']} {best_san} was better."
     why = f" — {reason['better']}" if reason else ""
     return f"You played {before.san(played)}; {best_san} was stronger{why}."
+
+
+# "it puts your rook on a line where none of your own pawns are in the way."
+_LINE = re.compile(r"(?: —|:) it puts your (?:rook|queen) on a line where none of your own pawns "
+                   r"are in the way\.")
+_AGAIN = re.compile(r"^Again you pass up (?P<move>\S+) \(taking the open file\) — it's still the "
+                    r"strongest move here\. Look for it before you move\.")
+
+
+def _on_a_new_line(before: chess.Board, best: chess.Move) -> Optional[str]:
+    """The rook reaches a file free of its own pawns, and was not on one."""
+    us, after = before.turn, _after(before, best)[0]
+    if before.piece_type_at(best.from_square) != chess.ROOK or before.is_capture(best):
+        return None
+
+    def mine(square: int) -> int:
+        return len(after.pieces(chess.PAWN, us)
+                   & chess.SquareSet(chess.BB_FILES[chess.square_file(square)]))
+    was, now = chess.square_file(best.from_square), chess.square_file(best.to_square)
+    if was == now or mine(best.to_square):
+        return None
+    name = chess.FILE_NAMES[now]
+    other = [sq for sq in after.pieces(chess.ROOK, us)
+             if chess.square_file(sq) == now and sq != best.to_square
+             and sq in after.attacks(best.to_square)]
+    if other:
+        return f"it puts both your rooks on the {name}-file"
+    if not mine(best.from_square):
+        return None                              # it was on such a line already
+    theirs = after.pieces(chess.PAWN, not us) & chess.SquareSet(chess.BB_FILES[now])
+    return (f"it puts your rook on the {name}-file, and none of your pawns is in its way"
+            if theirs else f"it puts your rook on the open {name}-file")
+
+
+def _settle_open_line(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                      pv_after_best, last_capture):
+    """(caption, arrows or None): an open line is the reason only when nothing more is proved."""
+    line, again = _LINE.search(text), _AGAIN.match(text)
+    if not (line or again):
+        return text, None
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None:
+        return text, None
+    reason = _better_reason(before, played, best, pv_after_played, pv_after_best, last_capture)
+    why = reason["better"] if reason else _on_a_new_line(before, best)
+    arrows = reason["arrows"] if reason else [_arrow(best, "blue")]
+    if again:
+        if reason is None and why is None:
+            return _AGAIN.sub("Again you pass up {move}. It is still the strongest move here."
+                              .replace("{move}", before.san(best)), text), arrows
+        return _AGAIN.sub(f"Again you pass up {before.san(best)}. It was better — {why}.",
+                          text), arrows
+    sep = line.group(0)[:line.group(0).index(" it puts")]
+    return _LINE.sub(f"{sep} {why}." if why else ".", text), arrows
 
 
 # "You reposition the king; a more active try was available here." says nothing,
@@ -1000,6 +1079,8 @@ def _settle_what_follows(text: str, *, fen_before, played_san, best_san, pv_afte
     if follows is None:
         return text, None
     words, bad = follows
+    if words in text:
+        return text, None
     instead = _line(before, best, pv_after_best)[:3]
     if (not bad and told in instead) or line[:3] == instead:
         words = f"{before.san(played)} was not the best move."   # it comes either way
@@ -1024,7 +1105,8 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
                  pv_after_played=pv_after_played, pv_after_best=pv_after_best,
                  last_capture=last_capture)
     try:
-        settled = _name_the_better_move(_settle_going_back(caption or "", **facts), **facts)
+        settled, shown = _settle_open_line(caption or "", **facts)
+        settled = _name_the_better_move(_settle_going_back(settled, **facts), **facts)
     except ValueError:
         return None
     said = _reword(settled, **facts)
@@ -1036,6 +1118,8 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
         return {**(said or {"kind": None, "arrows": None}), "caption": final}
     if said is None and settled != (caption or ""):
         best = _parse(chess.Board(fen_before), best_san)
+        if shown:
+            return {"kind": "open_line", "caption": settled, "arrows": shown}
         return {"kind": None, "caption": settled, "arrows": [_arrow(best, "blue")] if best else []}
     return said
 
