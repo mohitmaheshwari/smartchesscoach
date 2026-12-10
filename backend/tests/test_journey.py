@@ -1140,6 +1140,39 @@ def test_something_new_to_say_does():
     assert j.needs_a_letter(stale, brief, 60)
 
 
+def test_what_he_told_us_under_a_game_review_reaches_the_coach():
+    """The real stored shape, read off production on 10 Dec 2026: a
+    `game_review_event` with no surface, the question in `prompt.question`,
+    the labels in `prompt.options`, the answer at
+    `response.selected_option_id`. Nobody has ever answered on the Progress
+    page itself (0 documents with surface "journey"), so this is the only
+    place a student's own words come from."""
+    db = DB()
+    db.reflection_sessions.rows.extend([
+        {"user_id": "u1", "reflection_kind": "game_review_event", "updated_at": "2026-09-01T19:31:56",
+         "game_id": "g1", "prompt": {"event_id": "e1", "question": "What were you thinking before this move?",
+                                     "options": [{"id": "thought_piece_safe", "label": "I thought my piece was safe"},
+                                                 {"id": "not_sure", "label": "Not sure what to do"}]},
+         "response": {"selected_option_id": "thought_piece_safe"}},
+        {"user_id": "u1", "reflection_kind": "game_review_event", "updated_at": "2026-08-30T10:00:00",
+         "game_id": "g2", "prompt": {"event_id": "e2", "question": "What were you thinking before this move?",
+                                     "options": [{"id": "not_sure", "label": "Not sure what to do"}]},
+         "response": {"selected_option_id": "not_sure"}},
+        # No prompt and no response: nothing to quote, so nothing is invented.
+        {"user_id": "u1", "reflection_kind": "coaching_conversation", "updated_at": "2026-09-02T10:00:00"},
+    ])
+    said = asyncio.run(j._told(db, "u1"))
+    assert [s["insight"] for s in said] == ["said.e1", "said.e2"]        # newest first
+    assert said[0]["said"] == "I thought my piece was safe"
+    assert said[1]["said"] == "Not sure what to do (they were not sure)"
+    assert all(s["question"] == "What were you thinking before this move?" for s in said)
+    assert all("answer" in s for s in said)              # the page's own shape, so draw() can read it
+    _, _, _, brief = thought(answers=said)
+    told = [n for n in brief["notes"] if n["id"].startswith("told.")]
+    assert len(told) == 2 and "I thought my piece was safe" in told[0]["text"]
+    assert "told you" in jn._KIND["told"].lower() and "TOLD YOU" in jn.told(brief)
+
+
 def test_a_reading_goes_when_the_words_it_was_written_for_change():
     """The model's reading of a card is kept across refreshes while the counts
     underneath move. It belongs to the words it was written for."""

@@ -516,6 +516,50 @@ async def _answers(db: Any, user_id: str) -> List[Dict[str, Any]]:
     return out
 
 
+# Being unsure is an answer. It is not the same answer as naming a cause, and
+# the coach is told which it was.
+_UNSURE = {"not_sure", "none_of_these"}
+
+
+async def _told(db: Any, user_id: str) -> List[Dict[str, Any]]:
+    """What he has said anywhere, newest first: the question, and his own words.
+
+    Not only on this page. `_answers` above reads `reflection_sessions` with
+    surface "journey", and production holds 0 such documents (checked 10 Dec
+    2026): nobody has ever answered a question here, so the `told.` notes and
+    the "what you told me" reason have never once fired for anybody.
+
+    What students HAVE answered is the question under a game review, stored
+    with no surface at all, as `reflection_kind: "game_review_event"`:
+    `prompt.question`, `prompt.options` for the labels, and the answer at
+    `response.selected_option_id`. Measured the same day: 14 of those
+    documents and 2 `player_accepted_causes`, every one of them from a single
+    account. So for almost every student this adds nothing -- which is a fact
+    about how little we have asked them, not a reason to leave the one
+    student's answers out of his own letter.
+
+    `coaching_conversation` documents are left alone: they carry neither a
+    prompt nor a response, so there is nothing in them to quote.
+    """
+    found = await db.reflection_sessions.find(
+        {"user_id": user_id, "reflection_kind": "game_review_event"},
+        {"_id": 0, "prompt": 1, "response": 1, "game_id": 1, "updated_at": 1}).to_list(40)
+    found.sort(key=lambda a: str(a.get("updated_at") or ""), reverse=True)
+    out, seen = [], set()
+    for a in found:
+        prompt, said = a.get("prompt") or {}, (a.get("response") or {}).get("selected_option_id")
+        question = str(prompt.get("question") or "").strip()
+        label = next((str(o.get("label") or "") for o in prompt.get("options") or []
+                      if isinstance(o, Mapping) and o.get("id") == said), "")
+        key = str(prompt.get("event_id") or prompt.get("prompt_id") or a.get("game_id") or "")
+        if not question or not said or not label or key in seen:
+            continue
+        seen.add(key)
+        out.append({"insight": f"said.{key}", "answer": None, "question": question,
+                    "said": label if said not in _UNSURE else f"{label} (they were not sure)"})
+    return out
+
+
 async def evidence_key(db: Any, user_id: str, base: Mapping[str, Any], answers: Sequence[Mapping[str, Any]]) -> str:
     """Changes when there is something to read again. Two small reads."""
     newest = await db.games.find_one({"user_id": user_id, "is_analyzed": True}, {"_id": 0, "game_id": 1},
@@ -628,7 +672,8 @@ async def refresh(db: Any, user_id: str, base: Optional[Mapping[str, Any]] = Non
         saved = (doc or {}).get("journey") or None
         if saved and saved.get("version") != VERSION:
             saved = None
-        answers = await _answers(db, user_id)
+        # Both: what he answered here, and what he has told us anywhere else.
+        answers = await _answers(db, user_id) + await _told(db, user_id)
         key = await evidence_key(db, user_id, base, answers)
         page = await _sections(db, user_id, base, answers, saved)
         brief = page.pop("brief")
@@ -702,7 +747,7 @@ async def for_page(db: Any, user_id: str, base: Mapping[str, Any]) -> Dict[str, 
         saved = None
     if not games and not saved:
         return dict(EMPTY)
-    answers = await _answers(db, user_id)
+    answers = await _answers(db, user_id) + await _told(db, user_id)
     if not games:                                      # they could not be read just now: what is kept still holds
         page, updating = saved, False
     elif saved:
