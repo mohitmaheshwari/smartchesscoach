@@ -8,7 +8,7 @@ import pytest
 from fastapi import HTTPException
 
 import routes.coach_play as play
-from services.pwc2_take_back import take_back_offer
+from services.pwc2_take_back import _what_took_it, take_back_offer
 
 LOST = ["e4", "d5", "Nf3", "Nf6", "Bc4", "dxc4"]
 
@@ -104,3 +104,32 @@ def test_refused_when_a_move_landed_meanwhile(monkeypatch):
     with pytest.raises(HTTPException):
         call(monkeypatch, Sessions(doc, moved_meanwhile=True))
     assert len(doc["move_history"]) == 6
+
+
+def took(fen, san, reply):
+    board = chess.Board(fen)
+    move = board.parse_san(san)
+    board.push(move)
+    return _what_took_it({"fen_before": fen, "uci": move.uci()},
+                         {"uci": board.parse_san(reply).uci()})
+
+
+@pytest.mark.parametrize("fen,san,reply", [
+    # The student takes my queen straight back.
+    ("4rrk1/pbp1bpp1/1pn4p/3q4/1P1p4/5N2/PBP1QPPP/RN2R1K1 w - - 3 14", "Bxd4", "Qxd4"),
+    # The student takes my other queen instead.
+    ("r3r1k1/p4pp1/1p5p/1Q6/2b5/7P/PPq2PP1/2R2RK1 b - - 1 20", "Qxc1", "Rxc1"),
+    # A check wins my queen.
+    ("r2q1rk1/pp3ppp/2nbp3/8/3PB3/8/PP3PPP/R1BQ1RK1 b - - 0 13", "Nxd4", "Qxd4"),
+    # The bishop was lost whatever the student played.
+    ("6R1/b3k2R/8/3B1p2/p1P5/P5P1/1r3PK1/8 b - - 3 37", "Kf6", "Rxa7"),
+    # The new queen was only ever a pawn.
+    ("1r4k1/P7/8/8/8/8/8/7K w - - 0 1", "a8=Q", "Rxa8+"),
+])
+def test_a_piece_that_is_not_really_lost_by_this_move(fen, san, reply):
+    assert took(fen, san, reply) is None
+
+
+def test_taking_with_another_piece_can_still_win_it():
+    assert took("4rrk1/pbp1bpp1/1pn4p/3q4/1P1p4/5N2/PBP1QPPP/RN2R1K1 w - - 3 14",
+                "Bxd4", "Nxd4") == "My knight took your bishop on d4."
