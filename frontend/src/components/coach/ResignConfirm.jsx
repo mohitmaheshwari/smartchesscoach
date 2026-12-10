@@ -13,7 +13,7 @@ import {
  *  width from Flip. It is asked about once before it happens. */
 const ResignConfirm = ({ open, onOpenChange, onResign }) => (
   <AlertDialog open={open} onOpenChange={onOpenChange}>
-    <AlertDialogContent className="max-w-sm" data-testid="resign-confirm">
+    <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl sm:rounded-2xl" data-testid="resign-confirm">
       <AlertDialogHeader>
         <AlertDialogTitle>Resign this game?</AlertDialogTitle>
         <AlertDialogDescription className="text-base">
@@ -21,8 +21,8 @@ const ResignConfirm = ({ open, onOpenChange, onResign }) => (
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
-        <AlertDialogCancel className="h-11">Keep playing</AlertDialogCancel>
-        <AlertDialogAction className="h-11" onClick={onResign} data-testid="resign-confirm-yes">
+        <AlertDialogCancel className="h-11 rounded-xl border-0 bg-foreground text-base text-background hover:bg-foreground hover:text-background">Keep playing</AlertDialogCancel>
+        <AlertDialogAction className="h-11 rounded-xl border border-border bg-transparent text-base text-foreground hover:bg-muted" onClick={onResign} data-testid="resign-confirm-yes">
           Resign
         </AlertDialogAction>
       </AlertDialogFooter>
