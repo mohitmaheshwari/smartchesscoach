@@ -1312,7 +1312,7 @@
     "failure_skewers_our_line": "allows {opp_reply_san}, skewering your {own_alignment_front_piece} on {own_alignment_front_square} — when it moves, your {own_alignment_rear_piece} on {own_alignment_rear_square} goes too",
     "user_with_skewer_guard_and_principle": "{played_san} {failure_clause}. {best_move_san} covers {own_alignment_entry_square}. {teaching_principle}.",
     "user_with_skewer_and_principle": "{played_san} {failure_clause}. {best_move_san} was better. {teaching_principle}.",
-    "failure_abandoned_own_guard": "{abandoned_guard_verb} the {abandoned_guard_piece} that was guarding your {abandoned_lost_piece} on {abandoned_lost_square}, and {abandoned_taken_san} wins it",
+    "failure_abandoned_own_guard": "moves the {abandoned_guard_piece} that was guarding your {abandoned_lost_piece} on {abandoned_lost_square}, and {abandoned_taken_san} wins it",
     "failure_check_first_king_takes_back": "lets their king take back on {check_first_square}",
     "failure_check_first_king_takes_back_last": "ends with their king taking back on {check_first_square}",
     "why_user_missed_check_first": "it makes their king step away first, and then {check_first_capture_san} wins the {check_first_piece} with nothing to take back. Check first, take second.",
