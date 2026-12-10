@@ -272,6 +272,15 @@ async def grade(db, user_id: str, position_id: str, move_uci: str,
         "for the move."
     )
 
+    # This drill hands back `answer_san` with every answer, so a second try at
+    # the same position is by definition a try after being shown the answer.
+    # Written down here, because Progress has to keep practice with help apart
+    # from practice on his own and cannot work it out later.
+    from services import practice_assistance as help_state
+
+    now = datetime.now(timezone.utc)
+    help_given = await help_state.help_before_attempt(
+        db, user_id, position_id, now=now, answer_shown_each_try=True)
     await db.puzzle_attempts.insert_one({
         "user_id": user_id,
         # Never null. See _position_id.
@@ -281,7 +290,18 @@ async def grade(db, user_id: str, position_id: str, move_uci: str,
         "correct": bool(correct),
         "accepted_as": "best" if exact else "also_works" if also_works else None,
         "reason_id": reason_id or None,
-        "at": datetime.now(timezone.utc),  # docs/coaching_intelligence_scope.md, 1a
+        "at": now,  # docs/coaching_intelligence_scope.md, 1a
+        "measurement": {
+            "first_answer": help_given["first_answer"],
+            "retry_index": help_given["retry_index"],
+            "assistance": help_given["assistance"],
+            "answer_revealed_before_attempt": help_given["answer_revealed_before_attempt"],
+            "hint_shown_before_attempt": help_given["hint_shown_before_attempt"],
+            "measurement_status": "measured" if help_given["measured"] else "partial",
+            "evidence_complete": False,
+            "evidence_limitations": ([] if help_given["measured"]
+                                     else [help_given["limitation"]]),
+        },
     })
 
     board = chess.Board(fen)
@@ -486,6 +506,12 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
     answer = moves[THEME_ANSWER_INDEX]
     correct = str(move_uci) == answer
 
+    from services import practice_assistance as help_state
+
+    now = datetime.now(timezone.utc)
+    # Same as the motif drill above: the answer goes back with every try.
+    help_given = await help_state.help_before_attempt(
+        db, user_id, position_id, now=now, answer_shown_each_try=True)
     await db.puzzle_attempts.insert_one({
         "user_id": user_id,
         "puzzle_id": position_id,
@@ -495,7 +521,18 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
         "source": "lichess_theme",
         # The daily plan reads these to tick its tasks (docs/daily_coach_plan_scope.md).
         "topic": str(topic)[:80] if topic else None,
-        "at": datetime.now(timezone.utc),
+        "at": now,
+        "measurement": {
+            "first_answer": help_given["first_answer"],
+            "retry_index": help_given["retry_index"],
+            "assistance": help_given["assistance"],
+            "answer_revealed_before_attempt": help_given["answer_revealed_before_attempt"],
+            "hint_shown_before_attempt": help_given["hint_shown_before_attempt"],
+            "measurement_status": "measured" if help_given["measured"] else "partial",
+            "evidence_complete": False,
+            "evidence_limitations": ([] if help_given["measured"]
+                                     else [help_given["limitation"]]),
+        },
     })
     try:
         answer_san = board.san(chess.Move.from_uci(answer))

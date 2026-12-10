@@ -18,7 +18,7 @@ bounded number of games, never `game_analyses`.
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import chess
 
@@ -127,17 +127,22 @@ def _ran_out_of_time(game: Mapping[str, Any], rows: Sequence[Mapping[str, Any]])
     return before is not None and before - (rows[-1].get("cp_loss") or 0) > LOST_CP
 
 
-def losses(games: Sequence[Mapping[str, Any]],
-           rows: Mapping[str, Sequence[Mapping[str, Any]]]) -> Optional[Dict[str, Any]]:
-    """What his lost games turned on. `games` newest first, all read."""
+def turning_points(games: Sequence[Mapping[str, Any]],
+                   rows: Mapping[str, Sequence[Mapping[str, Any]]],
+                   ) -> Tuple[List[Mapping[str, Any]], Dict[str, List[Tuple[Optional[Mapping[str, Any]], str]]]]:
+    """(his lost games, {topic: (the move that turned it, that move in words)}).
+
+    The ONE place that decides what a loss turned on. `losses` answers Coach
+    Chat from it and services.journey draws its boards from the same rows, so
+    the two surfaces can never give a student different answers. A game lost on
+    the clock has no turning move, so its row is None.
+    """
     lost = [g for g in games if user_lost(g)]
-    if len(lost) < MIN_LOST:
-        return None
-    found: Dict[str, List[str]] = defaultdict(list)      # topic -> detail, newest first
+    found: Dict[str, List[Tuple[Optional[Mapping[str, Any]], str]]] = defaultdict(list)
     for game in lost:
         moves = rows.get(game["game_id"]) or []
         if _ran_out_of_time(game, moves):
-            found["time_management"].append("")
+            found["time_management"].append((moves[-1] if moves else None, ""))
             continue
         i = _turning_move(moves, game.get("user_color") or "white")
         if i is None:
@@ -146,13 +151,38 @@ def losses(games: Sequence[Mapping[str, Any]],
         if taken:                                # what the board shows comes first
             topic = "piece_safety"
         if topic:
-            found[topic].append(_detail(moves[i], topic, taken))
+            found[topic].append((moves[i], _detail(moves[i], topic, taken)))
+    return lost, found
+
+
+def one_cause(lost: Sequence[Mapping[str, Any]],
+              found: Mapping[str, List[Tuple[Optional[Mapping[str, Any]], str]]],
+              ) -> Optional[Tuple[str, List[Tuple[Optional[Mapping[str, Any]], str]]]]:
+    """(topic, its turning moves) when one thing really is the answer, else None.
+
+    Three games and one in five. Both callers use this, so neither can be
+    stricter than the other about the same student.
+    """
+    if len(lost) < MIN_LOST or not found:
+        return None
+    topic, items = max(found.items(), key=lambda kv: len(kv[1]))
+    if len(items) >= EVIDENCE_GAMES and len(items) * 5 >= len(lost):
+        return topic, items
+    return None
+
+
+def losses(games: Sequence[Mapping[str, Any]],
+           rows: Mapping[str, Sequence[Mapping[str, Any]]]) -> Optional[Dict[str, Any]]:
+    """What his lost games turned on. `games` newest first, all read."""
+    lost, found = turning_points(games, rows)
+    if len(lost) < MIN_LOST:
+        return None
     out: Dict[str, Any] = {"window": len(games), "lost": len(lost), "cause": None}
-    if found:
-        topic, details = max(found.items(), key=lambda kv: len(kv[1]))
-        if len(details) >= EVIDENCE_GAMES and len(details) * 5 >= len(lost):
-            out["cause"] = {"topic": topic, "in_games": len(details), "what": _WHAT[topic],
-                            "detail": details[0]}
+    got = one_cause(lost, found)
+    if got:
+        topic, items = got
+        out["cause"] = {"topic": topic, "in_games": len(items), "what": _WHAT[topic],
+                        "detail": items[0][1]}
     return out
 
 

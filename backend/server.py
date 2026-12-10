@@ -534,6 +534,10 @@ async def lifespan(app: FastAPI):
     _focus_outcome_task = asyncio.create_task(focus_outcome_loop())
     logger.info("Focus-outcome scheduler started (6 hour interval)")
 
+    # Your Chess Journey: refresh students whose new games have all been read.
+    from services.journey import due_loop as journey_due_loop
+    _journey_due_task = asyncio.create_task(journey_due_loop(db))
+
     yield
 
     for task in [_background_sync_task, _quick_sync_task, _analysis_queue_fallback_task]:
