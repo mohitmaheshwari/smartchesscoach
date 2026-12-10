@@ -403,3 +403,51 @@ def test_the_next_idea_is_never_titled_as_a_weakness():
                             {"key": "missed_tactic", "label": "Missing tactics"})
     assert got["title"] == "Its own name"
     assert got["habit_label"] is None
+
+
+# ─── the one-off re-pick ──────────────────────────────────────────────────
+
+class _Focuses:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def find(self, *_a):
+        return _Rows([r for r in self.rows if r["status"] == "active"])
+
+    async def update_one(self, query, change):
+        for row in self.rows:
+            if row["_id"] == query["_id"]:
+                row.update(change.get("$set", {}))
+                for key in change.get("$unset", {}):
+                    row.pop(key, None)
+
+
+@pytest.mark.parametrize("apply,new_focus,status", [
+    (False, {"topic_key": "x"}, "active"),      # a report writes nothing
+    (True, {"topic_key": "x"}, "completed"),    # re-picked
+    (True, None, "active"),                     # nothing to give him: put it back
+])
+def test_the_repick_never_leaves_a_student_with_nothing(monkeypatch, apply, new_focus, status):
+    from scripts import repick_slip_focuses as script
+
+    slip = {"_id": 1, "user_id": "a", "topic_key": "missed_tactic", "status": "active"}
+    real = {"_id": 2, "user_id": "b", "topic_key": "piece_safety", "status": "active"}
+
+    async def check(_db, uid, _topic, _level):
+        return {"verdict": "slip" if uid == "a" else "weakness", "because": "x"}
+
+    async def pick(_db, _uid, ignore_active=False):
+        return {"topic": "missed_tactic", "rating_used": 1900,
+                "teaching": {"kind": "next_idea", "principle_id": "stop_it_first"}}
+
+    async def assign(_db, uid):
+        assert uid == "a", "only the slip is touched"
+        return new_focus
+
+    monkeypatch.setattr(script.focus_choice, "check", check)
+    monkeypatch.setattr(script, "pick_next_focus", pick)
+    monkeypatch.setattr(script, "assign_focus", assign)
+    run(script.report({script.COLLECTION: _Focuses([slip, real])}, 0, "", apply))
+    assert slip["status"] == status
+    assert real["status"] == "active"
+    assert ("resolution" in slip) == (status == "completed")
