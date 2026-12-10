@@ -816,12 +816,12 @@ async def get_prescribed_training_endpoint(
     if _idea:
         result = await puzzle_service.get_idea_training(
             user.user_id, weakness, _idea, num_puzzles, rating_range)
-        if result["puzzles"]:
-            _required_quality_id = None
-        else:
+        _required_quality_id = None
+        if not result["puzzles"]:
+            # The page says so and offers a game. Puzzles about something
+            # else are never served under this idea's name.
             logger.warning("prescribed: no puzzles for the idea %s (%s)",
                            _idea["principle_id"], user.user_id)
-            result = None
     if result is None:
         result = await puzzle_service.get_prescribed_training(
             user_id=user.user_id,

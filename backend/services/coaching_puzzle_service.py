@@ -90,6 +90,20 @@ def _destination_safety_problem(fen: Optional[str], verdict: Dict) -> Optional[D
     return {"sentence": sentence, "played_uci": played.uci(), "reply_uci": reply_uci}
 
 
+# How far above his own band a puzzle may be when his band has none on the idea.
+IDEA_HARDER = 300
+
+
+def idea_themes(idea: Dict[str, Any]) -> Dict[str, List[str]]:
+    """The Lichess themes of an idea, as a query. A fork that ends in
+    checkmate is a checkmate puzzle to the student solving it."""
+    themes = list(idea["themes"])
+    query = {"$in": themes}
+    if not any(theme.startswith("mate") for theme in themes):
+        query["$nin"] = ["mate", "mateIn1", "mateIn2", "mateIn3"]
+    return query
+
+
 def move_shows_idea(kind: Optional[str], board, move) -> bool:
     """Does the puzzle's first move show the idea its lesson taught?
 
@@ -611,9 +625,13 @@ class CoachingPuzzleService:
                 puzzles.extend(await self.get_proven_motif_community_puzzles(
                     user_id, motif, own_limit - len(puzzles), solved_ids,
                     exclude_board_fens={p["fen"].split()[0] for p in puzzles}))
-        puzzles.extend(await self._get_lichess_puzzles(
-            user_id=user_id, weakness_pattern=topic, rating_range=rating_range,
-            limit=num_puzzles - len(puzzles), solved_ids=solved_ids, idea=idea))
+        # None at his own level: easier ones, or slightly harder, still teach it.
+        for band in (rating_range, (0, rating_range[1] + IDEA_HARDER)):
+            puzzles.extend(await self._get_lichess_puzzles(
+                user_id=user_id, weakness_pattern=topic, rating_range=band,
+                limit=num_puzzles - len(puzzles), solved_ids=solved_ids, idea=idea))
+            if puzzles:
+                break
         for puzzle in puzzles:
             puzzle["pattern_type"] = topic
             if idea.get("question"):
@@ -1263,10 +1281,8 @@ class CoachingPuzzleService:
         if already_solved_lichess:
             query["puzzle_id"] = {"$nin": list(already_solved_lichess)}
 
-        # A fork puzzle that ends in checkmate is a checkmate puzzle to the
-        # student who is solving it.
-        if idea and not any(theme.startswith("mate") for theme in themes):
-            query["themes"]["$nin"] = ["mate", "mateIn1", "mateIn2", "mateIn3"]
+        if idea:
+            query["themes"] = idea_themes(idea)
 
         # Pull a few extra to handle edge cases (illegal-move puzzles,
         # parse failures). Cap pull at limit*3 so we don't churn the DB.
