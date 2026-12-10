@@ -806,15 +806,32 @@ async def get_prescribed_training_endpoint(
     _required_quality_id = (
         resolved_focus.get("detector_quality_id") if resolved_focus else None
     )
-    result = await puzzle_service.get_prescribed_training(
-        user_id=user.user_id,
-        weakness_pattern=weakness,
-        num_puzzles=num_puzzles,
-        rating_range=rating_range,
-        strong_openings=_strong,
-        player_style=_style,
-        required_quality_id=_required_quality_id,
-    )
+    # One idea, picked once: the focus's teaching. The lesson taught it, so
+    # these puzzles practise it. 2026-12-10: the lesson taught forks while
+    # this picked its own puzzles, and the first one was a checkmate.
+    from services.principle_library import puzzles_for
+    result = None
+    _idea = puzzles_for(
+        ((resolved_focus or {}).get("teaching") or {}).get("principle_id"))
+    if _idea:
+        result = await puzzle_service.get_idea_training(
+            user.user_id, weakness, _idea, num_puzzles, rating_range)
+        if result["puzzles"]:
+            _required_quality_id = None
+        else:
+            logger.warning("prescribed: no puzzles for the idea %s (%s)",
+                           _idea["principle_id"], user.user_id)
+            result = None
+    if result is None:
+        result = await puzzle_service.get_prescribed_training(
+            user_id=user.user_id,
+            weakness_pattern=weakness,
+            num_puzzles=num_puzzles,
+            rating_range=rating_range,
+            strong_openings=_strong,
+            player_style=_style,
+            required_quality_id=_required_quality_id,
+        )
 
     # A focus can be AUTHORIZED to coach while NOTHING in the pool can satisfy
     # its evidence requirement -- and then this page renders empty.

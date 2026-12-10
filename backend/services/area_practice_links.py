@@ -166,7 +166,23 @@ async def objective_practice_link(db, user_id: str, objective: Dict[str, Any]
     if teaching.get("principle") and teaching.get("lesson_status") != "done":
         return {"href": "/training/lesson", "label": "Learn this idea"}
     topic = str(objective.get("topic_key") or "").strip()
-    return await practice_link(db, user_id, topic) if topic else None
+    return await idea_practice_link(db, user_id, topic, teaching) if topic else None
+
+
+async def idea_practice_link(db, user_id: str, topic: str,
+                             teaching: Optional[Dict[str, Any]]
+                             ) -> Optional[Dict[str, str]]:
+    """The puzzles for the idea he was taught.
+
+    The topic's own link can be about another idea: for tactics it offers the
+    pin or skewer drill whatever the lesson was. /training/pattern/<topic>
+    reads the focus, so it serves the puzzles of the same idea.
+    """
+    from services.principle_library import puzzles_for
+
+    if topic and puzzles_for((teaching or {}).get("principle_id")):
+        return {"href": "/training/pattern/%s" % topic, "label": "Practise this"}
+    return await practice_link(db, user_id, topic)
 
 
 async def _rating_of(db, user_id: str):

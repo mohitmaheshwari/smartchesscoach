@@ -214,7 +214,8 @@ def test_an_example_is_true_on_the_board(row):
             assert op.grade_attempt(situation, uci)["verdict"] == "met"
         prove = {"fork": lambda b: {m.uci() for m in _fork(b)},
                  "line": lambda b: {m.uci() for m in _line(b)},
-                 "look": lambda b: {m.uci() for m in b.legal_moves if _mates(b, m)}
+                 "look": lambda b: {m.uci() for m in b.legal_moves if _mates(b, m)},
+                 "mate_first": lambda b: {m.uci() for m in b.legal_moves if _mates(b, m)}
                  }.get(row["id"])
         if prove:
             assert set(example["answer"]) <= prove(board)
@@ -451,3 +452,123 @@ def test_the_repick_never_leaves_a_student_with_nothing(monkeypatch, apply, new_
     assert slip["status"] == status
     assert real["status"] == "active"
     assert ("resolution" in slip) == (status == "completed")
+
+
+# ─── the puzzles practise the idea the lesson taught ──────────────────────
+# 2026-12-10, on the test copy: the lesson taught forks and the first puzzle
+# after it was a checkmate. The focus was about missed checkmates, which had
+# no idea of its own, so the lesson fell back to forks.
+
+MISSED_MATE = {"topic_key": "missed_tactic", "rating_used": 700,
+               "detector_quality_id": "gap:missed_tactic:missed_mate"}
+
+
+def test_a_student_who_misses_checkmates_is_taught_checkmates():
+    assert lib.teaching_for_focus(MISSED_MATE)["principle_id"] == "mate_first"
+
+
+def test_a_focus_already_given_the_wrong_idea_gets_the_right_one():
+    got = lib.teaching_for_focus({**MISSED_MATE, "teaching": {
+        "kind": "weakness", "reason": "doesnt_know", "principle_id": "fork",
+        "lesson_status": "done"}})
+    assert (got["principle_id"], got["lesson_status"]) == ("mate_first", "new")
+    taught = lib.teaching_for_focus({**MISSED_MATE, "teaching": {
+        "kind": "weakness", "reason": "doesnt_know", "principle_id": "mate_first",
+        "lesson_status": "done"}})
+    assert taught["lesson_status"] == "done"
+
+
+def test_the_next_idea_is_not_second_guessed():
+    got = lib.teaching_for_focus({**MISSED_MATE, "teaching": {
+        "kind": "next_idea", "principle_id": "fork", "lesson_status": "done"}})
+    assert (got["principle_id"], got["lesson_status"]) == ("fork", "done")
+
+
+def test_every_habit_a_focus_can_be_picked_on_has_its_own_idea():
+    from services.detector_quality import authorized_gap_subtypes
+    for topic in ("piece_safety", "missed_tactic", "king_safety"):
+        for subtype in authorized_gap_subtypes(topic):
+            assert lib.habit("gap:%s:%s" % (topic, subtype)), (topic, subtype)
+
+
+def test_every_idea_taught_on_a_tactics_focus_names_its_puzzles():
+    ideas = {i["id"] for level in LEVELS for i in lib.next_ideas(level)
+             if i["practice_topic"] == "missed_tactic"}
+    ideas |= {h["teach"]["doesnt_know"] for h in LIB["habits"]
+              if h["where"] == "focus" and h.get("topic") == "missed_tactic"}
+    assert {"fork", "line", "mate_first"} <= ideas
+    for idea in ideas:
+        assert lib.puzzles_for(idea), idea
+
+
+#: Each is (the position before their move, their move and the answer, themes).
+PUZZLES = {
+    "fork": ("r1b1kb1r/pp3ppp/2n1p3/1N6/8/8/PPP2PPP/R1B1KB1R b KQkq - 0 11",
+             ["c8d7", "b5c7", "e8d8", "c7a8"], ["fork", "short"]),
+    "mate": ("7k/5ppp/8/8/8/1B6/5PPP/3R2K1 b - - 0 29",
+             ["h8g8", "d1d8"], ["mate", "mateIn1", "oneMove"]),
+    # Tagged as a fork for its whole line, but the first move is not one.
+    "later": ("7k/5ppp/8/8/8/1B6/5PPP/3R2K1 b - - 0 29",
+              ["h8g8", "g1f1"], ["fork", "short"]),
+}
+
+
+class _Lichess:
+    """lichess_puzzles, as far as `themes` and one query go."""
+
+    def find(self, query, *_a):
+        wanted = set(query["themes"]["$in"])
+        banned = set(query["themes"].get("$nin") or ())
+        self.rows = [
+            {"puzzle_id": key, "fen": fen, "moves": moves, "themes": themes, "rating": 900}
+            for key, (fen, moves, themes) in PUZZLES.items()
+            if wanted & set(themes) and not banned & set(themes)]
+        return self
+
+    def sort(self, *_a):
+        return self
+
+    def limit(self, *_a):
+        return _Rows(self.rows)
+
+
+@pytest.mark.parametrize("focus, only", [
+    (MISSED_MATE, "lichess_mate"),
+    ({"topic_key": "missed_tactic", "rating_used": 700,
+      "detector_quality_id": "gap:missed_tactic:missed_fork"}, "lichess_fork"),
+])
+def test_the_puzzles_are_about_the_idea_the_lesson_taught(monkeypatch, focus, only):
+    from services.coaching_puzzle_service import CoachingPuzzleService
+
+    class Db:
+        lichess_puzzles = _Lichess()
+
+    service = CoachingPuzzleService.__new__(CoachingPuzzleService)
+    service.db = Db()
+
+    async def none(*_a, **_k):
+        return []
+
+    async def solved(*_a, **_k):
+        return set()
+    monkeypatch.setattr(service, "get_proven_motif_community_puzzles", none, raising=False)
+    monkeypatch.setattr(service, "_get_solved_ids", solved, raising=False)
+
+    taught = lib.teaching_for_focus(focus)
+    idea = lib.puzzles_for(taught["principle_id"])
+    got = run(service.get_idea_training("u", "missed_tactic", idea, 5, (600, 1000)))
+    assert [p["puzzle_id"] for p in got["puzzles"]] == [only]
+    assert got["coaching_intro"]["what_to_look_for"] == taught["principle"]
+    assert got["puzzles"][0]["question"] == idea["question"]
+
+
+def test_the_lesson_and_home_lead_to_the_same_puzzles(monkeypatch):
+    async def other(_db, _user, _key):
+        return {"href": "/training/find/pin", "label": "Practise pins"}
+    monkeypatch.setattr(area_practice_links, "practice_link", other)
+    teaching = {"principle": "x", "principle_id": "fork", "lesson_status": "done"}
+    home = run(area_practice_links.objective_practice_link(
+        None, "u", {"topic_key": "missed_tactic", "teaching": teaching}))
+    lesson = run(area_practice_links.idea_practice_link(
+        None, "u", "missed_tactic", teaching))
+    assert home["href"] == lesson["href"] == "/training/pattern/missed_tactic"

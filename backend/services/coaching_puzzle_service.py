@@ -90,6 +90,27 @@ def _destination_safety_problem(fen: Optional[str], verdict: Dict) -> Optional[D
     return {"sentence": sentence, "played_uci": played.uci(), "reply_uci": reply_uci}
 
 
+def move_shows_idea(kind: Optional[str], board, move) -> bool:
+    """Does the puzzle's first move show the idea its lesson taught?
+
+    A puzzle's theme is about its whole line, and the student is asked for
+    the first move. `kind` is `puzzles.first_move` in coaching_principles.json.
+    """
+    if not kind:
+        return True
+    if kind == "check":
+        return board.gives_check(move)
+    if kind == "capture":
+        return board.is_capture(move)
+    if kind == "line":
+        from services.motif_alignment import alignment_after
+        return alignment_after(board.fen(), move.uci()) is not None
+    if kind == "fork":
+        from services.tactic_opportunity import fork_candidates
+        return move in fork_candidates(board)
+    return False
+
+
 def _verdict_matches_requested(verdict, pattern: str) -> bool:
     """Match a freshly adjudicated object before it has been persisted."""
     if pattern == FORCED_MATE_PATTERN:
@@ -567,6 +588,59 @@ class CoachingPuzzleService:
                 "focus": theme_coaching["what_to_look_for"],
                 "duration": "Do these puzzles daily for 1 week"
             }
+        }
+
+    async def get_idea_training(
+        self,
+        user_id: str,
+        topic: str,
+        idea: Dict[str, Any],
+        num_puzzles: int = 10,
+        rating_range: tuple = (800, 1400),
+    ) -> Dict[str, Any]:
+        """Puzzles for the one idea a student was just taught.
+
+        `idea` is principle_library.puzzles_for(...). Same shape as
+        get_prescribed_training, so the page needs to know nothing new.
+        """
+        solved_ids = await self._get_solved_ids(user_id)
+        puzzles: List[Dict] = []
+        own_limit = max(2, (num_puzzles * 2) // 5)
+        for motif in idea.get("own") or ():
+            if len(puzzles) < own_limit:
+                puzzles.extend(await self.get_proven_motif_community_puzzles(
+                    user_id, motif, own_limit - len(puzzles), solved_ids,
+                    exclude_board_fens={p["fen"].split()[0] for p in puzzles}))
+        puzzles.extend(await self._get_lichess_puzzles(
+            user_id=user_id, weakness_pattern=topic, rating_range=rating_range,
+            limit=num_puzzles - len(puzzles), solved_ids=solved_ids, idea=idea))
+        for puzzle in puzzles:
+            puzzle["pattern_type"] = topic
+            if idea.get("question"):
+                puzzle["question"] = idea["question"]
+            puzzle["coaching"] = {
+                "lesson": idea.get("title"),
+                "what_to_look_for": idea["say"],
+                # Read above the board before he moves: the lesson's own words.
+                "why_this_matters": idea["say"],
+            }
+        return {
+            "weakness": topic,
+            "theme": idea["principle_id"],
+            "idea": idea["principle_id"],
+            "coaching_intro": {
+                "lesson": idea.get("title"),
+                "what_to_look_for": idea["say"],
+                "why_this_matters": idea["say"],
+            },
+            "puzzles": puzzles,
+            "total": len(puzzles),
+            "pool_thin": len(puzzles) < num_puzzles,
+            "prescription": {
+                "daily_goal": num_puzzles,
+                "focus": idea["say"],
+                "duration": "Do these puzzles daily for 1 week",
+            },
         }
 
     def _enrich_puzzles(
@@ -1107,8 +1181,12 @@ class CoachingPuzzleService:
         rating_range: tuple,
         limit: int,
         solved_ids: Optional[set] = None,
+        idea: Optional[Dict] = None,
     ) -> List[Dict]:
         """Fetch theme-matched Lichess puzzles from `lichess_puzzles`.
+
+        `idea` (principle_library.puzzles_for) narrows them to the one idea a
+        lesson taught.
 
         Lichess stores each puzzle with `fen` (the position before the
         opponent's setup move), `moves` (UCI list — first move is the
@@ -1155,7 +1233,8 @@ class CoachingPuzzleService:
             themes_for as _practice_themes_for,
         )
 
-        themes = list(_practice_themes_for(weakness_pattern)) or (
+        themes = list((idea or {}).get("themes") or ()) or list(
+            _practice_themes_for(weakness_pattern)) or (
             WEAKNESS_TO_PUZZLE_THEMES.get(weakness_pattern)
         )
         if not themes:
@@ -1184,9 +1263,15 @@ class CoachingPuzzleService:
         if already_solved_lichess:
             query["puzzle_id"] = {"$nin": list(already_solved_lichess)}
 
+        # A fork puzzle that ends in checkmate is a checkmate puzzle to the
+        # student who is solving it.
+        if idea and not any(theme.startswith("mate") for theme in themes):
+            query["themes"]["$nin"] = ["mate", "mateIn1", "mateIn2", "mateIn3"]
+
         # Pull a few extra to handle edge cases (illegal-move puzzles,
         # parse failures). Cap pull at limit*3 so we don't churn the DB.
-        pull_n = max(limit * 3, limit + 5)
+        # More for an idea: its first move has to show the idea too.
+        pull_n = limit * 12 if idea else max(limit * 3, limit + 5)
         try:
             cursor = self.db.lichess_puzzles.find(
                 query, {"_id": 0}
@@ -1213,6 +1298,9 @@ class CoachingPuzzleService:
                     continue
                 first_sol = chess.Move.from_uci(solution_moves[0])
                 if first_sol not in board.legal_moves:
+                    continue
+                if idea and not move_shows_idea(
+                        idea.get("first_move"), board, first_sol):
                     continue
                 solution_san = board.san(first_sol)
                 verify_board = board.copy()
