@@ -5,6 +5,8 @@ Mohit, 2026-12-09: "i need an option to see games watch with coach directly on s
 import asyncio
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from routes import coach_watch as r
 from services.watch_session import SCHEMA_VERSION
 from services.watch_session import progress as p
@@ -169,6 +171,25 @@ def test_the_stops_written_so_far_are_shown_and_a_held_one_is_not(monkeypatch):
     db.watch_prepared.docs[0]["written"].append(_stop(30, status="held", script=script))
     s = asyncio.run(r._state("new"))["session"]
     assert [x["ply"] for x in s["stops"]] == [14] and s["next_ply"] is None
+
+
+def test_a_move_can_be_tried_at_a_stop_while_later_ones_are_being_written(monkeypatch):
+    """2026-12-10, on the test copy: "I'll move a piece" answered "No stop at this move" until
+    the whole lesson was written."""
+    db = _prepared("running", source="pressed")
+    db.watch_prepared.docs[0]["written"] = [_stop(14, status="passed", script={"beats": []}),
+                                            _stop(22, status="held", script={"beats": []})]
+    _ready(db, monkeypatch)
+    monkeypatch.setattr(r, "_judge_try_sync", lambda fen, san, mover, lines: {"san": san})
+    user = type("U", (), {"user_id": "u", "role": "user", "is_reviewer": False})()
+
+    def trying(ply):
+        return asyncio.run(r.try_move("new", r.TryMove(ply=ply, san="e4"), user=user))
+    assert trying(14) == {"san": "e4"}
+    for ply in (22, 30):      # held, and not written yet
+        with pytest.raises(r.HTTPException) as e:
+            trying(ply)
+        assert e.value.status_code == 404
 
 
 def test_lines_prepared_under_older_rules_are_not_shown(monkeypatch):

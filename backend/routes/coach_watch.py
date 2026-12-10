@@ -370,7 +370,9 @@ async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current
             raise HTTPException(status_code=404, detail="Not available")
         await _owned_game(game_id, user)
         doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
-        stop = next((s for s in (doc or {}).get("stops") or []
+        # Or a stop already shown while the coach is still writing the later ones.
+        part = await db.watch_prepared.find_one({"game_id": game_id}, {"_id": 0, "written": 1})
+        stop = next((s for s in ((doc or {}).get("stops") or []) + ((part or {}).get("written") or [])
                      if s.get("ply") == body.ply and s.get("status") == "passed"), None)
         if not stop:
             raise HTTPException(status_code=404, detail="No stop at this move")
