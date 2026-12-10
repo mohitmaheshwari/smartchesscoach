@@ -606,10 +606,29 @@ async def start_coach_session(
     coach_color = "black" if user_color == "white" else "white"
     coach_to_move = (to_move == 'w' and coach_color == "white") or (to_move == 'b' and coach_color == "black")
     
-    # If it's coach's turn, coach plays first
-    if coach_to_move:
+    # If it's coach's turn, coach plays first -- and the move is saved. It used
+    # to live only in this reply: the page showed it, the stored game did not
+    # have it, and the student's first answer was refused as an illegal move.
+    #
+    # A unified game leaves the move to POST /start, which asks the same
+    # opponent that plays the rest of the game, once the lesson it may have to
+    # follow is stored.
+    if coach_to_move and experience_version != "unified_v1":
         session = await _make_coach_move(db, session)
-    
+        await db.coach_sessions.update_one(
+            {"session_id": session.session_id},
+            {"$set": {
+                "move_history": session.move_history,
+                "fen_history": session.fen_history,
+                "current_fen": session.current_fen,
+                "last_move_at": (
+                    session.last_move_at.isoformat() if session.last_move_at else None
+                ),
+                "last_pedagogical_move_index": session.last_pedagogical_move_index,
+                "pending_opportunity": session.pending_opportunity,
+            }},
+        )
+
     return session
 
 
