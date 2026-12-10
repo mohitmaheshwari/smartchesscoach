@@ -9399,10 +9399,21 @@ def build_move_teaching_decision(
             _lined_up = (_dc and "x" in (inputs.played_san or "")
                          and str(_dc[1] or "").startswith("facts:")
                          and (caption_payload.get("rule_name") or "") == "R03_aligned_pieces")
-            if _lined_up and _dc[1] in ("facts:capture_free", "facts:opp_capture_free"):
+            # "Rxc5+ takes your pawn, but your king can take back" hid the whole
+            # point: the rook skewers the king and the rook behind it.
+            if _lined_up and str(_dc[1]).endswith("sacrifice"):
+                _dc = None
+            _safe_there = False
+            if _lined_up and _dc:
+                import chess as _ch
+                _bd = _ch.Board(inputs.fen_before)
+                _cm = _bd.push_san(inputs.played_san)
+                _safe_there = not any(m.to_square == _cm.to_square for m in _bd.legal_moves)
+            if _safe_there:
                 _line = (caption_payload.get("caption") or "").partition(". ")[2]
                 if _line.startswith(("Pins ", "Skewers ", "Lines up ")):
-                    _dc = (_dc[0].partition(". ")[0] + ". It also "
+                    # the lesson at the end gives way to what the board shows
+                    _dc = (_dc[0].rpartition(". ")[0] + ". It also "
                            + _line[0].lower() + _line[1:], _dc[1])
             if _dc and not _lined_up and not _distilled_may_replace(
                     caption_payload.get("caption") or "", _dc[0] or "",
