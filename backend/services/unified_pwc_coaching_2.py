@@ -1437,6 +1437,7 @@ def attach_unified_postgame_to_end_result(
     *,
     result: Dict[str, Any],
     session_doc: Mapping[str, Any],
+    review_href: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Attach the unified summary to the legacy-compatible end response.
 
@@ -1454,6 +1455,7 @@ def attach_unified_postgame_to_end_result(
         result["summary"] = summary
     summary["unified_summary"] = build_unified_postgame_summary(
         session_doc=session_doc,
+        review_href=review_href,
     )
     return result
 
