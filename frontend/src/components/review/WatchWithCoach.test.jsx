@@ -208,6 +208,8 @@ describe("WatchWithCoach", () => {
       expect(q("watch-running").textContent).toMatch(/getting this stop ready/);
       expect(q("watch-skip")).toBeNull();
       const held = q("board").getAttribute("data-fen");
+      const tookBefore = q("watch-captures").querySelectorAll("piece").length;
+      expect(tookBefore).toBeGreaterThan(0);
       await next(part(0, all[0].ply));
       expect(q("board").getAttribute("data-fen")).toBe(held);      // not a move further
 
@@ -215,6 +217,8 @@ describe("WatchWithCoach", () => {
       expect(q("watch-stop").textContent).toContain(all[0].beats[0].say);
       expect(q("watch-stop").textContent).toContain("Stop 1");
       expect(q("watch-stop").textContent).not.toContain("of 1");   // more may come
+      expect(q("board").getAttribute("data-fen")).toBe(all[0].fen);
+      expect(q("watch-captures").querySelectorAll("piece")).toHaveLength(tookBefore);   // same board, same pieces
       await finishStop();
       await click("watch-skip");
       expect(q("watch-running").textContent).toMatch(/getting this stop ready/);

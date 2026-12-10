@@ -766,7 +766,9 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
   let lastMove = ply > 0 ? game.squares[Math.min(ply, lastPly) - 1] : null;
   let arrows = [];
   let boardLabel = null; // which line the board is playing, shown under it
-  let trayBase = game.fens[0]; // captures are counted from here to the board shown
+  // The pieces taken are always counted from the start of the game. They were counted from the
+  // stop itself while the coach talked, so the same board said "two pawns", then "none".
+  const trayBase = game.fens[0];
   if (phase === "running" && noteActive && note) {
     const sq = squaresOf(game.fens[Math.min(note.ply, lastPly)], note.main_san);
     if (sq) arrows = [[...sq, LINE_STYLE.book.brush]];
@@ -778,11 +780,9 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     lastMove = step > 0 ? trapFrames.squares[step - 1] : null;
     if (trapFrames.squares[step]) arrows = [[...trapFrames.squares[step], LINE_STYLE.known_trap.brush]];
     boardLabel = LINE_STYLE.known_trap;
-    trayBase = START_FEN;
   }
   if (phase === "stop" && stop) {
     fen = stop.fen;
-    trayBase = stop.fen;
     lastMove = null;
     if (answering && answerFen) fen = answerFen;
     if (shownLine && lineFrames) {

@@ -62,6 +62,10 @@ from services.watch_session import SCHEMA_VERSION  # noqa: E402
 from services.watch_session.picker import UnsupportedGame  # noqa: E402
 
 SSH = os.environ.get("WATCH_SSH", "root@72.60.204.176")
+# A dead connection is noticed in about 30 seconds. 2026-12-10: the line to the server dropped
+# for a moment, and calls already under way hung for four minutes each, a whole lesson with them.
+SSH_OPTS = ["-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=10",
+            "-o", "ServerAliveCountMax=3"]
 CONTAINER = os.environ.get("WATCH_CONTAINER", "chess-coach-backend")
 CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "claude")
 MAIA_PATH = os.environ.get("MAIA2_MODEL_PATH") or str(BACKEND / "maia2_models" / "rapid_model.pt")
@@ -309,7 +313,7 @@ class Watcher:
 
     def _start(self) -> None:
         code = base64.b64encode((_REMOTE_WATCH % {"life": WATCHER_LIFE_S, "poll": POLL_S}).encode()).decode()
-        cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=30", SSH,
+        cmd = ["ssh", *SSH_OPTS, SSH,
                f"docker exec -i {CONTAINER} python3 -u -c \"import base64;exec(base64.b64decode('{code}'))\""]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      text=True)
@@ -346,7 +350,7 @@ class Watcher:
 def remote(script: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Run a python snippet inside the prod container with a JSON payload; return its JSON."""
     encoded = base64.b64encode(json.dumps(payload, default=str).encode("utf-8")).decode("ascii")
-    cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", SSH, f"docker exec -i {CONTAINER} python3 -"]
+    cmd = ["ssh", *SSH_OPTS, SSH, f"docker exec -i {CONTAINER} python3 -"]
     proc = subprocess.run(cmd, input=script % {"payload": encoded}, text=True, capture_output=True, timeout=300)
     if proc.returncode != 0:
         raise RuntimeError(f"remote failed ({proc.returncode}): {proc.stderr.strip()[-800:]}")
@@ -402,7 +406,7 @@ def openai_ask(system: str, user_text: str, schema: Dict[str, Any], model: str
                                 "json_schema": {"name": "answer", "schema": strict_schema(schema), "strict": True}}}
     encoded = base64.b64encode(json.dumps(body).encode("utf-8")).decode("ascii")
     script = _REMOTE_OPENAI % {"payload": encoded, "timeout": OPENAI_TIMEOUT_S}
-    cmd = ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", SSH, f"docker exec -i {CONTAINER} python3 -"]
+    cmd = ["ssh", *SSH_OPTS, SSH, f"docker exec -i {CONTAINER} python3 -"]
     err = ""
     for attempt in range(MODEL_TRIES):
         try:
