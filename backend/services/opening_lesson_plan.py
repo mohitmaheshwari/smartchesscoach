@@ -16,6 +16,7 @@ first, and it has to earn its place -- see below.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 import chess
@@ -24,6 +25,8 @@ from services.opening_theory_json_service import (
     get_opening_theory,
     resolve_opening_key,
 )
+
+logger = logging.getLogger(__name__)
 
 # A personal opener only helps when it can name a position and a move. A
 # weakness *category* cannot: 49 of the 53 users with one on file are
@@ -410,12 +413,29 @@ def _objective_chapter(obj: Dict[str, Any], idea: Optional[str]) -> Optional[Dic
     }
 
 
+async def _add_speech(db, user_id: str, opening_key: str, chapter: Dict[str, Any],
+                      obj: Optional[Dict[str, Any]]) -> None:
+    from services.opening_lesson_speech import add_line_speech, add_own_game_speech
+
+    if chapter.get("key") == "main_line":
+        add_line_speech(opening_key, chapter)
+    elif chapter.get("objective_key") and obj:
+        from services.opening_coach import _as_dt, _game_date
+        rows = await db.games.find(
+            {"user_id": user_id, "game_id": {"$in": list(obj.get("game_ids") or [])}},
+            {"_id": 0, "played_at_utc": 1, "date_played_iso": 1},
+        ).to_list(50)
+        dates = [d for d in (_as_dt(_game_date(row)) for row in rows) if d]
+        add_own_game_speech(chapter, obj, max(dates, default=None))
+
+
 async def build_lesson_plan(
     db,
     user_id: str,
     opening_key: str,
     player_color: str = None,
     objective: Optional[str] = None,
+    speak: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """One ordered thread for this student, with no choices to make first."""
     resolved = resolve_opening_key(opening_key) or opening_key
@@ -440,7 +460,7 @@ async def build_lesson_plan(
 
     chapters: List[Dict[str, Any]] = []
 
-    personal = None
+    personal, obj = None, None
     if objective and db is not None and user_id:
         try:
             from services.opening_coach import authored_idea_at, objective_by_key
@@ -499,6 +519,13 @@ async def build_lesson_plan(
     main_line = [str(m) for m in (opening.get("main_line") or [])]
     for chapter in chapters:
         chapter["play"] = _playable(chapter, main_line)
+        if not speak:
+            continue
+        try:
+            await _add_speech(db, user_id, resolved, chapter, obj)
+        except Exception:
+            # The notes are still there to read.
+            logger.exception("opening lesson: no spoken words for %s", chapter.get("key"))
 
     resolved_player_color = str(
         player_color or opening.get("color") or "white"

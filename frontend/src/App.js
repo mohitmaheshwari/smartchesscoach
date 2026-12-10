@@ -148,6 +148,9 @@ const getExperienceFamily = (pathname) => {
 };
 
 // Protected Route wrapper with onboarding check
+// The second Play with Coach page. Loaded only when somebody opens it.
+const PlayWithCoach2 = lazy(() => import("@/pwc2"));
+
 const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
   const [isResolved, setIsResolved] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -919,6 +922,11 @@ function AppRouter() {
       <Route path="/play-with-coach" element={
         <ProtectedRoute>
           {({ user }) => <CoachPlay user={user} />}
+        </ProtectedRoute>
+      } />
+      <Route path="/play-with-coach-2" element={
+        <ProtectedRoute>
+          {({ user }) => <Suspense fallback={null}><PlayWithCoach2 user={user} /></Suspense>}
         </ProtectedRoute>
       } />
       <Route path="/recover/:gameId" element={

@@ -25,6 +25,10 @@ from services.caption_facts import PIECE_VALUE_CP, legal_exchange_gain
 # A threat worth less than this is not a threat a student would feel.
 MIN_THREAT_CP = 200
 
+# A game's saved lines run to a dozen moves; these proofs were written and
+# checked on the first four, and the moves after that decide nothing here.
+LINE_MOVES = 4
+
 
 # ── what a sentence is about ────────────────────────────────────────────
 
@@ -764,6 +768,8 @@ def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
                 last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The first reason that holds up: what they win, what we could have won,
     what we could have attacked."""
+    pv_after_played = list(pv_after_played or [])[:LINE_MOVES]
+    pv_after_best = list(pv_after_best or [])[:LINE_MOVES]
     try:
         before = chess.Board(fen_before)
     except ValueError:
@@ -1009,6 +1015,86 @@ def _drop_what_is_beside_the_point(text: str, *, fen_before, played_san, best_sa
             chess.parse_square(found["sq"]) == played.to_square):
         return text, None                        # the move put the piece there: that is why
     return filled, arrows
+
+
+# Both moves take the same man, so what it is and what it attacked tell them apart by
+# nothing: what differs is which piece takes.
+_BOTH_TAKE = re.compile(
+    r" was (?P<how>better|stronger|the stronger move here)(?: —|:)? ?"
+    r"(?:it (?:captures|takes|wins the pawn|clears)[^.]*)?\."
+    r"(?: Removing the attacker beats reactively adding a defender\."
+    r"| Before every move, look for a free piece to take — being a piece up makes everything"
+    r" easier\.)?")
+
+
+def _settle_same_capture(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                         pv_after_best, last_capture=None) -> str:
+    """Two ways to take the same man: say which piece should take."""
+    before = chess.Board(fen_before)
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if (played is None or best is None or played == best or played.to_square != best.to_square
+            or not before.is_capture(played) or not before.is_capture(best)):
+        return text
+
+    def piece(move):
+        name = _name(before, move.from_square)
+        if name != _name(before, other[move].from_square):
+            return f"your {name}"
+        if name == "pawn":
+            return f"your {chess.FILE_NAMES[chess.square_file(move.from_square)]}-pawn"
+        return f"your {name} on {chess.square_name(move.from_square)}"
+
+    other = {played: best, best: played}
+    words = f"take with {piece(best)}, not {piece(played)}"
+    if before.gives_check(best) and not before.gives_check(played):
+        words += ", because that comes with check"
+        text = re.sub(r" \S+ took without the check, so the opponent has time to organise\.",
+                      "", text)
+    mine, better = before.san(played), before.san(best)
+    if text.startswith("You missed a free piece:"):
+        return f"You played {mine}; {better} was stronger — {words}."
+    at = re.search(rf"(?<!\S){re.escape(better)}(?={_BOTH_TAKE.pattern})", text)
+    if at is None:
+        return text
+    return text[:at.end()] + _BOTH_TAKE.sub(
+        lambda m: f" was {'stronger' if 'stronger' in m['how'] else 'better'} — {words}.",
+        text[at.end():], count=1)
+
+
+# "The attack that follows is worth more than the pawn you lose", of a piece that comes
+# straight back.
+_SACRIFICE = re.compile(
+    r" — it sacrifices your \w+ to break open the pawn shield in front of their king\. The "
+    r"attack that follows is worth more than the \w+ you lose\.")
+
+
+def _settle_sacrifice(text: str, *, fen_before, played_san, best_san, pv_after_played,
+                      pv_after_best, last_capture=None):
+    """(caption, arrows or None): a piece given up and won straight back is no sacrifice."""
+    before = chess.Board(fen_before)
+    best = _parse(before, best_san)
+    if best is None or not _SACRIFICE.search(text):
+        return text, None
+    line = _line(before, best, pv_after_best)
+    boards = _after(before, best, line)
+    if len(boards) < 5:
+        return text, None
+    back, check, take = (_parse(boards[i], line[i]) for i in (0, 1, 3))
+    us = before.turn
+    won = (_material(boards[4], us) - _material(boards[4], not us)
+           - _material(before, us) + _material(before, not us))
+    if (back.to_square != best.to_square or not boards[1].gives_check(check)
+            or not boards[3].is_capture(take) or take.from_square != check.to_square
+            or won < 100 or legal_exchange_gain(
+                boards[3], take.to_square, us, first_move=take)
+            < _worth(boards[3], take.to_square)):
+        return text, None
+    words = (f" — after {boards[0].san(back)}, {boards[1].san(check)} gives check and then "
+             f"{boards[3].san(take).rstrip('+#')} takes the {_at(boards[3], take.to_square)}.")
+    if won < 200:
+        words += " You come out a pawn ahead."
+    return _SACRIFICE.sub(words, text), [_arrow(best, "blue"), _arrow(check, "blue"),
+                                         _arrow(take, "green")]
 
 
 # A card that only names the better move: "Nd5 was a mistake. h4 was better."
@@ -1315,12 +1401,15 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
            last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """A caption that gives a weak reason said again, or None when nothing needs saying again."""
     facts = dict(fen_before=fen_before, played_san=played_san, best_san=best_san,
-                 pv_after_played=pv_after_played, pv_after_best=pv_after_best,
+                 pv_after_played=list(pv_after_played or [])[:LINE_MOVES],
+                 pv_after_best=list(pv_after_best or [])[:LINE_MOVES],
                  last_capture=last_capture)
     try:
         stripped, shown = _drop_what_is_beside_the_point(caption or "", **facts)
         settled, line_shown = _settle_open_line(stripped, **facts)
-        shown = line_shown or shown
+        settled = _settle_same_capture(settled, **facts)
+        settled, won_back = _settle_sacrifice(settled, **facts)
+        shown = line_shown or won_back or shown
         settled = _name_the_better_move(_settle_going_back(settled, **facts), **facts)
     except ValueError:
         return None

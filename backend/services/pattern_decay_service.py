@@ -25,6 +25,8 @@ stopped making them" — training success must count toward graduation.
 import logging
 from typing import Dict, List, Optional, Tuple
 
+from services.helped_games import NOT_HELPED
+
 logger = logging.getLogger(__name__)
 
 DECAY_RATE = 0.85  # Each game back multiplies by this
@@ -180,7 +182,7 @@ async def build_decay_games(db, user_id: str, max_games: int = 20) -> List[Dict]
     shape compute_pattern_scores needs. Date order uses date_played
     normalized from the chess.com '2026.03.01' format."""
     games = await db.games.find(
-        {"user_id": user_id, "is_analyzed": True},
+        {"user_id": user_id, "is_analyzed": True, **NOT_HELPED},
         {"_id": 0, "game_id": 1, "date_played": 1},
     ).to_list(None)
 
