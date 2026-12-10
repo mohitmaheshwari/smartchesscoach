@@ -94,6 +94,15 @@ describe("outcome-led Landing", () => {
     expect(mockTrack).toHaveBeenCalledWith("funnel_landing_cta_clicked", { source: "hero" });
   });
 
+  // It was hidden below 640px, so a student signed out on a phone had no way in.
+  test("a returning student can sign in, at any width", async () => {
+    await renderLanding();
+    const link = container.querySelector('[data-testid="signin-link"]');
+    expect(link.classList.contains("hidden")).toBe(false);
+    await act(async () => { link.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    expect(mockNavigate).toHaveBeenCalledWith("/login?redirect_to=%2Fhome");
+  });
+
   test("speaks to parents and coaches, states the belief and promises nothing", async () => {
     await renderLanding();
     const section = container.querySelector("#families");

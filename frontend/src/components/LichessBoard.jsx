@@ -799,7 +799,16 @@ const LichessBoard = forwardRef(({
       
       // Only call set if we have something to update
       if (Object.keys(config).length > 0) {
+        // A piece picked up stays picked up while it stands on its square (the
+        // opponent may move meanwhile). A jump to another position drops it:
+        // the empty square kept its mark.
+        const { selected, pieces } = groundRef.current.state || {};
+        const held = selected && pieces?.get(selected);
         groundRef.current.set(config);
+        const there = held && groundRef.current.state.pieces.get(selected);
+        if (held && !(there && there.role === held.role && there.color === held.color)) {
+          groundRef.current.selectSquare(null);
+        }
       }
     }
   }, [fen, interactive, viewOnly, showDests, lastMove, planMode, movableColor, selectionOnly]);

@@ -20,19 +20,6 @@ import { Button } from "@/components/ui/button";
 import { ArrowRight, CheckCircle2, AlertCircle, TrendingUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
-const CONCEPT_DISPLAY = {
-  piece_safety: "Piece Safety",
-  forks: "Forks",
-  pins: "Pins & Skewers",
-  mate_patterns: "Mate Patterns",
-  threat_response: "Threat Response",
-  calculation_depth: "Calculation",
-  endgame_technique: "Endgame",
-  opening_principles: "Opening",
-  winning_technique: "Winning",
-  piece_activity: "Piece Activity",
-};
-
 const DiagnosticPuzzles = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -246,7 +233,7 @@ const DiagnosticPuzzles = () => {
       setPuzzle(null);
     } else {
       setPuzzle(pending.data.puzzle);
-      setPuzzleNumber(pending.data.puzzle_number);
+      setPuzzleNumber((n) => pending.data.current_index || pending.data.puzzle_number || n);
     }
     setVerdict(null);
     setPlayedFen(null);
@@ -305,7 +292,11 @@ const DiagnosticPuzzles = () => {
       // Mohit: "it should not say anything on move 1, if it is right." So
       // nothing is said. The board plays their move and the opponent's
       // reply, which is the only feedback a half-finished line has earned.
-      if (data.status === "in_progress") {
+      //
+      // Only a half-finished line: every other answer also comes back
+      // "in_progress" with the next position, and those did earn a reply.
+      const stillInLine = data.status === "in_progress" && data.multi_move && !data.verdict;
+      if (stillInLine) {
         if (data.concept_progress) setConceptProgress(data.concept_progress);
         pendingNextRef.current = { type: "next", data };
         advanceTimerRef.current = setTimeout(applyPending, 1000);
@@ -314,9 +305,12 @@ const DiagnosticPuzzles = () => {
 
       // Show the verdict card so the user gets feedback.
       setVerdict({
-        verdict: data.verdict,
-        explanation: data.explanation,
-        cp_loss: data.cp_loss,
+        // The older question set answers with is_correct, not a verdict.
+        verdict: data.verdict || (data.is_correct === true ? "UNDERSTOOD"
+          : data.is_correct === false ? "MISSING" : "UNGRADED"),
+        explanation: data.explanation
+          || (data.is_correct === false && data.best_move_san
+            ? `The move was ${data.best_move_san}.` : null),
       });
 
       // Update concept progress
@@ -395,17 +389,18 @@ const DiagnosticPuzzles = () => {
   // Diagnosis screen (after all puzzles)
   // ──────────────────────────────────────────────────────────────
   if (diagnosis) {
-    const { per_concept, headline_gap, summary, rating_estimate } = diagnosis;
+    const { per_concept, headline_gap, summary, rating_estimate, next } = diagnosis;
     const hasReadout = Object.keys(per_concept || {}).length > 0;
 
     // Sort by level: Solid > Developing > Missing
-    const levelOrder = { solid: 0, developing: 1, missing: 2 };
+    const levelOrder = { solid: 0, developing: 1, question: 2, missing: 3 };
     const sortedConcepts = Object.entries(per_concept || {})
       .sort((a, b) => levelOrder[a[1].level] - levelOrder[b[1].level]);
 
     const levelLabel = {
       solid: "This already feels familiar",
       developing: "This is taking shape",
+      question: "I’d like to ask this again",
       missing: "We’ll learn this together",
     };
 
@@ -462,7 +457,7 @@ const DiagnosticPuzzles = () => {
                   <div className="flex-1">
                     <div className="flex items-start justify-between gap-4">
                       <span className="text-sm font-medium text-foreground">
-                        {CONCEPT_DISPLAY[key] || key}
+                        {concept.display_name || key.replace(/_/g, " ")}
                       </span>
                       <span className="text-xs text-muted-foreground text-right">
                         {levelLabel[concept.level]}
@@ -475,30 +470,29 @@ const DiagnosticPuzzles = () => {
           </div>
           )}
 
-          {/* Headline gap focus area */}
-          {headline_gap && (
-            <div className="cg-coach-card mb-8">
+          {next && (
+            <div className="cg-coach-card mb-8" data-testid="diagnostic-next">
               <div className="flex items-start gap-3">
                 <TrendingUp className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
                 <div>
                   <p className="text-[11px] uppercase tracking-[0.22em] font-semibold text-amber-700 mb-1">
-                    Where we’ll start
+                    {next.kind === "lesson" ? "Where we’ll start" : "What’s next"}
                   </p>
                   <p className="text-[13px] text-foreground leading-snug">
-                    We’ll begin with {CONCEPT_DISPLAY[headline_gap] || headline_gap}. I chose it because making this idea feel natural will help the rest of your chess become easier to understand.
+                    <span className="font-medium">{next.name}.</span> {next.say}
                   </p>
                 </div>
               </div>
             </div>
           )}
 
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <Button
               variant="default"
-              className="cg-primary-action flex-1"
+              className="cg-primary-action sm:flex-1"
               onClick={() => {
                 track(ANALYTICS_EVENTS.DIAGNOSTIC_TRAINING_STARTED, { headline_gap: headline_gap || null });
-                if (headline_gap) navigate(`/training/pattern/${headline_gap}`);
+                if (next?.practice_href) navigate(next.practice_href);
                 else if (!hasReadout) navigate("/play-with-coach");
                 else navigate("/training");
               }}
@@ -509,7 +503,7 @@ const DiagnosticPuzzles = () => {
             </Button>
             <Button
               variant="outline"
-              className="flex-1"
+              className="sm:flex-1"
               onClick={() => navigate("/home")}
               data-testid="diagnostic-continue-home"
             >
@@ -607,7 +601,7 @@ const DiagnosticPuzzles = () => {
                 {verdict && (
                   <motion.div
                     key={`verdict-${puzzleNumber}`}
-                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                    className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0, transition: { duration: 0.18 } }}
@@ -616,7 +610,7 @@ const DiagnosticPuzzles = () => {
                       className={`flex items-center gap-2.5 rounded-full px-5 py-3 shadow-lg backdrop-blur-sm border ${
                         verdict.verdict === "UNDERSTOOD"
                           ? "bg-emerald-500/95 border-emerald-300 text-white"
-                          : verdict.verdict === "PARTIAL"
+                          : verdict.verdict !== "MISSING"
                             ? "bg-amber-500/95 border-amber-300 text-white"
                             : "bg-rose-500/95 border-rose-300 text-white"
                       }`}
@@ -634,7 +628,9 @@ const DiagnosticPuzzles = () => {
                           ? "Correct"
                           : verdict.verdict === "PARTIAL"
                             ? "Partly"
-                            : "Not this one"}
+                            : verdict.verdict === "UNGRADED"
+                              ? "Let’s move on"
+                              : "Not this one"}
                       </span>
                     </motion.div>
                   </motion.div>
@@ -652,7 +648,7 @@ const DiagnosticPuzzles = () => {
                 className={`rounded-lg border p-4 ${
                   verdict.verdict === "UNDERSTOOD"
                     ? "border-emerald-500/40 bg-emerald-500/5"
-                    : verdict.verdict === "PARTIAL"
+                    : verdict.verdict !== "MISSING"
                       ? "border-amber-500/40 bg-amber-500/5"
                       : "border-rose-500/40 bg-rose-500/5"
                 }`}
@@ -660,7 +656,7 @@ const DiagnosticPuzzles = () => {
                 <div className="flex items-center gap-2 mb-2">
                   {verdict.verdict === "UNDERSTOOD" ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0" />
-                  ) : verdict.verdict === "PARTIAL" ? (
+                  ) : verdict.verdict !== "MISSING" ? (
                     <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0" />
                   ) : (
                     <AlertCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />
@@ -669,7 +665,7 @@ const DiagnosticPuzzles = () => {
                     className={`text-sm font-semibold ${
                       verdict.verdict === "UNDERSTOOD"
                         ? "text-emerald-600"
-                        : verdict.verdict === "PARTIAL"
+                        : verdict.verdict !== "MISSING"
                           ? "text-amber-600"
                           : "text-rose-600"
                     }`}
@@ -678,7 +674,9 @@ const DiagnosticPuzzles = () => {
                       ? "Yes—that idea works"
                       : verdict.verdict === "PARTIAL"
                         ? "You found part of it"
-                        : "Let’s look once more"}
+                        : verdict.verdict === "UNGRADED"
+                          ? "I’m not sure about that one"
+                          : "Let’s look once more"}
                   </span>
                 </div>
                 <p className="text-[13px] text-foreground leading-snug">

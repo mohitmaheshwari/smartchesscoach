@@ -426,4 +426,43 @@ describe("GameDecryptionV5 request and navigation ownership", () => {
     expect(container.textContent).not.toContain("Your thinking");
     expect(container.textContent).toContain("Why did you play e4?");
   });
+
+  // 2026-12-10, game 93caa134: the coach's question at move 13 left its position on
+  // the board while the list, the graph and the highlight were on 1...d6.
+  test("the coach's question is on the board only at its own move", async () => {
+    const AFTER_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    const card = payload("Game").decryption_data[0];
+    const open = deferred();
+    global.fetch = jest.fn((url) => {
+      if (url.includes("/conversation/game-1/moments")) {
+        return Promise.resolve(response({ enabled: true, moments: [{ move_number: 1 }] }));
+      }
+      if (url.includes("/conversation/open")) return open.promise;
+      if (url.includes("/coach/decryption/v5/")) {
+        return Promise.resolve(response({ decryption_data: [card, {
+          ...card, move_san: "e5", is_user_move: false, fen_before: AFTER_E4, fen_after: AFTER_E5,
+        }] }));
+      }
+      return Promise.resolve(response({}));
+    });
+    const board = () => container.querySelector('[data-testid="review-board"]').textContent;
+    const step = (id) => act(() => container.querySelector(`[data-testid="${id}"]`)
+      .dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await renderReview("game-1");
+    await flush();
+    step("btn-go-forward");           // 1.e4: the coach is asked
+    step("btn-go-forward");           // 1...e5, before it has answered
+    expect(board()).toBe(AFTER_E5);
+    open.resolve(response({
+      act: { kind: "ask", input_mode: "board", text: "What did you expect?" },
+      facts: { fen_before: START },
+    }));
+    await flush();
+    expect(board()).toBe(AFTER_E5);
+    step("btn-go-back");
+    await flush();
+    expect(board()).toBe(START);      // the question, on its own move
+    step("btn-go-forward");
+    expect(board()).toBe(AFTER_E5);
+  });
 });

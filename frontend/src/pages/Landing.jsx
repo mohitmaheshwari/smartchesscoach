@@ -286,8 +286,8 @@ export default function Landing() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }} />
       <header className="fixed inset-x-0 top-0 z-50 border-b border-white/[0.08] bg-[#071411]/80 backdrop-blur-2xl">
         <div className="mx-auto flex h-[72px] max-w-[1240px] items-center justify-between px-5 sm:px-8">
-          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="flex min-h-[44px] items-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB069]">
-            <img src="/chessguru-logo.svg" alt="" className="h-8 w-8" /><span className="font-heading text-[17px] font-bold tracking-tight">ChessGuru</span>
+          <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="ChessGuru" className="flex min-h-[44px] items-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB069]">
+            <img src="/chessguru-logo.svg" alt="" className="h-8 w-8" /><span className="hidden font-heading text-[17px] font-bold tracking-tight min-[360px]:inline">ChessGuru</span>
           </button>
           <nav aria-label="Main navigation" className="hidden items-center gap-7 lg:flex">
             {[["For parents and academies", "families"], ["How it works", "how-it-works"], ["The plan", "personal-plan"], ["Proof", "proof"]].map(([label, id]) => <button key={id} type="button" onClick={() => scrollToId(id)} className="inline-flex min-h-[44px] items-center text-sm text-white/55 transition-colors hover:text-white focus:outline-none focus-visible:text-[#7FB069]">{label}</button>)}
@@ -295,8 +295,8 @@ export default function Landing() {
           </nav>
           <div className="flex items-center gap-2 sm:gap-3">
             {devMode && <button type="button" onClick={handleDevLogin} disabled={devLoading} data-testid="dev-login-button" className="hidden min-h-[44px] items-center rounded-full border border-white/15 px-3 py-2 text-xs text-white/60 sm:inline-flex"><Code className="mr-1.5 h-3.5 w-3.5" />{devLoading ? "…" : "Dev"}</button>}
-            <button type="button" onClick={() => navigate(`/login?redirect_to=${encodeURIComponent("/home")}`)} data-testid="signin-link" className="hidden min-h-[44px] items-center px-2 py-2 text-sm font-medium text-white/60 transition-colors hover:text-white sm:inline-flex">Sign in</button>
-            <button type="button" onClick={() => startPlan("nav")} data-testid="login-button" className="inline-flex min-h-[44px] items-center rounded-full bg-[#F4EFE4] px-4 py-2.5 text-xs font-bold text-[#071411] transition-transform hover:-translate-y-0.5 sm:px-5 sm:text-sm">Build my plan</button>
+            <button type="button" onClick={() => navigate(`/login?redirect_to=${encodeURIComponent("/home")}`)} data-testid="signin-link" className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full px-2 py-2 text-sm font-medium text-white/85 transition-colors hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB069]">Sign in</button>
+            <button type="button" onClick={() => startPlan("nav")} data-testid="login-button" className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full bg-[#F4EFE4] px-4 py-2.5 text-xs font-bold text-[#071411] transition-transform hover:-translate-y-0.5 sm:px-5 sm:text-sm">Build my plan</button>
           </div>
         </div>
       </header>

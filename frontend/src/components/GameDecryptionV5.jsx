@@ -75,6 +75,7 @@ import CandidateComparisonCard from "@/components/review/CandidateComparisonCard
 import GameStoryPanel from "@/components/review/GameStoryPanel";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 
+const NO_MARKS = [];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 /**
@@ -1296,6 +1297,33 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
     cc.open(moveNumber);
   }, [cc, currentMove, hasPersonalizedReview]);
 
+  // "Show me the line you had in mind" is played on the position before one
+  // move, so it is on the board only while the student is on that move. Until
+  // 2026-12-10 it stayed there wherever he went: the list, the graph and the
+  // highlight said 1...d6 over the pieces of move 13 (game 93caa134). It also
+  // waits while he is trying a line of his own or watching one.
+  const questionOnBoard = Boolean(
+    cc.demoActive && !lb.active && !showingFutureMoves && !playingLine
+    && currentMove?.is_user_move
+    && Number(currentMove.move_number) === Number(cc.turn?.moveNumber)
+  );
+  // The last move on the question's board: his own, else the one before it.
+  const questionLastMove = useMemo(() => {
+    if (!questionOnBoard || !cc.demo) return null;
+    if (!cc.demo.moves.length) {
+      const before = decryptionData?.[currentMoveIndex - 1];
+      return before ? getLastMoveSquares(before) : null;
+    }
+    try {
+      const board = new Chess(cc.demo.startFen);
+      let made = null;
+      cc.demo.moves.forEach((san) => { made = board.move(san); });
+      return made ? [made.from, made.to] : null;
+    } catch {
+      return null;
+    }
+  }, [questionOnBoard, cc.demo, decryptionData, currentMoveIndex]);
+
   // Fetch position commentary for mistake moves (lazy, one at a time)
   useEffect(() => {
     if (!currentMove || posCommentaryRef.current[currentMoveIndex]) return;
@@ -1420,23 +1448,24 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           <LichessBoard
             ref={boardRef}
             vividArrows
-            fen={cc.demoActive ? cc.demo.fen : (lb.active ? lb.fen : boardFen)}
+            fen={questionOnBoard ? cc.demo.fen : (lb.active ? lb.fen : boardFen)}
             orientation={orientation}
-            viewOnly={cc.demoActive
+            viewOnly={questionOnBoard
                 ? false
                 : (Boolean(playingLine) || showingFutureMoves || lb.busy)}
             // LichessBoard plays the move itself and calls onMove with one
             // object {from, to, san, ...}, not three arguments.
-            onMove={(m) => (cc.demoActive
+            onMove={(m) => (questionOnBoard
                 ? cc.demoPlay(m.from, m.to, m.promotion)
                 : lb.play(boardFen, m.from, m.to, m.promotion))}
-            lastMove={lb.active ? lb.lastMove
-              : (currentMove && !showingFutureMoves ? getLastMoveSquares(currentMove) : null)}
-            arrows={lb.active ? lb.arrows : arrows}
-            highlights={lb.active ? [] : highlights}
+            lastMove={questionOnBoard ? questionLastMove : lb.active ? lb.lastMove
+              : !currentMove ? NO_MARKS   // the start of the game: no move has been made
+              : (!showingFutureMoves ? getLastMoveSquares(currentMove) : null)}
+            arrows={questionOnBoard ? NO_MARKS : lb.active ? lb.arrows : arrows}
+            highlights={questionOnBoard || lb.active ? NO_MARKS : highlights}
             moveClassification={(() => {
               // No badge before the captions: an ungraded move would read as "Best".
-              if (!currentMove || captionsPending || lb.active || showingFutureMoves) return null;
+              if (!currentMove || captionsPending || questionOnBoard || lb.active || showingFutureMoves) return null;
               const squares = getLastMoveSquares(currentMove);
               if (!squares) return null;
               const tier = resolveBadgeTier(currentMove);
@@ -1464,7 +1493,12 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         {/* Horizontal eval graph below the board — whole-game timeline,
             click to jump (2026-06-06). Hidden in plan mode. */}
         {/* Play any line: the student's own moves, answered move by move. */}
-        {lb.active ? <LineBoardPanel lb={lb} gameFen={boardFen} /> : (!showingFutureMoves && <LineBoardHint />)}
+        {lb.active ? <LineBoardPanel lb={lb} gameFen={boardFen} /> : (!showingFutureMoves && !questionOnBoard && <LineBoardHint />)}
+        {questionOnBoard && (
+          <p className="text-xs text-gray-500 text-center" data-testid="question-hint">
+            Your coach has a question about {currentMove.move_san}. Play your answer here.
+          </p>
+        )}
 
         {!lb.active && !hasPersonalizedReview && hasEvals && (
           <EvalGraph

@@ -54,16 +54,42 @@ export default function CoachingConversationPanel({ cc, moveNumber }) {
 
   if (!turn || Number(turn.moveNumber) !== Number(moveNumber)) return null;
 
+  // The coach could not read the move. That says nothing about the move, so
+  // neither does this; trying again costs an engine run, so he presses for it.
+  if (turn.failed) {
+    return (
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4"
+        data-testid="coaching-conversation-failed"
+      >
+        <p className="text-sm leading-6 text-slate-600">
+          Your coach couldn't read this move just now.
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => cc.retry()}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+          data-testid="coaching-conversation-retry"
+        >
+          <RotateCcw className="h-3.5 w-3.5" /> Try again
+        </button>
+      </div>
+    );
+  }
+
   // The coach looked and had nothing to say. Say so plainly rather than
-  // manufacturing a question; an ordinary move deserves an ordinary silence.
+  // manufacturing a question. "Fine" is the engine's word, only when it said so.
   if (turn.silent || turn.act?.kind === "silent") {
     return (
       <div
-        className="rounded-2xl border border-slate-200 bg-slate-50/70 px-5 py-4"
+        className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4"
         data-testid="coaching-conversation-silent"
       >
         <p className="text-sm leading-6 text-slate-600">
-          Nothing to add here — this move was fine.
+          {turn.engineSaysFine
+            ? "Nothing to add here. The engine says this move was fine."
+            : "Your coach has nothing to add on this move."}
         </p>
       </div>
     );
