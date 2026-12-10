@@ -785,3 +785,52 @@ def test_the_model_is_never_told_which_draft_it_is_reading():
     told = cr.instructions()
     for word in ("Draft 6", "smartchesscoach", "COACH_KNOWS_THE_PERSON"):
         assert word not in told, word
+
+
+def test_a_rating_in_the_letter_is_reported_but_never_blocks():
+    # Draft 6 says leave ratings out of what the student reads. This is mine
+    # and deliberately toothless: a number too many is not a false claim, and
+    # binning the reading over it would show the student nothing instead.
+    db = FakeDB()
+    # The number is taken from the real pack, not written in by hand: the
+    # fixture's ratings and this db's are not the same, and a hardcoded one
+    # would quietly stop testing anything the day either moved.
+    real = asyncio.run(gp.gather_for_reading(FakeDB(), "u1", limit=1))
+    rating = real["games"][0]["student_rating"]
+    letter = f"You play for the attack. At {rating} that already works."
+    ai = fake_ai(answer(letter=letter), critic_says())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"], out["reason"]
+    assert out["reading"]["ratings_printed"] == [rating]
+
+
+def test_the_talk_is_read_for_ratings_too():
+    talk = {"say": ["You were at 1704 then."], "note": "n", "question": "q",
+            "if_good": "g", "if_not": "b", "takeaway": "t"}
+    assert cr.ratings_printed("", talk, pack_games()) == [1704]
+
+
+def test_a_letter_with_no_rating_reports_nothing():
+    # A positive control: without one, this check would look like it worked
+    # while finding ratings in every letter, or in none.
+    assert cr.ratings_printed("You play for the attack and I like it.",
+                              {"say": ["Look at the knight."]},
+                              pack_games()) == []
+
+
+def test_a_number_that_is_not_one_of_their_ratings_is_left_quiet():
+    # A letter saying "in 2026" or "1500 moves" must not be reported as a
+    # rating. The report is only worth reading if it is quiet when it should
+    # be: the number has to be one we hold for these games, or be called a
+    # rating in words.
+    games = pack_games()                       # 1704 and 1690
+    assert cr.ratings_printed("You have played this way since 2026.",
+                              None, games) == []
+    assert cr.ratings_printed("They were rated 1200 somewhere else.",
+                              None, games) == [1200]
+
+
+def test_the_model_is_told_to_leave_ratings_out():
+    # The one word 93 added to draft 6. If the instruction goes, the report
+    # above is measuring nothing.
+    assert "ratings" in cr.instructions()

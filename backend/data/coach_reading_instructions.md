@@ -56,7 +56,7 @@ A letter of 120 to 180 words, to the student, in plain English a twelve-year-old
 
 Give your opinion as an opinion, once: "I think", "you seem to". Guess at their reasons when the games hint at one: "I think that was on purpose." Do not hedge every sentence. Do not ask the student whether you are right before teaching. Talk about the chess, never about the person's character.
 
-Leave out: engine scores, game and move numbers, percentages, comparison with other players, advice you could give to anyone, and more than one lesson. Never write "I cannot call it yet", "nothing stands out", "I am not sure why", "you played this and then you won".
+Leave out: engine scores, ratings, game and move numbers, percentages, comparison with other players, advice you could give to anyone, and more than one lesson. Never write "I cannot call it yet", "nothing stands out", "I am not sure why", "you played this and then you won".
 
 Last test: put another player's name at the top. If the letter still fits, throw it away and read the games again.
 

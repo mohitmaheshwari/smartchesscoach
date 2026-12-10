@@ -151,6 +151,48 @@ def ratings_in(claim: str) -> List[int]:
     return out
 
 
+def ratings_printed(letter: Any, talk: Any,
+                    games: Sequence[Mapping[str, Any]] = ()) -> List[int]:
+    """Ratings printed in what the student actually reads. REPORTED, NEVER BLOCKING.
+
+    Draft 6 now says to leave ratings out of the letter (93, 2026-12-10). This
+    is mine, and deliberately toothless: a rating the student does not need is
+    a number too many, not a false claim, and binning a whole reading over it
+    would show them nothing at all instead. It exists so the trial run can say
+    whether the instruction is obeyed -- an instruction nobody can see the
+    effect of is a line in a file, not a rule.
+
+    Matched against the ratings we HOLD, not against the word "rated". A
+    letter prints "at 1704", not "rated 1704", so the word gate that
+    `ratings_in` needs for a fact list would have missed the ordinary case and
+    left this reporting nothing. Holding the numbers down to the ones in these
+    games keeps it quiet: a year or a move count has to coincide with the
+    student's own rating to be named, and this blocks nothing when it does.
+    """
+    said = [str(letter or "")]
+    if isinstance(talk, Mapping):
+        for value in talk.values():
+            if isinstance(value, str):
+                said.append(value)
+            elif isinstance(value, (list, tuple)):
+                said.extend(str(v) for v in value if isinstance(v, str))
+    held = [r for game in (games or [])
+            for r in (game.get("student_rating"), game.get("opponent_rating"))
+            if isinstance(r, int)]
+    low, high = _RATING_RANGE
+    out: List[int] = []
+    for text in said:
+        says_so = any(word in text.lower() for word in _RATING_WORDS)
+        for found in re.findall(r"\b(\d{3,4})\b", text):
+            value = int(found)
+            if not low <= value <= high or value in out:
+                continue
+            near = any(abs(value - r) <= _RATING_SLACK for r in held)
+            if near or says_so:
+                out.append(value)
+    return out
+
+
 def san_in(claim: str) -> List[str]:
     """Every move written in notation in this claim.
 
@@ -651,6 +693,11 @@ async def write_reading(
                 "facts": facts["checked"],
                 "facts_right": facts["right"],
                 "facts_unverified": facts["unverified"],
+                # Draft 6 says leave ratings out of what the student reads.
+                # Reported, never blocking: see ratings_printed.
+                "ratings_printed": ratings_printed(out.get("letter"),
+                                                   out.get("talk"),
+                                                   bundle.get("games") or []),
                 "game_ids": bundle.get("game_ids") or [],
                 "games_read": len(bundle.get("games") or []),
                 "attempts": attempt,

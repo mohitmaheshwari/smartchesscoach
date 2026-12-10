@@ -154,6 +154,14 @@ async def main() -> int:
             if fact.get("verdict") != "right":
                 print(f"  [{fact['verdict']}] {fact.get('claim')}"
                       f"  -- {fact.get('why', '')}")
+        # Draft 6 says leave ratings out of what the student reads. This did
+        # not block the reading and is not meant to: it is here so the run
+        # says whether the instruction is obeyed at all.
+        shown = got.get("ratings_printed") or []
+        if shown:
+            print(f"  NOT BLOCKING -- the letter or talk prints a rating "
+                  f"({', '.join(str(r) for r in shown)}), which draft 6 says "
+                  f"to leave out")
     else:
         print(f"NO READING: {out['reason']}")
         for fact in (out.get("facts") or {}).get("wrong") or []:
