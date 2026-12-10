@@ -1201,6 +1201,8 @@ def _square_of_last_reply(
 
 
 _A_REAL_MISTAKE = {"mistake", "blunder"}
+# Behind by this much, the game was already gone.
+_STILL_A_GAME = -4.0
 
 
 def _given_up(item: Mapping[str, Any], user_color: str) -> float:
