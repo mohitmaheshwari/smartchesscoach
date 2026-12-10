@@ -437,100 +437,128 @@ def score_diagnostic(attempts: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-# ── Wiring #1: diagnostic result → the SAME weakness pipeline game analysis uses ──
-# A cold-start user has no analyzed games, so the diagnostic is their only weakness
-# signal. We map its issue_type (already cognitive_gap-shaped) onto the weakness
-# taxonomy that player_profiles.top_weaknesses (drives /home) and
-# coach_memory.learning.current_focus (routes /training/prescribed/current) use,
-# then write through the existing chokepoint (update_user_weaknesses). So a
-# cold user's training/home personalize off the diagnostic exactly like a game-user.
+# ── What a finished diagnostic tells the rest of the coaching ───────────────
+# services/diagnostic_reader.py decides what the answers showed. This only
+# passes that on, to the two places game analysis already writes to:
+# player_profiles.top_weaknesses and coach_memory.learning.current_focus.
 
-# diagnostic issue_type -> (category, subcategory) for player_profiles.top_weaknesses
-_ISSUE_TO_WEAKNESS: Dict[str, tuple] = {
-    "piece_safety":       ("tactical", "one_move_blunders"),
-    "tactical_oversight": ("tactical", "one_move_blunders"),
-    "missed_tactic":      ("tactical", "fork_misses"),
-    "calculation_depth":  ("tactical", "one_move_blunders"),
-    "king_safety":        ("king_safety", "exposing_own_king"),
-    "piece_activity":     ("strategic", "poor_piece_activity"),
-    "opening_knowledge":  ("opening_principles", "neglecting_development"),
-}
-
-# diagnostic issue_type -> coach_memory focus key (routes prescribed training).
-# Types with no clean focus key are omitted; top_weaknesses still drives /home.
-# Legacy translation only. The native cognitive_gap categories -- piece_safety,
-# missed_tactic, opening_knowledge, king_safety and the rest -- became
-# first-class focus values in 2026-07-21 (see the note in coach_memory.py:
-# "any other value ... is used directly as the habit_id"). Production bears
-# that out: current_focus holds piece_safety 45 times, and opening_knowledge,
-# missed_tactic and tactical_oversight directly too.
-#
-# So a missing entry here is not a reason to set no focus at all, which is what
-# used to happen: a player whose weakest area was opening_knowledge -- one of
-# the four categories the diagnostic actually serves -- got focus = None and
-# the coach_memory write was skipped entirely. Twenty answered positions, and
-# the admin panel read "Current focus: (none set)".
-_ISSUE_TO_FOCUS: Dict[str, str] = {
-    "piece_safety":       "hanging_piece",
-    "missed_tactic":      "missed_fork",
-    "tactical_oversight": "tactical_error",
-    "calculation_depth":  "tactical_error",
-    "king_safety":        "king_safety",
+# idea -> (category, subcategory) for top_weaknesses, and the focus key.
+# No category = the taxonomy has no honest name for it, so none is written:
+# missing a tactic in an endgame is not "king activity neglect".
+_IDEA_FEED: Dict[str, tuple] = {
+    "threat_response": (("tactical", "one_move_blunders"), "ignore_threat"),
+    "piece_safety": (("tactical", "one_move_blunders"), "hanging_piece"),
+    "mate_patterns": (None, "forced_mate"),
+    "fork": (("tactical", "fork_misses"), "missed_fork"),
+    "pin": (("tactical", "pin_blindness"), "missed_pin"),
+    "skewer": (("tactical", "skewer_blindness"), "missed_skewer"),
+    "discovered_attack": (("tactical", "discovered_attack_misses"), "missed_discovery"),
+    "tactics": (None, "missed_tactic"),
+    "calculation": (None, "calculation_depth"),
+    "king_safety": (("king_safety", "exposing_own_king"), "king_safety"),
+    "piece_activity": (("strategic", "poor_piece_activity"), "piece_activity"),
+    "opening": (None, "opening_knowledge"),
+    "endgame": (None, "endgame_technique"),
+    "winning_technique": (None, "failed_conversion"),
 }
 
 
-def _worst_issue_type(diagnosis: Dict[str, Any]) -> Optional[str]:
-    """The issue_type the user did WORST on (lowest correct rate; >=2 attempts
-    preferred). Falls back to any 'Needs work' category, else None."""
-    per_cat = diagnosis.get("per_category") or {}
-    ranked = []
-    for it, c in per_cat.items():
-        total = c.get("total", 0)
-        if total < 2:
-            continue
-        rate = c.get("correct", 0) / total
-        ranked.append((rate, -total, it))
-    if ranked:
-        ranked.sort()
-        return ranked[0][2]
-    for it, c in per_cat.items():
-        if c.get("label") == "Needs work":
-            return it
-    return None
+def read_session(session: Dict[str, Any]) -> Dict[str, Any]:
+    """The result card for one session, worked out from its saved answers.
 
-
-async def apply_diagnosis_to_training(db, user_id: str, attempts: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Score the (possibly partial) attempts and feed the worst category into the
-    same weakness pipeline game analysis uses. Safe to call repeatedly (a longer
-    run just refines the focus). Returns the diagnosis dict.
+    Worked out on read as well as on finish, so a run scored under the old
+    rules (one miss = a weakness, "worst" area on a perfect run) shows the
+    student the corrected result without rewriting the record.
     """
-    from player_profile_service import update_weakness_tracking, get_or_create_profile
+    from services.diagnostic_reader import read_diagnostic
 
-    diagnosis = score_diagnostic(attempts)
-    worst = _worst_issue_type(diagnosis)
-    if not worst:
-        return diagnosis  # not enough signal yet — nothing to write
+    if session.get("version") == 2:
+        scored = score_diagnostic_v2({**session, "attempts": [
+            a for a in session.get("attempts") or [] if a.get("verdict") != "UNGRADED"]})
+    else:
+        scored = score_diagnostic([a for a in session.get("attempts") or []
+                                   if a.get("is_correct") is not None])
+    reading = read_diagnostic([session])
+    asked = [i for i in reading["ideas"] if i["showed"] not in ("not_asked", "skipped")]
+    strong = [i["name"] for i in asked if i["showed"] == "alone" and i["sure"]]
+    weak = [i["name"] for i in asked if i["weakness"]]
+    step = reading["next"]
+    summary = _student_summary(asked, strong, step)
+    return {
+        **scored,
+        "per_concept": {i["key"]: {"level": _card_level(i), "display_name": i["name"]}
+                        for i in asked},
+        "headline_gap": step["idea"] if step and step["kind"] == "lesson" else None,
+        "next": step,
+        "strengths": strong,
+        "growth_areas": weak,
+        "summary": summary,
+        "summary_line": summary,
+        "total_attempted": reading["answered"],
+        **({} if reading["answered"] else {"rating_estimate": None}),
+    }
 
-    # Cold users have no player_profiles doc, and update_weakness_tracking no-ops
-    # without one — so ensure a full default profile exists first.
-    u = await db.users.find_one({"user_id": user_id}, {"_id": 0, "name": 1})
-    await get_or_create_profile(db, user_id, (u or {}).get("name") or "Player")
 
-    cat, subcat = _ISSUE_TO_WEAKNESS.get(worst, ("tactical", "one_move_blunders"))
-    try:
-        await update_weakness_tracking(db, user_id, [{"category": cat, "subcategory": subcat}])
-    except Exception as e:  # never let a wiring hiccup break the diagnostic
-        logger.warning(f"diagnostic->weakness write failed for {user_id}: {e}")
+def _card_level(idea: Dict[str, Any]) -> str:
+    if idea["weakness"]:
+        return "missing"
+    if idea["showed"] == "alone" and idea["sure"]:
+        return "solid"
+    return "question" if idea["showed"] == "missed" else "developing"
 
-    # Fall through to the category itself rather than dropping the focus.
-    focus = _ISSUE_TO_FOCUS.get(worst) or worst
-    if focus:
-        await db.coach_memory.update_one(
-            {"user_id": user_id},
-            {"$set": {"learning.current_focus": focus, "learning.focus_source": "diagnostic"}},
-            upsert=True,
-        )
 
+def _student_summary(asked: List[Dict[str, Any]], strong: List[str],
+                     step: Optional[Dict[str, Any]]) -> str:
+    """Read by the student: simple words, no numbers, never a "worst" idea."""
+    if not asked:
+        return ""
+    kind = step["kind"] if step else None
+    if kind == "lesson":
+        first = f"{strong[0]} went well. " if strong else ""
+        return f"{first}Next, we'll work on {step['name'].lower()}."
+    if kind == "ask_again":
+        return "Thank you. I'd like to ask about one idea again."
+    if all(not i["counts"][o] for i in asked for o in ("missed", "nearly", "with_help")):
+        return "You found everything I asked." + (" Let's try harder ones." if step else "")
+    return "Thank you. Now I'd like to see you play."
+
+
+async def feed_diagnosis(db, user_id: str, session: Dict[str, Any], *,
+                         finished: bool) -> Dict[str, Any]:
+    """Score a run and pass on the one weakness it settled, if it settled one.
+
+    `finished=False` (the student walked away mid-run) may set the focus but
+    never counts a weakness: that counter only goes up, so counting on every
+    visit turned one miss into a habit. Once he has enough analysed games the
+    games lead, and nothing is passed on at all.
+    """
+    diagnosis = read_session(session)
+    gap = diagnosis["headline_gap"]
+    if not gap:
+        return diagnosis
+    games = await db.game_analyses.count_documents({"user_id": user_id}, limit=10)
+    if diagnostic_supersedes_after(games):
+        return diagnosis
+
+    weakness, focus = _IDEA_FEED[gap]
+    if weakness and finished:
+        from player_profile_service import update_weakness_tracking, get_or_create_profile
+
+        # A new student has no player_profiles doc, and update_weakness_tracking
+        # no-ops without one.
+        u = await db.users.find_one({"user_id": user_id}, {"_id": 0, "name": 1})
+        await get_or_create_profile(db, user_id, (u or {}).get("name") or "Player")
+        try:
+            await update_weakness_tracking(
+                db, user_id, [{"category": weakness[0], "subcategory": weakness[1]}])
+        except Exception as e:  # never let a wiring hiccup break the diagnostic
+            logger.warning(f"diagnostic->weakness write failed for {user_id}: {e}")
+
+    await db.coach_memory.update_one(
+        {"user_id": user_id},
+        {"$set": {"learning.current_focus": focus, "learning.focus_source": "diagnostic"}},
+        upsert=True,
+    )
     return diagnosis
 
 
@@ -1107,66 +1135,3 @@ def score_diagnostic_v2(session: Dict[str, Any]) -> Dict[str, Any]:
         "blunder_rate": blunder_rate,
         "total_attempted": len(attempts),
     }
-
-
-# ── wiring: v2 diagnosis → the same weakness pipeline v1 used ────────
-
-_CONCEPT_TO_WEAKNESS: Dict[str, tuple] = {
-    "threat_response": ("king_safety", "exposing_own_king"),
-    "piece_safety": ("tactical", "one_move_blunders"),
-    "mate_patterns": ("tactical", "one_move_blunders"),
-    "fork": ("tactical", "fork_misses"),
-    "discovered_attack": ("tactical", "fork_misses"),
-    "pin": ("tactical", "fork_misses"),
-    "skewer": ("tactical", "fork_misses"),
-    "calculation": ("tactical", "one_move_blunders"),
-    # WAS ("opening_principles", "neglecting_development"). Missing a
-    # deflection on move 9 is not evidence that a player neglects
-    # development -- the puzzle never asked them to develop anything, so
-    # that mapping put a diagnosis in front of users that the position did
-    # not support. Real opening-principle coverage needs authored
-    # positions, not a tactics corpus filtered by phase.
-    "opening": ("tactical", "one_move_blunders"),
-    "endgame": ("tactical", "one_move_blunders"),
-    "winning_technique": ("tactical", "one_move_blunders"),
-}
-
-_CONCEPT_TO_FOCUS: Dict[str, str] = {
-    "threat_response": "king_safety",
-    "piece_safety": "hanging_piece",
-    "mate_patterns": "tactical_error",
-    "fork": "missed_fork",
-    "discovered_attack": "missed_fork",
-    "pin": "missed_fork",
-    "skewer": "missed_fork",
-    "calculation": "tactical_error",
-}
-
-
-async def apply_diagnosis_v2_to_training(db, user_id: str, session: Dict[str, Any]) -> Dict[str, Any]:
-    """Score a v2 session and feed the headline gap into the same
-    weakness pipeline game analysis uses (see v1 wiring notes above)."""
-    from player_profile_service import update_weakness_tracking, get_or_create_profile
-
-    diagnosis = score_diagnostic_v2(session)
-    gap = diagnosis.get("headline_gap")
-    if not gap:
-        return diagnosis
-
-    u = await db.users.find_one({"user_id": user_id}, {"_id": 0, "name": 1})
-    await get_or_create_profile(db, user_id, (u or {}).get("name") or "Player")
-
-    cat, subcat = _CONCEPT_TO_WEAKNESS.get(gap, ("tactical", "one_move_blunders"))
-    try:
-        await update_weakness_tracking(db, user_id, [{"category": cat, "subcategory": subcat}])
-    except Exception as e:
-        logger.warning(f"diagnostic v2 -> weakness write failed for {user_id}: {e}")
-
-    focus = _CONCEPT_TO_FOCUS.get(gap)
-    if focus:
-        await db.coach_memory.update_one(
-            {"user_id": user_id},
-            {"$set": {"learning.current_focus": focus, "learning.focus_source": "diagnostic"}},
-            upsert=True,
-        )
-    return diagnosis
