@@ -8189,6 +8189,10 @@ def build_move_teaching_decision(
     caption_facts["mover_cp_loss"] = abs(int(
         (inputs.cp_loss if inputs.mover_is_user else inputs.opp_cp_loss)
         or 0))
+    # A zero on an opponent card can also mean nobody measured the move.
+    caption_facts["mover_loss_unknown"] = bool(
+        not inputs.mover_is_user and not inputs.opp_cp_loss
+        and (inputs.opp_eval_before is None or inputs.opp_eval_after is None))
 
     # ── Which story is this card? One decision, before any arrow. ──────
     # Mohit 2026-10-07: "when an arrow tells mistake or blunder any side (me or

@@ -592,3 +592,63 @@ class TestInTheGameLoop:
             f'[SetUp "1"]\n[FEN "{SCOTCH.replace(" 0 4", " 0 1")}"]\n\n1. Qxd4 *')
         assert handed is None
 
+
+class TestACardThatOnlyNamesTheBetterMove:
+    """"g4 was a mistake. g3 was better." teaches nothing; the board often can."""
+
+    @staticmethod
+    def say(text, fen, played, best, after_played, after_best):
+        out = cr.reword(text, fen_before=fen, played_san=played, best_san=best,
+                        pv_after_played=after_played, pv_after_best=after_best)
+        return out and out["caption"]
+
+    def test_it_says_what_the_better_move_does(self):
+        assert self.say(
+            "g4 was a mistake. g3 was better.",
+            "4r1k1/1p2r2p/p3pqp1/3pRn2/3P4/2N5/PP3PPP/3QR1K1 w - - 8 23", "g4", "g3",
+            ["Nh4", "f4", "Qxf4", "Rf1"], ["Nd6", "R1e3", "Nc4", "Rf3"],
+        ) == ("g4 was a mistake. g3 was better — it stops Nh4, because your pawn would "
+              "take it.")
+
+    def test_it_says_what_the_move_played_loses(self):
+        assert self.say(
+            "Be3 was a mistake. Ne2 was better.",
+            "rn1qkbnr/pp4pp/2p5/3pPb2/4p3/1B6/PPP2PPP/RNBQK1NR w KQkq - 2 8", "Be3", "Ne2",
+            ["Nd7", "Nc3", "Nxe5", "f3"], ["Qe7", "O-O", "Nd7", "c4"],
+        ) == ("Be3 was a mistake. It loses to Nd7. After Nc3, Nxe5 takes your pawn on e5. "
+              "Ne2 was better.")
+
+    def test_a_knight_trade_is_not_a_knight_lost(self):
+        assert self.say(
+            "Nd5 was a mistake. h4 was better.",
+            "r2qr1k1/1bp1npb1/pp1p1n1p/4p1p1/4P1P1/P1NPBB1P/1PPQ1P1N/R4RK1 w - - 0 15",
+            "Nd5", "h4", ["Nexd5", "exd5", "Bxd5", "Bxd5"],
+            ["gxh4", "g5", "hxg5", "Bxg5"]) is None
+
+    def test_a_bishop_won_straight_back_is_not_lost(self):
+        assert self.say(
+            "You played Bb5; a5 was the stronger move here.",
+            "r1r3k1/2qb1p2/p2p1npB/4p3/2P1P2N/3P2N1/5PPP/2Q2RK1 b - - 0 25", "Bb5", "a5",
+            ["Ngf5", "Nh7", "cxb5", "gxf5"], ["Ngf5", "Qd8", "Qg5", "Bxf5"]) is None
+
+    def test_a_loss_the_better_move_has_too_is_not_the_reason(self):
+        assert self.say(
+            "Qe5 was not the best move. Qe6 was better.",
+            "2r1r1k1/3n1p1p/pp1q2p1/2p2NQ1/2Pp4/3P1R1P/PP4P1/R5K1 b - - 3 25", "Qe5", "Qe6",
+            ["Nh6+", "Kg7", "Rxf7+", "Kh8"], ["Nh6+", "Kg7", "Rxf7+", "Kh8"]) is None
+
+
+class TestAnOpponentsKingMove:
+    FACTS = dict(moving_piece_type="king", played_san="Kd6", mover_is_user=False, cp_loss=0)
+
+    def test_an_unmeasured_king_move_is_not_called_safe(self):
+        from services.caption_fallback_tiers import tier23_caption
+        assert "safe" not in tier23_caption({**self.FACTS, "mover_loss_unknown": True})[0]
+
+    def test_a_losing_king_move_is_not_called_safe(self):
+        from services.caption_fallback_tiers import tier23_caption
+        assert "safe" not in tier23_caption({**self.FACTS, "mover_cp_loss": 318})[0]
+
+    def test_a_quiet_king_move_still_is(self):
+        from services.caption_fallback_tiers import tier23_caption
+        assert "safe" in tier23_caption(self.FACTS)[0]
