@@ -322,7 +322,8 @@ class TestItTakes:
                         fen_before="3R4/5pkp/3P2p1/p7/P7/5P1P/r2r4/3R2K1 w - - 6 37",
                         played_san="Rc1", best_san="Rxd2", pv_after_played=["Rxa4", "d7"],
                         pv_after_best=["Rxd2", "Kf1", "Kf6", "Ra8"])
-        assert now["caption"] == "Rc1 was a bad mistake. Rxd2 was better — it trades rooks."
+        assert now["caption"] == ("Rc1 was a bad mistake. Rxd2 was better — it trades rooks. "
+                                  "Their rook was threatening checkmate.")
 
     def test_the_knight_that_was_about_to_take(self):
         now = cr.reword("Rb8 loses to Nxf6+. Bxd5 was better — it takes the knight that was "
@@ -681,3 +682,59 @@ class TestAnOpponentsKingMove:
     def test_a_quiet_king_move_still_is(self):
         from services.caption_fallback_tiers import tier23_caption
         assert "safe" in tier23_caption(self.FACTS)[0]
+
+
+class TestVaguePraise:
+    """A square described is not a reason; what the move does from there is."""
+
+    say = staticmethod(TestACardThatOnlyNamesTheBetterMove.say)
+
+    def test_the_knight_guards_the_pawn_they_would_win(self):
+        assert self.say(
+            "Ng5 lets h6 attack the knight on g5. Nc3 was better — it puts your knight on a "
+            "square where your pawn on b2 defends it and no enemy pawn attacks it.",
+            "rnbqkbnr/pp2pppp/2p5/3p4/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3", "Ng5", "Nc3",
+            ["h6", "Nf3", "dxe4", "Ne5"], ["dxe4", "Nxe4", "Nf6", "Qe2"],
+        ) == ("Ng5 lets h6 attack the knight on g5. Nc3 was better — it guards the pawn on "
+              "e4.")
+
+    def test_the_bishop_steps_out_of_the_fork(self):
+        assert self.say(
+            "Nf6 allows Nh4 forking your queen on g6 and bishop on f5. Be4 was better — it "
+            "moves into the middle, where it takes squares away from their pieces.",
+            "r3r1k1/pp1n1ppp/2p3q1/3p1b2/3P4/2P2N2/P1PQBPPP/2R1R1K1 b - - 4 14", "Nf6", "Be4",
+            ["Nh4", "Ne4", "Qf4", "Qd6"], ["Nh4", "Qf6", "g3", "b5"],
+        ).endswith("Be4 was better — it gets your bishop out of that fork.")
+
+    def test_a_centre_pawn_in_the_opening_keeps_its_reason(self):
+        text = ("g6 was a mistake. d5 was better — it moves into the middle, where it takes "
+                "squares away from their pieces.")
+        assert self.say(
+            text, "r1bq1rk1/p2pbppp/1pn1pn2/2p5/4P3/2PPB1NP/PP2BPP1/RN1QK2R b KQ - 1 8", "g6",
+            "d5", ["d4", "d5", "e5", "Nd7"], ["O-O", "Ba6", "Qa4", "Bb7"]) is None
+
+    def test_a_slow_pawn_move_lesson_reads_as_a_sentence(self):
+        assert self.say(
+            "a6 was a mistake. Nf6 was better — In the opening, a slow pawn move wastes time — "
+            "bring a piece out toward the middle instead.",
+            "rnbqkbnr/pppp1ppp/8/4p3/8/4P3/PPPP1PPP/RNBQKBNR b KQkq - 0 2", "a6", "Nf6", [], [],
+        ) == ("a6 was a mistake. Nf6 was better. In the opening, a slow pawn move wastes time "
+              "— bring a piece out toward the middle instead.")
+
+
+class TestATradeNeedsAWhy:
+    say = staticmethod(TestACardThatOnlyNamesTheBetterMove.say)
+
+    def test_ahead_in_material(self):
+        assert self.say(
+            "Nd2 was a small mistake. Qd2 was better.",
+            "rnb2rk1/pp1p1ppp/8/q1PpP3/3P4/5N2/PPQ2PPP/R3KB1R w KQ - 2 14", "Nd2", "Qd2",
+            ["Nc6"], ["b6"],
+        ) == ("Nd2 was a small mistake. Qd2 was better — it offers to trade queens. You are "
+              "ahead, so trading helps you.")
+
+    def test_otherwise_it_is_no_reason(self):
+        assert self.say(
+            "Nc4 was a mistake. Qd6 was better.",
+            "r2q1rk1/ppp2ppp/8/8/2n5/8/PPP2PPP/R2Q1RK1 w - - 0 14", "h3", "Qd6",
+            ["Qxd6"], ["Qxd6"]) is None
