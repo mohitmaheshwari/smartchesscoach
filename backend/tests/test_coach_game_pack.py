@@ -94,25 +94,52 @@ def test_increment_is_read_from_the_time_control():
 
 # --- the score ---------------------------------------------------------------
 
+AFTER = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -"
+LATER = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"
+
+
 def test_the_score_is_shown_from_the_students_side():
     # eval_before is white-relative on every row. A black player reading it
     # unchanged sees every sign backwards -- a real bug in an earlier
     # selector, which fired on every black player it touched.
-    engine = {1: {"eval_before": 20}, 2: {"eval_before": 150}}
-    assert pack.score_text(engine, 1, True) == "  [+1.5]"
-    assert pack.score_text(engine, 1, False) == "  [-1.5]"
+    engine = {AFTER: {"eval_before": 150}}
+    move = {"fen_after": AFTER + " 0 1"}
+    assert pack.score_text(engine, move, True) == "  [+1.5]"
+    assert pack.score_text(engine, move, False) == "  [-1.5]"
+
+
+def test_the_engine_row_is_found_by_position_not_by_its_place_in_the_array():
+    # move_evaluations has two shapes in prod: with the opponent's rows and
+    # without. Position-keyed, both give the same answer; indexed by order,
+    # a user-only game puts every verdict on the wrong move.
+    engine = pack._evaluations({"stockfish_analysis": {"move_evaluations": [
+        {"fen_before": LATER + " 0 2", "cp_loss": 300, "best_move": "Nf3"},
+        {"fen_before": AFTER + " 0 1", "cp_loss": 0},
+    ]}})
+    assert engine[pack._position(LATER)]["cp_loss"] == 300
+    assert engine[pack._position(AFTER)]["cp_loss"] == 0
+
+
+def test_a_fen_matches_whatever_its_move_clocks_say():
+    assert pack._position(AFTER + " 0 1") == pack._position(AFTER + " 3 17")
 
 
 def test_without_a_colour_no_score_is_printed_rather_than_a_guess():
-    assert pack.score_text({2: {"eval_before": 150}}, 1, None) == ""
+    assert pack.score_text({AFTER: {"eval_before": 150}},
+                           {"fen_after": AFTER + " 0 1"}, None) == ""
 
 
-def test_the_last_move_falls_back_to_its_own_after_score():
-    assert pack.score_text({1: {"eval_after": -75}}, 1, True) == "  [-0.8]"
+def test_a_game_with_no_opponent_rows_says_the_score_is_after_their_reply():
+    # 93, 2026-12-10: the next score we have is after the opponent moved, so
+    # unlabelled it invites the coach to blame the student for it.
+    engine = {pack._position(LATER): {"eval_before": -75}}
+    move = {"fen_after": AFTER + " 0 1"}
+    out = pack.score_text(engine, move, True, {"fen_before": LATER + " 0 2"})
+    assert out == "  [-0.8 after their reply]"
 
 
 def test_a_move_with_no_score_anywhere_prints_nothing():
-    assert pack.score_text({}, 1, True) == ""
+    assert pack.score_text({}, {"fen_after": AFTER}, True) == ""
 
 
 # --- the engine's note -------------------------------------------------------
@@ -131,7 +158,9 @@ def test_a_mistake_names_the_better_move_and_the_line_that_punishes_it():
     note = pack._engine_note(row)
     assert "Nxe5 was better" in note
     assert "blunder" in note
-    assert "320cp from the engine's choice" in note
+    # No centipawn number: the per-move scores already show the damage, and a
+    # number here can leak into a letter written for a twelve-year-old.
+    assert "320" not in note and "cp" not in note
     # The half that says WHY it was bad.
     assert "the engine then plays Nxe5 Nxe5 d4" in note
 
@@ -222,11 +251,13 @@ def test_the_clock_a_bucket_counts_is_the_one_before_the_move():
     assert "lowest_clock" not in group
 
 
-def test_plenty_of_time_means_a_calm_game_he_still_went_wrong_in():
-    # A calm game with no errors teaches the coach nothing about why he loses.
+def test_a_calm_game_is_in_whether_or_not_it_went_wrong():
+    # 93, 2026-12-10: a clean calm game shows the player at their best and is
+    # what breaks a wrong first impression. Keeping only calm games WITH
+    # errors quietly made the pack a catalogue of mistakes.
     assert "plenty_of_time" in pack.buckets_for(
         game(), {"moves": 40, "pressed": 0, "rushed": 0, "errors": 3})
-    assert "plenty_of_time" not in pack.buckets_for(
+    assert "plenty_of_time" in pack.buckets_for(
         game(), {"moves": 40, "pressed": 0, "rushed": 0, "errors": 0})
 
 
@@ -263,10 +294,25 @@ def test_the_selection_covers_different_shapes_and_never_repeats_a_game():
     assert sorted(ids) == sorted(g["game_id"] for g in games)
     assert len(ids) == len(set(ids))
     whys = {c["game"]["game_id"]: c["why"] for c in chosen}
-    assert whys["threw"] == "the student was winning and lost it"
-    assert whys["saved"] == "the student was losing and did not lose"
-    assert whys["rushed"] == "the student was short of time"
+    # The four most recent go in as a run, so only the fifth is left to be
+    # chosen for its shape here.
     assert whys["outmatched"] == "the opponent was stronger than the student"
+    for gid in ("won_big", "threw", "saved", "rushed"):
+        assert whys[gid] == "it is one of a run the student played in a row"
+
+
+def test_the_most_recent_games_go_in_as_a_run():
+    # 93: a player stalemated a won game and then underpromoted in the next
+    # two. Choosing one game from here and one from there loses that thread.
+    games = [game(f"g{i}") for i in range(8)]
+    chosen = pack.choose_games(games, {}, limit=10)
+    run = [c["game"]["game_id"] for c in chosen
+           if c["why"] == "it is one of a run the student played in a row"]
+    assert len(run) >= pack.CONSECUTIVE_GAMES
+    # And they really are consecutive in the student's own order.
+    order = {g["game_id"]: i for i, g in enumerate(games)}
+    places = sorted(order[g] for g in run)
+    assert places == list(range(places[0], places[0] + len(places)))
 
 
 def test_the_selection_is_not_anchored_on_what_we_already_believe():
@@ -362,10 +408,13 @@ def test_the_detector_section_is_separate_and_says_it_may_be_wrong():
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
     observations = {"g1": [{"ply": 7, "detectors": {"fired": {"CG-01-01": {}}}}]}
     text = pack.detector_text(entries, observations, moves)
-    assert "may be wrong" in text
+    assert "often wrong" in text
     assert "Game 1:" in text
     assert "4. Ng5" in text          # the move it fired on, not a ply number
-    assert "Overconfidence" in text  # the catalogue's own name for CG-01-01
+    # No label. "Overconfidence" is a motive, and a model handed a motive
+    # repeats it as though someone had observed it (93, 2026-12-10).
+    assert "Overconfidence" not in text
+    assert "CG-01-01" not in text
 
 
 def test_nothing_found_means_no_section_at_all():
@@ -373,19 +422,19 @@ def test_nothing_found_means_no_section_at_all():
     assert pack.detector_text(entries, {"g1": []}, {"g1": []}) == ""
 
 
-def test_an_unknown_detector_id_is_named_by_its_id_not_dropped():
+def test_the_move_is_pointed_at_with_what_the_board_and_clock_say():
+    moves = pack._clock_pairs(PGN_WITH_CLOCKS, 0)
+    fourth = [m for m in moves if m["white"] and m["move_number"] == 4][0]
+    seen = pack.what_was_seen({}, fourth, {"cp_loss": 300})
+    assert seen == "took 32s, the engine wanted a different move"
+
+
+def test_a_flagged_move_we_know_nothing_else_about_is_still_pointed_at():
     entries = [{"game": game("g1", colour="white"), "why": "the student lost"}]
     moves = {"g1": pack._clock_pairs(PGN_WITH_CLOCKS, 0)}
     observations = {"g1": [{"ply": 1, "detectors": {"fired": {"CG-99-99": {}}}}]}
-    assert "CG-99-99" in pack.detector_text(entries, observations, moves)
-
-
-def test_the_catalogue_names_are_really_loaded():
-    # A zero needs a positive control: if the CSV failed to load, every
-    # detector above would still "pass" by falling back to its id.
-    names = pack.detector_names()
-    assert len(names) > 400
-    assert names["CG-01-01"] == "Overconfidence"
+    text = pack.detector_text(entries, observations, moves)
+    assert "1. e4" in text and "CG-99-99" not in text
 
 
 def test_the_student_summary_only_repeats_what_he_actually_said():
@@ -477,8 +526,8 @@ def test_end_to_end_gives_text_with_the_games_before_our_labels():
     assert "g_new" not in text and "g_old" not in text
     # Order: the games, then what we believe, then what the software guessed.
     assert text.index("GAME 1") < text.index("THE STUDENT")
-    assert text.index("THE STUDENT") < text.index("WHAT OUR SOFTWARE GUESSED")
-    assert "the student was winning and lost it" in text
+    assert text.index("THE STUDENT") < text.index("WHERE OUR SOFTWARE STOPPED")
+    assert "picked because" in text
 
 
 def test_the_heavy_analyses_are_read_only_for_the_games_chosen():

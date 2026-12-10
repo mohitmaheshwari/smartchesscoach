@@ -346,18 +346,165 @@ def test_a_reading_from_an_older_version_is_redone():
     assert asyncio.run(cr.needs_reading(db, "u1")) is True
 
 
-def test_the_instructions_are_the_ones_93_wrote():
-    # If the prompt drifts from COACH_READING_instructions.md, the reading
-    # stops being the thing that was agreed. These are the load-bearing lines.
-    for line in ("Play through every game from the first move to the last",
-                 "they move fast and miss what the other player can do",
-                 "120 to 180 words",
-                 "Opinions are yours. Facts are not.",
-                 "would_change_my_mind"):
-        assert line in cr.SYSTEM, line
+def test_the_instructions_are_read_from_the_one_file():
+    # 93 is revising them today, so nothing holds a copy of the words: the
+    # file is the prompt, and a commit that changes it changes the reading.
+    # Pinned on what the CODE depends on, not on prose 93 is still revising:
+    # a draft that drops one of these silently changes what we store or what
+    # the checker is given. Draft 3's wording was pinned here and draft 4
+    # rewrote it the same afternoon, which is the lesson.
+    told = cr.instructions()
+    for line in ("JSON only", "facts", "argues_against",
+                 "would_change_my_mind", "120 to 180 words",
+                 "Opinions are yours"):
+        assert line in told, line
+    for key in cr.REQUIRED + cr.EXPECTED:
+        assert key in told, key
+
+
+def test_the_file_is_read_again_each_time_not_cached():
+    # A cached prompt means a revision takes effect at the next restart, and
+    # nobody notices for a day.
+    import tempfile, os
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False,
+                                     encoding="utf-8") as handle:
+        handle.write("first")
+        path = handle.name
+    old = cr.INSTRUCTIONS_FILE
+    try:
+        cr.INSTRUCTIONS_FILE = Path(path)
+        assert cr.instructions() == "first"
+        Path(path).write_text("second", encoding="utf-8")
+        assert cr.instructions() == "second"
+    finally:
+        cr.INSTRUCTIONS_FILE = old
+        os.unlink(path)
 
 
 def test_nothing_the_model_is_told_calls_the_student_he():
     words = {"he", "him", "his", "she", "her", "hers"}
-    found = words & {w.strip('.,;:"\'()[]').lower() for w in cr.SYSTEM.split()}
-    assert not found, found
+    for told in (cr.instructions(), cr.CRITIC):
+        found = words & {w.strip('.,;:"\'()[]').lower() for w in told.split()}
+        assert not found, found
+
+
+# --- the letter is checked too ----------------------------------------------
+
+def test_a_move_in_the_letter_that_was_never_played_is_caught():
+    # ad, 2026-12-10: the fact list is the model's own homework. The letter is
+    # the only part the student reads.
+    bad = cr.check_letter("I liked Qh5 there.", pack_games(), [])
+    assert len(bad) == 1 and bad[0]["verdict"] == "wrong"
+    assert "not a move played in any of these games" in bad[0]["why"]
+
+
+def test_a_move_in_the_letter_that_was_played_is_fine():
+    assert cr.check_letter("Ng5 was the moment.", pack_games(), []) == []
+
+
+def test_a_letter_with_no_notation_in_it_is_fine():
+    assert cr.check_letter("You play for the attack.", pack_games(), []) == []
+
+
+def test_a_letter_move_already_on_the_fact_list_is_not_checked_twice():
+    out = cr.check_letter("I liked Qh5 there.", pack_games(),
+                          [{"claim": "They played Qh5", "game": 1, "move": 4}])
+    assert out == []
+
+
+def test_an_invented_move_in_the_letter_blocks_the_whole_reading():
+    db = FakeDB()
+    bad = answer(letter="You should have tried Qh5 there.")
+    ai = fake_ai(bad, bad)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"]
+    assert db._file.updates == []
+
+
+# --- the critic -------------------------------------------------------------
+
+def critic_says(*games):
+    return json.dumps({
+        "against": [{"game": g, "what": "they missed a free rook here"}
+                    for g in games],
+        "verdict": "contradicted" if games else "fits"})
+
+
+def test_the_critic_is_asked_with_the_games_and_the_letter():
+    db = FakeDB()
+    ai = fake_ai(answer(), critic_says())
+    asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert len(ai.calls) == 2
+    second = ai.calls[1]
+    assert "only job is to find the games that ARGUE AGAINST" in second["system"]
+    # Games first, so the long part is the same text the writer was sent.
+    assert second["prompt"].startswith(ai.calls[0]["prompt"][:200])
+    assert "THE LETTER A COLLEAGUE WROTE" in second["prompt"]
+
+
+def test_one_game_against_is_not_enough_to_rewrite():
+    db = FakeDB()
+    ai = fake_ai(answer(), critic_says(1))
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"] and not out["reading"]["rewritten_after_critic"]
+
+
+def test_two_games_against_buys_one_rewrite():
+    db = FakeDB()
+    better = answer(letter="A second look: you do see these, when you stop.")
+    ai = fake_ai(answer(), critic_says(1, 2), better)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"]
+    assert out["reading"]["rewritten_after_critic"]
+    assert out["reading"]["letter"].startswith("A second look")
+    assert len(out["reading"]["critic"]["against"]) == 2
+
+
+def test_a_rewrite_that_does_not_check_out_keeps_the_letter_that_did():
+    db = FakeDB()
+    worse = answer(letter="You should have tried Qh5.",
+                   facts=[{"claim": "They played Qh5", "game": 1, "move": 4}])
+    ai = fake_ai(answer(), critic_says(1, 2), worse)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"]
+    assert out["reading"]["letter"].startswith("You play")
+
+
+def test_a_critic_that_will_not_answer_does_not_lose_the_letter():
+    db = FakeDB()
+    ai = fake_ai(answer(), "not json at all")
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"] and out["reading"]["critic"]["asked"] is False
+
+
+# --- an answer that ran out of room -----------------------------------------
+
+def test_an_answer_cut_off_mid_json_is_reported_as_cut_off():
+    # ad, 2026-12-10: a cut-off reply and a refusal both fail to parse, but
+    # one means "give it more room" and the other means the model would not
+    # do it. Reporting the first as the second hides a budget set too low.
+    db = FakeDB()
+    cut = '{"letter": "You play for the attack, and I like'
+    ai = fake_ai(cut, cut)
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=True))
+    assert not out["ok"]
+    assert out["reason"] == "the answer was cut off before it finished"
+    assert db._file.updates == []
+
+
+def test_a_cut_off_answer_is_told_to_be_shorter_not_told_it_was_invalid():
+    db = FakeDB()
+    ai = fake_ai('{"letter": "You play for the att', answer())
+    out = asyncio.run(cr.write_reading(db, "u1", llm=ai, store=False))
+    assert out["ok"]
+    assert "stopped in the middle" in ai.calls[1]["prompt"]
+
+
+def test_a_refusal_is_not_called_a_cut_off():
+    assert cr.looks_cut_off("I would rather not judge this player.") is False
+
+
+def test_there_is_room_for_the_whole_answer():
+    # 2,000 was too small for notes on ten games, three opinions, the letter
+    # and the fact list together (ad, 2026-12-10).
+    assert cr.MAX_TOKENS >= 8000

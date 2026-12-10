@@ -67,6 +67,10 @@ PRESSED_SECONDS = mc.VERY_LOW_CLOCK_SECONDS
 #: A rating gap worth calling stronger or weaker.
 RATING_GAP = 50
 
+#: How many of the most recent games go in as a RUN, before variety is
+#: considered. Four, so what one game did to the next is visible at all.
+CONSECUTIVE_GAMES = 4
+
 
 # --------------------------------------------------------------- detector names
 
@@ -98,18 +102,34 @@ def detector_names() -> Dict[str, str]:
     return _NAMES
 
 
-def _fired_names(observation: Mapping[str, Any]) -> List[str]:
-    """The detectors that fired on this move, in English, deduped."""
+def fired_count(observation: Mapping[str, Any]) -> int:
+    """How many detectors fired on this move."""
     fired = ((observation.get("detectors") or {}) or {}).get("fired") or {}
-    if not isinstance(fired, Mapping):
-        return []
-    names = detector_names()
-    out: List[str] = []
-    for did in fired:
-        name = names.get(str(did)) or str(did)
-        if name not in out:
-            out.append(name)
-    return out
+    return len(fired) if isinstance(fired, Mapping) else 0
+
+
+def what_was_seen(observation: Mapping[str, Any],
+                  move: Optional[Mapping[str, Any]] = None,
+                  engine_row: Optional[Mapping[str, Any]] = None) -> str:
+    """What the software actually saw here, in plain words. Never a label.
+
+    93, 2026-12-10: names like "Overconfidence" or "Impulsive move" state a
+    MOTIVE, and a model handed a motive will repeat it as though it were
+    observed. The detector catalogue is full of them. So the section reports
+    only things the board and the clock settle -- how long the move took, and
+    that the engine wanted another move -- and leaves the reason to the coach.
+    """
+    bits: List[str] = []
+    spent = (move or {}).get("spent_seconds")
+    if isinstance(spent, (int, float)):
+        bits.append(f"took {int(round(spent))}s")
+    try:
+        loss = int((engine_row or {}).get("cp_loss") or 0)
+    except (TypeError, ValueError):
+        loss = 0
+    if loss >= 20:
+        bits.append("the engine wanted a different move")
+    return ", ".join(bits)
 
 
 # ------------------------------------------------------------------- the clocks
@@ -149,7 +169,9 @@ def _clock_pairs(pgn: str, increment: int) -> List[Dict[str, Any]]:
             san = board.san(move)
         except Exception:                                  # noqa: BLE001
             break
+        fen_before = board.fen()
         board.push(move)
+        fen_after = board.fen()
         left = None
         try:
             left = node.clock()
@@ -179,6 +201,14 @@ def _clock_pairs(pgn: str, increment: int) -> List[Dict[str, Any]]:
             "before_seconds": None if before is None else round(before, 1),
             "left_seconds": None if left is None else round(left, 1),
             "spent_seconds": spent,
+            # The engine's rows are matched on the POSITION, never on their
+            # order: move_evaluations has two storage shapes in prod -- some
+            # games keep the opponent's rows and some do not
+            # (analysis_worker.py:168-182, which exists for exactly this) --
+            # so indexing by position attaches a verdict to the wrong move in
+            # every user-only game. 93 surfaced this on 2026-12-10.
+            "fen_before": fen_before,
+            "fen_after": fen_after,
         })
     return rows
 
@@ -198,14 +228,17 @@ def clock_text(before: Optional[float], spent: Optional[float]) -> str:
 
 #: The bucket key, and why a game in it was picked, in the coach's words.
 BUCKETS: Tuple[Tuple[str, str], ...] = (
+    # Most particular first. "Plenty of time" now matches almost any calm
+    # game, so it sits last: ahead of the others it claimed games that showed
+    # something rarer, and the pack lost the shape it was picked for.
     ("threw_away_a_win", "the student was winning and lost it"),
     ("saved_it", "the student was losing and did not lose"),
     ("short_of_time", "the student was short of time"),
-    ("plenty_of_time", "the student had plenty of time and still went wrong"),
     ("stronger_opponent", "the opponent was stronger than the student"),  # allow-noncentral-caption
     ("weaker_opponent", "the opponent was weaker than the student"),
     ("won", "the student won"),
     ("lost", "the student lost"),
+    ("plenty_of_time", "the student had plenty of time to think"),
 )
 
 
@@ -306,9 +339,12 @@ def buckets_for(game: Mapping[str, Any], signal: Mapping[str, Any]) -> List[str]
     short = bool((signal.get("pressed") or 0) or (signal.get("rushed") or 0))
     if short:
         out.append("short_of_time")
-    elif (signal.get("moves") or 0) >= 20 and (signal.get("errors") or 0):
-        # Not merely a calm game: a calm game he still went wrong in, which is
-        # the one that tells the coach it was not the clock.
+    elif (signal.get("moves") or 0) >= 20:
+        # Calm games are in whether or not they went wrong (93, 2026-12-10):
+        # a clean one shows the player at their best, and it is the game that
+        # breaks a wrong first impression. An earlier version here kept only
+        # calm games with errors in them, which quietly made the pack a
+        # catalogue of mistakes.
         out.append("plenty_of_time")
     student_rating, theirs = ratings(game)
     if student_rating and theirs:
@@ -331,6 +367,16 @@ def choose_games(games: Sequence[Mapping[str, Any]],
     time the way a coach going through a student's recent play would.
     """
     picked: Dict[str, Dict[str, Any]] = {}       # game_id -> {game, why}
+
+    # A run of games played one after another, before anything is chosen for
+    # variety. 93's best finding came from a run: a player stalemated a won
+    # game, then underpromoted in the next two. Picking only for variety takes
+    # one game from here and one from there and loses every such thread.
+    run = [g for g in games[:CONSECUTIVE_GAMES] if g.get("game_id")]
+    for game in run:
+        picked[str(game.get("game_id"))] = {
+            "game": game, "why": "it is one of a run the student played in a row"}
+
     for key, why in BUCKETS:
         if len(picked) >= limit:
             break
@@ -354,13 +400,26 @@ def choose_games(games: Sequence[Mapping[str, Any]],
 
 # -------------------------------------------------------------------- rendering
 
-def _evaluations(analysis: Optional[Mapping[str, Any]]) -> Dict[int, Dict[str, Any]]:
-    """ply -> the engine's row for that move, keyed the way the PGN counts."""
+def _position(fen: Any) -> str:
+    """A FEN without its clocks, so two spellings of one position match."""
+    parts = str(fen or "").split()
+    return " ".join(parts[:4]) if len(parts) >= 4 else str(fen or "")
+
+
+def _evaluations(analysis: Optional[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """position before the move -> the engine's row about that move.
+
+    Keyed on the position and NOT on the row's place in the array. Prod holds
+    two shapes of `move_evaluations`: with the opponent's rows and without
+    them. Position-keyed, both shapes give the same answer and a game whose
+    opponent rows are missing simply has no verdict on those moves, which is
+    true -- we never analysed them.
+    """
     rows = ((analysis or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
-    out: Dict[int, Dict[str, Any]] = {}
-    for i, row in enumerate(rows):
-        if isinstance(row, Mapping):
-            out[i + 1] = dict(row)
+    out: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        if isinstance(row, Mapping) and row.get("fen_before"):
+            out.setdefault(_position(row.get("fen_before")), dict(row))
     return out
 
 
@@ -375,8 +434,8 @@ def _observations(rows: Iterable[Mapping[str, Any]]) -> Dict[int, Dict[str, Any]
     return out
 
 
-def score_text(engine: Mapping[int, Mapping[str, Any]], ply: int,
-               white: Optional[bool]) -> str:
+def score_text(engine: Mapping[str, Mapping[str, Any]], move: Mapping[str, Any],
+               white: Optional[bool], next_own: Optional[Mapping[str, Any]] = None) -> str:
     """The score after this move, from the STUDENT's side, as "+1.2".
 
     Read from the NEXT move's `eval_before`, not from this move's
@@ -389,13 +448,23 @@ def score_text(engine: Mapping[int, Mapping[str, Any]], ply: int,
     """
     if white is None:
         return ""
-    raw = (engine.get(ply + 1) or {}).get("eval_before")
+    # Best: the engine's own row for the position this move created. That is
+    # the score straight after the move, before the opponent answers.
+    raw = (engine.get(_position(move.get("fen_after"))) or {}).get("eval_before")
+    after_reply = False
     if not isinstance(raw, (int, float)):
-        raw = (engine.get(ply) or {}).get("eval_after")
+        # The opponent's rows are missing in this game's shape. The next thing
+        # we know is the student's OWN next decision, which is after the
+        # opponent has replied -- so it is labelled, or the coach would blame
+        # the student for the opponent's move (93, 2026-12-10).
+        raw = (engine.get(_position((next_own or {}).get("fen_before")))
+               or {}).get("eval_before")
+        after_reply = True
     if not isinstance(raw, (int, float)):
         return ""
     cp = int(raw) if white else -int(raw)
-    return f"  [{cp / 100:+.1f}]"
+    return f"  [{cp / 100:+.1f} after their reply]" if after_reply \
+        else f"  [{cp / 100:+.1f}]"
 
 
 def punishment_line(row: Mapping[str, Any], how_many: int = 5) -> str:
@@ -456,8 +525,10 @@ def _engine_note(row: Mapping[str, Any]) -> str:
         bits.append(f"{better} was better")  # allow-noncentral-caption
     if quality:
         bits.append(quality)
-    bits.append(f"{loss}cp from the engine's choice")
-    note = "  <- " + "; ".join(bits)
+    # No centipawn number (93, 2026-12-10): the scores on each line already
+    # show the damage, and a number here can leak into the letter, which is
+    # written for a twelve-year-old.
+    note = "  <- " + "; ".join(bits) if bits else ""
     line = punishment_line(row)
     if line:
         note += f"; the engine then plays {line}"
@@ -502,45 +573,63 @@ def game_text(entry: Mapping[str, Any],
         lines.append("(The moves of this game could not be read.)")
         return "\n".join(lines)
 
-    for row in moves:
-        ply = row["ply"]
-        is_his = (row["white"] is white)
+    # The student's own moves in order, so a move can find their NEXT decision
+    # when the opponent's engine row is missing from this game's shape.
+    own = [i for i, r in enumerate(moves) if r["white"] is white]
+    next_own = {}
+    for a, b in zip(own, own[1:]):
+        next_own[a] = moves[b]
+
+    for i, row in enumerate(moves):
+        theirs = row["white"] is white
         prefix = (f"{row['move_number']}." if row["white"]
                   else f"{row['move_number']}...")
-        note = _engine_note(engine.get(ply) or {}) if is_his else ""
+        engine_row = engine.get(_position(row.get("fen_before"))) or {}
+        note = _engine_note(engine_row) if theirs else ""
         lines.append(f"{prefix} {row['san']}"
                      + clock_text(row["before_seconds"], row["spent_seconds"])
-                     + score_text(engine, ply, white)
+                     + score_text(engine, row, white, next_own.get(i))
                      + note)
     return "\n".join(lines)
 
 
 def detector_text(entries: Sequence[Mapping[str, Any]],
                   observations: Mapping[str, Sequence[Mapping[str, Any]]],
-                  moves: Mapping[str, Sequence[Mapping[str, Any]]]) -> str:
-    """What our detectors found, as its own section after the games.
+                  moves: Mapping[str, Sequence[Mapping[str, Any]]],
+                  engines: Optional[Mapping[str, Mapping[str, Any]]] = None) -> str:
+    """Which moves our software stopped on, as its own section after the games.
 
     Kept out of the moves on purpose (93, 2026-12-10): under the moves it
     reads as fact while the coach is forming its own view. 210 of the 222
     registered detectors are in shadow precisely because they are not trusted
     to speak to a student yet, so the heading says what this is.
+
+    And no detector NAMES. "Overconfidence" is a motive, not an observation,
+    and a model given a motive repeats it as though someone had seen it. The
+    move is pointed at, with what the board and the clock say about it; the
+    reason is the coach's to find.
     """
-    lines = ["WHAT OUR SOFTWARE GUESSED -- it may be wrong, and it is not a "
-             "conclusion. Weigh it against the games above."]
+    lines = ["WHERE OUR SOFTWARE STOPPED -- these are moves something of ours "
+             "flagged. It is often wrong and it is not a conclusion: it says "
+             "where to look, never why. Weigh it against the games above."]
     any_found = False
+    engines = engines or {}
     for i, entry in enumerate(entries, start=1):
         gid = str((entry.get("game") or {}).get("game_id") or "")
         rows = _observations(observations.get(gid) or [])
         by_ply = {m["ply"]: m for m in (moves.get(gid) or [])}
+        engine = engines.get(gid) or {}
         found_here: List[str] = []
         for ply in sorted(rows):
-            names = _fired_names(rows[ply])
-            if not names:
+            if not fired_count(rows[ply]):
                 continue
             move = by_ply.get(ply) or {}
             where = (f"{move.get('move_number')}{'.' if move.get('white') else '...'} "
                      f"{move.get('san')}" if move.get("san") else f"ply {ply}")
-            found_here.append(f"  {where}: {'; '.join(names)}")
+            seen = what_was_seen(
+                rows[ply], move,
+                engine.get(_position(move.get("fen_before"))) if move else None)
+            found_here.append(f"  {where}" + (f": {seen}" if seen else ""))
         if found_here:
             any_found = True
             lines.append(f"Game {i}:")
@@ -589,7 +678,9 @@ HEADER = (
     "to fit anything already believed about them. Each game says why it was "
     "picked. On every move: the clock that side had when it started thinking, "
     "how long it took, and in [ ] the score after the move from the STUDENT's "
-    "side. \"<-\" is the engine disagreeing with the STUDENT's move, with the "
+    "side. Where that score says \"after their reply\" it is the position at "
+    "the student's NEXT turn, so some of it is the opponent's doing and not "
+    "theirs. \"<-\" is the engine disagreeing with the STUDENT's move, with the "
     "move it preferred and the line it then plays; the opponent's moves carry no "
     "engine verdict, because we never analyse them. Read the games first. "
     "What we already believe about the student comes after them, and so does "
@@ -669,7 +760,9 @@ async def gather_for_reading(db, user_id: str,
     said = student_text(student)
     if said:
         blocks.append(said)
-    guessed = detector_text(chosen, observations, move_rows)
+    guessed = detector_text(chosen, observations, move_rows,
+                            {gid: _evaluations(analyses.get(gid))
+                             for gid in move_rows})
     if guessed:
         blocks.append(guessed)
     text = "\n\n".join(blocks)

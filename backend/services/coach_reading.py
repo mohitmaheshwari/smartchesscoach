@@ -32,6 +32,7 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
 
 from services import coach_game_pack as pack
@@ -45,87 +46,59 @@ FIELD = "coach_reading"
 #: The same model the coaching conversation already uses, named the same way.
 DEFAULT_MODEL = os.environ.get("COACHING_CONVERSATION_MODEL", "gpt-6-luna")
 
-#: The letter is 120-180 words and the notes are short. 2,000 is generous.
-MAX_TOKENS = 2000
+#: ad, 2026-12-10: 2,000 was too small. The answer carries a line per game,
+#: three opinions with what fits and what does not, the letter, the fact list
+#: AND whatever thinking the model charges for, and a cut-off answer reads as
+#: a failed reading rather than as a budget we set too low. 8,000, and a
+#: truncated answer is reported as truncated, never as a refusal.
+MAX_TOKENS = 8000
 
 #: One retry after a failed fact check, then the old reading stands.
 MAX_ATTEMPTS = 2
 
 READING_VERSION = 1
 
-# 93's instructions, `C:\\Users\\MIISCO\\chessguru_tasks\\COACH_READING_instructions.md`
-# draft 3, below-the-line text. Kept in the repo rather than read from a path
-# outside it: the prompt is part of the product and has to be reviewable in a
-# diff. Update it here when 93 revises the file, and say so in the commit.
-SYSTEM = """You are an experienced chess coach. A student has handed you about ten of their games. Read them the way you would before a first lesson: to find out who this player is and what you would teach them first. Then write to them.
+#: 93's instructions, and the ONE place they live. They are being revised
+#: today, so nothing here holds a copy of the words: the file is read, and a
+#: commit that changes the prompt is a commit that changes this file.
+#: `COACH_READING_INSTRUCTIONS` may point somewhere else for a local run.
+INSTRUCTIONS_FILE = Path(
+    os.environ.get("COACH_READING_INSTRUCTIONS")
+    or Path(__file__).resolve().parents[1] / "data" / "coach_reading_instructions.md")
 
-HOW TO READ
-Play through every game from the first move to the last before you decide anything. For each move you have the clock before it, how long it took, and the score after it from the student's side (plus is good for the student, minus is bad).
 
-As you go, ask what a coach asks:
-- What do they look at first? What do they stop looking at once they have found their move?
-- When are they at their best: attacking, defending, ahead, behind, quiet, wild?
-- What is different between their White and Black games? Between good positions and bad ones?
-- What happens right after something goes wrong, in the same game and in the next one? Did one game change how they played another?
-- Where does their time go? Fast is not careless and slow is not careful. Look at what the time bought them.
-- When a move was bad, what was the piece doing where it stood before? What did the other player get to do?
-- Did they not know something, not see it, see it and judge it wrong, or not stop to look?
-- Which game goes against what you are starting to think?
+def instructions() -> str:
+    """What the coach is told, read from the file each time it is asked for.
 
-Our software's own findings come last. They are one more clue and are sometimes wrong. If the games say something else, believe the games.
+    Not cached: the cost of one small file read is nothing beside a model
+    call, and a cached prompt means a revision does not take effect until the
+    process restarts -- which is exactly the kind of thing nobody notices.
+    Raises if it is missing, because a reading written without the
+    instructions would look like a reading and not be one.
+    """
+    return INSTRUCTIONS_FILE.read_text(encoding="utf-8").strip()
 
-WRITE YOUR NOTES FIRST
-Do not go straight to the letter. Fill in the notes, in this order:
-1. One line per game: how the opening went, what decided the game, and one thing in it you did not expect. Wins get as much attention as losses.
-2. White against Black. Were they better or worse off by move ten? Do they play the same sort of chess with both?
-3. Good times against bad. How do they play when ahead, when behind, and just after a mistake?
-4. Game to game. Read the games in order. Did something in one game change what they did in the next? A lesson learned, a fear picked up, an opening dropped, an odd move that turns up again?
-5. Three different opinions of this player. For each, which games fit it and which do not.
 
-Then choose. Take the opinion that explains the most games, the wins as well as the losses, and that would be wrong about most other players.
+#: Asked of a second model call, with the same games and the letter. It gets
+#: one question only, so it cannot be talked into agreeing.
+CRITIC = """You are a chess coach reading a colleague's letter about a student, with the student's own games in front of you.
 
-Be suspicious of one answer above all: "they move fast and miss what the other player can do". It is true of nearly every club player, so it says nothing about this one. If that is all you have, you have not found the player yet. Ask when they DO see it, and what is different then. Do not pick the most dramatic blunder and build the letter around it.
+Your only job is to find the games that ARGUE AGAINST what the letter says. Not to improve the letter, not to agree with it, not to praise it. If the letter says the student does something, look for the games where they did the opposite, and for anything the letter's picture cannot explain.
 
-HOW TO FORM AN OPINION
-Find what connects. Finish this sentence privately: "They ___, and that is also why they ___." A good one explains both what the student does well and what costs them games. If nothing honestly connects, do not force it: pick the one thing you would teach first and say why.
+One warning from a real case today: a letter said a student's eyes were fine when that same student had missed a free rook three turns running. A letter can be well written and still be contradicted by the games.
 
-You do not need many games, statistics or proof. One revealing position is enough to have an opinion. It may turn out wrong, and then you will change it.
-
-It is not always about how they think. If they simply do not know something, teach that. A beginner mostly needs the basics.
-
-Keep what makes them good. Never ask a quick player to become slow, or an attacker to become careful. Ask for one change, in the one place it matters.
-
-HOW TO WRITE IT
-A letter of 120 to 180 words, to the student, in plain English a twelve-year-old could follow.
-- Say something true and good about how they play that they would recognise. "You play fast" and "you play to win" fit anyone.
-- Say what you think holds them back, and how it connects to what they are good at.
-- Show it in one moment, described so they remember the game: what they were trying to do, what it let the other player do.
-- Say what you will work on first, and start it: name the position you want to look at together.
-
-Give your opinion as an opinion, once: "I think", "you seem to". Do not hedge every sentence. Do not ask the student whether you are right before teaching. Talk about the chess, never about the person's character.
-
-Leave out: engine scores, game and move numbers, percentages, comparison with other players, advice you could give to anyone, and more than one lesson. Never write "I cannot call it yet", "nothing stands out", "I am not sure why", "you played this and then you won".
-
-Last test: put another player's name at the top. If the letter still fits, throw it away and read the games again.
-
-WHAT MUST BE TRUE
-Opinions are yours. Facts are not. Before you write any move, clock or score, go back to the line it came from and check whose move it was, whose piece it was, and which side the score favours. Never describe a threat or a line that is not in the game or in the better move you were given. If you cannot check it, leave it out.
-
-Every fact in the letter also goes on the fact list with its game and move number. A program checks the list. The student never sees it.
-
-WHAT TO RETURN
-JSON only:
+Answer with JSON only:
 {
-  "notes": {"games": ["..."], "white_and_black": "...", "good_and_bad": "...",
-            "game_to_game": "...", "opinions": [{"opinion": "...", "fits": "...", "does_not_fit": "..."}]},
-  "letter": "...",
-  "connection": "They ___, and that is also why they ___.",
-  "teach_first": {"idea": "...", "game": 0, "move": 0, "side": "white or black"},
-  "would_change_my_mind": "what the student could say or do that would change this",
-  "facts": [{"claim": "...", "game": 0, "move": 0}]
-}"""
+  "against": [{"game": 0, "what": "what happens in this game that the letter cannot explain"}],
+  "verdict": "fits" or "contradicted"
+}
+Put a game on the list only if you can say what in it contradicts the letter. An empty list is a real answer."""
 
 REQUIRED = ("letter", "connection", "teach_first", "facts")
+
+#: Draft 4 added these. Wanted, but a reading is not thrown away for missing
+#: one: the letter and its facts are what the student and the checker need.
+EXPECTED = ("notes", "argues_against", "would_change_my_mind")
 
 
 # ------------------------------------------------------------- checking the facts
@@ -196,8 +169,10 @@ def check_fact(fact: Mapping[str, Any],
                     "why": (f"move {move_number} of game {number} was "
                             f"{' and '.join(sorted(played))}, not {move}")}
 
-    # Whose move it was. The claim says "the opponent" or names a side; when it
-    # does, the move it names must belong to that side.
+    # Whose move it was, and so whose piece it was. 93 made this slip by hand
+    # today, which is the best evidence there is that a model will. The claim
+    # says "the opponent" or "their"; when it does, the move it names must
+    # belong to that side, and the piece that moved is that side's piece.
     student_white = game.get("student_is_white")
     if student_white is not None:
         for row in rows:
@@ -226,6 +201,59 @@ def check_facts(facts: Any, games: Sequence[Mapping[str, Any]]) -> Dict[str, Any
 
 
 # ------------------------------------------------------------------ the model call
+
+def looks_cut_off(answer: Any) -> bool:
+    """True when the answer stops mid-JSON, so it was the budget, not a refusal.
+
+    Worth telling apart: a cut-off answer and a refusal both fail to parse,
+    but one means "ask again with more room" and the other means the model
+    would not do it. Reporting the first as the second hid a budget we set too
+    low (ad, 2026-12-10).
+    """
+    text = str(answer or "").strip()
+    if not text.startswith(("{", "```")):
+        return False
+    body = re.sub(r"^```[a-z]*\s*|\s*```$", "", text).strip()
+    if not body.startswith("{"):
+        return False
+    try:
+        json.loads(body)
+    except Exception:                                      # noqa: BLE001
+        # Unbalanced braces, or a string left open: the shape of a cut-off.
+        return body.count("{") > body.count("}") or body.count('"') % 2 == 1
+    return False
+
+
+def check_letter(letter: Any, games: Sequence[Mapping[str, Any]],
+                 facts: Any = ()) -> List[Dict[str, Any]]:
+    """Moves and squares named in the LETTER but not on the fact list.
+
+    ad, 2026-12-10: the fact list is the model's own homework, so checking
+    only that leaves the one thing the student actually reads unchecked. A
+    move named in the letter must be a move played somewhere in the games the
+    coach was given; if it appears in none of them, we invented it.
+
+    Weaker than the fact-list check on purpose -- the letter does not say
+    which game it means, so this can only ask "was this ever played at all".
+    It still catches the move that exists in no game, which is the invention
+    that would embarrass us.
+    """
+    on_the_list = set()
+    for fact in (facts or []):
+        if isinstance(fact, Mapping):
+            on_the_list.update(san_in(fact.get("claim")))
+    played = set()
+    for game in games or []:
+        for row in (game.get("moves") or []):
+            played.add(str(row.get("san")))
+    out: List[Dict[str, Any]] = []
+    for move in san_in(letter):
+        if move in on_the_list or move in played:
+            continue
+        out.append({"claim": f"the letter says {move}", "verdict": "wrong",
+                    "why": f"{move} is not a move played in any of these games"})
+    return out
+
 
 def _parse(answer: Any) -> Optional[Dict[str, Any]]:
     """The model's JSON, or None. A malformed answer is never half-used."""
@@ -256,6 +284,49 @@ def _again(wrong: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+async def ask_the_critic(llm, games_text: str, letter: str, *,
+                         model: str) -> Dict[str, Any]:
+    """A second model call that is only allowed to disagree.
+
+    It gets the same games and the letter, and one question: which games
+    argue against this? Separate from the writer on purpose -- a model asked
+    to check its own letter defends it. 4f found the case this exists for by
+    hand today: a letter telling a student their eyes were fine, about a
+    student who had missed a free rook three turns running.
+
+    Games first, so the long part of the prompt is the same text the writer
+    was sent and the cache can carry it.
+    """
+    prompt = f"{games_text}\n\nTHE LETTER A COLLEAGUE WROTE:\n{letter}"
+    try:
+        answer = await llm(CRITIC, prompt, model=model, max_tokens=1500)
+    except Exception as exc:                               # noqa: BLE001
+        logger.warning("coach reading: the critic did not answer: %s", exc)
+        return {"asked": False, "against": [], "verdict": ""}
+    try:
+        out = json.loads(re.sub(r"^```[a-z]*\s*|\s*```$", "",
+                                str(answer or "").strip()))
+    except Exception:                                      # noqa: BLE001
+        logger.warning("coach reading: the critic's answer could not be read")
+        return {"asked": False, "against": [], "verdict": ""}
+    against = [a for a in (out.get("against") or []) if isinstance(a, Mapping)]
+    return {"asked": True, "against": against,
+            "verdict": str(out.get("verdict") or "")}
+
+
+def _rewrite(against: Sequence[Mapping[str, Any]]) -> str:
+    lines = ["A second coach read the same games and your letter, and found "
+             "games it cannot explain:"]
+    for item in against:
+        lines.append(f"- game {item.get('game')}: {item.get('what') or item.get('why')}")
+    lines.append("They may be right or wrong. Read those games again. If they "
+                 "are right, your picture of this student is too narrow -- "
+                 "write the whole answer again, in the same JSON, with an "
+                 "opinion that explains them too. If you still think you are "
+                 "right, say why in \"argues_against\" and keep your letter.")
+    return "\n".join(lines)
+
+
 async def write_reading(
     db,
     user_id: str,
@@ -280,13 +351,16 @@ async def write_reading(
     if llm is None:
         from llm_service import call_llm as llm   # late: tests inject a fake
 
+    told = instructions()
     prompt = bundle["text"]
     facts: Dict[str, Any] = {}
     attempts = 0
+    critic: Dict[str, Any] = {"asked": False, "against": [], "verdict": ""}
+    rewritten = False
     for attempt in range(1, MAX_ATTEMPTS + 1):
         attempts = attempt
         try:
-            answer = await llm(SYSTEM, prompt, model=model, max_tokens=MAX_TOKENS)
+            answer = await llm(told, prompt, model=model, max_tokens=MAX_TOKENS)
         except Exception as exc:                           # noqa: BLE001
             logger.warning("coach reading: model call failed: %s", exc)
             return {"ok": False, "reason": "the model did not answer",
@@ -294,22 +368,71 @@ async def write_reading(
                     "pack_chars": bundle["chars"]}
         out = _parse(answer)
         if out is None:
-            logger.warning("coach reading: unreadable answer on attempt %s", attempt)
+            cut = looks_cut_off(answer)
+            logger.warning("coach reading: %s answer on attempt %s",
+                           "cut-off" if cut else "unreadable", attempt)
             if attempt >= MAX_ATTEMPTS:
-                return {"ok": False, "reason": "the model's answer could not be read",
+                return {"ok": False,
+                        "reason": ("the answer was cut off before it finished"
+                                   if cut else
+                                   "the model's answer could not be read"),
                         "reading": None, "attempts": attempt, "facts": {},
                         "pack_chars": bundle["chars"]}
-            prompt = bundle["text"] + "\n\nYour last answer was not valid JSON. " \
-                                      "Answer again with JSON only."
+            prompt = bundle["text"] + (
+                "\n\nYour last answer stopped in the middle. Answer again, "
+                "shorter, with complete JSON." if cut else
+                "\n\nYour last answer was not valid JSON. Answer again with "
+                "JSON only.")
             continue
         facts = check_facts(out.get("facts"), bundle.get("games") or [])
+        # The letter is the only part the student reads, so it is checked too
+        # (ad, 2026-12-10): a move named there that was never played in any of
+        # these games is an invention, whether or not it reached the list.
+        in_letter = check_letter(out.get("letter"), bundle.get("games") or [],
+                                 out.get("facts"))
+        if in_letter:
+            facts["checked"] = list(facts["checked"]) + in_letter
+            facts["wrong"] = list(facts["wrong"]) + in_letter
+            facts["ok"] = False
         if facts["ok"]:
+            # One critic pass, and at most one rewrite from it. If the
+            # rewrite fails its own fact check the student gets the letter
+            # that passed, not the one that argued better.
+            if not rewritten:
+                critic = await ask_the_critic(
+                    llm, bundle["text"], str(out.get("letter") or ""),
+                    model=model)
+                if len(critic["against"]) >= 2 and attempt < MAX_ATTEMPTS:
+                    rewritten = True
+                    kept = out
+                    prompt = bundle["text"] + "\n\n" + _rewrite(critic["against"])
+                    out_again = None
+                    try:
+                        out_again = _parse(await llm(told, prompt, model=model,
+                                                     max_tokens=MAX_TOKENS))
+                    except Exception as exc:               # noqa: BLE001
+                        logger.warning("coach reading: rewrite failed: %s", exc)
+                    if out_again is not None:
+                        again = check_facts(out_again.get("facts"),
+                                            bundle.get("games") or [])
+                        again_letter = check_letter(out_again.get("letter"),
+                                                    bundle.get("games") or [],
+                                                    out_again.get("facts"))
+                        if again["ok"] and not again_letter:
+                            out, facts = out_again, again
+                        else:
+                            logger.info("coach reading: the rewrite did not "
+                                        "check out; keeping the first letter")
+                            out = kept
             reading = {
                 "letter": out.get("letter"),
                 "connection": out.get("connection"),
                 "teach_first": out.get("teach_first"),
                 "would_change_my_mind": out.get("would_change_my_mind"),
                 "notes": out.get("notes"),
+                "argues_against": out.get("argues_against"),
+                "critic": critic,
+                "rewritten_after_critic": rewritten,
                 "facts": facts["checked"],
                 "facts_right": facts["right"],
                 "facts_unverified": facts["unverified"],
