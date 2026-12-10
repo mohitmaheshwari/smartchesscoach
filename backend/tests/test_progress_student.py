@@ -79,19 +79,24 @@ def test_no_new_games_is_said_plainly():
     assert "1 November" in out["detail"]
 
 
-def test_too_few_games_says_so_and_still_reports_what_was_counted():
+def test_a_handful_of_games_still_says_what_was_counted():
+    """No floor stands in front of the count (Mohit, 2026-12-10). What the
+    coach may NOT do off seven games is claim a direction, and it doesn't."""
     out = change(since=7)
-    assert out["status"] == "not_enough"
-    assert out["headline"] == "Not enough games yet."
-    assert out["detail"] == "That is too few to say whether it is changing."
-    assert out["fact"] == "In 7 games since 1 November, you put a piece where it could be taken 7 times."
+    assert out["status"] == "counted"
+    assert out["headline"] == "This is what I have seen so far."
+    assert out["detail"].startswith("I will keep watching it in what you play after 1 November.")
+    assert out["fact"] == (
+        "In 7 games since 1 November, you put a piece where it could be taken 70 times. It was fine 63 times, and 7 times "
+        "it would have cost you.")
     assert out["game"]["href"] == "/game/g0?move=12"
 
 
-def test_plenty_of_games_that_prove_nothing_is_not_called_too_few():
+def test_games_that_prove_nothing_still_leave_the_coach_something_to_say():
     out = change(since=30, counts={"since": noisy(30, 0.01, 1), "before": noisy(60, 0.01, 2)})
-    assert out["status"] == "too_close"
-    assert out["headline"] == "Too early to call."
+    assert out["status"] == "counted"
+    assert out["headline"] == "This is what I have seen so far."
+    assert "stays the thing we work on" in out["detail"]
 
 
 @pytest.mark.parametrize("topic", ["king_safety", "opponent_threats", "missed_tactic", "fork", "time_management"])
@@ -101,7 +106,7 @@ def test_ungraded_counts_never_become_a_verdict(topic):
     out = change(since=80, topic=topic,
                  counts={"since": games(80, 0), "before": games(120, 10)})
     assert out["status"] == "counted"
-    assert "cannot say for sure" in out["detail"]
+    assert "still watching" in out["detail"] or "keep watching" in out["detail"]
 
 
 def test_a_topic_we_cannot_count_says_that():
@@ -124,7 +129,7 @@ def test_finished_practice_never_fills_the_games_row():
     rows = {r["key"]: r for r in ps.steps_section(DONE, change(since=3))}
     assert rows["studied"]["state"] == rows["with_help"]["state"] == rows["alone"]["state"] == "done"
     assert rows["in_games"]["state"] == "unknown"
-    assert rows["in_games"]["text"] == "Not enough games yet."
+    assert rows["in_games"]["text"] == "I have seen it come up, and I am still watching it."
 
 
 def test_only_a_measured_fall_fills_the_games_row():
@@ -181,12 +186,58 @@ def test_the_objective_is_the_shared_one_word_for_word():
     out = ps.working_on_section(True, SAFETY, None, 30)
     assert out["what_to_do"] == SAFETY["what_to_do"]
     assert out["since"] == "1 November"
-    assert out["why"] == "Your coach picked this from your games."
+    assert out["why"] == "I picked this from your games."
+
+
+def test_a_next_idea_is_not_a_weakness():
+    """P3's focus bundle: teaching.kind "next_idea" is something new, so his mistakes are not counted under it."""
+    idea = {**SAFETY, "title": "Rooks love open files", "teaching": {"kind": "next_idea", "principle": "x"}}
+    counts = {"since": games(5, 1), "before": games(40, 1)}
+    out = ps.working_on_section(True, idea, counts, 45)
+    assert out["title"] == "Rooks love open files"
+    assert out["why"] == "It's the next idea I'd like to show you."
+    weakness = ps.working_on_section(True, {**idea, "teaching": {"kind": "weakness"}}, counts, 45)
+    assert "it would have cost you" in weakness["why"]
+    assert ps.working_on_section(True, SAFETY, counts, 45)["title"] == ps.title_for(SAFETY)
+
+
+def test_a_next_idea_has_no_verdict_from_his_games(monkeypatch):
+    from services import coaching_objective, journey_development, objective_practice
+
+    idea = {**SAFETY, "title": "Rooks love open files", "teaching": {
+        "kind": "next_idea", "principle": "Put a rook on it.", "lesson_status": "not_started"}}
+    seen = {}
+
+    async def objective(_db, _u): return dict(idea)
+    async def strengths(_db, _u, limit=2): return []
+    async def development(_db, _u, obj, *, change, why): seen.update(change=change, why=why)
+    monkeypatch.setattr(coaching_objective, "active_objective", objective)
+    monkeypatch.setattr(objective_practice, "recent_strengths", strengths)
+    monkeypatch.setattr(journey_development, "development_for", development)
+    base = asyncio.run(ps.read_base(_Broken(), "u"))
+    assert base["change"] is None and seen == {"change": None, "why": "It's the next idea I'd like to show you."}
+    assert journey_development._in_games(None, next_idea=True)["state"] == "unknown"
+    assert journey_development._coach_next(idea, "piece_safety")["href"] == "/training/lesson"
+    done = {**idea, "teaching": {**idea["teaching"], "lesson_status": "done"}}
+    assert journey_development._coach_next(done, "piece_safety")["href"].startswith("/training/pattern/")
+
+
+@pytest.mark.parametrize("topic, n, missed, said", [
+    ("piece_safety", 1, 1, "you put a piece where it could be taken 10 times. It was fine 9 times, and once it would"),
+    ("piece_safety", 3, 0, "you put a piece where it could be taken 30 times, and it was fine each time."),
+    ("king_safety", 3, 1, "I saw them threaten something 30 times, and 3 got past you."),
+    ("missed_tactic", 3, 1, "you walked past something you could have won in all of them."),
+    ("fork", 1, 1, "you missed a fork."),
+])
+def test_how_often_it_went_wrong_comes_with_how_often_it_came_up(topic, n, missed, said):
+    assert said in ps.count_sentence(topic, "Lately,", games(n, missed))
 
 
 def test_why_comes_from_his_own_games():
     out = ps.working_on_section(True, SAFETY, {"since": games(5, 1), "before": games(40, 1)}, 45)
-    assert out["why"] == "In your last 20 games, you put a piece where it could be taken 20 times."
+    assert out["why"] == (
+        "In your last 20 games, you put a piece where it could be taken 200 times. It was fine 180 times, and 20 times it "
+        "would have cost you.")
 
 
 # -- strengths ---------------------------------------------------------------
@@ -253,3 +304,21 @@ def test_no_engine_numbers_or_rating_words_reach_the_student():
     for text in said:
         for word in ("centipawn", "cp", "%", "rating", "Elo", "eval"):
             assert word not in text.replace("recap", "")
+
+
+def test_two_games_are_counted_and_not_turned_into_a_verdict():
+    """The 30-chance floor that used to hide this count is gone (Mohit,
+    2026-12-10: a coach forms an impression and revises it). What must not
+    appear is a claim about direction off twelve chances."""
+    out = change(since=2, counts={"since": games(2, 1, chances=6), "before": games(40, 1)})
+    assert out["status"] == "counted"
+    assert out["headline"] == "This is what I have seen so far."
+    assert "12 times" in out["fact"]
+    for claim in ("less often", "more often than before", "About the same"):
+        assert claim not in out["headline"] and claim not in out["detail"]
+
+
+def test_seven_games_holding_seventy_chances_keeps_its_count():
+    out = change(since=7)
+    assert out["status"] == "counted"
+    assert "it was fine 63 times" in out["fact"].lower()

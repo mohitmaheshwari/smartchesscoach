@@ -1,0 +1,1009 @@
+{
+ "schema_version": "progress_student.v2",
+ "stage": "read",
+ "games": {
+  "imported": 60,
+  "read": 60,
+  "being_read": 0
+ },
+ "note": {
+  "id": "n_74919012",
+  "status": "coach",
+  "title": "You see what they get wrong",
+  "paragraphs": [
+   "What strikes me about you is how quickly you pounce when the other side slips. You look at their move, not only at your own plan. Plenty of players take years to get there, so hold on to it.",
+   "The puzzle for me is your own fast moves. A good many of your big mistakes come on those, and I wonder if the move simply feels obvious. Maybe the eye you turn on their moves goes to sleep for yours.",
+   "So here is what we are working on: keeping your pieces safe. In your next game I'd love to see you give each piece the same look before you let it go."
+  ],
+  "because_of": null,
+  "links": [
+   {
+    "label": "See a game I mean",
+    "href": "/game/g1?move=13"
+   }
+  ],
+  "updating": false,
+  "written_on": "10 December"
+ },
+ "player": {
+  "title": "The player behind the moves",
+  "dimensions": [
+   {
+    "key": "thinking",
+    "title": "Thinking habits and attention",
+    "insights": [
+     {
+      "id": "thinking.quick",
+      "headline": "Your quick moves go wrong more often",
+      "what_i_see": "When you play much faster than you usually do, about one move in 6 is a big mistake. When you take your usual time, it is about one move in 11.",
+      "what_it_may_mean": "Maybe you trust your first idea because it is so often right.",
+      "other_reading": "It might be that those games were fast for both of you.",
+      "sure": "likely",
+      "sure_text": "I've seen this several times",
+      "counts": [
+       {
+        "label": "Big mistakes on quick moves",
+        "part": 39,
+        "whole": 220,
+        "good": false
+       },
+       {
+        "label": "When you take your time",
+        "part": 64,
+        "whole": 723,
+        "good": false
+       }
+      ],
+      "how_counted": "Your last 55 games with a clock, after the opening. Quick means less than half the time you usually take in that game. I only set a quick move against slower ones from the same kind of position, so this is not just the hard positions.",
+      "examples": [
+       {
+        "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1r1/2N5/PPP2P1K/R1BQ1R2 b q - 1 13",
+        "orientation": "black",
+        "played": {
+         "san": "Ba3",
+         "uci": "e7a3"
+        },
+        "better": null,
+        "reply": {
+         "san": "bxa3",
+         "uci": "b2a3"
+        },
+        "replay": [
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/4N3/3PP1pr/2N5/PPP2P2/R1BQ1RK1 w q - 0 12",
+          "san": "Rxh4",
+          "uci": "h8h4",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1Nr/2N5/PPP2P2/R1BQ1RK1 b q - 0 12",
+          "san": "Nxg4",
+          "uci": "e5g4",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1r1/2N5/PPP2P2/R1BQ1RK1 w q - 0 13",
+          "san": "Rxg4+",
+          "uci": "h4g4",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1r1/2N5/PPP2P1K/R1BQ1R2 b q - 1 13",
+          "san": "Kh2",
+          "uci": "g1h2",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp2pp1/p1p1bn2/8/3PP1r1/b1N5/PPP2P1K/R1BQ1R2 w q - 2 14",
+          "san": "Ba3",
+          "uci": "e7a3",
+          "by": "you",
+          "key": true
+         }
+        ],
+        "text": "After Ba3, your bishop on a3 could be taken by the pawn.",
+        "good": false,
+        "when": "9 December",
+        "href": "/game/g1?move=13"
+       },
+       {
+        "fen": "r2q3r/pp1bk1p1/2npp3/2p2p2/2B1P2P/5N2/PPP2P2/R2Q1RK1 w - - 0 14",
+        "orientation": "white",
+        "played": {
+         "san": "Qd5",
+         "uci": "d1d5"
+        },
+        "better": null,
+        "reply": {
+         "san": "exd5",
+         "uci": "e6d5"
+        },
+        "replay": [
+         {
+          "fen": "r2qk2r/pp1bBpp1/2npp3/2p5/2B1n2P/3P1N2/PPP2P2/R2Q1RK1 b kq - 0 12",
+          "san": "Bxe7",
+          "uci": "g5e7",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2q3r/pp1bkpp1/2npp3/2p5/2B1n2P/3P1N2/PPP2P2/R2Q1RK1 w - - 0 13",
+          "san": "Kxe7",
+          "uci": "e8e7",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2q3r/pp1bkpp1/2npp3/2p5/2B1P2P/5N2/PPP2P2/R2Q1RK1 b - - 0 13",
+          "san": "dxe4",
+          "uci": "d3e4",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2q3r/pp1bk1p1/2npp3/2p2p2/2B1P2P/5N2/PPP2P2/R2Q1RK1 w - - 0 14",
+          "san": "f5",
+          "uci": "f7f5",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2q3r/pp1bk1p1/2npp3/2pQ1p2/2B1P2P/5N2/PPP2P2/R4RK1 b - - 1 14",
+          "san": "Qd5",
+          "uci": "d1d5",
+          "by": "you",
+          "key": true
+         }
+        ],
+        "text": "After Qd5, your queen on d5 could be taken by the pawn.",
+        "good": false,
+        "when": "3 December",
+        "href": "/game/g16?move=14"
+       }
+      ],
+      "next": {
+       "text": "When a move feels obvious, give it one more look before you play it.",
+       "label": "Play with your coach",
+       "href": "/play-with-coach"
+      },
+      "ask": {
+       "question": "Were you in a hurry on those, or did the move feel obvious?",
+       "answers": [
+        {
+         "key": "yes",
+         "label": "I was rushing"
+        },
+        {
+         "key": "no",
+         "label": "It felt obvious"
+        },
+        {
+         "key": "unsure",
+         "label": "Let's look together"
+        }
+       ],
+       "answered": null,
+       "thanks": null
+      }
+     }
+    ]
+   },
+   {
+    "key": "preferences",
+    "title": "How you like to play",
+    "insights": [
+     {
+      "id": "preferences.king_waits",
+      "headline": "Your king often waits in the middle",
+      "what_i_see": "You castled in the first 12 moves in 22 of the 60 games I looked at.",
+      "what_it_may_mean": "You may prefer to keep your options open, or other moves may feel more urgent.",
+      "other_reading": "Staying in the middle is sometimes right, so I would look at it game by game.",
+      "sure": "clear",
+      "sure_text": "I see this a lot",
+      "counts": [
+       {
+        "label": "Castled early",
+        "part": 22,
+        "whole": 60,
+        "good": true
+       }
+      ],
+      "how_counted": null,
+      "examples": [
+       {
+        "fen": "r2qkr2/pppb1pQ1/4p3/3N2B1/1n1P4/5N2/1P2PPPP/R3KB1R b KQq - 2 12",
+        "orientation": "black",
+        "played": {
+         "san": "Rh8",
+         "uci": "f8h8"
+        },
+        "better": null,
+        "reply": {
+         "san": "Qxh8#",
+         "uci": "g7h8"
+        },
+        "replay": [
+         {
+          "fen": "r2qkr2/pppbNppQ/4p3/6B1/3P4/5N2/nP2PPPP/R3KB1R w KQq - 0 11",
+          "san": "Nxa2",
+          "uci": "b4a2",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qkr2/pppbNpQ1/4p3/6B1/3P4/5N2/nP2PPPP/R3KB1R b KQq - 0 11",
+          "san": "Qxg7",
+          "uci": "h7g7",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qkr2/pppbNpQ1/4p3/6B1/1n1P4/5N2/1P2PPPP/R3KB1R w KQq - 1 12",
+          "san": "Nb4",
+          "uci": "a2b4",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qkr2/pppb1pQ1/4p3/3N2B1/1n1P4/5N2/1P2PPPP/R3KB1R b KQq - 2 12",
+          "san": "Nd5",
+          "uci": "e7d5",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk2r/pppb1pQ1/4p3/3N2B1/1n1P4/5N2/1P2PPPP/R3KB1R w KQq - 3 13",
+          "san": "Rh8",
+          "uci": "f8h8",
+          "by": "you",
+          "key": true
+         }
+        ],
+        "text": "After Rh8, your rook on h8 could be taken by the queen.",
+        "good": false,
+        "when": "23 November",
+        "href": "/game/g43?move=12"
+       },
+       {
+        "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1Nr/2N5/PPP2P2/R1BQ1RK1 b q - 0 12",
+        "orientation": "black",
+        "played": {
+         "san": "Rxg4+",
+         "uci": "h4g4"
+        },
+        "better": null,
+        "reply": null,
+        "replay": [
+         {
+          "fen": "r2qk2r/1pp1bpp1/p1p1bn2/4N3/4P1pP/2N5/PPPP1P2/R1BQ1RK1 w kq - 1 11",
+          "san": "Be6",
+          "uci": "d7e6",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qk2r/1pp1bpp1/p1p1bn2/4N3/3PP1pP/2N5/PPP2P2/R1BQ1RK1 b kq - 0 11",
+          "san": "d4",
+          "uci": "d2d4",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/4N3/3PP1pr/2N5/PPP2P2/R1BQ1RK1 w q - 0 12",
+          "san": "Rxh4",
+          "uci": "h8h4",
+          "by": "you",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1Nr/2N5/PPP2P2/R1BQ1RK1 b q - 0 12",
+          "san": "Nxg4",
+          "uci": "e5g4",
+          "by": "opponent",
+          "key": false
+         },
+         {
+          "fen": "r2qk3/1pp1bpp1/p1p1bn2/8/3PP1r1/2N5/PPP2P2/R1BQ1RK1 w q - 0 13",
+          "san": "Rxg4+",
+          "uci": "h4g4",
+          "by": "you",
+          "key": true
+         }
+        ],
+        "text": "You played Rxg4+ here. This is one of the moments I mean.",
+        "good": false,
+        "when": "9 December",
+        "href": "/game/g1?move=12"
+       }
+      ],
+      "next": null,
+      "ask": {
+       "question": "Do you leave the king there on purpose?",
+       "answers": [
+        {
+         "key": "yes",
+         "label": "Yes, on purpose"
+        },
+        {
+         "key": "no",
+         "label": "I forget about it"
+        },
+        {
+         "key": "unsure",
+         "label": "Let's look together"
+        }
+       ],
+       "answered": null,
+       "thanks": null
+      }
+     },
+     {
+      "id": "preferences.style",
+      "headline": "The way you go about a game",
+      "what_i_see": "You keep moving. Long thinks are rare for you, even in sharp positions.",
+      "what_it_may_mean": "I don't see that as good or bad. It may tell us which positions suit you.",
+      "other_reading": null,
+      "sure": "clear",
+      "sure_text": "I see this a lot",
+      "counts": [],
+      "how_counted": null,
+      "examples": [],
+      "next": null,
+      "ask": {
+       "question": "Does that sound like you?",
+       "answers": [
+        {
+         "key": "yes",
+         "label": "Yes, that's me"
+        },
+        {
+         "key": "no",
+         "label": "No, not really"
+        }
+       ],
+       "answered": null,
+       "thanks": null
+      }
+     },
+     {
+      "id": "preferences.openings",
+      "headline": "You know what you like to play",
+      "what_i_see": "With White you opened with 1.e4 in all 30 games. With Black, against 1.e4, you answered 1...e5 in all 26.",
+      "what_it_may_mean": "Playing the same start again and again means you keep meeting the same kinds of positions, so what you learn there pays you back.",
+      "other_reading": null,
+      "sure": "clear",
+      "sure_text": "I see this a lot",
+      "counts": [
+       {
+        "label": "1.e4 with White",
+        "part": 30,
+        "whole": 30,
+        "good": true
+       },
+       {
+        "label": "1...e5 against 1.e4",
+        "part": 26,
+        "whole": 26,
+        "good": true
+       }
+      ],
+      "how_counted": null,
+      "examples": [],
+      "next": {
+       "text": "We can build on the openings you already play.",
+       "label": "Your openings",
+       "href": "/openings"
+      },
+      "ask": null
+     }
+    ]
+   },
+   {
+    "key": "learning",
+    "title": "How you learn",
+    "insights": [
+     {
+      "id": "learning.practice",
+      "headline": "This one still needs some help",
+      "what_i_see": "You have tried 3 practice positions on keeping your pieces safe, and found 1 of them with no hint.",
+      "what_it_may_mean": "You may know the idea but not yet what it looks like on the board.",
+      "other_reading": "Or the positions were simply hard ones.",
+      "sure": "likely",
+      "sure_text": "I've seen this several times",
+      "counts": [
+       {
+        "label": "Found with no hint",
+        "part": 1,
+        "whole": 3,
+        "good": true
+       }
+      ],
+      "how_counted": null,
+      "examples": [],
+      "next": {
+       "text": "A few more positions will help it stick.",
+       "label": "Practise",
+       "href": "/learn"
+      },
+      "ask": null
+     }
+    ]
+   }
+  ]
+ },
+ "situations": [
+  {
+   "key": "winning",
+   "title": "When you are winning",
+   "what_i_see": "You were clearly ahead in 34 of your last 60 games and won 23 of the 34.",
+   "what_it_may_mean": null,
+   "part": 23,
+   "whole": 34,
+   "part_label": "won",
+   "usual_part": null,
+   "usual_whole": null,
+   "usual_label": null,
+   "tone": "neutral",
+   "example": {
+    "fen": "6k1/8/2p3p1/1p2N3/1B3r2/2P5/1P3N1K/5q2 b - - 0 25",
+    "orientation": "black",
+    "played": {
+     "san": "Qh1+",
+     "uci": "f1h1"
+    },
+    "better": null,
+    "reply": {
+     "san": "Nxh1",
+     "uci": "f2h1"
+    },
+    "replay": [
+     {
+      "fen": "6k1/8/2p2rp1/1pN1N3/1B6/2P5/1P3b1K/5q2 w - - 0 24",
+      "san": "c6",
+      "uci": "c7c6",
+      "by": "you",
+      "key": false
+     },
+     {
+      "fen": "6k1/8/2p2rp1/1p2N3/1B2N3/2P5/1P3b1K/5q2 b - - 1 24",
+      "san": "Ne4",
+      "uci": "c5e4",
+      "by": "opponent",
+      "key": false
+     },
+     {
+      "fen": "6k1/8/2p3p1/1p2N3/1B2Nr2/2P5/1P3b1K/5q2 w - - 2 25",
+      "san": "Rf4",
+      "uci": "f6f4",
+      "by": "you",
+      "key": false
+     },
+     {
+      "fen": "6k1/8/2p3p1/1p2N3/1B3r2/2P5/1P3N1K/5q2 b - - 0 25",
+      "san": "Nxf2",
+      "uci": "e4f2",
+      "by": "opponent",
+      "key": false
+     },
+     {
+      "fen": "6k1/8/2p3p1/1p2N3/1B3r2/2P5/1P3N1K/7q w - - 1 26",
+      "san": "Qh1+",
+      "uci": "f1h1",
+      "by": "you",
+      "key": true
+     }
+    ],
+    "text": "After Qh1+, your queen on h1 could be taken by the knight.",
+    "good": false,
+    "when": "6 December",
+    "href": "/game/g9?move=25"
+   }
+  }
+ ],
+ "strengths": [
+  {
+   "id": "strength.level.0",
+   "kind": "recurring",
+   "headline": null,
+   "text": "When they slip, you make them pay more often than most players around your level.",
+   "why_it_was_good": null,
+   "how_we_use_it": null,
+   "examples": [],
+   "href": null,
+   "kind_text": "Something you do well"
+  },
+  {
+   "id": "strength.left",
+   "kind": "moment",
+   "headline": "You put a piece where it could be taken, and it was right",
+   "why_it_was_good": "It is easy to rule a move like that out. Taking the piece would not have worked, so it was strong, not careless.",
+   "how_we_use_it": null,
+   "text": "Your knight on e5 could be taken, but taking it would not have worked for your opponent.",
+   "examples": [
+    {
+     "fen": "r2q1k1r/pppb1ppp/2np1n2/2b1p1B1/2B1P3/2NP1N2/PPP2PPP/R2Q1RK1 w - - 4 8",
+     "orientation": "white",
+     "played": {
+      "san": "Nxe5",
+      "uci": "f3e5"
+     },
+     "better": null,
+     "reply": null,
+     "replay": [
+      {
+       "fen": "r1bqk2r/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 b kq - 1 6",
+       "san": "Nc3",
+       "uci": "b1c3",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r1bq1k1r/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 2 7",
+       "san": "Kf8",
+       "uci": "e8f8",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r1bq1k1r/ppp2ppp/2np1n2/2b1p1B1/2B1P3/2NP1N2/PPP2PPP/R2Q1RK1 b - - 3 7",
+       "san": "Bg5",
+       "uci": "c1g5",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r2q1k1r/pppb1ppp/2np1n2/2b1p1B1/2B1P3/2NP1N2/PPP2PPP/R2Q1RK1 w - - 4 8",
+       "san": "Bd7",
+       "uci": "c8d7",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r2q1k1r/pppb1ppp/2np1n2/2b1N1B1/2B1P3/2NP4/PPP2PPP/R2Q1RK1 b - - 0 8",
+       "san": "Nxe5",
+       "uci": "f3e5",
+       "by": "you",
+       "key": true
+      }
+     ],
+     "text": "Your knight on e5 could be taken, but taking it would not have worked for your opponent.",
+     "good": true,
+     "when": "9 December",
+     "href": "/game/g2?move=8"
+    }
+   ],
+   "href": "/game/g2?move=8",
+   "kind_text": "A good decision"
+  },
+  {
+   "id": "strength.saved",
+   "kind": "moment",
+   "headline": "You saw what was coming",
+   "why_it_was_good": "Your opponent's move carried a threat. You dealt with it before getting on with your own plan.",
+   "how_we_use_it": null,
+   "text": "Your bishop on c4 was about to be taken. You moved it, and nothing else was loose.",
+   "examples": [
+    {
+     "fen": "r4k1r/p1p5/3q4/1p1NpPpp/1PB5/3P2KP/2Q3P1/2R3R1 w - - 0 21",
+     "orientation": "white",
+     "played": {
+      "san": "Bb3",
+      "uci": "c4b3"
+     },
+     "better": null,
+     "reply": null,
+     "replay": [
+      {
+       "fen": "r4k1r/ppp5/1q6/3NpPpp/1PB5/3P2K1/2Q3PP/2R3R1 b - - 2 19",
+       "san": "Kg3",
+       "uci": "f2g3",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r4k1r/ppp5/3q4/3NpPpp/1PB5/3P2K1/2Q3PP/2R3R1 w - - 3 20",
+       "san": "Qd6",
+       "uci": "b6d6",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r4k1r/ppp5/3q4/3NpPpp/1PB5/3P2KP/2Q3P1/2R3R1 b - - 0 20",
+       "san": "h3",
+       "uci": "h2h3",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r4k1r/p1p5/3q4/1p1NpPpp/1PB5/3P2KP/2Q3P1/2R3R1 w - - 0 21",
+       "san": "b5",
+       "uci": "b7b5",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r4k1r/p1p5/3q4/1p1NpPpp/1P6/1B1P2KP/2Q3P1/2R3R1 b - - 1 21",
+       "san": "Bb3",
+       "uci": "c4b3",
+       "by": "you",
+       "key": true
+      }
+     ],
+     "text": "Your bishop on c4 was about to be taken. You moved it, and nothing else was loose.",
+     "good": true,
+     "when": "9 December",
+     "href": "/game/g2?move=21"
+    }
+   ],
+   "href": "/game/g2?move=21",
+   "kind_text": "A good decision"
+  },
+  {
+   "id": "strength.took",
+   "kind": "moment",
+   "headline": "You took what they left",
+   "why_it_was_good": "A loose piece only helps you if you notice it. You noticed, and you checked that you could keep it.",
+   "how_we_use_it": null,
+   "text": "You took the knight on e4 and came out ahead.",
+   "examples": [
+    {
+     "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
+     "orientation": "white",
+     "played": {
+      "san": "dxe4",
+      "uci": "d3e4"
+     },
+     "better": null,
+     "reply": null,
+     "replay": [
+      {
+       "fen": "r2qk1r1/pp1bbpp1/2nppn2/2p4P/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 b q - 0 10",
+       "san": "gxh5",
+       "uci": "g4h5",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3pP/2B1PB1P/2NP1N2/PPP2P2/R2Q1RK1 w q g6 0 11",
+       "san": "g5",
+       "uci": "g7g5",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2nppn2/2p3NP/2B1PB1P/2NP4/PPP2P2/R2Q1RK1 b q - 0 11",
+       "san": "Nxg5",
+       "uci": "f3g5",
+       "by": "you",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1nB1P/2NP4/PPP2P2/R2Q1RK1 w q - 0 12",
+       "san": "Nxe4",
+       "uci": "f6e4",
+       "by": "opponent",
+       "key": false
+      },
+      {
+       "fen": "r2qk1r1/pp1bbp2/2npp3/2p3NP/2B1PB1P/2N5/PPP2P2/R2Q1RK1 b q - 0 12",
+       "san": "dxe4",
+       "uci": "d3e4",
+       "by": "you",
+       "key": true
+      }
+     ],
+     "text": "You took the knight on e4 and came out ahead.",
+     "good": true,
+     "when": "9 December",
+     "href": "/game/g0?move=12"
+    }
+   ],
+   "href": "/game/g0?move=12",
+   "kind_text": "A good decision"
+  }
+ ],
+ "charts": [
+  {
+   "key": "piece_safety",
+   "title": "Keeping your pieces safe",
+   "good_label": "safe",
+   "bars": [
+    {
+     "key": "before",
+     "part": 222,
+     "whole": 276,
+     "games": 50,
+     "label": "The 50 games before"
+    },
+    {
+     "key": "recent",
+     "part": 43,
+     "whole": 52,
+     "games": 10,
+     "label": "Your last 10 games"
+    }
+   ],
+   "too_few": false,
+   "what_it_says": "You kept your pieces safe 43 of 52 times in your last 10 games.",
+   "details": "Every time you put a knight, bishop, rook or queen where your opponent could take it, I look at whether taking it would really have cost you. Safe means it would not."
+  },
+  {
+   "key": "threats",
+   "title": "Answering threats",
+   "good_label": "answered well",
+   "bars": [
+    {
+     "key": "before",
+     "part": 261,
+     "whole": 323,
+     "games": 50,
+     "label": "The 50 games before"
+    },
+    {
+     "key": "recent",
+     "part": 55,
+     "whole": 69,
+     "games": 10,
+     "label": "Your last 10 games"
+    }
+   ],
+   "too_few": false,
+   "what_it_says": "You answered a threat well 55 of 69 times in your last 10 games.",
+   "details": "Every time your opponent's move attacked something, I look at whether your next move was a good one."
+  }
+ ],
+ "development": {
+  "schema_version": "journey_development.v1",
+  "objectives": [
+   {
+    "key": "piece_safety",
+    "title": "Keeping your pieces safe",
+    "state": "current",
+    "state_text": "What we are on now",
+    "since": "20 November",
+    "since_text": "We started on this on 20 November.",
+    "revisited": null,
+    "why_chosen": "I picked this from your games.",
+    "evidence": [
+     {
+      "key": "explored",
+      "title": "What you have looked at",
+      "state": "shown",
+      "text": "You have come to this once to look at it.",
+      "steps": [
+       {
+        "text": "You opened The piece nobody is guarding.",
+        "when": "3 December",
+        "href": "/learn",
+        "from": "learn"
+       }
+      ],
+      "how_known": "This is what you have opened and looked at. It says nothing yet about what stuck."
+     },
+     {
+      "key": "understood",
+      "title": "What you have worked out",
+      "state": "shown",
+      "text": "You have worked this one through once.",
+      "steps": [
+       {
+        "text": "You went all the way through The piece nobody is guarding.",
+        "when": "3 December",
+        "href": "/learn",
+        "from": "learn"
+       }
+      ],
+      "how_known": "A lesson you finished, or a cause you named before I showed you the answer."
+     },
+     {
+      "key": "with_help",
+      "title": "What you have done with my help",
+      "state": "shown",
+      "text": "With a hand from me, you got there once.",
+      "steps": [
+       {
+        "text": "You found it in practice, with a hint.",
+        "when": "4 December",
+        "href": null,
+        "from": "practice"
+       }
+      ],
+      "how_known": "Positions where a hint was given, or where the answer had been put on screen for that position before."
+     },
+     {
+      "key": "alone",
+      "title": "What you have done on your own",
+      "state": "shown",
+      "text": "You got there first time, with nothing showing, once.",
+      "steps": [
+       {
+        "text": "You solved it in practice with no hint.",
+        "when": "5 December",
+        "href": null,
+        "from": "practice"
+       }
+      ],
+      "how_known": "Your first answer to a position whose answer had never been put on screen for you. Where I cannot see that either way, I leave it out of this."
+     },
+     {
+      "key": "in_games",
+      "title": "What shows up in your own games",
+      "state": "watching",
+      "text": "You have not played enough since we started for me to tell you either way yet.",
+      "steps": [],
+      "how_known": null
+     }
+    ],
+    "still_to_do": "What is left is for it to hold up in your own games, under your own clock.",
+    "coach_next": {
+     "text": "Before you let go of a piece, look at what could take it.",
+     "label": "Practise this",
+     "href": "/training/pattern/piece_safety"
+    }
+   },
+   {
+    "key": "missed_tactic",
+    "title": "Spotting what you can win",
+    "state": "resting",
+    "state_text": "Set aside for now",
+    "since": "1 November",
+    "since_text": "We worked on this from 1 November until 20 November and then moved on to something else. It was not finished.",
+    "revisited": null,
+    "why_chosen": null,
+    "evidence": [
+     {
+      "key": "explored",
+      "title": "What you have looked at",
+      "state": "nothing_yet",
+      "text": "We have not opened anything together on this one yet.",
+      "steps": [],
+      "how_known": null
+     },
+     {
+      "key": "understood",
+      "title": "What you have worked out",
+      "state": "nothing_yet",
+      "text": "I have explained this one, but I have not yet heard it back from you in your own words.",
+      "steps": [],
+      "how_known": null
+     },
+     {
+      "key": "with_help",
+      "title": "What you have done with my help",
+      "state": "nothing_yet",
+      "text": "We have not worked through one of these side by side yet.",
+      "steps": [],
+      "how_known": null
+     },
+     {
+      "key": "alone",
+      "title": "What you have done on your own",
+      "state": "nothing_yet",
+      "text": "We have not set you one of these on your own yet.",
+      "steps": [],
+      "how_known": null
+     },
+     {
+      "key": "in_games",
+      "title": "What shows up in your own games",
+      "state": "unknown",
+      "text": "I am not following this one in your games now that we are working on something else.",
+      "steps": [],
+      "how_known": null
+     }
+    ],
+    "still_to_do": null,
+    "coach_next": null
+   }
+  ],
+  "surfaces": [
+   {
+    "key": "review",
+    "title": "Going through your games",
+    "state": "nothing_yet",
+    "text": "Your games are read and waiting for us to go through one together.",
+    "last": null,
+    "href": "/lab"
+   },
+   {
+    "key": "play",
+    "title": "Playing with me",
+    "state": "nothing_yet",
+    "text": "We have not played a game together yet.",
+    "last": null,
+    "href": "/play-with-coach"
+   },
+   {
+    "key": "practice",
+    "title": "Practice positions",
+    "state": "nothing_yet",
+    "text": "There is practice waiting that comes from your own games.",
+    "last": null,
+    "href": "/training"
+   },
+   {
+    "key": "learn",
+    "title": "Lessons",
+    "state": "used",
+    "text": "You have been through 1 lesson end to end.",
+    "last": "3 December",
+    "href": "/learn"
+   },
+   {
+    "key": "chat",
+    "title": "Talking it over",
+    "state": "nothing_yet",
+    "text": "We have not talked a position through together yet.",
+    "last": null,
+    "href": "/lab"
+   }
+  ],
+  "timeline": [
+   {
+    "when": "3 December",
+    "kind": "lesson",
+    "text": "You finished The piece nobody is guarding.",
+    "href": "/learn"
+   },
+   {
+    "when": "20 November",
+    "kind": "objective",
+    "text": "We started on Keeping your pieces safe.",
+    "href": "/progress"
+   },
+   {
+    "when": "1 November",
+    "kind": "objective",
+    "text": "We started on Spotting what you can win.",
+    "href": "/progress"
+   }
+  ],
+  "evidence_key": "72c79297a1d2b2ec"
+ },
+ "working_on": {
+  "status": "ready",
+  "topic_key": "piece_safety",
+  "title": "Keeping your pieces safe",
+  "what_to_do": "Before you let go of a piece, look at what could take it.",
+  "why": "I picked this from your games.",
+  "since": "20 November"
+ },
+ "change": {
+  "status": "not_enough",
+  "headline": "This is what I have seen so far.",
+  "detail": "You have played 8 games since 20 November. That is too few to say whether it is changing.",
+  "fact": null,
+  "game": null
+ },
+ "steps": [
+  {
+   "key": "studied",
+   "label": "Studied it",
+   "state": "done",
+   "text": "You have opened a lesson on this."
+  },
+  {
+   "key": "with_help",
+   "label": "Practised with help",
+   "state": "done",
+   "text": "You found it once in practice."
+  },
+  {
+   "key": "alone",
+   "label": "Practised on your own",
+   "state": "done",
+   "text": "You found it once with no hint."
+  },
+  {
+   "key": "in_games",
+   "label": "Doing it in your own games",
+   "state": "unknown",
+   "text": "I have seen it come up, and I am still watching it."
+  }
+ ],
+ "other_habits": []
+}
