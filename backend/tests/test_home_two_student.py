@@ -5,6 +5,7 @@ it; the question names that move; the reply teaches a habit and then offers a
 game; Progress 2 does not show the same moment or, when neither page has one,
 the same stranger's talk.
 """
+import asyncio
 import json
 import sys
 from datetime import date, datetime, timezone
@@ -93,7 +94,7 @@ def test_his_own_answer_comes_back_first_in_his_own_words():
 
 def test_an_unknown_pattern_still_gets_one_true_habit():
     odd = dict(_newest(), pattern="no_such_thing", plain=False)
-    assert h2.GENERAL_TEACH in _coach_said(h2.reply_turns(odd, "plan", ""))
+    assert h2.GENERAL_TEACH in _coach_said(h2.reply_turns(odd, "", "I just took it"))
 
 
 def test_typed_words_are_answered_as_words():
@@ -169,3 +170,207 @@ def test_the_written_talks_are_untouched():
     talks = json.loads(home_talk.FILE.read_text(encoding="utf-8"))["talks"]
     assert {t["id"] for t in talks} == {"practice_a", "practice_b"}
     assert home_talk.start("practice_a")["turns"][0]["id"] == "a0"
+
+
+# -- the reply answers the student, not the question ------------------------
+# A reply that is the same whatever he says reads like a form (ad, 10 Dec).
+# Each of the four answers gets its own, and the two that look at the board
+# fall back to the plain reply when the board cannot show what they need.
+def _kinds(turns):
+    return [turn["kind"] for turn in turns]
+
+
+def _last_is_a_game(turns):
+    play = turns[-1]
+    return (play["kind"] == "ask"
+            and [one["href"] for one in play["choices"]][0] == "/play-with-coach-2")
+
+
+def test_a_plan_is_asked_about_before_it_is_corrected():
+    turns = h2.reply_turns(_newest(), "plan", "")
+    assert _kinds(turns) == ["student", "say", "ask"]
+    assert turns[-1]["text"] == h2.WONDERED
+    # Not taught yet: he has been asked something, and the coach waits.
+    assert h2.TEACH["piece_safety"] not in _coach_said(turns)
+
+
+def test_and_then_the_habit_comes_after_his_answer():
+    turns = h2.after_the_second_question(
+        _newest(), h2.AGAIN, {"said": "I wanted the pawn back"})
+    assert turns[0] == {"id": "s1q2:you", "kind": "student",
+                        "said": "I wanted the pawn back"}
+    assert h2.TEACH["piece_safety"] in _coach_said(turns)
+    assert _last_is_a_game(turns)
+
+
+def test_not_seeing_it_is_shown_on_the_board():
+    turns = h2.reply_turns(_newest(), "missed", "")
+    assert _kinds(turns) == ["student", "say", "moment", "say", "ask"]
+    board = turns[2]
+    assert board["arrows"] == [["c6", "e5", "red"]]
+    assert board["note"] == "Their knight on c6 can take it."
+    # The arrow is a real capture in the position the board is showing.
+    position = chess.Board(board["fen"])
+    assert chess.Move.from_uci("c6e5") in position.legal_moves
+    assert h2.TEACH["piece_safety"] in _coach_said(turns)
+    assert _last_is_a_game(turns)
+
+
+def test_not_sure_is_a_question_about_that_board():
+    turns = h2.reply_turns(_newest(), "unsure", "")
+    assert _kinds(turns) == ["student", "say", "moment", "ask"]
+    board, ask = turns[2], turns[3]
+    assert board["input"] == "move" and board["side_to_move"] == "black"
+    assert "arrows" not in board          # it is his to find, not ours to draw
+    assert ask["input"] == "move" and ask["text"] == h2.SHOW_ME
+    assert h2.TEACH["piece_safety"] not in _coach_said(turns)
+
+
+def test_the_piece_he_finds_is_judged_on_the_board():
+    right = h2.after_the_second_question(
+        _newest(), h2.BOARD_ASK, {"move": "c6e5", "move_san": "Nxe5"})
+    assert "Yes, their knight can take it." in _coach_said(right)
+    assert right[0]["said"] == "Nxe5"
+    wrong = h2.after_the_second_question(
+        _newest(), h2.BOARD_ASK, {"move": "d8h4", "move_san": "Qh4"})
+    assert "Not that one. It is their knight on c6." in _coach_said(wrong)
+    for turns in (right, wrong):
+        assert h2.TEACH["piece_safety"] in _coach_said(turns)
+        assert _last_is_a_game(turns)
+
+
+def test_the_second_board_redraws_the_first_one():
+    """Two boards never sit side by side, so the second one names the first
+    (HomeConversation.jsx's own rule; ad chose this way on 10 Dec)."""
+    for choice in ("missed", "unsure"):
+        boards = [t for t in h2.reply_turns(_newest(), choice, "")
+                  if t["kind"] == "moment"]
+        assert len(boards) == 1
+        assert boards[0]["replaces"] == "s1"
+    # And the board it names is the one the talk opened with.
+    assert h2.turns_for(_newest())[1]["id"] == "s1"
+
+
+# -- more than one of their pieces can take it -----------------------------
+# 1.e4 e5 2.Nf3 Nc6 3.Bc4 d6, and Nxe5 can be answered by the pawn OR the
+# knight. Neither is "not that one" (ad, 10 Dec).
+TWO = chess.Board()
+for _san in ("e4", "e5", "Nf3", "Nc6", "Bc4", "d6"):
+    TWO.push_san(_san)
+TWO_ONE = {"fen": TWO.fen(), "played": {"uci": "f3e5", "san": "Nxe5"},
+           "orientation": "white", "note": p2.GENERAL, "plain": False,
+           "pattern": "piece_safety"}
+
+
+def test_every_piece_that_wins_it_is_an_answer():
+    hits = h2.winners(TWO_ONE)
+    assert [one["from"] for one in hits] == ["d6", "c6"]   # cheapest first
+    # The coach names the pawn, and still calls the knight right.
+    assert h2.taker(TWO_ONE)["from"] == "d6"
+    said = _coach_said(h2.after_the_second_question(
+        TWO_ONE, h2.BOARD_ASK, {"move": "c6e5", "move_san": "Nxe5"}))
+    assert "Yes, their knight can take it." in said
+    assert "Not that one" not in said
+
+
+# A knight on e5 guarded by the f4 pawn: the d6 pawn wins it, the rook on e8
+# only loses by taking it.
+COSTLY = {"fen": "4r1k1/pppq1ppp/3p4/8/5P2/5N2/PPPPQ1PP/R1B1K2R w - - 0 1",
+          "played": {"uci": "f3e5", "san": "Ne5"},
+          "orientation": "white", "note": p2.GENERAL, "plain": False,
+          "pattern": "piece_safety"}
+
+
+def test_a_piece_that_loses_by_taking_is_not_an_answer():
+    # Both of them reach it; only one of them wins it.
+    after = chess.Board(COSTLY["fen"])
+    after.push_uci("f3e5")
+    assert {chess.square_name(s) for s in after.attackers(chess.BLACK, chess.E5)} == {"d6", "e8"}
+    assert [one["from"] for one in h2.winners(COSTLY)] == ["d6"]
+    said = _coach_said(h2.after_the_second_question(
+        COSTLY, h2.BOARD_ASK, {"move": "e8e5", "move_san": "Rxe5"}))
+    assert "Not that one. It is their pawn on d6." in said
+
+
+def test_a_move_on_the_board_reaches_the_coach():
+    """A move arrives under the BOARD's id, because that is what he moved on.
+    The question beside it only holds the words, so keying the reply to the
+    question's id ended the talk the moment he found the piece."""
+    board = h2.reply_turns(_newest(), "unsure", "")[2]
+    assert board["id"] == h2.BOARD and board["input"] == "move"
+
+    async def _one_moment(*_a, **_k):
+        return [_newest()]
+
+    was = p2.read_moments
+    p2.read_moments = _one_moment
+    try:
+        said = asyncio.run(h2.answer(None, "u1", {
+            "conversation_id": h2.conversation_id(_newest()),
+            "turn_id": board["id"], "move": "c6e5", "move_san": "Nxe5"}))
+    finally:
+        p2.read_moments = was
+    assert said["turns"], "a move on the board must be answered"
+    assert "Yes, their knight can take it." in _coach_said(said["turns"])
+
+
+def test_the_words_beside_the_tap_say_whose_piece_to_play():
+    # "Play it on the board" never said the piece was theirs (ad, 10 Dec).
+    ask = h2.reply_turns(_newest(), "unsure", "")[3]
+    assert ask["move_prompt"] == "Show me: play their move on the board."
+    assert "their" in ask["move_prompt"]
+
+
+def test_his_own_words_are_not_asked_about_again():
+    turns = h2.reply_turns(_newest(), "", "I thought it was free")
+    assert _kinds(turns) == ["student", "say", "ask"]
+    assert h2.HEARD_TYPED in _coach_said(turns)
+    assert h2.TEACH["piece_safety"] in _coach_said(turns)
+    assert _last_is_a_game(turns)
+
+
+# -- what the board will not show, the coach does not say -------------------
+# 1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.d3 d6 5.Nc3 -- Nd5 is met by nothing.
+SAFE = chess.Board()
+for _san in ("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "d3", "d6"):
+    SAFE.push_san(_san)
+SAFE_ONE = {"fen": SAFE.fen(), "played": {"uci": "b1c3", "san": "Nc3"},
+            "orientation": "white", "note": p2.GENERAL, "plain": False,
+            "pattern": "piece_safety"}
+
+
+def test_a_piece_nobody_attacks_has_no_taker():
+    assert h2.taker(SAFE_ONE) is None
+
+
+def test_the_two_board_replies_fall_back_when_there_is_no_taker():
+    for choice in ("missed", "unsure"):
+        turns = h2.reply_turns(SAFE_ONE, choice, "")
+        assert _kinds(turns) == ["student", "say", "ask"], choice
+        assert h2.TEACH["piece_safety"] in _coach_said(turns), choice
+        assert _last_is_a_game(turns), choice
+
+
+def test_a_defended_piece_is_not_called_takeable():
+    """Taking it would be a trade, and `is_hanging` says so. The coach keeps
+    the plain reply rather than pointing at an even exchange."""
+    board = chess.Board()
+    for san in ("d4", "d5", "Nf3", "Nc6", "Bf4", "Bf5"):
+        board.push_san(san)
+    # Ne5 is attacked by the knight on c6 and defended by the pawn on d4.
+    traded = {"fen": board.fen(), "played": {"uci": "f3e5", "san": "Ne5"},
+              "orientation": "white", "note": p2.GENERAL, "plain": False,
+              "pattern": "piece_safety"}
+    assert h2.taker(traded) is None
+
+
+def test_the_cheapest_taker_is_the_one_named_and_never_the_king():
+    one = _newest()
+    them = h2.taker(one)
+    assert them["from"] == "c6" and them["theirs"] == "knight"
+    assert h2.WORTH[chess.KING] > h2.WORTH[chess.QUEEN]
+
+
+def test_a_second_answer_to_a_question_that_was_not_asked_ends_the_talk():
+    assert h2.after_the_second_question(_newest(), "s9", {"said": "hello"}) is None
+    assert h2.after_the_second_question(_newest(), h2.AGAIN, {"said": " "}) is None
