@@ -2050,6 +2050,12 @@ def simulate_pawn_kicks_piece(
     if _mover_dies_on_destination(board, best_mv.to_square):
         return []
 
+    # A pawn they can simply take wins no time. The check above only asks about
+    # a cheaper attacker, so 23.a5 of 93caa134 passed with ...Bxa5 free.
+    from services.caption_facts import legal_exchange_gain
+    if legal_exchange_gain(board, best_mv.to_square, them) > 0:
+        return []
+
     kicked: Optional[Tuple[int, int]] = None  # (square, piece_type)
     for df in (-1, 1):
         af = file + df

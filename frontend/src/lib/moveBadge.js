@@ -86,3 +86,15 @@ export function resolveBadgeTier(move) {
   // A tier the board cannot draw is the same as no badge, so never return one.
   return BADGE_TIERS.has(severity) ? severity : null;
 }
+
+/** The tags a review card may show. A tag that names a reason has to be the
+ *  reason the note gives (the server says which: services/card_reason.py), and
+ *  the tags are the student's own, so the opponent's card carries none. */
+export function badgesForCard(move, badges) {
+  if (!move?.is_user_move) return [];
+  const reason = move.card_reason;
+  const kept = (badges || []).filter(
+    (b) => b?.kind !== "topic" || !reason || (reason.topics || []).includes(b.topic_key)
+  );
+  return reason?.badge ? [{ kind: "topic", ...reason.badge }, ...kept] : kept;
+}
