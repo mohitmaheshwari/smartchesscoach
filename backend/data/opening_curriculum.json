@@ -4083,7 +4083,7 @@
     "critical_positions": {
       "after_Bb5": {
         "fen_pattern": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -",
-        "key_decision": "How to handle the pin on Nc6",
+        "key_decision": "How to answer the bishop on b5",
         "best_moves": {
           "a6": {
             "name": "Morphy Defense",

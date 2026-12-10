@@ -3532,64 +3532,36 @@ def inject_opening_context_facts(
     Gate: move_index < 6 AND phase == "opening"
 
     What this does (when gate opens):
-      - v74 get_opening_introduction → opening_intro_name +
-        opening_intro_idea (passes prev_move_san so 1.e4 d5 →
-        Scandinavian, not "Closed Game")
+      - services/opening_intro.py → opening_intro_name + opening_intro_idea
       - v88 opening_theory_lookup against the POST-move FEN:
         if matched, sets opening_theory_name / _variation /
         _key_decision / _match_quality + per-move teaching
         (idea / why_good / why_bad / consequence / learning) +
         top_move_san / top_move_idea fallback
 
-    Note: get_opening_introduction lives in
-    services/game_decryption_v5_service. Lazy-imported here to avoid
-    circular import (caption_pipeline is imported BY the V5 service).
-
     MUTATES caption_facts in place.
     """
     if not (move_index < 6 and phase == "opening"):
         return
 
-    # v74 — opening introduction.
+    # Opening name + idea, read off the position (services/opening_intro.py). A
+    # name needs the exact move order; any other sentence is true on this board.
+    # On a move the engine faulted only a name may speak, so a plain "brings a
+    # knight out" can never replace what the card has to say about the mistake.
     try:
-        from services.game_decryption_v5_service import get_opening_introduction
-        _intro = get_opening_introduction(
-            eco_code, opening_name, move_san, user_color,
-            move_index=move_index,
-            prev_move_san=prev_move_san,
-        )
+        from services.opening_intro import opening_intro
+        _intro = opening_intro(board, move, move_san, move_history_san)
         if _intro:
             _in_name = _intro.get("name")
             _in_idea = _intro.get("idea")
+            _loss = int(caption_facts.get("mover_cp_loss")
+                        or caption_facts.get("cp_loss") or 0)
             if _in_name:
                 caption_facts["opening_intro_name"] = _in_name
-            if _in_idea:
+            if _in_idea and (_in_name or _loss < 50):
                 caption_facts["opening_intro_idea"] = _in_idea
     except Exception:
         pass
-
-    # v100 — canonical recognizer fallback (single source: opening_book). The
-    # eco-based get_opening_introduction misses openings the move-history recognizer
-    # knows (Scandinavian, Sicilian, ...) when the game lacked an ECO/name header.
-    # Only when this move IS the latest book move (match_length == full length), so
-    # we name the opening on the move that defines it, not on a later deviation.
-    # Memory project_opening_recognizer_canonical.
-    if not caption_facts.get("opening_intro_name") and move_history_san is not None:
-        try:
-            from services.decryption_voice.opening_book import (
-                recognize_opening_from_history,
-            )
-            _full = list(move_history_san) + [move_san]
-            _rec = recognize_opening_from_history(_full)
-            if _rec and _rec.get("caption") and _rec.get("match_length") == len(_full):
-                _cap = _rec["caption"].strip()
-                _nm, _, _idea = _cap.partition(". ")
-                if _nm:
-                    caption_facts["opening_intro_name"] = _nm
-                if _idea:
-                    caption_facts["opening_intro_idea"] = _idea.strip()
-        except Exception:
-            pass
 
     # v88 — opening_theory_tree lookup against post-move FEN.
     try:
