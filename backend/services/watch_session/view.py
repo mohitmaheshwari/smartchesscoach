@@ -40,6 +40,20 @@ def public_stop(stop: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def partial_session(prepared: Dict[str, Any]) -> Dict[str, Any]:
+    """A prepared game the viewer can start watching before all its words are written.
+
+    The stops written so far, and the move the board must wait at: the first stop whose
+    words are not ready. The game plays up to there meanwhile."""
+    stops = prepared.get("stops") or []
+    written = prepared.get("written") or []
+    left = stops[len(written):]
+    out = public_session({**prepared, "stops": written})
+    out["partial"] = True
+    out["next_ply"] = left[0]["ply"] if left else None
+    return out
+
+
 def public_session(doc: Dict[str, Any]) -> Dict[str, Any]:
     stops = [public_stop(s) for s in doc.get("stops") or [] if s.get("status") == "passed"]
     op = doc.get("opening") or {}
