@@ -80,6 +80,20 @@ describe("UnifiedCoachPanel", () => {
     expect(container.textContent).not.toMatch(/tap clock/i);
   });
 
+  test("the first words of a game are true on move one", () => {
+    const spoken = () => container.querySelector('[data-testid="unified-speech"]')?.textContent;
+    renderPanel({ userColor: "white", moveHistory: [] });
+    expect(spoken()).toMatch(/^You start\./);
+    expect(container.textContent).not.toContain("check what can take your piece");
+    expect(container.textContent).toContain("Today we’re working on piece safety");
+    renderPanel({ userColor: "black", moveHistory: [], isPlayerTurn: false });
+    expect(spoken()).toBe("I’ll start.");
+    renderPanel({ userColor: "black", moveHistory: [{ move: "e4", by: "coach" }] });
+    expect(spoken()).toMatch(/^I’ve made the first move\./);
+    renderPanel({ userColor: "black", moveHistory: [{ move: "e4", by: "coach" }, { move: "e5", by: "player" }] });
+    expect(spoken()).toBeUndefined();
+  });
+
   test("waits while the opening card is speaking, but still stops a blunder", () => {
     const openingVoice = { practising: true, speaking: true, judging: false };
     renderPanel({ openingVoice, stripMoment: { text: "A second voice." }, threat: "A third voice." });
