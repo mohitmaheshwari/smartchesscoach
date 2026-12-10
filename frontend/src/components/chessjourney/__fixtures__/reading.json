@@ -974,7 +974,7 @@
  },
  "change": {
   "status": "not_enough",
-  "headline": "Not enough games yet.",
+  "headline": "This is what I have seen so far.",
   "detail": "You have played 8 games since 20 November. That is too few to say whether it is changing.",
   "fact": null,
   "game": null
@@ -1002,7 +1002,7 @@
    "key": "in_games",
    "label": "Doing it in your own games",
    "state": "unknown",
-   "text": "Not enough games yet."
+   "text": "I have seen it come up, and I am still watching it."
   }
  ],
  "other_habits": []

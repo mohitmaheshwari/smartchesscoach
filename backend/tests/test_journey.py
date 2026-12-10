@@ -996,12 +996,12 @@ def test_what_the_judge_finds_is_put_right():
 
 
 def test_one_bad_sentence_costs_that_sentence_and_not_the_letter():
-    """The judge objects to the same sentence twice. The rest of the letter is sent."""
+    """The judge objects to the same sentence every time. The rest is sent."""
     _, _, _, brief = thought()
     spare = "Plenty of players take years to get there, so hold on to it."
     assert spare in GOOD["paragraphs"][0]["text"]
     complaint = {"wrong": [{"sentence": spare, "why": "no note says anything about years"}]}
-    out = asyncio.run(jn.write(brief, llm=fake(GOOD, complaint, GOOD, complaint)))
+    out = asyncio.run(jn.write(brief, llm=fake(*([GOOD, complaint] * jn.TRIES))))
     assert out and spare not in " ".join(out["paragraphs"])
     assert out["title"] == GOOD["title"] and len(out["paragraphs"]) == 3
     assert "how quickly you pounce when the other side slips" in out["paragraphs"][0]
@@ -1381,6 +1381,36 @@ def test_an_answer_is_kept_where_every_coach_looks_and_comes_back():
     assert "They said: \"I was rushing\"" in jn.told(brief)
 
 
+def test_what_the_student_types_is_kept_in_their_own_words():
+    """The story ends on a question with a box, not a set of buttons."""
+    async def go():
+        db = DB()
+        kept = await j.said_back(db, "u1", "story.moved_it", "What were you thinking?",
+                                 "  I just\n moved it somewhere safe.  ")
+        again = await j.said_back(db, "u1", "story.moved_it", "What were you thinking?", "Same again.")
+        return db, kept, again
+
+    from services.coaching_conversation_runtime import REFLECTION_KIND
+
+    db, kept, again = asyncio.run(go())
+    assert kept["saved"] and again["saved"]
+    assert len(db.reflection_sessions.rows) == 1          # the same question, answered twice
+    stored = db.reflection_sessions.rows[0]
+    assert stored["reflection_kind"] == REFLECTION_KIND and stored["surface"] == j.SURFACE
+    assert stored["coaching"]["input_mode"] == "typed"
+    assert stored["answer"] == "Same again." and stored["coaching"]["student_option"] == "Same again."
+    # No option key is needed, and nothing is graded: a typed answer is kept as said.
+    assert stored["question"] == "What were you thinking?"
+
+
+def test_an_empty_answer_is_not_kept():
+    async def go():
+        return await j.said_back(DB(), "u1", "story.moved_it", "q", "   \n  ")
+
+    with pytest.raises(ValueError):
+        asyncio.run(go())
+
+
 def test_asking_to_look_together_opens_the_game():
     async def go():
         db = DB()
@@ -1445,3 +1475,24 @@ def test_a_lesson_he_never_saw_is_not_one_he_opened():
 
     out = asyncio.run(ps._practice(Db(), "u1", "piece_safety"))
     assert out == {"studied": 1, "tried": 0, "found_with_help": 0, "found_alone": 0}
+
+
+def test_the_day_of_a_game_is_not_a_count_however_it_is_written():
+    """Asked to name the day, the model writes "Dec 9" as readily as
+    "9 December", and the 9 came back as a count the notes do not say."""
+    for said in ("On Dec 9, after they played Ne5, you played Qg3.",
+                 "On 9 December you played Qg3.", "On December 9 you played Qg3.",
+                 "On Dec. 9 you played Qg3.", "You played Nxe5 at move 13."):
+        assert jn.numbers(said) == set(), said
+    assert jn.numbers("One move in 13 is a big mistake.") == {13}
+
+
+def test_naming_the_day_counts_however_the_letter_spells_it():
+    _, _, _, brief = thought()
+    moment = next(n for n in brief["notes"] if n["id"] == "moment.turning")
+    day = jn._DATE_RX.search(moment["text"]).group(0)
+    number, month = day.split()
+    for spelling in (day, f"{month} {number}", f"{month[:3]} {number}"):
+        said = copy.deepcopy(GOOD)
+        said["paragraphs"][1]["text"] = f"The one I keep coming back to is the game on {spelling}."
+        assert not any("any student" in v for v in jn.violations(said, brief)), spelling

@@ -260,6 +260,7 @@
 
 /* ── situations ── */
 .jy-sits { margin-top: clamp(24px, 3vw, 44px); }
+.jy-sits-more { margin-top: clamp(16px, 2vw, 28px); }
 .jy-sit { display: grid; gap: 14px; padding-block: 26px; border-top: 1px solid var(--jy-line); }
 .jy .jy-sit h3 { font-size: 1.5rem; line-height: 1.18; }
 .jy-sit-words { display: grid; gap: 8px; align-content: start; justify-items: start; color: var(--jy-body); font-size: 1.0625rem; }
@@ -370,3 +371,118 @@
 @media (prefers-reduced-motion: reduce) {
   .jy *, .jy *::before { animation: none !important; transition: none !important; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Progress as the coach talking: one column, read top to bottom.      */
+/* No panels, no cards, no headings -- the sentences carry it. One     */
+/* board; the other moments are underlined words that open on a tap.   */
+/* ------------------------------------------------------------------ */
+/* The page ends on a box the student types in, and on a phone the app's own
+   bar is fixed over the last 100-odd pixels: leave it room to clear. */
+.jy-story { max-width: 44rem; padding-bottom: clamp(150px, 18vw, 200px); }
+.jy-sample {
+  margin: 0 0 clamp(28px, 4vw, 44px);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--jy-copper-text);
+}
+.jy-st-p { max-width: 36em; margin: 0 0 clamp(16px, 2.2vw, 26px); }
+.jy-st-board { margin: clamp(22px, 3vw, 34px) 0 clamp(26px, 3.4vw, 38px); }
+
+/* A moment you can open sits in the sentence, not beside it. */
+.jy-st-open {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--jy-cobalt);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  cursor: pointer;
+}
+.jy-st-here { font-style: italic; color: var(--jy-ink); }
+.jy-st-open:hover { text-decoration-thickness: 2px; }
+.jy-st-open:focus-visible { outline: 2px solid var(--jy-cobalt); outline-offset: 2px; border-radius: 2px; }
+
+.jy-st-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(12px, 3vw, 28px);
+  background: rgba(16, 14, 11, 0.55);
+  overflow-y: auto;
+}
+.jy-st-sheet-in {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: clamp(14px, 2.4vw, 22px);
+  border-radius: 14px;
+  background: var(--jy-raised);
+}
+.jy-st-close {
+  display: block;
+  margin: 0 0 10px auto;
+  padding: 6px 14px;
+  border: 1px solid var(--jy-line);
+  border-radius: 999px;
+  background: none;
+  font-size: 0.85rem;
+  color: var(--jy-muted);
+  cursor: pointer;
+}
+
+/* The last thing on the page is a question, and a box to answer it in. */
+.jy-st-ask { margin-top: clamp(28px, 4vw, 44px); }
+.jy-st-q {
+  margin: 0 0 clamp(12px, 1.6vw, 18px);
+  padding-left: clamp(12px, 1.6vw, 18px);
+  border-left: 3px solid var(--jy-cobalt);
+  font-family: var(--jy-serif);
+  font-size: clamp(1.1rem, 1.7vw, 1.3rem);
+  color: var(--jy-ink);
+}
+.jy-st-box {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--jy-line);
+  border-radius: 10px;
+  background: var(--jy-raised);
+  font: inherit;
+  font-size: 1rem;
+  color: var(--jy-ink);
+  resize: vertical;
+}
+.jy-st-box:focus-visible { outline: 2px solid var(--jy-cobalt); outline-offset: 1px; }
+.jy-st-send-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.jy-st-send {
+  padding: 10px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--jy-cobalt);
+  color: #fff;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.jy-st-send:disabled { opacity: 0.45; cursor: default; }
+.jy-st-failed { font-size: 0.9rem; color: var(--jy-copper-text); }
+.jy-st-said {
+  margin: 0 0 8px;
+  padding-left: clamp(12px, 1.6vw, 18px);
+  font-family: var(--jy-serif);
+  color: var(--jy-ink);
+}
+.jy-st-next {
+  margin: clamp(14px, 2vw, 20px) 0 0;
+  padding-left: clamp(12px, 1.6vw, 18px);
+  color: var(--jy-ink);
+}
+.jy-st-go { color: var(--jy-cobalt); white-space: nowrap; }
+.jy-st-thanks { margin: 0; padding-left: clamp(12px, 1.6vw, 18px); color: var(--jy-muted); }

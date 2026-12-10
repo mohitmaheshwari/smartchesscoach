@@ -38,13 +38,33 @@ function Situation({ item }) {
   );
 }
 
+// Eight or nine of these in a row read as a list of numbers, not as a coach
+// talking (photographed 2026-12-10). The server already orders them by how
+// much they are worth saying, so the first few are shown and the rest wait.
+const AT_FIRST = 3;
+
 export default function Situations({ items }) {
+  const [all, setAll] = useState(false);
   if (!items?.length) return null;
+  const shown = all ? items : items.slice(0, AT_FIRST);
+  const rest = items.length - shown.length;
   return (
     <section className="jy-section" data-testid="journey-situations" aria-labelledby="jy-sit-title">
       <div className="jy-wrap">
         <h2 id="jy-sit-title">When the game changes</h2>
-        <ul className="jy-sits">{items.map((s) => <Situation key={s.key} item={s} />)}</ul>
+        <ul className="jy-sits">{shown.map((s) => <Situation key={s.key} item={s} />)}</ul>
+        {(rest > 0 || all) && (
+          <button
+            type="button"
+            className="jy-more jy-sits-more"
+            aria-expanded={all}
+            data-testid="journey-situations-more"
+            onClick={() => setAll(!all)}
+          >
+            {all ? "Show fewer" : `Show the other ${rest}`}
+            <ChevronDown aria-hidden="true" className={all ? "jy-up" : ""} />
+          </button>
+        )}
       </div>
     </section>
   );

@@ -40,10 +40,11 @@ export default function CoachNote({ note, games, now, example }) {
     <header className="jy-wrap jy-top">
       <div className="jy-mast">
         <h1>Your Chess Journey</h1>
-        {(meta || reading) && (
+        {(meta || (reading && !note)) && (
           <p className="jy-quiet">
             {meta && <span data-testid="journey-note-date">{meta}</span>}
-            {reading && <span data-testid="progress-reading-more">{reading}</span>}
+            {/* With no letter there is nothing for it to sit under. */}
+            {reading && !note && <span data-testid="progress-reading-more">{reading}</span>}
           </p>
         )}
       </div>
@@ -60,6 +61,9 @@ export default function CoachNote({ note, games, now, example }) {
             {lead && <p className="jy-lead">{lead}</p>}
             {first && <p className={lead ? "jy-para" : "jy-lead jy-lead-soft"}>{first}</p>}
             {rest.map((p) => <p key={p.slice(0, 40)} className="jy-para">{p}</p>)}
+            {/* Right under the letter, so "I've read 60 of your games" and
+                "I'm still reading 2" are read as one thing, not two. */}
+            {reading && <p className="jy-quiet jy-reading" data-testid="progress-reading-more">{reading}</p>}
             {note.links?.length > 0 && (
               <p className="jy-links">
                 {note.links.map((l) => (
