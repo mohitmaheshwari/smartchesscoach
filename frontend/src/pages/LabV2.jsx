@@ -356,7 +356,7 @@ const LabV2 = ({ user }) => {
   const playTwo = usePageTwo("play_2", user?.user_id);
   const isPhone = useIsPhone();
   const [wantsNew, setWantsNew] = useRememberedChoice(
-    user?.user_id ? `cg-phone-review-2:${user.user_id}` : null);
+    user?.user_id ? `${isPhone ? "cg-phone-review-2" : "cg-review-2"}:${user.user_id}` : null);
   
   // Sound effects
   const { playSuccessSound, playMoveSound, playErrorSound } = useChessSounds();
@@ -1310,10 +1310,21 @@ const LabV2 = ({ user }) => {
   // not to go through a guided wizard. The enriched decrypt view
   // provides all coaching inline with the moves.
 
-  // Layout B of the review (Mohit, 2026-12-10): a phone, and the page-2 account.
-  // It is a second page, so the review he knows opens until he asks for it.
-  const phoneTwoOffered = reviewTwo === true && isPhone && viewMode === "decrypt";
+  // The new review (Mohit, 2026-12-10): down a phone, side by side on a computer,
+  // for the page-2 account. It is a second page, so the review he knows opens
+  // until he asks for it, on each of the two.
+  const phoneTwoOffered = reviewTwo === true && viewMode === "decrypt";
   const phoneTwo = phoneTwoOffered && wantsNew;
+  const reviewSwitch = phoneTwoOffered && (
+    <button
+      type="button"
+      className={`min-h-11 shrink-0 px-4 text-right text-note text-muted-foreground underline underline-offset-4 ${isPhone ? "" : "hover:text-foreground"}`}
+      onClick={() => { setWantsNew(!wantsNew); window.scrollTo(0, 0); }}
+      data-testid="phone-review-switch"
+    >
+      {phoneTwo ? "Back to the usual review" : isPhone ? "Try the new phone review" : "Try the new review"}
+    </button>
+  );
 
   const doneButton = !game?.reviewed && (
                 <Button
@@ -1361,9 +1372,9 @@ const LabV2 = ({ user }) => {
     </>
   );
 
-  // On that phone the board comes first, so this waits under the move list.
+  // In the new review the game comes first, so this waits under the move list.
   const reviewEnd = phoneTwo ? (
-    <div className="-mx-4 pt-2" data-testid="review-end">
+    <div className={isPhone ? "-mx-4 pt-2" : "-mx-5 pt-2"} data-testid="review-end">
       {coachWords}
       <div className="flex items-center gap-3 px-5 [&>*]:h-11 [&>*]:flex-1">
         <Button size="sm" variant="outline" onClick={() => { setViewMode("habits"); window.scrollTo(0, 0); }}
@@ -1378,16 +1389,7 @@ const LabV2 = ({ user }) => {
   return (
     <Layout user={user} hideNav>
       <div className="experience-page experience-review-page h-screen flex flex-col overflow-hidden bg-background">
-        {phoneTwoOffered && (
-          <button
-            type="button"
-            className="min-h-11 shrink-0 px-4 text-right text-note text-muted-foreground underline underline-offset-4"
-            onClick={() => { setWantsNew(!wantsNew); window.scrollTo(0, 0); }}
-            data-testid="phone-review-switch"
-          >
-            {phoneTwo ? "Back to the usual review" : "Try the new phone review"}
-          </button>
-        )}
+        {isPhone && reviewSwitch}
         {/* Top Bar */}
         {phoneTwo ? (
         <div className="experience-review-header flex shrink-0 items-center gap-2 border-b border-border px-1" data-testid="phone-review-header">
@@ -1400,6 +1402,7 @@ const LabV2 = ({ user }) => {
           </span>
           <ResultBadge result={result} userColor={userColor} />
           <WatchWithCoach gameId={gameId} userColor={userColor} compact />
+          {!isPhone && reviewSwitch}
         </div>
         ) : (
         <div className="experience-review-header shrink-0 border-b border-border">
@@ -1439,6 +1442,7 @@ const LabV2 = ({ user }) => {
             
             {/* View Mode Toggle + Done Button */}
             <div className="flex items-center gap-3">
+              {!isPhone && reviewSwitch}
               <div className="flex items-center bg-muted/60 rounded-lg p-0.5" data-testid="view-mode-tabs">
                 {[
                   { key: "decrypt", label: "The game", icon: BookOpen },
@@ -1486,6 +1490,7 @@ const LabV2 = ({ user }) => {
               coachReview={coachReview}
               onPlayBestLine={playBestLine}
               phoneTwo={phoneTwo}
+              wide={phoneTwo && !isPhone}
               playHref={playTwo ? "/play-with-coach-2" : "/play-with-coach"}
               reviewEnd={reviewEnd}
             />
