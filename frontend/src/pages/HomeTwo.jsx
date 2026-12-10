@@ -1,0 +1,157 @@
+/**
+ * HOME 2 — the coach talking, on a page of its own.
+ *
+ * Mohit, 10 Dec 2026: the new Home goes on the live site as a second page,
+ * for his account only, and nothing already there may change. So this is a
+ * separate route and a separate file: /home and HomePageNew.jsx are not
+ * touched by it, and the gate is the server's (`GET /api/page-two`), not a
+ * hidden menu item.
+ *
+ * It holds two talks from `GET /api/home-2/talk` (smartchesscoach-93), each
+ * read from ten public Lichess games of a player who is not a ChessGuru
+ * student. That is why the label above the talk says so: without it these
+ * read as if they were about your own games.
+ *
+ * Two things this page deliberately does NOT do, both found by Game Review
+ * playing the talk on the test copy:
+ *   - it never reloads itself. A talk that starts over because a tab was
+ *     left for half a minute is worse than no talk.
+ *   - it answers the last button. When the coach has nothing more to send,
+ *     the page says the talk is done rather than going quiet.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+
+import Layout from "@/components/Layout";
+import HomeConversation from "@/components/Home/conversation/HomeConversation";
+import { API } from "@/App";
+import "@/styles/coach-palette.css";
+
+const WHICH = [
+  { id: "a", label: "Player A" },
+  { id: "b", label: "Player B" },
+];
+
+export default function HomeTwo({ user }) {
+  const [which, setWhich] = useState("a");
+  const [talk, setTalk] = useState(null);
+  const [state, setState] = useState("loading");
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setState("loading");
+    setDone(false);
+    setTalk(null);
+    fetch(`${API}/home-2/talk?which=${which}`, { credentials: "include" })
+      .then((res) => {
+        if (res.status === 404) throw new Error("not-for-you");
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
+      })
+      .then((data) => {
+        if (!live) return;
+        setTalk(data?.conversation || null);
+        setState(data?.conversation ? "ready" : "empty");
+      })
+      .catch((err) => { if (live) setState(err.message === "not-for-you" ? "hidden" : "failed"); });
+    return () => { live = false; };
+  }, [which]);
+
+  const onDone = useCallback(() => setDone(true), []);
+
+  if (state === "hidden") {
+    return (
+      <Layout user={user}>
+        <div className="cg-page mx-auto max-w-[34rem] py-16">
+          <p className="text-body text-muted-foreground">
+            There{"’"}s nothing here. <Link to="/home" className="text-primary underline underline-offset-4">Go to Home</Link>.
+          </p>
+        </div>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout user={user}>
+      <div className="cg-coach-surface experience-page cg-page" data-testid="home-two">
+        <div className="mx-auto max-w-[34rem]">
+          {/* Whose games these are. Said plainly, above everything, because
+              the talk itself is written in the second person. */}
+          <p className="text-meta uppercase tracking-[0.2em] text-muted-foreground">
+            {talk?.label || "A practice talk, not about your games"}
+          </p>
+
+          <div className="mt-3 flex gap-2">
+            {WHICH.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setWhich(w.id)}
+                data-testid="home-two-which"
+                className={`rounded-control border px-3 py-1.5 text-meta font-medium transition-colors ${
+                  which === w.id
+                    ? "border-primary text-primary"
+                    : "border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {w.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-8">
+            {state === "loading" && (
+              <p className="text-body text-muted-foreground">Getting your coach{"…"}</p>
+            )}
+            {state === "failed" && (
+              <p className="text-body text-muted-foreground">
+                Your coach isn{"’"}t answering just now.{" "}
+                <button
+                  type="button"
+                  onClick={() => setWhich((w) => w)}
+                  className="font-semibold text-primary underline underline-offset-4"
+                >
+                  Try again
+                </button>
+              </p>
+            )}
+            {state === "empty" && (
+              <p className="text-body text-muted-foreground">No talk ready for this player yet.</p>
+            )}
+          </div>
+        </div>
+
+        {state === "ready" && talk && (
+          <HomeConversation
+            talk={talk}
+            answerPath="/home-2/talk/answer"
+            onDone={onDone}
+          />
+        )}
+
+        {done && (
+          <div className="mx-auto mt-8 max-w-[34rem]">
+            <p className="cg-editorial text-lead leading-relaxed text-foreground">
+              That{"’"}s us for today.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2.5">
+              <Link
+                to="/play-with-coach"
+                className="rounded-control border border-border px-4 py-2.5 text-note font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+              >
+                Play a game
+              </Link>
+              <Link
+                to="/home"
+                className="rounded-control border border-border px-4 py-2.5 text-note font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+              >
+                Back to Home
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </Layout>
+  );
+}

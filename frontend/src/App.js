@@ -23,6 +23,9 @@ import RefundPolicy from "@/pages/RefundPolicy";
 import ContactUs from "@/pages/ContactUs";
 import Dashboard from "@/pages/Dashboard";
 import HomePageNew from "@/pages/HomePageNew";  // NEW focused homepage (2026-07-11)
+// Page 2 (10 Dec 2026): the coach as a conversation, for the one account the
+// server's /api/page-two lets in. Lazy, so nobody else downloads it.
+const HomeTwo = lazy(() => import("@/pages/HomeTwo"));
 import PersonalCurriculum from "@/pages/PersonalCurriculum";
 import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.learn_page
 import { TrapSchoolHome, TrapSchoolTrap } from "@/pages/TrapSchool";
@@ -563,6 +566,18 @@ function AppRouter() {
       <Route path="/home" element={
         <ProtectedRoute>
           {({ user }) => (user?.role === "student" ? <Navigate to="/my-class" replace /> : <HomePageNew user={user} />)}
+        </ProtectedRoute>
+      } />
+      {/* Home 2. The page itself only renders what the server gives it, and
+          /api/home-2 is gated server-side, so an account outside the gate
+          gets nothing here either way. */}
+      <Route path="/home-2" element={
+        <ProtectedRoute>
+          {({ user }) => (
+            <Suspense fallback={null}>
+              <HomeTwo user={user} />
+            </Suspense>
+          )}
         </ProtectedRoute>
       } />
       <Route path="/learn" element={
