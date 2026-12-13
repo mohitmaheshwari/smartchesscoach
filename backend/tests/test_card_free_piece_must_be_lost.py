@@ -130,3 +130,29 @@ class TestACostTheLineTakesBack:
             played_san="Rxc5", best_san="Bf4", pv_after_played=A51_LINE,
             pv_after_best=["Bxe5"], reader_is_mover=True, ask=True)
         assert said == "Rxc5 was a bad mistake. Bf4 was better \u2014 it attacks the knight on e5."
+
+
+class TestTheWordsThatComeBackWhenTheTacticGoes:
+    def test_a_queen_trade_is_not_a_hanging_queen(self):
+        # 290d8f46 20.Qxe4 Bxe4: a queen for a queen. The lesson goes with it.
+        said = hold_caption(
+            "Qxe4 leaves the queen on e4 hanging \u2014 you can win it with Bxe4. When your "
+            "opponent leaves a piece undefended, take it. They missed Re1 here.",
+            fen_before="1k1r4/ppp1bpp1/6bp/8/4q1P1/PB3N1P/1PP1QP2/2K4R w - - 0 20",
+            played_san="Qxe4", best_san="Re1",
+            pv_after_played=["Bxe4", "Re1", "Bxf3", "Bxf7", "Bh4", "Kb1", "Bc6"],
+            pv_after_best=[], reader_is_mover=False, ask=False)
+        assert said == "They missed Re1 here."
+
+    def test_the_capture_played_is_the_one_read(self):
+        # 0768ed13 46.Nxf6: no line after it; the board shows the rook was free.
+        card = ("Nxf6 wins the rook for nothing \u2014 nothing of theirs guards it. When an "
+                "enemy piece sits with no defender, take it.")
+        assert hold_caption(card, fen_before="4r3/8/2Pk1r2/3N3Q/8/7P/5PP1/5RK1 w - - 3 46",
+                            played_san="Nxf6", best_san="Qxe8", pv_after_played=[],
+                            pv_after_best=[], reader_is_mover=True, ask=False) is None
+
+    def test_nothing_is_guarding_and_hanging_are_read(self):
+        assert claims("Nothing is guarding their queen \u2014 play Bxb4 and take it.") == [
+            (chess.QUEEN, None, "their")]
+        assert claims("their queen on b4 is hanging") == [(chess.QUEEN, chess.B4, "their")]
