@@ -493,6 +493,7 @@ def _trap_bait_teaching(
     decision: MoveTeachingDecision,
     san: str,
     practical: Optional[PracticalFrame],
+    visual: VisualReference,
 ) -> Optional[Tuple[TeachingReference, Optional[PracticalFrame]]]:
     """A move that took a named trap's bait is taught as the trap.
 
@@ -517,7 +518,9 @@ def _trap_bait_teaching(
     teaching = TeachingReference(
         caption=caption,
         principle=_TRAP_BAIT_PRINCIPLE,
-        visual=_visual(decision),
+        # The words change; the arrows stay the ones already built for this
+        # event, which a typed cause requires to match its own relationships.
+        visual=visual,
         headline=headline,
         practical_lead=lead,
         cause_fingerprint=getattr(decision.cause, "fingerprint", "") or "",
@@ -595,7 +598,7 @@ def adapt_move_teaching_decision(
                 principle=principle,
                 visual=_visual(decision),
             )
-        _trap = _trap_bait_teaching(decision, context.san, practical)
+        _trap = _trap_bait_teaching(decision, context.san, practical, teaching.visual)
         if _trap is not None:
             teaching, practical = _trap[0], (_trap[1] or practical)
         reflection_eligible = bool(
