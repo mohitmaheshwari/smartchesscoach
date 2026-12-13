@@ -58,7 +58,11 @@ _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
          "missed_pattern": 1, "subtype": 1, "severity": 1,
          # The two stored facts a note may quote, both of them the same ones
          # services/progress_student.py counts for this page's numbers.
-         "missed_free_piece": 1, "ignored_opponent_threat": 1}
+         "missed_free_piece": 1, "ignored_opponent_threat": 1,
+         # The board-proved tactics of this move (move_observation_deriver,
+         # v21). Only an ALLOWED forced mate is read from it: a mate longer
+         # than one move cannot be proved by the board alone.
+         "tactic_tags": 1}
 
 _WORST_FIRST = {"critical": 0, "moderate": 1, "minor": 2}
 
@@ -74,6 +78,15 @@ _SAME_AS = {"fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_t
 def same_topic(a: Any, b: Any) -> bool:
     one, two = str(a or ""), str(b or "")
     return bool(one) and bool(two) and _SAME_AS.get(one, one) == _SAME_AS.get(two, two)
+
+
+def is_about(one: Mapping[str, Any], topic: Any) -> bool:
+    """Is this moment about the thing just named? A move that allowed mate is
+    about his king, whatever label the detector gave it: "a piece was sitting
+    where it could be taken. Here is one of them" over a mate would be false."""
+    if one.get("mate"):
+        return same_topic("king_safety", topic)
+    return same_topic(one.get("pattern"), topic)
 
 
 def named_topic(page: Mapping[str, Any], evidence: Mapping[str, Any]) -> str:
@@ -112,11 +125,101 @@ def _said(board: chess.Board, move: chess.Move) -> Optional[str]:
 # --------------------------------------------------------------------------
 # one moment: a position out of his game, and the move he played in it
 # --------------------------------------------------------------------------
+def can_be_won(board: chess.Board, square: int) -> bool:
+    """Can the side to move take the piece on `square` and come out ahead?
+
+    Every legal capture on that square is played out, recaptures included
+    (`caption_facts.legal_exchange_gain`), so a king cannot take a guarded
+    piece and a pinned piece cannot take at all. Counting attackers did
+    neither: after Rxf7 in r3r1k1/1p3Rbp/... the only "attacker" of f7 was a
+    king that could not legally take it, and the note said the rook could be
+    taken (Mohit, 13 Dec). Home 2's follow-up reads the same answer.
+    """
+    from services.caption_facts import legal_exchange_gain
+
+    piece = board.piece_at(square)
+    if piece is None or piece.color == board.turn or piece.piece_type == chess.KING:
+        return False
+    try:
+        return legal_exchange_gain(board, square, board.turn) > 0
+    except ValueError:
+        return False
+
+
+_SIDE = {chess.WHITE: "White", chess.BLACK: "Black"}
+_RANK = {0: "1st", 1: "2nd", 2: "3rd", 3: "4th", 4: "5th", 5: "6th", 6: "7th", 7: "8th"}
+
+
+def _line_of(move: chess.Move) -> Optional[str]:
+    """"the e-file" when the mating piece comes straight down a file, "the 1st
+    rank" along a rank, else None (a diagonal or a knight has no plain name)."""
+    if chess.square_file(move.from_square) == chess.square_file(move.to_square):
+        return f"the {chess.FILE_NAMES[chess.square_file(move.to_square)]}-file"
+    if chess.square_rank(move.from_square) == chess.square_rank(move.to_square):
+        return f"the {_RANK[chess.square_rank(move.to_square)]} rank"
+    return None
+
+
+def allowed_mate(row: Mapping[str, Any], board: chess.Board,
+                 played: chess.Move) -> Optional[Dict[str, Any]]:
+    """The checkmate his move let them have, or None.
+
+    Mate in one is read off the board after his move. A longer mate is said
+    only when the stored, board-verified `tactic_tags` carry an ALLOWED
+    forced mate for this move (the engine's reply, proved by
+    services/tactic_tags), and its first move is legal on this board.
+    """
+    from services.mate_lesson import back_rank_seal
+    from services.tactic_opportunity import mate_in_one_moves
+
+    after = board.copy(stack=False)
+    after.push(played)
+    me = board.turn
+    king = after.king(me)
+
+    def boxed(move: chess.Move) -> bool:
+        mated = after.copy(stack=False)
+        mated.push(move)
+        return king is not None and back_rank_seal(mated, move, king, me) >= 2
+
+    mates = mate_in_one_moves(after)
+    if mates:
+        # A back-rank mate is the one with a lesson a student can recognise.
+        move = next((m for m in mates if boxed(m)), mates[0])
+        return {"san": after.san(move).rstrip("+#"), "uci": move.uci(), "in_one": True,
+                "back_rank": boxed(move), "line": _line_of(move), "by": _SIDE[not me]}
+
+    for tag in row.get("tactic_tags") or []:
+        if not isinstance(tag, Mapping) or tag.get("kind") != "allowed":
+            continue
+        if tag.get("motif") not in ("forced_mate", "back_rank_mate"):
+            continue
+        try:
+            move = after.parse_san(str(tag.get("move") or ""))
+        except ValueError:
+            continue
+        return {"san": after.san(move).rstrip("+#"), "uci": move.uci(), "in_one": False,
+                "back_rank": tag.get("motif") == "back_rank_mate",
+                "line": None, "by": _SIDE[not me]}
+    return None
+
+
+def mate_note(mate: Mapping[str, Any]) -> str:
+    """What the student is told under the board, for an 800-1200 player."""
+    if mate.get("in_one") and mate.get("back_rank"):
+        return (f"Here they can mate you on your back rank with {mate['san']}: "
+                "your own pawns box your king in.")
+    if mate.get("in_one"):
+        return f"Here they can checkmate you with {mate['san']}."
+    if mate.get("back_rank"):
+        return (f"From here they can force checkmate on your back rank, "
+                f"starting with {mate['san']}.")
+    return f"From here they can force checkmate, starting with {mate['san']}."
+
+
 def _left_loose(board: chess.Board, played: chess.Move) -> Optional[str]:
     """"knight on e5": the piece he just moved, standing where it can be taken
-    for nothing. None when the board does not show that."""
-    from services.first_steps import is_hanging
-
+    and won. None when the board does not show that."""
     from services.first_steps import VALUE
 
     mine = board.piece_at(played.from_square)
@@ -127,7 +230,7 @@ def _left_loose(board: chess.Board, played: chess.Move) -> Optional[str]:
         return None
     nxt = board.copy(stack=False)
     nxt.push(played)
-    if not is_hanging(nxt, played.to_square):
+    if not can_be_won(nxt, played.to_square):
         return None
     piece = nxt.piece_at(played.to_square)
     if piece is None or piece.piece_type == chess.PAWN:
@@ -158,9 +261,12 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
     # Every note below is either read off this board or quotes one stored
     # field by name. Nothing is inferred from the `missed_pattern` label
     # alone: it says something went wrong on this move, not what.
+    mate = allowed_mate(row, board, played)   # mate first: it ends the game
     took = taken_piece(row, after)            # his opponent really took it
     loose = _left_loose(board, played)        # checked on the position after
-    if took:
+    if mate:
+        note = mate_note(mate)
+    elif took:
         note = f"Your {took} could be taken, and it was."
     elif loose:
         note = f"Your {loose} could be taken here."
@@ -190,6 +296,9 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         "orientation": "black" if (row.get("color") or game.get("user_color")) == "black" else "white",
         "played": {"uci": str(uci), "san": san},
         "note": note,
+        # The mate his move allowed, when there was one. Home 2's question,
+        # reply and habit are about this instead of the detector's label.
+        "mate": mate,
         "topic": _topic_of(row),
         "when": when,
         "words": f"your game on {when}" if when else "one of your games",
@@ -243,7 +352,7 @@ def moments_from(games: Sequence[Mapping[str, Any]],
             nxt = next((m for m in moves if (m.get("ply") or 0) > (row.get("ply") or 0)), None)
             one = moment(row, nxt, game, "m?")
             if one:
-                one["about"] = same_topic(one["pattern"], topic)
+                one["about"] = is_about(one, topic)
                 found.append((age, one))
                 break
 
@@ -427,7 +536,7 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
     # The words and the boards must agree about what has just been named.
     named = named_topic(page, evidence)
     for one in moments:
-        one["about"] = same_topic(one.get("pattern"), named)
+        one["about"] = is_about(one, named)
     said = _opinion(page, evidence)
     if not said:
         return None

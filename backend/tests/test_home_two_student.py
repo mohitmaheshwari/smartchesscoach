@@ -401,3 +401,64 @@ def test_the_cheapest_taker_is_the_one_named_and_never_the_king():
 def test_a_second_answer_to_a_question_that_was_not_asked_ends_the_talk():
     assert h2.after_the_second_question(_newest(), "s9", {"said": "hello"}) is None
     assert h2.after_the_second_question(_newest(), h2.AGAIN, {"said": " "}) is None
+
+
+# -- a move that allowed mate is talked about as a mate (Mohit, 13 Dec) -------
+# 21.Rxf7 left the e-file open and ...Re1 is mate; f7 cannot be taken at all.
+RXF7_BEFORE = "r3r1k1/1p2Rpbp/p1q2np1/3p2N1/P5b1/2P5/1PQ2PPP/RNB3K1 w - - 0 1"
+RXF7_ROW = dict(ROW, fen_before=RXF7_BEFORE, move_uci="e7f7", ply=41, move_number=21)
+
+
+def _rxf7():
+    return p2.moments_from([GAME], [RXF7_ROW], most=1, order="age")[0]
+
+
+def test_rxf7_opens_on_the_mate_and_asks_about_the_e_file():
+    turns = h2.turns_for(_rxf7())
+    assert turns[1]["note"] == ("Here they can mate you on your back rank with Re1: "
+                                "your own pawns box your king in.")
+    assert turns[2]["text"] == ("When you played Rxf7, did you look at what Black "
+                                "could do on the e-file?")
+    assert "could be taken" not in json.dumps(turns)
+
+
+def test_rxf7_names_no_taker_and_teaches_checks():
+    one = _rxf7()
+    assert h2.taker(one) is None and h2.winners(one) == []
+    assert h2.habit(one) == h2.BACK_RANK_TEACH
+    assert "can anything take it" not in h2.habit(one)
+
+
+def test_not_seeing_the_mate_is_shown_with_its_arrow():
+    turns = h2.reply_turns(_rxf7(), "missed", "")
+    assert _kinds(turns) == ["student", "say", "moment", "say", "ask"]
+    board = turns[2]
+    assert board["arrows"] == [["e8", "e1", "red"]]
+    assert board["note"] == "Re1 is checkmate."
+    position = chess.Board(board["fen"])
+    position.push_uci("e8e1")
+    assert position.is_checkmate()
+    assert h2.BACK_RANK_TEACH in _coach_said(turns)
+    assert _last_is_a_game(turns)
+    assert "could be taken" not in json.dumps(turns)
+
+
+def test_not_sure_about_the_mate_asks_him_to_find_it_and_judges_it_on_the_board():
+    one = _rxf7()
+    turns = h2.reply_turns(one, "unsure", "")
+    assert _kinds(turns) == ["student", "say", "moment", "ask"]
+    assert turns[2]["input"] == "move" and turns[2]["side_to_move"] == "black"
+    assert turns[2]["arrows"] == []
+    assert turns[3]["text"] == h2.SHOW_MATE
+    right = h2.after_the_second_question(one, h2.BOARD_ASK, {"move": "e8e1", "move_san": "Re1#"})
+    assert "Yes, that is checkmate." in _coach_said(right)
+    assert right[1]["kind"] == "moment" and right[1]["last_move"] == ["e8", "e1"]
+    wrong = h2.after_the_second_question(one, h2.BOARD_ASK, {"move": "c6c2", "move_san": "Qxc2"})
+    assert "Not that one. It is Re1." in _coach_said(wrong)
+    for said in (right, wrong):
+        assert _last_is_a_game(said)
+
+
+def test_a_move_with_no_mate_keeps_the_open_question():
+    assert h2.turns_for(_newest())[2]["text"] == "When you played Nxe5, what were you looking at?"
+    assert _newest()["mate"] is None

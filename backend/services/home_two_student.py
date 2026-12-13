@@ -59,6 +59,11 @@ TEACH = {
                          "forward before the pawns run.",
 }
 GENERAL_TEACH = "Before each move, ask what they can do to you next."
+# When his move let them checkmate him, the habit is about checks, whatever
+# label the detector put on the move (Mohit, 13 Dec: Rxf7 allowed Re1#).
+MATE_TEACH = "Before you move a piece, look at every check they get next."
+BACK_RANK_TEACH = (MATE_TEACH + " When your own pawns box your king in, "
+                   "push one of them early so it has a square to run to.")
 
 # The three answers, and what the coach says back first. Short: the teaching
 # line is the point, and this only shows it was heard.
@@ -86,6 +91,7 @@ SHOW_ME = "Which of their pieces can take it?"
 # The words beside the tap say what the tap does: the piece to play is one of
 # THEIRS, which "play it on the board" never said (ad, 10 Dec).
 PLAY_IT = "Show me: play their move on the board."
+SHOW_MATE = "Which move of theirs is checkmate?"
 
 ASK = "s1q"        # when you played Nxe5, what were you looking at?
 AGAIN = "s1q2"     # what were you hoping they would do?
@@ -141,16 +147,23 @@ def _wins_it(board: chess.Board, square: int, target: int) -> bool:
 
 
 def _loose(one: Optional[Mapping[str, Any]]) -> Optional[tuple]:
-    """The position after his move, and the piece of his left loose in it."""
-    from services.first_steps import is_hanging
+    """The position after his move, and the piece of his left loose in it.
 
+    The same test the note under the board is written from
+    (`progress_two.can_be_won`: a legal capture that comes out ahead). When
+    his move allowed a mate, that is the moment, and no piece is asked about.
+    """
+    from services.progress_two import can_be_won
+
+    if (one or {}).get("mate"):
+        return None
     found = _position(one)
     if not found:
         return None
     board, played = found
     target = played.to_square
     his = board.piece_at(target)
-    if his is None or his.color == board.turn or not is_hanging(board, target):
+    if his is None or his.color == board.turn or not can_be_won(board, target):
         return None
     return board, played, target, his
 
@@ -245,10 +258,40 @@ def turns_for(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
          "note": one.get("note") or "",
          "href": one.get("href") or None},
         {"id": ASK, "kind": "ask",
-         "text": f"When you played {san}, what were you looking at?",
+         "text": question(one, san),
          "input": "choice",
          "choices": [dict(one) for one in CHOICES]},
     ]
+
+
+def question(one: Mapping[str, Any], san: str) -> str:
+    """The first question. It may not rest on anything the board does not
+    show: after a move that allowed mate, it asks about that, not about a
+    piece (Mohit, 13 Dec)."""
+    mate = one.get("mate") or None
+    if mate and mate.get("line"):
+        return f"When you played {san}, did you look at what {mate['by']} could do on {mate['line']}?"
+    if mate:
+        return f"When you played {san}, did you look at every check {mate['by']} could give?"
+    return f"When you played {san}, what were you looking at?"
+
+
+def _mate_board(one: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The position after his move with their mating move drawn on it."""
+    mate = (one or {}).get("mate") or None
+    after = _after(one) if mate else None
+    if not after:
+        return None
+    uci = str(mate.get("uci") or "")
+    note = (f"{mate['san']} is checkmate." if mate.get("in_one")
+            else f"{mate['san']} starts a checkmate you cannot stop.")
+    return {"id": BOARD, "kind": "moment", "replaces": "s1",
+            "fen": after["fen"],
+            "orientation": "black" if one.get("orientation") == "black" else "white",
+            "last_move": after["last_move"],
+            "arrows": [[uci[:2], uci[2:4], "red"]],
+            "note": note,
+            "href": one.get("href") or None}
 
 
 def _label(choice: str) -> str:
@@ -264,6 +307,9 @@ def _you(turn_id: str, said: str) -> Dict[str, Any]:
 def habit(one: Optional[Mapping[str, Any]]) -> str:
     """The habit behind this kind of mistake. Public because Progress 2 says
     it in the same words rather than keeping a second copy (ad, 10 Dec)."""
+    mate = (one or {}).get("mate") or None
+    if mate:
+        return BACK_RANK_TEACH if mate.get("back_rank") else MATE_TEACH
     return TEACH.get(str((one or {}).get("pattern") or ""), GENERAL_TEACH)
 
 
@@ -308,6 +354,23 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                 {"id": AGAIN, "kind": "ask", "text": WONDERED,
                  "input": "choice", "choices": []}]
 
+    mate = (one or {}).get("mate") or None
+    if mate and choice in ("missed", "unsure"):
+        shown = _mate_board(one)
+        if mate.get("in_one") and choice == "unsure" and shown:
+            # Not sure is a place to look: the same board, and he finds it.
+            shown = dict(shown, arrows=[], input="move",
+                         note="Look at every check they have.",
+                         side_to_move="black" if mate["by"] == "Black" else "white")
+            return [mine,
+                    {"id": "s1h", "kind": "say", "lines": [HEARD["unsure"]]},
+                    shown,
+                    {"id": BOARD_ASK, "kind": "ask", "text": SHOW_MATE,
+                     "input": "move", "move_prompt": PLAY_IT}]
+        if shown:
+            return [mine, {"id": "s1h", "kind": "say", "lines": [HEARD[choice]]},
+                    shown] + _then_a_game([habit(one)])
+
     if choice == "missed" and them:
         # He did not see it, so it is shown rather than described: the arrow
         # is their piece and the square it can take on, both off the board.
@@ -347,6 +410,10 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
         if not said:
             return None
         return [_you(AGAIN, said)] + _then_a_game([HEARD_TYPED, habit(one)])
+
+    mate = (one or {}).get("mate") or None
+    if turn_id in (BOARD, BOARD_ASK) and mate and mate.get("in_one"):
+        return _mate_answer(one, mate, payload)
 
     if turn_id in (BOARD, BOARD_ASK):
         them = taker(one)
@@ -432,3 +499,33 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
     # The second step of the two replies that have one. Nothing to say to an
     # answer that did not arrive, so the talk waits rather than moving on.
     return {"turns": after_the_second_question(one, turn_id, payload) or []}
+
+
+def _mate_answer(one: Mapping[str, Any], mate: Mapping[str, Any],
+                 payload: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """His try at their mating move, judged on the board: any move that is
+    checkmate there is right, not only the one the coach found."""
+    played = str(payload.get("move") or "")
+    san = str(payload.get("move_san") or "").strip()
+    found = _position(one)
+    if not found or len(played) < 4:
+        return None
+    board, _ = found
+    try:
+        move = chess.Move.from_uci(played[:5])
+    except ValueError:
+        return None
+    right = False
+    if move in board.legal_moves:
+        board.push(move)
+        right = board.is_checkmate()
+        board.pop()
+    said = "Yes, that is checkmate." if right else f"Not that one. It is {mate['san']}."
+    shown = None
+    if right:
+        board.push(move)
+        shown = {"id": TAKEN, "kind": "moment", "replaces": "s1", "fen": board.fen(),
+                 "orientation": "black" if one.get("orientation") == "black" else "white",
+                 "last_move": [played[:2], played[2:4]]}
+    return ([_you(BOARD_ASK, san or played)] + ([shown] if shown else [])
+            + _then_a_game([said, habit(one)]))
