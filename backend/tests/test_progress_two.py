@@ -301,6 +301,82 @@ def test_a_trade_is_not_a_loose_piece():
         "Your knight on e5 could be taken here.")
 
 
+# -- "could be taken" means a legal capture that wins it; mate comes first ---
+# Mohit, 13 Dec: after 21.Rxf7 (rook from e7) the note said "Your rook on f7
+# could be taken here." Nothing can take it: the king is the only attacker and
+# Ng5 guards f7. The real point is that Rxf7 opened the e-file: ...Re1 is mate.
+RXF7_BEFORE = "r3r1k1/1p2Rpbp/p1q2np1/3p2N1/P5b1/2P5/1PQ2PPP/RNB3K1 w - - 0 1"
+RXF7_AFTER = "r3r1k1/1p3Rbp/p1q2np1/3p2N1/P5b1/2P5/1PQ2PPP/RNB3K1 b - - 0 1"
+RXF7 = {**ROW, "fen_before": RXF7_BEFORE, "move_uci": "e7f7", "move_number": 21, "ply": 41}
+
+
+def test_the_reported_board_is_what_the_screenshot_showed():
+    board = chess.Board(RXF7_BEFORE)
+    board.push_uci("e7f7")
+    assert board.fen() == RXF7_AFTER
+    assert not [m for m in board.legal_moves if m.to_square == chess.F7]
+    assert board.san(chess.Move.from_uci("e8e1")) == "Re1#"
+
+
+def test_rxf7_says_back_rank_mate_and_never_that_the_rook_could_be_taken():
+    one = p2.moment(RXF7, None, GAME, "m1")
+    assert one["played"]["san"] == "Rxf7"
+    assert one["note"] == ("Here they can mate you on your back rank with Re1: "
+                           "your own pawns box your king in.")
+    assert "could be taken" not in one["note"]
+    assert one["mate"]["in_one"] and one["mate"]["back_rank"]
+    assert one["mate"]["line"] == "the e-file" and one["mate"]["by"] == "Black"
+
+
+def test_a_piece_only_a_guarded_square_king_attacks_is_not_takeable():
+    after = chess.Board(RXF7_AFTER)
+    assert after.is_attacked_by(chess.BLACK, chess.F7)     # the old count saw this
+    assert not p2.can_be_won(after, chess.F7)
+    # No mate on these two boards, so only the capture question is asked.
+    guarded = {**ROW, "fen_before": "6k1/8/8/6N1/8/8/8/5RK1 w - - 0 1", "move_uci": "f1f7"}
+    loose = {**ROW, "fen_before": "6k1/8/8/8/8/8/8/5RK1 w - - 0 1", "move_uci": "f1f7"}
+    assert "could be taken" not in p2.moment(guarded, None, GAME, "m1")["note"]
+    # Nothing guards it here, and the king really does take it.
+    assert p2.moment(loose, None, GAME, "m1")["note"] == "Your rook on f7 could be taken here."
+
+
+def test_a_pinned_piece_cannot_take():
+    """Ne6: only the bishop on d7 reaches e6, and Ba4 pins it to the king."""
+    pinned = "4k3/3b4/8/6N1/B7/8/8/4K3 w - - 0 1"
+    row = {**ROW, "fen_before": pinned, "move_uci": "g5e6"}
+    assert "could be taken" not in p2.moment(row, None, GAME, "m1")["note"]
+    # Without the pin, the same knight is loose and is said to be.
+    free = {**ROW, "fen_before": "4k3/3b4/8/6N1/8/8/8/4K3 w - - 0 1", "move_uci": "g5e6"}
+    assert p2.moment(free, None, GAME, "m1")["note"] == "Your knight on e6 could be taken here."
+
+
+def test_a_longer_mate_is_said_only_from_the_stored_board_proved_tag():
+    """Plumbing only: the tag here is made up, the move in it is legal."""
+    tag = {"kind": "allowed", "motif": "forced_mate", "move": "Nxe5", "at_ply": 1}
+    row = {**ROW, "fen_before": OPEN, "move_uci": "f3e5", "tactic_tags": [tag]}
+    assert p2.moment(row, None, GAME, "m1")["note"] == (
+        "From here they can force checkmate, starting with Nxe5.")
+    # A tag that is not a mate, not ALLOWED, or not legal here says nothing.
+    for bad in ({**tag, "motif": "fork"}, {**tag, "kind": "missed"}, {**tag, "move": "Qxh7"}):
+        note = p2.moment({**row, "tactic_tags": [bad]}, None, GAME, "m1")["note"]
+        assert note == "Your knight on e5 could be taken here.", bad
+
+
+def test_a_mate_is_not_introduced_as_one_more_loose_piece():
+    """RXF7 carries a piece_safety label. Under "a piece was sitting where it
+    could be taken", it must not be called "one of them"."""
+    story = p2.compose({"working_on": WORKING}, CAUSE, [p2.moment(RXF7, None, GAME, "m1")])
+    line = next(l for l in story["said"] if any(isinstance(p, dict) for p in l))
+    first_board_line = "".join(p if isinstance(p, str) else p["words"] for p in line)
+    assert not first_board_line.startswith("Here is one of them")
+    assert "mate you on your back rank" in first_board_line
+    assert p2.is_about(p2.moment(RXF7, None, GAME, "m1"), "king_safety")
+
+
+def test_the_moments_read_carries_the_stored_tactic_tags():
+    assert p2._MOVE.get("tactic_tags") == 1
+
+
 # -- the example -----------------------------------------------------------
 def test_the_example_says_whose_games_it_is():
     story = p2.sample_story()
