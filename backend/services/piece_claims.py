@@ -37,6 +37,8 @@ _VERB = re.compile(
 # what the board shows, and the card says "fork" only when it is proved.)
 _AFTER_IT = re.compile(r"nowhere safe|can only save|save both"
                        r"|nothing guarding it|nothing guards it|is free|for free|for nothing")
+# "the exchange on c5 costs you a rook for a pawn", "leave them a knight down".
+_COSTS = re.compile(r"\b(?:costs?|leaves?) (you|them) (?:a |an |two )?(knight|bishop|rook|queen)s?\b")
 _AND = re.compile(r",? and (?:your |their |the |a |an )?")
 _TYPES = {"knight": chess.KNIGHT, "bishop": chess.BISHOP, "rook": chess.ROOK, "queen": chess.QUEEN}
 
@@ -91,12 +93,14 @@ def claims(text: str) -> List[Claim]:
         start = hits[-1].end() if hits else 0
         for m in _MENTION.finditer(head[start:]):
             found.append((m.group(1), m.group(2), start + m.start()))
+    for m in _COSTS.finditer(text):
+        found.append((m.group(2), None, -1 if m.group(1) == "you" else -2))
     out: List[Claim] = []
     for piece, square, where in found:
         if piece == "pawn":
             continue
-        claim = (_TYPES[piece], chess.parse_square(square) if square else None,
-                 _owner(text, where))
+        owner = {-1: "your", -2: "their"}.get(where) or _owner(text, where)
+        claim = (_TYPES[piece], chess.parse_square(square) if square else None, owner)
         if claim not in out:
             out.append(claim)
     return out
@@ -257,7 +261,8 @@ def _sentences(text: str) -> List[str]:
 FREE = re.compile(
     r"free piece|nothing guard|for nothing|for free|nothing (?:can )?takes? (?:it )?back"
     r"|nothing of (?:theirs|yours) guards|no defender|left hanging|\bhangs?\b|unguarded"
-    r"|\blets? \S+ (?:take|win) your|\btakes it\b|\bwins? (?:your|their|the) (?:knight|bishop|rook|queen)",
+    r"|\blets? \S+ (?:take|win) your|\btakes it\b|\bwins? (?:your|their|the) (?:knight|bishop|rook|queen)"
+    r"|\b(?:costs?|leaves?) (?:you|them) (?:a |an |two )?(?:knight|bishop|rook|queen)",
     re.I)
 
 
@@ -314,10 +319,14 @@ def hold_caption(caption: Optional[str], *, fen_before: str, played_san: str,
     if not changed:
         return None
     if unsure and ask and best_san and best_san != played_san:
+        named = any(re.match(rf"{re.escape(best_san)} was (?:better|stronger) \S", s) for s in out)
         out = [s for s in out if not _SAID_BETTER.match(s)]
         than = "" if any(played_san in s for s in out) else f" than {played_san}"
-        reason = _better_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best)
-        if reason and reason.get("better"):
+        reason = None if named else _better_reason(fen_before, played_san, best_san,
+                                                   pv_after_played, pv_after_best)
+        if named:
+            pass                       # the card already gives the better move and its reason
+        elif reason and reason.get("better"):
             out.append(f"{best_san} was better{than} \u2014 {reason['better']}.")
         elif reason and reason.get("played"):
             out.append(f"{reason['played']} {best_san} was better{than}.")

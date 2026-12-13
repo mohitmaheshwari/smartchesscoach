@@ -119,3 +119,14 @@ class TestWhatTheWordsSayIsTaken:
     def test_it_stays_in_its_own_sentence(self):
         assert claims("Your bishop was guarding f5. Now Ngf5 comes in, and if you take it, "
                       "Qg5+ leads to checkmate.") == []
+
+
+class TestACostTheLineTakesBack:
+    def test_a_rook_for_a_pawn_on_one_square_is_not_said(self):
+        # The why engine counts c5 alone; 17.Bxa8 wins a rook back.
+        said = hold_caption(
+            "Rxc5 was a bad mistake. Bf4 was better \u2014 it attacks the knight on e5. After "
+            "Rxc5, the exchange on c5 costs you a rook for a pawn.", fen_before=A51,
+            played_san="Rxc5", best_san="Bf4", pv_after_played=A51_LINE,
+            pv_after_best=["Bxe5"], reader_is_mover=True, ask=True)
+        assert said == "Rxc5 was a bad mistake. Bf4 was better \u2014 it attacks the knight on e5."
