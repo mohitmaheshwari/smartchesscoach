@@ -4891,6 +4891,19 @@ async def generate_game_decryption_v5(
             except Exception as _study_err:
                 logger.warning(f"[coach_study] m{full_move_number} {move_san} skipped: {_study_err}")
 
+            # A card that teaches a named trap -- the bait, what taking it runs
+            # into, the safe reply, the honest cost -- is complete as written.
+            # The rewrites below (one reason per card, the opponent's arrows,
+            # the tactic sentence) would swap its last sentence for the
+            # engine's "Nf6 was better", which is true and teaches nothing
+            # about the trap the student is looking at. Mohit 2026-12-13 on
+            # Nd4 in the Blackburne Shilling: "the caption should teach it well".
+            if (_caption_source is None
+                    and ((trap_record or {}).get("lesson"))
+                    and str(caption_payload.get("caption") or "").startswith(
+                        f"{move_san} sets the ")):
+                _caption_source = "trap_lesson"
+
             # v100 FINAL: _caption_tier set inside central call above
             # from _decision.teaching_meta.caption_tier.
 

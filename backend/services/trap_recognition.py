@@ -238,7 +238,7 @@ def trap_lesson(played_san: List[str], trap: Dict[str, Any]) -> Optional[Dict[st
         # that takes it is not standing there yet, so it is named by what it did.
         def name(s, whose):
             if s == grab.to_square:
-                return f"the {_PIECE[board.piece_type_at(s)]} that took it"
+                return f"that {_PIECE[board.piece_type_at(s)]}"
             return f"{whose} {_noun(board, s)}"
         out["hits_you"] = _and([name(s, "your") for s in hits])
         out["hits_them"] = _and([name(s, "their") for s in hits])
