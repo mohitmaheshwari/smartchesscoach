@@ -515,9 +515,21 @@ def _trap_bait_teaching(
                 else f"They took your bait in the {name}")
     bait = str(lesson["bait_was"])
     lead = f"{bait[:1].upper()}{bait[1:]} was left unguarded on purpose."
+    by_user = bool(record.get("this_move_by_user"))
+    # "the pawn that was on e5" -> "pawn"
+    words = bait.split()
+    piece = words[1] if len(words) > 1 else "piece"
+    # The line to keep is the move to play next time, from the same proved
+    # lesson the card reads (trap_recognition.trap_lesson).
+    if by_user and lesson.get("safe"):
+        principle = f"Next time, {lesson['safe']} instead of taking the {piece}."
+    elif not by_user and lesson.get("answer"):
+        principle = f"When they take the {piece}, answer with {lesson['answer']}."
+    else:
+        principle = _TRAP_BAIT_PRINCIPLE
     teaching = TeachingReference(
         caption=caption,
-        principle=_TRAP_BAIT_PRINCIPLE,
+        principle=principle,
         # The words change; the arrows stay the ones already built for this
         # event, which a typed cause requires to match its own relationships.
         visual=visual,
@@ -526,6 +538,9 @@ def _trap_bait_teaching(
         cause_fingerprint=getattr(decision.cause, "fingerprint", "") or "",
         # The card's own words are the reason; nothing to ask the engine for.
         explain_from_engine=False,
+        moment_label="A trap you walked into" if by_user else "A trap that worked",
+        moment_kind="trap_walked_into" if by_user else "trap_worked",
+        trap_bait_piece=piece if len(words) > 1 else "",
     )
     frame = replace(practical, headline=headline, lead=lead) if practical else None
     return teaching, frame

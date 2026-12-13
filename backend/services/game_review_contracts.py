@@ -407,6 +407,13 @@ class TeachingReference:
     # line is Qd2, Nc4, ..."). The card then asks the why engine for the
     # reason and shows that instead (docs/why_shared_answer_scope.md, part B).
     explain_from_engine: bool = False
+    # What the moment is called above the card when the chapter's role would
+    # say something untrue ("An opportunity you didn't notice" on a trap's
+    # bait). moment_kind is the machine word for the same thing.
+    moment_label: str = ""
+    moment_kind: str = ""
+    # The piece a trap's bait was ("pawn"), for the questions asked about it.
+    trap_bait_piece: str = ""
 
     def __post_init__(self) -> None:
         if any(
@@ -417,6 +424,9 @@ class TeachingReference:
                 self.headline,
                 self.practical_lead,
                 self.cause_fingerprint,
+                self.moment_label,
+                self.moment_kind,
+                self.trap_bait_piece,
             )
         ):
             raise ReviewContractViolation("teaching strings must be text")
@@ -450,6 +460,12 @@ class TeachingReference:
             payload["cause_fingerprint"] = self.cause_fingerprint
         if self.explain_from_engine:
             payload["explain_from_engine"] = True
+        if self.moment_label:
+            payload["moment_label"] = self.moment_label
+        if self.moment_kind:
+            payload["moment_kind"] = self.moment_kind
+        if self.trap_bait_piece:
+            payload["trap_bait_piece"] = self.trap_bait_piece
         return payload
 
 
@@ -656,14 +672,21 @@ class ReflectionOption:
     option_id: str
     label: str
     diagnosis_tag: Optional[str] = None
+    # What the coach says back when this answer is chosen. Empty: nothing.
+    reply: str = ""
 
     def __post_init__(self) -> None:
         _require_text(self.option_id, "reflection option id")
         _require_text(self.label, "reflection option label")
         _optional_text(self.diagnosis_tag, "reflection diagnosis tag")
+        if not isinstance(self.reply, str):
+            raise ReviewContractViolation("reflection option reply must be text")
 
     def public_dict(self) -> Dict[str, str]:
-        return {"id": self.option_id, "label": self.label}
+        out = {"id": self.option_id, "label": self.label}
+        if self.reply:
+            out["reply"] = self.reply
+        return out
 
 
 @dataclass(frozen=True)
