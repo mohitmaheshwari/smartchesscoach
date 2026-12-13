@@ -222,8 +222,11 @@ def test_what_the_lesson_is_about_travels_with_it(lesson, about):
 @pytest.mark.parametrize("text, taken", [
     ("Bxc5 takes your rook on c5.", [(chess.ROOK, chess.C5)]),
     ("Your knight on f6 was attacked, and it still is: exf6 takes it.", [(chess.KNIGHT, chess.F6)]),
-    ("it attacks the bishop on c5 and the knight on e5 at once",
+    ("it forks the bishop on c5 and the knight on e5",
      [(chess.BISHOP, chess.C5), (chess.KNIGHT, chess.E5)]),
+    # Two pieces attacked is what the board shows, not a piece taken: the
+    # card's honest wording when no fork is proved.
+    ("it attacks the bishop on c5 and the knight on e5 at once", []),
     ("Then Nd5 attacks your queen on c7, and it has nowhere safe to go.", [(chess.QUEEN, chess.C7)]),
     # A pawn, a move, or nothing changing hands is not a piece claim.
     ("Your queen was guarding the pawn on e4. Now Qxe4+ takes it.", []),
@@ -238,11 +241,13 @@ def test_only_the_piece_said_to_change_hands_is_checked(text, taken):
 def test_a_piece_the_line_wins_back_is_not_the_reason():
     """Release-68 review: "Bxc5 takes your rook on c5" is true of one move, and
     17.Bxa8 Qxa8 wins it back. line_balance: NOT_LOST, so it is not said."""
-    from services.game_opening_words import _holds
+    from services.piece_claims import reason_holds
     from services.line_balance import NOT_LOST
     fen = "r2qk2r/4bppp/5n2/1Rp1n3/8/P2P2P1/4PPBP/2BQ1RK1 w kq - 0 16"
-    row = {"pv_after_played": ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5", "Bxe5", "Qb3", "O-O"]}
-    assert _holds(fen, "Rxc5", "Bf4", row, {"played": "Bxc5 takes your rook on c5."}) == NOT_LOST
+    line = ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5", "Bxe5", "Qb3", "O-O"]
+    assert reason_holds(fen_before=fen, played_san="Rxc5", best_san="Bf4",
+                        pv_after_played=line, pv_after_best=[],
+                        reason={"played": "Bxc5 takes your rook on c5."}) == NOT_LOST
 
 
 # 290d8f46, a made-up test game: Black's student answers 20.Qxe4 with Bxe4.

@@ -7791,18 +7791,28 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
         if after.is_check() and not after.is_checkmate() and "check" not in text:
             text += " Check."
 
-        # A fork is the thing a player most often cannot see, so it is named.
+        # Two pieces hit at once is the thing a player most often cannot see,
+        # so it is named.
         #
-        # The test lives in caption_facts.forked_pair, because the why-builder
-        # asks the same question of the same line and the two answers must not
-        # be able to disagree. What differs is the bar for SAYING it: here the
-        # sentence is a description of the line, so a double attack is enough;
-        # a caption claims a reason, so _line_fork_payoff also makes the line
-        # pay for it (memory: single source of truth).
+        # The double attack comes from caption_facts.forked_pair, because the
+        # why-builder asks the same question of the same line and the two
+        # answers must not be able to disagree. Each piece is named with its
+        # square ("the knight on c3 and the knight on e4", never "the knight
+        # and the knight"), and the word "fork" is said only when the fork
+        # prover shows that whatever they reply, one of the two is taken
+        # (position_reasons.is_proved_fork); otherwise the step says what the
+        # board shows: it attacks both. (2026-12-13.)
         _pair = forked_pair(after, move.to_square)
         fork_targets = []
         if _pair is not None:
-            text += f" It forks the {_pair[0][0]} and the {_pair[1][0]}."
+            try:
+                from services.position_reasons import is_proved_fork
+                _proved = is_proved_fork(board, move)
+            except Exception:                    # noqa: BLE001
+                _proved = False
+            _both = (f"the {_pair[0][0]} on {_pair[0][1]} and "
+                     f"the {_pair[1][0]} on {_pair[1][1]}")
+            text += (f" It forks {_both}." if _proved else f" It attacks both {_both}.")
             # The squares the arrows are drawn to, from the board this ply
             # happens on. The card replays the line and draws them on that
             # frame, so a fork is never drawn on a position it is not true of.
