@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import chess
 
-from services.line_balance import LOST, NOT_LOST, _VALUE, exchange, lost_or_not
+from services.line_balance import LOST, NOT_LOST, lost_or_not
 
 _NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
          chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
@@ -56,31 +56,18 @@ def _piece_name(board: chess.Board, square: Optional[str]) -> Optional[str]:
     return _NAME.get(p.piece_type) if p else None
 
 
-_NAMES_TO_TYPE = {v: k for k, v in _NAME.items()}
-
-
-def _some(names: Sequence[str]) -> str:
-    """"a bishop", "a bishop and a pawn", "two pawns"."""
-    counts: Dict[str, int] = {}
-    for n in names:
-        counts[n] = counts.get(n, 0) + 1
-    words = {1: "a", 2: "two", 3: "three"}
-    parts = [f"{words.get(c, str(c))} {n}{'s' if c > 1 else ''}" if c > 1 else
-             f"{'an' if n[0] in 'aeiou' else 'a'} {n}" for n, c in
-             sorted(counts.items(), key=lambda nc: -_VALUE[_NAMES_TO_TYPE[nc[0]]])]
-    return " and ".join(parts)
-
-
 def free_piece_holds(tag: Dict[str, Any], *, fen_before: str, played_san: str,
                      line: Sequence[str]) -> Tuple[str, Optional[str]]:
     """("lost", None) when the whole stored line leaves the free piece lost;
     ("uneven", what comes back) when the line wins something back but the
     side still gives clearly more ("a bishop" for a rook); ("no", None) when
-    the line gives it back, trades, or cannot tell (services/line_balance).
+    the line gives it back, trades, or cannot tell (services/piece_claims.py).
 
     a51c794e 16.Rxc5: "your rook on c5 has nothing guarding it, and their
     bishop takes it" was true of one move; four moves later the student had
     their rook back, so the card may not call the rook free."""
+    from services.piece_claims import what_comes_back
+
     move = tag.get("move") or ""
     full = ([played_san, *line] if tag.get("kind") == "allowed" else list(line))
     at = 1 if tag.get("kind") == "allowed" else 0
@@ -89,17 +76,8 @@ def free_piece_holds(tag: Dict[str, Any], *, fen_before: str, played_san: str,
     word = lost_or_not(fen_before, full, at)[0]
     if word == LOST:
         return "lost", None
-    if word != NOT_LOST:
-        return "no", None
-    swap = exchange(fen_before, full, at)
-    if not swap:
-        return "no", None
-    gave, got = swap
-    worth = lambda names: sum(_VALUE[_NAMES_TO_TYPE[n]] for n in names)
-    big = [n for n in gave if n != "pawn"]
-    if len(big) != 1 or not got or worth(gave) - worth(got) < 2:
-        return "no", None
-    return "uneven", _some(got)
+    back = what_comes_back(fen_before, full, at) if word == NOT_LOST else None
+    return ("uneven", back) if back else ("no", None)
 
 
 def lesson_for(tag: Dict[str, Any], sentence: Optional[str]) -> str:
@@ -221,7 +199,8 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
         if held == "uneven":
             # Taken, and something comes back, but less than it was worth.
             loser = "you" if other == "your" else "they"
-            body = f"{own} {mover_piece} takes {other} {name} on {sq}, and {loser} get only {back} back"
+            body = (f"{own} {mover_piece} takes {other} {name} on {sq}, and {loser} get only {back}"
+                    + ("" if " for " in back else " back"))
             if mover_is_user and kind == "allowed":
                 sentence = f"After {played_san}, {body}."
                 if better_san and better_san != played_san:

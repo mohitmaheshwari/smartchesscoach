@@ -69,7 +69,8 @@ def claims(text: str) -> List[Claim]:
             before = [m for m in _MENTION.finditer(head) if m.start() >= cut]
             # "their bishop takes it": the piece just before the verb is the
             # one taking; "it" is the one before that.
-            if before and not text[before[-1].end():verb.start()].strip():
+            if before and re.fullmatch(r"\s*(?:(?:can|could|will|would|then|now|just|simply)\s*)*",
+                                       text[before[-1].end():verb.start()]):
                 before.pop()
             if before:
                 m = before[-1]
@@ -239,8 +240,9 @@ def _some(names: Sequence[str]) -> str:
 
 def what_comes_back(fen_before: str, line: Sequence[str], at: int) -> Optional[str]:
     """For a piece taken at `line[at]` that the line does NOT leave lost: what its
-    side gets back, when that is clearly less than it gave ("a bishop" for a
-    rook). None for a fair trade, a tangle of captures, or no line."""
+    side gets back, when that is clearly less than it gave: "a bishop" for a
+    rook, or "a bishop for a knight and two pawns" when more than the one piece
+    went. None for a fair trade, a tangle of captures, or no line."""
     from services.line_balance import exchange
 
     if lost_or_not(fen_before, line, at)[0] != NOT_LOST:
@@ -253,7 +255,9 @@ def what_comes_back(fen_before: str, line: Sequence[str], at: int) -> Optional[s
         return None
     if sum(_VALUE[n] for n in gave) - sum(_VALUE[n] for n in got) < 2:
         return None
-    return _some(got)
+    if len(gave) == 1:
+        return _some(got)
+    return f"{_some(got)} for {_some(gave)}"
 
 
 def _sentences(text: str) -> List[str]:
@@ -381,4 +385,5 @@ def _what_really_happens(fen_before: str, where: Tuple[List[str], int],
     first = f"After {played_san}, " if at == 1 else ""
     own = own if not first else own.lower()
     return (f"{first}{own} {chess.piece_name(taker.piece_type)} takes {other} "
-            f"{chess.piece_name(victim.piece_type)} on {sq}, and {loser} get only {back} back.")
+            f"{chess.piece_name(victim.piece_type)} on {sq}, and {loser} get only {back}"
+            f"{'' if ' for ' in back else ' back'}.")

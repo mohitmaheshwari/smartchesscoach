@@ -156,3 +156,16 @@ class TestTheWordsThatComeBackWhenTheTacticGoes:
         assert claims("Nothing is guarding their queen \u2014 play Bxb4 and take it.") == [
             (chess.QUEEN, None, "their")]
         assert claims("their queen on b4 is hanging") == [(chess.QUEEN, chess.B4, "their")]
+
+
+class TestPawnsAndWhatWasGiven:
+    def test_a_pawn_your_piece_can_take_is_not_a_piece_claim(self):
+        assert claims("Bg8 was better \u2014 it attacks the pawn on f7 that nothing is guarding, "
+                      "and your bishop can take it next move.") == []
+
+    def test_more_than_one_piece_given_is_all_named(self):
+        # 88fa1cf8 23.Nf3: a knight and two pawns go for a bishop.
+        from services.piece_claims import what_comes_back
+        fen = "6k1/1p3pp1/pq2pnbp/3p4/1b1N2P1/1Pr1N2P/P2QPPB1/5RK1 w - - 2 23"
+        line = ["Nf3", "Ne4", "Qd4", "Bc5", "Qe5", "Bxe3", "fxe3", "Qxe3+", "Kh2", "Qxe2", "Qb8+", "Kh7", "Nd4"]
+        assert what_comes_back(fen, line, 5) == "a bishop for a knight and two pawns"
