@@ -210,6 +210,66 @@ describe("PersonalizedReviewCoach", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  test("a trap's bait moment says what it is and answers the student's reason", () => {
+    const trapEvent = {
+      ...event,
+      teaching: {
+        ...event.teaching,
+        moment_label: "A trap you walked into",
+        principle: "Next time, take the knight with Nxd4 or castle instead of taking the pawn.",
+      },
+    };
+    const trapPrompt = {
+      ...prompt,
+      options: [
+        {
+          id: "took_free_material",
+          label: "I saw a free pawn and took it",
+          reply: "That is what the trap counts on: the pawn was left there for you to take.",
+        },
+        ...prompt.options.slice(1),
+      ],
+    };
+    renderCoach({
+      events: [trapEvent],
+      prompts: [trapPrompt],
+      reflectionResponses: [{
+        event_id: EVENT_ID,
+        prompt_id: "prompt",
+        selected_option_id: "took_free_material",
+        answered_before_reveal: true,
+      }],
+    });
+    act(() => {
+      container.querySelector("[data-testid='personalized-review-start']")
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("A trap you walked into");
+    expect(container.textContent).not.toContain("The moment that changed the game");
+    expect(
+      container.querySelector("[data-testid='personalized-answer-reply']").textContent
+    ).toBe("That is what the trap counts on: the pawn was left there for you to take.");
+    expect(
+      container.querySelector("[data-testid='personalized-keep-line']").textContent
+    ).toContain("Next time, take the knight with Nxd4 or castle");
+  });
+
+  test("an answer without a reply shows no reply line", () => {
+    renderCoach({
+      reflectionResponses: [{
+        event_id: EVENT_ID,
+        prompt_id: "prompt",
+        selected_option_id: "not_sure",
+        answered_before_reveal: true,
+      }],
+    });
+    act(() => {
+      container.querySelector("[data-testid='personalized-review-start']")
+        .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector("[data-testid='personalized-answer-reply']")).toBeNull();
+  });
+
   test("reveals the exact candidate comparison and delegates one board replay", () => {
     const comparison = {
       headline: "Count both sides of the trade",

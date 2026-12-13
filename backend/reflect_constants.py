@@ -281,6 +281,13 @@ class QuickTagId(str, Enum):
     IGNORED_FORCING_SEQUENCE = "ignored_forcing_sequence"
     CHOSE_ACTIVITY_OVER_SAFETY = "chose_activity_over_safety"
 
+    # Taking a named opening trap's bait (game review). Labels are written
+    # per position in quick_tag_registry._cause_context_tags.
+    TOOK_FREE_MATERIAL = "took_free_material"
+    DIDNT_KNOW_TRAP = "didnt_know_trap"
+    KNEW_TRAP_FORGOT = "knew_trap_forgot"
+    SAW_DANGER_TOOK_ANYWAY = "saw_danger_took_anyway"
+
 # ============================================
 # ADAPTIVE PROFILE DEFAULTS (by band)
 # ============================================
