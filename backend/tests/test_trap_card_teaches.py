@@ -46,7 +46,8 @@ def checked(text, mate_proved=True):
 
 def test_the_facts_are_proved_on_the_board():
     assert trap_lesson(SETUP, detect_trap_setup(SETUP)) == {
-        "bait": "the pawn on e5", "bait_unguarded": True, "grab": "Nxe5", "answer": "Qg5",
+        "bait": "the pawn on e5", "bait_was": "the pawn that was on e5",
+        "bait_unguarded": True, "grab": "Nxe5", "answer": "Qg5",
         "hits_you": "that knight and your pawn on g2",
         "hits_them": "that knight and their pawn on g2",
         "ends_in_mate": True, "safe": "take the knight with Nxd4 or castle"}

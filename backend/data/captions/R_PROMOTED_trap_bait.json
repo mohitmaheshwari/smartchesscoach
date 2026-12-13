@@ -1,0 +1,321 @@
+{
+  "rule_name": "R_PROMOTED_trap_bait",
+  "description": "The move that takes a named trap's bait (trap_line[0] right after the setup). Says plainly that the bait was taken, names the trap, says what the answer attacks and how the line ends (trap_recognition.trap_lesson, proved on the board), what this game then did (trap_recognition.trap_outcome; left out when the rest of the game is unknown), and for the student who took it the safe reply for next time. The student's opponent taking the student's bait gets the setter version. Only when the grab cost the mover 50cp or more: a bait that is safe to take is not called a bait taken. No variant matches -> the ladder moves on. Mohit 2026-12-13, game ecc9c3b1.",
+  "fact_glossary": {
+    "trap_bait": "e.g. 'the pawn on e5'",
+    "trap_answer": "the trap's answer to the grab, e.g. 'Qg5'",
+    "trap_hits_you": "what the answer attacks, the student's pieces",
+    "trap_hits_them": "what the answer attacks, the opponent's pieces",
+    "trap_ends_in_mate": "the trap line replayed ends in checkmate",
+    "trap_outcome_kind": "mate / whole / partial / missed, or empty when the rest of the game is unknown",
+    "trap_outcome_move": "move number of the last trap-line move the game played",
+    "trap_safe": "the safe replies at the setup position, in words"
+  },
+  "requires": [
+    "move_san",
+    "trap_name",
+    "trap_bait",
+    "trap_answer"
+  ],
+  "select_variant": [
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "mate",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "whole",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_whole_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "partial",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_partial_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "missed",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_missed_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "absent",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_absent_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "whole",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_whole"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "partial",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_partial"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "missed",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_missed"
+    },
+    {
+      "when": {
+        "this_move_by_user": true,
+        "trap_user_is_victim": true,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "absent",
+        "cp_loss": {
+          "gte": 50
+        },
+        "trap_safe": "present"
+      },
+      "variant": "bait_you_absent"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "mate",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "whole",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_whole_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "partial",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_partial_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "missed",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_missed_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": true,
+        "trap_outcome_kind": "absent",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_absent_mate"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "whole",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_whole"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "partial",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_partial"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "missed",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_missed"
+    },
+    {
+      "when": {
+        "this_move_by_user": false,
+        "trap_user_is_victim": false,
+        "trap_bait": "present",
+        "trap_bait_unguarded": true,
+        "trap_hits_you": "present",
+        "trap_ends_in_mate": false,
+        "trap_outcome_kind": "absent",
+        "cp_loss": {
+          "gte": 50
+        }
+      },
+      "variant": "bait_them_absent"
+    }
+  ],
+  "variants": {
+    "bait_you_mate": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}. Your game went all the way down the trap line, to checkmate on move {trap_outcome_move}. Next time, {trap_safe}.",
+    "bait_you_whole_mate": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}, and more grabbing ends in the trap's checkmate. Your game followed the trap line to its end on move {trap_outcome_move}. Next time, {trap_safe}.",
+    "bait_you_partial_mate": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}, and more grabbing ends in the trap's checkmate. Your game followed the trap line until move {trap_outcome_move}. Next time, {trap_safe}.",
+    "bait_you_missed_mate": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}, and more grabbing ends in the trap's checkmate. This time your opponent missed {trap_answer}. Next time, {trap_safe}.",
+    "bait_you_absent_mate": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}, and more grabbing ends in the trap's checkmate. Next time, {trap_safe}.",
+    "bait_you_whole": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}. Your game followed the trap line to its end on move {trap_outcome_move}. Next time, {trap_safe}.",
+    "bait_you_partial": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}. Your game followed the trap line until move {trap_outcome_move}. Next time, {trap_safe}.",
+    "bait_you_missed": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}. This time your opponent missed {trap_answer}. Next time, {trap_safe}.",
+    "bait_you_absent": "{move_san} takes the bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_you}. Next time, {trap_safe}.",
+    "bait_them_mate": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}. You played the trap all the way to checkmate on move {trap_outcome_move}.",
+    "bait_them_whole_mate": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}, and more grabbing ends in the trap's checkmate. You played the trap line to its end on move {trap_outcome_move}.",
+    "bait_them_partial_mate": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}, and more grabbing ends in the trap's checkmate. The game followed the trap line until move {trap_outcome_move}.",
+    "bait_them_missed_mate": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}, and more grabbing ends in the trap's checkmate. In the game you did not play {trap_answer}.",
+    "bait_them_absent_mate": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}, and more grabbing ends in the trap's checkmate.",
+    "bait_them_whole": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}. You played the trap line to its end on move {trap_outcome_move}.",
+    "bait_them_partial": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}. The game followed the trap line until move {trap_outcome_move}.",
+    "bait_them_missed": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}. In the game you did not play {trap_answer}.",
+    "bait_them_absent": "{move_san} takes your bait in the {trap_name}: {trap_bait_was}, left unguarded on purpose. The answer is {trap_answer}, which attacks {trap_hits_them}."
+  }
+}

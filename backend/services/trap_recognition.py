@@ -212,6 +212,9 @@ def trap_lesson(played_san: List[str], trap: Dict[str, Any]) -> Optional[Dict[st
     bait = grab.to_square
     out: Dict[str, Any] = {
         "bait": f"the {_noun(board, bait)}",
+        # Said on the card for the move that takes it, where the square
+        # already holds the piece that took it.
+        "bait_was": f"the {_PIECE[board.piece_type_at(bait)]} that was on {chess.square_name(bait)}",
         "bait_unguarded": not board.attackers(setter, bait),
         "grab": board.san(grab),
     }
@@ -268,8 +271,44 @@ def trap_lesson(played_san: List[str], trap: Dict[str, Any]) -> Optional[Dict[st
             words = f"play {after_setup.san(move)}"
         safe.append((move, words))
     if safe:
-        out["safe"] = " or ".join(words for _, words in safe[:2])
+        said = [words for _, words in safe[:2]]
+        if len(said) == 2 and all(w.startswith("play ") for w in said):
+            said[1] = said[1][len("play "):]          # "play Nc3 or d4"
+        out["safe"] = " or ".join(said)
     return out
+
+
+def trap_outcome(trap: Dict[str, Any], grab_ply: int,
+                 game_after: Optional[List[str]]) -> Optional[Dict[str, Any]]:
+    """What the game did after the bait was taken, read off the moves played.
+
+    grab_ply is the 1-based ply of the move that took the bait; game_after is
+    every move the game played after it. None when the rest of the game is not
+    known (a game still being played) or nothing came after the grab.
+
+    kind: "missed"  the trap's answer was not played next
+          "partial" the game followed the trap line for a while, then left it
+          "whole"   every move of the trap line was played
+          "mate"    every move was played and the game ended in that checkmate
+    move: the move number of the last trap-line move the game played.
+    """
+    rest = list(trap.get("trap_line") or [])[1:]
+    if not rest or not game_after:
+        return None
+    def norm(san):
+        return str(san or "").rstrip("+#!?")
+    followed = 0
+    while (followed < len(rest) and followed < len(game_after)
+           and norm(game_after[followed]) == norm(rest[followed])):
+        followed += 1
+    if followed == 0:
+        return {"kind": "missed"}
+    move = (grab_ply + followed + 1) // 2
+    if followed < len(rest):
+        return {"kind": "partial", "move": move}
+    ended = (len(game_after) == followed
+             and str(game_after[followed - 1]).endswith("#"))
+    return {"kind": "mate" if ended else "whole", "move": move}
 
 
 def detect_trap_defense_setup(
