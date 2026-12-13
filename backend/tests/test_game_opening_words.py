@@ -155,7 +155,8 @@ def test_what_else_repeats_nothing_and_is_never_empty():
                    [row(3, "Ne5", first, ["dxe5", "e4"])], "white")
     texts = [m["text"] for m in said["more"]]
     assert "Ne5 lost a knight." in said["words"] and not any("Ne5" in t for t in texts)
-    assert "Nf3 was better than h3." in texts
+    # Nothing in this made-up line proves a reason: the student is asked.
+    assert "Nf3 was better than h3. What does it do that h3 does not?" in texts
     assert sum("forced mate" in t for t in texts) == 1
 
 
@@ -177,9 +178,34 @@ def test_a_knight_that_costs_them_a_rook_was_not_lost():
         row(16, "Rxc5", second, ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5", "Bxe5", "Qb3", "O-O"])], "white")
     assert said["words"] == [
         "You were winning this game, and it got away.",
-        "Nxe5 gave away most of your advantage, then Rxc5 turned the game their way. Bf4 was better."]
+        "Nxe5 gave away most of your advantage, then Rxc5 turned the game their way. "
+        "Bxc5 takes your rook on c5. Bf4 was better."]
     assert [m["san"] for m in said["moments"]] == ["Nxe5", "Rxc5"]
     assert said["about"] is None and said["closing"].startswith("In your next game")
+
+
+def test_the_better_move_comes_with_the_reason_its_card_proves():
+    """A made-up test game. "Qc2 was better." alone taught nothing; the card for
+    Bd3 proves what Qc2 does, and the opening now says it too."""
+    fen = "r2q1rk1/ppp2ppp/2np4/4p3/Q1P1n1b1/2P2N2/PP2BPPP/R1B2RK1 w - - 0 10"
+    event = {"kind": "your_mistake", "move_number": 10, "san": "Bd3", "fen_before": fen,
+             "eval_before": -100, "eval_after": -300, "punished": True,
+             "danger": {}, "evidence": {"best": "Qc2", "their_reply": "Nc5"}}
+    said = opening({**EMPTY, "events": [event]}, [{
+        "move_number": 10, "move": "Bd3", "fen_before": fen, "best_move": "Qc2",
+        "pv_after_played": ["Nc5", "Qc2", "Bxf3", "gxf3"],
+        "pv_after_best": ["Nf6", "Bg5", "h6", "Bh4"]}], "white")
+    assert said["words"][1] == ("Bd3 turned the game their way. "
+                                "Qc2 was better \u2014 it attacks the knight on e4.")
+
+
+def test_no_proved_reason_asks_instead_of_a_bare_sentence():
+    # No stored position: nothing can be proved about Qc2.
+    event = {"kind": "your_mistake", "move_number": 10, "san": "Bd3",
+             "eval_before": -100, "eval_after": -300, "punished": True,
+             "danger": {}, "evidence": {"best": "Qc2"}}
+    said = opening({**EMPTY, "events": [event]}, [], "white")
+    assert said["words"][1].endswith("Qc2 was better. What does it do that Bd3 does not?")
 
 
 @pytest.mark.parametrize("lesson, about", [(True, "piece_safety"), (False, None)])
