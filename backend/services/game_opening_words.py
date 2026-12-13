@@ -8,8 +8,11 @@ that decided it, and the one thing to check next time.
 Built from the ledger (services.game_ledger) and the stored engine lines, by
 rules. A piece is only called lost when the stored best play leaves them that
 piece down (services.line_balance), and a mate only when the engine stored one.
-Where nothing can be proved the move is still named, with what it did to the
-game and no reason for it.
+Where the better move is named, the reason comes from the same prover the
+review cards use (services.card_reason.real_reason, on the stored lines), so
+the opening and the card for that move give one reason. Where nothing can be
+proved the move is still named, and the student is asked what the better move
+does instead of being handed a bare "X was better."
 """
 from __future__ import annotations
 
@@ -119,7 +122,40 @@ def _my_mistake(e: Mapping[str, Any], row: Mapping[str, Any]) -> Tuple[str, str]
                          else f"After {san} they could have won your queen with {reply}.")
     best = ev.get("best")
     said = f"{san} {_what_it_did(e)}." if _what_it_did(e) else f"The move to look at is {san}."
-    return "move", f"{said} {best} was better." if best and best != san else said
+    if not best or best == san:
+        return "move", said
+    return "move", f"{said} {_better_sentence(e, row, best)}"
+
+
+def _card_reason(e: Mapping[str, Any], row: Mapping[str, Any], best: str) -> Optional[Dict[str, Any]]:
+    """The reason the review card for this move proves, from its stored lines."""
+    if not e.get("fen_before"):
+        return None
+    from services.card_reason import real_reason
+
+    row = row if row.get("move") == e.get("san") else {}
+    try:
+        return real_reason(str(e["fen_before"]), str(e["san"]), best,
+                           list(row.get("pv_after_played") or []),
+                           list(row.get("pv_after_best") or []))
+    except (ValueError, KeyError, AttributeError):
+        return None
+
+
+def _better_sentence(e: Mapping[str, Any], row: Mapping[str, Any], best: str,
+                     than: bool = False) -> str:
+    """"X was better" with the one reason the stored line proves, or, where it
+    proves none, a question about the position for the student to answer."""
+    from services.card_reason import _then
+
+    san = str(e.get("san"))
+    better = f"{best} was better than {san}" if than else f"{best} was better"
+    reason = _card_reason(e, row, best)
+    if reason and reason.get("better"):
+        return f"{better} — {reason['better']}."
+    if reason and reason.get("played"):
+        return f"{reason['played']} {better}{_then(reason)}."
+    return f"{better}. What does it do that {san} does not?"
 
 
 def _what_it_did(e: Mapping[str, Any]) -> Optional[str]:
@@ -355,7 +391,8 @@ def _what_else(ledger, rows, row_of, named, player_is_white) -> List[Dict[str, A
             kind, text = _my_mistake(e, row_of(e))
             best = (e.get("evidence") or {}).get("best")
             if kind == "move":
-                text = f"{best} was better than {e['san']}." if best and best != e["san"] else None
+                text = (_better_sentence(e, row_of(e), best, than=True)
+                        if best and best != e["san"] else None)
             elif kind in ("mate", "missed_mate"):
                 # The same thing five times over is one thing.
                 text = None if kind in kinds else text

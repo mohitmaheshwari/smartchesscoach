@@ -75,7 +75,10 @@ from services.severity import classify_severity_practical
 #
 # v9, 2026-12-10: a win that let a quicker mate go by is no longer titled
 # "A clean win".
-SCHEMA_VERSION = "game_story.v14"
+#
+# v15, 2026-12-13: the opening's "X was better" carries the reason the card
+# for that move proves, or asks the student what the better move does.
+SCHEMA_VERSION = "game_story.v15"
 
 MAX_MOMENTS = 3          # the headline plus two
 MAX_SPANS = 2
