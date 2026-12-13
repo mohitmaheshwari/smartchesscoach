@@ -999,6 +999,17 @@ EXCHANGE_LOSS_THRESHOLD_CP = 50
 # Helpers (private — no chess judgment, just data)
 # ────────────────────────────────────────────────────────────────────
 
+
+def _fork_wins(board: "chess.Board", move: "chess.Move") -> bool:
+    """The stored reply is a fork that wins material whatever the answer."""
+    from services.position_reasons import is_proved_fork
+
+    try:
+        return is_proved_fork(board, move)
+    except Exception:
+        return False
+
+
 def _normalize_san(san: str) -> str:
     """Strip annotation suffixes (!, ?, +, #) so equality comparisons work."""
     return (san or "").rstrip("!?+#")
@@ -12194,8 +12205,13 @@ def extract_facts(
                                 name = PIECE_TYPE_NAMES.get(pc.piece_type, "piece")
                                 _targets.append((name, chess.SQUARE_NAMES[sq], val))
                 # Need 2+ targets to be a fork. Sort by value desc so
-                # the more impressive target is named first.
-                if len(_targets) >= 2:
+                # the more impressive target is named first. Two pieces
+                # attacked is not yet a fork: the card names one only when
+                # the fork prover shows it wins material whatever they
+                # reply (position_reasons.is_proved_fork). 5a26ab68: "Bd3
+                # allows Nc5 forking your queen on a4 and bishop on d3",
+                # and the stored line goes Nc5 Qc2, guarding the bishop.
+                if len(_targets) >= 2 and _fork_wins(board_after, opp_mv):
                     _targets.sort(key=lambda t: -t[2])
                     opp_reply_creates_fork = True
                     fork_target_1 = _targets[0][0]

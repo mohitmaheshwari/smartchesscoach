@@ -792,13 +792,43 @@ def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
     played, best = _parse(before, played_san), _parse(before, best_san)
     if played is None or best is None or played == best:
         return None
-    return (_reply_wins(before, played, best, pv_after_played, pv_after_best)
-            or _left_hanging(before, played, best, pv_after_played, pv_after_best)
-            or _gets_trapped(before, played, best, pv_after_played)
-            or _better_reason(before, played, best, pv_after_played, pv_after_best, last_capture)
-            or _a_move_late(before, played, best, pv_after_played)
-            or _taking_it_is_mate(before, played, best, pv_after_played)
-            or _loses_a_move(before, played, best, pv_after_played, pv_after_best))
+    return next(_reasons(before, played, best, pv_after_played, pv_after_best, last_capture), None)
+
+
+def reasons(fen_before: str, played_san: str, best_san: Optional[str],
+            pv_after_played: Sequence[str], pv_after_best: Sequence[str],
+            last_capture: Optional[str] = None):
+    """Every reason that holds up, in the order real_reason tries them, so a
+    caller that must reject one (game_opening_words: a piece "taken" that the
+    line gives back) can go on to the next."""
+    pv_after_played = list(pv_after_played or [])[:LINE_MOVES]
+    pv_after_best = list(pv_after_best or [])[:LINE_MOVES]
+    try:
+        before = chess.Board(fen_before)
+    except ValueError:
+        return
+    played, best = _parse(before, played_san), _parse(before, best_san)
+    if played is None or best is None or played == best:
+        return
+    yield from _reasons(before, played, best, pv_after_played, pv_after_best, last_capture)
+
+
+def _reasons(before, played, best, pv_after_played, pv_after_best, last_capture):
+    for prove in (
+            lambda: _reply_wins(before, played, best, pv_after_played, pv_after_best),
+            lambda: _left_hanging(before, played, best, pv_after_played, pv_after_best),
+            lambda: _gets_trapped(before, played, best, pv_after_played)):
+        reason = prove()
+        if reason:
+            yield reason
+    yield from _better_reasons(before, played, best, pv_after_played, pv_after_best, last_capture)
+    for prove in (
+            lambda: _a_move_late(before, played, best, pv_after_played),
+            lambda: _taking_it_is_mate(before, played, best, pv_after_played),
+            lambda: _loses_a_move(before, played, best, pv_after_played, pv_after_best)):
+        reason = prove()
+        if reason:
+            yield reason
 
 
 def _a_move_late(before, played, best, pv_after_played) -> Optional[Dict[str, Any]]:
@@ -970,27 +1000,37 @@ def _clears_for_pawn(before, played, best, pv_after_best) -> Optional[Dict[str, 
 def _better_reason(before, played, best, pv_after_played, pv_after_best,
                    last_capture=None) -> Optional[Dict[str, Any]]:
     """What the better move does."""
-    return (_threatens_mate(before, best)
-            or _better_takes(before, best, pv_after_best, last_capture)
-            or _trades_first(before, played, best, pv_after_best)
-            or _not_the_same_trade(
+    return next(_better_reasons(before, played, best, pv_after_played, pv_after_best,
+                                last_capture), None)
+
+
+def _better_reasons(before, played, best, pv_after_played, pv_after_best, last_capture=None):
+    """Each thing the better move does, in the order _better_reason tries them."""
+    for prove in (
+            lambda: _threatens_mate(before, best),
+            lambda: _better_takes(before, best, pv_after_best, last_capture),
+            lambda: _trades_first(before, played, best, pv_after_best),
+            lambda: _not_the_same_trade(
                 _better_trade(before, best, pv_after_best, last_capture),
-                before, played, best, pv_after_played)
-            or _gets_away_with_check(before, played, best, pv_after_best)
-            or _loses_castling(before, played, best, pv_after_played)
-            or _takes_it_first(before, played, best, pv_after_played)
-            or _centre_pawn(before, played, best)
-            or _reply_stopped(before, played, best, pv_after_played)
-            or _check_answered(before, played, best, pv_after_played, pv_after_best)
-            or _better_attacks(before, best, pv_after_best, played)
-            or _keeps_pin(before, played, best)
-            or _better_guards(before, played, best, pv_after_played)
-            or _moves_to_safety(before, played, best)
-            or _better_hits_a_pawn(before, best)
-            or _clears_for_pawn(before, played, best, pv_after_best)
-            or _trades_then_checks(before, best, pv_after_best)
-            or _king_comes_up(before, played, best, pv_after_best)
-            or _brings_out(before, played, best, pv_after_played, pv_after_best))
+                before, played, best, pv_after_played),
+            lambda: _gets_away_with_check(before, played, best, pv_after_best),
+            lambda: _loses_castling(before, played, best, pv_after_played),
+            lambda: _takes_it_first(before, played, best, pv_after_played),
+            lambda: _centre_pawn(before, played, best),
+            lambda: _reply_stopped(before, played, best, pv_after_played),
+            lambda: _check_answered(before, played, best, pv_after_played, pv_after_best),
+            lambda: _better_attacks(before, best, pv_after_best, played),
+            lambda: _keeps_pin(before, played, best),
+            lambda: _better_guards(before, played, best, pv_after_played),
+            lambda: _moves_to_safety(before, played, best),
+            lambda: _better_hits_a_pawn(before, best),
+            lambda: _clears_for_pawn(before, played, best, pv_after_best),
+            lambda: _trades_then_checks(before, best, pv_after_best),
+            lambda: _king_comes_up(before, played, best, pv_after_best),
+            lambda: _brings_out(before, played, best, pv_after_played, pv_after_best)):
+        reason = prove()
+        if reason:
+            yield reason
 
 
 def _reply_to(before, played, pv_after_played):

@@ -178,8 +178,11 @@ def test_a_knight_that_costs_them_a_rook_was_not_lost():
         row(16, "Rxc5", second, ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5", "Bxe5", "Qb3", "O-O"])], "white")
     assert said["words"] == [
         "You were winning this game, and it got away.",
+        # "Bxc5 takes your rook" is true of one move, and the line wins it
+        # back (17.Bxa8 Qxa8): line_balance says NOT_LOST, so the next reason
+        # the card's prover finds is the one given.
         "Nxe5 gave away most of your advantage, then Rxc5 turned the game their way. "
-        "Bxc5 takes your rook on c5. Bf4 was better."]
+        "Bf4 was better \u2014 it attacks the knight on e5."]
     assert [m["san"] for m in said["moments"]] == ["Nxe5", "Rxc5"]
     assert said["about"] is None and said["closing"].startswith("In your next game")
 
@@ -214,3 +217,29 @@ def test_what_the_lesson_is_about_travels_with_it(lesson, about):
     said = opening({**EMPTY, "events": [slip(3, "Qxe5+", "Nxe5", QUEEN_GIVEN)]},
                    [row(3, "Qxe5+", QUEEN_GIVEN, line)], "white")
     assert said["about"] == about
+
+
+@pytest.mark.parametrize("text, taken", [
+    ("Bxc5 takes your rook on c5.", [(chess.ROOK, chess.C5)]),
+    ("Your knight on f6 was attacked, and it still is: exf6 takes it.", [(chess.KNIGHT, chess.F6)]),
+    ("it attacks the bishop on c5 and the knight on e5 at once",
+     [(chess.BISHOP, chess.C5), (chess.KNIGHT, chess.E5)]),
+    ("Then Nd5 attacks your queen on c7, and it has nowhere safe to go.", [(chess.QUEEN, chess.C7)]),
+    # A pawn, a move, or nothing changing hands is not a piece claim.
+    ("Your queen was guarding the pawn on e4. Now Qxe4+ takes it.", []),
+    ("Now f5 attacks your knight, so you lose a move saving it.", []),
+    ("it attacks the knight on e4", []),
+])
+def test_only_the_piece_said_to_change_hands_is_checked(text, taken):
+    from services.game_opening_words import _taken
+    assert _taken(text) == taken
+
+
+def test_a_piece_the_line_wins_back_is_not_the_reason():
+    """Release-68 review: "Bxc5 takes your rook on c5" is true of one move, and
+    17.Bxa8 Qxa8 wins it back. line_balance: NOT_LOST, so it is not said."""
+    from services.game_opening_words import _holds
+    from services.line_balance import NOT_LOST
+    fen = "r2qk2r/4bppp/5n2/1Rp1n3/8/P2P2P1/4PPBP/2BQ1RK1 w kq - 0 16"
+    row = {"pv_after_played": ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5", "Bxe5", "Qb3", "O-O"]}
+    assert _holds(fen, "Rxc5", "Bf4", row, {"played": "Bxc5 takes your rook on c5."}) == NOT_LOST

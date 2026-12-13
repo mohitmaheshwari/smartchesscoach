@@ -16,12 +16,13 @@ does instead of being handed a bare "X was better."
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import chess
 
 from services.game_story_plan import choose_events, event_text
-from services.line_balance import piece_lost, taken_for_nothing
+from services.line_balance import CANNOT_TELL, LOST, lost_or_not, piece_lost, taken_for_nothing
 
 WINNING = 300
 EDGE = 150
@@ -127,19 +128,89 @@ def _my_mistake(e: Mapping[str, Any], row: Mapping[str, Any]) -> Tuple[str, str]
     return "move", f"{said} {_better_sentence(e, row, best)}"
 
 
+# A reason that says or implies a piece changes hands: it must hold over the
+# whole stored line, not just its first capture (services.line_balance).
+_MENTION = re.compile(r"\b(pawn|knight|bishop|rook|queen)s?(?: on ([a-h][1-8]))?\b")
+# A verb that moves a piece from one side to the other, and what follows it.
+_VERB = re.compile(r"\b(?:takes?|taken|taking|wins?|won|winning|loses?|lost|trap(?:s|ped)?|forks?|forking)"
+                   r"\b ?(?:(?:your|the|their|a|an|both) )?")
+# Said after the piece it is about: "...your knight, and it has nowhere safe to go".
+_AFTER_IT = re.compile(r"nowhere safe|at once|can only save")
+_TYPES = {"knight": chess.KNIGHT, "bishop": chess.BISHOP, "rook": chess.ROOK, "queen": chess.QUEEN}
+_OK = "ok"
+
+
+def _taken(text: str) -> List[Tuple[int, Optional[int]]]:
+    """(piece type, square or None) of each piece the text says may change
+    hands (both, for a fork); empty when what it says is taken is a pawn, a
+    move, or nothing."""
+    found = []
+    for verb in _VERB.finditer(text):
+        rest = text[verb.end():]
+        if re.match(r"it\b", rest):
+            before = list(_MENTION.finditer(text[:verb.start()]))
+            if before:
+                found.append(before[-1])
+            continue
+        after = _MENTION.match(rest)
+        if after:
+            found.append(after)
+    for cue in _AFTER_IT.finditer(text):
+        found.extend(m for m in _MENTION.finditer(text[:cue.start()]) if m.group(1) != "pawn")
+    return [(_TYPES[m.group(1)], chess.parse_square(m.group(2)) if m.group(2) else None)
+            for m in found if m.group(1) != "pawn"]
+
+
+def _holds(fen: str, san: str, best: str, row: Mapping[str, Any], reason: Mapping[str, Any]) -> str:
+    """_OK, or line_balance's NOT_LOST / CANNOT_TELL for the piece the reason
+    says is taken. The capture is found in the stored line: ours after the
+    better move, theirs after the move played."""
+    text = " ".join(str(reason.get(k) or "") for k in ("played", "better", "then"))
+    claims = _taken(text)
+    if not claims:
+        return _OK
+    theirs = bool(reason.get("played"))
+    line = ([san, *(row.get("pv_after_played") or [])] if theirs
+            else [best, *(row.get("pv_after_best") or [])])
+    try:
+        board = chess.Board(fen)
+        for i, move_san in enumerate(line):
+            move = board.parse_san(str(move_san))
+            ours_to_move = i % 2 == 1 if theirs else i % 2 == 0
+            taken = board.piece_at(move.to_square)
+            if ours_to_move and taken is not None and any(
+                    taken.piece_type == kind and (square is None or move.to_square == square)
+                    for kind, square in claims):
+                verdict = lost_or_not(fen, line, i)[0]
+                return _OK if verdict == LOST else verdict
+            board.push(move)
+    except ValueError:
+        pass
+    return CANNOT_TELL
+
+
 def _card_reason(e: Mapping[str, Any], row: Mapping[str, Any], best: str) -> Optional[Dict[str, Any]]:
-    """The reason the review card for this move proves, from its stored lines."""
+    """The first reason the review card's prover finds that also holds over
+    the whole stored line. A piece "taken" that the line gives back is passed
+    over for the next reason; one the line cannot settle ends the search, and
+    the student is asked instead."""
     if not e.get("fen_before"):
         return None
-    from services.card_reason import real_reason
+    from services.card_reason import reasons
 
     row = row if row.get("move") == e.get("san") else {}
+    fen, san = str(e["fen_before"]), str(e["san"])
     try:
-        return real_reason(str(e["fen_before"]), str(e["san"]), best,
-                           list(row.get("pv_after_played") or []),
-                           list(row.get("pv_after_best") or []))
+        for reason in reasons(fen, san, best, list(row.get("pv_after_played") or []),
+                              list(row.get("pv_after_best") or [])):
+            verdict = _holds(fen, san, best, row, reason)
+            if verdict == _OK:
+                return reason
+            if verdict == CANNOT_TELL:
+                return None
     except (ValueError, KeyError, AttributeError):
         return None
+    return None
 
 
 def _better_sentence(e: Mapping[str, Any], row: Mapping[str, Any], best: str,
