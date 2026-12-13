@@ -4801,6 +4801,9 @@ async def generate_game_decryption_v5(
                         # caption about a mate the opponent delivers.
                         "mate_threat_evidence": (caption_facts or {}).get(
                             "mate_threat_evidence"),
+                        # A named trap's own line, replayed to checkmate.
+                        "trap_line_mate": bool(
+                            ((trap_record or {}).get("lesson") or {}).get("ends_in_mate")),
                     }
                     if _vc(_final_cap, _vfacts):
                         _safe, _ = _t23(caption_facts or {}, flagged_mistake=True)
