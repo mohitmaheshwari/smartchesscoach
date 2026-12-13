@@ -7702,7 +7702,7 @@ def _say_the_plan_is_blocked(blocked, mover_is_user):
 # -- drawn with nothing said about it. On Mohit's Bd3 card that was the
 # last gap: seven arrows through to Nxh1, six steps, and the sentence
 # naming the fork landed inside the overlap only by luck.
-def describe_line_steps(fen_before, first_san, line, max_steps=8):
+def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=None):
     """Turn an engine line into one short sentence per move.
 
     Mohit 2026-10-08, looking at a five-arrow board: "can we write short
@@ -7722,6 +7722,10 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8):
     paints that square red, because Mohit's other half of the same note was
     "the piece that is under attack should have a red background or something,
     so we see that this is gone".
+
+    Castling is said as castling, not as a king move ("King goes to g1"):
+    "You castle." / "They castle." when mover_is_user says whose card this is
+    (the first move's side), else "White castles." / "Black castles.".
 
     Returns a list of dicts: san, text, from, to, captured_square, side.
     """
@@ -7763,7 +7767,13 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8):
         after = board.copy()
         after.push(move)
 
-        if after.is_checkmate():
+        if board.is_castling(move) and not after.is_checkmate():
+            if mover_is_user is None:
+                text = f"{'White' if piece.color == chess.WHITE else 'Black'} castles."
+            else:
+                text = ("You castle." if (piece.color == mover) == bool(mover_is_user)
+                        else "They castle.")
+        elif after.is_checkmate():
             text = f"{word} mates on {square}."
         elif sacrifice:
             text = f"{word} gives itself up on {square}."
