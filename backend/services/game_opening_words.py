@@ -16,12 +16,13 @@ does instead of being handed a bare "X was better."
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import chess
 
 from services.game_story_plan import choose_events, event_text
-from services.line_balance import piece_lost, taken_for_nothing
+from services.line_balance import CANNOT_TELL, LOST, lost_or_not, piece_lost, taken_for_nothing
 
 WINNING = 300
 EDGE = 150
@@ -37,11 +38,13 @@ _NEXT_TIME = {
     "rook": "Before you move, check that your rook has a safe square.",
     "check": "Before you move, look at every check they have.",
     "missed_mate": "When you attack, look at every check first.",
+    "their_mistake": "When they go wrong, look at every check and capture you have.",
 }
 # What each lesson is about, in the names the student's focus goes by, so that
 # a page with both can tell whether they are one piece of advice or two.
 _ABOUT = {"piece": "piece_safety", "queen": "piece_safety", "rook": "piece_safety",
-          "mate": "king_safety", "check": "king_safety", "missed_mate": "missed_tactic"}
+          "mate": "king_safety", "check": "king_safety", "missed_mate": "missed_tactic",
+          "their_mistake": "missed_tactic"}
 # Where nothing above was earned, the habit every coach starts with.
 _HABIT = "In your next game, look at every check and every capture before you move."
 _COUNT = ("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
@@ -127,19 +130,100 @@ def _my_mistake(e: Mapping[str, Any], row: Mapping[str, Any]) -> Tuple[str, str]
     return "move", f"{said} {_better_sentence(e, row, best)}"
 
 
+# A reason that says or implies a piece changes hands: it must hold over the
+# whole stored line, not just its first capture (services.line_balance).
+_MENTION = re.compile(r"\b(pawn|knight|bishop|rook|queen)s?(?: on ([a-h][1-8]))?\b")
+# A verb that moves a piece from one side to the other, and what follows it.
+_VERB = re.compile(r"\b(?:takes?|taken|taking|wins?|won|winning|loses?|lost|trap(?:s|ped)?|forks?|forking)"
+                   r"\b ?(?:(?:your|the|their|a|an|both) )?")
+# Said after the piece it is about: "...your knight, and it has nowhere safe to go".
+_AFTER_IT = re.compile(r"nowhere safe|at once|at the same time|can only save|save both")
+_TYPES = {"knight": chess.KNIGHT, "bishop": chess.BISHOP, "rook": chess.ROOK, "queen": chess.QUEEN}
+_OK = "ok"
+
+
+def _taken(text: str) -> List[Tuple[int, Optional[int]]]:
+    """(piece type, square or None) of each piece the text says may change
+    hands (both, for a fork); empty when what it says is taken is a pawn, a
+    move, or nothing."""
+    found = []
+    for verb in _VERB.finditer(text):
+        rest = text[verb.end():]
+        if re.match(r"it\b", rest):
+            before = list(_MENTION.finditer(text[:verb.start()]))
+            if before:
+                found.append(before[-1])
+            continue
+        after = _MENTION.match(rest)
+        if after:
+            found.append(after)
+    for cue in _AFTER_IT.finditer(text):
+        # What is hit, not what hits it: from the last "attacks" before the cue.
+        head = text[:cue.start()]
+        hits = list(re.finditer(r"\battacks\b", head))
+        segment = head[hits[-1].end():] if hits else head
+        found.extend(m for m in _MENTION.finditer(segment) if m.group(1) != "pawn")
+    return [(_TYPES[m.group(1)], chess.parse_square(m.group(2)) if m.group(2) else None)
+            for m in found if m.group(1) != "pawn"]
+
+
+def _holds(fen: str, san: str, best: str, row: Mapping[str, Any], reason: Mapping[str, Any]) -> str:
+    """_OK, or line_balance's NOT_LOST / CANNOT_TELL for the piece the reason
+    says is taken. The capture is found in the stored line: ours after the
+    better move, theirs after the move played."""
+    text = " ".join(str(reason.get(k) or "") for k in ("played", "better", "then"))
+    claims = _taken(text)
+    if not claims:
+        return _OK
+    theirs = bool(reason.get("played"))
+    line = ([san, *(row.get("pv_after_played") or [])] if theirs
+            else [best, *(row.get("pv_after_best") or [])])
+    return _verdict(fen, line, claims, ours_first=not theirs)
+
+
+def _verdict(fen: str, line: Sequence[str], claims, ours_first: bool) -> str:
+    """_OK when the stored line leaves the claimed piece lost, else line_balance's
+    word for it. ours_first: the first move of `line` is the side that takes."""
+    theirs = not ours_first
+    try:
+        board = chess.Board(fen)
+        for i, move_san in enumerate(line):
+            move = board.parse_san(str(move_san))
+            ours_to_move = i % 2 == 1 if theirs else i % 2 == 0
+            taken = board.piece_at(move.to_square)
+            if ours_to_move and taken is not None and any(
+                    taken.piece_type == kind and (square is None or move.to_square == square)
+                    for kind, square in claims):
+                verdict = lost_or_not(fen, line, i)[0]
+                return _OK if verdict == LOST else verdict
+            board.push(move)
+    except ValueError:
+        pass
+    return CANNOT_TELL
+
+
 def _card_reason(e: Mapping[str, Any], row: Mapping[str, Any], best: str) -> Optional[Dict[str, Any]]:
-    """The reason the review card for this move proves, from its stored lines."""
+    """The first reason the review card's prover finds that also holds over
+    the whole stored line. A piece "taken" that the line gives back is passed
+    over for the next reason; one the line cannot settle ends the search, and
+    the student is asked instead."""
     if not e.get("fen_before"):
         return None
-    from services.card_reason import real_reason
+    from services.card_reason import reasons
 
     row = row if row.get("move") == e.get("san") else {}
+    fen, san = str(e["fen_before"]), str(e["san"])
     try:
-        return real_reason(str(e["fen_before"]), str(e["san"]), best,
-                           list(row.get("pv_after_played") or []),
-                           list(row.get("pv_after_best") or []))
+        for reason in reasons(fen, san, best, list(row.get("pv_after_played") or []),
+                              list(row.get("pv_after_best") or [])):
+            verdict = _holds(fen, san, best, row, reason)
+            if verdict == _OK:
+                return reason
+            if verdict == CANNOT_TELL:
+                return None
     except (ValueError, KeyError, AttributeError):
         return None
+    return None
 
 
 def _better_sentence(e: Mapping[str, Any], row: Mapping[str, Any], best: str,
@@ -171,7 +255,8 @@ def _what_it_did(e: Mapping[str, Any]) -> Optional[str]:
 
 
 def _their_mistake(e: Mapping[str, Any], answer_row: Mapping[str, Any], player_is_white: bool,
-                   row_before: Optional[Mapping[str, Any]] = None) -> str:
+                   row_before: Optional[Mapping[str, Any]] = None,
+                   game_after: Sequence[str] = ()) -> str:
     san, answer = e["san"], e.get("your_answer")
     ev = e.get("evidence") or {}
     info = answer_row.get("mate_info") if isinstance(answer_row.get("mate_info"), dict) else {}
@@ -189,8 +274,88 @@ def _their_mistake(e: Mapping[str, Any], answer_row: Mapping[str, Any], player_i
         won = _left_loose(e, str(answer), answer_row)
         if won:
             return f"{san} left their {won} loose, and you took it with {answer}."
-        return f"They went wrong with {san}, and you found {answer}."
+        # No line is stored after a move the engine itself would have played:
+        # what the game then did is the line.
+        why = _answer_reason(answer_row, str(answer), "pv_after_played", game_after)
+        return f"They went wrong with {san}, and you found {answer}." + (f" {why}" if why else "")
+    best = ev.get("your_best")
+    if best and answer and best != answer and answer_row.get("best_move") == best:
+        why = _answer_reason(answer_row, str(best), "pv_after_best")
+        if why:
+            return f"They went wrong with {san}, and {best} would have punished it. {why}"
+        # The student's own answer is a stored move like any other: the card
+        # prover's reason for the better one, held over the line.
+        reason = _card_reason({"fen_before": answer_row.get("fen_before"), "san": answer},
+                              answer_row, str(best))
+        if reason and reason.get("better"):
+            return (f"They went wrong with {san}, and {best} would have punished it "
+                    f"\u2014 {reason['better']}.")
+        return f"They went wrong with {san}. What could you have played instead of {answer}?"
     return f"They went wrong with {san}."
+
+
+def _answer_reason(row: Mapping[str, Any], move_san: str, line_key: str,
+                   game_after: Sequence[str] = ()) -> Optional[str]:
+    """What the student's answer (or the answer they missed) does, proved on
+    the board against every reply (position_reasons.explain_best_move), and,
+    where it says a piece is taken, held over the stored line (line_balance)."""
+    from services.position_reasons import explain_best_move
+
+    fen = str(row.get("fen_before") or "")
+    try:
+        board = chess.Board(fen)
+        move = board.parse_san(move_san)
+        said = explain_best_move(board, move)
+    except (ValueError, KeyError, AttributeError):
+        return None
+    if not said:
+        return None
+    claims = _taken(said)
+    after = list(row.get(line_key) or []) or list(game_after)
+    if claims and _verdict(fen, [move_san, *after], claims, ours_first=True) != _OK:
+        return None
+    return said
+
+
+def _game_after(move_evaluations: Sequence[Mapping[str, Any]], row: Mapping[str, Any],
+                plies: int = 12) -> List[str]:
+    """The moves the game went on with after `row`'s move. The stored rows may
+    hold one side only; the move between two of them is the one legal move
+    that leads from the first position to the next."""
+    rows = [m for m in move_evaluations or [] if m.get("fen_before") and m.get("move")]
+    start = next((i for i, m in enumerate(rows) if m is row), None)
+    if start is None:
+        return []
+    out: List[str] = []
+    try:
+        board = chess.Board(str(row["fen_before"]))
+        board.push_san(str(row["move"]))
+        for nxt in rows[start + 1:]:
+            target = str(nxt["fen_before"]).split(" ")[0]
+            if board.board_fen() != target:
+                step = _leads_to(board, target)
+                if step is None:
+                    break
+                out.append(board.san(step))
+                board.push(step)
+            out.append(board.san(board.parse_san(str(nxt["move"]))))
+            board.push_san(str(nxt["move"]))
+            if len(out) >= plies:
+                break
+    except (ValueError, KeyError):
+        pass
+    return out[:plies]
+
+
+def _leads_to(board: chess.Board, target: str) -> Optional[chess.Move]:
+    """The legal move from `board` that leaves the pieces as in `target`."""
+    for move in board.legal_moves:
+        board.push(move)
+        reached = board.board_fen() == target
+        board.pop()
+        if reached:
+            return move
+    return None
 
 
 def _left_loose(e: Mapping[str, Any], answer: str, row: Mapping[str, Any]) -> Optional[str]:
@@ -323,7 +488,8 @@ def opening(
         number = main.get("move_number")
         answer = next((r for (n, san), r in rows.items() if san == main.get("your_answer")
                        and n in (number, (number or 0) + 1)), {})
-        text = _their_mistake(main, answer, player_is_white, _row_before(main, rows))
+        text = _their_mistake(main, answer, player_is_white, _row_before(main, rows),
+                              _game_after(move_evaluations, answer))
         named = [(main, text)]
         own = _how_they_got_there(events, mine, main, row_of) if min(curve) <= -WINNING else None
         if own:
@@ -359,6 +525,9 @@ def opening(
     if lesson is None and kind is None:
         kind = _most_common_kind(mine, row_of)
         lesson = _NEXT_TIME.get(kind or "")
+    if lesson is None and main is not None and main.get("kind") == "their_mistake":
+        kind = "their_mistake"
+        lesson = _NEXT_TIME[kind]
     if lesson:
         words.append(lesson)
     elif len(words) < 2:

@@ -78,7 +78,12 @@ from services.severity import classify_severity_practical
 #
 # v15, 2026-12-13: the opening's "X was better" carries the reason the card
 # for that move proves, or asks the student what the better move does.
-SCHEMA_VERSION = "game_story.v15"
+#
+# v16, 2026-12-13: a reason that says a piece is taken holds only when
+# line_balance says the stored line leaves it lost; a game the opponent's
+# mistake decided says what the answer did (or what was missed) and ends on
+# a lesson.
+SCHEMA_VERSION = "game_story.v16"
 
 MAX_MOMENTS = 3          # the headline plus two
 MAX_SPANS = 2
