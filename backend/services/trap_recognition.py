@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import json
 import logging
+
+import chess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -122,6 +124,7 @@ def _load_traps() -> List[Dict[str, Any]]:
                     for step in (trap.get("defense_line") or [])
                     if (step.get("move") if isinstance(step, dict) else step)
                 ],
+                "safe_moves": [str(m) for m in trap.get("safe_moves") or [] if m],
             })
     _TRAPS_CACHE = flat
     logger.info(f"[trap] loaded {len(flat)} traps from {TRAPS_PATH.name}")
@@ -162,8 +165,111 @@ def detect_trap_setup(played_moves_san: List[str]) -> Optional[Dict[str, Any]]:
                     trap.get("defense_setup_moves") or []
                 ),
                 "defense_line": list(trap.get("defense_line") or []),
+                "safe_moves": list(trap.get("safe_moves") or []),
+                "setup_moves": list(trap.get("setup_moves") or []),
             }
     return None
+
+
+_PIECE = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
+          chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
+_WORTH = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 100}
+
+
+def _noun(board: chess.Board, square: int) -> str:
+    return f"{_PIECE[board.piece_type_at(square)]} on {chess.square_name(square)}"
+
+
+def _and(parts: List[str]) -> str:
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def trap_lesson(played_san: List[str], trap: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What the trap is, proved move by move on the board. Facts only.
+
+    The authored description says what kind of trap it is ("a cunning trap
+    where Black sacrifices a pawn to deliver checkmate!"). It does not say what
+    a student needs at the board: which piece is the bait and that nothing
+    guards it, what the answer to taking it attacks, how the line ends, and the
+    safe replies. Each of those is checked here, or left out.
+
+    None when the trap's first move is not a capture: then there is no bait.
+    """
+    line = list(trap.get("trap_line") or [])
+    if len(line) < 2:
+        return None
+    try:
+        board = chess.Board()
+        for san in played_san:
+            board.push_san(san)
+        after_setup = board.copy(stack=False)
+        grab = board.parse_san(line[0])
+    except ValueError:
+        return None
+    if not board.is_capture(grab) or board.is_en_passant(grab):
+        return None
+    victim, setter = board.turn, not board.turn
+    bait = grab.to_square
+    out: Dict[str, Any] = {
+        "bait": f"the {_noun(board, bait)}",
+        "bait_unguarded": not board.attackers(setter, bait),
+        "grab": board.san(grab),
+    }
+    board.push(grab)
+    try:
+        answer = board.parse_san(line[1])
+    except ValueError:
+        return None
+    out["answer"] = board.san(answer)
+    board.push(answer)
+    # What the answer goes after: the victim's pieces it now attacks that are
+    # not safe there (nothing guards them, or they are worth more than it).
+    hunter = board.piece_type_at(answer.to_square)
+    hits = []
+    for square in board.attacks(answer.to_square):
+        piece = board.piece_at(square)
+        if piece is None or piece.color != victim or piece.piece_type == chess.KING:
+            continue
+        if not board.attackers(victim, square) or _WORTH[piece.piece_type] > _WORTH[hunter]:
+            hits.append(square)
+    if hits:
+        hits.sort(key=lambda s: (s != grab.to_square, -_WORTH[board.piece_type_at(s)]))
+        # The card is read on the board before the bait is taken: the piece
+        # that takes it is not standing there yet, so it is named by what it did.
+        def name(s, whose):
+            if s == grab.to_square:
+                return f"that {_PIECE[board.piece_type_at(s)]}"
+            return f"{whose} {_noun(board, s)}"
+        out["hits_you"] = _and([name(s, "your") for s in hits])
+        out["hits_them"] = _and([name(s, "their") for s in hits])
+    # How the authored line ends, replayed: a mate is called a mate only when
+    # the last move really mates.
+    end = board.copy(stack=False)
+    try:
+        for san in line[2:]:
+            end.push_san(san)
+        out["ends_in_mate"] = end.is_checkmate() and end.turn == victim
+    except ValueError:
+        out["ends_in_mate"] = False
+    # The safe replies the trap's author listed, kept only if legal here.
+    safe = []
+    for san in [*(trap.get("defense_line") or [])[:1], *(trap.get("safe_moves") or [])]:
+        try:
+            move = after_setup.parse_san(san)
+        except ValueError:
+            continue
+        if move in [m for m, _ in safe]:
+            continue
+        if after_setup.is_castling(move):
+            words = "castle"
+        elif after_setup.is_capture(move):
+            words = f"take the {_PIECE[after_setup.piece_type_at(move.to_square)]} with {after_setup.san(move)}"
+        else:
+            words = f"play {after_setup.san(move)}"
+        safe.append((move, words))
+    if safe:
+        out["safe"] = " or ".join(words for _, words in safe[:2])
+    return out
 
 
 def detect_trap_defense_setup(
