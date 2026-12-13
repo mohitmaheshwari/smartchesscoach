@@ -539,6 +539,37 @@ def _late_lesson(gt, board, move, san, piece, is_user, *, opening, sees):
     return None
 
 
+def _their_check(board, san):
+    """The check they just gave, and what the student can really do about it."""
+    replies = list(board.legal_moves)
+    if len(replies) == 1:
+        return f"{san} is check. You have only one legal move: {board.san(replies[0])}."
+    checkers = board.checkers()
+    king_to, block, take, taken = [], [], [], ""
+    for reply in replies:
+        kind = board.piece_type_at(reply.from_square)
+        if reply.to_square in checkers or board.is_en_passant(reply):
+            taken = taken or P[board.piece_type_at(next(iter(checkers)))]
+            take.append(kind)
+        elif kind == chess.KING:
+            king_to.append(chess.square_name(reply.to_square))
+        else:
+            block.append(kind)
+
+    if not block and not take:
+        where = f" to {' or '.join(king_to)}" if len(king_to) < 3 else ""
+        return f"{san} is check. You have to move your king{where}."
+
+    def by(kinds):
+        return f" with your {P[kinds[0]]}" if len(set(kinds)) == 1 else ""
+    ways = (["move your king"] * bool(king_to) + [f"block{by(block)}"] * bool(block)
+            + [f"take the {taken}{by(take)}"] * bool(take))
+    if len(ways) == 1:
+        return f"{san} is check. You have to {ways[0]}."
+    return (f"{san} is check. You can {', '.join(ways[:-1])} or {ways[-1]}. "
+            "Look at each one before you pick.")
+
+
 def _good_caption(inp):
     """Good-move (cp<100) teaching caption + verify. Returns caption or None."""
     fb = inp.fen_before; san = inp.played_san
@@ -592,19 +623,26 @@ def _good_caption(inp):
             == str(san).replace("+", "").replace("#", "")
         )
         _in_check = b.is_check()
+        pc_type = b.piece_type_at(mv.from_square)
         _legal = b.legal_moves.count()
         if _in_check or _was_best or _legal <= 3:
-            if _in_check and _legal <= 3:
-                return ("good_forced_reply",
-                        f"You were in check with only {_legal} legal moves, and {san} "
-                        "is the best of them.")
-            if _in_check:
-                return ("good_answers_check",
-                        f"{san} answers the check, and it is the move to play here.")
             if _legal <= 3:
-                return ("good_forced_reply",
-                        f"With only {_legal} legal moves, {san} was close to forced "
-                        "and it is the right one.")
+                few = {2: "two", 3: "three"}.get(_legal)
+                if few is None:
+                    said = (f"You were in check, and {san} was your only legal move."
+                            if _in_check else f"{san} was your only legal move.")
+                else:
+                    said = (f"You were in check, with only {few} legal moves."
+                            if _in_check else f"You had only {few} legal moves.")
+                    said += (f" {san} was the best of them." if _was_best
+                             else f" You chose {san}.")
+                return ("good_forced_reply", said)
+            if _in_check:
+                how = ("moves your king out of check" if pc_type == chess.KING
+                       else "takes the piece that gave check" if mv.to_square in b.checkers()
+                       or b.is_en_passant(mv) else "blocks the check")
+                return ("good_answers_check", f"{san} {how}."
+                        + (" It was the best move." if _was_best else ""))
             return ("good_was_best",
                     f"{san} is the best move in this position.")
 
@@ -654,8 +692,8 @@ def _good_caption(inp):
         # move that attacks the king. Two of those shipped in a single game
         # (Qf8+, Qf4+). A check is the one opponent move a beginner MUST read,
         # so it is tested before every other category.
-        if b.gives_check(mv) and TSET.get("check"):
-            gt = "check"
+        if b.gives_check(mv) and not is_user:
+            return ("opp_check", _their_check(_after, san))
         elif st and TSET.get(st):
             gt = st
         elif pc and pc.piece_type == chess.PAWN:

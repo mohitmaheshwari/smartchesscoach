@@ -440,6 +440,8 @@ def _check_forced_reply(caption: str, facts: Dict[str, Any]) -> List[Dict[str, s
         return [{"check": "forced_reply",
                  "detail": "forced-reply claim could not be verified"}]
 
+    if base.legal_moves.count() == 1:
+        return []                        # the move played was itself the only one
     anchors = _forced_reply_anchors(caption, facts, base)
     if not anchors:
         return [{"check": "forced_reply",
@@ -1231,6 +1233,12 @@ def _check_mate(
     strict_v2: bool = False,
 ) -> List[Dict[str, str]]:
     if not _MATE_RX.search(caption):
+        return []
+    # A named trap whose own line was replayed to checkmate. The words must say
+    # it is the trap's line: every sentence that talks about mate names it.
+    if facts.get("trap_line_mate") and all(
+            "trap" in _sentence_around(caption, m.start()).lower()
+            for m in _MATE_RX.finditer(caption)):
         return []
 
     evidence = facts.get("mate_threat_evidence")

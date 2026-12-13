@@ -822,7 +822,10 @@ async def get_game_coach_review(game_id: str, user: User = Depends(get_current_u
     try:
         from services.fundamentals_evaluator import evaluate_fundamentals
 
-        # Build move history from evals
+        # Build move history from evals. A saved game's scores are White's
+        # side; the fundamentals read the student's.
+        from services.coach_game_scores import white_side
+
         move_history = []
         for e in evals:
             move_history.append({
@@ -830,8 +833,8 @@ async def get_game_coach_review(game_id: str, user: User = Depends(get_current_u
                 "by": "player" if e.get("is_user_move", True) else "coach",
                 "fen_before": e.get("fen_before", ""),
                 "fen_after": e.get("fen_after", ""),
-                "eval_before": (e.get("eval_before", 0) or 0) / 100 if e.get("eval_before") else None,
-                "eval_after": (e.get("eval_after", 0) or 0) / 100 if e.get("eval_after") else None,
+                "eval_before": white_side(e["eval_before"] / 100, user_color) if e.get("eval_before") else None,
+                "eval_after": white_side(e["eval_after"] / 100, user_color) if e.get("eval_after") else None,
             })
 
         # Evaluate at the end of each phase

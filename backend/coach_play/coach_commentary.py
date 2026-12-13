@@ -168,7 +168,12 @@ class CoachCommentary:
         
         # Flip eval_after to same perspective (it's opponent's turn now)
         eval_after = -eval_after
-        
+
+        # A finished game has nothing to score and comes back as zero, which
+        # made a checkmate look like the worst move of the game.
+        if chess.Board(fen_after).is_checkmate():
+            eval_after = 100.0
+
         # Calculate eval loss
         eval_loss = eval_before - eval_after
         if eval_loss < 0:

@@ -691,6 +691,7 @@ def _try_meta_pattern(
     if not fen_before or not user_move:
         return None
     try:
+        from services.coach_game_scores import white_side
         from services.meta_patterns import MetaContext, detect_meta_patterns
 
         extra_ctx = extra_ctx or {}
@@ -700,8 +701,9 @@ def _try_meta_pattern(
             fen_before=fen_before,
             user_move=user_move,
             best_move=best_move,
-            eval_before=eval_before,
-            eval_after=eval_after,
+            # These rules read the student's side ("you were winning").
+            eval_before=white_side(eval_before, user_color),
+            eval_after=white_side(eval_after, user_color),
             user_color=user_color,
             user_rating=user_rating,
             move_history=extra_ctx.get("move_history", []),
@@ -1067,8 +1069,13 @@ async def generate_move_feedback(
     # Extract data
     user_move = user_move_data.get("move", "")
     fen_before = user_move_data.get("fen_before", "")
-    eval_before = user_move_data.get("eval_before", 0)
-    eval_after = user_move_data.get("eval_after", 0)
+    # Everything that grades or explains the move below reads White's side. The
+    # stored scores are the student's, and so are the two readers that say so.
+    from services.coach_game_scores import student_scores, white_side
+
+    student_before, student_after = student_scores(user_move_data) or (0, 0)
+    eval_before = white_side(student_before, user_color)
+    eval_after = white_side(student_after, user_color)
     best_move = user_move_data.get("best_move", user_move)
     
     coach_move = coach_move_data.get("move", "") if coach_move_data else ""
@@ -1965,7 +1972,8 @@ async def generate_move_feedback(
     return MoveFeedback(
         user_move=user_move,
         user_move_quality=quality,
-        user_move_eval_change=(eval_after - eval_before) * 100,
+        # From the student's side: below zero is bad for them.
+        user_move_eval_change=(student_after - student_before) * 100,
         best_move=best_move,
         best_move_explanation=best_move_explanation,
         pv_after_best=user_move_data.get("pv_after_best", [])[:4],

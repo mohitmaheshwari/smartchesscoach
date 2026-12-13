@@ -23,15 +23,16 @@ def _as_decision(
 ) -> Dict[str, Any]:
     """One of the student's moves, read the way the second page reads its own;
     without a quality when its score cannot be trusted."""
+    from services.coach_game_scores import white_scores
     from services.realtime_coaching_feedback import _classify_move_quality
     from services.unified_pwc_coaching_2 import (
         _A_REAL_MISTAKE, _NO_REASON, UNIFIED_DECISION_SOURCE, plain_words,
     )
 
     nothing: Dict[str, Any] = {}
-    before, after = entry.get("eval_before"), entry.get("eval_after")
+    scores = white_scores(entry, color)
     fen, uci = entry.get("fen_before"), str(entry.get("uci") or "")
-    if before is None or after is None or not fen or not uci:
+    if scores is None or not fen or not uci:
         return nothing
     board = chess.Board(fen)
     move = chess.Move.from_uci(uci)
@@ -42,13 +43,11 @@ def _as_decision(
     ended.push(move)
     best = str(entry.get("best_move") or "")
     # Zero is also what a failed search and a finished game are given.
-    if ended.is_checkmate() or (float(after) == 0.0 and not ended.is_game_over()):
+    if ended.is_checkmate() or (scores[1] == 0.0 and not ended.is_game_over()):
         return nothing
     # The move that was best is nobody's mistake, whatever the two scores say.
-    side = -1 if color == "black" else 1
     evidence = {
-        "eval_before": side * float(before), "eval_after": side * float(after),
-        "best_move": best,
+        "eval_before": scores[0], "eval_after": scores[1], "best_move": best,
     }
     quality = "best" if best == played else _classify_move_quality(
         evidence["eval_before"], evidence["eval_after"], color, rating)
