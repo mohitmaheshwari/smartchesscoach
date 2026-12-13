@@ -407,6 +407,10 @@ class MoveInputs:
     # Immutable background evidence for the played and candidate branches.
     # The central pipeline validates its source fingerprint before use.
     candidate_caption_evidence: Optional[Dict[str, Any]] = None
+    # Every move the game played after this one, when the whole game is known
+    # (a finished game's review). None while a game is being played. Read only
+    # to say what the game did after a trap's bait was taken.
+    game_san_after: Optional[List[str]] = None
 
 
 @dataclass
@@ -3723,6 +3727,15 @@ def update_trap_recognition_state(
                     "user_is_victim": _step_user_is_victim,
                     "success_message": active_trap.get("success_message"),
                 }
+                if step_index == 0:
+                    # The bait is taken. The card teaches what that runs
+                    # into from the same facts the setup card proved, read
+                    # on the position before the grab.
+                    trap_record["bait_taken"] = True
+                    trap_record["grab_ply"] = len(played_san_so_far)
+                    trap_record["lesson"] = trap_lesson(
+                        played_san_so_far[:-1], active_trap)
+                    trap_record["trap"] = active_trap
                 active_trap_step_cursor = step_index + 1
                 if active_trap_step_cursor >= len(active_trap["trap_line"]):
                     active_trap = None
@@ -4769,6 +4782,8 @@ def apply_promotion_ladder_dispatch(
             # What the trap is, proved on the board (trap_recognition.trap_lesson).
             **{f"trap_{k}": v for k, v in ((trap_record or {}).get("lesson") or {}).items()},
             "trap_step_explanation": (trap_record or {}).get("step_explanation") or "",
+            "trap_outcome_kind": ((trap_record or {}).get("outcome") or {}).get("kind") or "",
+            "trap_outcome_move": ((trap_record or {}).get("outcome") or {}).get("move") or "",
 
             "opening_name": on,
             "opening_summary": (opening_record or {}).get("summary") or "",
@@ -8851,6 +8866,18 @@ def build_move_teaching_decision(
             active_trap_step_cursor=state.active_trap_step_cursor,
         )
     )
+
+    # What the game did after the bait was taken. Only a finished game's review
+    # knows the rest of the game; live coaching leaves it out.
+    if (trap_record and trap_record.get("bait_taken")
+            and inputs.game_san_after is not None):
+        try:
+            from services.trap_recognition import trap_outcome
+            trap_record["outcome"] = trap_outcome(
+                trap_record.get("trap") or {}, int(trap_record.get("grab_ply") or 0),
+                list(inputs.game_san_after))
+        except Exception as _to_exc:                       # noqa: BLE001
+            logger.info(f"[trap] outcome failed m{inputs.full_move_number}: {_to_exc}")
 
     # ─── 11. A9 promotion ladder dispatch ────────────────────────
     apply_promotion_ladder_dispatch(
