@@ -999,6 +999,35 @@ EXCHANGE_LOSS_THRESHOLD_CP = 50
 # Helpers (private — no chess judgment, just data)
 # ────────────────────────────────────────────────────────────────────
 
+
+def _fork_wins(board: "chess.Board", move: "chess.Move",
+               board_before: "chess.Board" = None, played: "chess.Move" = None,
+               line: Optional[List[str]] = None, targets: Optional[List[str]] = None) -> bool:
+    """The stored reply is a fork that wins material: the fork prover shows it
+    wins whatever the answer (position_reasons.is_proved_fork), or the stored
+    line really loses one of the forked pieces (line_balance.lost_or_not).
+    `board` is after the move played; `line` is the stored line after it."""
+    from services.line_balance import LOST, lost_or_not
+    from services.position_reasons import is_proved_fork
+
+    try:
+        if is_proved_fork(board, move):
+            return True
+        if board_before is None or played is None or not line or not targets:
+            return False
+        moves = [board_before.san(played), *[str(s) for s in line]]
+        squares = {chess.parse_square(sq) for sq in targets}
+        walk = board_before.copy(stack=False)
+        for i, san in enumerate(moves):
+            step = walk.parse_san(san)
+            if i % 2 == 1 and step.to_square in squares and walk.piece_at(step.to_square) is not None:
+                return lost_or_not(board_before.fen(), moves, i)[0] == LOST
+            walk.push(step)
+    except Exception:
+        return False
+    return False
+
+
 def _normalize_san(san: str) -> str:
     """Strip annotation suffixes (!, ?, +, #) so equality comparisons work."""
     return (san or "").rstrip("!?+#")
@@ -12194,8 +12223,15 @@ def extract_facts(
                                 name = PIECE_TYPE_NAMES.get(pc.piece_type, "piece")
                                 _targets.append((name, chess.SQUARE_NAMES[sq], val))
                 # Need 2+ targets to be a fork. Sort by value desc so
-                # the more impressive target is named first.
-                if len(_targets) >= 2:
+                # the more impressive target is named first. Two pieces
+                # attacked is not yet a fork: the card names one only when
+                # the fork prover shows it wins material whatever they
+                # reply (position_reasons.is_proved_fork). 5a26ab68: "Bd3
+                # allows Nc5 forking your queen on a4 and bishop on d3",
+                # and the stored line goes Nc5 Qc2, guarding the bishop.
+                if len(_targets) >= 2 and _fork_wins(
+                        board_after, opp_mv, board_before, played_move,
+                        list(pv_after_played or []), [t[1] for t in _targets if t[0] != "king"]):
                     _targets.sort(key=lambda t: -t[2])
                     opp_reply_creates_fork = True
                     fork_target_1 = _targets[0][0]
