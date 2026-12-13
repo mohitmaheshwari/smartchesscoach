@@ -31,11 +31,11 @@ _MENTION = re.compile(r"\b(pawn|knight|bishop|rook|queen)s?(?: on ([a-h][1-8]))?
 # A verb that moves a piece from one side to the other, and what follows it.
 _VERB = re.compile(
     r"\b(?:takes?|taken|taking|wins?|won|winning|loses?|lost|trap(?:s|ped)?|forks?|forking"
-    r"|hangs?|hanging)\b ?(?:(?:your|the|their|a|an|both|his|her) )?")
+    r"|hangs?|nothing is guarding|nothing guards|grab)\b ?(?:(?:your|the|their|a|an|both|his|her) )?")
 # Said after the piece it is about: "...your knight, and it has nowhere safe to go".
 # ("attacks the queen and the rook at once" is not one: two pieces attacked is
 # what the board shows, and the card says "fork" only when it is proved.)
-_AFTER_IT = re.compile(r"nowhere safe|can only save|save both"
+_AFTER_IT = re.compile(r"nowhere safe|can only save|save both|\bhanging\b|\bundefended\b"
                        r"|nothing guarding it|nothing guards it|is free|for free|for nothing")
 # "the exchange on c5 costs you a rook for a pawn", "leave them a knight down".
 _COSTS = re.compile(r"\b(?:costs?|leaves?) (you|them) (?:a |an |two )?(knight|bishop|rook|queen)s?\b")
@@ -175,8 +175,11 @@ def caption_holds(text: str, *, fen_before: str, played_san: str, best_san: Opti
     played_line = [played_san, *(pv_after_played or [])]
     best_line = ([best_san, *(pv_after_best or [])]
                  if best_san and best_san != played_san else [])
-    tries = {True: [(played_line, False)],
-             False: [(best_line, True), (played_line, True)]}
+    # A piece of theirs is taken by the move played when it is a capture
+    # ("Nxf6 wins the rook for nothing"), else after the better move.
+    theirs_first = [(played_line, True), (best_line, True)] if before.is_capture(played) \
+        else [(best_line, True), (played_line, True)]
+    tries = {True: [(played_line, False)], False: theirs_first}
     tries[None] = tries[True] + tries[False]
     worst: Tuple[str, Optional[Tuple[List[str], int]]] = (OK, None)
     for key, group in groups.items():
@@ -260,7 +263,8 @@ def _sentences(text: str) -> List[str]:
 # The words that call a piece free: the claim class this check guards.
 FREE = re.compile(
     r"free piece|nothing guard|for nothing|for free|nothing (?:can )?takes? (?:it )?back"
-    r"|nothing of (?:theirs|yours) guards|no defender|left hanging|\bhangs?\b|unguarded"
+    r"|nothing of (?:theirs|yours) guards|no defender|\bhang(?:s|ing)?\b|unguarded|undefended"
+    r"|nothing is guarding|\bgrab it\b"
     r"|\blets? \S+ (?:take|win) your|\btakes it\b|\bwins? (?:your|their|the) (?:knight|bishop|rook|queen)"
     r"|\b(?:costs?|leaves?) (?:you|them) (?:a |an |two )?(?:knight|bishop|rook|queen)",
     re.I)
@@ -268,7 +272,8 @@ FREE = re.compile(
 
 _UNEVEN_LESSON = "Before you take or leave a piece, count what you give and what you get back."
 # A lesson that only makes sense if the piece really was free.
-_FREE_LESSON = re.compile(r"nothing guarding them|no defender|nothing guards|nothing of theirs", re.I)
+_FREE_LESSON = re.compile(r"nothing guarding them|no defender|nothing guards|nothing of theirs"
+                          r"|undefended|pieces are guarded|leaves a piece", re.I)
 _SAID_BETTER = re.compile(r"^\S+ was (?:better|stronger)(?: here)?\.$")
 
 
@@ -332,6 +337,8 @@ def hold_caption(caption: Optional[str], *, fen_before: str, played_san: str,
             out.append(f"{reason['played']} {best_san} was better{than}.")
         else:
             out.append(f"{best_san} was better{than}. What does it do that {played_san} does not?")
+    # A lesson about free pieces, left after the free piece is gone, goes too.
+    out = [s for s in out if claims(s) or not _FREE_LESSON.search(s)]
     if lesson and _FREE_LESSON.search(lesson):
         lesson = _UNEVEN_LESSON if uneven else None
     return " ".join(out + ([lesson] if lesson else [])).strip()
