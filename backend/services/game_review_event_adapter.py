@@ -9,7 +9,7 @@ reasoning pipeline.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 from services.caption_pipeline import MoveTeachingDecision
@@ -483,6 +483,51 @@ def _cause_teaching(
     raise ReviewContractViolation("V2 cause teaching requires a supported cause")
 
 
+_TRAP_BAIT_PRINCIPLE = (
+    "When something is left unguarded this early, ask what the trap is "
+    "before you take it."
+)
+
+
+def _trap_bait_teaching(
+    decision: MoveTeachingDecision,
+    san: str,
+    practical: Optional[PracticalFrame],
+) -> Optional[Tuple[TeachingReference, Optional[PracticalFrame]]]:
+    """A move that took a named trap's bait is taught as the trap.
+
+    The card for that move (R_PROMOTED_trap_bait) already names the trap, says
+    what the answer attacks, what the game then did and the safe reply for next
+    time, all proved on the board (trap_recognition.trap_lesson / trap_outcome).
+    Without this the plan's moment read the same move as a generic capture
+    sequence: "Nxe5 began a series of captures that ended badly for you."
+    """
+    record = getattr(decision, "trap_record", None) or {}
+    lesson = record.get("lesson") or {}
+    caption = (decision.text.caption or "").strip()
+    if (not record.get("bait_taken") or not lesson.get("bait_was")
+            or "R_PROMOTED_trap_bait" not in (decision.text.rule_name or "")
+            or not caption):
+        return None
+    name = record.get("name") or "trap"
+    headline = (f"You took the bait in the {name}" if record.get("this_move_by_user")
+                else f"They took your bait in the {name}")
+    bait = str(lesson["bait_was"])
+    lead = f"{bait[:1].upper()}{bait[1:]} was left unguarded on purpose."
+    teaching = TeachingReference(
+        caption=caption,
+        principle=_TRAP_BAIT_PRINCIPLE,
+        visual=_visual(decision),
+        headline=headline,
+        practical_lead=lead,
+        cause_fingerprint=getattr(decision.cause, "fingerprint", "") or "",
+        # The card's own words are the reason; nothing to ask the engine for.
+        explain_from_engine=False,
+    )
+    frame = replace(practical, headline=headline, lead=lead) if practical else None
+    return teaching, frame
+
+
 def adapt_move_teaching_decision(
     decision: MoveTeachingDecision,
     context: MoveEventContext,
@@ -550,6 +595,9 @@ def adapt_move_teaching_decision(
                 principle=principle,
                 visual=_visual(decision),
             )
+        _trap = _trap_bait_teaching(decision, context.san, practical)
+        if _trap is not None:
+            teaching, practical = _trap[0], (_trap[1] or practical)
         reflection_eligible = bool(
             context.reflection_requested
             and surface != QualitySurface.DIAGNOSTIC
