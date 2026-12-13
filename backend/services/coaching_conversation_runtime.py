@@ -80,6 +80,10 @@ _CAUSE_TO_ENGLISH = {
     "thought_protected": "thinking a piece could not be taken when it could",
     "played_fast": "choosing a move before checking it",
     "chose_attack_over_safety": "attacking instead of dealing with a threat",
+    "took_free_material": "taking material that was left as a trap's bait",
+    "didnt_know_trap": "not knowing an opening trap",
+    "knew_trap_forgot": "forgetting an opening trap already known",
+    "saw_danger_took_anyway": "taking a trap's bait despite seeing the danger",
 }
 
 # The five answers in frontend/src/lib/coachingMotivations.js, word for word:

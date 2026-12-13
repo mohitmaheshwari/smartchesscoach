@@ -24,6 +24,25 @@ def _cause_context_tags(
     """Position-specific labels derived only from the typed cause contract."""
     if not isinstance(context, Mapping):
         return []
+    trap = context.get("trap_bait")
+    if isinstance(trap, Mapping):
+        # The student took a named trap's bait. The generic reasons ("I
+        # stopped counting before the final recapture") are not why: these
+        # four are, and they are shown on their own.
+        piece = str(trap.get("piece") or "").strip()
+        took = (f"I saw a free {piece} and took it" if piece
+                else "I saw something free and took it")
+        return [
+            {"id": tag_id.value, "label": label, "priority": priority,
+             "predicate_match": True, "exclusive": True}
+            for tag_id, label, priority in (
+                (QuickTagId.TOOK_FREE_MATERIAL, took, 24),
+                (QuickTagId.DIDNT_KNOW_TRAP, "I didn't know this trap", 23),
+                (QuickTagId.KNEW_TRAP_FORGOT, "I knew it but forgot", 22),
+                (QuickTagId.SAW_DANGER_TOOK_ANYWAY,
+                 "I saw the danger and took anyway", 21),
+            )
+        ]
     if context.get("kind") == "verified_stored_line":
         lesson_kind = str(context.get("lesson_kind") or "")
         labels = {
@@ -533,18 +552,29 @@ class QuickTagEngine:
         
         # A typed Review cause may relabel existing stable IDs and promote only
         # board-possible intentions. This remains the one option authority.
-        for contextual in _cause_context_tags(reflection_context):
-            candidate_tags = [
-                item for item in candidate_tags
-                if item["id"] != contextual["id"]
-            ]
-            candidate_tags.append(contextual)
+        contextual_tags = _cause_context_tags(reflection_context)
+        exclusive = [
+            {k: v for k, v in item.items() if k != "exclusive"}
+            for item in contextual_tags if item.get("exclusive")
+        ]
+        if exclusive:
+            candidate_tags = exclusive
+        else:
+            for contextual in contextual_tags:
+                candidate_tags = [
+                    item for item in candidate_tags
+                    if item["id"] != contextual["id"]
+                ]
+                candidate_tags.append(contextual)
 
         # 3. Sort by priority (descending)
         candidate_tags.sort(key=lambda x: x["priority"], reverse=True)
         
         # 4. Limit to max tags for this band
         max_tags = self.adaptive_config.get("max_quick_tags", 5)
+        if exclusive:
+            # The whole set, plus room for the two honest escapes.
+            max_tags = max(max_tags, len(exclusive) + 2)
         final_tags = candidate_tags[:max_tags]
         
         if not include_honest_escapes:

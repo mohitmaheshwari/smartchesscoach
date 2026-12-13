@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
-from typing import Any, Dict, Mapping, Sequence
+from typing import Any, Dict, Mapping, Optional, Sequence
 
 from services.game_review_contracts import (
     PlayerReflection,
@@ -28,6 +28,7 @@ def _stable_id(prefix: str, parts: Sequence[str]) -> str:
 def build_reflection_prompt(
     event: TeachableEvent,
     quick_tag_result: Mapping[str, Any],
+    replies: Optional[Mapping[str, str]] = None,
 ) -> ReflectionPrompt:
     """Convert the existing backend quick-tag result; never parse caption prose."""
     if not isinstance(event, TeachableEvent):
@@ -52,6 +53,7 @@ def build_reflection_prompt(
                 option_id=str(option_id or ""),
                 label=str(label or ""),
                 diagnosis_tag=str(option_id or ""),
+                reply=str((replies or {}).get(str(option_id or "")) or ""),
             )
         )
 
@@ -110,6 +112,32 @@ def build_pic_simple_hang_reflection_prompt(
     return build_reflection_prompt(event, quick_tags)
 
 
+def _trap_bait_piece(event: TeachableEvent) -> Optional[str]:
+    """The piece the student's own move took as a trap's bait.
+
+    Set by game_review_event_adapter._trap_bait_teaching from the proved
+    trap lesson; this service reads no board.
+    """
+    teaching = event.teaching
+    if teaching.moment_kind != "trap_walked_into":
+        return None
+    return teaching.trap_bait_piece or None
+
+
+def _trap_replies(piece: str) -> Dict[str, str]:
+    """What the coach says back to each trap answer. True for any trap's bait."""
+    return {
+        "took_free_material": (
+            f"That is what the trap counts on: the {piece} was left there for you to take."),
+        "didnt_know_trap": (
+            f"Now you have seen it. Next time, a free {piece} this early is the warning."),
+        "knew_trap_forgot": (
+            f"Then let the free {piece} be the reminder: ask why it was left unguarded."),
+        "saw_danger_took_anyway": (
+            f"Then trust that feeling next time and leave the {piece} alone."),
+    }
+
+
 def build_review_event_reflection_prompt(
     event: TeachableEvent,
     *,
@@ -136,6 +164,12 @@ def build_review_event_reflection_prompt(
         )
     from quick_tag_registry import generate_quick_tags
 
+    context = dict(event.cause.contract_dict())
+    replies: Dict[str, str] = {}
+    trap_piece = _trap_bait_piece(event)
+    if trap_piece:
+        context["trap_bait"] = {"piece": trap_piece}
+        replies = _trap_replies(trap_piece)
     quick_tags = generate_quick_tags(
         fen_before=fen_before,
         user_move=user_move,
@@ -145,9 +179,9 @@ def build_review_event_reflection_prompt(
         cp_loss=float(cp_loss),
         move_number=int(move_number),
         include_honest_escapes=True,
-        reflection_context=event.cause.contract_dict(),
+        reflection_context=context,
     )
-    return build_reflection_prompt(event, quick_tags)
+    return build_reflection_prompt(event, quick_tags, replies)
 
 
 def build_event_reflection_document(
