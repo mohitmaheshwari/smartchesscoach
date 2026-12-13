@@ -3654,7 +3654,7 @@ def update_trap_recognition_state(
     # Lazy import to avoid hot import on every call when no traps are
     # configured.
     try:
-        from services.trap_recognition import detect_trap_setup, match_trap_line_step
+        from services.trap_recognition import detect_trap_setup, match_trap_line_step, trap_lesson
     except Exception:
         return (None, active_trap, active_trap_setup_completed_by_user, active_trap_step_cursor)
 
@@ -3691,6 +3691,7 @@ def update_trap_recognition_state(
                     "trap_color": hit.get("trap_color"),
                     "user_is_victim": _user_is_victim,
                     "success_message": hit.get("success_message"),
+                    "lesson": trap_lesson(played_san_so_far, hit),
                 }
         else:
             step_index = active_trap_step_cursor
@@ -4765,6 +4766,8 @@ def apply_promotion_ladder_dispatch(
             # rook' caption. Game 65650b2b m6 Qf3: trap state active but
             # the winning move taught nothing.
             "trap_step_label": (trap_record or {}).get("step_label") or "",
+            # What the trap is, proved on the board (trap_recognition.trap_lesson).
+            **{f"trap_{k}": v for k, v in ((trap_record or {}).get("lesson") or {}).items()},
             "trap_step_explanation": (trap_record or {}).get("step_explanation") or "",
 
             "opening_name": on,
@@ -9703,6 +9706,10 @@ def build_move_teaching_decision(
             "opp_unsafe_recapture_pawn_fork_proof": caption_facts.get(
                 "opp_unsafe_recapture_pawn_fork_proof"
             ),
+            # A named trap's own line, replayed to checkmate: what a player
+            # who falls for it gets, said as the trap, not as the engine's line.
+            "trap_line_mate": bool(
+                ((trap_record or {}).get("lesson") or {}).get("ends_in_mate")),
         }
         def _verify_final(text: str):
             return _stage4_verify(text, _stage4_facts, strict_v2=True)

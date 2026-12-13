@@ -1234,6 +1234,12 @@ def _check_mate(
 ) -> List[Dict[str, str]]:
     if not _MATE_RX.search(caption):
         return []
+    # A named trap whose own line was replayed to checkmate. The words must say
+    # it is the trap's line: every sentence that talks about mate names it.
+    if facts.get("trap_line_mate") and all(
+            "trap" in _sentence_around(caption, m.start()).lower()
+            for m in _MATE_RX.finditer(caption)):
+        return []
 
     evidence = facts.get("mate_threat_evidence")
     transition = evidence.get("transition") if isinstance(evidence, dict) else None
