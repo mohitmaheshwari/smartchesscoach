@@ -1201,7 +1201,7 @@ def _cp_to_pieces(cp: int) -> str:
 
 
 def _hung_piece(row: Dict) -> str:
-    """The piece this move lost, when the board proves it, else "".
+    """The piece this move lost, when the board and the whole stored line prove it, else "".
 
     It used to be guessed from the notation: whichever kind of piece the better
     move would have used was taken to be the one lost. A game that lost a
@@ -1231,7 +1231,12 @@ def _hung_piece(row: Dict) -> str:
                 back = values.get(board.piece_type_at(answer.to_square), 0)
     except (ValueError, AssertionError):
         return ""
-    return names[lost] if values[lost] - won - back >= 2 else ""
+    if values[lost] - won - back < 2:
+        return ""
+    # And the whole stored line has to leave it lost, not just the first two
+    # moves (a51c794e 16.Rxc5: "You hung a rook", and 17.Bxa8 won a rook back).
+    from services.line_balance import piece_lost
+    return names[lost] if piece_lost(row["fen_before"], [row["san"], *line], 1) else ""
 
 
 def _get_phase(move_index: int) -> str:
