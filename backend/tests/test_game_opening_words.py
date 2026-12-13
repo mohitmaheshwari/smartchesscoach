@@ -243,3 +243,39 @@ def test_a_piece_the_line_wins_back_is_not_the_reason():
     fen = "r2qk2r/4bppp/5n2/1Rp1n3/8/P2P2P1/4PPBP/2BQ1RK1 w kq - 0 16"
     row = {"pv_after_played": ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5", "Bxe5", "Qb3", "O-O"]}
     assert _holds(fen, "Rxc5", "Bf4", row, {"played": "Bxc5 takes your rook on c5."}) == NOT_LOST
+
+
+# 290d8f46, a made-up test game: Black's student answers 20.Qxe4 with Bxe4.
+_GIFT_ROWS = [
+    {"move_number": 20, "move": "Bxe4", "best_move": "Bxe4", "pv_after_played": [],
+     "fen_before": "1k1r4/ppp1bpp1/6bp/8/4Q1P1/PB3N1P/1PP2P2/2K4R b - - 0 20"},
+    {"move_number": 21, "move": "Bxf3", "best_move": "Bxf3", "pv_after_played": [],
+     "fen_before": "1k1r4/ppp1bBp1/7p/8/4b1P1/P4N1P/1PP2P2/2K4R b - - 0 21"},
+    {"move_number": 22, "move": "Bg5+", "best_move": "Bh4", "pv_after_played": [],
+     "fen_before": "1k1r4/ppp1bBp1/7p/8/6P1/P4b1P/1PP2P2/2K1R3 b - - 1 22"},
+]
+
+
+def test_the_game_itself_fills_in_between_one_sides_stored_moves():
+    from services.game_opening_words import _game_after
+    assert _game_after(_GIFT_ROWS, _GIFT_ROWS[0]) == ["Bxf7", "Bxf3", "Re1", "Bg5+"]
+
+
+def test_what_the_students_answer_won_is_said_when_the_game_kept_it():
+    """No line is stored after a move the engine would have played itself;
+    the game's own moves are the line, and line_balance says the queen stayed won."""
+    from services.game_opening_words import _answer_reason, _game_after
+    said = _answer_reason(_GIFT_ROWS[0], "Bxe4", "pv_after_played",
+                          _game_after(_GIFT_ROWS, _GIFT_ROWS[0]))
+    assert said == "Your bishop takes the queen on e4, and nothing can take it back."
+
+
+def test_a_game_their_mistake_decided_ends_on_a_lesson():
+    gift = {"kind": "their_mistake", "move_number": 20, "san": "Qxe4", "side": "them",
+            "eval_before": -500, "eval_after": 400, "taken": True, "your_answer": "Bxe4",
+            "evidence": {"your_best": "Bxe4"}, "fen_before": ""}
+    said = opening({"outcome": "win", "curve": [0, -500, 400, 900], "events": [gift],
+                    "finish": {}}, _GIFT_ROWS, "black")
+    assert said["words"][1].startswith("They went wrong with Qxe4, and you found Bxe4.")
+    assert said["words"][-1] == "When they go wrong, look at every check and capture you have."
+    assert said["about"] == "missed_tactic"
