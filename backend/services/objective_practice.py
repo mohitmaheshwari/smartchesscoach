@@ -1460,6 +1460,23 @@ def _review_calls_it_a_fault(entry: Mapping[str, Any],
             or is_fault_grade(grade.severity_canonical))
 
 
+async def _from_a_variant(db, game_id: Any) -> bool:
+    """Racing Kings and the rest are not chess as the coach reads it, and an
+    engine run on one grades its moves as if they were (15 Dec 2026: every
+    page praised "Rxe3" from a Racing Kings game). The one check is
+    services/standard_chess. A game that cannot be read is not praised."""
+    from services.standard_chess import is_variant_game
+
+    try:
+        game = await db.games.find_one({"game_id": game_id},
+                                       {"_id": 0, "pgn": 1, "opening": 1})
+    except Exception as exc:
+        logger.warning("praise: game read failed (%s)", str(exc)[:120])
+        return True
+    # A coach game has no row here until it is kept, and is always chess.
+    return bool(game) and is_variant_game(game)
+
+
 async def engine_agrees_it_was_good(db, row: Mapping[str, Any]) -> bool:
     """Praise only a move the engine agrees was good.
 
@@ -1481,6 +1498,8 @@ async def engine_agrees_it_was_good(db, row: Mapping[str, Any]) -> bool:
 
     own = {"evaluation": row.get("execution_quality"), "cp_loss": row.get("cp_loss")}
     if own["evaluation"] is not None and not is_good_enough(own):
+        return False
+    if await _from_a_variant(db, row.get("game_id")):
         return False
     try:
         analysis = await db.game_analyses.find_one(

@@ -320,11 +320,21 @@ class _Analyses:
         return doc
 
 
+class _Games:
+    def __init__(self, by_id):
+        self._by_id = by_id
+
+    async def find_one(self, query, *_args, **_kwargs):
+        return self._by_id.get(query.get("game_id"))
+
+
 class _Db:
-    def __init__(self, observations, attempts=(), analyses=None, cards=None):
+    def __init__(self, observations, attempts=(), analyses=None, cards=None,
+                 games=None):
         self.move_observations = _Collection(list(observations))
         self.training_solve_attempts = _Collection(list(attempts))
         self.game_analyses = _Analyses(dict(analyses or {}), cards)
+        self.games = _Games(dict(games or {}))
 
 
 def _ds_row(game_id="g1", move_number=17):
@@ -806,6 +816,28 @@ async def test_a_true_best_move_is_still_praised_before_the_review_is_built():
         {"fen_before": PIECE_SAFETY_FEN, "evaluation": "best", "cp_loss": 0,
          "eval_before": 40, "eval_after": 40, "best_move": "Re3", "move": "Re3"}]})
     assert await recent_strengths(db, "user_x", limit=1)
+
+
+@pytest.mark.asyncio
+async def test_a_move_from_a_variant_game_is_never_praised():
+    """15 Dec 2026: every page praised Rxe3 from a Racing Kings game."""
+    row = {"fen_before": PIECE_SAFETY_FEN, "move_san": "Re3", "move_uci": "f3e3",
+           "game_id": "rk1", "move_number": 17,
+           "destination_safety_exact": {"outcome": "handled",
+                                        "moved_piece": "rook",
+                                        "destination": "e3"}}
+    analyses = {"rk1": [{"fen_before": PIECE_SAFETY_FEN, "evaluation": "best",
+                         "cp_loss": 0, "eval_before": 40, "eval_after": 40,
+                         "best_move": "Re3", "move": "Re3"}]}
+    racing = {"pgn": '[Event "Rated game"]\n[Variant "Racing Kings"]\n\n1. Be3 Be4 *'}
+    db = _Db([row], analyses=analyses, games={"rk1": racing})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+    labelled = {"opening": "Racing Kings - None", "pgn": ""}
+    db = _Db([row], analyses=analyses, games={"rk1": labelled})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+    standard = {"pgn": '[Event "Rated game"]\n\n1. e4 e5 *'}
+    db = _Db([row], analyses=analyses, games={"rk1": standard})
+    assert await recent_strengths(db, "user_x", limit=3)
 
 
 @pytest.mark.asyncio
