@@ -11,7 +11,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
-import { badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
+import { badgeDetail, badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
 import { thoughtReasons } from "../lib/thoughtReasons";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
@@ -2709,13 +2709,15 @@ const MoveCoachingCardV5 = ({
                     <span
                       key={i}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-meta font-medium ${bg}`}
-                      title={`${b.label} — ${b.subtype_short}${b.cp_loss ? ` (${b.cp_loss}cp lost)` : ""}`}
+                      title={b.label}
                     >
                       <span>{b.emoji}</span>
                       <span>{b.label}</span>
-                      {b.subtype_short && b.subtype_short.toLowerCase() !== (b.label || "").toLowerCase() && (
-                        <span className="opacity-70">· {b.subtype_short}</span>
-                      )}
+                      {/* Only a card's own reason carries a second half a student
+                          reads ("attack first"). The analysis tags ("seq. miscalc",
+                          "missed tactic", "4.0s") are our names for things, and the
+                          tester read them as internal text (2026-12-14). */}
+                      {badgeDetail(b) && <span className="opacity-70">· {badgeDetail(b)}</span>}
                     </span>
                   );
                 })}
