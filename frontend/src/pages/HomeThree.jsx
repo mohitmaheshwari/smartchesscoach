@@ -351,7 +351,7 @@ export default function HomeThree({ user }) {
                 <section id="coach-message" className="order-2 mt-12 scroll-mt-6 lg:order-1 lg:mt-10" data-testid="home-three-message">
                   <p className="cg-eyebrow">A message from your coach</p>
                   <div ref={seenRef} className="cg-coach-surface mt-2">
-                    <HomeConversation talk={data.conversation} answerPath="/home-2/talk/answer"
+                    <HomeConversation talk={data.conversation} answerPath="/home-2/talk/answer" surface="home_3"
                       onFirstTouch={onFirstTouch} onDone={() => {}} />
                   </div>
                 </section>
@@ -367,7 +367,7 @@ export default function HomeThree({ user }) {
                   until they follow that step. */}
               <div className="max-w-[52rem]">
                 <Fold title="This week's plan" testid="home-three-week" startOpen={false} everywhere>
-                  <CoachPlanCard />
+                  <CoachPlanCard oneStep />
                 </Fold>
               </div>
               {/* Folded too: its story lines name other ideas (a missed mate,

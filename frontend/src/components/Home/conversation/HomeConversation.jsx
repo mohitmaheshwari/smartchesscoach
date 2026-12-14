@@ -337,7 +337,7 @@ function played(turn, move) {
 }
 
 export default function HomeConversation({ talk, answerPath = "/home/conversation/answer",
-                                          onFirstTouch, onDone }) {
+                                          onFirstTouch, onDone, surface }) {
   const [talkTurns, setTurns] = useState(talk?.turns || []);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(null);
@@ -368,7 +368,8 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversation_id: talk.id, ...body }),
+        // `surface`: the page the talk is on, for coach memory's events.
+        body: JSON.stringify({ conversation_id: talk.id, ...body, ...(surface ? { surface } : {}) }),
       });
       if (!res.ok) throw new Error(String(res.status));
       const next = await res.json();
@@ -382,7 +383,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
     } finally {
       if (live.current) setBusy(false);
     }
-  }, [busy, talk, answerPath, onFirstTouch, onDone]);
+  }, [busy, talk, answerPath, onFirstTouch, onDone, surface]);
 
   /* Everything above the student's last answer is history; everything below
      it is still open. A moment and the question under it are one unit, so

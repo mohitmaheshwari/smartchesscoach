@@ -728,6 +728,14 @@ async def record_once(db, user_id: str, topic_key: str, event_type: str, surface
 # They never raise: not remembering is not a reason to stop talking.
 # --------------------------------------------------------------------------
 _HOME = "home_2"
+# The pages that hold this talk. Events carry the page the student was on; the
+# reflection's id keeps "home_2", the store's key for the answer.
+HOME_SURFACES = ("home_2", "home_3")
+
+
+def home_surface(surface: Any) -> str:
+    return surface if surface in HOME_SURFACES else _HOME
+
 # Any tapped answer's code (plan, missed, aim_take, missed_threat, saw, ...);
 # its meaning for the coach is answer_kind's. Typed words are never kept here.
 _ANSWER_CODE = re.compile(r"^[a-z_]{1,30}$")
@@ -774,7 +782,8 @@ async def _ensure_discovered(db, user_id: str, topic_key: str, surface: str,
 
 
 async def home_presented(db, user_id: str, conversation: Optional[Mapping[str, Any]],
-                         now: Optional[datetime] = None) -> None:
+                         now: Optional[datetime] = None, surface: str = _HOME) -> None:
+    surface = home_surface(surface)
     try:
         move = home_move_of((conversation or {}).get("id"))
         if not move:
@@ -784,21 +793,22 @@ async def home_presented(db, user_id: str, conversation: Optional[Mapping[str, A
             return
         now = now or datetime.now(timezone.utc)
         ref = move_ref(*move)
-        await _ensure_discovered(db, user_id, topic, _HOME, now, ref)
-        await record_once(db, user_id, topic, "presented", _HOME, ref=ref, now=now)
+        await _ensure_discovered(db, user_id, topic, surface, now, ref)
+        await record_once(db, user_id, topic, "presented", surface, ref=ref, now=now)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: presented not kept (%s)", str(exc)[:160])
 
 
 async def home_answered(db, user_id: str, payload: Mapping[str, Any],
                         turns: Sequence[Mapping[str, Any]],
-                        now: Optional[datetime] = None) -> None:
+                        now: Optional[datetime] = None, surface: str = _HOME) -> None:
     """What the answer endpoint actually did, as events:
       responded           always, pointing at the reflection_sessions row
       discussed           the coach replied
       advice_given        the reply said the habit (turn s1r)
       practice_assigned   the reply offered the lesson's game (turn s1p)
     """
+    surface = home_surface(surface)
     try:
         cid = payload.get("conversation_id")
         move = home_move_of(cid)
@@ -813,22 +823,22 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
             turn_id = _HOME_BOARD_ASK
         choice = str(payload.get("choice") or "")
         typed = bool(str(payload.get("said") or "").strip())
-        await _ensure_discovered(db, user_id, topic, _HOME, now, move_ref(*move))
+        await _ensure_discovered(db, user_id, topic, surface, now, move_ref(*move))
         # The same id home_two_student._remember keys the answer by.
-        await record(db, user_id, topic, "responded", _HOME, now=now,
+        await record(db, user_id, topic, "responded", surface, now=now,
                      ref={"kind": "reflection", "id": f"{_HOME}_{cid}_{turn_id}_{user_id}"},
                      answer=choice if (_ANSWER_CODE.match(choice) and not typed) else None)
         ref = move_ref(*move)
-        await record_once(db, user_id, topic, "discussed", _HOME, ref=ref, now=now)
+        await record_once(db, user_id, topic, "discussed", surface, ref=ref, now=now)
         ids = {str(t.get("id")) for t in turns}
         if _HOME_TEACH_TURN in ids:
-            await record_once(db, user_id, topic, "advice_given", _HOME, ref=ref, now=now)
+            await record_once(db, user_id, topic, "advice_given", surface, ref=ref, now=now)
         play = next((t for t in turns if str(t.get("id")) == _HOME_PLAY_TURN), None)
         if play:
             href = next((str(c.get("href") or "") for c in play.get("choices") or []
                          if c.get("id") == "play"), "")
             lesson = href.split("lesson=", 1)[1].split("&", 1)[0] if "lesson=" in href else ""
-            await record_once(db, user_id, topic, "practice_assigned", _HOME, now=now,
+            await record_once(db, user_id, topic, "practice_assigned", surface, now=now,
                               ref={"kind": "lesson", "id": lesson or topic})
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: answer not kept (%s)", str(exc)[:160])

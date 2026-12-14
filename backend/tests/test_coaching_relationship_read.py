@@ -178,6 +178,26 @@ async def test_home_answer_writes_what_happened_once(stubs):
     assert "seen" not in types          # only the page can say it was on screen
 
 
+
+@pytest.mark.asyncio
+async def test_home_3_events_say_home_3_and_the_answer_keeps_its_key(stubs):
+    # Answers on Home 3 go through Home 2's endpoint; the events must still
+    # say the page the student was on. Anything else falls back to home_2.
+    db = _DB()
+    stubs["moments"] = [{"game_id": "g1", "ply": 24, "pattern": "opponent_threats"}]
+    cid = "mine:g1:24"
+    await cr.home_presented(db, UID, {"id": cid}, now=T0, surface="home_3")
+    payload = {"conversation_id": cid, "turn_id": "s1q", "choice": "missed"}
+    await cr.home_answered(db, UID, payload, TURNS, now=T0 + timedelta(minutes=1), surface="home_3")
+    doc = db["coaching_topics"].docs[0]
+    by_type = {e["type"]: e for e in doc["events"]}
+    for kind in ("discovered", "presented", "responded", "discussed", "advice_given", "practice_assigned"):
+        assert by_type[kind]["surface"] == "home_3", kind
+    assert by_type["responded"]["ref"] == {"kind": "reflection", "id": f"home_2_{cid}_s1q_{UID}"}
+    db2 = _DB()
+    await cr.home_presented(db2, UID, {"id": cid}, now=T0, surface="anything")
+    assert {e["surface"] for e in db2["coaching_topics"].docs[0]["events"]} == {"home_2"}
+
 @pytest.mark.asyncio
 async def test_typed_answer_keeps_no_code_and_no_words(stubs):
     db = _DB()

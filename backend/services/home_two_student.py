@@ -502,12 +502,18 @@ def habit(one: Optional[Mapping[str, Any]]) -> str:
     """The habit behind this mistake. Public because Progress 2 says it in
     the same words rather than keeping a second copy (ad, 10 Dec).
 
-    In order: the mate his move allowed; the reason the review card proved
-    for this move (services/moment_reason); the detector's label, except a
-    label that names a tactic the board has not shown."""
+    In order: the mate his move allowed; a piece their last move attacked
+    that his move left to be won (when the piece he moved is safe); the reason
+    the review card proved for this move (services/moment_reason); the
+    detector's label, except a label that names a tactic the board has not
+    shown. One rule, the one the board proves (tester, 14 Dec: the reply gave
+    "look at what their last move went after" and "can anything take it where
+    it is going?" together, about a piece he had not moved)."""
     mate = (one or {}).get("mate") or None
     if mate:
         return BACK_RANK_TEACH if mate.get("back_rank") else MATE_TEACH
+    if not taker(one) and _ignored(one):
+        return TEACH["opponent_threats"]
     reason = (one or {}).get("reason") or None
     if reason and reason.get("habit"):
         return reason["habit"]
@@ -732,9 +738,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
         # Their last move had already made the threat; his move did not answer
         # it (section 23, threat awareness): the threat is shown on the board.
         return [mine,
-                {"id": "s1h", "kind": "say", "lines": [
-                    "That happens to all of us.",
-                    "Before you move, look at what their last move went after."]},
+                {"id": "s1h", "kind": "say", "lines": [HEARD["missed"]]},
                 shown] + _then_a_game([better(one), habit(one)], one)
 
     reason = (one or {}).get("reason") or None
