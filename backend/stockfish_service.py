@@ -1050,13 +1050,15 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
         excellent_moves = 0
         
         workers = STOCKFISH_PREFETCH_WORKERS if prefetch_workers is None else max(1, int(prefetch_workers))
+        prefetch_seconds = 0.0
         with StockfishEngine(path=ANALYSIS_STOCKFISH_PATH) as engine:
             if workers > 1:
                 _t0 = time.perf_counter()
                 engine = _PrefetchedEngine(
                     engine, _prefetch_positions(game, depth, workers, ANALYSIS_STOCKFISH_PATH, user_color))
+                prefetch_seconds = time.perf_counter() - _t0
                 logger.info("[prefetch] %d searches in %.1fs with %d engines (%s)",
-                            len(engine._table), time.perf_counter() - _t0, workers,
+                            len(engine._table), prefetch_seconds, workers,
                             ANALYSIS_STOCKFISH_PATH)
             board = game.board()
             prev_eval = 0
@@ -1511,6 +1513,11 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
 
         return {
             "success": True,
+            # How this game was searched. Stored with the analysis so the
+            # question "how many engines did a student's first game get?" is
+            # answered from the game itself, not from a container's env.
+            "engine_workers": workers,
+            "prefetch_seconds": round(prefetch_seconds, 2),
             "moves": [_serialize_move(m) for m in moves_analysis],
             # 2026-06-06: opponent mistake/blunder detail (best_move + PV),
             # kept separate from user `moves`. The V5 caption layer merges
