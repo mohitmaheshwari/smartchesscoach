@@ -506,7 +506,61 @@ async def talk(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
     turns = turns_for(one)
     if not turns:
         return None
-    return {"id": conversation_id(one), "mine": True, "turns": turns}
+    cid = conversation_id(one)
+    # What he has already answered today, said back in order, so a reload
+    # carries on from his answer instead of asking again (tester, 14 Dec).
+    for payload in await _answers_so_far(db, user_id, cid):
+        turns.extend(_reply(one, payload))
+    return {"id": cid, "mine": True, "turns": turns}
+
+
+async def _answers_so_far(db: Any, user_id: str, cid: str) -> List[Dict[str, Any]]:
+    try:
+        rows = await db.reflection_sessions.find(
+            {"user_id": user_id, "surface": SURFACE, "conversation_id": cid},
+            {"_id": 0, "payload": 1, "created_at": 1},
+        ).sort("created_at", 1).to_list(length=10)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("home_two_student: answers unread (%s)", str(exc)[:160])
+        return []
+    return [r["payload"] for r in rows if isinstance(r.get("payload"), Mapping)]
+
+
+async def _remember(db: Any, user_id: str, one: Mapping[str, Any],
+                    cid: str, payload: Mapping[str, Any]) -> None:
+    """His answer, in the store every coaching answer already goes to
+    (`reflection_sessions`, the same kind and shape as progress_two.save_said),
+    keyed by the talk and the question so answering twice keeps one row."""
+    from datetime import datetime, timezone
+
+    from services.coaching_conversation_runtime import REFLECTION_KIND
+
+    turn_id = str(payload.get("turn_id") or "")
+    keep = {k: payload[k] for k in ("turn_id", "choice", "said", "move", "move_san")
+            if payload.get(k) not in (None, "")}
+    said = str(keep.get("said") or "")[:2000]
+    if said:
+        keep["said"] = said
+    mode = "typed" if said else ("board" if keep.get("move") else "tapped")
+    now = datetime.now(timezone.utc)
+    try:
+        await db.reflection_sessions.update_one(
+            {"reflection_id": f"{SURFACE}_{cid}_{turn_id}_{user_id}"},
+            {"$set": {"reflection_id": f"{SURFACE}_{cid}_{turn_id}_{user_id}",
+                      "reflection_kind": REFLECTION_KIND, "surface": SURFACE,
+                      "user_id": user_id, "conversation_id": cid, "payload": keep,
+                      "updated_at": now, "insight": turn_id,
+                      "answer": said or keep.get("move_san") or _label(str(keep.get("choice") or "")),
+                      "coaching": {"about": f"the move {((one.get('played') or {}).get('san'))}",
+                                   "position_fen": str(one.get("fen") or ""),
+                                   "input_mode": mode,
+                                   "student_option": said or str(keep.get("choice") or keep.get("move") or "")}},
+             "$setOnInsert": {"created_at": now}},
+            upsert=True,
+        )
+    except Exception as exc:                                   # noqa: BLE001
+        # Not remembering is not a reason to stop talking.
+        logger.warning("home_two_student: answer not kept (%s)", str(exc)[:160])
 
 
 async def _the_moment_again(db: Any, user_id: str, conversation: Any) -> Optional[Dict[str, Any]]:
@@ -535,12 +589,23 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
     if turn_id not in (ASK, AGAIN, BOARD_ASK):
         return {"turns": []}
     one = await _the_moment_again(db, user_id, payload.get("conversation_id"))
+    turns = _reply(one, {**payload, "turn_id": turn_id})
+    if turns and one:
+        await _remember(db, user_id, one, str(payload.get("conversation_id")),
+                        {**payload, "turn_id": turn_id})
+    return {"turns": turns}
+
+
+def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """What the coach says back to one answer. Pure, so a saved answer gets
+    the same reply after a reload as it got when it was given."""
+    turn_id = str(payload.get("turn_id") or "")
     if turn_id == ASK:
-        return {"turns": reply_turns(one, str(payload.get("choice") or ""),
-                                     str(payload.get("said") or "").strip())}
+        return reply_turns(one, str(payload.get("choice") or ""),
+                           str(payload.get("said") or "").strip())
     # The second step of the two replies that have one. Nothing to say to an
     # answer that did not arrive, so the talk waits rather than moving on.
-    return {"turns": after_the_second_question(one, turn_id, payload) or []}
+    return after_the_second_question(one, turn_id, payload) or []
 
 
 def _mate_answer(one: Mapping[str, Any], mate: Mapping[str, Any],
