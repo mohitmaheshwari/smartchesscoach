@@ -205,6 +205,34 @@ def test_v2_a_move_we_cannot_grade_moves_on(monkeypatch, counted):
     assert not ds.read_session(saved)["per_concept"], "an ungraded answer says nothing about him"
 
 
+def test_v2_a_wrong_answer_returns_the_right_move_and_saves_what_was_shown(monkeypatch, counted):
+    # The page draws an arrow for the right move after a miss: it comes from
+    # the stored solution line, never from the browser parsing words.
+    doc = {"puzzle_id": "x", "concept": "fork", "tier": "mid", "fen": START, "moves": ["e2e4"],
+           "grade_version": ds.DIAGNOSTIC_GRADE_VERSION, "multipv": [{"move_uci": "e2e4", "eval_cp": 30}]}
+    doc["step_grades"] = [{"step": 0, "fen": START, "solution_uci": "e2e4", "solution_eval_cp": 30,
+                           "grade_by_uci": {"e2e4": {"eval_after_cp": 30, "verdict": "UNDERSTOOD", "cp_loss": 0},
+                                            "a2a3": {"eval_after_cp": -40, "verdict": "MISSING", "cp_loss": 70}}}]
+    doc["grade_fingerprint"] = ds.diagnostic_grade_fingerprint(doc)
+    session = _v2(concept_order=list(ds.CONCEPT_PRIORITY), concept_progress={}, used_puzzle_ids=["x"],
+                  current={"puzzle_id": "x", "concept": "fork", "tier": "mid", "fen_current": START})
+    db = _DB(session)
+    db.diagnostic_pool = _One(doc)
+
+    async def another(concept, tier, used):
+        return {**doc, "puzzle_id": "y"}
+
+    monkeypatch.setattr(routes, "_v2_pick_puzzle", another)
+    out = _call(monkeypatch, db, routes._v2_record_attempt(
+        "u1", session, routes.AttemptRequest(puzzle_id="x", user_move_san="a3", elapsed_s=12.5)))
+    assert out["verdict"] == "MISSING"
+    assert out["best_move_san"] == "e4" and out["best_move_uci"] == "e2e4"
+    saved = db.diagnostic_sessions.docs[0]["attempts"][0]
+    assert saved["fen_shown"] == START and saved["elapsed_s"] == 12.5
+    assert saved["user_move_san"] == "a3" and saved["attempted_at"]
+    assert counted == [], "one miss is not a weakness"
+
+
 def test_v2_an_illegal_move_is_still_refused(monkeypatch):
     session = _v2(current={"puzzle_id": "x", "concept": "fork", "tier": "mid", "fen_current": START})
     db = _DB(session)
