@@ -1404,6 +1404,62 @@ def _same_position(a: Any, b: Any) -> bool:
             and a.split(" ")[:4] == b.split(" ")[:4])
 
 
+_CARD_GRADES = ("severity", "severity_canonical")
+# Behind by this much (in the stored engine units) the game is long lost, and
+# the numbers no longer tell a good move from a bad one: 42.Kf3, which walks
+# into mate, read about as lost as the best move did.
+LOST_ALREADY = -900
+
+
+def _student_side(value: Any, fen: Any) -> Optional[float]:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    to_move = str(fen or "").split(" ")[1:2]
+    return number if to_move == ["w"] else -number
+
+
+def _review_calls_it_a_fault(entry: Mapping[str, Any],
+                             row: Mapping[str, Any]) -> bool:
+    """The grade the game review would give this move, from the stored engine
+    numbers, by the review's own grader. Used when the review has not been
+    built yet. It knows what the raw drop does not: walking into a forced mate
+    is a blunder even when both scores already read as lost."""
+    import chess
+
+    from services.caption_pipeline import compute_severity_for_move
+    from services.severity import is_fault_grade
+
+    try:
+        board = chess.Board(str(row.get("fen_before")))
+        move = (chess.Move.from_uci(str(row["move_uci"]).lower())
+                if row.get("move_uci") else board.parse_san(str(entry.get("move"))))
+        white = board.turn == chess.WHITE
+
+        def mine(value):
+            return None if value is None else (value if white else -value)
+
+        grade = compute_severity_for_move(
+            cp_loss=int(entry.get("cp_loss") or 0), opp_cp_loss=0,
+            is_user=True, is_white=white,
+            user_color="white" if white else "black",
+            mate_sentinel_eval_cp=mine(entry.get("eval_after")),
+            mate_sentinel_eval_before_cp=mine(entry.get("eval_before")),
+            user_eval_before_white_pov=entry.get("eval_before"),
+            user_eval_after_white_pov=entry.get("eval_after"),
+            opp_eval_before=None, opp_eval_after=None,
+            board_before=board, played_move=move, prev_move=None,
+            full_move_number=board.fullmove_number,
+            best_move_san=entry.get("best_move"),
+            played_san=board.san(move))
+    except Exception as exc:                                  # noqa: BLE001
+        logger.info("praise: could not grade the move (%s)", str(exc)[:120])
+        return True
+    return (is_fault_grade(grade.severity_user_facing)
+            or is_fault_grade(grade.severity_canonical))
+
+
 async def engine_agrees_it_was_good(db, row: Mapping[str, Any]) -> bool:
     """Praise only a move the engine agrees was good.
 
@@ -1415,8 +1471,13 @@ async def engine_agrees_it_was_good(db, row: Mapping[str, Any]) -> bool:
     (best, excellent, good or brilliant, and under half a pawn lost). When the
     review has no grade for the move, nothing is said: silence beats praise
     nobody checked.
+
+    Release 72 still praised Kf3: the stored grade passed, while the review
+    card, graded by the review's own rules, says "Kf3??". So the last word is
+    the card's grade, or, before the review is built, the review's grader.
     """
     from services.move_observation_deriver import _is_good_enough as is_good_enough
+    from services.severity import is_fault_grade
 
     own = {"evaluation": row.get("execution_quality"), "cp_loss": row.get("cp_loss")}
     if own["evaluation"] is not None and not is_good_enough(own):
@@ -1428,14 +1489,34 @@ async def engine_agrees_it_was_good(db, row: Mapping[str, Any]) -> bool:
              "stockfish_analysis.move_evaluations.fen_before": 1,
              "stockfish_analysis.move_evaluations.evaluation": 1,
              "stockfish_analysis.move_evaluations.cp_loss": 1,
-             "stockfish_analysis.move_evaluations.is_opponent_move": 1})
+             "stockfish_analysis.move_evaluations.is_opponent_move": 1,
+             "stockfish_analysis.move_evaluations.eval_before": 1,
+             "stockfish_analysis.move_evaluations.eval_after": 1,
+             "stockfish_analysis.move_evaluations.best_move": 1,
+             "stockfish_analysis.move_evaluations.move": 1,
+             "decryption_v5_data.fen_before": 1,
+             "decryption_v5_data.is_user_move": 1,
+             "decryption_v5_data.severity": 1,
+             "decryption_v5_data.severity_canonical": 1})
     except Exception as exc:
         logger.warning("engine_agrees_it_was_good: read failed (%s)", str(exc)[:120])
         return False
     moves = ((analysis or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
     graded = [m for m in moves if not m.get("is_opponent_move")
               and _same_position(m.get("fen_before"), row.get("fen_before"))]
-    return bool(graded) and all(is_good_enough(m) for m in graded)
+    if not graded or not all(is_good_enough(m) for m in graded):
+        return False
+    for m in graded:
+        for key in ("eval_before", "eval_after"):
+            score = _student_side(m.get(key), row.get("fen_before"))
+            if score is not None and score <= LOST_ALREADY:
+                return False
+    cards = [c for c in ((analysis or {}).get("decryption_v5_data") or [])
+             if isinstance(c, Mapping) and c.get("is_user_move")
+             and _same_position(c.get("fen_before"), row.get("fen_before"))]
+    if cards:
+        return not any(is_fault_grade(c.get(k)) for c in cards for k in _CARD_GRADES)
+    return not any(_review_calls_it_a_fault(m, row) for m in graded)
 
 
 async def checked_strength_note(db, kind: str,
