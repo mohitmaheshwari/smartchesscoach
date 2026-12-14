@@ -77,11 +77,13 @@ async def last_visit_day(db, user_id: str, today: str) -> Optional[str]:
 async def games_since(db, user_id: str, day: str) -> Dict[str, int]:
     """Games played after `day` (an ISO date), and how many of them are read."""
     start = datetime.fromisoformat(day).replace(tzinfo=timezone.utc) + timedelta(days=1)
-    rows = await db.games.find(
+    from services.standard_chess import without_variants
+
+    rows = without_variants(await db.games.find(
         {"user_id": user_id, "played_at_utc": {"$gte": start},
          "platform": {"$nin": list(_NOT_THEIR_GAMES)}},
-        {"_id": 0, "is_analyzed": 1},
-    ).limit(50).to_list(None)
+        {"_id": 0, "is_analyzed": 1, "pgn": 1, "opening": 1},
+    ).limit(50).to_list(None))
     return {"played": len(rows), "analysed": sum(1 for r in rows if r.get("is_analyzed"))}
 
 
@@ -245,36 +247,84 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
     today_iso = dp.local_day(datetime.now(timezone.utc), dp.zone(tz)).isoformat()
     before = await last_visit_day(db, user_id, today_iso)
     since = await games_since(db, user_id, before) if before else {"played": 0, "analysed": 0}
-    conversation = await home_two_student.talk(db, user_id)
+    # View-as (store False) reads the same pick and writes nothing.
+    conversation = await home_two_student.talk(db, user_id, write=store, with_day=True, tz=tz)
+    move_talk = conversation if conversation and not conversation.get("day") else None
     file = await coach_file_for(user_id)
-    today = await day(db, user_id, tz, file, has_talk=bool(conversation), store=store)
+    today = await day(db, user_id, tz, file, has_talk=bool(move_talk), store=store)
+    if conversation and conversation.get("day"):
+        # No move to talk about: the coach names today's step instead of going
+        # silent (coordinator, 14 Dec). Nothing but the pick and today's steps.
+        conversation = home_two_student.day_talk(conversation, today.get("activities") or [],
+                                                 with_button=False)
+    lead_on_page(today, conversation)
     if store:
         await pcf.record_visit(db, user_id, "home_3")
+        if move_talk:
+            # Home 3 calls talk() itself, so the GET /home-2/talk hook that
+            # records "presented" never runs here. It never raises.
+            from services import coaching_relationship
+            await coaching_relationship.home_presented(db, user_id, conversation, surface="home_3")
 
     account = await db.users.find_one({"user_id": user_id},
                                       {"_id": 0, GOAL_FIELD: 1, "self_assessed_level": 1}) or {}
     # Only a measured rating (section 7): with no games read, the number would
     # be a default or a guess.
+    # The one coaching rating, the median of recent games (rating_resolver),
+    # not the coach file's own number: Home 3 showed 1321 while the rest of
+    # the app read another (tester, 14 Dec).
     rating = None
     if file.get("state") == "ready" and not file.get("no_games"):
-        rating = file.get("rating")
-        if not rating:
-            from services.rating_resolver import resolve_coaching_rating
+        from services.rating_resolver import resolve_coaching_rating
 
-            rating = (await resolve_coaching_rating(db, user_id)).get("rating")
+        rating = (await resolve_coaching_rating(db, user_id)).get("rating")
     goal = valid_goal(account.get(GOAL_FIELD))
     return {
         "since": since_line(bool(before), since["played"], since["analysed"],
                             bool(today.get("has_new"))),
-        "strip": strip(rating, goal, today.get("working_on")),
+        "strip": strip(rating, goal, lesson_of_the_day(conversation, today)),
         "ask_goal": None if goal else (goal_choices(rating or _self_assessed(account)) or None),
         "today": today,
         "conversation": conversation or None,
+        "view_as": not store,
         # The way in for a student who is still learning how the pieces move,
         # or who has no games yet: shown where Today would otherwise be empty
         # (coordinator, 14 Dec).
         "learn_the_moves": learns_the_moves(account, file),
     }
+
+
+def lead_on_page(today: Dict[str, Any], conversation: Optional[Mapping[str, Any]]) -> None:
+    """Mark the activities that are the day's one lesson (`lead`); the page
+    folds the rest under it (tester, 14 Dec: four rules on one page).
+
+    A talk about a move leads with Fix (that talk) and Apply (its game); a
+    day talk leads with the step it names; with no talk, the first activity.
+    """
+    acts = today.get("activities") or []
+    if conversation and conversation.get("day"):
+        lead = {conversation.get("slot")}
+    elif conversation:
+        lead = {"fix", "play"}
+    else:
+        lead = {acts[0].get("slot")} if acts else set()
+    for one in acts:
+        one["lead"] = one.get("slot") in lead
+
+
+def lesson_of_the_day(conversation: Optional[Mapping[str, Any]],
+                      today: Mapping[str, Any]) -> Optional[str]:
+    """The one thing the strip says we are working on: the talk's lesson, the
+    step a day talk names, else this week's step."""
+    if conversation and conversation.get("lesson"):
+        words = str(conversation["lesson"])
+        return words[:1].lower() + words[1:]
+    if conversation and conversation.get("day"):
+        named = next((a for a in today.get("activities") or [] if a.get("lead")), None)
+        if named and named.get("title") and conversation.get("pick") != "practice_waiting":
+            # The step's own display name ("Fork"), as the card shows it.
+            return str(named["title"])
+    return today.get("working_on")
 
 
 def learns_the_moves(account: Mapping[str, Any], file: Mapping[str, Any]) -> Optional[str]:

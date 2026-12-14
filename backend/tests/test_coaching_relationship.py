@@ -169,22 +169,23 @@ def test_the_decision_numbers_are_named_constants():
 
 def test_two_students_same_mistake_different_activity():
     """Master §53: one lacks recognition, one knows it and calculated wrong."""
-    lacks = cr.next_method(answer="missed", unassisted_correct=0, practice_missed=3,
+    lacks = cr.next_method(answer="missed", knows=False, practice_missed=3,
                            game_missed=3, line_wrong=False, methods_given=[])
-    calc = cr.next_method(answer="unsure", unassisted_correct=4, practice_missed=0,
+    calc = cr.next_method(answer="unsure", knows=True, practice_missed=0,
                           game_missed=2, line_wrong=True, methods_given=[])
     assert lacks == "explain_idea" and calc == "play_out_the_line"
 
 
 def test_knows_it_in_puzzles_misses_it_in_games_gets_no_more_puzzles():
-    m = cr.next_method(answer=None, unassisted_correct=5, practice_missed=0, game_missed=3,
+    m = cr.next_method(answer=None, knows=True, practice_missed=0, game_missed=3,
                        line_wrong=False, methods_given=[])
     assert m == "own_game_positions"
-    assert cr.knows_but_not_applying(5, 3) and not cr.knows_but_not_applying(1, 3)
+    assert cr.knows_but_not_applying(True, 3) and not cr.knows_but_not_applying(False, 3)
+    assert not cr.knows_but_not_applying(True, 1)
 
 
 def test_same_lesson_never_a_third_time():
-    m = cr.next_method(answer="missed", unassisted_correct=0, practice_missed=2, game_missed=2,
+    m = cr.next_method(answer="missed", knows=False, practice_missed=2, game_missed=2,
                        line_wrong=False, methods_given=["explain_idea", "explain_idea"])
     assert m == "own_game_positions"
 
@@ -394,7 +395,7 @@ def test_answer_codes_from_board_built_answers():
     assert cr.answer_kind("missed_threat") == cr.answer_kind("missed") == "not_seen"
     assert cr.answer_kind("saw") == cr.answer_kind("considered") == "seen_and_weighed"
     assert cr.answer_kind("unsure") is None
-    base = dict(unassisted_correct=0, practice_missed=0, game_missed=0, line_wrong=False, methods_given=[])
+    base = dict(knows=False, practice_missed=0, game_missed=0, line_wrong=False, methods_given=[])
     assert cr.next_method(answer="aim_attack", **base) == "decision_talk"
     assert cr.next_method(answer="saw", **base) == "play_out_the_line"
     assert cr.next_method(answer="missed_threat", **base) == "explain_idea"

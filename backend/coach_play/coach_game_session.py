@@ -975,8 +975,15 @@ async def get_session_state(
                 trap_valid = False
             
             if guidance:
+                # The NAME, not the key. The coach panel printed the key with
+                # its underscores swapped for spaces, so a student playing
+                # White read "Italian Game Black" over his own game
+                # (report_2026-12-14). "" when the curriculum has no name for
+                # the key: the panel then shows nothing, which is honest.
+                from services.opening_unified_source import display_name
                 opening_guidance = {
                     "opening_key": opening_key,
+                    "opening_name": display_name(opening_key),
                     "teaching_active": True,
                     "move_index": teaching_index,
                     "guidance": guidance,

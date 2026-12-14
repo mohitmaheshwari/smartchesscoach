@@ -78,41 +78,41 @@ def test_the_verdict_carries_no_cost_rather_than_a_zero_one():
     assert cost is None, "0.0 is a claim; None is the absence of one"
 
 
-def test_the_end_screen_grades_with_the_cards_bands_not_its_own():
+def test_the_end_screen_no_longer_grades_at_all():
     """
-    Retest item 1: cards 0/2/3, end screen 2/1/4 for one game. When the stored
-    grade is missing, _verdict_of graded the move itself — on a fixed
-    2.0/1.0/0.3-pawn ladder, the same for an 800 and an 1800, while the card
-    used the rating-aware bands. 120cp is the case that separates them.
-    """
-    from services.realtime_coaching_feedback import quality_for_loss
+    Retest item 1 (cards 0/2/3, end screen 2/1/4) was a second grader here:
+    when the stored grade was missing, _verdict_of worked one out. Giving it
+    the card's own bands narrowed the gap but could not close it -- the end
+    screen also graded different NUMBERS, from a second search of the same
+    position, and on whatever rating it was handed. On R90 one game's cards
+    said 1/3/1 and its end screen said 4/1/4 (report_2026-12-14, game
+    5d6a5e94).
 
+    There is one grade now: the card's. See
+    tests/test_the_end_screen_reads_the_cards_grades.py.
+    """
     for rating in (800, 1200, 1600, 1900):
-        kind, _cost, _best = _verdict_of({"cp_loss": 120}, {}, rating)
-        card = quality_for_loss(120, rating)
-        assert kind is not None, rating
-        assert kind.value == card, f"{rating}: end screen {kind.value}, card {card}"
+        assert _verdict_of({"cp_loss": 120}, {}, rating) is None, rating
+        assert _verdict_of({"eval_before": 1.0, "eval_after": -0.2}, {}, rating) is None
 
 
-def test_the_old_fixed_ladder_is_gone():
-    # 120cp was "inaccuracy" under the old 1.0-pawn cut for every student.
-    eight_hundred = _verdict_of({"cp_loss": 120}, {}, 800)[0]
-    nineteen = _verdict_of({"cp_loss": 120}, {}, 1900)[0]
-    assert eight_hundred is MistakeType.INACCURACY
-    assert nineteen is MistakeType.BLUNDER
+def test_the_stored_grade_is_what_comes_back():
+    """And it comes back the same at every rating, because it is not a
+    judgement being made here -- it is one being repeated."""
+    for rating in (800, 1200, 1600, 1900):
+        kind, _cost, _best = _verdict_of(
+            {"cp_loss": 120, "move_quality": "inaccuracy"}, {}, rating)
+        assert kind is MistakeType.INACCURACY, rating
 
 
-def test_the_eval_fallback_grades_with_the_same_bands():
-    row = {"eval_before": 1.0, "eval_after": -0.2}   # 120cp off the student
-    assert _verdict_of(row, {}, 800)[0] is MistakeType.INACCURACY
-    assert _verdict_of(row, {}, 1900)[0] is MistakeType.BLUNDER
-
-
-def test_a_move_that_gained_is_not_graded_as_an_error():
-    row = {"eval_before": -1.0, "eval_after": 1.0}
-    kind, change, _best = _verdict_of(row, {}, 1200)
+def test_a_move_that_gained_is_not_an_error_either():
+    """It is not graded here at all now; an ungraded move is no verdict."""
+    assert _verdict_of({"eval_before": -1.0, "eval_after": 1.0}, {}, 1200) is None
+    kind, change, _best = _verdict_of(
+        {"eval_before": -1.0, "eval_after": 1.0, "move_quality": "excellent"},
+        {}, 1200)
     assert kind is None
-    assert change > 0
+    assert change is None or change <= 0
 
 
 def test_the_verdict_costs_what_the_evals_say():

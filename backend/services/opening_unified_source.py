@@ -155,3 +155,45 @@ def load_opening_plans() -> Dict[str, Any]:
 def load_opening_demands() -> Dict[str, Any]:
     """Load opening demands (backwards compatible)."""
     return get_unified_source().get_opening_demands()
+
+
+# ─── WHOSE OPENING IS IT, AND WHAT IS IT CALLED ───────────────────
+#
+# Both were being worked out elsewhere by guesswork. opening_mastery's
+# session suggester read the side off a list of eleven name fragments
+# ("sicilian", "french", ...) plus seven first moves, so "italian_game_black"
+# -- a key naming its own side -- matched neither test and was offered to a
+# student playing White (report_2026-12-14: "Italian Game Black" in the coach
+# panel of a game the tester played as White, beginning 1.Nf3). Twenty of the
+# thirty-six openings the suggester walks carry no first move at all, so for
+# those the colour filter did nothing whatever.
+#
+# The curriculum records the side on every one of its 79 entries, and on the
+# 26 that also list the student's own setup moves the two agree. It is the
+# answer; nothing needs to infer it.
+
+
+def side_of(key: str) -> Optional[str]:
+    """"white" or "black": which side of this opening the student plays.
+
+    None when the curriculum does not say -- and a caller must then not
+    guess. An opening offered to the wrong colour is unplayable.
+    """
+    opening = get_unified_source().get_opening(str(key or ""))
+    if not isinstance(opening, dict):
+        return None
+    color = str(opening.get("color") or "").strip().lower()
+    return color if color in ("white", "black") else None
+
+
+def display_name(key: str) -> str:
+    """What this opening is CALLED, for a student to read.
+
+    "" when the curriculum has no name for the key. Callers print nothing
+    then: an internal key with its underscores swapped for spaces is not a
+    name, and "Italian Game Black" is what that looked like on screen.
+    """
+    opening = get_unified_source().get_opening(str(key or ""))
+    if not isinstance(opening, dict):
+        return ""
+    return str(opening.get("name") or "").strip()

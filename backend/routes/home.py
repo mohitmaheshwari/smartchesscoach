@@ -506,6 +506,9 @@ async def coach_file_for(user_id: str) -> Dict[str, Any]:
     recent = await pcf.recent_starts(db, user_id)
     week = await pcf.week_activity(db, user_id)
     out = pcf.payload(doc, recent, week=week)
+    # No moment, link or last game from a variant game, whenever the stored
+    # file was built (services/standard_chess is the one rule).
+    out = await pcf.without_variant_games(db, out)
     # One objective across every surface.
     #
     # Learn rendered this file's own `habit` under the heading "the habit

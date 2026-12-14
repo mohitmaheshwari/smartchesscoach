@@ -651,16 +651,11 @@ def _generate_memory_insights(
             # The stored name may be an old personality label; the catalogue
             # decides what the student reads. See coach_memory.RENAMED_HABITS.
             weakness_name = _habit_words(weakness_name)
-            # ONE number. The stored count is read before this game is written
-            # to memory (get_coaching_context at the top of analyze_postgame,
-            # update_memory_after_game at the bottom), so the total including
-            # today is count + 1 -- which the card already showed while the
-            # sentence said count, so one screen said "4 times" and "(5 times)"
-            # about the same habit (report_2026-12-14, retest item 4).
+            # ONE number, from _times_seen, which the priority line reads too.
             # The tiers sit one higher than they used to, so each stored count
             # keeps the tone it had before the number was corrected: a stored 2
             # is still the gentle line, a stored 5 still the urgent one.
-            seen = weakness_count + 1
+            seen = _times_seen(weakness, habit_violations)
             if seen >= 6:
                 msg = f"I've seen '{weakness_name}' in {seen} of your games now. This is your main habit to fix."
             elif seen >= 4:
@@ -981,16 +976,51 @@ _VERDICT = {
 }
 
 
+def _times_seen(weakness: Dict, habit_violations: List) -> int:
+    """How many of the student's games this habit has turned up in, today's
+    included.
+
+    The one place the number is worked out. The stored count is read before
+    this game is written to memory (get_coaching_context at the top of
+    analyze_postgame, update_memory_after_game at the bottom), so today adds
+    one -- but only when the habit actually turned up today.
+
+    Two places on one screen used to answer this differently: the recurring
+    insight said count + 1 while the priority line printed the stored count,
+    so a single habit read "in 7 of your games", "(7 times)" and "it's
+    appeared 6 times" (report_2026-12-14, game 5d6a5e94).
+    """
+    stored = int(weakness.get("count", 0) or 0)
+    name = weakness.get("name", "")
+    today = any(
+        _same_habit(name, violation.habit_type.value)
+        for violation in habit_violations or []
+    )
+    return stored + 1 if today else stored
+
+
 def _eval_lookups(evaluations: List[Dict]) -> Tuple[Dict, Dict]:
-    """The stored engine rows, by move index and by SAN."""
+    """The stored engine rows, by move index and by SAN.
+
+    Two writers in routes/coach_play.py push a row for the same move -- one
+    carrying the grade the card showed (:10292), one carrying only numbers
+    (:10589) -- and which lands first is not fixed. The row that knows the
+    grade wins, whichever order they arrived in; between two that both know
+    it, or two that both do not, the first still wins as before.
+    """
     by_index, by_san = {}, {}
     for ev in evaluations or []:
         if not isinstance(ev, dict):
             continue
-        if ev.get("move_index") is not None:
-            by_index[ev["move_index"]] = ev
-        if ev.get("move"):
-            by_san.setdefault(ev["move"], ev)
+        graded = bool(ev.get("move_quality"))
+        index = ev.get("move_index")
+        if index is not None:
+            if index not in by_index or (graded and not by_index[index].get("move_quality")):
+                by_index[index] = ev
+        san = ev.get("move")
+        if san:
+            if san not in by_san or (graded and not by_san[san].get("move_quality")):
+                by_san[san] = ev
     return by_index, by_san
 
 
@@ -1053,19 +1083,12 @@ def _cost_in_pawns(row: Dict, move: Dict) -> Optional[float]:
     return None
 
 
-def _grade_from_cost(cost_pawns: float, user_rating: int) -> Optional[MistakeType]:
-    """The grade for a cost, from the one place the bands live.
-
-    This used to be a ladder of its own — 2.0 / 1.0 / 0.3 pawns, the same for
-    an 800 and an 1800 — sitting beside the card's rating-aware bands. So a
-    move the card called an inaccuracy was counted as a mistake on the end
-    screen, and the two screens printed different totals for one game
-    (report_2026-12-14, retest item 1: cards 0/2/3, end screen 2/1/4).
-    quality_for_loss is the function the move cards grade with.
-    """
-    from services.realtime_coaching_feedback import quality_for_loss
-
-    return _VERDICT.get(quality_for_loss(abs(cost_pawns) * 100.0, user_rating))
+# There is no _grade_from_cost here any more. It was this file's own grader,
+# first on a fixed 2.0/1.0/0.3-pawn ladder and then on the card's bands, and
+# even sharing the bands it could not agree with the card: it graded a second
+# search's numbers, on whatever rating the end screen was handed. The grade a
+# student reads is decided once, while the game is on, and this file repeats
+# it. See _verdict_of.
 
 
 def _verdict_of(
@@ -1081,34 +1104,34 @@ def _verdict_of(
     The cost is None when the move was graded but nothing on record says what
     it cost. None is not zero: a caller that prints a number has to leave the
     number out, and a caller that adds costs up has to say it cannot.
+
+    The GRADE is the card's, and only the card's. This used to work one out
+    from whatever numbers were on the row when no grade was: a second grader,
+    on a second search of the same position, and on whatever rating the end
+    screen happened to be handed. So the screen told the student 4 blunders,
+    1 mistake and 4 inaccuracies over a game whose cards had said 1, 3 and 1;
+    called 2.d4 "an inaccuracy ... lost 0.1 pawns" where its own card had said
+    "d4 is the best move in this position"; and called the second Nc3 an
+    inaccuracy where its card said Good (report_2026-12-14, game 5d6a5e94).
+
+    `user_rating` is kept in the signature because callers pass it; nothing
+    here reads it any more, and nothing here may.
     """
     quality = row.get("move_quality") or move.get("evaluation")
-    cp_loss = row.get("cp_loss")
-    if cp_loss is None:
-        cp_loss = move.get("cp_loss")
     best = row.get("best_move") or move.get("best_move")
-    cost = _cost_in_pawns(row, move)
 
-    if quality:
-        return (
-            _VERDICT.get(str(quality).lower()),
-            None if cost is None else -abs(cost),
-            best,
-        )
-
-    if cp_loss is not None:
-        cost = abs(float(cp_loss)) / 100.0
-        return _grade_from_cost(cost, user_rating), -cost, best
-
-    before, after = row.get("eval_before"), row.get("eval_after")
-    if before is None and after is None:
-        before, after = move.get("eval_before"), move.get("eval_after")
-    before, after = (before or 0), (after or 0)
-    if before == 0 and after == 0:
+    if not quality:
+        # Nobody graded this move. That is an answer -- judged_and_played
+        # counts it as unjudged and _calculate_accuracy refuses to put a
+        # figure on the game -- and it is not the same answer as "fine".
         return None
-    change = after - before
-    kind = _grade_from_cost(change, user_rating) if change < 0 else None
-    return kind, change, best
+
+    cost = _cost_in_pawns(row, move)
+    return (
+        _VERDICT.get(str(quality).lower()),
+        None if cost is None else -abs(cost),
+        best,
+    )
 
 
 def judged_and_played(
@@ -1333,7 +1356,13 @@ def _generate_recommendations(
         # (report_2026-12-14, retest item 4).
         shown = _habit_words(worst.get("name") or "habit")
         priority = f"fixing_{shown.replace(' ', '_').lower()}"
-        suggestions.append(f"Priority: Fix '{shown}' - it's appeared {worst.get('count')} times")
+        # The same count the recurring insight above the line prints. This
+        # read the stored count while that one added today's game, so one
+        # habit carried two numbers down a single screen.
+        suggestions.append(
+            f"Priority: Fix '{shown}' - it's appeared "
+            f"{_times_seen(worst, habit_violations)} times"
+        )
     
     if len(blunders) >= 2:
         priority = "reducing_blunders"

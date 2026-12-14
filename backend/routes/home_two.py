@@ -10,7 +10,7 @@ where they are shown.
 """
 from typing import Any, Dict
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User
 from routes.page_two import require_page_two
@@ -27,23 +27,44 @@ def set_db(database):
 
 
 @router.get("/talk")
-async def get_talk(which: str = "", user: User = Depends(require_page_two)):
+async def get_talk(request: Request, which: str = "", tz: str = "",
+                   user: User = Depends(require_page_two)):
     if not which:
-        mine = await home_two_student.talk(db, user.user_id)
+        # View-as reads the same pick and writes nothing into the student's
+        # coach memory (GETs are not blocked by admin_view_as, POSTs are).
+        store = not getattr(request.state, "view_as", None)
+        mine = await home_two_student.talk(db, user.user_id, write=store,
+                                           with_day=True, tz=tz or None)
+        if mine and mine.get("day") and not mine.get("turns"):
+            # No move to talk about: the same line Home 3 says, naming today's
+            # step, with its button (this page has no day card of its own).
+            mine = await _day_line(user.user_id, mine, tz or None, store)
         if mine:
-            await coaching_relationship.home_presented(db, user.user_id, mine)
-            return {"conversation": mine}
+            if not getattr(request.state, "view_as", None):   # an admin's look is not history
+                await coaching_relationship.home_presented(db, user.user_id, mine)
+            return {"conversation": mine, "view_as": not store}
     try:
         return {"conversation": home_talk.start(f"practice_{which or 'a'}")}
     except home_talk.CannotAnswer as exc:
         raise HTTPException(404, str(exc))
 
 
+async def _day_line(user_id: str, pick: Dict[str, Any], tz: Any, store: bool) -> Any:
+    from routes.home import coach_file_for
+    from services import home_three
+
+    file = await coach_file_for(user_id)
+    today = await home_three.day(db, user_id, tz, file, has_talk=False, store=store)
+    return home_two_student.day_talk(pick, today.get("activities") or [])
+
+
 @router.post("/talk/answer")
 async def post_answer(payload: Dict[str, Any] = Body(...), user: User = Depends(require_page_two)):
     if home_two_student.is_mine(payload.get("conversation_id")):
         out = await home_two_student.answer(db, user.user_id, payload)
-        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [])
+        # Home 3 answers through this same endpoint and says so.
+        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [],
+                                                  surface=payload.get("surface"))
         return out
     try:
         return home_talk.answer(payload)

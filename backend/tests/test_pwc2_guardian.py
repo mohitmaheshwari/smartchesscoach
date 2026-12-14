@@ -220,14 +220,18 @@ def test_the_stored_score_is_never_reused_as_the_score_before_this_move(monkeypa
 
     Reusing it made every move of a lost game a "blunder" for Black.
     """
-    seen = []
+    seen, ratings = [], []
 
-    def engine(_fen, _uci, cached=None):
+    def engine(_fen, _uci, cached=None, rating=1200):
         seen.append(cached)
+        ratings.append(rating)
         return _engine(0.5, -8.0)()
 
     _run(monkeypatch, engine=engine, evaluations=[{"eval_after": -3.0, "score": -3.0}])
     assert seen and all(value is None for value in seen)
+    # And the search is told whose move it is grading: fast_eval reads the
+    # student's band now rather than a fixed 300/120/60 ladder of its own.
+    assert ratings and all(value == 1200 for value in ratings)
 
 
 def test_the_route_loads_the_guardian_budget_for_unified():

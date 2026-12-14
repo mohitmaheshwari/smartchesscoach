@@ -238,6 +238,19 @@ def _left_loose(board: chess.Board, played: chess.Move) -> Optional[str]:
     return f"{chess.piece_name(piece.piece_type)} on {chess.square_name(played.to_square)}"
 
 
+def ignored_threat_note(fen: str, played: chess.Move, san: str) -> str:
+    """"Their knight on h4 was attacking your pawn on g2, and Nd6 left it
+    there." Empty unless the board proves it: a piece of his was loose before
+    his move (their last move's threat) and is still loose after it."""
+    from services.home_two_student import _ignored
+
+    threat = _ignored({"fen": fen, "played": {"uci": played.uci(), "san": san}})
+    if not threat:
+        return ""
+    return (f"Their {threat['theirs']} on {threat['from']} was attacking your "
+            f"{threat['his']} on {threat['to']}, and {san} left it there.")
+
+
 def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
            game: Mapping[str, Any], mid: str) -> Optional[Dict[str, Any]]:
     """None when the board cannot be read. A moment we cannot stand behind is
@@ -272,8 +285,12 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         note = f"Your {loose} could be taken here."
     elif row.get("missed_free_piece"):
         note = "There was a piece here you could have taken for nothing."
-    elif row.get("ignored_opponent_threat"):
-        note = "They had just threatened something, and this move let it happen."
+    elif ignored_threat_note(fen, played, san):
+        # Named from the board, the same check Home 2's answer "I did not see
+        # their knight was attacking my pawn" rests on. The stored flag alone
+        # said "they had just threatened something", which names nothing
+        # (MASTER_COACHING_EXPERIENCE.md section 24).
+        note = ignored_threat_note(fen, played, san)
     else:
         # A detector flagged the move, which is why this moment is here. What
         # exactly went wrong is not something this line may claim.

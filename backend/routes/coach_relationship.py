@@ -2,6 +2,8 @@
 
   GET  /api/coach/next-conversation  what to talk about next, why, and the
                                      topic's history (services/coaching_relationship)
+  GET  /api/coach/week               what carries over into this week, and the
+                                     week's balance (master §33); reads only
   POST /api/coach/topic-event        what the page alone can know: the talk was on
                                      screen, the student skipped, postponed or
                                      dismissed it, or a curriculum learning step
@@ -12,7 +14,7 @@ student: no admin or per-user gate.
 """
 from typing import Any, Dict
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User, get_current_user
 from services import coaching_relationship as cr
@@ -27,9 +29,25 @@ def set_db(database):
     db = database
 
 
+def viewing_as(request: Request) -> bool:
+    """An admin looking at a student's account (routes/auth.py sets it). The
+    look must not become the student's history; view-as already refuses
+    every POST, so only reads need this."""
+    return bool(getattr(getattr(request, "state", None), "view_as", None))
+
+
 @router.get("/next-conversation")
-async def get_next_conversation(tz: str = "", user: User = Depends(get_current_user)):
-    return await cr.next_conversation(db, user.user_id, tz_name=tz or None)
+async def get_next_conversation(request: Request, tz: str = "",
+                                user: User = Depends(get_current_user)):
+    return await cr.next_conversation(db, user.user_id, tz_name=tz or None,
+                                      write=not viewing_as(request))
+
+
+@router.get("/week")
+async def get_week(user: User = Depends(get_current_user)):
+    """What this week carries over and its balance (master §33). Reads only,
+    so view-as needs no guard."""
+    return await cr.week(db, user.user_id)
 
 
 @router.post("/topic-event")
