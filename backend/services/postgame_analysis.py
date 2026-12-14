@@ -1327,7 +1327,23 @@ async def _suggest_opening(
                 })
                 
                 if not progress or progress.get("mastery_level") in ["unknown", "introduced"]:
-                    return f"Learn the {opening.name} - you played it but may not know the key ideas!"
+                    # NOT "you played it". detect_opening_from_moves reads the
+                    # move list and does not care whose moves they are, so a
+                    # tester playing White was told "Learn the Nimzowitsch
+                    # Defense - you played it" after the coach answered 1.e4
+                    # with 1...Nc6 (report_2026-12-14, item a).
+                    #
+                    # Whose opening it is cannot be told from what is stored:
+                    # OPENING_DATABASE has 47 of 79 entries with no defining
+                    # line at all, and several whose line runs well past the
+                    # move the opening is named for (King's Pawn Opening holds
+                    # ten plies of an Italian), so neither the line's length
+                    # nor its last move says which side chose it. Until
+                    # something records that, the sentence claims nobody.
+                    return (
+                        f"Learn the {opening.name} - this game went into it, "
+                        f"and the key ideas are worth knowing."
+                    )
     except Exception as e:
         logger.warning(f"Opening suggestion error: {e}")
     

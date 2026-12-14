@@ -1000,11 +1000,104 @@ def detect_walked_into_discovered_attack(board_before: chess.Board, board_after:
     before_moves = {d["move"] for d in discovered_before}
     new_discovered = [d for d in discovered_after if d["move"] not in before_moves]
     
-    if new_discovered:
-        # Return the most dangerous one
-        return new_discovered[0]
-    
-    return None
+    if not new_discovered:
+        return None
+
+    return _discovered_attack_worth_naming(
+        board_after, new_discovered, opponent, user_color
+    )
+
+
+def _discovered_attack_worth_naming(board_after: chess.Board, found: List[Dict],
+                                    opponent: chess.Color,
+                                    user_color: chess.Color) -> Optional[Dict]:
+    """The one discovered attack that is really why the move was bad.
+
+    A tester was told "Move 5. Ng5 (blunder): Opponent can now execute a
+    discovered attack with their pawn" when the answer was hxg5, which simply
+    took the knight -- and the in-game card had said exactly that
+    (report_2026-12-14, item b). The detector returned the first line any
+    legal move of the opponent's happened to unveil, with nothing asked about
+    whether playing it won anything, or whether a plain capture won more.
+
+    Three things have to hold now, all on the board:
+
+      1. it is a discovered CHECK -- the revealed attack falls on the king,
+         which is what makes it forcing. A quiet discovered attack is not:
+         the student moves next and can simply save the piece, so "can now
+         execute" is not something this is able to prove;
+      2. the piece that stepped aside cannot simply be taken for profit;
+      3. after every legal answer to the check the opponent still wins the
+         piece that the moved one now attacks, and wins at least as much as
+         their best plain capture. Otherwise the plain capture is the reason
+         the move was bad, and that is the sentence the student should read.
+
+    On a discovered check the material does not come from `discovered_target`
+    -- that is the king -- but from `moving_piece_threats`, what the piece
+    that stepped aside now hits.
+    """
+    from services.caption_facts import legal_exchange_gain
+
+    plain = 0
+    for square in {m.to_square for m in board_after.legal_moves
+                   if board_after.is_capture(m)}:
+        try:
+            plain = max(plain, legal_exchange_gain(board_after, square, opponent))
+        except Exception:
+            return None
+
+    # "Return the most dangerous one" was the comment here, but the callers
+    # built this list by walking the opponent's legal moves and extending it,
+    # so its order is the move generator's. Pick by what is proved instead.
+    best: Optional[Dict] = None
+
+    for attack in found:
+        if not attack.get("is_discovered_check"):
+            continue
+        try:
+            move = chess.Move.from_uci(attack["move"])
+            if move not in board_after.legal_moves:
+                continue
+            after = board_after.copy()
+            after.push(move)
+            # 2. the piece that stepped aside must not simply hang.
+            if legal_exchange_gain(after, move.to_square, user_color) > 0:
+                continue
+            # 3. what it now attacks -- the dearest of them.
+            threats = [t for t in attack.get("moving_piece_threats") or []
+                       if t.get("square")]
+            if not threats:
+                continue
+            dearest = max(threats, key=lambda t: t.get("value", 0))
+            target = chess.parse_square(dearest["square"])
+            replies = list(after.legal_moves)
+            if not replies:
+                continue  # mate is a bigger claim, and it is said elsewhere
+            worst_case = None
+            for reply in replies:
+                answered = after.copy()
+                answered.push(reply)
+                if answered.piece_at(target) is None:
+                    worst_case = 0      # saved, or taken off the board
+                    break
+                gain = legal_exchange_gain(answered, target, opponent)
+                worst_case = gain if worst_case is None else min(worst_case, gain)
+                if worst_case <= 0:
+                    break
+            if worst_case is None or worst_case < max(plain, 100):
+                continue
+            if best is None or worst_case > best["wins_centipawns"]:
+                best = {
+                    **attack,
+                    "wins_piece": dearest.get("piece"),
+                    "wins_square": dearest.get("square"),
+                    "wins_centipawns": worst_case,
+                    "best_plain_capture_centipawns": plain,
+                }
+        except Exception:
+            continue
+
+    return best
 
 
 def detect_missed_discovered_attack(board_before: chess.Board, best_move: str,
@@ -1461,7 +1554,20 @@ def classify_mistake(
         mistake_type = MistakeType.WALKED_INTO_DISCOVERED_ATTACK
         pattern_details["discovered_attack"] = walked_into_discovered
         moving_piece = walked_into_discovered.get("moving_piece", {}).get("piece", "piece")
-        pattern_details["reason"] = f"Opponent can now execute a discovered attack with their {moving_piece}"
+        # The detector proved a check and named the piece that falls after it,
+        # so say both. "Executes a discovered attack with their pawn" told a
+        # tester nothing he could check, and in his game it was not even true.
+        won = walked_into_discovered.get("wins_piece")
+        at = walked_into_discovered.get("wins_square")
+        if won and at:
+            pattern_details["reason"] = (
+                f"They can play {walked_into_discovered.get('move_san')}: it is "
+                f"check, and then their {moving_piece} takes your {won} on {at}"
+            )
+        else:
+            pattern_details["reason"] = (
+                f"Their {moving_piece} can move away with check and win material"
+            )
     
     # Rule 4: MISSED_FORK - could have forked but didn't
     elif missed_fork and eval_drop > 1.5:
