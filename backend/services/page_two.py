@@ -17,11 +17,14 @@ Why not `require_admin`: that is two accounts, and this is meant to be one.
 
 PAGE_TWO_EMAILS overrides the default, comma separated, so another account
 can be let in or taken out without a deploy.
+
+coach-test@chessguru.ai is the test login, added 14 Dec 2026 so a tester
+can use the page-2 pages.
 """
 import os
 from typing import Optional
 
-DEFAULT_PAGE_TWO_EMAILS = "bhutramohit@gmail.com"
+DEFAULT_PAGE_TWO_EMAILS = "bhutramohit@gmail.com,coach-test@chessguru.ai"
 
 
 def page_two_emails() -> set:
