@@ -1421,6 +1421,7 @@ def build_unified_postgame_summary(
     *,
     session_doc: Mapping[str, Any],
     review_href: Optional[str] = None,
+    idea: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Project one honest postgame story from stored canonical evidence.
 
@@ -1449,11 +1450,14 @@ def build_unified_postgame_summary(
                 "that mattered."
             ),
             "turning_point": None,
-            "next_action": {
-                "label": "Review the game",
-                "href": review_href or "/lab",
-            },
-            "review": offer(review_href or "/lab"),
+            "idea": dict(idea) if idea else None,
+            "next_action": (
+                {"label": idea["action"]["label"], "href": idea["action"]["href"]}
+                if idea and idea.get("action") else
+                {"label": "Review the game", "href": review_href or "/lab"}
+            ),
+            "review": offer(
+                idea["action"]["href"] if idea and idea.get("action") else review_href or "/lab"),
             "evidence": {
                 "verified_moments": 0,
                 "focus_moments": 0,
@@ -1474,7 +1478,13 @@ def build_unified_postgame_summary(
     instruction = str(primary.get("instruction_text") or "").strip()
     detail = detail or instruction or None
     step = str(next_action.get("href") or review_href or "/lab")
+    if idea and idea.get("action"):
+        # The game's one idea (services/coach_game_idea.py) is what to do
+        # next; the plan's step is on Home.
+        step = str(idea["action"]["href"])
+        next_action = {"label": idea["action"]["label"], "href": step}
     return {
+        "idea": dict(idea) if idea else None,
         "focus_label": focus_label,
         "story": story,
         "detail": detail,
@@ -1508,6 +1518,7 @@ def attach_unified_postgame_to_end_result(
     result: Dict[str, Any],
     session_doc: Mapping[str, Any],
     review_href: Optional[str] = None,
+    idea: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Attach the unified summary to the legacy-compatible end response.
 
@@ -1526,6 +1537,7 @@ def attach_unified_postgame_to_end_result(
     summary["unified_summary"] = build_unified_postgame_summary(
         session_doc=session_doc,
         review_href=review_href,
+        idea=idea,
     )
     return result
 

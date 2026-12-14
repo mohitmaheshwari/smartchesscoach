@@ -799,6 +799,64 @@ async def student_level(db, user_id: str) -> int:
     return level_of(file.get("rating"), user.get("self_assessed_level"))
 
 
+# The idea a coach game's ending taught as new leads the NEW for this long.
+COACH_GAME_DAYS = 2
+
+
+async def last_coach_game_idea(db, user_id: str, standings: Mapping[str, Any], ready: Sequence[str],
+                               now: datetime) -> Optional[str]:
+    """The idea his last finished /play-with-coach-2 game ended on as new
+    (services/coach_game_idea.py), if that game ended in the last
+    COACH_GAME_DAYS. Worked out again from the game itself: nothing stored."""
+    from services import coach_game_idea as cgi
+
+    doc = await db.coach_sessions.find_one(
+        # A resigned game is finished too: its end screen taught the idea.
+        {"user_id": user_id, "pwc2": True, "status": {"$in": ["completed", "resigned"]}},
+        {"_id": 0, "move_history": 1, "coaching_decisions": 1, "user_color": 1, "user_rating": 1, "ended_at": 1},
+        sort=[("created_at", -1)])
+    ended = _aware_time((doc or {}).get("ended_at"))
+    if not doc or ended is None or now - ended > timedelta(days=COACH_GAME_DAYS):
+        return None
+    return cgi.game_idea_for_tomorrow(doc, standings, ready)
+
+
+def _aware_time(value: Any) -> Optional[datetime]:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+async def next_new_task(db, user_id: str, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Today's NEW as his day card has it, while it is not done; else the one
+    the card would pick next. Writes nothing (the end of a coach game reads it:
+    services/coach_game_idea)."""
+    from services import player_coach_file as pcf
+
+    now = now or datetime.now(timezone.utc)
+    day = local_day(now, zone(None))
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()}, {"_id": 0, "tasks": 1})
+    task = next((t for t in (doc or {}).get("tasks") or [] if t.get("slot") == "new"), None)
+    if task and not task.get("done_at") and task.get("url"):
+        return task
+    history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
+                                        {"_id": 0, "day": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
+    file = await db[pcf.COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "rating": 1}) or {}
+    plan, _ = await curriculum(db, user_id, file.get("rating"), history, day, {}, [])
+    if not plan:
+        return None
+    done = done_new_ids(history) | ({task["id"]} if task else set())
+    for family in ("basics", "tactic", "knowledge"):
+        if task and (plan.get(family) or {}).get("id") in (task.get("id"), task.get("of")):
+            plan = {**plan, family: None}
+    return pick_new(plan.get("level"), {}, done, kind_order(history), None, (), plan)
+
+
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
                      game: Optional[Mapping[str, Any]] = None
@@ -821,17 +879,32 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
             # next_game only looks in the openings his own games reach.
             opening_ideas[f"theme:{game['idea']['key']}"] = str(game["opening"])
         done_lessons = {f"skill:{i.split(':', 1)[1]}" for i in done_new_ids(history) if i.startswith("lesson:")}
+        # The idea his last coach game ended on leads, with its own reason.
+        from_game: List[str] = []
+        try:
+            habits = frozenset(focus) | {i for i in ideas if i.startswith("steps:")}
+            ready = [i.id for i in cm.ready_ideas(ideas, standings, level, focus=habits)]
+            game_idea = await last_coach_game_idea(db, user_id, standings, ready, now)
+            if game_idea:
+                from_game = [game_idea]
+                if game_idea.startswith("steps:"):
+                    focus = frozenset(focus) | {game_idea}
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("last coach game unread for %s", user_id)
         plan = {
             "level": level,
             "tactic": cm.next_new(ideas, standings, level, now=now, family_order=("tactic",),
-                                  opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority]),
+                                  opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority],
+                                  from_game=from_game),
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
-                                     skip=done_lessons),
+                                     skip=done_lessons, from_game=from_game),
         }
         offered = practice_offered(history)
         plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                      new_to_chess=new_to_chess, focus=focus, objective=objective,
-                                     practice_offered=offered)
+                                     practice_offered=offered, from_game=from_game)
         if plan["basics"] and plan["basics"].get("practice"):
             from services import habit_positions as hp
 

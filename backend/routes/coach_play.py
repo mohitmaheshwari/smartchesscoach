@@ -2090,12 +2090,15 @@ async def end_coach_play_session(
                 if ended_session.get("pwc2"):
                     from services import unified_pwc_coaching_2
 
+                    from services import coach_game_idea
+
                     unified_pwc_coaching_2.attach_unified_postgame_to_end_result(
                         result=result,
                         session_doc=ended_session,
                         review_href=await _review_once_written(
                             user.user_id, ended_session
                         ),
+                        idea=await coach_game_idea.for_session(db, user.user_id, ended_session),
                     )
                 elif ended_session.get("experience_version") == "unified_v1":
                     _unified_coaching(ended_session).attach_unified_postgame_to_end_result(
@@ -6422,6 +6425,10 @@ async def evaluate_pending_move(
                     "caption_verified": bool(
                         (unified_decision.get("proof") or {}).get("caption_verified")
                     ),
+                    # Which proof the words rest on ("reason_<kind>"): the end
+                    # of the game teaches the idea it proves
+                    # (services/coach_game_idea.py).
+                    "rule_name": (unified_decision.get("proof") or {}).get("rule_name"),
                     "experience_version": UNIFIED_V1_EXPERIENCE,
                     "proposed_at": decision_created_at,
                     "delivered_at": decision_created_at if visible_layer else None,
@@ -12657,6 +12664,8 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
     # again before saying them kept the student waiting at the one moment they
     # listen hardest; that work follows behind, where the game ended.
     if session.get("pwc2"):
+        from services import coach_game_idea
+
         return {
             "has_data": True,
             "session_id": session_id,
@@ -12664,6 +12673,7 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
             "unified_summary": _unified_coaching(session).build_unified_postgame_summary(
                 session_doc=session,
                 review_href=await _review_once_written(user.user_id, session),
+                idea=await coach_game_idea.for_session(db, user.user_id, session),
             ),
         }
 
