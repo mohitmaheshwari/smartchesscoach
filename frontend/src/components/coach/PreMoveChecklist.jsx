@@ -266,14 +266,16 @@ const PreMoveChecklist = ({
           variant="outline"
           size="sm"
           onClick={() => setExpanded(true)}
-          className="w-full justify-between bg-purple-50 border-purple-200 hover:bg-purple-100 text-purple-700"
+          /* A tint rather than a near-white panel: this bar sits on the
+             board page, which is dark for half the people using it. */
+          className="w-full justify-between bg-purple-500/10 border-purple-500/30 hover:bg-purple-500/20 text-purple-700 dark:text-purple-300"
           data-testid="pre-move-checklist-expand"
         >
           <div className="flex items-center gap-2">
             <Brain className="w-4 h-4" />
             <span className="text-xs">Pre-Move Checklist</span>
             {checks.some(c => c.priority === "high") && (
-              <Badge variant="outline" className="text-[10px] px-1 py-0 border-amber-500 text-amber-400">
+              <Badge variant="outline" className="text-[10px] px-1 py-0 border-amber-500 text-amber-700 dark:text-amber-300">
                 !
               </Badge>
             )}
@@ -292,13 +294,13 @@ const PreMoveChecklist = ({
         exit={{ opacity: 0, height: 0 }}
         className="mb-3"
       >
-        <Card className="border-purple-200 bg-purple-50" data-testid="pre-move-checklist">
+        <Card className="border-purple-500/30 bg-purple-500/10" data-testid="pre-move-checklist">
           <CardContent className="p-3">
             {/* Header */}
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <Brain className="w-4 h-4 text-purple-600" />
-                <span className="text-sm font-medium text-purple-700">Before You Move</span>
+                <Brain className="w-4 h-4 text-purple-700 dark:text-purple-300" />
+                <span className="text-sm font-medium text-purple-700 dark:text-purple-300">Before You Move</span>
               </div>
               <div className="flex items-center gap-1">
                 <Button 
@@ -353,13 +355,13 @@ const PreMoveChecklist = ({
                     <div className="flex items-center gap-2">
                       <span className="text-base">{check.icon}</span>
                       <p className={`text-sm font-medium ${
-                        checkedItems.has(check.id) ? 'text-green-400 line-through' : ''
+                        checkedItems.has(check.id) ? 'text-green-700 dark:text-green-400 line-through' : ''
                       }`}>
                         {check.question}
                       </p>
                     </div>
                     {check.reason && (
-                      <p className="text-xs text-amber-400 mt-0.5 flex items-center gap-1">
+                      <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5 flex items-center gap-1">
                         <Lightbulb className="w-3 h-3" />
                         {check.reason}
                       </p>
@@ -368,7 +370,7 @@ const PreMoveChecklist = ({
                   
                   {/* Priority Badge */}
                   {check.priority === 'high' && !checkedItems.has(check.id) && (
-                    <Badge variant="outline" className="text-[10px] border-amber-500 text-amber-400 flex-shrink-0">
+                    <Badge variant="outline" className="text-[10px] border-amber-500 text-amber-700 dark:text-amber-300 flex-shrink-0">
                       Focus
                     </Badge>
                   )}
@@ -383,7 +385,7 @@ const PreMoveChecklist = ({
                 animate={{ opacity: 1 }}
                 className="mt-2 p-2 rounded bg-green-500/10 border border-green-500/30"
               >
-                <p className="text-xs text-green-400 flex items-center gap-2">
+                <p className="text-xs text-green-700 dark:text-green-400 flex items-center gap-2">
                   <CheckCircle2 className="w-3 h-3" />
                   Good thinking! Now make your move.
                 </p>

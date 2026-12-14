@@ -3862,7 +3862,8 @@ async def get_interactive_coaching(
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
     
-    from services.shared_coaching_v5 import generate_move_coaching, CoachingContext, quick_stockfish_eval
+    from services.shared_coaching_v5 import (generate_move_coaching, CoachingContext,
+                                              quick_stockfish_eval, player_notation)
     from services.player_habits_service import generate_behavioral_coaching, get_player_profile
     
     session_id = request.get("session_id")
@@ -3929,9 +3930,13 @@ async def get_interactive_coaching(
     if phase in (None, "user_move") and last_user_move and last_user_move.get("fen_before"):
         try:
             fen_before = last_user_move["fen_before"]
-            move_san = last_user_move["move"]
+            # The session writes the move in engine notation ("d2d4"). Keep
+            # that string for matching rows written by the same hand, and say
+            # it the way a player would everywhere a person reads it.
+            move_stored = last_user_move["move"]
             board = chess.Board(fen_before)
-            move = board.parse_san(move_san)
+            move = board.parse_san(move_stored)
+            move_san = player_notation(fen_before, move_stored)
             
             # Client-supplied eval first (browser WASM) — instant, skips the server
             # recompute. Then stored analysis data, then the evaluations list, then
@@ -3952,7 +3957,7 @@ async def get_interactive_coaching(
             # Fallback: check evaluations list
             if not best_move and evaluations:
                 for ev in reversed(evaluations):
-                    if ev.get("move") == move_san and ev.get("by") == "player":
+                    if ev.get("move") in (move_stored, move_san) and ev.get("by") == "player":
                         best_move = ev.get("best_move")
                         eval_before, eval_after = white_scores(
                             ev, user_color
@@ -8842,6 +8847,8 @@ async def start_play_with_coach(
             welcome_message = message
         logger.info(f"[start_play_with_coach] session.to_dict() has game_mode: {'game_mode' in session_dict}")
         logger.info(f"[start_play_with_coach] session.game_mode attribute: {session.game_mode}")
+        from services.coaching_relationship import pwc_started  # coach memory: practice started
+        await pwc_started(db, user.user_id, request.get("home_lesson"), session.session_id)
         return {
             "success": True,
             "session_id": session.session_id,

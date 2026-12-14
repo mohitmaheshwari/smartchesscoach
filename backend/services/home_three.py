@@ -134,7 +134,8 @@ def _step_play(file: Mapping[str, Any], skip_ref: Optional[str]) -> Optional[Dic
         for item in ((step.get("work") or {}).get("play") or []):
             if item.get("fen") and item.get("ref") != skip_ref:
                 return {"kind": "play_position", "action": "play_position",
-                        "title": "Then play it from your own game.",
+                        "title": "Play on from a position in one of your games.",
+                        "text": "Use what you are working on this week.",
                         "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
                         "step_key": step.get("key"), "ref": item.get("ref")}
     return None
@@ -146,12 +147,16 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
     """The day's activities for this size, from the day's stored tasks.
 
     Approved proposal (combined_home_step1.md, section 4):
-      short   Fix as the coach's conversation alone, plus ONE of New or Apply:
-              whichever the student did less recently, New when tied.
-      normal  Fix (the conversation, then its practice), New, Look back
-              (Apply when there is nothing to look back on yet).
-      long    all four, and Fix goes one step deeper: the practice and then
-              the same idea played from the student's own game.
+      short   Fix, plus ONE of New or Apply: whichever the student did less
+              recently, New when tied.
+      normal  Fix, New, Look back (Apply when there is nothing to look back
+              on yet).
+      long    all four, and Apply goes one step deeper: this week's idea
+              played from the student's own game when one exists.
+
+    Fix is ONE item (coordinator, 2026-12-14): the coach's conversation when
+    there is one, otherwise the plan's practice task. The practice is not
+    nested under the conversation, which read as two Fix items.
     """
     by_slot = {t.get("slot"): dict(t) for t in tasks if t.get("slot")}
     practice = by_slot.get("fix")
@@ -159,16 +164,9 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
 
     out: List[Dict[str, Any]] = []
     if has_talk:
-        fix: Dict[str, Any] = {"slot": "fix", "kind": "talk", "id": "talk",
-                               "title": "Talk through a move from your last game.",
-                               "anchor": "coach-message", "then": []}
-        if size != "short" and practice:
-            fix["then"].append(practice)
-        if size == "long":
-            deeper = _step_play(file or {}, (practice or {}).get("ref"))
-            if deeper:
-                fix["then"].append(deeper)
-        out.append(fix)
+        out.append({"slot": "fix", "kind": "talk", "id": "talk",
+                    "title": "Talk through a move from your last game.",
+                    "anchor": "coach-message"})
     elif practice:
         out.append(practice)
 
@@ -180,7 +178,13 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
     elif size == "normal":
         out += [t for t in (new, look or play) if t]
     else:
-        out += [t for t in (new, look, play) if t]
+        # Skip the practice's own position only when the practice is shown;
+        # behind a conversation it is not, so that position is not a repeat.
+        shown_practice = None if has_talk else (practice or {}).get("ref")
+        deeper = _step_play(file or {}, shown_practice)
+        if deeper:
+            deeper = {**deeper, "slot": "play", "id": (play or {}).get("id") or deeper.get("id")}
+        out += [t for t in (new, look, deeper or play) if t]
     for one in out:
         one["label"] = SLOT_LABEL.get(one.get("slot"), "")
     return out

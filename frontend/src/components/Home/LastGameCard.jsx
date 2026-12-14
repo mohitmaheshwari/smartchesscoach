@@ -39,7 +39,10 @@ import { ChevronRight, Clock3 } from "lucide-react";
 
 import { API } from "@/App";
 
-export default function LastGameCard() {
+// `withLesson={false}` drops the line under the headline, which carries the
+// coach's teaching when one was written. Home 3 shows one lesson per page and
+// the week's step is that lesson, so it keeps the board and the link only.
+export default function LastGameCard({ withLesson = true }) {
   const navigate = useNavigate();
   const [card, setCard] = useState(null);
 
@@ -122,9 +125,11 @@ export default function LastGameCard() {
           <h2 className="mt-3 font-heading text-[22px] leading-[1.2] tracking-[-0.025em] text-foreground md:text-[26px]">
             {card.headline}
           </h2>
-          <p className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-muted-foreground">
-            {card.detail}
-          </p>
+          {withLesson && card.detail && (
+            <p className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-muted-foreground">
+              {card.detail}
+            </p>
+          )}
 
           {lines.length > 0 && (
             <div className="mt-6" data-testid="last-game-story">

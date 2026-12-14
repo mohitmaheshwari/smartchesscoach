@@ -22,7 +22,6 @@ import Layout from "@/components/Layout";
 import HomeConversation from "@/components/Home/conversation/HomeConversation";
 import CoachPlanCard from "@/components/Home/CoachPlanCard";
 import LastGameCard from "@/components/Home/LastGameCard";
-import BetweenGamesPanel from "@/components/Home/BetweenGamesPanel";
 import { API } from "@/App";
 import { playFrom } from "@/lib/coachFile";
 import "@/styles/coach-palette.css";
@@ -114,7 +113,9 @@ function Strip({ strip, askGoal, onGoal }) {
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-note text-muted-foreground">
           {parts.map((p, i) => (
             <span key={i} className="inline-flex items-center gap-3">
-              {i > 0 && <span aria-hidden="true" className="text-muted-foreground/40">·</span>}
+              {/* On a phone the parts wrap onto their own lines, where a
+                  leading dot reads as a stray mark. */}
+              {i > 0 && <span aria-hidden="true" className="hidden text-muted-foreground/40 sm:inline">·</span>}
               {p}
             </span>
           ))}
@@ -181,16 +182,6 @@ function Today({ today, onSize, onOpen }) {
               <p className={`mt-1 font-heading text-lead font-semibold leading-snug ${a.done ? "text-muted-foreground" : "text-foreground"}`}>{a.title}</p>
               {!a.done && a.text && <p className="mt-1.5 text-body text-muted-foreground">{a.text}</p>}
               <Go task={a} onOpen={onOpen} />
-              {a.then?.length > 0 && (
-                <ul className="mt-3 space-y-2 border-l border-border/60 pl-4">
-                  {a.then.map((t) => (
-                    <li key={t.id || t.ref || t.title}>
-                      <p className={`text-note ${t.done ? "text-muted-foreground line-through" : "text-foreground"}`}>{t.title}</p>
-                      <Go task={t} onOpen={onOpen} small />
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
           </li>
         ))}
@@ -343,18 +334,17 @@ export default function HomeThree({ user }) {
 
           {state === "ready" && (
             <div className="mt-12 space-y-0 lg:space-y-10">
-              <div className="lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10">
+              {/* One lesson per page (coordinator, 2026-12-14): "Before your
+                  next game" and the last game's teaching line each named a
+                  different habit from the week's step, so they stay off Home 3
+                  until they follow that step. */}
+              <div className="max-w-[52rem]">
                 <Fold title="This week" testid="home-three-week" startOpen={wide}>
                   <CoachPlanCard />
                 </Fold>
-                <Fold title="Before your next game" testid="home-three-next-game" startOpen={wide}>
-                  <BetweenGamesPanel />
-                </Fold>
               </div>
-              {/* Full width: the last-game card is built wide, and in a
-                  narrow column its text ran one word to a line. */}
               <Fold title="Your last game" testid="home-three-last-game" startOpen={wide}>
-                <LastGameCard />
+                <LastGameCard withLesson={false} />
               </Fold>
             </div>
           )}

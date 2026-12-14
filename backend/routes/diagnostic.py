@@ -1191,7 +1191,10 @@ async def next_probe_item(
         if item_id is None:
             return {"item": None, "remaining": 0, "message": "nothing left to ask"}
         return {"item": {**public_item(bank[item_id]),
-                         "moment": moments[item_id]["moment"]},
+                         "moment": moments[item_id]["moment"],
+                         # What a "notice" question is about, said above the
+                         # Yes/No; it names the idea, never the answer.
+                         "note": moments[item_id].get("note") or ""},
                 "remaining": len([i for i in remaining if i.item_id in moments])}
 
     # Serve the item belonging to the row we know LEAST about.
