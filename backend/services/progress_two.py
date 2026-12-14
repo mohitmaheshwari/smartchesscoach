@@ -66,7 +66,10 @@ _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
          # The board-proved tactics of this move (move_observation_deriver,
          # v21). Only an ALLOWED forced mate is read from it: a mate longer
          # than one move cannot be proved by the board alone.
-         "tactic_tags": 1}
+         "tactic_tags": 1,
+         # His clock on this move (move_observation_deriver v9), so a talk can
+         # offer "I had very little time left" only when it is true.
+         "time_spent_seconds": 1, "time_left_seconds": 1, "time_flag": 1}
 
 _WORST_FIRST = {"critical": 0, "moderate": 1, "minor": 2}
 
@@ -326,6 +329,11 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         "with_me": game.get("platform") in COACH_PLATFORMS,
         "words": f"your game on {when}" if when else "one of your games",
         "href": href,
+        # As stored, or None: read by home_two_student._clock_choices only.
+        "clock": ({"spent": row.get("time_spent_seconds"), "left": row.get("time_left_seconds"),
+                   "flag": row.get("time_flag")}
+                  if any(row.get(k) is not None for k in ("time_spent_seconds", "time_left_seconds", "time_flag"))
+                  else None),
     }
 
 

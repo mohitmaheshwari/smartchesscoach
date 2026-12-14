@@ -144,7 +144,7 @@ const UnifiedCoachPanel = ({
       || summary?.coach_summary
       || (gameResult === "win"
         ? "Well played, you won. Let me look back over our game."
-        : "Good game. Let me look back over it.");
+        : "Thanks for the game. Let me look back over it.");
     const detail = unifiedSummary?.detail
       || verdict?.detail
       || summary?.instruction_verdict?.message
@@ -168,7 +168,9 @@ const UnifiedCoachPanel = ({
     // The one idea this game teaches (services/coach_game_idea.py): every
     // finished game ends on one, and the move it came from is in its proof.
     const idea = unifiedSummary?.idea;
-    const greeting = idea?.lead || (gameResult === "win" ? "Well played." : "Good game.");
+    // "Good game." in front of a lost bishop and a resignation was not true
+    // (coordinator, 14 Dec): thanks is true of any game.
+    const greeting = idea?.lead || (gameResult === "win" ? "Well played." : "Thanks for the game.");
 
     return (
       <section className="pwc-room-panel" data-testid="unified-coach-panel">
