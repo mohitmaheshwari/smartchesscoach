@@ -71,7 +71,7 @@ class FirstLessonPlace(BaseModel):
     """Where a new student is in the first lesson, so that closing the page or
     picking up another device does not lose it. Reading their first game takes
     minutes, and nobody holds a phone open for that."""
-    scene: Literal["meet", "why", "moments", "connect", "start",
+    scene: Literal["meet", "why", "level", "moments", "steps", "connect", "start",
                    "reading", "discovery", "objective"]
     game_id: Optional[str] = Field(default=None, max_length=100)
     was_loss: Optional[bool] = None

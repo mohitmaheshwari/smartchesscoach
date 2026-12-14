@@ -83,6 +83,8 @@ async def ensure_indexes(database) -> None:
         [("class_token", 1)], unique=True, partialFilterExpression={"class_token": {"$type": "string"}})
     await database[fs.SESSIONS].create_index([("session_id", 1)], unique=True)
     await database[fs.SESSIONS].create_index([("student_id", 1), ("started_at", 1)])
+    # A signed-in student taking the classes on their own (routes/first_steps.py).
+    await database[fs.SESSIONS].create_index([("user_id", 1), ("started_at", 1)])
 
 
 # ---------------------------------------------------------------------------
@@ -1454,6 +1456,12 @@ async def _open_session(student: Dict[str, Any], session_id: Any) -> Dict[str, A
 async def class_answer(token: str, payload: Dict[str, Any] = Body(...)):
     student = await _class_child(token)
     session = await _open_session(student, payload.get("session_id"))
+    return await answer_on_session(session, payload)
+
+
+async def answer_on_session(session: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Grade one answer on an open class session, whoever's it is: an academy
+    child's class link or a signed-in student (routes/first_steps.py)."""
     ref = session["items"][session["index"]]
     if payload.get("item_id") != ref["item_id"]:
         raise HTTPException(409, "That question has moved on. Reload the class.")
@@ -1527,6 +1535,10 @@ async def class_retry(token: str, payload: Dict[str, Any] = Body(...)):
     """Play a stars level or a game again. Earlier tries stay counted."""
     student = await _class_child(token)
     session = await _open_session(student, payload.get("session_id"))
+    return await retry_on_session(session)
+
+
+async def retry_on_session(session: Dict[str, Any]) -> Dict[str, Any]:
     ref = session["items"][session["index"]]
     item = _item_content(ref)
     st = dict(session["item_state"].get(ref["item_id"]) or {})
@@ -1543,6 +1555,12 @@ async def class_retry(token: str, payload: Dict[str, Any] = Body(...)):
 async def class_next(token: str, payload: Dict[str, Any] = Body(...)):
     student = await _class_child(token)
     session = await _open_session(student, payload.get("session_id"))
+    moved = await next_on_session(session)
+    return moved if moved is not None else await _finish_class(student, session)
+
+
+async def next_on_session(session: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Move to the next item. None when the class is over: the caller finishes it."""
     ref = session["items"][session["index"]]
     if not (session["item_state"].get(ref["item_id"]) or {}).get("finished"):
         raise HTTPException(409, "Finish this one first.")
@@ -1552,7 +1570,15 @@ async def class_next(token: str, payload: Dict[str, Any] = Body(...)):
                                          {"$set": {"index": index, "updated_at": _now()}})
         session["index"] = index
         return _session_view(session)
-    return await _finish_class(student, session)
+    return None
+
+
+def class_passed(session: Dict[str, Any]) -> bool:
+    """Every check item solved without being shown the answer."""
+    states = session["item_state"]
+    tests = [r for r in session["items"] if not r.get("warm") and _item_content(r).get("test")]
+    return all((states.get(r["item_id"]) or {}).get("solved")
+               and not (states.get(r["item_id"]) or {}).get("revealed") for r in tests)
 
 
 async def _finish_class(student: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
@@ -1572,9 +1598,7 @@ async def _finish_class(student: Dict[str, Any], session: Dict[str, Any]) -> Dic
                    "next": first["title"], "level": level}
     else:
         cls = fs.class_by_id(session["class_id"])
-        tests = [r for r in session["items"] if not r.get("warm") and _item_content(r).get("test")]
-        passed = all((states.get(r["item_id"]) or {}).get("solved")
-                     and not (states.get(r["item_id"]) or {}).get("revealed") for r in tests)
+        passed = class_passed(session)
         later = [c for c in fs.classes() if c["order"] > cls["order"]]
         nxt = (later[0] if later else None) if passed else cls
         update["passed"] = passed
