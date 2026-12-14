@@ -1,0 +1,387 @@
+"""The card's "Best:" line is the engine's own first choice, from the search
+that produced the grade -- and a move that IS the first choice gets no line.
+
+The tester's R81-84 retest (report_2026-12-14, game 039ca9bb) found three
+false statements on Play with Coach 2 cards:
+
+  * 3.e4 is Stockfish's top move; the card said "Best: c4".
+  * 9.Qb3 is the top move; the card badged it "Inaccuracy".
+  * 20.Qb5+ scores -6.60; the card said "Best: Qc4", which scores -7.20 --
+    the card named a move its own numbers score WORSE.
+
+One cause for all three: the score and the best move came from different
+searches. Pass B deepened the after-score and re-searched the best move but
+left the before-score at Pass A depth, so the loss compared a shallow before
+with a deep after, and the move the card called better came from a search the
+numbers never saw.
+
+Run:
+    python -m pytest tests/test_the_best_move_is_the_engines_top_move.py -q
+"""
+import os
+import sys
+
+import chess
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from services import fast_eval_lines  # noqa: E402
+from services import fast_eval_service  # noqa: E402
+from services.fast_eval_service import (  # noqa: E402
+    UNKNOWN_QUALITY,
+    _build_result,
+    detect_signals_fast,
+)
+
+START = "rnbqkbnr/pppppppp/8/8/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 1 3"
+
+
+# ─── A FAKE ENGINE ────────────────────────────────────────────────
+#
+# Scores and lines are scripted per FEN so a test can say "the deep search
+# disagrees with the shallow one" without running Stockfish.
+
+
+class _Score:
+    def __init__(self, pawns):
+        self._pawns = pawns
+
+    def white(self):
+        return self
+
+    def is_mate(self):
+        return False
+
+    def score(self):
+        return int(round(self._pawns * 100))
+
+
+class _FakeEngine:
+    """Answers from a script keyed by (board FEN, nodes)."""
+
+    def __init__(self, script):
+        self.script = script
+        self.calls = []
+
+    def analyse(self, board, limit):
+        nodes = limit.nodes
+        self.calls.append((board.fen(), nodes))
+        key = (board.fen(), nodes)
+        if key not in self.script:
+            key = board.fen()
+        pawns, pv_san = self.script[key]
+        probe, pv = board.copy(stack=False), []
+        for san in pv_san:
+            move = probe.parse_san(san)
+            pv.append(move)
+            probe.push(move)
+        return {"score": _Score(pawns), "pv": pv}
+
+
+@pytest.fixture
+def engine_script(monkeypatch):
+    """Install a scripted engine into both fast-eval modules."""
+
+    def install(script):
+        engine = _FakeEngine(script)
+        monkeypatch.setattr(fast_eval_service, "_get_engine", lambda: engine)
+        monkeypatch.setattr(fast_eval_lines, "_get_engine", lambda: engine)
+        return engine
+
+    return install
+
+
+def _after(fen, uci):
+    board = chess.Board(fen)
+    board.push(chess.Move.from_uci(uci))
+    return board.fen()
+
+
+# ─── _build_result: THE MOVE THAT IS THE TOP MOVE ─────────────────
+
+
+def test_the_top_move_gets_no_best_line():
+    result = _build_result(
+        1.45, 1.45, "e4", chess.WHITE, 10, 150000, 900.0,
+        played_is_best=True,
+    )
+    assert result["best_move"] == ""
+    assert result["played_is_best"] is True
+
+
+def test_a_move_that_is_not_the_top_move_still_names_it():
+    result = _build_result(
+        -2.33, -2.60, "Bd3", chess.WHITE, 10, 150000, 900.0,
+        played_is_best=False,
+    )
+    assert result["best_move"] == "Bd3"
+    assert result["played_is_best"] is False
+
+
+def test_the_top_move_cannot_cost_the_student_anything():
+    """9.Qb3 was the engine's own first choice and was badged "Inaccuracy".
+
+    Two searches of two positions disagree by a few centipawns; that noise is
+    all the "loss" was.
+    """
+    result = _build_result(
+        -3.01, -3.19, "Qb3", chess.WHITE, 10, 150000, 900.0,
+        played_is_best=True,
+    )
+    assert result["cp_loss"] == 0
+    assert result["move_quality"] == "good"
+    assert result["eval_after"] == result["eval_before"]
+
+
+def test_the_top_move_rule_holds_for_black_too():
+    result = _build_result(
+        -1.0, -1.0, "e5", chess.BLACK, 10, 150000, 900.0,
+        played_is_best=True,
+    )
+    assert result["cp_loss"] == 0
+    assert result["move_quality"] == "good"
+
+
+# ─── _build_result: ONE GRADER, AND IT KNOWS THE STUDENT ──────────
+
+
+def test_the_grade_reads_the_students_band():
+    """The same loss is not the same word at every rating.
+
+    fast_eval used to carry a fixed 300/120/60 ladder of its own -- a THIRD
+    grader beside quality_for_change and the end screen, and one that graded
+    an 800 and an 1900 alike.
+    """
+    args = (0.0, -1.2, "Nf3", chess.WHITE, 10, 150000, 900.0)
+    beginner = _build_result(*args, user_rating=800)
+    strong = _build_result(*args, user_rating=1900)
+    assert beginner["cp_loss"] == 120
+    assert strong["cp_loss"] == 120
+    assert beginner["move_quality"] == "inaccuracy"
+    assert strong["move_quality"] == "blunder"
+
+
+def test_the_grade_is_the_one_every_other_surface_reads():
+    from services.realtime_coaching_feedback import quality_for_loss
+
+    for rating in (800, 1200, 1600, 1900):
+        for pawns in (0.0, 0.4, 0.8, 1.5, 3.0):
+            result = _build_result(
+                0.0, -pawns, "Nf3", chess.WHITE, 10, 150000, 900.0,
+                user_rating=rating,
+            )
+            assert result["move_quality"] == quality_for_loss(
+                result["cp_loss"], rating)
+
+
+def test_this_file_is_not_a_second_ladder():
+    """No private cp_loss -> word table may come back into fast_eval."""
+    assert not hasattr(fast_eval_service, "_classify_quality")
+    source = open(fast_eval_service.__file__, encoding="utf-8").read()
+    for number in ("300", "120", "60"):
+        assert f"cp_loss >= {number}" not in source
+
+
+def test_a_search_that_did_not_happen_is_still_unknown():
+    result = _build_result(0.0, 0.0, "", chess.WHITE, 0, 0, 999.0)
+    assert result["move_quality"] == UNKNOWN_QUALITY
+    assert result["played_is_best"] is False
+
+
+def test_the_timeout_answer_carries_the_flag():
+    assert fast_eval_service._timeout_result(0.5)["played_is_best"] is False
+
+
+# ─── fast_eval: THE SCORE AND THE MOVE COME FROM ONE SEARCH ───────
+
+
+def test_the_legacy_path_recognises_its_own_top_move(engine_script):
+    engine_script({
+        START: (1.45, ["e4", "e5"]),
+        _after(START, "e2e4"): (1.45, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+    assert result["played_is_best"] is True
+    assert result["best_move"] == ""
+    assert result["cp_loss"] == 0
+
+
+def test_the_legacy_path_still_names_a_better_move(engine_script):
+    engine_script({
+        START: (1.45, ["c4", "e5"]),
+        _after(START, "e2e4"): (0.10, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+    assert result["played_is_best"] is False
+    assert result["best_move"] == "c4"
+    assert result["cp_loss"] == 135
+
+
+def test_the_cached_score_never_splits_the_pair(engine_script):
+    """A cached eval_before beside a separately searched best move is how the
+    card came to name a move its own numbers score worse. The cache is now
+    only a fallback for a search that failed."""
+    engine = engine_script({
+        START: (1.45, ["e4", "e5"]),
+        _after(START, "e2e4"): (1.45, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4", cached_eval_before=-4.0)
+    assert result["eval_before"] == 1.45
+    assert result["played_is_best"] is True
+    # and it is not paid for twice: one search of the position before.
+    before_searches = [c for c in engine.calls if c[0] == START]
+    assert len(before_searches) == 1
+
+
+def test_pass_b_deepens_the_before_score_too(engine_script):
+    """Pass B used to deepen only the after-score. The loss then compared a
+    shallow before with a deep after -- the tester's 20.Qb5+."""
+    engine_script({
+        (START, fast_eval_service.PASS_A_NODES): (1.45, ["c4"]),
+        (START, fast_eval_service.PASS_B_NODES): (0.20, ["d5"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_A_NODES): (0.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_B_NODES): (0.15, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+    assert result["eval_before"] == 0.2, "the deep before-score is the one kept"
+    assert result["best_move"] == "d5", "and the deep search names the move"
+    assert result["cp_loss"] == 5
+
+
+# ─── fast_eval_lines: THE SAME, FOR PLAY WITH COACH 2 ─────────────
+
+
+def test_pwc2_recognises_its_own_top_move(engine_script):
+    engine_script({
+        START: (1.45, ["e4", "e5", "Nc3"]),
+        _after(START, "e2e4"): (1.45, ["e5", "Nc3"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert result["played_is_best"] is True
+    assert result["best_move"] == ""
+    assert result["line_best"] == [], "no line either: there is nothing better"
+    assert result["cp_loss"] == 0
+    assert result["move_quality"] == "good"
+
+
+def test_pwc2_still_names_a_better_move_and_its_line(engine_script):
+    engine_script({
+        START: (1.45, ["c4", "e5", "Nc3"]),
+        _after(START, "e2e4"): (0.10, ["e5", "Nc3"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert result["best_move"] == "c4"
+    assert result["line_best"][0] == "c4"
+    assert result["played_is_best"] is False
+
+
+def test_pwc2_pass_b_takes_score_line_and_move_from_one_search(engine_script):
+    engine = engine_script({
+        (START, fast_eval_lines.PASS_A_NODES): (1.45, ["c4", "e5"]),
+        (START, fast_eval_lines.PASS_B_NODES): (0.20, ["d5", "Nc6"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_A_NODES): (0.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_B_NODES): (0.15, ["e5"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert result["eval_before"] == 0.2
+    assert result["best_move"] == "d5"
+    assert result["line_best"] == ["d5", "Nc6"]
+    # The deep before-search happened exactly once, not once for the score and
+    # once for the move.
+    deep_before = [c for c in engine.calls
+                   if c == (START, fast_eval_lines.PASS_B_NODES)]
+    assert len(deep_before) == 1
+
+
+def test_pwc2_pass_b_can_discover_the_move_was_best_after_all(engine_script):
+    """The shallow search preferred something else; the deep one agrees with
+    the student. The card must then drop its "Best:" line."""
+    engine_script({
+        (START, fast_eval_lines.PASS_A_NODES): (1.45, ["c4"]),
+        (START, fast_eval_lines.PASS_B_NODES): (0.10, ["e4"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_A_NODES): (0.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_B_NODES): (0.08, ["e5"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert result["played_is_best"] is True
+    assert result["best_move"] == ""
+    assert result["line_best"] == []
+    assert result["cp_loss"] == 0
+
+
+def test_pwc2_keeps_the_played_line_whatever_happens(engine_script):
+    engine_script({
+        START: (1.45, ["e4", "e5"]),
+        _after(START, "e2e4"): (1.45, ["e5", "Nc3"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert result["line_played"] == ["e5", "Nc3"]
+
+
+def test_pwc2_grades_by_the_students_band(engine_script):
+    engine_script({
+        START: (0.0, ["c4"]),
+        _after(START, "e2e4"): (-1.2, ["e5"]),
+    })
+    beginner = fast_eval_lines.fast_eval(START, "e2e4", None, 800)
+    engine_script({
+        START: (0.0, ["c4"]),
+        _after(START, "e2e4"): (-1.2, ["e5"]),
+    })
+    strong = fast_eval_lines.fast_eval(START, "e2e4", None, 1900)
+    assert beginner["move_quality"] == "inaccuracy"
+    assert strong["move_quality"] == "blunder"
+
+
+# ─── THE COMPARISON IS UCI, NEVER THE STUDENT'S OWN NOTATION ──────
+
+
+def test_the_match_is_on_uci_not_san():
+    """SAN disambiguation differs between python-chess and the browser's
+    chess.js. The string the student reads is never what we compare."""
+    source = open(fast_eval_lines.__file__, encoding="utf-8").read()
+    assert "best_move_uci == uci_move" in source
+    service = open(fast_eval_service.__file__, encoding="utf-8").read()
+    assert "best_move_uci == uci_move" in service
+
+
+# ─── THE PRAISE SIGNAL SURVIVES THE BLANK ─────────────────────────
+
+
+def test_a_best_move_is_still_called_strong():
+    """is_strong_move used to compare SAN strings against best_move. Blanking
+    best_move exactly when the student played the top move would have silenced
+    every piece of praise in the game."""
+    board_before = chess.Board(START)
+    board_after = board_before.copy()
+    board_after.push(chess.Move.from_uci("e2e4"))
+    signals = detect_signals_fast(
+        board_before, board_after, chess.WHITE,
+        {"cp_loss": 0, "move_quality": "good", "best_move": "",
+         "played_is_best": True, "eval_before": 1.45, "eval_after": 1.45},
+    )
+    assert signals["is_strong_move"] is True
+
+
+def test_a_merely_fine_move_is_not_called_strong():
+    board_before = chess.Board(START)
+    board_after = board_before.copy()
+    board_after.push(chess.Move.from_uci("e2e4"))
+    signals = detect_signals_fast(
+        board_before, board_after, chess.WHITE,
+        {"cp_loss": 20, "move_quality": "good", "best_move": "c4",
+         "played_is_best": False, "eval_before": 1.45, "eval_after": 1.25},
+    )
+    assert signals["is_strong_move"] is False
+
+
+def test_an_unevaluated_move_is_never_called_strong():
+    board_before = chess.Board(START)
+    board_after = board_before.copy()
+    board_after.push(chess.Move.from_uci("e2e4"))
+    signals = detect_signals_fast(
+        board_before, board_after, chess.WHITE,
+        fast_eval_service._timeout_result(1.45),
+    )
+    assert signals["is_strong_move"] is False

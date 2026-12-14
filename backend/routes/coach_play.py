@@ -6534,7 +6534,11 @@ async def evaluate_pending_move(
         # event loop and stall the /state + /messages polls. 2026-06-24.
         import asyncio as _asyncio
         eval_result = await _asyncio.get_event_loop().run_in_executor(
-            None, fast_eval, fen_before, uci, cached_eval)
+            None, fast_eval, fen_before, uci, cached_eval,
+            # The same rating the unified path resolves at :6295. fast_eval
+            # grades the move now, so it needs the student's band: its own
+            # 300/120/60 ladder graded an 800 and an 1900 alike.
+            int(session_doc.get("user_rating") or user_rating or 1200))
 
         # If fast_eval failed (all zeros), log it
         if eval_result.get("depth", 0) == 0 and eval_result.get("elapsed_ms", 0) > 500:
