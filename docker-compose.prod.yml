@@ -55,10 +55,13 @@ services:
       - PWC_CENTRAL_CAPTION_TELEMETRY=true
       - PWC_COACH_CONDUCTOR=true
       - PWC_EVERY_MOVE_TEACHES=true
-      # Unified experience kill switch + bounded first cohort. Defaults off;
-      # the combined production app otherwise ignores values present in .env.
-      - PWC_UNIFIED_EXPERIENCE_V1_ENABLED=${PWC_UNIFIED_EXPERIENCE_V1_ENABLED:-false}
-      - PWC_UNIFIED_EXPERIENCE_V1_ROLES=${PWC_UNIFIED_EXPERIENCE_V1_ROLES:-admin,super_admin}
+      # Open to every student (Mohit, 14 Dec 2026, through the coordinator).
+      # Written as plain values, not ${VAR:-default}, so a deploy turns it on
+      # whatever the server's .env says. To close it again, revert this
+      # commit and deploy. "all" is pwc_experience.ALL_ROLES: every role,
+      # including the 2 accounts whose role is literally "student".
+      - PWC_UNIFIED_EXPERIENCE_V1_ENABLED=true
+      - PWC_UNIFIED_EXPERIENCE_V1_ROLES=all
       # Read-only policy comparison; this does not expose a V2 runtime.
       - PWC_V2_SHADOW_ENABLED=${PWC_V2_SHADOW_ENABLED:-false}
       - PWC_V2_SHADOW_ROLES=${PWC_V2_SHADOW_ROLES:-admin,super_admin}
