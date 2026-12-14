@@ -14,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 
 from routes.auth import User
 from routes.page_two import require_page_two
-from services import home_talk, home_two_student
+from services import coaching_relationship, home_talk, home_two_student
 
 router = APIRouter(prefix="/home-2", tags=["Home 2"])
 
@@ -31,6 +31,7 @@ async def get_talk(which: str = "", user: User = Depends(require_page_two)):
     if not which:
         mine = await home_two_student.talk(db, user.user_id)
         if mine:
+            await coaching_relationship.home_presented(db, user.user_id, mine)
             return {"conversation": mine}
     try:
         return {"conversation": home_talk.start(f"practice_{which or 'a'}")}
@@ -41,7 +42,9 @@ async def get_talk(which: str = "", user: User = Depends(require_page_two)):
 @router.post("/talk/answer")
 async def post_answer(payload: Dict[str, Any] = Body(...), user: User = Depends(require_page_two)):
     if home_two_student.is_mine(payload.get("conversation_id")):
-        return await home_two_student.answer(db, user.user_id, payload)
+        out = await home_two_student.answer(db, user.user_id, payload)
+        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [])
+        return out
     try:
         return home_talk.answer(payload)
     except home_talk.CannotAnswer as exc:
