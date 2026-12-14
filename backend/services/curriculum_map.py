@@ -389,6 +389,46 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
     }
 
 
+def all_due_topics(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
+                   looks: Mapping[str, Sequence[date]], today: date) -> List[str]:
+    """Every "lesson:..." topic whose look back is owed today, by
+    look_back_due_date (the day card shows one of them a day)."""
+    out = []
+    for iid, st in standings.items():
+        if iid not in ideas or ideas[iid].family != "tactic":
+            continue
+        done = looks.get(iid) or ()
+        if done and max(done) == today:
+            continue
+        when = look_back_due_date(st, done)
+        if when is not None and when <= today:
+            out.append(f"lesson:{iid}")
+    return sorted(out)
+
+
+async def lesson_look_backs_due(db, user_id: str, tz_name: Optional[str] = None) -> set:
+    """For coach memory (next_conversation): the "lesson:..." topics whose look
+    back is due today. Read-only.
+
+    Normally ONE indexed read: today's daily_plans doc keeps `look_backs_due`,
+    written when the day is made. When the day has not been made yet, it is
+    worked out from the stores the day card reads (a handful of bounded,
+    user_id-indexed reads), without writing."""
+    from services import daily_plan as dp
+
+    from datetime import timezone
+
+    day = dp.local_day(datetime.now(timezone.utc), dp.zone(tz_name))
+    doc = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()}, {"_id": 0, "look_backs_due": 1})
+    if doc and isinstance(doc.get("look_backs_due"), list):
+        return set(doc["look_backs_due"])
+    rec = await dp._idea_record(db, user_id, await dp._his_games(db, user_id))
+    standings = await load_standings(db, user_id, rec)
+    history = await db[dp.COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
+                                           {"_id": 0, "day": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
+    return set(all_due_topics(curriculum_map(), standings, dp.look_back_days(history), day))
+
+
 async def lesson_look_back_due(db, user_id: str, topic_key: str) -> Optional[date]:
     """For coach memory: the due date of the look back on a "lesson:..." topic,
     read exactly as the day card reads it. None = no look back owed (or not a

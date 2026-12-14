@@ -335,3 +335,24 @@ def test_skill_lesson_pages_send_introduced_then_practice_with_help(monkeypatch)
     assert calls[0] == ("lesson:skill:endgame_opposition", "introduced", {"kind": "lesson", "id": "opposition"})
     assert all(cr.valid_topic(t) and e in cr.CLIENT_EVENTS for t, e, _ in calls)
     assert run(cm.record_skill_step(_DB(), "u1", "not_a_skill", "seen", True)) == []
+
+
+def test_lesson_look_backs_due_reads_the_day_doc_or_works_it_out():
+    from services.daily_plan import local_day, zone
+
+    today = local_day(datetime.now(timezone.utc), zone(None))
+    db = _DB(daily_plans=_Coll([{"user_id": "u1", "day": today.isoformat(), "look_backs_due": ["lesson:theme:fork"]}]))
+    assert run(cm.lesson_look_backs_due(db, "u1")) == {"lesson:theme:fork"}
+    # No day made yet: worked out from the same stores (fork alone 5 days ago -> due on day 3).
+    five_ago = datetime.now(timezone.utc) - timedelta(days=5)
+    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:f{i}", "correct": True, "at": five_ago,
+             "topic": "theme-fork"} for i in range(3)]
+    assert run(cm.lesson_look_backs_due(_DB(puzzle_attempts=_Coll(rows)), "u1")) == {"lesson:theme:fork"}
+    assert run(cm.lesson_look_backs_due(_DB(), "u1")) == set()
+
+
+def test_the_day_doc_keeps_every_due_lesson_topic():
+    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:f{i}", "correct": True, "at": at(4), "topic": "theme-fork"}
+            for i in range(3)]
+    plan, _ = day_plan(_DB(puzzle_attempts=_Coll(rows)), 1300)
+    assert plan["look_backs_due"] == ["lesson:theme:fork"]

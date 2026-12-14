@@ -532,7 +532,11 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
                                      skip=done_lessons),
         }
-        due = cm.due_look_back(ideas, standings, look_back_days(history), today_) or {}
+        looks = look_back_days(history)
+        due = cm.due_look_back(ideas, standings, looks, today_) or {}
+        # Every lesson topic owed a look back today, for coach memory's
+        # next_conversation (curriculum_map.lesson_look_backs_due).
+        plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_)
         return plan, due
     except Exception:
         import logging
@@ -619,6 +623,8 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
                "size": (history[0].get("size") if history else None) or DEFAULT_SIZE,
                "tasks": build_tasks(file, week_done, history, day, game, priority, plan, due),
                "created_at": now}
+        if plan is not None:
+            doc["look_backs_due"] = plan.get("look_backs_due") or []
         if store:
             await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$setOnInsert": doc}, upsert=True)
             doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()}, {"_id": 0})
