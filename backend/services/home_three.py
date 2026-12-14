@@ -176,8 +176,9 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
     a move, when there is one, takes Fix's place in the sizes above. When the
     week's practice is about the same topic, the two are ONE row, "Reflect
     and fix", and the practice is not listed again. When it is about another
-    topic, the practice is its own Fix row on Normal (in place of Look back
-    or Apply) and on Long; Short stays two items, the talk and one more.
+    topic, the practice is its own Fix row: on Normal with a look back when
+    one is due today (the stored look_back task), else New, and no Apply; on
+    Long as a fifth row. Short stays two items, the talk and one more.
     Nothing is nested under the talk: that read as two items in one.
     """
     by_slot = {t.get("slot"): dict(t) for t in tasks if t.get("slot")}
@@ -203,7 +204,10 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
         elif new or play:
             out.append(new or play)
     elif size == "normal":
-        out += [t for t in ((new,) if beside else (new, look or play)) if t]
+        # Beside a practice on another topic, one more: a look back that is
+        # due today, else New. A look back has a date and loses value if it
+        # waits; a new idea loses nothing by waiting a day (coordinator, 14 Dec).
+        out += [t for t in ((look or new,) if beside else (new, look or play)) if t]
     else:
         # Skip the practice's own position only when the practice is shown;
         # behind a conversation on its topic it is not, so not a repeat.

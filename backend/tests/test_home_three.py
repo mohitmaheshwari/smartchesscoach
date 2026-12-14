@@ -86,10 +86,15 @@ def test_short_picks_whichever_was_done_less_recently():
     assert _slots(h3.activities(TASKS, "short", history, True, FILE)) == ["reflect", "play"]
 
 
-def test_normal_with_a_practice_on_another_topic_lists_both():
+def test_normal_beside_another_topic_takes_the_look_back_due_today():
     acts = h3.activities(TASKS, "normal", [], True, FILE)
-    assert _slots(acts) == ["reflect", "fix", "new"]
+    assert _slots(acts) == ["reflect", "fix", "look_back"]
     assert acts[1]["id"] == FIX["id"] and "then" not in acts[0]
+
+
+def test_normal_beside_another_topic_with_no_look_back_due_takes_new():
+    acts = h3.activities([FIX, NEW, PLAY], "normal", [], True, FILE)
+    assert _slots(acts) == ["reflect", "fix", "new"]
 
 
 def test_normal_with_nothing_beside_the_talk_looks_back():
@@ -157,7 +162,7 @@ def test_long_uses_the_practice_position_when_the_practice_is_not_shown():
 def test_sizes_change_what_appears_not_only_how_many():
     short, normal, long_ = (h3.activities(TASKS, s, [], True, FILE) for s in ("short", "normal", "long"))
     assert len(short) < len(normal) < len(long_)
-    assert long_[-1]["action"] == "play_position" and normal[-1]["slot"] == "new"
+    assert long_[-1]["action"] == "play_position" and normal[-1]["slot"] == "look_back"
 
 
 def test_without_a_talk_fix_is_the_plan_task():
