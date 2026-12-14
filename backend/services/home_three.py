@@ -476,19 +476,24 @@ def lead_on_page(today: Dict[str, Any], conversation: Optional[Mapping[str, Any]
 
 def lesson_of_the_day(conversation: Optional[Mapping[str, Any]],
                       today: Mapping[str, Any]) -> Optional[str]:
-    """The one thing the strip says we are working on: the talk's lesson, the
-    step a day talk names, else this week's step."""
+    """The one thing the strip says we are working on: the talk's lesson,
+    else this week's step, else the step a day talk names.
+
+    A day talk never moves the strip off this week's step: after a game with
+    the coach Home 3 said "working on Checkmate in one" above a plan saying
+    "Leaving a piece where it can be taken" (tester, 14 Dec). Today's new
+    idea is a step of the day, not what the week is working on."""
     if conversation and conversation.get("lesson"):
         words = str(conversation["lesson"])
         return words[:1].lower() + words[1:]
+    if today.get("working_on"):
+        return today.get("working_on")
     if conversation and conversation.get("day"):
         named = next((a for a in today.get("activities") or [] if a.get("lead")), None)
-        # A day line that only points at today's first step (no lesson of
-        # its own) leaves the strip on this week's step.
         if named and named.get("title") and conversation.get("pick") not in ("practice_waiting", "first_step"):
             # The step's own display name ("Fork"), as the card shows it.
             return str(named["title"])
-    return today.get("working_on")
+    return None
 
 
 def learns_the_moves(account: Mapping[str, Any], file: Mapping[str, Any]) -> Optional[str]:
