@@ -148,10 +148,42 @@ def fast_eval(
                                  played_is_best=(best_move_uci == uci_move),
                                  user_rating=user_rating)
 
-        # ─── PASS B: Only if risky ─────
+        # ─── PASS B ─────
         cp_loss_raw = _compute_cp_loss(eval_before, eval_after, side_to_move)
+        deep_pass_ran = False
 
-        if cp_loss_raw >= 80:  # Looks like a mistake — verify deeper
+        # Deeper whenever PASS A is about to make a CLAIM: the student did not
+        # play its first choice, and its loss is big enough at this student's
+        # rating to put a better move in front of them.
+        #
+        # PASS A is not steady enough to make that claim. Measured on the four
+        # moves the tester reported (game 90c6f085, report_2026-12-14,
+        # "Retest after releases 96-98"), 8 runs of each unchanged position:
+        # at 80,000 nodes the engine's own first choice flips between runs --
+        # Nc3/Nf3 on move 3, f4/Nf3 on move 6, Be3/Rb1/Rg3 on move 14 -- and
+        # the card printed that flip as "Best:". All four had a PASS A loss
+        # under 80, so none of them was ever looked at again.
+        #
+        # With this branch, over the same 8 runs: 3.Nc3, 6.f4 and 7.Nf3 name
+        # a better move 0/8 at every band (before: three false "Best:" lines),
+        # and 14.Be3 names Rb1 or nothing -- never e5, which was the move the
+        # card actually showed and which a 1,000,000-node search scores WORSE
+        # than the move played.
+        #
+        # The rating test is what keeps the cost down. A plain "not the top
+        # move" would deepen a large share of all moves -- how large is not
+        # measured, but a student at this level plays something other than the
+        # engine's first choice often -- and PASS B is 150,000 nodes. A move
+        # whose loss is under the student's own band is one the card says
+        # nothing about anyway, so there is no claim to verify and no reason
+        # to pay for the search. Same grader as the card's, so the two can
+        # never disagree about what counts as cheap.
+        _pass_a_would_name_a_move = (
+            best_move_uci != uci_move
+            and quality_for_loss(cp_loss_raw, user_rating)
+            not in ("excellent", "good")
+        )
+        if cp_loss_raw >= 80 or _pass_a_would_name_a_move:
             eval_after_deep = _quick_eval(engine, board_after, PASS_B_NODES)
             eval_after = eval_after_deep
 
@@ -166,12 +198,16 @@ def fast_eval(
                 eval_before = deep_score
             if deep_san:
                 best_move_uci, best_move_san = deep_uci, deep_san
+            deep_pass_ran = True
 
         elapsed = (time.monotonic() - start) * 1000
         return _build_result(eval_before, eval_after, best_move_san, side_to_move,
-                             10, PASS_B_NODES, elapsed,
+                             10 if deep_pass_ran else 8,
+                             PASS_B_NODES if deep_pass_ran else PASS_A_NODES,
+                             elapsed,
                              played_is_best=(best_move_uci == uci_move),
-                             user_rating=user_rating)
+                             user_rating=user_rating,
+                             deep_pass_ran=deep_pass_ran)
 
     except chess.engine.EngineTerminatedError:
         logger.warning("Fast eval: engine crashed, restarting")
@@ -234,6 +270,7 @@ def _build_result(
     eval_before: float, eval_after: float, best_move: str,
     side_to_move: chess.Color, depth: int, nodes: int, elapsed_ms: float,
     played_is_best: bool = False, user_rating: int = 1200,
+    deep_pass_ran: bool = False,
 ) -> Dict:
     if played_is_best:
         # The search that produced eval_before chose this very move, so
@@ -263,7 +300,18 @@ def _build_result(
         # lost nothing: at this depth the engine simply preferred another
         # move by a few centipawns, and naming it tells the student their
         # good move was not good (report_2026-12-14, R81-84 retest).
-        "best_move": "" if quality in ("excellent", "good") else best_move,
+        #
+        # It is also blank unless the DEEPER pass is what named it. PASS A's
+        # own first choice flips between runs of the same position, and that
+        # flip is what the card printed as "Best:" on 3.Nc3, 6.f4 and 7.Nf3
+        # (report_2026-12-14, "Retest after releases 96-98"). So when the
+        # deeper pass did not run -- the budget went before it could -- the
+        # card says nothing rather than repeating a guess. Silence is the
+        # safe answer here; a named move is a claim.
+        "best_move": (
+            "" if (quality in ("excellent", "good") or not deep_pass_ran)
+            else best_move
+        ),
         # engine_top_move is the engine's first choice whatever the grade.
         # The deviation critique reads it (routes/coach_play.py:6711) to ask
         # whether a cheap move was still off-plan, and must keep working.

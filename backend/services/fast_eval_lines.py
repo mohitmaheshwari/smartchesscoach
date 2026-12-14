@@ -23,6 +23,9 @@ from services.fast_eval_service import (
     _timeout_result,
     _white_pawns,
 )
+# The card's own grader, so this file's decision about what counts as a cheap
+# move cannot drift from the grade the student is shown.
+from services.realtime_coaching_feedback import quality_for_loss
 
 logger = logging.getLogger(__name__)
 
@@ -100,10 +103,23 @@ def fast_eval(
                               user_rating=user_rating),
                 line_played, line_best)
 
-        # ─── PASS B: Only if risky ─────
+        # ─── PASS B ─────
         cp_loss_raw = _compute_cp_loss(eval_before, eval_after, side_to_move)
+        deep_pass_ran = False
 
-        if cp_loss_raw >= 80:  # Looks like a mistake — verify deeper
+        # Deeper whenever PASS A is about to make a CLAIM -- the student did
+        # not play its first choice AND its loss clears this student's band.
+        # See fast_eval_service.fast_eval for the measurement and for why the
+        # band test is in the condition: at 80,000 nodes the engine's first
+        # choice flips between runs of the SAME position, and the card printed
+        # that flip as "Best:"; but a loss under the band is never shown, so
+        # there is no claim there to pay a second search for.
+        _pass_a_would_name_a_move = (
+            best_move_uci != uci_move
+            and quality_for_loss(cp_loss_raw, user_rating)
+            not in ("excellent", "good")
+        )
+        if cp_loss_raw >= 80 or _pass_a_would_name_a_move:
             eval_after, line_played = _quick_eval_and_line(engine, board_after, PASS_B_NODES)
 
             # The position BEFORE is re-searched at the same depth, by the same
@@ -120,13 +136,17 @@ def fast_eval(
             if deep_line:
                 line_best, best_move_uci = deep_line, deep_uci
                 best_move_san = deep_line[0]
+            deep_pass_ran = True
 
         elapsed = (time.monotonic() - start) * 1000
         return _with_lines(
             _build_result(eval_before, eval_after, best_move_san, side_to_move,
-                          10, PASS_B_NODES, elapsed,
+                          10 if deep_pass_ran else 8,
+                          PASS_B_NODES if deep_pass_ran else PASS_A_NODES,
+                          elapsed,
                           played_is_best=(best_move_uci == uci_move),
-                          user_rating=user_rating),
+                          user_rating=user_rating,
+                          deep_pass_ran=deep_pass_ran),
             line_played, line_best)
 
     except chess.engine.EngineTerminatedError:
