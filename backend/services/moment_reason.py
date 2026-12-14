@@ -15,6 +15,7 @@ to a habit that says nothing about this board.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import chess
@@ -128,9 +129,14 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
     except ValueError:
         reply = None
     if reason.get("played"):
-        said = _sentence(str(reason["played"]))
+        # Said right after his own move is named, so their answer is marked
+        # as theirs: "Nxe5 takes your knight" read as his Nxe5 (15 Dec).
+        said = _sentence(re.sub(r"^([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?) takes your",
+                                r"Then \1 takes your", str(reason["played"])))
+        said += f" {board.san(best)} was better."  # allow-noncentral-caption
     else:
-        said = f"{board.san(best)} was better. " + _sentence(str(reason["better"]))
+        # The card's own proved clause, said the way the card says it.
+        said = f"{board.san(best)} was better. " + _sentence(str(reason["better"]))  # allow-noncentral-caption
     line = _line(fen, [board.san(best)] + best_line)[:LINE_SHOWN]
     arrows = [[a["from"], a["to"], _ARROW.get(str(a.get("color")), "red")]
               for a in reason.get("arrows") or []
@@ -175,7 +181,9 @@ def lesson_board(one: Mapping[str, Any], turn_id: str) -> Optional[Dict[str, Any
     note = reason["said"]
     if len(line) > 1:
         note += " One way it goes: " + ", ".join(line) + "."
-    arrows = reason.get("arrows") or [[reason["best_uci"][:2], reason["best_uci"][2:4], "green"]]
+    # Only the better move: the board is the position BEFORE his move, and
+    # their answer to his move drawn on it points at a piece not there yet.
+    arrows = [[reason["best_uci"][:2], reason["best_uci"][2:4], "green"]]
     return {"id": turn_id, "kind": "moment", "replaces": "s1",
             "fen": one.get("fen"),
             "orientation": "black" if one.get("orientation") == "black" else "white",
