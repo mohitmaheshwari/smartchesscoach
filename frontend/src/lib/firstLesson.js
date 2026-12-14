@@ -3,8 +3,10 @@
 import { API } from "@/App";
 
 // What the coach says back to the Scene 2 answer. The coach is told that
-// answer (services/coaching_conversation.py, StudentContext.wants), but it
-// does not choose the lessons, so none of these may promise that it does.
+// answer (services/coaching_conversation.py, StudentContext.wants), and it
+// picks which kind of position comes first (services/onboarding_moments.py,
+// LEAD_FOR_MOTIVATION). It does not choose the lessons, so none of these may
+// promise that it does.
 export const MOTIVATION_REPLIES = Object.freeze({
   stuck_rating: "That’s a frustrating place to be. Show me how you think.",
   repeat_mistakes: "Knowing it and doing it in a game are two different things. Show me how you think.",
@@ -15,8 +17,13 @@ export const MOTIVATION_REPLIES = Object.freeze({
 
 export const MOMENTS_PER_LESSON = 3;
 
+// Asked before the first position (the "level" scene), and again only if it
+// was skipped. "learning_moves" is the student who wants to learn chess: they
+// are taught how the pieces move (StepsScene), never handed a puzzle.
+export const LEVEL_QUESTION = "Where are you with chess right now?";
+
 export const SELF_LEVELS = Object.freeze([
-  { value: "learning_moves", label: "I’m still learning how the pieces move" },
+  { value: "learning_moves", label: "I’m new to chess and want to learn how to play" },
   { value: "know_rules", label: "I know the rules and play with friends" },
   { value: "plays_regularly", label: "I play regularly and know some openings" },
   { value: "experienced", label: "I’m experienced and know my theory" },
@@ -56,6 +63,7 @@ export function lessonFromAccount(place) {
   const all = {
     scene: place.scene, gameId: place.game_id, wasLoss: place.was_loss,
     found: place.found, readingSince: place.reading_since, at: place.at, motivation: place.motivation,
+    level: place.level,
   };
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined && v !== null));
 }
@@ -71,6 +79,8 @@ export function lessonForAccount(lesson) {
   return {
     still_in_lesson: true,
     player_motivation: lesson.motivation || null,
+    // Saved as it is given, so the first position is already at their level.
+    self_assessed_level: lesson.level || null,
     detected_rating: lesson.detected?.rating ?? null,
     detected_platform: lesson.detected?.platform ?? null,
     first_lesson: {
@@ -97,6 +107,8 @@ export function isNewSitting(userId) {
 /** Which scene to open on. `null` means the lesson is over: go home. */
 export function openingScene({ startAt, needsOnboarding, finishedAt, saved, hasAccount }) {
   if (startAt === "connect") return "connect";
+  // /learn-the-moves: the rules classes, whether or not onboarding is over.
+  if (startAt === "steps") return "steps";
   // These three are about one game. Onboarding counts as finished as soon as
   // that game has been read, which is exactly when they begin.
   const aboutAGame = ["reading", "discovery", "objective"].includes(saved?.scene);

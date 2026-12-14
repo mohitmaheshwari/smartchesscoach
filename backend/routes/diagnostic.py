@@ -1088,6 +1088,18 @@ async def _first_lesson_rating(user_id: str) -> Optional[int]:
         return None
 
 
+async def _first_lesson_lead(user_id: str) -> Optional[str]:
+    """The kind of position their stated motivation starts with, or None."""
+    from services.onboarding_moments import LEAD_FOR_MOTIVATION
+    try:
+        doc = await db.users.find_one(
+            {"user_id": user_id}, {"_id": 0, "player_motivation": 1}) or {}
+        return LEAD_FOR_MOTIVATION.get(doc.get("player_motivation"))
+    except Exception as exc:
+        logger.warning("[first lesson] no motivation for %s: %s", user_id, exc)
+        return None
+
+
 @router.get("/probe/next")
 async def next_probe_item(
     # Plain `None`, not Query(None). FastAPI infers a query parameter
@@ -1139,7 +1151,8 @@ async def next_probe_item(
         item_id = choose_moment(
             [i.item_id for i in remaining],
             await _probe_attempts_for(user.user_id),
-            await _first_lesson_rating(user.user_id), moments)
+            await _first_lesson_rating(user.user_id), moments,
+            lead=await _first_lesson_lead(user.user_id))
         if item_id is None:
             return {"item": None, "remaining": 0, "message": "nothing left to ask"}
         return {"item": {**public_item(bank[item_id]),
