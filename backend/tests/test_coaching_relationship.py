@@ -413,3 +413,23 @@ def test_chances_carry_the_board_facts():
            "move_san": "Kb1", "move_uci": "a1b1"}
     c = cr.chances("king_safety", games, [row])[0]
     assert c["fen_before"].startswith("8/8") and c["move_san"] == "Kb1" and c["move_uci"] == "a1b1"
+
+
+def test_brand_new_student_two_games_is_a_lesson_not_a_concern():
+    two = [{"game_id": "g1", "ply": 3, "pattern": "piece_safety"},
+           {"game_id": "g2", "ply": 7, "pattern": "piece_safety"}]
+    pick = cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=2, moments=two, analysed_games=2)
+    assert pick["pick"] == "teaching_moment"
+    pick = cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=2, moments=two,
+                          analysed_games=cr.NEW_CONCERN_MIN_HISTORY)
+    assert pick["pick"] == "new_concern"
+
+
+def test_lesson_topic_is_not_looked_back_at_until_the_curriculum_says_due():
+    doc = _doc("lesson:theme:fork", [cr.make_event("shown_independently", NOW, "curriculum"),
+                                     cr.make_event("monitoring", NOW, "curriculum")])
+    pick = cr.choose_next(now=NOW + timedelta(minutes=5), topics=[doc], verdicts={}, new_games=0)
+    assert pick["pick"] == "teach_new"
+    pick = cr.choose_next(now=NOW + timedelta(days=3), topics=[doc], verdicts={}, new_games=0,
+                          look_back_due={"lesson:theme:fork"})
+    assert pick["pick"] == "look_back" and pick["topic_key"] == "lesson:theme:fork"
