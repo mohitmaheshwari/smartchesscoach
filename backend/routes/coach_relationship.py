@@ -2,6 +2,8 @@
 
   GET  /api/coach/next-conversation  what to talk about next, why, and the
                                      topic's history (services/coaching_relationship)
+  GET  /api/coach/week               what carries over into this week, and the
+                                     week's balance (master §33); reads only
   POST /api/coach/topic-event        what the page alone can know: the talk was on
                                      screen, the student skipped, postponed or
                                      dismissed it, or a curriculum learning step
@@ -39,6 +41,13 @@ async def get_next_conversation(request: Request, tz: str = "",
                                 user: User = Depends(get_current_user)):
     return await cr.next_conversation(db, user.user_id, tz_name=tz or None,
                                       write=not viewing_as(request))
+
+
+@router.get("/week")
+async def get_week(user: User = Depends(get_current_user)):
+    """What this week carries over and its balance (master §33). Reads only,
+    so view-as needs no guard."""
+    return await cr.week(db, user.user_id)
 
 
 @router.post("/topic-event")
