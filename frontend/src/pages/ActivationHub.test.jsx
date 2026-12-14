@@ -1040,10 +1040,10 @@ describe("the first lesson", () => {
   });
 
   test("a habit look back asks for the real-game position the day card picked", async () => {
-    mockSearch = "?class=captures&recall=1&item=real-win_free-00BNd";
+    mockSearch = "?class=captures&recall=1&item=real-win_free-00d6g";
     server["/onboarding/status"] = { needs_onboarding: false };
     server["/first-steps/start"] = stepsView(ROOK_MEET, { kind: "recall", count: 1 });
     await open(<ActivationHub startAt="steps" />);
-    expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: true, item: "real-win_free-00BNd" }]);
+    expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: true, item: "real-win_free-00d6g" }]);
   });
 });

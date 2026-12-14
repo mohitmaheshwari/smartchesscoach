@@ -144,7 +144,7 @@ def test_a_habit_look_back_serves_the_real_position_the_day_card_named(db, store
     assert done["summary"]["say"] == "Right first time."
     # The next look back, by a bare link, is one he has not had.
     again = run(routes.first_steps_start({"class_id": "captures", "recall": True}, user=ME))
-    assert again["current"]["id"] == "real-win_free-00BNd"
+    assert again["current"]["id"] == "real-win_free-00d6g"
 
 
 def test_a_named_position_from_another_habit_is_not_served(db, stored):

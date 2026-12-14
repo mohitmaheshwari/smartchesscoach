@@ -27,7 +27,10 @@ from services import habit_positions as hp  # noqa: E402
 LICHESS = {
     # Black's queen takes the rook on d1, with check; nothing can take it back.
     "007OE": ("8/pkp5/2p1p3/3p4/N2q4/1n4Q1/PPP3Pr/K2R4 w - - 2 29", "a2b3 d4d1 a1a2 h2h1 a4c5 b7b6", 1281),
-    # Their bishop took on b5; the knight takes the pawn on e7, with check.
+    # Their knight takes the rook on e6; the bishop takes the knight on f5, with check.
+    "00d6g": ("r4n2/1p4pk/2p1R3/p2p1nPp/7P/3P1P1B/PP6/2K4R b - - 0 23", "f8e6 h3f5 g7g6 f5e6", 948),
+    # Their bishop took on b5; the knight takes the pawn on e7, with check. A
+    # pawn: "a piece you can win" would not be true.
     "00BNd": ("1rr3k1/3bppbp/3p1np1/1B1N4/P2BP3/5P2/P2R2PP/R5K1 b - - 0 21", "d7b5 d5e7 g8f8 e7c8", 906),
     # Their knight jumps to f2 and hits the rook on d1; only Rf1 keeps everything safe.
     "0AaC0": ("8/8/1p2pk1p/2b1r1pP/6P1/1R1B3n/6K1/3R4 b - - 7 56", "h3f2 d1f1 f6e7 f1f2", 1196),
@@ -48,7 +51,7 @@ def _row(pid):
 @pytest.fixture
 def stored(tmp_path, monkeypatch):
     path = tmp_path / "habit_positions.json"
-    path.write_text(json.dumps({"pools": {"win_free": [_row("007OE"), _row("00BNd")],
+    path.write_text(json.dumps({"pools": {"win_free": [_row("007OE"), _row("00d6g")],
                                           "save": [_row("0AaC0"), _row("0BS1o")]}}), encoding="utf-8")
     monkeypatch.setattr(hp, "DATA", path)
     hp.pools.cache_clear()
@@ -67,7 +70,7 @@ def _checks(pid):
 # --------------------------------------------------------------------------
 def test_the_checks_keep_a_free_piece_and_a_piece_to_save():
     assert _checks("007OE") == {"win_free": True, "save": False}
-    assert _checks("00BNd") == {"win_free": True, "save": False}
+    assert _checks("00d6g") == {"win_free": True, "save": False}
     assert _checks("0AaC0") == {"win_free": False, "save": True}
     assert _checks("0BS1o") == {"win_free": False, "save": True}
 
@@ -76,11 +79,15 @@ def test_a_second_free_capture_even_a_take_back_rules_the_position_out():
     assert _checks("005N7")["win_free"] is False
 
 
+def test_a_free_pawn_is_not_a_free_piece():
+    assert _checks("00BNd")["win_free"] is False
+
+
 # --------------------------------------------------------------------------
 # The item the class engine grades
 # --------------------------------------------------------------------------
 def test_the_class_grader_and_the_engine_agree_on_the_one_answer(stored):
-    for pid, pool in (("007OE", "win_free"), ("00BNd", "win_free"), ("0AaC0", "save"), ("0BS1o", "save")):
+    for pid, pool in (("007OE", "win_free"), ("00d6g", "win_free"), ("0AaC0", "save"), ("0BS1o", "save")):
         item = hp.item_by_id(hp.item_id(pool, pid))
         row = _row(pid)
         assert fs.answers(item) == {row[3]}, pid
@@ -88,8 +95,8 @@ def test_the_class_grader_and_the_engine_agree_on_the_one_answer(stored):
 
 
 def test_the_words_come_from_the_board(stored):
-    taken = hp.item_by_id("real-win_free-00BNd")
-    assert taken["right"] == "Free. The pawn on e7 had no protector."
+    taken = hp.item_by_id("real-win_free-00d6g")
+    assert taken["right"] == "Free. The knight on f5 had no protector."
     assert taken["flip"] is False and "marks" not in taken
     queen = hp.item_by_id("real-win_free-007OE")
     assert queen["right"] == "Free. The rook on d1 had no protector." and queen["flip"] is True
@@ -99,8 +106,8 @@ def test_the_words_come_from_the_board(stored):
 
 
 def test_a_position_only_belongs_to_the_habits_it_tests(stored):
-    assert fs.item_by_id(fs.class_by_id("captures"), "real-win_free-00BNd")["goal"] == "win_free"
-    assert fs.item_by_id(fs.class_by_id("threats"), "real-win_free-00BNd") is None
+    assert fs.item_by_id(fs.class_by_id("captures"), "real-win_free-00d6g")["goal"] == "win_free"
+    assert fs.item_by_id(fs.class_by_id("threats"), "real-win_free-00d6g") is None
     assert fs.item_by_id(fs.class_by_id("threats"), "real-save-0BS1o")["goal"] == "save"
     assert fs.item_by_id(fs.class_by_id("rook"), "real-save-0BS1o") is None
     assert hp.item_by_id("real-save-nope") is None and hp.item_by_id("cap-recall") is None
@@ -111,11 +118,11 @@ def test_a_position_only_belongs_to_the_habits_it_tests(stored):
 # --------------------------------------------------------------------------
 def test_the_pick_is_near_his_level_and_never_one_he_has_seen(stored):
     rng = random.Random(1)
-    assert hp.pick("captures", 850, [], rng)["id"] == "real-win_free-00BNd"       # 550-950 holds the 906
+    assert hp.pick("captures", 850, [], rng)["id"] == "real-win_free-00d6g"       # 550-950 holds the 948
     assert hp.pick("captures", 1250, [], rng)["id"] == "real-win_free-007OE"
     # Nothing near his level left: any he has not seen.
-    assert hp.pick("captures", 800, ["real-win_free-00BNd"], rng)["id"] == "real-win_free-007OE"
-    assert hp.pick("captures", 800, ["real-win_free-00BNd", "real-win_free-007OE"], rng) is None
+    assert hp.pick("captures", 800, ["real-win_free-00d6g"], rng)["id"] == "real-win_free-007OE"
+    assert hp.pick("captures", 800, ["real-win_free-00d6g", "real-win_free-007OE"], rng) is None
     assert hp.pick("threats", 1100, [], rng)["goal"] == "save"
     assert hp.pick("opening_basics", 800, [], rng) is None
 
@@ -130,7 +137,7 @@ def test_with_no_file_every_habit_keeps_its_recall_item(monkeypatch, tmp_path):
     hp.pools.cache_clear()
     try:
         assert hp.pick("captures", 800, []) is None
-        assert fs.item_by_id(fs.class_by_id("captures"), "real-win_free-00BNd") is None
+        assert fs.item_by_id(fs.class_by_id("captures"), "real-win_free-00d6g") is None
     finally:
         hp.pools.cache_clear()
 
@@ -139,9 +146,9 @@ def test_with_no_file_every_habit_keeps_its_recall_item(monkeypatch, tmp_path):
 # The day card
 # --------------------------------------------------------------------------
 def test_the_day_card_names_the_new_position_and_says_it_is_new():
-    due = {"id": "steps:captures", "reason_code": "due", "first_practised": None, "item": "real-win_free-00BNd"}
+    due = {"id": "steps:captures", "reason_code": "due", "first_practised": None, "item": "real-win_free-00d6g"}
     task = dp.basics_look_back(due, date(2026, 12, 14))
-    assert task["url"] == "/learn-the-moves?class=captures&recall=1&item=real-win_free-00BNd"
+    assert task["url"] == "/learn-the-moves?class=captures&recall=1&item=real-win_free-00d6g"
     assert task["text"] == "You learned this more than a week ago. One new position from a real game, to show it stuck."
     plain = dp.basics_look_back({**due, "id": "steps:opening_basics", "item": None}, date(2026, 12, 14))
     assert plain["url"] == "/learn-the-moves?class=opening_basics&recall=1"
@@ -171,7 +178,7 @@ class _Cursor:
 
 def test_the_day_plan_skips_positions_he_has_had_and_keeps_one_all_day(stored):
     had = {"user_id": "u1", "self_serve": True, "kind": "recall", "class_id": "captures",
-           "items": [{"item_id": "real-win_free-00BNd"}]}
+           "items": [{"item_id": "real-win_free-00d6g"}]}
     db = {fs.SESSIONS: _Sessions([had])}
     picked = asyncio.run(dp._habit_position(db, "u1", "captures", 800, date(2026, 12, 14)))
     assert picked == {"item": "real-win_free-007OE"}

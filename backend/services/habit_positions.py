@@ -14,8 +14,8 @@ Pools and the checks each position passed, on the student's position (after
 Lichess's setup move), with Lichess's solution as the engine-endorsed move:
 
   win_free  ("Look for captures", "Pieces with no protector")
-            not in check; some capture takes a piece that cannot be taken
-            back; Lichess's move is one; it is the ONLY one, a take-back
+            not in check; some capture takes a knight, bishop, rook or queen
+            that cannot be taken back; Lichess's move is one; it is the ONLY one, a take-back
             included; it is not mate (the lesson there is mate); it is not a
             take-back on the square they just took on (an exchange, not a
             piece with no protector).
@@ -52,6 +52,8 @@ POOLS_FOR_CLASS = {
 # Positions from this far below his rating up to this far above.
 BELOW, ABOVE = 300, 100
 FLOOR = 400
+PIECES = (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+NEAREST = 5
 
 WORDS = {
     "win_free": {"say": "One position from a real game.", "sub": "There is a piece you can win for free. Find it."},
@@ -85,7 +87,11 @@ def passes_win_free(before: chess.Board, setup: chess.Move, board: chess.Board, 
     # Every free capture counts, a take-back too: the class grades any of
     # them right, so there must be exactly one for its words to fit.
     hits = [m for m in board.legal_moves if board.is_capture(m) and fs._is_free_capture(board, m)]
-    return hits == [sol] and fs._meets_goal(board, sol, "win_free")
+    if hits != [sol] or not fs._meets_goal(board, sol, "win_free"):
+        return False
+    # "There is a piece you can win for free": to a beginner a pawn is not a piece.
+    taken = board.piece_at(sol.to_square)
+    return bool(taken) and taken.piece_type in PIECES
 
 
 def threatened(before: chess.Board, board: chess.Board) -> List[int]:
@@ -94,7 +100,7 @@ def threatened(before: chess.Board, board: chess.Board) -> List[int]:
 
     me = board.turn
     return [sq for sq, p in board.piece_map().items()
-            if p.color == me and p.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+            if p.color == me and p.piece_type in PIECES
             and fs.is_hanging(board, sq) and not (before.piece_at(sq) == p and fs.is_hanging(before, sq))]
 
 
@@ -191,9 +197,11 @@ def pick(class_id: str, rating: Optional[int], seen: Iterable[str],
     low, high = max(FLOOR, level - BELOW), level + ABOVE
     rng = rng or random.Random()
     for pool in rng.sample(list(names), len(names)):
-        rows = [r for r in pools().get(pool, ()) if low <= r[1] <= high and item_id(pool, r[0]) not in seen]
+        unseen = [r for r in pools().get(pool, ()) if item_id(pool, r[0]) not in seen]
+        rows = [r for r in unseen if low <= r[1] <= high]
         if not rows:
-            rows = [r for r in pools().get(pool, ()) if item_id(pool, r[0]) not in seen]
+            # Nothing near his level left: the closest few, never just any.
+            rows = sorted(unseen, key=lambda r: (abs(r[1] - level), r[0]))[:NEAREST]
         if rows:
             return item(pool, rng.choice(rows))
     return None
