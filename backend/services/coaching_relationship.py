@@ -1271,3 +1271,98 @@ def _payload(pick: str, key: Optional[str], doc: Optional[Mapping[str, Any]],
         "objective": objective_key,
         "same_visit": same_visit,
     }
+
+
+# --------------------------------------------------------------------------
+# The week (master §33): what carries over, and the week's balance
+# --------------------------------------------------------------------------
+# A week shows a manageable number of priorities. STARTING PICK.
+WEEK_PRIORITIES = 3
+WEEK = timedelta(days=7)
+# A lesson started and not done alone stays a priority this long after its
+# last learning step; after that it is dropped, not carried forever.
+LESSON_CARRY_DAYS = 30
+WEEK_SLOTS = ("fix", "new", "retention", "practice", "application")
+# Which part of the week an event is. A topic counts once per slot.
+_SLOT_OF = {
+    "advice_given": "fix", "discussed": "fix", "practice_assigned": "fix",
+    "introduced": "new",
+    "recalled": "retention",
+    "practised_with_help": "practice", "shown_independently": "practice",
+    "practice_started": "practice", "practice_completed": "practice",
+    "applied": "application", "applied_in_game": "application",
+}
+# What his games last showed for a watched topic, most urgent first.
+_EVIDENCE = ("repeated", "reopened", "applied", "improving")
+_EVIDENCE_ORDER = {"repeated": 0, "reopened": 0, None: 1, "applied": 2, "improving": 3}
+
+
+def _weeks_since(start: Optional[datetime], now: datetime) -> int:
+    """1 in the first week, 2 in the second, ..."""
+    if not start:
+        return 1
+    return max(1, (now - start).days // 7 + 1)
+
+
+def week_carry(topics: Sequence[Mapping[str, Any]], now: datetime) -> Dict[str, Any]:
+    """What this week carries over, read from coach memory alone (no games).
+
+    carry    the priorities that stay until they are resolved, never reset on a
+             Monday: game topics on the watchlist (advice given, not resolved
+             or dismissed), then lessons begun and not yet done alone. Each
+             with how many weeks it has been worked on and what the games
+             last showed. At most WEEK_PRIORITIES; `more` counts the rest.
+    balance  per part of the week (fix, new, retention, practice,
+             application), the topics with something done in the last 7 days.
+    missing  the parts with nothing this week, for the plan to make room for:
+             not every week should be spent on fixing (§33).
+    Facts only; the page owns the words."""
+    fix: List[Dict[str, Any]] = []
+    learning: List[Dict[str, Any]] = []
+    balance: Dict[str, List[str]] = {s: [] for s in WEEK_SLOTS}
+    for doc in topics or []:
+        key = str(doc.get("topic_key") or "")
+        events = doc.get("events") or []
+        state = state_of(events)
+        for ev in events:
+            slot = _SLOT_OF.get(str(ev.get("type")))
+            if ev.get("type") == "selected" and ev.get("pick") == "look_back":
+                slot = "retention"
+            at = _when(ev.get("at"))
+            if slot and at and now - WEEK <= at <= now and key not in balance[slot]:
+                balance[slot].append(key)
+        if state == "dismissed":
+            continue
+        if not key.startswith("lesson:"):
+            if not on_watchlist(doc):
+                continue
+            advice = _last(events, ("advice_given",))
+            since = _when((advice or {}).get("at")) or _when((doc.get("watch") or {}).get("since"))
+            evidence = _last(events, _EVIDENCE)
+            fix.append({"key": key, "part": "fix", "since": since, "weeks": _weeks_since(since, now),
+                        "games_showed": (evidence or {}).get("type"),
+                        "postponed": state == "postponed"})
+            continue
+        if any(e.get("type") in KNOWS_EVENTS for e in events):
+            continue                      # done alone: retention is the curriculum's look-back
+        steps = [e for e in events if e.get("type") in LEARNING_EVENTS]
+        last = _when(steps[-1].get("at")) if steps else None
+        if not last or now - last > timedelta(days=LESSON_CARRY_DAYS):
+            continue
+        since = _when(steps[0].get("at"))
+        learning.append({"key": key, "part": "new", "since": since, "weeks": _weeks_since(since, now),
+                         "games_showed": None, "postponed": state == "postponed"})
+    floor = datetime.max.replace(tzinfo=timezone.utc)
+    fix.sort(key=lambda t: (t["postponed"], _EVIDENCE_ORDER.get(t["games_showed"], 1),
+                            t["since"] or floor, t["key"]))
+    learning.sort(key=lambda t: (t["postponed"], t["since"] or floor, t["key"]))
+    carry = fix + learning
+    return {"carry": carry[:WEEK_PRIORITIES], "more": max(0, len(carry) - WEEK_PRIORITIES),
+            "balance": balance, "missing": [s for s in WEEK_SLOTS if not balance[s]],
+            "week_from": now - WEEK}
+
+
+async def week(db, user_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """GET /api/coach/week. Reads coach memory; writes nothing."""
+    now = now or datetime.now(timezone.utc)
+    return week_carry(await read_topics(db, user_id), now)
