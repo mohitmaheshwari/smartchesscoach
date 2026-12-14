@@ -44,9 +44,41 @@ def test_the_session_carries_a_separate_register():
 
 
 def test_the_register_never_drops_below_the_imported_rating():
+    """A lowered strength estimate must not lower the register.
+
+    This used to assert the literal guard `if coaching_rating < int(
+    user_rating)`, which worked while the register was a copy of user_rating
+    made a few lines above the move-quality override. The register now comes
+    from the canonical resolver (resolve_coaching_rating: median of the last
+    three games on one platform) and that guard would let the move-quality
+    read overwrite it -- so the guard is gone and the protection is pinned
+    here by its mechanism instead (report_2026-12-14).
+
+    Two things keep the 1490-rapid player out of the beginner band: the
+    register is resolved BEFORE the override reassigns user_rating, and the
+    fallback reads the imported rating captured before it, never the
+    post-override number.
+    """
     src = _src(SESSION)
-    assert "if coaching_rating < int(user_rating):" in src, (
-        "a lowered strength estimate must not lower the register"
+
+    assert "imported_rating, imported_rating_source = int(user_rating)" in src, (
+        "the imported rating must be captured before the override reassigns it"
+    )
+    assert "coaching_rating = imported_rating" in src
+    assert "coaching_rating_source = imported_rating_source" in src, (
+        "the fallback must not read the lowered user_rating"
+    )
+    # The register is settled before the move-quality override runs.
+    resolver_at = src.index("resolve_coaching_rating")
+    override_at = src.index('rating_source = "move_quality"')
+    assert resolver_at < override_at, (
+        "the register must be resolved before strength is re-estimated"
+    )
+    # And nothing between the override and the end of the block puts
+    # user_rating back into the register.
+    tail = src[override_at:src.index("skill_level = rating_to_skill_level")]
+    assert "coaching_rating = int(user_rating)" not in tail, (
+        "the lowered strength estimate must never become the register"
     )
 
 

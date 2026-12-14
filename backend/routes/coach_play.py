@@ -437,6 +437,35 @@ def decision_grades_played_move(item, move_index: int, played_uci: str) -> bool:
     return key.rsplit(":", 1)[1].lower() == played_uci.lower()
 
 
+def coaching_rating_of(session_doc) -> int:
+    """The one number that grades this student's moves and sets the register.
+
+    Resolved once at session start by services.rating_resolver.resolve_
+    coaching_rating (median of the last three games on one platform) and
+    stored on the session, so every surface reads the same figure. A tester's
+    end screen said "your 1200" beside "usual level 1407" while Home said
+    1321: three places, three answers (report_2026-12-14).
+
+    NOT session_doc["user_rating"]. That is the OPPONENT's strength, which
+    move_quality_rating may lower from recent play. The two were split on
+    purpose -- a 1490-rapid player whose strength resolved to 984 was being
+    addressed as a beginner, because the beginner register is gated on the
+    rating being under 1000. Strength may be re-estimated; register may not.
+
+    Falls back to user_rating for sessions started before the register was
+    stored, then to 1200.
+    """
+    session_doc = session_doc or {}
+    for key in ("coaching_rating", "user_rating"):
+        try:
+            value = int(session_doc.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return 1200
+
+
 def quality_after_deviation_critique(board_before, move, eval_result, cp_loss_val, move_quality):
     """Upgrade a cheap-but-off-plan move from "good" to what it really is.
 
@@ -2173,7 +2202,7 @@ async def get_postgame_analysis(
             move_history=session_doc.get("move_history", []),
             evaluations=evaluations,
             game_result=session_doc.get("result", "draw"),
-            user_rating=session_doc.get("user_rating", 1200),
+            user_rating=coaching_rating_of(session_doc),
             user_color=session_doc.get("user_color", "white"),
             time_controls=session_doc.get("time_controls")
         )
@@ -4570,7 +4599,7 @@ async def get_interactive_coaching(
                 opponent_last_move=opp_last_move,
                 opening_match=opening_match,
                 coach_intent=_coach_intent,
-                user_rating=session_doc.get("user_rating", 1200),
+                user_rating=coaching_rating_of(session_doc),
                 move_history_san=_mhist_v5,
                 strong_openings=_strong_v5,
                 player_style=_style_v5,
@@ -4657,7 +4686,7 @@ async def get_interactive_coaching(
                         coach_intent=_coach_intent,
                         phase=phase_str,
                         cp_loss=cp_loss,
-                        user_rating=session_doc.get("user_rating", 1200),
+                        user_rating=coaching_rating_of(session_doc),
                         pv_after_played=pv_after_played,
                         move_history_san=_mh_san,
                         best_move_san=best_move,
@@ -5529,7 +5558,7 @@ async def get_v5_session_moves_coaching(
                         is_user_move=is_user_move,
                         context=context,
                         user_color=user_color,
-                        user_rating=session_doc.get("user_rating", 1200),
+                        user_rating=coaching_rating_of(session_doc),
                         move_history_san=list(replay_history_san),
                         strong_openings=_strong_replay,
                         player_style=_style_replay,
@@ -6366,7 +6395,7 @@ async def evaluate_pending_move(
                 session_doc=session_doc,
                 fen_before=fen_before,
                 uci=uci,
-                user_rating=int(session_doc.get("user_rating") or user_rating or 1200),
+                user_rating=coaching_rating_of(session_doc),
             )
             engine_evidence = unified_response.pop("_engineEvidence", {})
             unified_decision = unified_response.get("coachingDecision") or {}
@@ -6612,7 +6641,7 @@ async def evaluate_pending_move(
             # The same rating the unified path resolves at :6295. fast_eval
             # grades the move now, so it needs the student's band: its own
             # 300/120/60 ladder graded an 800 and an 1900 alike.
-            int(session_doc.get("user_rating") or user_rating or 1200))
+            coaching_rating_of(session_doc))
 
         # If fast_eval failed (all zeros), log it
         if eval_result.get("depth", 0) == 0 and eval_result.get("elapsed_ms", 0) > 500:
@@ -10190,7 +10219,7 @@ async def _promote_and_analyze_completed_game(db, session_id: str, user_id: str)
             move_history=move_history,
             evaluations=session_doc.get("evaluations", []),
             game_result=session_doc.get("result"),
-            user_rating=session_doc.get("user_rating", 1200),
+            user_rating=coaching_rating_of(session_doc),
             user_color=session_doc.get("user_color", "white"),
             time_controls=session_doc.get("time_controls"),
         )
@@ -10629,7 +10658,7 @@ async def _process_move_and_respond_inner(
                     move_history[i]["evaluation"] = _classify_move(
                         *graded,
                         user_color,
-                        user_rating=session_doc.get("user_rating", 1200),
+                        user_rating=coaching_rating_of(session_doc),
                     )
                 # 2026-07-24: stamp criticality onto the move so
                 # mission_scoreboard's is_focus_moment (time_management
@@ -12573,7 +12602,7 @@ async def _process_move_and_respond_inner(
                                 move_history=move_history,
                                 evaluations=evaluations,
                                 game_result=result,
-                                user_rating=session_doc.get("user_rating", 1200),
+                                user_rating=coaching_rating_of(session_doc),
                                 user_color=session_doc.get("user_color", "white"),
                                 time_controls=session_doc.get("time_controls"),
                             )
