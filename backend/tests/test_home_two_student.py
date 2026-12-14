@@ -88,7 +88,9 @@ def test_his_own_answer_comes_back_first_in_his_own_words():
     """The page reads the student turn as the line between what has been said
     and what is still open, so a reply without one leaves the talk adrift."""
     chosen = h2.reply_turns(_newest(), "missed", "")[0]
-    assert chosen["kind"] == "student" and chosen["said"] == "I did not see it"
+    # The words are the button he tapped, which is built from this board.
+    assert chosen["kind"] == "student" and chosen["said"] == h2._label("missed", _newest())
+    assert chosen["said"].startswith("I did not see my ")
     typed = h2.reply_turns(_newest(), "", "I thought it was free")[0]
     assert typed["kind"] == "student" and typed["said"] == "I thought it was free"
 
@@ -524,7 +526,7 @@ def test_after_a_reload_the_talk_carries_on_from_his_answer():
         p2.read_moments, p2.newest_moment = was_read, was_newest
     assert again["id"] == first["id"]
     assert again["turns"] == first["turns"] + reply["turns"]
-    assert [t["said"] for t in again["turns"] if t["kind"] == "student"] == ["I did not see it"]
+    assert [t["said"] for t in again["turns"] if t["kind"] == "student"] == [h2._label("missed", _newest())]
     kept = list(db.reflection_sessions.rows.values())
     assert len(kept) == 1 and kept[0]["surface"] == "home_2"
     assert kept[0]["coaching"]["input_mode"] == "tapped"
