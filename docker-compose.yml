@@ -498,6 +498,13 @@ services:
       service: analysis-worker
     environment:
       - ANALYSIS_MIN_PRIORITY=100
+      # Repeated from analysis-worker on purpose. `extends` merges this list,
+      # so it is already inherited -- but the one number that decides how long
+      # a watching student waits must be readable in the block that serves
+      # them, and must not change because a line moved upstream. Keep it equal
+      # to the cpus limit below: one engine, one core, Threads=1 each
+      # (stockfish_service.StockfishEngine).
+      - STOCKFISH_PREFETCH_WORKERS=4
     deploy:
       resources:
         limits:

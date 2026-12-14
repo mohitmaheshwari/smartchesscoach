@@ -946,6 +946,8 @@ const LegacyChatMessages = ({
 
 /* ── Main Sidebar Component ── */
 const CoachPlaySidebar = ({
+  /* who is looking: only staff see the debug export under a finished game */
+  user,
   /* game state */
   session,
   /* objective practice: the position the coach chose, and its verdict on the
@@ -2003,8 +2005,11 @@ const CoachPlaySidebar = ({
         </div>
       )}
 
-      {/* Export Session Button — for debugging */}
-      {session && gameOver && (
+      {/* Export Session Button -- for debugging, and for us only. It was
+          under every student's game, labelled "(Debug)", downloading a JSON
+          file of their session (ad, 10 Dec). Same role check the rest of the
+          app uses for staff-only controls. */}
+      {session && gameOver && (user?.role === "super_admin" || user?.role === "admin") && (
         <div className="px-4 pt-3">
           <ExportSessionButton sessionId={session.session_id} />
         </div>

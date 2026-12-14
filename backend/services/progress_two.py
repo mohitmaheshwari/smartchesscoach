@@ -397,8 +397,14 @@ async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], 
 async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
                        topic: str = "", skip: Sequence[tuple] = (),
                        order: str = "topic") -> List[Dict[str, Any]]:
+    from services import moment_reason
+
     games, rows = await games_and_moves(db, user_id)
-    return moments_from(games, rows, most, topic, skip, order)
+    found = moments_from(games, rows, most, topic, skip, order)
+    # The review card's proved reason for each move, so the lesson is about
+    # what happened on this board and is the same on every page.
+    await moment_reason.attach(db, found)
+    return found
 
 
 async def newest_moment(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
