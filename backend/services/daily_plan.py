@@ -227,13 +227,37 @@ def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Op
     return None
 
 
+def _class(class_id: str) -> Optional[Dict[str, Any]]:
+    from services import first_steps as fs
+
+    return fs.class_by_id(class_id)
+
+
+def curriculum_basics_task(pick: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The curriculum's First Steps class as a day task. The text is the
+    reason, then the class's own rule: the rule is why it is next."""
+    cid = str(pick.get("id") or "").split(":", 1)[-1]
+    cls = _class(cid)
+    if not cls:
+        return None
+    title = cls.get("what") or (cls["learnt"][:1].upper() + cls["learnt"][1:])
+    return {"id": f"steps:{cid}", "kind": "steps", "action": "class", "class_id": cid, "recall": False,
+            "title": title, "text": f"{pick.get('reason_text') or ''} {cls.get('rule') or ''}".strip(),
+            "reason_code": pick.get("reason_code"), "url": f"/learn-the-moves?class={cid}"}
+
+
 def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
              game: Optional[Mapping[str, Any]] = None, priority: Sequence[str] = (),
              plan: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """One new item, from the first kind in `order` that has one. `plan`: the
     curriculum's picks ({"tactic": ..., "knowledge": ...}); when it has one,
-    it decides the theme and the lesson, otherwise the old ladder does."""
+    it decides the theme and the lesson, otherwise the old ladder does.
+    A First Steps class ("basics") takes the slot while one is ready: for a
+    beginner the ladder has nothing, or nothing he is ready for."""
     plan = plan or {}
+    basics = curriculum_basics_task(plan["basics"]) if plan.get("basics") else None
+    if basics:
+        return basics
     tactic = plan.get("tactic") or {}
     if tactic.get("medium") == "game":
         # Stuck on this idea: the curriculum asks for a real game instead of
@@ -307,6 +331,8 @@ def curriculum_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[s
     one position he has never tried, on an idea he practised before."""
     from services.topic_practice_themes import daily_themes
 
+    if str(due.get("id") or "").startswith("steps:"):
+        return basics_look_back(due, today)
     key = str(due.get("id") or "").split(":", 1)[-1]
     if key not in daily_themes():
         return None
@@ -323,6 +349,27 @@ def curriculum_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[s
             "action": "puzzles", "title": f"Look back: {title}.", "text": text,
             "topic": f"theme-{key}", "count": 1, "reason_code": due.get("reason_code"),
             "url": f"/training/theme/theme-{key}?count=1&from=today"}
+
+
+def basics_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[str, Any]]:
+    """A look back at a First Steps class: its one recall item. The second
+    look back shows the same item, so the words never say it is unseen."""
+    cid = str(due.get("id") or "").split(":", 1)[-1]
+    cls = _class(cid)
+    if not cls or not cls.get("recall"):
+        return None
+    name = cls.get("what") or cls["title"]
+    if due.get("reason_code") == "slipped":
+        text = "This one slipped last time. One position, to see where it stands."
+    else:
+        first = due.get("first_practised")
+        when = (f"on {first.strftime('%A')}" if first and (today - first.date()).days <= 6
+                else "more than a week ago")
+        text = f"You learned this {when}. One position, to show it stuck."
+    return {"id": f"look:steps:{cid}:{today.isoformat()}", "of": f"steps:{cid}", "kind": "steps",
+            "action": "class", "class_id": cid, "recall": True,
+            "title": f"Look back: {name[:1].lower() + name[1:]}.", "text": text,
+            "reason_code": due.get("reason_code"), "url": f"/learn-the-moves?class={cid}&recall=1"}
 
 
 def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
@@ -423,8 +470,11 @@ def clock_of(pgn: Any) -> Optional[str]:
 
 
 def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, int],
-                 clocks_today: Mapping[str, int], week_done: Mapping[str, Any], now: datetime) -> bool:
-    """Ticks tasks whose proof now exists. Returns True when anything changed."""
+                 clocks_today: Mapping[str, int], week_done: Mapping[str, Any], now: datetime,
+                 classes_today: Optional[Mapping[Tuple[str, str], int]] = None) -> bool:
+    """Ticks tasks whose proof now exists. Returns True when anything changed.
+    `classes_today`: (class id, "class" or "recall") -> First Steps sessions
+    of it finished today; a class task is done when one is, passed or not."""
     done = (week_done or {}).get("done") or {}
     changed = False
     for t in tasks:
@@ -435,6 +485,8 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
             ok = attempts_by_topic.get(t.get("topic"), 0) >= int(t.get("count") or 1)
         elif t.get("action") == "games":
             ok = clocks_today.get(t.get("clock"), 0) >= int(t.get("count") or 1)
+        elif t.get("action") == "class":
+            ok = (classes_today or {}).get((t.get("class_id"), "recall" if t.get("recall") else "class"), 0) > 0
         elif t.get("slot") == "fix" and t.get("step_key"):
             ok = t.get("ref") in ((done.get(t["step_key"]) or {}).get(t.get("plan_action")) or [])
         if ok:
@@ -458,6 +510,23 @@ def day_state(doc: Optional[Mapping[str, Any]]) -> str:
 # --------------------------------------------------------------------------
 # Reading and writing
 # --------------------------------------------------------------------------
+async def _class_proofs(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: date, tz
+                        ) -> Dict[Tuple[str, str], int]:
+    """First Steps sessions finished today, for the day's class tasks."""
+    from services import first_steps as fs
+
+    if not any(t.get("action") == "class" and not t.get("done_at") for t in tasks):
+        return {}
+    start, end = day_bounds_utc(day, tz)
+    out: Dict[Tuple[str, str], int] = {}
+    async for r in db[fs.SESSIONS].find({"user_id": user_id, "self_serve": True, "started_at": {"$lt": end},
+                                         "finished_at": {"$gte": start, "$lt": end}},
+                                        {"_id": 0, "class_id": 1, "kind": 1}):
+        key = (r.get("class_id"), r.get("kind"))
+        out[key] = out.get(key, 0) + 1
+    return out
+
+
 async def _proofs(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: date, tz) -> Tuple[Dict[str, int], Dict[str, int]]:
     start, end = day_bounds_utc(day, tz)
     topics = [t["topic"] for t in tasks if t.get("action") == "puzzles" and not t.get("done_at")]
@@ -522,6 +591,35 @@ async def _knowledge_and_game(db, user_id: str, file: Mapping[str, Any],
     return priority, game, rec
 
 
+async def _beginner_inputs(db, user_id: str) -> Tuple[Optional[str], frozenset, Optional[str]]:
+    """What First Steps needs about him: the level he told us at /welcome,
+    the habits his own coaching is about (the active objective and every
+    watched topic, curriculum_map.habits_in_focus), and the objective's name.
+    Never raises: a missing input only means fewer habits taught."""
+    from services import coaching_relationship as cr
+    from services import curriculum_map as cm
+
+    said = objective_key = objective = None
+    watched: List[str] = []
+    try:
+        said = ((await db.users.find_one({"user_id": user_id}, {"_id": 0, "self_assessed_level": 1})) or {}
+                ).get("self_assessed_level")
+        from services.coaching_objective import active_objective, objective_title
+
+        obj = await active_objective(db, user_id) or {}
+        objective_key = obj.get("topic_key")
+        objective = objective_title(objective_key) if objective_key else None
+        async for d in db[cr.COLLECTION].find({"user_id": user_id, "watch": {"$exists": True}},
+                                              {"_id": 0, "topic_key": 1, "watch": 1, "events": {"$slice": -50}}):
+            if cr.on_watchlist(d) and not str(d.get("topic_key") or "").startswith("lesson:"):
+                watched.append(str(d["topic_key"]))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("first steps inputs unread for %s", user_id)
+    return said, cm.habits_in_focus(objective_key, watched), objective
+
+
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
                      game: Optional[Mapping[str, Any]] = None
@@ -534,7 +632,14 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
     try:
         ideas = cm.curriculum_map()
         standings = await cm.load_standings(db, user_id, rec)
-        level = int(rating or 1200)
+        said, focus, objective = await _beginner_inputs(db, user_id)
+        # With no measured rating, what he told us at /welcome
+        # (settings.SELF_ASSESSED_LEVELS); "I'm new" also means the rules
+        # classes are not presumed known.
+        from routes.settings import SELF_ASSESSED_LEVELS
+
+        level = int(rating or SELF_ASSESSED_LEVELS.get(said or "") or 1200)
+        new_to_chess = not rating and said == "learning_moves"
         now = datetime.now(timezone.utc)
         opening_ideas = {}
         if game and isinstance(game.get("idea"), Mapping) and game.get("opening"):
@@ -546,6 +651,8 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                                   opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority]),
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
                                      skip=done_lessons),
+            "basics": cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
+                                  new_to_chess=new_to_chess, focus=focus, objective=objective),
         }
         looks = look_back_days(history)
         due = cm.due_look_back(ideas, standings, looks, today_) or {}
@@ -654,7 +761,8 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
                 _prep_tasks.add(task)
                 task.add_done_callback(_prep_tasks.discard)
     attempts, clocks = await _proofs(db, user_id, doc["tasks"], day, tz)
-    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now) and store:
+    classes = await _class_proofs(db, user_id, doc["tasks"], day, tz)
+    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes) and store:
         await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$set": {"tasks": doc["tasks"]}})
     week = await db[COLLECTION].find({"user_id": user_id, "day": {"$in": [d.isoformat() for d in week_days(day)]}},
                                      {"_id": 0, "day": 1, "size": 1, "tasks": 1}).to_list(None)

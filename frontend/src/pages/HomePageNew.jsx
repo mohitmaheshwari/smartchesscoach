@@ -348,6 +348,13 @@ export default function HomePageNew({ user }) {
               <p className="text-muted-foreground/60 text-meta uppercase tracking-[0.22em]">{formatWhen()}</p>
             </div>
 
+            {/* Today, for a student with no games yet (curriculum map, First
+                Steps): the next class to learn, e.g. how the rook moves for
+                someone who said they are new to chess. Without this a student
+                with no games never saw the day card at all. DayCard renders
+                nothing until the day has tasks, panel included. */}
+            {user?.coach_pages && <DayCard />}
+
             {/* ─── DIAGNOSTIC CTA (ONBOARDING) ─── */}
             {(() => {
               const shouldShow = diagnosticStatus && diagnosticStatus.status !== "complete" && diagnosticStatus.status !== "superseded";

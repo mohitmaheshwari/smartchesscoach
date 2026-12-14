@@ -7,9 +7,10 @@ const mockNavigate = jest.fn();
 const mockTrack = jest.fn();
 
 let mockCameFrom;
+let mockSearch = "";
 jest.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
-  useLocation: () => ({ state: mockCameFrom ? { from: mockCameFrom } : null }),
+  useLocation: () => ({ state: mockCameFrom ? { from: mockCameFrom } : null, search: mockSearch }),
 }), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test/api" }), { virtual: true });
 jest.mock("@/lib/analytics", () => ({
@@ -60,6 +61,7 @@ describe("the first lesson", () => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     mockNavigate.mockReset();
     mockCameFrom = null;
+    mockSearch = "";
     mockTrack.mockReset();
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -1004,5 +1006,36 @@ describe("the first lesson", () => {
     await open(<ActivationHub startAt="steps" />);
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(el("scene-steps")).not.toBeNull();
+  });
+
+  test("from the day card, the class it names opens, and leaving never says they are new", async () => {
+    mockSearch = "?class=captures";
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET, { class_id: "captures" });
+    server["/first-steps/answer"] = { result: { outcome: "right", say: "Yes." },
+      session: stepsView({ ...ROOK_MEET, finished: true }) };
+    server["/first-steps/next"] = stepsView(null, { index: 7, finished_at: "now", summary: {
+      say: "You now know how to spot every capture.", passed: true, steps: 9, first_try: 9,
+      next: "What is attacked?", next_id: "threats", rule: "Before every move, look at everything you can take." } });
+    await open(<ActivationHub startAt="steps" />);
+    expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: false }]);
+    await click("board");
+    await click("steps-next");
+    // "Next" opens the next class in the order, never the rook again.
+    await click("steps-next-class");
+    expect(bodies("/first-steps/start").pop()).toEqual({ class_id: "threats", recall: false });
+    await click("board");
+    await click("steps-next");
+    await click("steps-home");
+    expect(mockNavigate).toHaveBeenCalledWith("/home");
+    expect(calls("/settings/profile").filter(([, o]) => "self_assessed_level" in JSON.parse(o.body))).toEqual([]);
+  });
+
+  test("a look back from the day card asks for the recall item only", async () => {
+    mockSearch = "?class=captures&recall=1";
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET, { kind: "recall", count: 1 });
+    await open(<ActivationHub startAt="steps" />);
+    expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: true }]);
   });
 });

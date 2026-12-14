@@ -99,3 +99,31 @@ def test_academy_sessions_are_not_mine(db):
         "kind": "class", "class_id": "rook", "passed": True, "started_at": "2026-01-01",
         "items": [], "index": 0, "item_state": {}})
     assert run(routes.first_steps_home(user=ME))["next"]["id"] == "rook"
+
+
+# --------------------------------------------------------------------------
+# The day card's way in (curriculum map, basics family)
+# --------------------------------------------------------------------------
+def test_the_day_card_opens_the_class_it_names_not_the_rook(db):
+    view = run(routes.first_steps_start({"class_id": "captures"}, user=ME))
+    assert view["class_id"] == "captures" and view["kind"] == "class"
+    assert "cap-recall" not in [r["item_id"] for r in db["academy_class_sessions"].rows[0]["items"]]
+    # Asked again, the same open class comes back.
+    assert run(routes.first_steps_start({"class_id": "captures"}, user=ME))["session_id"] == view["session_id"]
+    with pytest.raises(HTTPException) as nope:
+        run(routes.first_steps_start({"class_id": "no_such_class"}, user=ME))
+    assert nope.value.status_code == 404
+
+
+def test_a_look_back_is_the_class_recall_item_alone_and_is_not_a_pass(db):
+    view = run(routes.first_steps_start({"class_id": "captures", "recall": True}, user=ME))
+    assert view["kind"] == "recall" and view["count"] == 1 and view["current"]["id"] == "cap-recall"
+    _answer(view, {"choice": "no"})
+    done = run(routes.first_steps_next({"session_id": view["session_id"]}, user=ME))
+    assert done["summary"]["passed"] is True and done["summary"]["next_id"] is None
+    assert done["summary"]["say"] == "Right first time."
+    assert done["summary"]["rule"] == "Before every move, look at everything you can take."
+    # A look back never counts as passing the class.
+    assert ac._passed(db["academy_class_sessions"].rows) == []
+    with pytest.raises(HTTPException):
+        run(routes.first_steps_start({"class_id": "checkmate", "recall": True}, user=ME))   # no recall item

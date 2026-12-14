@@ -128,9 +128,14 @@ def test_demo_49_a_student_with_no_games_gets_a_new_idea_and_an_honest_reason():
     assert due == {}
     tasks = dp.build_tasks(file(1000), {}, [], TODAY, plan=plan, due=due)
     new = next(t for t in tasks if t["slot"] == "new")
-    assert new["id"] == "theme:mate_in_one" and new["topic"] == "theme-mate_in_one"
-    assert new["text"].startswith("A good next idea at your level.")
-    assert "mistake" not in new["text"].lower()
+    # Below the habits' ceiling, First Steps' first habit comes before the ladder.
+    assert plan["basics"]["id"] == "steps:captures"
+    assert new["id"] == "steps:captures" and new["url"] == "/learn-the-moves?class=captures"
+    assert new["text"] == "Before every move, look at everything you can take."
+    assert "mistake" not in new["text"].lower() and "your level" not in new["text"]
+    # Once the habits are passed (or above them), the ladder's idea as before.
+    task = dp.curriculum_theme_task(plan["tactic"], 1000)
+    assert task["topic"] == "theme-mate_in_one" and task["text"].startswith("A good next idea at your level.")
 
 
 # --------------------------------------------------------------------------
@@ -384,7 +389,8 @@ def test_away_twelve_days_new_still_moves_on_but_says_level_after_two_weeks():
         [{"puzzle_id": f"h{i}", "correct": True, "at": at(20)} for i in range(3)])}
     pick = cm.next_new(m, st_old, 1300, now=NOW)
     assert pick["reason_code"] in ("level", "opening", "in_games")                     # no stale "just learned"
-    assert "theme:hanging_piece" in m[pick["id"]].after or m[pick["id"]].after == ()
+    # Its prerequisites: free pieces, or First Steps classes a rated player is presumed to know.
+    assert all(p == "theme:hanging_piece" or p.startswith("steps:") for p in m[pick["id"]].after)
 
 
 def _stuck_on_skewer():
@@ -409,3 +415,45 @@ def test_stuck_without_a_game_never_promises_one():
     new = dp.pick_new(1300, {}, set(), ["theme", "game", "trap", "lesson"], None, (), plan)
     assert new["kind"] == "theme" and "real game" not in new["text"]
     assert new["text"].startswith(dp.ANOTHER_WAY_NO_GAME)
+
+
+# --------------------------------------------------------------------------
+# First Steps on the day card (coordinator, 14 Dec)
+# --------------------------------------------------------------------------
+def _users(level):
+    return _Coll([{"user_id": "u1", "self_assessed_level": level}])
+
+
+def test_a_new_student_with_no_games_gets_the_rook_class():
+    plan, _ = day_plan(_DB(users=_users("learning_moves")), None)
+    new = dp.pick_new(None, {}, set(), list(dp.NEW_KINDS), None, (), plan)
+    assert new["id"] == "steps:rook" and new["action"] == "class"
+    assert new["url"] == "/learn-the-moves?class=rook" and new["title"] == "How the rook moves"
+    assert new["text"] == "The rook goes in straight lines until something is in the way."
+
+
+def test_a_1300_whose_objective_is_piece_safety_gets_pieces_with_no_protector(monkeypatch):
+    import services.coaching_objective as co
+
+    async def objective(db, uid):
+        return {"topic_key": "piece_safety"}
+    monkeypatch.setattr(co, "active_objective", objective)
+    plan, _ = day_plan(_DB(), 1300)
+    new = dp.pick_new(1300, {}, set(), list(dp.NEW_KINDS), None, (), plan)
+    assert new["id"] == "steps:loose_pieces" and new["title"] == "Find unprotected pieces"
+    assert new["text"] == ("This is part of what we are working on: keeping your pieces safe. "
+                           "A piece with no protector is loose. Keep yours protected and hunt theirs.")
+    # Without that objective a 1300 gets no First Steps class at all.
+    monkeypatch.setattr(co, "active_objective", lambda db, uid: asyncio.sleep(0, result=None))
+    assert day_plan(_DB(), 1300)[0]["basics"] is None
+
+
+def test_a_class_task_ticks_on_a_finished_session_and_its_look_back_on_a_recall():
+    plan, _ = day_plan(_DB(), 600)
+    task = dict(dp.curriculum_basics_task(plan["basics"]))
+    look = dict(dp.basics_look_back({"id": "steps:captures", "reason_code": "recall", "first_practised": at(3)}, TODAY))
+    assert look["url"] == "/learn-the-moves?class=captures&recall=1" and "not seen" not in look["text"]
+    # A look back done today ticks the look back, not the class.
+    assert dp.apply_proofs([task, look], {}, {}, {}, NOW, {("captures", "recall"): 1})
+    assert look["done_at"] == NOW and "done_at" not in task
+    assert dp.apply_proofs([task], {}, {}, {}, NOW, {("captures", "class"): 1}) and task["done_at"] == NOW
