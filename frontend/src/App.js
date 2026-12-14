@@ -139,7 +139,7 @@ const consumeStoredRedirectPath = () => {
 const getExperienceFamily = (pathname) => {
   if (["/terms", "/privacy", "/refund", "/contact"].includes(pathname)) return "legal";
   if (pathname === "/" || pathname === "/login" || pathname === "/reset-password" || pathname === "/pricing" || pathname.startsWith("/learn/openings")) return "public";
-  if (["/welcome", "/onboarding", "/diagnostic", "/import", "/settings"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "setup";
+  if (["/welcome", "/learn-the-moves", "/onboarding", "/diagnostic", "/import", "/settings"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "setup";
   if (pathname.startsWith("/admin") || pathname.startsWith("/review/authoring")) return "admin";
   if (pathname.startsWith("/recover") || pathname.startsWith("/plateau-breaker") || pathname === "/reflect") return "recovery";
   if (pathname.startsWith("/game") || pathname.startsWith("/lab/game") || pathname.startsWith("/replay") || pathname === "/review" || pathname === "/games") return "review";
@@ -513,6 +513,12 @@ function AppRouter() {
       <Route path="/welcome" element={
         <ProtectedRoute skipOnboardingCheck={true}>
           {() => <ActivationHub />}
+        </ProtectedRoute>
+      } />
+      {/* How the pieces move, for a student new to chess (First Steps). */}
+      <Route path="/learn-the-moves" element={
+        <ProtectedRoute skipOnboardingCheck={true}>
+          {() => <ActivationHub startAt="steps" />}
         </ProtectedRoute>
       } />
       <Route path="/onboarding" element={

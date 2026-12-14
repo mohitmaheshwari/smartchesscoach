@@ -62,7 +62,7 @@ def save(**body):
 def test_what_the_page_saves_is_what_another_device_gets(account):
     account()
     save(still_in_lesson=True, player_motivation="get_stronger", first_lesson=READING)
-    assert status()["lesson"] == {**READING, "motivation": "get_stronger"}
+    assert status()["lesson"] == {**READING, "motivation": "get_stronger", "level": None}
 
 
 @pytest.mark.parametrize("scene", settings.FIRST_GAME_SCENES)

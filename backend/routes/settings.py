@@ -226,7 +226,8 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     user_doc = await db.users.find_one(
         {"user_id": user.user_id},
         {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1, "onboarding_completed": 1,
-         "onboarding_completed_at": 1, "first_lesson": 1, "player_motivation": 1}
+         "onboarding_completed_at": 1, "first_lesson": 1, "player_motivation": 1,
+         "self_assessed_level": 1}
     )
 
     if not user_doc:
@@ -255,7 +256,8 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     lesson = user_doc.get("first_lesson")
     here = {}
     if lesson:
-        here = {"lesson": {**lesson, "motivation": user_doc.get("player_motivation")}}
+        here = {"lesson": {**lesson, "motivation": user_doc.get("player_motivation"),
+                           "level": user_doc.get("self_assessed_level")}}
         # Their game may well have been read while they were away. They have
         # not seen it yet, so that does not finish the lesson: leaving it does.
         if lesson.get("scene") in FIRST_GAME_SCENES and lesson.get("game_id"):
