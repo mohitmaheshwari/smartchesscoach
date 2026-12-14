@@ -304,13 +304,54 @@ def _you(turn_id: str, said: str) -> Dict[str, Any]:
     return {"id": f"{turn_id}:you", "kind": "student", "said": said}
 
 
+# Labels whose habit names a tactic the board must show first. Taught at
+# 24.Nxf1, where nothing hit two things at once, it was false (tester, 14 Dec).
+NEEDS_PROOF = {"missed_tactic", "missed_fork"}
+LESSON = "s1l"     # the better move, drawn on the board before his move
+
+
 def habit(one: Optional[Mapping[str, Any]]) -> str:
-    """The habit behind this kind of mistake. Public because Progress 2 says
-    it in the same words rather than keeping a second copy (ad, 10 Dec)."""
+    """The habit behind this mistake. Public because Progress 2 says it in
+    the same words rather than keeping a second copy (ad, 10 Dec).
+
+    In order: the mate his move allowed; the reason the review card proved
+    for this move (services/moment_reason); the detector's label, except a
+    label that names a tactic the board has not shown."""
     mate = (one or {}).get("mate") or None
     if mate:
         return BACK_RANK_TEACH if mate.get("back_rank") else MATE_TEACH
-    return TEACH.get(str((one or {}).get("pattern") or ""), GENERAL_TEACH)
+    reason = (one or {}).get("reason") or None
+    if reason and reason.get("habit"):
+        return reason["habit"]
+    pattern = str((one or {}).get("pattern") or "")
+    if pattern in NEEDS_PROOF:
+        return GENERAL_TEACH
+    return TEACH.get(pattern, GENERAL_TEACH)
+
+
+def better(one: Optional[Mapping[str, Any]]) -> str:
+    """The better move and its line in words, for the replies whose board
+    already shows something else (their capture). Empty when nothing is
+    proved for this move."""
+    reason = (one or {}).get("reason") or None
+    if not reason or (one or {}).get("mate"):
+        return ""
+    line = reason.get("line") or []
+    words = f"{reason['best_san']} was better."
+    if len(line) > 1:
+        words += " One way it goes: " + ", ".join(line) + "."
+    return words
+
+
+def _lesson(one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """After he answers: the better move on the board and the line, when the
+    review card's prover stands behind a reason for this move."""
+    from services.moment_reason import lesson_board
+
+    if not one or one.get("mate"):
+        return []
+    shown = lesson_board(one, LESSON)
+    return [shown] if shown else []
 
 
 def _then_a_game(lines: Sequence[str]) -> List[Dict[str, Any]]:
@@ -345,7 +386,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     if said:
         # His own words. Nothing is read into them, and nothing is asked back:
         # he has just told the coach what it wanted to know.
-        return [mine] + _then_a_game([HEARD_TYPED, habit(one)])
+        return [mine] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)])
 
     if choice == "plan":
         # A plan is a thing to ask about, not to correct.
@@ -381,7 +422,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                  "last_move": them["last_move"],
                  "arrows": [[them["from"], them["to"], "red"]],
                  "note": f"Their {them['theirs']} on {them['from']} can take it.",
-                 "href": (one or {}).get("href") or None}] + _then_a_game([habit(one)])
+                 "href": (one or {}).get("href") or None}] + _then_a_game([better(one), habit(one)])
 
     if choice == "unsure" and them:
         # Not sure is a place to look, not a place to be told. One small
@@ -397,8 +438,9 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                 {"id": BOARD_ASK, "kind": "ask", "text": SHOW_ME,
                  "input": "move", "move_prompt": PLAY_IT}]
 
-    # The board cannot show it, so the coach says what it said before.
-    return [mine] + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)])
+    # No piece of his to point at: the better move and its line, when the
+    # card proved one, then the habit.
+    return [mine] + _lesson(one) + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)])
 
 
 def after_the_second_question(one: Optional[Mapping[str, Any]],
@@ -409,7 +451,7 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
         said = str(payload.get("said") or "").strip()
         if not said:
             return None
-        return [_you(AGAIN, said)] + _then_a_game([HEARD_TYPED, habit(one)])
+        return [_you(AGAIN, said)] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)])
 
     mate = (one or {}).get("mate") or None
     if turn_id in (BOARD, BOARD_ASK) and mate and mate.get("in_one"):
@@ -430,7 +472,7 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
                  f"Not that one. It is their {them['theirs']} on {them['from']}.")
         shown = taken_board(one, hit) if hit else None
         return ([_you(BOARD_ASK, san or played)] + ([shown] if shown else [])
-                + _then_a_game([found, habit(one)]))
+                + _then_a_game([found, better(one), habit(one)]))
 
     return None
 
