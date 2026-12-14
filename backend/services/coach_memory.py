@@ -236,17 +236,23 @@ DETECTABLE_WEAKNESSES = {
         "description": "Running low on time and making rushed decisions",
         "detection": "Many moves made with < 30 seconds"
     },
+    # Mohit's standing rule: never label personality. These two habits used
+    # to be called "Overconfidence in Winning Positions" and "Giving Up Too
+    # Easily" under a PSYCHOLOGY category -- claims about the person, from a
+    # count of moves. What is actually measured is a move in a position, so
+    # that is what they are named now, and the category is the part of chess
+    # the move belongs to. See RENAMED_HABITS below for the stored rows.
     "overconfidence": {
-        "name": "Overconfidence in Winning Positions",
-        "category": HabitCategory.PSYCHOLOGY,
-        "description": "Making careless moves when ahead, letting opponent back in",
-        "detection": "Blunders while significantly ahead"
+        "name": "Big Mistakes While Winning",
+        "category": HabitCategory.TACTICS,
+        "description": "A move that gave away much of a winning position",
+        "detection": "A user move that lost more than 1.5 pawns of an advantage above 1.5"
     },
     "giving_up": {
-        "name": "Giving Up Too Easily",
-        "category": HabitCategory.PSYCHOLOGY,
-        "description": "Resigning or playing carelessly in difficult positions",
-        "detection": "Resigning in drawable positions"
+        "name": "Resigning a Playable Position",
+        "category": HabitCategory.TACTICS,
+        "description": "Resigning while the position was still even or better",
+        "detection": "Resignation with the evaluation not yet lost"
     },
     # Mohit 2026-07-21: native cognitive_gap categories (see CLAUDE.md's
     # "Cognitive Gap Types" table) added as first-class habit_ids so
@@ -314,6 +320,42 @@ DETECTABLE_WEAKNESSES = {
         "detection": "cognitive_gap tag on mistake/blunder moves"
     },
 }
+
+
+#: Names already written into coach_memory documents, mapped to what the
+#: student is shown now. A rename in DETECTABLE_WEAKNESSES only governs rows
+#: written from here on; a student who already carries the old row would keep
+#: reading the old words on every end screen without this.
+RENAMED_HABITS = {
+    "overconfidence in winning positions": "Big Mistakes While Winning",
+    "giving up too easily": "Resigning a Playable Position",
+    "overconfidence": "Big Mistakes While Winning",
+    "impatience": "Moves Played Very Fast",
+}
+
+
+def student_facing_name(habit_id_or_name: str) -> str:
+    """What to call a habit in front of the student.
+
+    Takes a habit id (`overconfidence`), a stored weakness name
+    ("Overconfidence in Winning Positions"), or the underscored id the
+    older code hands around ("one move blunder"), and returns the one
+    name the catalogue uses. Never invents a label for the person: if the
+    habit is unknown here, the words come back title-cased as they were.
+    """
+    raw = (habit_id_or_name or "").strip()
+    if not raw:
+        return ""
+    key = raw.lower().replace("_", " ")
+    if key in RENAMED_HABITS:
+        return RENAMED_HABITS[key]
+    entry = DETECTABLE_WEAKNESSES.get(raw) or DETECTABLE_WEAKNESSES.get(key.replace(" ", "_"))
+    if entry:
+        return entry["name"]
+    for info in DETECTABLE_WEAKNESSES.values():
+        if info["name"].lower() == key:
+            return info["name"]
+    return raw if raw[:1].isupper() and "_" not in raw else key.title()
 
 
 def compute_habit_violations_from_moves(move_evaluations: List[Dict]) -> List[str]:

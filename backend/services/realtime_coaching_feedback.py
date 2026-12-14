@@ -276,28 +276,23 @@ def _analyze_move_tactically(
     return result
 
 
-def _classify_move_quality(eval_before: float, eval_after: float, user_color: str, user_rating: int = 1200) -> str:
+def quality_for_change(cp_change: float, user_rating: int = 1200) -> str:
+    """What to call a move that changed the student's score by `cp_change`
+    centipawns, from the student's own side: negative is a loss.
+
+    The one place the bands are read. Every surface that grades a move comes
+    through here -- the card, the badge on the board, and the background
+    fallback that fills in when the live pass missed the move. While they
+    each had their own copy, one game could read "3 Blunders, 0 Mistakes" on
+    the end screen over a card that had called the move a mistake
+    (report_2026-12-14, item c).
     """
-    Classify move quality based on evaluation change AND player rating.
-    
-    Rating-aware thresholds ensure:
-    - 800 players only hear about big blunders (not subtle inaccuracies)
-    - 1600 players get feedback on positional inaccuracies too
-    """
-    # Calculate from user's perspective
-    if user_color == "white":
-        change = eval_after - eval_before
-    else:
-        change = eval_before - eval_after
-    
-    cp_change = change * 100  # Convert to centipawns
-    
     # Rating-based thresholds (centipawns) — from the single source
     # (rating_resolver.MOVE_CLASSIFY_THRESHOLDS, Q1 2026-07-14 unification;
     # values unchanged, definition centralized).
     from services.rating_resolver import move_classification_thresholds
     thresholds = move_classification_thresholds(user_rating)
-    
+
     if cp_change >= thresholds["excellent"]:
         return "excellent"
     elif cp_change >= thresholds["good"]:
@@ -308,6 +303,33 @@ def _classify_move_quality(eval_before: float, eval_after: float, user_color: st
         return "mistake"
     else:
         return "blunder"
+
+
+def quality_for_loss(cp_loss: float, user_rating: int = 1200) -> str:
+    """`quality_for_change` for a caller holding the student's loss rather
+    than two scores. A loss is never a gain, so it is read as one."""
+    return quality_for_change(-abs(float(cp_loss or 0)), user_rating)
+
+
+def _classify_move_quality(eval_before: float, eval_after: float, user_color: str, user_rating: int = 1200) -> str:
+    """
+    Classify move quality based on evaluation change AND player rating.
+
+    Rating-aware thresholds ensure:
+    - 800 players only hear about big blunders (not subtle inaccuracies)
+    - 1600 players get feedback on positional inaccuracies too
+
+    `eval_before` / `eval_after` are in pawns, from WHITE's side; this flips
+    them by `user_color`. A caller holding scores already from the student's
+    side wants quality_for_change / quality_for_loss instead.
+    """
+    # Calculate from user's perspective
+    if user_color == "white":
+        change = eval_after - eval_before
+    else:
+        change = eval_before - eval_after
+
+    return quality_for_change(change * 100, user_rating)
 
 
 def _analyze_move_on_board(fen: str, move_san: str) -> Dict:

@@ -331,9 +331,11 @@ const CoachMemoryInsights = ({ memory }) => {
         )}
       </h4>
       
-      {memory.coach_knows_you && (
+      {/* Not "I'm starting to understand your style" — the coach has the
+          games, not the person. Say what it has. */}
+      {memory.coach_knows_you && memory.games_together > 0 && (
         <p className="text-xs text-muted-foreground italic">
-          I&apos;m starting to understand your style...
+          I have your last {memory.games_together} games here to look back on.
         </p>
       )}
       

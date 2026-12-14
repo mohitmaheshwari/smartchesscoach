@@ -6657,14 +6657,20 @@ async def evaluate_pending_move(
                         _best_move_obj, _best_san,
                         cp_loss=cp_loss_val,
                     )
+                    # The badge on the board and the words under it are the
+                    # same grade. reported_quality is "good" here too (this
+                    # branch needs move_quality == "good" and a valid eval,
+                    # and only the invalid-eval branch parts them), so the
+                    # upgrade has to reach both or the student reads a tick
+                    # over a sentence calling the move a mistake.
                     if _critique.deviation_type in (
                         _DT.WALKED_INTO, _DT.TACTICAL_MISS,
                     ):
-                        move_quality = "mistake"
+                        move_quality = reported_quality = "mistake"
                     elif _critique.deviation_type in (
                         _DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE,
                     ):
-                        move_quality = "inaccuracy"
+                        move_quality = reported_quality = "inaccuracy"
                     # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
             except Exception as _e:
                 logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
@@ -10122,6 +10128,12 @@ async def _unified_coach_turn(
             -1,
         )
         decisions = session_doc.get("coaching_decisions") or []
+
+        # The unified decision first -- it is the one the student's card was
+        # written from. Failing that, ANY decision that graded this move,
+        # including the background fallback: the end screen counts the rows
+        # written here, so a move graded for the card and not written here
+        # reads as a move nobody looked at (report_2026-12-14, item c).
         evidence = next(
             (
                 item
@@ -10129,6 +10141,15 @@ async def _unified_coach_turn(
                 if item.get("source") == "pwc_unified_v1"
                 and item.get("move_index") == user_index
                 and item.get("eval_valid")
+            ),
+            None,
+        ) or next(
+            (
+                item
+                for item in reversed(decisions)
+                if item.get("move_index") == user_index
+                and item.get("eval_valid")
+                and item.get("move_quality")
             ),
             None,
         )
@@ -10525,14 +10546,22 @@ async def _process_move_and_respond_inner(
                     "eval_after": analysis.get("eval_after"),
                 }) or 0
 
-                if bg_cp_loss >= 300:
-                    bg_quality = "blunder"
-                elif bg_cp_loss >= 120:
-                    bg_quality = "mistake"
-                elif bg_cp_loss >= 60:
-                    bg_quality = "inaccuracy"
-                else:
-                    bg_quality = "good"
+                # ─── ONE GRADE ─────
+                # This block used to carry its own cp bands (300/120/60),
+                # rating-blind, while the live decision graded the same move
+                # by the student's rating band. That is how the tester's end
+                # screen read "3 Blunders, 0 Mistakes" over a game whose card
+                # had called 19.Qg8+ a mistake (report_2026-12-14, item c):
+                # two graders, one game.
+                #
+                # quality_for_loss and not _classify_move_quality: that one
+                # wants evals from White's side and flips them by user_color,
+                # while the evals in `analysis` are already from the student's
+                # side (that is what student_loss above reads), so a Black
+                # student's game would be flipped twice. Both go through the
+                # same bands.
+                from services.realtime_coaching_feedback import quality_for_loss
+                bg_quality = quality_for_loss(bg_cp_loss, int(user_rating or 1200))
 
                 bg_layer = "silent"
                 bg_text = None
