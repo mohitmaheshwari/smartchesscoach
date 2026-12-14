@@ -84,9 +84,18 @@ def test_a_note_may_quote_a_stored_fact_by_name():
     free = {**ROW, "fen_before": OPEN, "move_uci": "f1c4", "missed_free_piece": True}
     assert p2.moment(free, None, GAME, "m1")["note"] == (
         "There was a piece here you could have taken for nothing.")
+    # The flag alone names nothing (section 24): with no threat on the board
+    # the note is the general line, never "they had just threatened something".
     threat = {**ROW, "fen_before": OPEN, "move_uci": "f1c4", "ignored_opponent_threat": True}
-    assert p2.moment(threat, None, GAME, "m1")["note"] == (
-        "They had just threatened something, and this move let it happen.")
+    assert p2.moment(threat, None, GAME, "m1")["note"] == p2.GENERAL
+
+
+def test_an_ignored_threat_is_named_from_the_board():
+    # 19.Nd6 left the pawn on g2 to the knight on h4 (local made-up game).
+    row = {**ROW, "fen_before": "k2r3r/p4ppp/8/1N1p1b2/1Q1P3n/4B3/PPP2PPP/2KR3R w - - 3 19",
+           "move_uci": "b5d6", "ignored_opponent_threat": True}
+    assert p2.moment(row, None, GAME, "m1")["note"] == (
+        "Their knight on h4 was attacking your pawn on g2, and Nd6 left it there.")
 
 
 def test_a_piece_is_only_said_to_be_taken_when_the_board_shows_it():

@@ -250,6 +250,11 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
     today = await day(db, user_id, tz, file, has_talk=bool(conversation), store=store)
     if store:
         await pcf.record_visit(db, user_id, "home_3")
+        if conversation:
+            # Home 3 calls talk() itself, so the GET /home-2/talk hook that
+            # records "presented" never runs here. It never raises.
+            from services import coaching_relationship
+            await coaching_relationship.home_presented(db, user_id, conversation)
 
     account = await db.users.find_one({"user_id": user_id},
                                       {"_id": 0, GOAL_FIELD: 1, "self_assessed_level": 1}) or {}

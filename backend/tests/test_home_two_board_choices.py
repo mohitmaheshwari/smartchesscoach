@@ -141,3 +141,30 @@ def test_an_aim_the_board_does_not_show_is_not_taken():
 def test_the_saved_answer_reads_back_as_its_label():
     assert hts._label("aim_take", NXE5) == "I was taking their pawn"
     assert hts._label("unsure") == "I am not sure"
+
+
+# 19.Nd6 left the pawn on g2 to the knight on h4.
+ND6 = {"fen": "k2r3r/p4ppp/8/1N1p1b2/1Q1P3n/4B3/PPP2PPP/2KR3R w - - 3 19",
+       "played": {"uci": "b5d6", "san": "Nd6"}, "orientation": "white"}
+
+
+def test_not_sure_asks_about_their_earlier_threat_on_the_board():
+    turns = hts.reply_turns(ND6, "unsure", "")
+    board = next(t for t in turns if t.get("id") == hts.BOARD)
+    assert board["input"] == "move" and board["side_to_move"] == "black"
+    assert board["note"] == "Your pawn is on g2."
+    assert turns[-1]["id"] == hts.BOARD_ASK
+
+
+def test_finding_their_piece_on_the_board_is_judged_for_that_threat():
+    right = hts.after_the_second_question(ND6, hts.BOARD_ASK, {"move": "h4g2", "move_san": "Nxg2"})
+    assert "Yes, their knight can take it." in str(right)
+    assert any(t.get("id") == hts.TAKEN for t in right)
+    wrong = hts.after_the_second_question(ND6, hts.BOARD_ASK, {"move": "f5e4", "move_san": "Be4"})
+    assert "Not that one. It is their knight on h4." in str(wrong)
+
+
+def test_their_knight_on_the_pawn_is_named_when_the_bishop_wanders_off():
+    # 1.e4 e5 2.Bc4 Nf6 3.Bb5: the knight on f6 attacks the loose pawn on e4.
+    one = _one(["e4", "e5", "Bc4", "Nf6"], "c4b5")
+    assert "I did not see their knight was attacking my pawn" in [c["label"] for c in hts.choices_for(one)]

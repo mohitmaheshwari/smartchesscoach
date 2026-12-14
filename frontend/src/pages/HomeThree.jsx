@@ -203,6 +203,32 @@ function Today({ today, onSize, onOpen }) {
   );
 }
 
+/** Tells coach memory the talk was really looked at: once, when the board
+ *  and the question are on screen (POST /coach/topic-event, type "seen"). The
+ *  id is "mine:<game_id>:<ply>", and the move is everything after "mine:". */
+function useSeen(conversation) {
+  const ref = useRef(null);
+  const sent = useRef("");
+  useEffect(() => {
+    const node = ref.current;
+    const id = conversation?.id || "";
+    if (!node || !conversation?.topic_key || !id.startsWith("mine:") || sent.current === id) return undefined;
+    if (typeof IntersectionObserver === "undefined") return undefined;
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting) || sent.current === id) return;
+      sent.current = id;
+      seen.disconnect();
+      post("/coach/topic-event", {
+        topic_key: conversation.topic_key, type: "seen", surface: "home_3",
+        ref: { kind: "game_move", id: id.slice("mine:".length) },
+      });
+    }, { threshold: 0.5 });
+    seen.observe(node);
+    return () => seen.disconnect();
+  }, [conversation]);
+  return ref;
+}
+
 /** Phone: the reference sections fold away under their names (section 42). */
 function Fold({ title, children, testid, startOpen }) {
   const ref = useRef(null);
@@ -254,6 +280,9 @@ export default function HomeThree({ user }) {
     if (!task?.id || task.action === "puzzles" || task.action === "games") return;
     post("/home-3/tick", { task_id: task.id });
   };
+
+  // Before any early return: hooks run in the same order every render.
+  const seenRef = useSeen(data?.conversation);
 
   if (state === "hidden") {
     return (
@@ -324,7 +353,7 @@ export default function HomeThree({ user }) {
               {data.conversation && (
                 <section id="coach-message" className="order-2 mt-12 scroll-mt-6 lg:order-1 lg:mt-10" data-testid="home-three-message">
                   <p className="cg-eyebrow">A message from your coach</p>
-                  <div className="cg-coach-surface mt-2">
+                  <div ref={seenRef} className="cg-coach-surface mt-2">
                     <HomeConversation talk={data.conversation} answerPath="/home-2/talk/answer" onDone={() => {}} />
                   </div>
                 </section>
