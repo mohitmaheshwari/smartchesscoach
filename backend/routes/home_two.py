@@ -42,7 +42,7 @@ async def get_talk(request: Request, which: str = "", tz: str = "",
         if mine:
             if not getattr(request.state, "view_as", None):   # an admin's look is not history
                 await coaching_relationship.home_presented(db, user.user_id, mine)
-            return {"conversation": mine}
+            return {"conversation": mine, "view_as": not store}
     try:
         return {"conversation": home_talk.start(f"practice_{which or 'a'}")}
     except home_talk.CannotAnswer as exc:
@@ -62,7 +62,9 @@ async def _day_line(user_id: str, pick: Dict[str, Any], tz: Any, store: bool) ->
 async def post_answer(payload: Dict[str, Any] = Body(...), user: User = Depends(require_page_two)):
     if home_two_student.is_mine(payload.get("conversation_id")):
         out = await home_two_student.answer(db, user.user_id, payload)
-        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [])
+        # Home 3 answers through this same endpoint and says so.
+        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [],
+                                                  surface=payload.get("surface"))
         return out
     try:
         return home_talk.answer(payload)

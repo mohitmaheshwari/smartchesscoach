@@ -579,8 +579,9 @@ def choose_next(*, now: datetime,
             if (p and enough_history and len(games_by_pattern.get(p, ())) >= NEW_CONCERN_MIN_GAMES
                     and not on_watchlist(by_key.get(p)) and p not in closed):
                 return out("new_concern", p, m, games=len(games_by_pattern[p]))
-        # 4. A good decision. `also` is the most instructive mistake of the new
-        # games, for a page that can only hold a talk about a mistake.
+        # 4. A good decision: the praise talk is about this move. `also` is the
+        # most instructive mistake of the new games, kept for a page that can
+        # only hold a talk about a mistake.
         for g in good_decisions or []:
             if fresh(g):
                 return out("good_decision", g.get("topic_key"), g, live[0] if live else None)
@@ -728,6 +729,14 @@ async def record_once(db, user_id: str, topic_key: str, event_type: str, surface
 # They never raise: not remembering is not a reason to stop talking.
 # --------------------------------------------------------------------------
 _HOME = "home_2"
+# The pages that hold this talk. Events carry the page the student was on; the
+# reflection's id keeps "home_2", the store's key for the answer.
+HOME_SURFACES = ("home_2", "home_3")
+
+
+def home_surface(surface: Any) -> str:
+    return surface if surface in HOME_SURFACES else _HOME
+
 # Any tapped answer's code (plan, missed, aim_take, missed_threat, saw, ...);
 # its meaning for the coach is answer_kind's. Typed words are never kept here.
 _ANSWER_CODE = re.compile(r"^[a-z_]{1,30}$")
@@ -774,7 +783,8 @@ async def _ensure_discovered(db, user_id: str, topic_key: str, surface: str,
 
 
 async def home_presented(db, user_id: str, conversation: Optional[Mapping[str, Any]],
-                         now: Optional[datetime] = None) -> None:
+                         now: Optional[datetime] = None, surface: str = _HOME) -> None:
+    surface = home_surface(surface)
     try:
         move = home_move_of((conversation or {}).get("id"))
         if not move:
@@ -784,21 +794,22 @@ async def home_presented(db, user_id: str, conversation: Optional[Mapping[str, A
             return
         now = now or datetime.now(timezone.utc)
         ref = move_ref(*move)
-        await _ensure_discovered(db, user_id, topic, _HOME, now, ref)
-        await record_once(db, user_id, topic, "presented", _HOME, ref=ref, now=now)
+        await _ensure_discovered(db, user_id, topic, surface, now, ref)
+        await record_once(db, user_id, topic, "presented", surface, ref=ref, now=now)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: presented not kept (%s)", str(exc)[:160])
 
 
 async def home_answered(db, user_id: str, payload: Mapping[str, Any],
                         turns: Sequence[Mapping[str, Any]],
-                        now: Optional[datetime] = None) -> None:
+                        now: Optional[datetime] = None, surface: str = _HOME) -> None:
     """What the answer endpoint actually did, as events:
       responded           always, pointing at the reflection_sessions row
       discussed           the coach replied
       advice_given        the reply said the habit (turn s1r)
       practice_assigned   the reply offered the lesson's game (turn s1p)
     """
+    surface = home_surface(surface)
     try:
         cid = payload.get("conversation_id")
         move = home_move_of(cid)
@@ -813,22 +824,22 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
             turn_id = _HOME_BOARD_ASK
         choice = str(payload.get("choice") or "")
         typed = bool(str(payload.get("said") or "").strip())
-        await _ensure_discovered(db, user_id, topic, _HOME, now, move_ref(*move))
+        await _ensure_discovered(db, user_id, topic, surface, now, move_ref(*move))
         # The same id home_two_student._remember keys the answer by.
-        await record(db, user_id, topic, "responded", _HOME, now=now,
+        await record(db, user_id, topic, "responded", surface, now=now,
                      ref={"kind": "reflection", "id": f"{_HOME}_{cid}_{turn_id}_{user_id}"},
                      answer=choice if (_ANSWER_CODE.match(choice) and not typed) else None)
         ref = move_ref(*move)
-        await record_once(db, user_id, topic, "discussed", _HOME, ref=ref, now=now)
+        await record_once(db, user_id, topic, "discussed", surface, ref=ref, now=now)
         ids = {str(t.get("id")) for t in turns}
         if _HOME_TEACH_TURN in ids:
-            await record_once(db, user_id, topic, "advice_given", _HOME, ref=ref, now=now)
+            await record_once(db, user_id, topic, "advice_given", surface, ref=ref, now=now)
         play = next((t for t in turns if str(t.get("id")) == _HOME_PLAY_TURN), None)
         if play:
             href = next((str(c.get("href") or "") for c in play.get("choices") or []
                          if c.get("id") == "play"), "")
             lesson = href.split("lesson=", 1)[1].split("&", 1)[0] if "lesson=" in href else ""
-            await record_once(db, user_id, topic, "practice_assigned", _HOME, now=now,
+            await record_once(db, user_id, topic, "practice_assigned", surface, now=now,
                               ref={"kind": "lesson", "id": lesson or topic})
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("coaching_relationship: answer not kept (%s)", str(exc)[:160])
@@ -996,8 +1007,10 @@ async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
 # --------------------------------------------------------------------------
 # The read: what to talk about next, and why
 # --------------------------------------------------------------------------
+# `opening`: without_variants reads the pgn or the opening label ("Racing
+# Kings - None"); with neither read, it let every game through.
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
-                "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1}
+                "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1, "opening": 1}
 _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
                   "fen_before": 1, "move_san": 1, "move_uci": 1,
                   "responded_to_threat": 1, "ignored_opponent_threat": 1,
@@ -1180,9 +1193,10 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         gid, _, ply = ref_id.rpartition(":")
         doc = next((d for d in topics if d.get("topic_key") == sel_key), None)
         move = {"game_id": gid, "ply": _int_or_str(ply)} if gid else None
-        # The selection points at the move the page talks about; for these two
-        # picks that is `also`, as on the first load.
-        if sel["pick"] in ("good_decision", "follow_up_applied"):
+        # The selection points at the move the page talks about: for a follow-up
+        # that went well it is `also`, as on the first load; a good decision is
+        # itself the move (the praise talk, services/praise_talk).
+        if sel["pick"] == "follow_up_applied":
             moment, also = None, move
         else:
             moment, also = move, None
@@ -1193,7 +1207,7 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     good: List[Dict[str, Any]] = []
     if new_ids:
         from services import progress_two
-        from services.objective_practice import recent_strengths
+        from services import praise_talk
         try:
             moments = [m for m in await progress_two.read_moments(
                 db, user_id, most=6, topic=objective_key or "", order="topic")
@@ -1201,12 +1215,11 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         except Exception as exc:                               # noqa: BLE001
             logger.warning("next_conversation: moments unread (%s)", str(exc)[:160])
         try:
-            for s in await recent_strengths(db, user_id, limit=3):
-                src = s.get("source") or {}
-                if str(src.get("game_id")) in new_ids:
-                    good.append({"game_id": src.get("game_id"), "ply": None,
-                                 "move_number": src.get("move_number"),
-                                 "move_san": s.get("move_san"), "kind": s.get("kind")})
+            # Good moves from the new games that the board can say why about and
+            # the engine agrees with, the objective's topic first. Each carries
+            # its ply and topic_key, so the praise talk can be about it.
+            good = await praise_talk.praise_moves(db, user_id, sorted(new_ids),
+                                                  objective_key=objective_key)
         except Exception as exc:                               # noqa: BLE001
             logger.warning("next_conversation: strengths unread (%s)", str(exc)[:160])
 
@@ -1224,8 +1237,9 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         missed = int(v.get("missed") or 0) if v else sum(
             1 for c in chances(key, new, rows) if c["independent"] and c["outcome"] == "missed")
         method = _method_for(key, topics, missed)
-    # The move the page will talk about: for a good decision that is `also`.
-    talked = (pick.get("also") if pick["pick"] in ("good_decision", "follow_up_applied")
+    # The move the page will talk about: after a follow-up that went well it is
+    # `also`; a good decision is the move itself (the praise talk).
+    talked = (pick.get("also") if pick["pick"] == "follow_up_applied"
               and pick.get("also") else pick.get("moment")) or {}
     ref = move_ref(talked["game_id"], talked["ply"]) \
         if talked.get("game_id") and talked.get("ply") is not None else None

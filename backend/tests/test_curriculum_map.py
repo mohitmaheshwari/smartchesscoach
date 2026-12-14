@@ -185,3 +185,74 @@ def test_build_map_reads_bare_and_skill_prerequisites():
     m = build_map([{"key": "a", "median": 900, "title": "A"}, {"key": "b", "median": 1000, "title": "B"}],
                   {"b": ["a", "skill:x"]}, {"x": {"kind": "endgame", "label": "X", "prerequisites": []}})
     assert m["theme:b"].after == ("theme:a", "skill:x")
+
+
+# --------------------------------------------------------------------------
+# First Steps under the map (basics family; coordinator, 14 Dec)
+# --------------------------------------------------------------------------
+from services import curriculum_map as _cm  # noqa: E402
+
+
+def _basics(rating, standings=None, **kw):
+    from datetime import datetime, timezone
+
+    return _cm.next_new(_cm.curriculum_map(), standings or {}, rating,
+                        now=datetime(2026, 12, 14, 12, tzinfo=timezone.utc), family_order=("basics",), **kw)
+
+
+def _class(cid, passed, days_ago, kind="class", clean=True):
+    from datetime import datetime, timedelta, timezone
+
+    t = datetime(2026, 12, 14, 12, tzinfo=timezone.utc) - timedelta(days=days_ago)
+    return {"class_id": cid, "kind": kind, "passed": passed, "started_at": t - timedelta(minutes=10),
+            "finished_at": t, "item_state": {"x": {"clean": clean, "solved": True}}}
+
+
+def test_new_to_chess_starts_at_the_rook_and_a_rated_beginner_at_the_habits():
+    assert _basics(500, new_to_chess=True)["id"] == "steps:rook"
+    six = _basics(600)
+    assert six["id"] == "steps:captures" and six["reason_code"] == "level" and six["reason_text"] == ""
+    assert _basics(400)["id"] == "steps:captures"
+
+
+def test_habits_are_presumed_above_their_ceiling_unless_his_coaching_is_about_one():
+    assert _basics(1300) is None
+    focus = _cm.habits_in_focus("piece_safety")
+    assert focus == {"steps:loose_pieces"}
+    pick = _basics(1300, focus=focus, objective="Keeping your pieces safe")
+    assert pick["id"] == "steps:loose_pieces" and pick["reason_code"] == "focus"
+    assert pick["reason_text"] == "This is part of what we are working on: keeping your pieces safe."
+    # Watched topics count too, folded the way coach memory folds them.
+    assert _cm.habits_in_focus(None, ["fork"]) == {"steps:captures"}
+    assert _cm.habits_in_focus(None, ["opponent_threats"]) == {"steps:threats"}
+
+
+def test_a_passed_class_brings_the_next_and_a_failed_one_comes_back():
+    passed = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 1)])}
+    nxt = _basics(600, passed)
+    assert nxt["id"] == "steps:threats" and nxt["reason_code"] == "next_step"
+    assert nxt["reason_text"] == "You passed “Look for captures”. This builds on it."
+    failed = {"steps:captures": _cm.standing_from_sessions([_class("captures", False, d) for d in (5, 3, 1)])}
+    again = _basics(600, failed)
+    assert again["id"] == "steps:captures" and again["reason_code"] == "continue"   # never "in a real game"
+
+
+def test_class_standing_look_back_and_coach_memory_steps():
+    from datetime import date
+
+    st = _cm.standing_from_sessions([_class("captures", True, 4)])
+    assert st.state == StudentState.CAN_DO_ALONE
+    due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": st}, {}, date(2026, 12, 14))
+    assert due["id"] == "steps:captures" and due["reason_code"] == "recall"
+    # Right first time 3+ days after the pass: reliable. Wrong: it slipped.
+    ok = _cm.standing_from_sessions([_class("captures", True, 4), _class("captures", True, 0, "recall")])
+    assert ok.state == StudentState.RELIABLE
+    slip = _cm.standing_from_sessions([_class("captures", True, 4), _class("captures", True, 0, "recall", clean=False)])
+    assert slip.needs_reinforcement
+    # Steps: first session introduces; a pass is shown_independently; a recall right later is recalled.
+    assert _cm.class_steps([], _class("captures", True, 4)) == ["introduced", "shown_independently"]
+    assert _cm.class_steps([], _class("captures", False, 4)) == ["introduced", "practised_with_help"]
+    assert _cm.class_steps([_class("captures", True, 4)], _class("captures", True, 0, "recall")) == ["recalled"]
+    # checkmate has no recall item: never owed a look back.
+    cm_st = {"steps:checkmate": _cm.standing_from_sessions([_class("checkmate", True, 4)])}
+    assert _cm.due_look_back(_cm.curriculum_map(), cm_st, {}, date(2026, 12, 14)) is None

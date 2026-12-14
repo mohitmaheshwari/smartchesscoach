@@ -168,3 +168,21 @@ def test_their_knight_on_the_pawn_is_named_when_the_bishop_wanders_off():
     # 1.e4 e5 2.Bc4 Nf6 3.Bb5: the knight on f6 attacks the loose pawn on e4.
     one = _one(["e4", "e5", "Bc4", "Nf6"], "c4b5")
     assert "I did not see their knight was attacking my pawn" in [c["label"] for c in hts.choices_for(one)]
+
+
+def test_the_reply_gives_one_rule_the_one_the_board_proves():
+    # Tester, 14 Dec: the reply said "look at what their last move went after"
+    # and "can anything take it where it is going?" together, about a piece he
+    # had not moved. The card's reason may still name the moved-piece habit.
+    from services import moment_reason as mr
+
+    one = dict(A3, pattern="piece_safety", reason={"kind": "better", "said": "Nc3 was better.", "best_san": "Nc3",
+                                                   "best_uci": "b1c3", "line": ["Nc3"], "arrows": [],
+                                                   "habit": mr.PIECE_HABIT})
+    words = str(hts.reply_turns(one, "missed_threat", ""))
+    assert hts.TEACH["opponent_threats"] in words
+    assert "where it is going" not in words and "went after" not in words
+    # The game it opens works on the same thing.
+    assert hts.lesson_key(one) == "opponent_threats"
+    # His own moved piece left loose keeps the habit about that piece.
+    assert hts.habit(dict(NXE5, pattern="piece_safety")) == hts.TEACH["piece_safety"]

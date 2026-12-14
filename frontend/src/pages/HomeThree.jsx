@@ -20,6 +20,7 @@ import { CheckCircle2, ChevronDown, Circle } from "lucide-react";
 
 import Layout from "@/components/Layout";
 import HomeConversation from "@/components/Home/conversation/HomeConversation";
+import { useTalkMemory } from "@/components/Home/conversation/coachMemory";
 import CoachPlanCard from "@/components/Home/CoachPlanCard";
 import LastGameCard from "@/components/Home/LastGameCard";
 import { API } from "@/App";
@@ -228,32 +229,6 @@ function Today({ today, onSize, onOpen }) {
   );
 }
 
-/** Tells coach memory the talk was really looked at: once, when the board
- *  and the question are on screen (POST /coach/topic-event, type "seen"). The
- *  id is "mine:<game_id>:<ply>", and the move is everything after "mine:". */
-function useSeen(conversation, view_as) {
-  const ref = useRef(null);
-  const sent = useRef("");
-  useEffect(() => {
-    const node = ref.current;
-    const id = conversation?.id || "";
-    if (!node || view_as || !conversation?.topic_key || !id.startsWith("mine:") || sent.current === id) return undefined;
-    if (typeof IntersectionObserver === "undefined") return undefined;
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting) || sent.current === id) return;
-      sent.current = id;
-      seen.disconnect();
-      post("/coach/topic-event", {
-        topic_key: conversation.topic_key, type: "seen", surface: "home_3",
-        ref: { kind: "game_move", id: id.slice("mine:".length) },
-      });
-    }, { threshold: 0.5 });
-    seen.observe(node);
-    return () => seen.disconnect();
-  }, [conversation, view_as]);
-  return ref;
-}
-
 /** Phone: the reference sections fold away under their names (section 42). */
 function Fold({ title, children, testid, startOpen, everywhere = false }) {
   // `everywhere`: folded on desktop too, so its rules stay out of sight until
@@ -296,13 +271,15 @@ export default function HomeThree({ user }) {
   const onGoal = async (goal) => {
     if (await post("/home-3/goal", { goal: Number(goal) })) load();
   };
+  // Before any early return: hooks run in the same order every render.
+  const [seenRef, onFirstTouch, skipTalk] = useTalkMemory(data?.conversation, Boolean(data?.view_as), "home_3");
+
   const onOpen = (task) => {
+    // A day's step opened while the coach's question is still unanswered.
+    skipTalk();
     if (!task?.id || task.action === "puzzles" || task.action === "games") return;
     post("/home-3/tick", { task_id: task.id });
   };
-
-  // Before any early return: hooks run in the same order every render.
-  const seenRef = useSeen(data?.conversation, Boolean(data?.view_as));
 
   if (state === "hidden") {
     return (
@@ -374,7 +351,8 @@ export default function HomeThree({ user }) {
                 <section id="coach-message" className="order-2 mt-12 scroll-mt-6 lg:order-1 lg:mt-10" data-testid="home-three-message">
                   <p className="cg-eyebrow">A message from your coach</p>
                   <div ref={seenRef} className="cg-coach-surface mt-2">
-                    <HomeConversation talk={data.conversation} answerPath="/home-2/talk/answer" onDone={() => {}} />
+                    <HomeConversation talk={data.conversation} answerPath="/home-2/talk/answer" surface="home_3"
+                      onFirstTouch={onFirstTouch} onDone={() => {}} />
                   </div>
                 </section>
               )}
@@ -389,7 +367,7 @@ export default function HomeThree({ user }) {
                   until they follow that step. */}
               <div className="max-w-[52rem]">
                 <Fold title="This week's plan" testid="home-three-week" startOpen={false} everywhere>
-                  <CoachPlanCard />
+                  <CoachPlanCard oneStep />
                 </Fold>
               </div>
               {/* Folded too: its story lines name other ideas (a missed mate,

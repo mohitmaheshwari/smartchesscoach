@@ -77,11 +77,13 @@ async def last_visit_day(db, user_id: str, today: str) -> Optional[str]:
 async def games_since(db, user_id: str, day: str) -> Dict[str, int]:
     """Games played after `day` (an ISO date), and how many of them are read."""
     start = datetime.fromisoformat(day).replace(tzinfo=timezone.utc) + timedelta(days=1)
-    rows = await db.games.find(
+    from services.standard_chess import without_variants
+
+    rows = without_variants(await db.games.find(
         {"user_id": user_id, "played_at_utc": {"$gte": start},
          "platform": {"$nin": list(_NOT_THEIR_GAMES)}},
-        {"_id": 0, "is_analyzed": 1},
-    ).limit(50).to_list(None)
+        {"_id": 0, "is_analyzed": 1, "pgn": 1, "opening": 1},
+    ).limit(50).to_list(None))
     return {"played": len(rows), "analysed": sum(1 for r in rows if r.get("is_analyzed"))}
 
 
@@ -262,7 +264,7 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
             # Home 3 calls talk() itself, so the GET /home-2/talk hook that
             # records "presented" never runs here. It never raises.
             from services import coaching_relationship
-            await coaching_relationship.home_presented(db, user_id, conversation)
+            await coaching_relationship.home_presented(db, user_id, conversation, surface="home_3")
 
     account = await db.users.find_one({"user_id": user_id},
                                       {"_id": 0, GOAL_FIELD: 1, "self_assessed_level": 1}) or {}

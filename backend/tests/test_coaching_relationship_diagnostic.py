@@ -182,6 +182,7 @@ async def test_one_missed_fork_is_not_enough(stubs):
 async def test_praise_picks_carry_no_method(stubs):
     db = _DB()
     db["games"].docs.append(_game("g1", T0 + timedelta(days=1)))
-    stubs["strengths"] = [{"source": {"game_id": "g1", "move_number": 9}, "move_san": "Nd5", "kind": "fork"}]
+    stubs["strengths"] = [{"game_id": "g1", "ply": 17, "move_number": 9, "move_san": "Nd5",
+                           "kind": "punished_opponent_blunder", "topic_key": "missed_tactic", "praise": True}]
     out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3))
     assert out["pick"] == "good_decision" and out["method"] is None

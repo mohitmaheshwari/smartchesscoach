@@ -408,6 +408,49 @@ def classify_move(eval_before: float, eval_after: float, user_color: str) -> str
         return "good"
 
 
+def quality_after_deviation_critique(board_before, move, eval_result, cp_loss_val, move_quality):
+    """Upgrade a cheap-but-off-plan move from "good" to what it really is.
+
+    fast_eval grades purely by cp_loss. The /v5/interactive-feedback critique
+    pipeline grades by DEVIATION TYPE, so a small-cp move that is off plan
+    (a3 when the position needs development) comes back "good" from one and
+    "inaccuracy" from the other, and the student watches the badge flicker.
+    Run the critique here and take the worse answer.
+
+    It reads `engine_top_move`, never `best_move`. This exists precisely for
+    the move that cost the student nothing, and `best_move` is blank for such
+    a move -- so reading it would switch the critique off for the only moves
+    it is for. Returns the quality to show, unchanged when nothing fires.
+    """
+    if move_quality != "good":
+        return move_quality
+    best_san = eval_result.get("engine_top_move") or eval_result.get("best_move")
+    if not best_san:
+        return move_quality
+    try:
+        from services.move_critique import classify_move as _cm_classify, DeviationType as _DT
+
+        try:
+            best_move_obj = board_before.parse_san(best_san)
+        except Exception:
+            return move_quality
+        if best_move_obj == move:
+            return move_quality
+        critique = _cm_classify(
+            board_before, move, board_before.san(move),
+            best_move_obj, best_san,
+            cp_loss=cp_loss_val,
+        )
+        if critique.deviation_type in (_DT.WALKED_INTO, _DT.TACTICAL_MISS):
+            return "mistake"
+        if critique.deviation_type in (_DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE):
+            return "inaccuracy"
+        # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
+    except Exception as _e:
+        logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+    return move_quality
+
+
 # ==================== MODELS ====================
 
 class CoachPlayStartRequest(BaseModel):
@@ -1161,6 +1204,54 @@ async def submit_coach_feedback(
 
 
 
+async def _resume_the_coachs_turn_if_owed(session_doc: Dict[str, Any]) -> bool:
+    """Re-queue the coach's reply when a restart lost the task that owed it.
+
+    The reply runs as `asyncio.create_task(_process_move_and_respond(...))`,
+    so a deploy mid-game kills it and `coach_move_pending` stays True with
+    nothing left to clear it — the tester lost 2 of 4 games that way on
+    2026-12-14. Safe to call on any read: `services.coach_turn_recovery`
+    decides from the stored POSITION (not the flag alone) whether the coach
+    really is to move, holds off for RESUME_AFTER_S so a running task is not
+    duplicated, and the move itself still lands through
+    _append_move_atomically's expected_history_length check, which no
+    duplicate can pass twice.
+
+    Returns True when a resume was queued. Never raises.
+    """
+    try:
+        from services import coach_turn_recovery as recovery
+
+        if not recovery.resume_is_due(session_doc):
+            return False
+        kwargs = recovery.resume_arguments(session_doc)
+        if not kwargs:
+            return False
+
+        session_id = kwargs["session_id"]
+        recovery.mark_resuming(session_id)
+
+        async def _run():
+            try:
+                await _process_move_and_respond(**kwargs)
+            except Exception as exc:
+                logger.error(f"[RESUME] coach reply failed for {session_id}: {exc}")
+            finally:
+                recovery.clear_resuming(session_id)
+
+        logger.info(
+            "[RESUME] re-queuing the coach's reply for %s after %s",
+            session_id[:8], kwargs["user_move"],
+        )
+        # _asyncio: the module-level alias. A bare `asyncio` is not bound at
+        # module scope here (only inside functions that import it locally).
+        _asyncio.create_task(_run())
+        return True
+    except Exception as exc:
+        logger.info(f"[RESUME] check failed (non-critical): {exc}")
+        return False
+
+
 @router.get("/state/{session_id}")
 async def get_coach_play_state(
     session_id: str,
@@ -1190,6 +1281,11 @@ async def get_coach_play_state(
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
     
+    # A deploy kills the asyncio task that owes this game the coach's reply.
+    # Whoever asks for the state next re-queues it, so a game survives a
+    # restart instead of sitting on "Your turn" forever.
+    await _resume_the_coachs_turn_if_owed(session_doc)
+
     state = await get_session_state(db, session_id)
     if not state:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -1386,6 +1482,10 @@ async def get_coach_play_move_feedback(
         raise HTTPException(status_code=404, detail="Session not found")
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
+
+    # The client polls this while it waits for the coach. If a deploy killed
+    # the task that owes the reply, that wait would never end — re-queue it.
+    await _resume_the_coachs_turn_if_owed(session_doc)
 
     # Play Mode: no coaching captions. Return empty feedback for pure chess.
     if session_doc.get("game_mode") == "play":
@@ -6477,7 +6577,11 @@ async def evaluate_pending_move(
         # event loop and stall the /state + /messages polls. 2026-06-24.
         import asyncio as _asyncio
         eval_result = await _asyncio.get_event_loop().run_in_executor(
-            None, fast_eval, fen_before, uci, cached_eval)
+            None, fast_eval, fen_before, uci, cached_eval,
+            # The same rating the unified path resolves at :6295. fast_eval
+            # grades the move now, so it needs the student's band: its own
+            # 300/120/60 ladder graded an 800 and an 1900 alike.
+            int(session_doc.get("user_rating") or user_rating or 1200))
 
         # If fast_eval failed (all zeros), log it
         if eval_result.get("depth", 0) == 0 and eval_result.get("elapsed_ms", 0) > 500:
@@ -6641,44 +6745,17 @@ async def evaluate_pending_move(
                 move_quality = "good"  # internal only — see reported_quality
 
         # ─── UNIFY WITH CRITIQUE TAXONOMY ─────
-        # fast_eval classifies purely by cp_loss. But the /v5/interactive-feedback
-        # critique pipeline uses DEVIATION TYPE — so a small-cp move that's
-        # off-plan (e.g. a3 flank push when position needs development) gets
-        # tagged "good" here but "inaccuracy" there. This produces a visible
-        # flicker in the UI. Fix: run the critique now and upgrade severity
-        # when it detects a teaching-worthy deviation.
-        if eval_is_valid and move_quality == "good" and eval_result.get("best_move"):
-            try:
-                from services.move_critique import classify_move as _cm_classify, DeviationType as _DT
-                _best_san = eval_result["best_move"]
-                _best_move_obj = None
-                try:
-                    _best_move_obj = board_before.parse_san(_best_san)
-                except Exception:
-                    _best_move_obj = None
-                if _best_move_obj is not None and _best_move_obj != move:
-                    _critique = _cm_classify(
-                        board_before, move, board_before.san(move),
-                        _best_move_obj, _best_san,
-                        cp_loss=cp_loss_val,
-                    )
-                    # The badge on the board and the words under it are the
-                    # same grade. reported_quality is "good" here too (this
-                    # branch needs move_quality == "good" and a valid eval,
-                    # and only the invalid-eval branch parts them), so the
-                    # upgrade has to reach both or the student reads a tick
-                    # over a sentence calling the move a mistake.
-                    if _critique.deviation_type in (
-                        _DT.WALKED_INTO, _DT.TACTICAL_MISS,
-                    ):
-                        move_quality = reported_quality = "mistake"
-                    elif _critique.deviation_type in (
-                        _DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE,
-                    ):
-                        move_quality = reported_quality = "inaccuracy"
-                    # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
-            except Exception as _e:
-                logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+        # The badge on the board and the words under it are the same grade.
+        # reported_quality is "good" here too (this needs move_quality ==
+        # "good" and a valid eval, and only the invalid-eval branch parts
+        # them), so the upgrade has to reach both or the student reads a tick
+        # over a sentence calling the move a mistake.
+        if eval_is_valid:
+            _upgraded = quality_after_deviation_critique(
+                board_before, move, eval_result, cp_loss_val, move_quality,
+            )
+            if _upgraded != move_quality:
+                move_quality = reported_quality = _upgraded
 
         # ─── A MISSED MATE IN ONE IS NEVER "GOOD" ─────
         # The tester was shown Qe6+ badged "Good" on a card that named Qh5#
@@ -9451,6 +9528,9 @@ async def _promote_session_to_game(
         or session.get("created_at")
     ) or completed_at_iso
     from services.helped_games import coach_named_threats
+    from services.opening_unified_source import (
+        display_name as _opening_display_name,
+    )
 
     game_doc = {
         "game_id": game_id,
@@ -9471,7 +9551,16 @@ async def _promote_session_to_game(
         **({"coach_helped": True} if coach_named_threats(session) else {}),
         "opponent_name": "Coach",
         "time_control": "untimed",
-        "opening": opening_name.replace("_", " ").title() if opening_name else "",
+        # The curriculum's name first. `opening_name` falls back to
+        # `opening_to_teach`, which is a KEY, so title-casing it wrote
+        # "Italian Game Black" onto the game record (report_2026-12-14). A
+        # real name is left exactly as the curriculum spells it.
+        "opening": (
+            _opening_display_name(opening_key)
+            or _opening_display_name(opening_name)
+            or opening_name
+            or ""
+        ),
         "opening_name": opening_name,
         "opening_key": opening_key,
         "white_player": "You" if user_color == "white" else "Coach",
@@ -10488,15 +10577,23 @@ async def _process_move_and_respond_inner(
                     except Exception:
                         pass
 
-                # The grader reads White's side; `analysis` is the student's.
-                graded = white_scores(
-                    {**analysis, "move": user_move}, user_color
-                ) or (0, 0)
-                move_history[i]["evaluation"] = _classify_move(
-                    *graded,
-                    user_color,
-                    user_rating=session_doc.get("user_rating", 1200),
-                )
+                # The grade the student was shown stands. This used to
+                # overwrite it with one worked out here, from a second search
+                # of the same position -- so the end screen could contradict
+                # the card the student had already read (report_2026-12-14,
+                # game 5d6a5e94: cards 1/3/1, end screen 4/1/4). It fills in
+                # only where the live card never wrote one, which is the
+                # legacy path's own grade.
+                if not move_history[i].get("evaluation"):
+                    # The grader reads White's side; `analysis` is the student's.
+                    graded = white_scores(
+                        {**analysis, "move": user_move}, user_color
+                    ) or (0, 0)
+                    move_history[i]["evaluation"] = _classify_move(
+                        *graded,
+                        user_color,
+                        user_rating=session_doc.get("user_rating", 1200),
+                    )
                 # 2026-07-24: stamp criticality onto the move so
                 # mission_scoreboard's is_focus_moment (time_management
                 # branch specifically) has something real to read. This
@@ -10513,15 +10610,24 @@ async def _process_move_and_respond_inner(
 
         # Store evaluations list for post-game analysis
         evaluations = session_doc.get("evaluations", [])
-        evaluations.append({
+        _row = {
             "move_number": move_number,
             "move": user_move,
             "by": "player",
             "score": analysis.get("eval_after", 0),
             "eval_before": analysis.get("eval_before", 0),
             "eval_after": analysis.get("eval_after", 0),
-            "best_move": analysis.get("best_move")
-        })
+            "best_move": analysis.get("best_move"),
+        }
+        if 0 <= _eval_index < len(move_history):
+            # Which move this is about. Without it the end screen could only
+            # match the row by notation, and this very game played Nc3 twice
+            # (report_2026-12-14, game 5d6a5e94) -- the first Nc3 then took
+            # the second one's numbers. The grade travels with it so the
+            # screen never has to work one out.
+            _row["move_index"] = _eval_index
+            _row["move_quality"] = move_history[_eval_index].get("evaluation")
+        evaluations.append(_row)
 
         # This block ENRICHES one existing entry (eval_before/eval_after/
         # evaluation/is_critical) -- it does not append. Writing the whole array
@@ -12282,6 +12388,11 @@ async def _process_move_and_respond_inner(
                         "coach_move_pending": False,
                         "last_coach_move": {
                             "move": coach_move,
+                            # The other two writers of this field store `san`
+                            # too, and the panel reads san before move. One
+                            # writer leaving it out is a name waiting to go
+                            # missing.
+                            "san": coach_move,
                             "uci": chess_move.uci(),
                             "timestamp": datetime.now(timezone.utc).isoformat(),
                             "explanation": get_coach_move_explanation(coach_move, fen_after_user, fen_after_coach, len(move_history) // 2),

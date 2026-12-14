@@ -6,7 +6,7 @@
   },
   "after": {
     "_status": "DRAFT, 14 Dec 2026: a starting order for the curriculum map (services/curriculum_map.py), reviewed by the coordinator (pin before skewer). Mohit may change any line. key -> the ideas to establish first; 'skill:<id>' points at data/coaching/skill_tree.json.",
-    "mate_in_one": [],
+    "mate_in_one": ["steps:checkmate"],
     "back_rank_mate": ["mate_in_one"],
     "smothered_mate": ["mate_in_one"],
     "opera_mate": ["mate_in_one"],
@@ -16,7 +16,7 @@
     "hook_mate": ["mate_in_one"],
     "mate_in_two": ["mate_in_one"],
     "attacking_f2_f7": [],
-    "hanging_piece": [],
+    "hanging_piece": ["steps:loose_pieces"],
     "fork": ["hanging_piece"],
     "trapped_piece": ["hanging_piece"],
     "capturing_defender": ["hanging_piece"],

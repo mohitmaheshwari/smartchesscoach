@@ -132,15 +132,17 @@ def stubs(monkeypatch):
     async def read_moments(db, user_id, most=3, topic="", skip=(), order="topic"):
         return list(state["moments"])
 
-    async def recent_strengths(db, user_id, limit=2):
-        return list(state["strengths"])
+    # Good decisions now come from the praise talk's reader (services/praise_talk).
+    async def praise_moves(db, user_id, game_ids, objective_key=None, most=2):
+        ids = {str(g) for g in game_ids}
+        return [g for g in state["strengths"] if str(g.get("game_id")) in ids]
 
     async def active_objective(db, user_id):
         return {"topic_key": state["objective"]} if state["objective"] else None
 
-    from services import coaching_objective, objective_practice, progress_two
+    from services import coaching_objective, praise_talk, progress_two
     monkeypatch.setattr(progress_two, "read_moments", read_moments)
-    monkeypatch.setattr(objective_practice, "recent_strengths", recent_strengths)
+    monkeypatch.setattr(praise_talk, "praise_moves", praise_moves)
     monkeypatch.setattr(coaching_objective, "active_objective", active_objective)
     monkeypatch.setattr("services.player_coach_file.dedupe_games", lambda g: list(g))
     monkeypatch.setattr("services.standard_chess.without_variants", lambda g: list(g))
@@ -177,6 +179,26 @@ async def test_home_answer_writes_what_happened_once(stubs):
     assert {"kind": "lesson", "id": "threats_check"} in doc["links"]
     assert "seen" not in types          # only the page can say it was on screen
 
+
+
+@pytest.mark.asyncio
+async def test_home_3_events_say_home_3_and_the_answer_keeps_its_key(stubs):
+    # Answers on Home 3 go through Home 2's endpoint; the events must still
+    # say the page the student was on. Anything else falls back to home_2.
+    db = _DB()
+    stubs["moments"] = [{"game_id": "g1", "ply": 24, "pattern": "opponent_threats"}]
+    cid = "mine:g1:24"
+    await cr.home_presented(db, UID, {"id": cid}, now=T0, surface="home_3")
+    payload = {"conversation_id": cid, "turn_id": "s1q", "choice": "missed"}
+    await cr.home_answered(db, UID, payload, TURNS, now=T0 + timedelta(minutes=1), surface="home_3")
+    doc = db["coaching_topics"].docs[0]
+    by_type = {e["type"]: e for e in doc["events"]}
+    for kind in ("discovered", "presented", "responded", "discussed", "advice_given", "practice_assigned"):
+        assert by_type[kind]["surface"] == "home_3", kind
+    assert by_type["responded"]["ref"] == {"kind": "reflection", "id": f"home_2_{cid}_s1q_{UID}"}
+    db2 = _DB()
+    await cr.home_presented(db2, UID, {"id": cid}, now=T0, surface="anything")
+    assert {e["surface"] for e in db2["coaching_topics"].docs[0]["events"]} == {"home_2"}
 
 @pytest.mark.asyncio
 async def test_typed_answer_keeps_no_code_and_no_words(stubs):
@@ -413,3 +435,24 @@ async def test_the_read_route_writes_nothing_in_view_as(stubs):
     own = SimpleNamespace(state=SimpleNamespace())
     await route.get_next_conversation(own, "", _U())
     assert db["coaching_topics"].docs                 # the student's own visit is remembered
+
+
+@pytest.mark.asyncio
+async def test_a_good_decision_is_selected_as_the_good_move_itself(stubs):
+    # The praise talk is about the good move, so coach memory points there:
+    # the selection's ref is that move, and a reload finds the same move.
+    db = _DB()
+    db["games"].docs.append(_game("g1", T0 + timedelta(days=1)))
+    stubs["strengths"] = [{"game_id": "g1", "ply": 17, "move_number": 9, "move_san": "Bxd8",
+                           "kind": "punished_opponent_blunder", "topic_key": "missed_tactic",
+                           "praise": True}]
+    out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3))
+    assert out["pick"] == "good_decision" and out["topic"]["key"] == "missed_tactic"
+    assert (out["moment"]["game_id"], out["moment"]["ply"]) == ("g1", 17)
+    doc = next(d for d in db["coaching_topics"].docs if d["topic_key"] == "missed_tactic")
+    selected = [e for e in doc["events"] if e["type"] == "selected"][-1]
+    assert selected["ref"]["id"] == "g1:17"
+    assert await cr.topic_for_move(db, UID, "g1", 17) == "missed_tactic"
+    again = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3, minutes=5))
+    assert again["pick"] == "good_decision"
+    assert (again["moment"]["game_id"], str(again["moment"]["ply"])) == ("g1", "17")

@@ -480,6 +480,9 @@ def choices_for(one: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
 
 
 def _label(choice: str, one: Optional[Mapping[str, Any]] = None) -> str:
+    if (one or {}).get("praise"):
+        from services.praise_talk import CHOICES as PRAISE_CHOICES
+        return next((c["label"] for c in PRAISE_CHOICES if c["id"] == choice), "")
     for known in (choices_for(one) if one else []) + CHOICES:
         if known["id"] == choice:
             return known["label"]
@@ -502,12 +505,20 @@ def habit(one: Optional[Mapping[str, Any]]) -> str:
     """The habit behind this mistake. Public because Progress 2 says it in
     the same words rather than keeping a second copy (ad, 10 Dec).
 
-    In order: the mate his move allowed; the reason the review card proved
-    for this move (services/moment_reason); the detector's label, except a
-    label that names a tactic the board has not shown."""
+    In order: the mate his move allowed; a piece their last move attacked
+    that his move left to be won (when the piece he moved is safe); the reason
+    the review card proved for this move (services/moment_reason); the
+    detector's label, except a label that names a tactic the board has not
+    shown. One rule, the one the board proves (tester, 14 Dec: the reply gave
+    "look at what their last move went after" and "can anything take it where
+    it is going?" together, about a piece he had not moved)."""
+    if (one or {}).get("praise") and one.get("habit"):
+        return one["habit"]          # a praise talk names its own rule (praise_talk)
     mate = (one or {}).get("mate") or None
     if mate:
         return BACK_RANK_TEACH if mate.get("back_rank") else MATE_TEACH
+    if not taker(one) and _ignored(one):
+        return TEACH["opponent_threats"]
     reason = (one or {}).get("reason") or None
     if reason and reason.get("habit"):
         return reason["habit"]
@@ -732,9 +743,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
         # Their last move had already made the threat; his move did not answer
         # it (section 23, threat awareness): the threat is shown on the board.
         return [mine,
-                {"id": "s1h", "kind": "say", "lines": [
-                    "That happens to all of us.",
-                    "Before you move, look at what their last move went after."]},
+                {"id": "s1h", "kind": "say", "lines": [HEARD["missed"]]},
                 shown] + _then_a_game([better(one), habit(one)], one)
 
     reason = (one or {}).get("reason") or None
@@ -935,8 +944,8 @@ async def moment_at(db: Any, user_id: str, game_id: Any, ply: Any) -> Optional[D
 
 
 # Picks whose talk is about the miss in `also`: their `moment` is a good move
-# (coach memory, 14 Dec), and praise talks are not built yet.
-TALK_ABOUT_ALSO = ("good_decision", "follow_up_applied")
+# (coach memory, 14 Dec). A good decision has its own talk now (praise_talk).
+TALK_ABOUT_ALSO = ("follow_up_applied",)
 # Picks with no move at all: the talk names today's step instead (day_talk).
 DAY_PICKS = ("teach_new", "look_back", "practice_waiting")
 
@@ -962,7 +971,14 @@ async def _picked(db: Any, user_id: str, write: bool = True,
     if move.get("fen") and move.get("played"):
         return move, nxt
     if move.get("game_id") and move.get("ply") is not None:
-        return await moment_at(db, user_id, move["game_id"], move["ply"]), nxt
+        from services.praise_talk import good_move_at
+        if nxt.get("pick") == "good_decision":
+            return await good_move_at(db, user_id, move["game_id"], move["ply"]), nxt
+        found = await moment_at(db, user_id, move["game_id"], move["ply"])
+        if found is None and nxt.get("pick") == "unfinished":
+            # An unanswered praise talk carries on too: its move is a good one.
+            found = await good_move_at(db, user_id, move["game_id"], move["ply"])
+        return found, nxt
     return None, nxt
 
 
@@ -985,7 +1001,11 @@ async def talk(db: Any, user_id: str, write: bool = True,
                     "topic_key": (nxt.get("topic") or {}).get("key"),
                     "evidence": nxt.get("evidence") or {}}
         return None
-    turns = turns_for(one)
+    if one.get("praise"):
+        from services import praise_talk
+        turns = praise_talk.turns(one)
+    else:
+        turns = turns_for(one)
     if not turns:
         return None
     cid = conversation_id(one)
@@ -1070,6 +1090,16 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
     # BOARD_ASK alone ended the talk the moment he found the piece.
     if turn_id == BOARD:
         turn_id = BOARD_ASK
+    from services import praise_talk
+
+    if turn_id == praise_talk.ASK:
+        # The praise talk's one question: the move is read again as a good move.
+        game_id, ply = _said_of(payload.get("conversation_id"))
+        one = await praise_talk.good_move_at(db, user_id, game_id, ply)
+        turns = _reply(one, payload)
+        if turns and one:
+            await _remember(db, user_id, one, str(payload.get("conversation_id")), payload)
+        return {"turns": turns}
     if turn_id not in (ASK, AGAIN, BOARD_ASK):
         return {"turns": []}
     one = await _the_moment_again(db, user_id, payload.get("conversation_id"))
@@ -1084,6 +1114,12 @@ def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List
     """What the coach says back to one answer. Pure, so a saved answer gets
     the same reply after a reload as it got when it was given."""
     turn_id = str(payload.get("turn_id") or "")
+    if (one or {}).get("praise"):
+        from services import praise_talk
+        if turn_id != praise_talk.ASK:
+            return []
+        return praise_talk.reply(one, str(payload.get("choice") or ""),
+                                 str(payload.get("said") or "").strip())
     if turn_id == ASK:
         return reply_turns(one, str(payload.get("choice") or ""),
                            str(payload.get("said") or "").strip())

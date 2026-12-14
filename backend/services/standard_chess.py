@@ -107,5 +107,21 @@ def without_variants(games: Iterable[Mapping[str, Any]]) -> List[Any]:
     return [game for game in games if not is_variant_game(game)]
 
 
+async def variant_ids(db, game_ids: Iterable[Any]) -> set:
+    """Which of these stored games are variants, by `is_variant_game`.
+
+    For anything that already holds a game id -- a stored plan, a stored day,
+    a stored last game -- and was made before (or without) the check: it reads
+    the game again rather than trusting what was stored (tester, 14 Dec: Home
+    3's FIX card opened a Racing Kings game, coached as chess). A game that
+    cannot be read is not called a variant: there is nothing to judge."""
+    ids = sorted({str(g) for g in game_ids if g})
+    if not ids:
+        return set()
+    rows = await db.games.find({"game_id": {"$in": ids}},
+                               {"_id": 0, "game_id": 1, "pgn": 1, "opening": 1}).to_list(None)
+    return {str(r.get("game_id")) for r in rows if is_variant_game(r)}
+
+
 __all__ = ["is_standard_name", "is_variant_game", "pgn_headers", "variant_in_pgn",
-           "variant_in_platform_game", "without_variants"]
+           "variant_in_platform_game", "variant_ids", "without_variants"]

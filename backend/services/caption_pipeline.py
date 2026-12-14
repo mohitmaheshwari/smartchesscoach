@@ -11278,10 +11278,16 @@ _STRENGTH_LINES = {
     # Never "could not be taken": the detector only judges a square they CAN
     # take on, so that sentence was false every time it was said (tester,
     # 14 Dec: "You put your rook on c7 where it could not be taken", and
-    # White's rook took it). What is proved is that taking it costs them.
+    # White's rook took it). Nor "taking it would have cost them" (R79): what
+    # "exchange_is_safe" proves is that taking does not WIN them anything --
+    # often an even trade (Nc3, Nxc3 bxc3). A capture gets its own line below.
     "kept_piece_safe":
-        "You put your {piece} on {square}, where taking it would have cost them.",
+        "You put your {piece} on {square}, where they could not win it.",
 }
+# kept_piece_safe when the move took something: they can often take back
+# (Bxd8 Rxd8), so the proved claim is about the whole exchange.
+_SAFE_CAPTURE_LINE = "You took their {taken} with {move}, and taking back does not win them anything."
+_PIECE_NAMES = {1: "pawn", 2: "knight", 3: "bishop", 4: "rook", 5: "queen"}
 
 
 def _safe_square_proof(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -11296,9 +11302,28 @@ def _safe_square_proof(observation: Mapping[str, Any]) -> Optional[Dict[str, Any
         "move_uci": observation.get("move_uci"),
         "cp_loss": observation.get("cp_loss"),
     })
-    if proof.get("outcome") == "handled" and proof.get("reason") == "exchange_is_safe":
-        return proof
-    return None
+    if proof.get("outcome") != "handled" or proof.get("reason") != "exchange_is_safe":
+        return None
+    import chess as _chess
+
+    try:
+        board = _chess.Board(str(observation.get("fen_before")))
+        move = _chess.Move.from_uci(str(observation.get("move_uci") or "").lower())
+    except (ValueError, TypeError):
+        return None
+    if move not in board.legal_moves:
+        return None
+    # Which line is chosen by what the move did, never by its wording.
+    if board.is_capture(move):
+        taken = (_chess.PAWN if board.is_en_passant(move)
+                 else (board.piece_type_at(move.to_square) or 0))
+        if not _PIECE_NAMES.get(taken) or (proof.get("net_material_loss_cp") or 0) > 0:
+            return None
+        return dict(proof, captured=_PIECE_NAMES[taken])
+    # A quiet move: taking it wins them nothing.
+    if (proof.get("exact_exchange_gain_cp") or 0) > 0:
+        return None
+    return dict(proof, captured=None)
 
 
 def build_strength_note(kind: str,
@@ -11311,6 +11336,7 @@ def build_strength_note(kind: str,
     """
     template = _STRENGTH_LINES.get(str(kind or ""))
     played = observation.get("move_san")
+    taken = None
     if not template or not played:
         return {"text": "", "verified": False,
                 "violations": [{"check": "no_candidate", "detail": str(kind)}]}
@@ -11320,11 +11346,14 @@ def build_strength_note(kind: str,
         if fact is None:
             return {"text": "", "verified": False,
                     "violations": [{"check": "not_safe_on_board", "detail": str(kind)}]}
+        if fact.get("captured"):
+            template, taken = _SAFE_CAPTURE_LINE, fact["captured"]
     try:
         candidate = template.format(
             move=played,
             piece=fact.get("moved_piece") or "piece",
-            square=fact.get("destination") or "")
+            square=fact.get("destination") or "",
+            taken=taken or "")
     except (KeyError, IndexError):
         return {"text": "", "verified": False,
                 "violations": [{"check": "template_error", "detail": str(kind)}]}

@@ -1105,9 +1105,16 @@ const CoachPlaySidebar = ({
                 Your coach
               </p>
               <div className="flex items-center gap-3">
-                {openingGuidance?.opening_key && (
-                  <span className="text-[11px] text-muted-foreground/70 font-mono tabular-nums capitalize">
-                    {openingGuidance.opening_key.replace(/_/g, " ")}
+                {/* The opening's NAME, never its key. This used to swap the
+                    key's underscores for spaces and let CSS capitalize it, so
+                    the key italian_game_black reached the screen as "Italian
+                    Game Black" — over the game of a student playing White
+                    (report_2026-12-14). A key is not a name, and when the
+                    curriculum has no name for one the honest thing to show is
+                    nothing. */}
+                {openingGuidance?.opening_name && (
+                  <span className="text-[11px] text-muted-foreground/70">
+                    {openingGuidance.opening_name}
                   </span>
                 )}
                 {/* On a phone the bar at the foot of the sheet is out of
