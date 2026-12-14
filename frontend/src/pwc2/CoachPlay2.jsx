@@ -1528,8 +1528,32 @@ const CoachPlay = ({ user }) => {
   }, [session?.move_history?.length, inlineOpening, inlineTrap, setInlineOpening, setInlineTrap]);
 
   const checkActiveSession = async (signal) => {
-    const discoveryRequest = sessionLifecycleRequestRef.current;
+    // Reassigned after a named-session attempt below: resumeSession bumps the
+    // lifecycle counter, and the guards further down compare against it.
+    let discoveryRequest = sessionLifecycleRequestRef.current;
     try {
+      // When the URL names a game, open THAT game — without going through the
+      // discovery list at all. /coach/play/active returns at most the five
+      // newest active sessions (routes/coach_play.py:647-652), and 68 of the
+      // 86 people who have ever played have abandoned active games, so a named
+      // game can sit outside those five. The named game was then "not found"
+      // and the student got the setup screen: on 2026-12-14 a reload with
+      // ?session= during a mid-game freeze threw the game away.
+      //
+      // requireActive keeps the expired-link behaviour: if the game is over or
+      // no longer active, this falls through to the list below.
+      if (
+        sessionFromUrl
+        && !openingFromUrl && !trapFromUrl && !practiceFromUrl && !lessonFromUrl
+      ) {
+        const opened = await resumeSessionRef.current?.(sessionFromUrl, {
+          announce: true, requireActive: true,
+        });
+        if (signal?.aborted) return;
+        if (opened) return;
+        discoveryRequest = sessionLifecycleRequestRef.current;
+      }
+
       const response = await fetch(`${API}/coach/play/active?pwc2=true`, {
         credentials: "include",
         signal,
@@ -1569,11 +1593,12 @@ const CoachPlay = ({ user }) => {
           // A named game that is no longer active means the link has expired.
           // Show the setup screen: dropping the student into some other game
           // is the failure this guard exists to prevent, not a fallback.
-          const namedSession = sessionFromUrl
-            ? data.active_sessions.find((s) => s.session_id === sessionFromUrl)
-            : null;
-          if (sessionFromUrl && !namedSession) return;
-          const activeSession = namedSession || data.active_sessions[0];
+          // A URL that named a game has already had its one chance above, by
+          // id. Reaching here means that game is over or gone, so the list is
+          // not a second chance at it: dropping the student into some other
+          // game is the failure this guard exists to prevent.
+          if (sessionFromUrl) return;
+          const activeSession = data.active_sessions[0];
           // The one genuine resume: the student arrived and an older game
           // was waiting. Every other caller of this is a silent resync.
           await resumeSessionRef.current?.(activeSession.session_id,
@@ -1591,7 +1616,7 @@ const CoachPlay = ({ user }) => {
   // pop "Resumed your game!" too, so a game started seconds earlier announced
   // itself as resumed the first time the tab was re-focused. Default off: a
   // resync is invisible by definition.
-  const resumeSession = async (sessionId, { announce = false } = {}) => {
+  const resumeSession = async (sessionId, { announce = false, requireActive = false } = {}) => {
     sessionLifecycleRequestRef.current += 1;
     const lifecycleRequest = sessionLifecycleRequestRef.current;
     resumeRequestRef.current += 1;
@@ -1605,10 +1630,17 @@ const CoachPlay = ({ user }) => {
       const response = await fetch(`${API}/coach/play/state/${sessionId}`, {
         credentials: "include"
       });
-      if (!ownsRequest()) return;
+      if (!ownsRequest()) return false;
       if (response.ok) {
         const data = await response.json();
-        if (!ownsRequest()) return;
+        if (!ownsRequest()) return false;
+        // `requireActive` is for a game named in the URL: open it only if it
+        // is still a game. An expired link shows the setup screen, which is
+        // what the caller does when this returns false.
+        if (requireActive) {
+          const status = (data.session?.status || "active").toLowerCase();
+          if (status !== "active" || data.game_over) return false;
+        }
         const resumedUnified = data.session?.experience_version === "unified_v1";
         const resumedGameMode = data.session?.game_mode || "coach";
         setSession(data.session);
@@ -1738,9 +1770,12 @@ const CoachPlay = ({ user }) => {
             body: JSON.stringify({ session_id: sessionId, event: "resumed" }),
           }).catch(() => {});
         }
+        return true;
       }
+      return false;
     } catch (error) {
       if (ownsRequest()) console.error("Error resuming session:", error);
+      return false;
     }
   };
 
