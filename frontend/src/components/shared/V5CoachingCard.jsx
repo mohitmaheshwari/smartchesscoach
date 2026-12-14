@@ -45,29 +45,42 @@ import ClickableMoves from "@/components/shared/ClickableMove";
 // only matched callers using "great"; "excellent" from stockfish
 // classification fell through to default. Both keys now map; same
 // for "best" from the puzzle evaluator.
+// Both halves of each pair are written out, because Tailwind only ships a
+// class it can SEE: `text-${color}-400` is built at runtime and exists in the
+// stylesheet only while some other file happens to use the same class.
 const SEVERITY_CONFIG = {
-  brilliant: { color: "cyan", label: "Brilliant" },
-  best: { color: "emerald", label: "Best" },
-  excellent: { color: "emerald", label: "Excellent" },
-  great: { color: "emerald", label: "Excellent" },  // legacy alias
-  good: { color: "green", label: "Good move" },
-  book: { color: "blue", label: "Theory" },
-  context: { color: "zinc", label: "Opponent's move" },
-  inaccuracy: { color: "yellow", label: "Inaccuracy" },
-  mistake: { color: "orange", label: "Mistake" },
-  blunder: { color: "red", label: "Blunder" }
+  brilliant: { color: "cyan", label: "Brilliant",
+    text: "text-cyan-600 dark:text-cyan-400", border: "border-cyan-500/30" },
+  best: { color: "emerald", label: "Best",
+    text: "text-emerald-700 dark:text-emerald-300", border: "border-emerald-500/30" },
+  excellent: { color: "emerald", label: "Excellent",
+    text: "text-emerald-700 dark:text-emerald-300", border: "border-emerald-500/30" },
+  great: { color: "emerald", label: "Excellent",  // legacy alias
+    text: "text-emerald-700 dark:text-emerald-300", border: "border-emerald-500/30" },
+  good: { color: "green", label: "Good move",
+    text: "text-green-700 dark:text-green-400", border: "border-green-500/30" },
+  book: { color: "blue", label: "Theory",
+    text: "text-blue-700 dark:text-blue-300", border: "border-blue-500/30" },
+  context: { color: "zinc", label: "Opponent's move",
+    text: "text-muted-foreground", border: "border-border" },
+  inaccuracy: { color: "yellow", label: "Inaccuracy",
+    text: "text-yellow-700 dark:text-yellow-300", border: "border-yellow-500/30" },
+  mistake: { color: "orange", label: "Mistake",
+    text: "text-orange-700 dark:text-orange-300", border: "border-orange-500/30" },
+  blunder: { color: "red", label: "Blunder",
+    text: "text-red-700 dark:text-red-300", border: "border-red-500/30" }
 };
 
 // Move type colors for candidate moves
 const MOVE_TYPE_COLORS = {
-  counter_attack: "text-orange-400 border-orange-500/30",
-  prophylactic: "text-purple-400 border-purple-500/30",
-  development: "text-blue-400 border-blue-500/30",
-  central: "text-yellow-400 border-yellow-500/30",
-  tactical: "text-red-400 border-red-500/30",
-  king_safety: "text-emerald-700 border-emerald-500/30",
-  positional: "text-cyan-400 border-cyan-500/30",
-  engine_choice: "text-muted-foreground border-gray-300"
+  counter_attack: "text-orange-700 dark:text-orange-300 border-orange-500/30",
+  prophylactic: "text-purple-700 dark:text-purple-300 border-purple-500/30",
+  development: "text-blue-700 dark:text-blue-300 border-blue-500/30",
+  central: "text-yellow-700 dark:text-yellow-300 border-yellow-500/30",
+  tactical: "text-red-700 dark:text-red-300 border-red-500/30",
+  king_safety: "text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+  positional: "text-cyan-700 dark:text-cyan-300 border-cyan-500/30",
+  engine_choice: "text-muted-foreground border-border"
 };
 
 /**
@@ -147,7 +160,7 @@ const V5CoachingCard = ({
   return (
     <div
       className={`rounded-xl border-2 ${
-        isMistake ? 'bg-red-50 border-red-300' :
+        isMistake ? 'bg-red-500/10 border-red-500/40' :
         isGoodMove ? 'bg-card border-emerald-300/40' :
         'bg-card border-border'
       }`}
@@ -157,12 +170,12 @@ const V5CoachingCard = ({
       <div className={`px-4 py-3 border-b ${
         isGoodMove ? 'border-emerald-500/20' :
         isMistake ? 'border-red-500/20' :
-        'border-zinc-700/50'
+        'border-border'
       }`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground uppercase tracking-wide">Your move</span>
-            <span className="font-mono font-bold text-lg text-gray-900">
+            <span className="font-mono font-bold text-lg text-foreground">
               {moveSan}
             </span>
             {/* EVERY-MOVE-TEACHES: demote good/routine moves to a quiet dot so
@@ -171,13 +184,13 @@ const V5CoachingCard = ({
             {isMistake ? (
               <Badge
                 variant="outline"
-                className={`text-${config.color}-400 border-${config.color}-500/30`}
+                className={`${config.text} ${config.border}`}
               >
                 {config.label}
               </Badge>
             ) : (
               <span
-                className={`text-${config.color}-400 text-[10px] leading-none`}
+                className={`${config.text} text-[10px] leading-none`}
                 title={config.label}
                 aria-label={config.label}
               >
@@ -187,7 +200,7 @@ const V5CoachingCard = ({
           </div>
           {coaching.best_move && coaching.best_move !== moveSan && !coaching.hide_best_move && (
             <span className="text-xs text-muted-foreground">
-              Best: <span className="text-emerald-700 font-mono">{coaching.best_move}</span>
+              Best: <span className="text-emerald-700 dark:text-emerald-300 font-mono">{coaching.best_move}</span>
             </span>
           )}
         </div>
@@ -196,11 +209,11 @@ const V5CoachingCard = ({
       {/* Content */}
       <div className="p-4 space-y-4">
         {/* Main Narrative */}
-        <div className={`text-sm group ${
-          isGoodMove ? 'text-emerald-700' :
-          isMistake ? 'text-gray-900' :
-          'text-gray-700'
-        }`}>
+        {/* The coach's own words, in the page's reading colour whatever the
+            verdict was. They used to be dark green for a good move, which on
+            the dark theme is green on near-black; and the verdict is already
+            said by the dot and the border beside them. */}
+        <div className="text-sm group text-foreground">
           {fen && onShowArrow ? (
             <ClickableMoves text={coaching.narrative} fen={fen} onShowArrow={onShowArrow} className="inline" />
           ) : (
@@ -212,10 +225,10 @@ const V5CoachingCard = ({
         {/* Opponent Move: Your Plan Now */}
         {isOpponentMove && coaching.your_plan_now && (
           <div className="bg-blue-500/10 rounded-lg p-3 border border-blue-500/20 group">
-            <p className="text-xs text-blue-400 mb-1 flex items-center gap-1">
+            <p className="text-xs text-blue-700 dark:text-blue-300 mb-1 flex items-center gap-1">
               <Target className="w-3 h-3" /> Your plan now
             </p>
-            <p className="text-gray-900 text-sm inline">{coaching.your_plan_now}</p>
+            <p className="text-foreground text-sm inline">{coaching.your_plan_now}</p>
             <InlineFlag section="your_plan_now" flaggedText={coaching.your_plan_now} context={flagCtx} />
           </div>
         )}
@@ -237,8 +250,8 @@ const V5CoachingCard = ({
 
         {/* Why the best move is better — clickable moves */}
         {isMistake && coaching.why_best_is_better && (
-          <div className="group rounded-lg bg-amber-50 border border-amber-200 p-3">
-            <p className="text-[10px] uppercase tracking-widest font-bold text-amber-600 mb-1">
+          <div className="group rounded-lg bg-amber-500/10 border border-amber-500/30 p-3">
+            <p className="text-[10px] uppercase tracking-widest font-bold text-amber-700 dark:text-amber-300 mb-1">
               Why {coaching.best_move} is better
               <InlineFlag
                 section="why_best_is_better"
@@ -251,10 +264,10 @@ const V5CoachingCard = ({
                 text={coaching.why_best_is_better}
                 fen={coaching.fen_before || fen}
                 onShowArrow={onShowArrow}
-                className="text-sm text-amber-800 leading-snug block"
+                className="text-sm text-foreground leading-snug block"
               />
             ) : (
-              <p className="text-sm text-amber-800 leading-snug">
+              <p className="text-sm text-foreground leading-snug">
                 {coaching.why_best_is_better}
               </p>
             )}
@@ -266,28 +279,28 @@ const V5CoachingCard = ({
           <>
             {/* Problem */}
             {coaching.current_problem && (
-              <div className="bg-red-50 rounded-lg p-3 border border-red-200 group">
-                <p className="text-xs text-red-400 mb-1">The problem</p>
-                <p className="text-gray-900 text-sm inline">{coaching.current_problem}</p>
+              <div className="bg-red-500/10 rounded-lg p-3 border border-red-500/30 group">
+                <p className="text-xs text-red-700 dark:text-red-300 mb-1">The problem</p>
+                <p className="text-foreground text-sm inline">{coaching.current_problem}</p>
                 <InlineFlag section="current_problem" flaggedText={coaching.current_problem} context={flagCtx} />
               </div>
             )}
             
             {/* Consequence */}
             {coaching.consequence && (
-              <div className="bg-orange-50 rounded-lg p-3 border border-orange-200">
-                <p className="text-xs text-orange-400 mb-1 flex items-center gap-1">
+              <div className="bg-orange-500/10 rounded-lg p-3 border border-orange-500/30">
+                <p className="text-xs text-orange-700 dark:text-orange-300 mb-1 flex items-center gap-1">
                   <ArrowRight className="w-3 h-3" /> What happens next
                 </p>
-                <p className="text-gray-900 text-sm">{coaching.consequence}</p>
+                <p className="text-foreground text-sm">{coaching.consequence}</p>
               </div>
             )}
             
             {/* Better Approach */}
             {coaching.better_approach && (
-              <div className="bg-emerald-50 rounded-lg p-3 border border-emerald-200">
-                <p className="text-xs text-emerald-700 mb-1">Better approach</p>
-                <p className="text-gray-900 text-sm">{coaching.better_approach}</p>
+              <div className="bg-emerald-500/10 rounded-lg p-3 border border-emerald-500/30">
+                <p className="text-xs text-emerald-700 dark:text-emerald-300 mb-1">Better approach</p>
+                <p className="text-foreground text-sm">{coaching.better_approach}</p>
               </div>
             )}
             
@@ -316,10 +329,10 @@ const V5CoachingCard = ({
             {/* Pattern Memory — "You've missed this 3 times" */}
             {coaching.pattern_memory && (
               <div
-                className="bg-amber-50 rounded-lg p-3 border border-amber-200 group"
+                className="bg-amber-500/10 rounded-lg p-3 border border-amber-500/30 group"
                 data-testid="pattern-memory-note"
               >
-                <p className="text-xs text-amber-700 font-medium flex items-center gap-1.5">
+                <p className="text-xs text-amber-700 dark:text-amber-300 font-medium flex items-center gap-1.5">
                   <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
                   </svg>
@@ -332,10 +345,10 @@ const V5CoachingCard = ({
             {/* Theory Applied — "You played the book move" */}
             {coaching.theory_applied && (
               <div
-                className="bg-emerald-50 rounded-lg p-3 border border-emerald-200 group"
+                className="bg-emerald-500/10 rounded-lg p-3 border border-emerald-500/30 group"
                 data-testid="theory-applied-note"
               >
-                <p className="text-xs text-emerald-700 font-medium flex items-center gap-1.5">
+                <p className="text-xs text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-1.5">
                   <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
@@ -372,7 +385,7 @@ const SocraticCoachingSection = ({
       {/* Fundamental badge */}
       {fundamentalLabel && (
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-purple-600 border-purple-300 bg-purple-50">
+          <Badge variant="outline" className="text-purple-700 dark:text-purple-300 border-purple-500/30 bg-purple-500/10">
             <ClipboardCheck className="w-3 h-3 mr-1" />
             {fundamentalLabel}
           </Badge>
@@ -380,11 +393,11 @@ const SocraticCoachingSection = ({
       )}
 
       {/* Question card */}
-      <div className="bg-purple-50 rounded-lg p-3 border border-purple-200">
-        <p className="text-xs text-purple-600 mb-1 flex items-center gap-1">
+      <div className="bg-purple-500/10 rounded-lg p-3 border border-purple-500/30">
+        <p className="text-xs text-purple-700 dark:text-purple-300 mb-1 flex items-center gap-1">
           <HelpCircle className="w-3 h-3" /> Think about this
         </p>
-        <p className="text-sm text-gray-900 font-medium">{question}</p>
+        <p className="text-sm text-foreground font-medium">{question}</p>
       </div>
 
       {/* Hint toggle */}
@@ -392,15 +405,15 @@ const SocraticCoachingSection = ({
         <div>
           <button
             onClick={() => setShowHint(!showHint)}
-            className="flex items-center gap-1.5 text-xs text-amber-600 hover:text-amber-700 transition-colors"
+            className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300 hover:text-amber-800 dark:hover:text-amber-200 transition-colors"
           >
             <Lightbulb className="w-3 h-3" />
             {showHint ? "Hide hint" : "Show hint"}
             <ChevronDown className={`w-3 h-3 transition-transform ${showHint ? "rotate-180" : ""}`} />
           </button>
           {showHint && (
-            <div className="mt-2 bg-amber-50 rounded-lg p-3 border border-amber-200">
-              <p className="text-sm text-gray-900">{hint}</p>
+            <div className="mt-2 bg-amber-500/10 rounded-lg p-3 border border-amber-500/30">
+              <p className="text-sm text-foreground">{hint}</p>
             </div>
           )}
         </div>
@@ -408,21 +421,21 @@ const SocraticCoachingSection = ({
 
       {/* Plan card */}
       {plan && (
-        <div className="bg-blue-50 rounded-lg p-3 border border-blue-200">
-          <p className="text-xs text-blue-600 mb-1 flex items-center gap-1">
+        <div className="bg-blue-500/10 rounded-lg p-3 border border-blue-500/30">
+          <p className="text-xs text-blue-700 dark:text-blue-300 mb-1 flex items-center gap-1">
             <Target className="w-3 h-3" /> Your focus
           </p>
-          <p className="text-sm text-gray-900">{plan}</p>
+          <p className="text-sm text-foreground">{plan}</p>
         </div>
       )}
 
       {/* Opening idea */}
       {openingIdea && (
-        <div className="bg-emerald-50 rounded-lg p-3 border border-emerald-200">
-          <p className="text-xs text-emerald-600 mb-1 flex items-center gap-1">
+        <div className="bg-emerald-500/10 rounded-lg p-3 border border-emerald-500/30">
+          <p className="text-xs text-emerald-700 dark:text-emerald-300 mb-1 flex items-center gap-1">
             <BookOpen className="w-3 h-3" /> Opening idea
           </p>
-          <p className="text-sm text-gray-900">{openingIdea}</p>
+          <p className="text-sm text-foreground">{openingIdea}</p>
         </div>
       )}
 
@@ -452,7 +465,7 @@ const CandidateMovesSection = ({ candidates, onShowMove, flagCtx }) => {
       className="bg-blue-500/10 rounded-lg p-3 border border-blue-500/20"
       data-testid="candidate-moves-section"
     >
-      <p className="text-xs text-blue-400 mb-2 flex items-center gap-1">
+      <p className="text-xs text-blue-700 dark:text-blue-300 mb-2 flex items-center gap-1">
         <Lightbulb className="w-3 h-3" /> Alternative ideas in this position
       </p>
       <div className="space-y-2">
@@ -461,16 +474,16 @@ const CandidateMovesSection = ({ candidates, onShowMove, flagCtx }) => {
             key={idx}
             className={`flex items-start gap-2 p-2 rounded cursor-pointer transition-all hover:scale-[1.01] group ${
               candidate.is_best 
-                ? 'bg-emerald-50 border border-emerald-200 hover:bg-emerald-100' 
-                : 'bg-gray-50 hover:bg-gray-100'
+                ? 'bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20' 
+                : 'bg-muted/50 hover:bg-muted'
             }`}
             onClick={() => onShowMove?.(candidate.move)}
             title={`Click to see ${candidate.move} on the board`}
           >
             <button
-              className={`font-mono font-bold text-sm min-w-[50px] px-2 py-1 rounded hover:ring-2 ring-offset-1 ring-offset-zinc-900 ${
+              className={`font-mono font-bold text-sm min-w-[50px] px-2 py-1 rounded hover:ring-2 ring-offset-1 ring-offset-background ${
                 candidate.is_best 
-                  ? 'text-emerald-700 bg-emerald-500/20 hover:ring-emerald-300' 
+                  ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/20 hover:ring-emerald-500/50' 
                   : 'text-blue-400 bg-blue-500/20 hover:ring-blue-500/50'
               }`}
               onClick={(e) => {
@@ -481,7 +494,7 @@ const CandidateMovesSection = ({ candidates, onShowMove, flagCtx }) => {
               {candidate.move}
             </button>
             <div className="flex-1">
-              <span className="text-sm text-gray-700 inline">{candidate.idea}</span>
+              <span className="text-sm text-foreground inline">{candidate.idea}</span>
               {flagCtx && <InlineFlag section={`candidate_${candidate.move}`} flaggedText={`${candidate.move}: ${candidate.idea}`} context={flagCtx} />}
               {candidate.type && (
                 <Badge 
@@ -493,7 +506,7 @@ const CandidateMovesSection = ({ candidates, onShowMove, flagCtx }) => {
               )}
             </div>
             {candidate.is_best && (
-              <Trophy className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+              <Trophy className="w-4 h-4 text-emerald-700 dark:text-emerald-300 flex-shrink-0" />
             )}
           </div>
         ))}
@@ -521,17 +534,17 @@ const TransferableLearningSection = ({
       data-testid="transferable-learning-section"
     >
       <div className="flex items-center gap-2 mb-1">
-        <GraduationCap className="w-4 h-4 text-amber-400" />
-        <p className="text-xs font-semibold text-amber-400">Golden Rule</p>
+        <GraduationCap className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+        <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Golden Rule</p>
       </div>
-      <span className="text-gray-900 text-sm font-medium inline">{learning}</span>
+      <span className="text-foreground text-sm font-medium inline">{learning}</span>
       {flagCtx && <InlineFlag section="transferable_learning" flaggedText={learning} context={flagCtx} />}
       <div className="mt-3">
       {showButton && conceptId && (
         <Button
           size="sm"
           variant="outline"
-          className="w-full border-amber-500/30 text-amber-400 hover:bg-amber-500/10"
+          className="w-full border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10"
           onClick={onAcknowledge}
           disabled={acknowledging}
         >
@@ -547,7 +560,7 @@ const TransferableLearningSection = ({
       )}
       
       {isAcknowledged && (
-        <div className="flex items-center gap-2 text-emerald-700 text-xs mt-2">
+        <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 text-xs mt-2">
           <CheckCircle2 className="w-4 h-4" />
           You've learned this concept!
         </div>
@@ -575,21 +588,21 @@ export const V5CoachingCardCompact = ({
   const isMistake = ["inaccuracy", "mistake", "blunder"].includes(severity);
   
   return (
-    <div className="bg-zinc-900/80 rounded-lg p-3 border border-zinc-700/50">
+    <div className="bg-card/80 rounded-lg p-3 border border-border">
       {/* Header with move and severity */}
       <div className="flex items-center gap-2 mb-2">
-        <span className="font-mono font-bold text-gray-900">{moveSan}</span>
-        <Badge variant="outline" className={`text-${config.color}-400 text-xs`}>
+        <span className="font-mono font-bold text-foreground">{moveSan}</span>
+        <Badge variant="outline" className={`${config.text} text-xs`}>
           {config.label}
         </Badge>
       </div>
       
       {/* Narrative */}
-      <p className="text-sm text-gray-700 mb-2">{coaching.narrative}</p>
+      <p className="text-sm text-muted-foreground mb-2">{coaching.narrative}</p>
       
       {/* Quick consequence for mistakes */}
       {isMistake && coaching.consequence && (
-        <p className="text-xs text-orange-400 mb-2">
+        <p className="text-xs text-orange-700 dark:text-orange-300 mb-2">
           {coaching.consequence}
         </p>
       )}
@@ -597,7 +610,7 @@ export const V5CoachingCardCompact = ({
       {/* Best alternative */}
       {isMistake && coaching.candidate_moves?.[0] && (
         <button
-          className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1"
+          className="text-xs text-blue-700 dark:text-blue-300 hover:text-blue-800 dark:hover:text-blue-200 flex items-center gap-1"
           onClick={() => onShowAlternativeMove?.(coaching.candidate_moves[0].move)}
         >
           <Lightbulb className="w-3 h-3" />
@@ -607,7 +620,7 @@ export const V5CoachingCardCompact = ({
       
       {/* Your plan for opponent moves */}
       {severity === "context" && coaching.your_plan_now && (
-        <p className="text-xs text-blue-400 mt-2">
+        <p className="text-xs text-blue-700 dark:text-blue-300 mt-2">
           <Target className="w-3 h-3 inline mr-1" />
           {coaching.your_plan_now}
         </p>
