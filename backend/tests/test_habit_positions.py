@@ -228,3 +228,13 @@ def test_practice_and_look_back_never_share_a_position(stored):
     assert asyncio.run(dp._habit_positions(db, "u1", "threats", 1100, day, 3)) == ["real-save-0BS1o"]
     # The same day's look back skips the day's practice positions.
     assert asyncio.run(dp._habit_position(db, "u1", "threats", 1100, day, ["real-save-0BS1o"])) == {}
+
+
+def test_a_wrong_save_says_in_danger_not_free(stored):
+    """0AaC0: their knight hits the rook on d1 and the bishop on d3, which
+    the rook on b3 protects. Danger is not always "free"."""
+    item = hp.item_by_id("real-save-0AaC0")
+    out = fs._grade_move_goal(item, "b3b4")
+    assert out["outcome"] == "wrong" and out["kind"] == "still_hanging"
+    assert out["say"] == "Something of yours is still in danger. Look again before you move."
+    assert "free" not in fs.words("still_hanging", "R")

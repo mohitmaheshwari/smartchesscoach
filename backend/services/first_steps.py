@@ -89,7 +89,9 @@ MISTAKE_WORDS = {
     "defended_target": "You can take it, but it is protected. You would be taken straight back.",
     "not_capture": "That move doesn't take anything. Look for a piece you can take.",
     "not_free": "That piece is protected, so it isn't free. Find one with no protector.",
-    "still_hanging": "Something of yours can still be taken for free. Look again before you move.",
+    # "In danger", not "taken for free": is_hanging also counts a protected
+    # piece that a cheaper one attacks, lost in a bad trade, not for nothing.
+    "still_hanging": "Something of yours is still in danger. Look again before you move.",
     "not_defended": "That piece still has no protector. Find a move that guards it.",
     "not_castle": "To castle, move the king two squares towards the rook.",
     "not_develop": "Bring out a knight or a bishop, towards the middle of the board.",
