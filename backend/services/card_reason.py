@@ -15,6 +15,7 @@ Nothing is invented: a part that cannot be matched to the caption is left out.
 """
 from __future__ import annotations
 
+import contextvars
 import re
 from typing import Any, Dict, List, Optional, Sequence, Set
 
@@ -795,6 +796,43 @@ def real_reason(fen_before: str, played_san: str, best_san: Optional[str],
     return next(_reasons(before, played, best, pv_after_played, pv_after_best, last_capture), None)
 
 
+# The whole stored lines of the card being worded: the provers read only the
+# first LINE_MOVES of each, but whether a piece "taken" stays lost is a
+# question about the whole line (services/piece_claims.py).
+_WHOLE_LINES: contextvars.ContextVar = contextvars.ContextVar("card_reason_whole_lines",
+                                                              default=None)
+
+
+def proved_reason(fen_before: str, played_san: str, best_san: Optional[str],
+                  pv_after_played: Sequence[str], pv_after_best: Sequence[str],
+                  last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """real_reason, held over the whole stored line: a reason that says a piece
+    is taken is used only when the line leaves it lost. One the line gives back
+    is passed over for the next reason; one the line cannot settle ends the
+    search, and the card asks instead (a51c794e 16.Rxc5)."""
+    from services.piece_claims import OK, reason_holds
+    from services.line_balance import CANNOT_TELL
+
+    whole = _WHOLE_LINES.get()
+    full_played, full_best = list(pv_after_played or []), list(pv_after_best or [])
+    if whole and whole[0] == (fen_before, played_san):
+        full_played = whole[1] if len(whole[1]) >= len(full_played) else full_played
+        full_best = whole[2] if len(whole[2]) >= len(full_best) else full_best
+    try:
+        for reason in reasons(fen_before, played_san, best_san, pv_after_played,
+                              pv_after_best, last_capture):
+            word = reason_holds(fen_before=fen_before, played_san=played_san,
+                                best_san=str(best_san), pv_after_played=full_played,
+                                pv_after_best=full_best, reason=reason)
+            if word == OK:
+                return reason
+            if word == CANNOT_TELL:
+                return None
+    except (ValueError, KeyError, AttributeError):
+        return None
+    return None
+
+
 def reasons(fen_before: str, played_san: str, best_san: Optional[str],
             pv_after_played: Sequence[str], pv_after_best: Sequence[str],
             last_capture: Optional[str] = None):
@@ -1498,8 +1536,8 @@ def _fill_a_bare_card(text: str, *, fen_before, played_san, best_san, pv_after_p
     if played is None or best is None or played == best:
         return text, None
     grade = (said["grade"] if said else None) or f"You played {before.san(played)}"
-    reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
-                         last_capture)
+    reason = proved_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                           last_capture)
     if reason and _same_either_way(reason, before, played, best):
         return text, None
     if reason and reason.get("better"):
@@ -1806,8 +1844,8 @@ def _name_the_better_move(text: str, *, fen_before, played_san, best_san, pv_aft
     if (re.search(rf"(?<![\w]){re.escape(move)}(?![\w=])", text)
             or re.search(r"\b(?:was|would have been) (?:the )?(?:better|stronger)\b", text)):
         return text                              # it names one already
-    reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
-                         last_capture)
+    reason = proved_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                           last_capture)
     if _SAYS_NOTHING.match(text.strip()):
         return _only_the_better_move(before, played, best, reason)
     why = f" — {reason['better']}" if reason and reason.get("better") else ""
@@ -1824,8 +1862,8 @@ def _settle_going_back(text: str, *, fen_before, played_san, best_san, pv_after_
     played, best = _parse(before, played_san), _parse(before, best_san)
     if played is None or best is None or played == best:
         return text
-    reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
-                         last_capture)
+    reason = proved_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                           last_capture)
     if not said:
         return _only_the_better_move(before, played, best, reason)
     better = reason if reason and reason.get("better") else None
@@ -1958,8 +1996,8 @@ def _settle_what_follows(text: str, *, fen_before, played_san, best_san, pv_afte
     if said["loses"]:
         return out, None
     if f"{before.san(best)}" not in out:
-        reason = real_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
-                             last_capture)
+        reason = proved_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best,
+                               last_capture)
         why = f" — {reason['better']}" if reason and reason.get("better") else ""
         out = f"{out} {before.san(best)} was better{why}."
     return out, [_arrow(reply, "red"), _arrow(best, "blue")]
@@ -2241,6 +2279,20 @@ def reword(caption: Optional[str], *, fen_before: str, played_san: str,
            pv_after_best: Sequence[str],
            last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """A caption that gives a weak reason said again, or None when nothing needs saying again."""
+    token = _WHOLE_LINES.set(
+        ((fen_before, played_san), list(pv_after_played or []), list(pv_after_best or [])))
+    try:
+        return _reword_whole(caption, fen_before=fen_before, played_san=played_san,
+                             best_san=best_san, pv_after_played=pv_after_played,
+                             pv_after_best=pv_after_best, last_capture=last_capture)
+    finally:
+        _WHOLE_LINES.reset(token)
+
+
+def _reword_whole(caption: Optional[str], *, fen_before: str, played_san: str,
+                  best_san: Optional[str], pv_after_played: Sequence[str],
+                  pv_after_best: Sequence[str],
+                  last_capture: Optional[str] = None) -> Optional[Dict[str, Any]]:
     facts = dict(fen_before=fen_before, played_san=played_san, best_san=best_san,
                  pv_after_played=pv_after_played, pv_after_best=pv_after_best,
                  last_capture=last_capture)
@@ -2331,7 +2383,7 @@ def _reword(caption: Optional[str], *, fen_before: str, played_san: str,
     else:
         bare = weak.sub(".", text).strip()
     reason = (_answers_it(text, before, played, best, pv_after_played)
-              if played and best else None) or real_reason(
+              if played and best else None) or proved_reason(
         fen_before, played_san, best_san, pv_after_played, pv_after_best, last_capture)
     if reason and not reason.get("better") and _PLAYED_SAID.search(text):
         # The caption already says what the move played lost.

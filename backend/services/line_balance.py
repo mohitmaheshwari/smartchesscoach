@@ -158,3 +158,34 @@ def taken_for_nothing(fen_before: str, moves: Sequence[str]) -> Optional[str]:
         return None
     side = taken.color
     return name if _is_down(_ahead(first, side), _ahead(board, side), name, _can_win_now(board)) else None
+
+
+def exchange(fen_before: str, line: Sequence[str], taken_at: int = 1
+             ) -> Optional[Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    """(what it gives, what it gets) for the side whose piece is taken at
+    `line[taken_at]`, from the start of the line to where it settles: that
+    side has just moved and nothing is taken in reply. Piece names, pawns
+    included. None when the line does not parse or nothing is taken there."""
+    moves = [str(san).strip() for san in line or [] if str(san).strip()]
+    try:
+        board = chess.Board(fen_before)
+        played = []
+        for san in moves:
+            move = board.parse_san(san)
+            played.append((move, board.piece_at(move.to_square)))
+            board.push(move)
+    except ValueError:
+        return None
+    if not 0 <= taken_at < len(played) or played[taken_at][1] is None:
+        return None
+    side = played[taken_at][1].color
+    gave, got = [], []
+    board = chess.Board(fen_before)
+    for i, (move, taken) in enumerate(played):
+        if taken is not None:
+            (gave if taken.color == side else got).append(chess.piece_name(taken.piece_type))
+        board.push(move)
+        if (i > taken_at and board.turn != side
+                and (i + 1 == len(played) or played[i + 1][1] is None)):
+            break
+    return tuple(gave), tuple(got)

@@ -55,8 +55,15 @@ class TestItReadsLikeAPersonTalking:
         assert "queen" in text and "rook" in text
 
     def test_every_sentence_is_short(self):
+        # Per sentence: a step that names two pieces with their squares
+        # ("It forks the queen on d8 and the rook on f8.") is its own sentence.
         for step in _steps():
-            assert len(step["text"].split()) <= 14, step["text"]
+            for sentence in step["text"].split(". "):
+                assert len(sentence.split()) <= 14, step["text"]
+
+    def test_two_pieces_hit_are_named_with_their_squares(self):
+        text = next(s["text"] for s in _steps() if "queen" in s["text"] and "rook" in s["text"])
+        assert "the queen on d8 and the rook on f8" in text
 
     def test_every_sentence_ends_as_a_sentence(self):
         for step in _steps():
@@ -101,3 +108,15 @@ class TestItNeverGuesses:
     def test_it_stops_at_the_step_budget(self):
         long_line = LINE + ["Nxf8", "Rxf8", "b3", "Rxf4"]
         assert len(describe_line_steps(FEN, "Be6", long_line, max_steps=4)) == 4
+
+
+class TestAForkIsSaidOnlyWhenItWins:
+    """Release-69 report: "It forks the knight and the knight" for a double
+    attack that wins nothing. Each piece is named with its square, and "fork"
+    only when the fork prover proves it (position_reasons.is_proved_fork)."""
+
+    def test_two_guarded_knights_are_attacked_not_forked(self):
+        # The rook hits both knights; the bishop and the king guard them.
+        text = describe_line_steps("3b3k/pp2n1n1/8/8/8/8/PP6/5RK1 w - - 0 1", "Rf7", [])[0]["text"]
+        assert text == "Rook goes to f7. It attacks both the knight on e7 and the knight on g7."
+        assert "fork" not in text
