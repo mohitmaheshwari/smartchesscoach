@@ -10561,15 +10561,23 @@ async def _process_move_and_respond_inner(
                     except Exception:
                         pass
 
-                # The grader reads White's side; `analysis` is the student's.
-                graded = white_scores(
-                    {**analysis, "move": user_move}, user_color
-                ) or (0, 0)
-                move_history[i]["evaluation"] = _classify_move(
-                    *graded,
-                    user_color,
-                    user_rating=session_doc.get("user_rating", 1200),
-                )
+                # The grade the student was shown stands. This used to
+                # overwrite it with one worked out here, from a second search
+                # of the same position -- so the end screen could contradict
+                # the card the student had already read (report_2026-12-14,
+                # game 5d6a5e94: cards 1/3/1, end screen 4/1/4). It fills in
+                # only where the live card never wrote one, which is the
+                # legacy path's own grade.
+                if not move_history[i].get("evaluation"):
+                    # The grader reads White's side; `analysis` is the student's.
+                    graded = white_scores(
+                        {**analysis, "move": user_move}, user_color
+                    ) or (0, 0)
+                    move_history[i]["evaluation"] = _classify_move(
+                        *graded,
+                        user_color,
+                        user_rating=session_doc.get("user_rating", 1200),
+                    )
                 # 2026-07-24: stamp criticality onto the move so
                 # mission_scoreboard's is_focus_moment (time_management
                 # branch specifically) has something real to read. This
@@ -10586,15 +10594,24 @@ async def _process_move_and_respond_inner(
 
         # Store evaluations list for post-game analysis
         evaluations = session_doc.get("evaluations", [])
-        evaluations.append({
+        _row = {
             "move_number": move_number,
             "move": user_move,
             "by": "player",
             "score": analysis.get("eval_after", 0),
             "eval_before": analysis.get("eval_before", 0),
             "eval_after": analysis.get("eval_after", 0),
-            "best_move": analysis.get("best_move")
-        })
+            "best_move": analysis.get("best_move"),
+        }
+        if 0 <= _eval_index < len(move_history):
+            # Which move this is about. Without it the end screen could only
+            # match the row by notation, and this very game played Nc3 twice
+            # (report_2026-12-14, game 5d6a5e94) -- the first Nc3 then took
+            # the second one's numbers. The grade travels with it so the
+            # screen never has to work one out.
+            _row["move_index"] = _eval_index
+            _row["move_quality"] = move_history[_eval_index].get("evaluation")
+        evaluations.append(_row)
 
         # This block ENRICHES one existing entry (eval_before/eval_after/
         # evaluation/is_critical) -- it does not append. Writing the whole array
