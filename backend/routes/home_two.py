@@ -29,7 +29,10 @@ def set_db(database):
 @router.get("/talk")
 async def get_talk(request: Request, which: str = "", user: User = Depends(require_page_two)):
     if not which:
-        mine = await home_two_student.talk(db, user.user_id)
+        # View-as reads the same pick and writes nothing into the student's
+        # coach memory (GETs are not blocked by admin_view_as, POSTs are).
+        mine = await home_two_student.talk(
+            db, user.user_id, write=not getattr(request.state, "view_as", None))
         if mine:
             if not getattr(request.state, "view_as", None):   # an admin's look is not history
                 await coaching_relationship.home_presented(db, user.user_id, mine)
