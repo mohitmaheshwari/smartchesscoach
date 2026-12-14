@@ -9512,6 +9512,9 @@ async def _promote_session_to_game(
         or session.get("created_at")
     ) or completed_at_iso
     from services.helped_games import coach_named_threats
+    from services.opening_unified_source import (
+        display_name as _opening_display_name,
+    )
 
     game_doc = {
         "game_id": game_id,
@@ -9532,7 +9535,16 @@ async def _promote_session_to_game(
         **({"coach_helped": True} if coach_named_threats(session) else {}),
         "opponent_name": "Coach",
         "time_control": "untimed",
-        "opening": opening_name.replace("_", " ").title() if opening_name else "",
+        # The curriculum's name first. `opening_name` falls back to
+        # `opening_to_teach`, which is a KEY, so title-casing it wrote
+        # "Italian Game Black" onto the game record (report_2026-12-14). A
+        # real name is left exactly as the curriculum spells it.
+        "opening": (
+            _opening_display_name(opening_key)
+            or _opening_display_name(opening_name)
+            or opening_name
+            or ""
+        ),
         "opening_name": opening_name,
         "opening_key": opening_key,
         "white_player": "You" if user_color == "white" else "Coach",
