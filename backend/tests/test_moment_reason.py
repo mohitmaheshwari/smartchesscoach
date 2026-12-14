@@ -108,7 +108,27 @@ def test_their_answer_is_marked_as_theirs():
                                   "played": "Qh4+ takes your bishop on g8.",
                                   "arrows": []}):
         reason = mr.reason_for(one, NXF1)
-    assert reason["said"] == "Then Qh4+ takes your bishop on g8. Nxe4 was better."
+    # Qh4+ is not a capture, so the card's words are kept, led in after his.
+    assert reason["said"] == "After your Nxf1, Qh4+ takes your bishop on g8. Nxe4 was better."
+
+
+def test_their_take_back_is_said_as_theirs():
+    """Coordinator, 15 Dec: "Then Nxe5 takes your knight on e5" read as if
+    his own Nxe5 took his own knight."""
+    import chess
+    fen = "r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R b KQkq - 5 4"
+    board = chess.Board(fen)
+    after = board.copy()
+    after.push_san("Nxe4")
+    said = mr._their_answer(board, after, after.parse_san("Nxe4"), "Nxe4",
+                            "Nxe4 takes your knight on e4.")
+    assert said == "After your Nxe4, their knight takes back on e4."
+    quiet = chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 3 3")
+    after = quiet.copy()
+    after.push_san("Nd4")
+    said = mr._their_answer(quiet, after, after.parse_san("Nxd4"), "Nd4",
+                            "Nxd4 takes your knight on d4.")
+    assert said == "After your Nd4, their knight takes your knight on d4."
 
 
 @pytest.mark.asyncio
