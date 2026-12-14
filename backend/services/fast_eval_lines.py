@@ -19,7 +19,7 @@ from services.fast_eval_service import (
     _build_result,
     _compute_cp_loss,
     _get_engine,
-    _restart_engine,
+    _release_engine,
     _timeout_result,
     _white_pawns,
 )
@@ -58,6 +58,8 @@ def fast_eval(
         }
     """
     start = time.monotonic()
+    engine = None
+    broke = False
 
     try:
         board_before = chess.Board(fen_before)
@@ -150,12 +152,19 @@ def fast_eval(
             line_played, line_best)
 
     except chess.engine.EngineTerminatedError:
-        logger.warning("Fast eval: engine crashed, restarting")
-        _restart_engine()
+        logger.warning("Fast eval: engine crashed, discarding it")
+        broke = True
         return _timeout_result(cached_eval_before)
     except Exception as e:
         logger.error(f"Fast eval failed: {e}")
+        # See fast_eval_service.fast_eval: any failure on a borrowed engine
+        # makes it suspect, because the protocol corruption that concurrent
+        # callers caused does not raise EngineTerminatedError.
+        broke = True
         return _timeout_result(cached_eval_before)
+    finally:
+        if engine is not None:
+            _release_engine(engine, broken=broke)
 
 
 def _with_lines(
