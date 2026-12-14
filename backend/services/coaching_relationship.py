@@ -75,6 +75,10 @@ PRACTICE_NUDGE_DAYS = 3
 # A pattern is a new concern only when it shows up in this many of the new
 # games: one slip is not a weakness (Mohit, 10 Dec).
 NEW_CONCERN_MIN_GAMES = 2
+# ... and only once the student has this many analysed games at all. For a
+# brand-new student two games can be bad form, not a pattern (Mohit, 10 Dec):
+# the same moment is offered as a teaching moment instead. STARTING PICK.
+NEW_CONCERN_MIN_HISTORY = 5
 # The same method is not given a third time without an applied chance.
 SAME_METHOD_LIMIT = 2
 # One visit: the same talk is returned on reloads until a new game is analysed
@@ -478,13 +482,19 @@ def choose_next(*, now: datetime,
                 new_games: int,
                 objective_key: Optional[str] = None,
                 moments: Sequence[Mapping[str, Any]] = (),
-                good_decisions: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+                good_decisions: Sequence[Mapping[str, Any]] = (),
+                analysed_games: Optional[int] = None,
+                look_back_due: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     """The rules of scope §3, in order. Pure.
 
     `verdicts`: the watchlist check per watched topic, over games new since its
     last check. `moments`: progress_two moments from the new analysed games
     (any game, not only the newest), each with game_id, ply and pattern.
     `good_decisions`: engine-checked good moves from the new games.
+    `analysed_games`: how many analysed games the student has (None = enough).
+    `look_back_due`: lesson topics the curriculum says are due for a look back.
+    A lesson topic is never looked back at from here unless it is in this set:
+    the curriculum owns that schedule, and no second one is kept here.
 
     Returns {"pick", "topic_key", "moment", "also", "reason"}. "teach_new"
     with no moment means: nothing new to discuss, offer today's NEW or LOOK
@@ -535,7 +545,8 @@ def choose_next(*, now: datetime,
                 games_by_pattern.setdefault(p, set()).add(str(m.get("game_id")))
         for m in live:
             p = _SAME_AS.get(str(m.get("pattern") or ""), str(m.get("pattern") or ""))
-            if (p and len(games_by_pattern.get(p, ())) >= NEW_CONCERN_MIN_GAMES
+            enough_history = analysed_games is None or analysed_games >= NEW_CONCERN_MIN_HISTORY
+            if (p and enough_history and len(games_by_pattern.get(p, ())) >= NEW_CONCERN_MIN_GAMES
                     and not on_watchlist(by_key.get(p)) and p not in closed):
                 return out("new_concern", p, m, games=len(games_by_pattern[p]))
         # 4. A good decision. `also` is the most instructive mistake of the new
@@ -584,7 +595,9 @@ def choose_next(*, now: datetime,
         if not nudged:
             return out("practice_waiting", key, None, ref=assigned.get("ref"))
     # 8. LOOK BACK on a watched topic, else something new to learn.
-    watched_now = sorted(k for k, d in by_key.items() if on_watchlist(d))
+    due = set(look_back_due or ())
+    watched_now = sorted(k for k, d in by_key.items() if on_watchlist(d)
+                         and (not str(k).startswith("lesson:") or k in due))
     if watched_now:
         return out("look_back", watched_now[0])
     return out("teach_new", None)
@@ -1029,7 +1042,8 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
             logger.warning("next_conversation: strengths unread (%s)", str(exc)[:160])
 
     pick = choose_next(now=now, topics=topics, verdicts=verdicts, new_games=len(new),
-                       objective_key=objective_key, moments=moments, good_decisions=good)
+                       objective_key=objective_key, moments=moments, good_decisions=good,
+                       analysed_games=len(games), look_back_due=())
     key = pick.get("topic_key")
     doc = next((d for d in topics if d.get("topic_key") == key), None)
     method = _method_for(doc, verdicts.get(key)) if pick["pick"] == "follow_up_repeated" else None
