@@ -526,7 +526,10 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
     fix = pick_fix(file, week_done)
     if fix:
         tasks.append({**fix, "slot": "fix"})
-    new = pick_new(file.get("rating"), file.get("traps"), done_ids, kind_order(history), game, priority, plan)
+    # The curriculum's level (level_of): with no rating, the one the drill
+    # it links to will also use (motif_drill_service._rating_for).
+    level = (plan or {}).get("level") or file.get("rating")
+    new = pick_new(level, file.get("traps"), done_ids, kind_order(history), game, priority, plan)
     if new:
         tasks.append({**new, "slot": "new"})
     look = pick_look_back(history, today, due)
@@ -777,6 +780,25 @@ async def _stage(db, user_id: str, new_to_chess: bool, standings: Mapping[str, A
     return None if played else "first_game"
 
 
+def level_of(rating: Optional[int], said: Optional[str]) -> int:
+    """The level he is taught at: his rating, else what he told us at
+    /welcome (settings.SELF_ASSESSED_LEVELS), else 1200. The one rule for the
+    day card and for the puzzles its links open."""
+    from routes.settings import SELF_ASSESSED_LEVELS
+
+    return int(rating or SELF_ASSESSED_LEVELS.get(said or "") or 1200)
+
+
+async def student_level(db, user_id: str) -> int:
+    """level_of from what is stored: the coach file's rating, and his answer at
+    /welcome. Two indexed reads by user_id."""
+    from services import player_coach_file as pcf
+
+    file = await db[pcf.COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "rating": 1}) or {}
+    user = await db.users.find_one({"user_id": user_id}, {"_id": 0, "self_assessed_level": 1}) or {}
+    return level_of(file.get("rating"), user.get("self_assessed_level"))
+
+
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
                      game: Optional[Mapping[str, Any]] = None
@@ -790,12 +812,8 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         ideas = cm.curriculum_map()
         standings = await cm.load_standings(db, user_id, rec)
         said, focus, objective = await _beginner_inputs(db, user_id)
-        # With no measured rating, what he told us at /welcome
-        # (settings.SELF_ASSESSED_LEVELS); "I'm new" also means the rules
-        # classes are not presumed known.
-        from routes.settings import SELF_ASSESSED_LEVELS
-
-        level = int(rating or SELF_ASSESSED_LEVELS.get(said or "") or 1200)
+        # "I'm new" also means the rules classes are not presumed known.
+        level = level_of(rating, said)
         new_to_chess = not rating and said == "learning_moves"
         now = datetime.now(timezone.utc)
         opening_ideas = {}
@@ -804,6 +822,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
             opening_ideas[f"theme:{game['idea']['key']}"] = str(game["opening"])
         done_lessons = {f"skill:{i.split(':', 1)[1]}" for i in done_new_ids(history) if i.startswith("lesson:")}
         plan = {
+            "level": level,
             "tactic": cm.next_new(ideas, standings, level, now=now, family_order=("tactic",),
                                   opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority]),
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),

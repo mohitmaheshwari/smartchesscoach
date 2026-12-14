@@ -478,7 +478,14 @@ async def _rating_for(db, user_id: str):
     game = await db.games.find_one(
         {"user_id": user_id, "user_rating": {"$ne": None}},
         {"_id": 0, "user_rating": 1}, sort=[("played_at_utc", -1)])
-    return (game or {}).get("user_rating")
+    if (game or {}).get("user_rating"):
+        return game["user_rating"]
+    # No rated game: the day card's level (his coach file, else what he told
+    # us at /welcome), so the drill a card opens is at the card's level, not
+    # at a fixed 1200 (journey proof, 14 Dec).
+    from services.daily_plan import student_level
+
+    return await student_level(db, user_id)
 
 
 async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
