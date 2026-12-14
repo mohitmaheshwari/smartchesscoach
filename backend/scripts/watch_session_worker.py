@@ -209,7 +209,9 @@ emit({"rows": rows})
 _REMOTE_FETCH = _REMOTE_PRELUDE + r'''
 game = db.games.find_one({"game_id": PAYLOAD["game_id"]},
                          {"_id": 0, "game_id": 1, "user_id": 1, "pgn": 1, "user_color": 1})
-emit({"rows": [{"queue": {"game_id": PAYLOAD["game_id"]}, "game": game}] if game else []})
+row = db.watch_queue.find_one({"game_id": PAYLOAD["game_id"]}, {"_id": 0, "viewer_rating": 1}) or {}
+emit({"rows": [{"queue": {"game_id": PAYLOAD["game_id"], "viewer_rating": row.get("viewer_rating")},
+                "game": game}] if game else []})
 '''
 
 # What the coach already understands about this player, for the words (2026-12-09).
@@ -636,12 +638,18 @@ def student_slice(user_id: Optional[str]) -> Optional[Dict[str, Any]]:
         return None
 
 
-def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
+def build(game: Dict[str, Any], tools: Tools, on_stage=None,
+          fallback_elo: Optional[int] = None) -> Dict[str, Any]:
+    """`fallback_elo`: the student's rating, stored on the queue row by the press
+    (routes/coach_watch._rating_for) when the PGN has none. A Play with Coach game's
+    PGN is moves only, and every coach game failed here before 2026-12-14."""
     from services.watch_session import build_session
     color = (game.get("user_color") or "").lower()
     if color not in ("white", "black"):
         raise ValueError("game has no user_color")
     elo = viewer_elo(game.get("pgn") or "", color)
+    if elo is None and fallback_elo:
+        elo = int(fallback_elo)
     if elo is None:
         raise ValueError("no rating for the player in the PGN")
     student = student_slice(game.get("user_id"))
@@ -836,7 +844,8 @@ def process(rows: List[Dict[str, Any]], tools: "Tools", dry_run: bool = False) -
                 from services.watch_session.picker import game_moves
                 report_stage(gid, "reading", plies=len(game_moves(game.get("pgn") or "")))
                 on_stage = lambda stage, **c: report_stage(gid, stage, **c)  # noqa: E731
-            session = build(game, tools, on_stage=on_stage)
+            session = build(game, tools, on_stage=on_stage,
+                            fallback_elo=(row.get("queue") or {}).get("viewer_rating"))
         except LoginExpired as exc:
             if not dry_run:
                 for r in rows[n:]:

@@ -34,10 +34,15 @@ export function newIn(seconds) {
   return r ? r.replace(/^Ready in/, "New version in") : "";
 }
 
-function playedOn(value) {
+/** "14 Dec" from a PGN date ("2026.12.14") or a stored time ("2026-12-14T16:04:08.389920+00:00").
+ * Only a PGN date has its dots swapped: swapping every dot broke the stored time's fraction of a
+ * second, and the raw string showed on screen (report_2026-12-14). Nothing shows if it can't be read. */
+export function playedOn(value) {
   if (!value) return "";
-  const d = new Date(String(value).replace(/\./g, "-"));
-  if (Number.isNaN(d.getTime())) return String(value);
+  const s = String(value).trim();
+  const pgn = s.match(/^(\d{4})\.(\d{2})\.(\d{2})$/);
+  const d = new Date(pgn ? `${pgn[1]}-${pgn[2]}-${pgn[3]}T12:00:00` : s.replace(/(\.\d{3})\d+/, "$1"));
+  if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
