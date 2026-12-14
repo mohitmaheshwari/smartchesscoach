@@ -274,13 +274,6 @@ function Fold({ title, children, testid, startOpen, everywhere = false }) {
 export default function HomeThree({ user }) {
   const [data, setData] = useState(null);
   const [state, setState] = useState("loading");
-  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
-
-  useEffect(() => {
-    const onResize = () => setWide(window.innerWidth >= 1024);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -399,7 +392,9 @@ export default function HomeThree({ user }) {
                   <CoachPlanCard />
                 </Fold>
               </div>
-              <Fold title="Your last game" testid="home-three-last-game" startOpen={wide}>
+              {/* Folded too: its story lines name other ideas (a missed mate,
+                  an unsafe square) beside the day's one lesson. */}
+              <Fold title="Your last game" testid="home-three-last-game" startOpen={false} everywhere>
                 <LastGameCard withLesson={false} />
               </Fold>
             </div>

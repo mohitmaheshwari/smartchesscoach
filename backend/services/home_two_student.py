@@ -938,7 +938,8 @@ TALK_ABOUT_ALSO = ("good_decision", "follow_up_applied")
 DAY_PICKS = ("teach_new", "look_back", "practice_waiting")
 
 
-async def _picked(db: Any, user_id: str, write: bool = True) -> tuple:
+async def _picked(db: Any, user_id: str, write: bool = True,
+                  tz: Optional[str] = None) -> tuple:
     """The moment the coach-memory read chose, and the read itself.
 
     `next_conversation` returns facts: which move, never words. No moment
@@ -948,7 +949,8 @@ async def _picked(db: Any, user_id: str, write: bool = True) -> tuple:
     """
     from services import coaching_relationship as cr
 
-    nxt = await cr.next_conversation(db, user_id, write=write)
+    # The same time zone the day card uses, so "today" is the same day.
+    nxt = await cr.next_conversation(db, user_id, write=write, tz_name=tz)
     move = nxt.get("moment") or None
     if nxt.get("pick") in TALK_ABOUT_ALSO:
         move = nxt.get("also") or None
@@ -962,7 +964,7 @@ async def _picked(db: Any, user_id: str, write: bool = True) -> tuple:
 
 
 async def talk(db: Any, user_id: str, write: bool = True,
-               with_day: bool = False) -> Optional[Dict[str, Any]]:
+               with_day: bool = False, tz: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """His own talk, or None when his games do not give one.
 
     `with_day`: on a day with no move to talk about, return the pick itself
@@ -970,7 +972,7 @@ async def talk(db: Any, user_id: str, write: bool = True,
     turn it into a talk with `day_talk`. Home 2 has no steps, so it keeps None.
     """
     try:
-        one, nxt = await _picked(db, user_id, write=write)
+        one, nxt = await _picked(db, user_id, write=write, tz=tz)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("home_two_student: no moment for %s (%s)", user_id, str(exc)[:160])
         return None

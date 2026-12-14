@@ -246,7 +246,7 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
     before = await last_visit_day(db, user_id, today_iso)
     since = await games_since(db, user_id, before) if before else {"played": 0, "analysed": 0}
     # View-as (store False) reads the same pick and writes nothing.
-    conversation = await home_two_student.talk(db, user_id, write=store, with_day=True)
+    conversation = await home_two_student.talk(db, user_id, write=store, with_day=True, tz=tz)
     move_talk = conversation if conversation and not conversation.get("day") else None
     file = await coach_file_for(user_id)
     today = await day(db, user_id, tz, file, has_talk=bool(move_talk), store=store)

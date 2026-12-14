@@ -252,7 +252,7 @@ function Ask({ turn, answered, busy, onChoose, onSay }) {
         <div className="mt-5 flex flex-wrap gap-2.5">
           {(turn.choices || []).filter((c) => c.href).map((choice) => (
             <Link key={choice.id} to={choice.href} data-testid="home-talk-go"
-              className="inline-flex min-h-[44px] items-center rounded-control bg-primary px-5 py-2.5 text-body font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+              className="inline-flex min-h-[44px] items-center rounded-control border border-border px-5 py-2.5 text-note font-semibold text-foreground transition-colors hover:border-primary hover:text-primary">
               {choice.label}
             </Link>
           ))}
