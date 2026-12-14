@@ -77,7 +77,7 @@ class _Coll:
     def find(self, query=None, projection=None):
         return _Cursor([r for r in self.rows if _match(r, query or {})])
 
-    async def find_one(self, query=None, projection=None):
+    async def find_one(self, query=None, projection=None, sort=None):
         rows = [r for r in self.rows if _match(r, query or {})]
         return dict(rows[0]) if rows else None
 
@@ -526,3 +526,37 @@ def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class(
     offered = [{"day": "2026-12-13", "tasks": [dict(new, done_at=None)]}]
     plan, _ = day_plan(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed(2)), 600, offered)
     assert plan["basics"]["id"] == "steps:threats" and not plan["basics"].get("practice")
+
+
+# --------------------------------------------------------------------------
+# One level for a student with no rated game (journey proof, 14 Dec)
+# --------------------------------------------------------------------------
+def test_level_is_his_rating_else_what_he_told_us_else_1200():
+    assert dp.level_of(950, "know_rules") == 950
+    assert dp.level_of(None, "know_rules") == 800
+    assert dp.level_of(None, None) == 1200 and dp.level_of(None, "nonsense") == 1200
+
+
+def test_the_drill_a_card_opens_is_at_the_cards_level_with_no_rated_game():
+    """The day card taught a self-rated 800 at 800; the drill it opened fell
+    back to 1200 and served 1050-1450 puzzles."""
+    from services import motif_drill_service as mds
+
+    said = _Coll([{"user_id": "u1", "self_assessed_level": "know_rules"}])
+    assert run(mds._rating_for(_DB(users=said), "u1")) == 800
+    filed = _DB(users=said, player_coach_files=_Coll([{"user_id": "u1", "rating": 950}]))
+    assert run(mds._rating_for(filed, "u1")) == 950
+    # A rated game still decides first, as before.
+    rated = _DB(users=said, games=_Coll([{"user_id": "u1", "user_rating": 1310}]))
+    assert run(mds._rating_for(rated, "u1")) == 1310
+
+
+def test_the_cards_theme_supply_uses_the_same_level(monkeypatch):
+    seen = []
+    monkeypatch.setattr(dp, "supply_in_window", lambda theme, low, high: seen.append((low, high)) or 10_000)
+    db = _DB(users=_Coll([{"user_id": "u1", "self_assessed_level": "know_rules"}]))
+    plan, due = run(dp.curriculum(db, "u1", None, [], TODAY, {}, []))
+    assert plan["level"] == 800
+    dp.build_tasks(file(None), {}, [], TODAY, plan={**plan, "basics": None}, due=due)
+    from services.topic_practice_themes import rating_window
+    assert seen and seen[0] == rating_window(800)

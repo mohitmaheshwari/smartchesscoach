@@ -165,13 +165,28 @@ const UnifiedCoachPanel = ({
       }
     };
 
+    // The one idea this game teaches (services/coach_game_idea.py): every
+    // finished game ends on one, and the move it came from is in its proof.
+    const idea = unifiedSummary?.idea;
+    const greeting = idea?.lead || (gameResult === "win" ? "Well played." : "Good game.");
+
     return (
       <section className="pwc-room-panel" data-testid="unified-coach-panel">
         <Head now="Game over" />
-        <Speech words={story}>
-          {detail && <p className="pwc-room-small mt-3">{detail}</p>}
-        </Speech>
-        {unifiedSummary?.focus_label && (
+        {idea ? (
+          <Speech words={greeting}>
+            <div className="mt-3" data-testid="unified-game-idea" data-case={idea.case}>
+              <p className="pwc-room-words"><strong>{idea.headline}</strong></p>
+              {idea.principle && <p className="pwc-room-words mt-1">{idea.principle}</p>}
+              {idea.proof && <p className="pwc-room-small mt-2">{idea.proof}</p>}
+            </div>
+          </Speech>
+        ) : (
+          <Speech words={story}>
+            {detail && <p className="pwc-room-small mt-3">{detail}</p>}
+          </Speech>
+        )}
+        {!idea && unifiedSummary?.focus_label && (
           <p className="pwc-room-today">
             Today’s work: <strong>{unifiedSummary.focus_label}</strong>
           </p>

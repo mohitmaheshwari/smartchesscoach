@@ -68,9 +68,12 @@ REASONS = {
     "next_step": "You solve {prereq} puzzles on your own now. This builds on it.",
     "opening": "Here it is in a real game in the {opening}, an opening you play.",
     "in_games": "This idea has come up in your own games.",
+    "this_game": "It came up in our last game.",
     "level": "A good next idea at your level.",
 }
-REASON_ORDER = ("next_step", "focus", "opening", "in_games", "level")
+# "this_game": the idea the end of his last coach game taught as new
+# (services/coach_game_idea.py), so the next day's NEW agrees with it.
+REASON_ORDER = ("this_game", "next_step", "focus", "opening", "in_games", "level")
 
 # First Steps classes: the same reasons, in a class's words. The day card puts
 # the class's own rule after these, so "level" says nothing of its own: the
@@ -79,6 +82,7 @@ BASICS_REASONS = {
     "continue": "Let's finish this one.",
     "next_step": "You passed \u201c{prereq}\u201d. This builds on it.",
     "focus": "This is part of what we are working on: {objective}.",
+    "this_game": "It came up in our last game.",
     "level": "",
     "practice": "You passed it {when}.",
 }
@@ -421,7 +425,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
              missed: Sequence[str] = (), skip: Iterable[str] = (),
              new_to_chess: bool = False, focus: Iterable[str] = (),
              objective: Optional[str] = None,
-             practice_offered: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
+             practice_offered: Iterable[str] = (),
+             from_game: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
     """The next new idea for this player, and why. None only when the map has
     nothing at all for him.
 
@@ -448,7 +453,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
         ready = ready_ideas(ideas, standings, rating, family, skip, new_to_chess, focus)
         if not ready:
             continue
-        ranked = sorted((_reason(i, ideas, standings, now, opening_ideas, missed_set, focus, objective) + (i,)
+        ranked = sorted((_reason(i, ideas, standings, now, opening_ideas, missed_set, focus, objective,
+                                 frozenset(from_game)) + (i,)
                          for i in ready),
                         key=lambda r: (REASON_ORDER.index(r[0]), r[2].low, r[2].order))
         code, words, idea = ranked[0]
@@ -458,7 +464,10 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
 
 def _reason(idea: Idea, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
             opening_ideas: Mapping[str, str], missed: set, focus: Iterable[str] = (),
-            objective: Optional[str] = None) -> Tuple[str, Dict[str, str]]:
+            objective: Optional[str] = None,
+            from_game: frozenset = frozenset()) -> Tuple[str, Dict[str, str]]:
+    if idea.id in from_game:
+        return "this_game", {}
     # "You solve X on your own now" is not true of an idea whose last look
     # back slipped: the same card asks for X again (journey proof, 14 Dec).
     fresh = [p for p in idea.after
