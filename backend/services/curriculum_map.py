@@ -257,10 +257,17 @@ def standing_from_skill(learned: bool, seen: int) -> IdeaStanding:
 
 
 def _aware(at: Any) -> Optional[datetime]:
-    if not isinstance(at, datetime):
-        return None
+    """A stored time as an aware datetime. First Steps sessions store theirs
+    as ISO text (routes/academy._now), puzzle attempts as datetimes."""
     from datetime import timezone
 
+    if isinstance(at, str):
+        try:
+            at = datetime.fromisoformat(at)
+        except ValueError:
+            return None
+    if not isinstance(at, datetime):
+        return None
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 

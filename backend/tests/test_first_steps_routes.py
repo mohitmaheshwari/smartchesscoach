@@ -21,6 +21,8 @@ from routes import first_steps as routes  # noqa: E402
 from routes.auth import User  # noqa: E402
 from tests.test_academy_routes import _DB  # noqa: E402
 from tests.test_habit_positions import stored  # noqa: E402,F401  (fixture)
+from services import first_steps as fs  # noqa: E402
+from services import habit_positions as hp  # noqa: E402
 
 ME = User(user_id="user_new", email="new@example.com", name="New Student")
 OTHER = User(user_id="user_other", email="other@example.com", name="Other")
@@ -198,3 +200,33 @@ def test_two_misses_out_of_three_say_we_will_come_back(db, stored):
     with pytest.raises(HTTPException) as no_pool:
         run(routes.first_steps_start({"class_id": "opening_basics", "practice": True}, user=OTHER))
     assert no_pool.value.status_code == 409
+
+
+def test_sessions_the_route_writes_count_on_the_map_and_tick_the_day(db, stored):
+    """The route stores times as ISO text (academy._now). The map and the
+    day card's tick must read them: before 14 Dec they were skipped, so a
+    passed class never counted and no class task was ever ticked."""
+    from datetime import date, datetime, timedelta, timezone
+
+    from services import curriculum_map as cm
+    from services import daily_plan as dp
+
+    now = datetime.now(timezone.utc)
+    passed = {"session_id": "cls_p", "user_id": ME.user_id, "self_serve": True, "kind": "class",
+              "class_id": "captures", "items": [], "item_state": {}, "passed": True,
+              "started_at": (now - timedelta(days=1, minutes=9)).isoformat(),
+              "finished_at": (now - timedelta(days=1)).isoformat()}
+    run(ac.db["academy_class_sessions"].insert_one(passed))
+    st = cm.standing_from_sessions([passed])
+    assert st.established and st.established_at is not None
+    pick = cm.next_new(cm.curriculum_map(), {"steps:captures": st}, 800, now=now, family_order=("basics",))
+    assert pick["practice"] is True and pick["reason_text"] == "You passed it yesterday."
+    # The practice, done through the route, ticks today's practice task.
+    view = run(routes.first_steps_start({"class_id": "captures", "practice": True}, user=ME))
+    for _ in range(view["count"]):
+        iid = view["current"]["id"]
+        _answer(view, {"move": next(iter(fs.answers(hp.item_by_id(iid))))})
+        view = run(routes.first_steps_next({"session_id": view["session_id"]}, user=ME))
+    task = {"id": "practice:steps:captures", "action": "class", "class_id": "captures", "practice": True}
+    got = run(dp._class_proofs(ac.db, ME.user_id, [task], now.date(), timezone.utc))
+    assert got == {("captures", "practice"): 1}

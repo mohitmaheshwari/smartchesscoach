@@ -597,13 +597,17 @@ async def _class_proofs(db, user_id: str, tasks: Sequence[Mapping[str, Any]], da
 
     if not any(t.get("action") == "class" and not t.get("done_at") for t in tasks):
         return {}
-    start, end = day_bounds_utc(day, tz)
+    from services.curriculum_map import _aware, class_sessions
+
+    start, end = (_aware(b) for b in day_bounds_utc(day, tz))
     out: Dict[Tuple[str, str], int] = {}
-    async for r in db[fs.SESSIONS].find({"user_id": user_id, "self_serve": True, "started_at": {"$lt": end},
-                                         "finished_at": {"$gte": start, "$lt": end}},
-                                        {"_id": 0, "class_id": 1, "kind": 1}):
-        key = (r.get("class_id"), r.get("kind"))
-        out[key] = out.get(key, 0) + 1
+    # The sessions store their times as ISO text (routes/academy._now), so a
+    # date range in the query matches none of them: compare parsed times.
+    for r in await class_sessions(db, user_id):
+        finished = _aware(r.get("finished_at"))
+        if finished and start <= finished < end:
+            key = (r.get("class_id"), r.get("kind"))
+            out[key] = out.get(key, 0) + 1
     return out
 
 
