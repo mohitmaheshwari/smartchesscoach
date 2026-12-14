@@ -168,7 +168,9 @@ def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
         s.last_practised = a["at"]
         if s.established_at is None:
             days_before_alone.add(a["at"].date())
-        if not first:
+        if not first or a.get("assisted"):
+            # A retry follows a revealed answer; an assisted answer had the
+            # idea shown as a hint (the study page). Neither is his own work.
             continue
         s.first_tries += 1
         if ok:
@@ -379,6 +381,13 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
 ATTEMPTS_READ = 3000
 
 
+def is_assisted(topic: Any) -> bool:
+    """The study page shows the idea as a hint before he answers
+    (frontend/src/pages/StudyGame.jsx, "Hint: ..."), so its answers are
+    practice with help, never independent."""
+    return str(topic or "").startswith("study-")
+
+
 def idea_for_topic(topic: Any, study_ideas: Mapping[str, str]) -> Optional[str]:
     """A puzzle_attempts topic -> the idea it practised. "theme-<key>" is the
     idea's own drill; "study-<puzzle id>" is a real teaching game for one."""
@@ -413,7 +422,8 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
     for a in attempts:
         iid = idea_for_topic(a.get("topic"), study_ideas)
         if iid in ideas:
-            by_idea.setdefault(iid, []).append(a)
+            row = {**a, "assisted": True} if is_assisted(a.get("topic")) else a
+            by_idea.setdefault(iid, []).append(row)
     out: Dict[str, IdeaStanding] = {}
     for iid, idea in ideas.items():
         if idea.family == "tactic":
@@ -446,3 +456,78 @@ async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, 
 
             a["at"] = a["at"].replace(tzinfo=timezone.utc)
     return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {})
+
+
+# --------------------------------------------------------------------------
+# Learning steps -> coach memory (services/coaching_relationship, one write)
+# --------------------------------------------------------------------------
+def learning_steps(earlier: Sequence[Mapping[str, Any]], puzzle_id: Any, correct: bool,
+                   at_: datetime, assisted: bool = False) -> List[str]:
+    """The learning-step events one answer proves, given his EARLIER answers
+    on the same idea ({puzzle_id, correct, at}).
+
+      introduced           - his first answer on this idea ever
+      shown_independently  - right on the first try at a puzzle he never tried
+      recalled             - the same, at least RECALL_AFTER after he first
+                             did the idea alone
+      practised_with_help  - wrong, right only on a puzzle whose answer he
+                             had already been shown, or answered with the idea
+                             shown as a hint (`assisted`: the study page)
+
+    Agreed with the coach-memory window: only a correct first answer with no
+    reveal is ever sent as shown_independently or recalled."""
+    steps = [] if earlier else ["introduced"]
+    first_try = puzzle_id not in {a.get("puzzle_id") for a in earlier}
+    if assisted or not (first_try and correct):
+        return steps + ["practised_with_help"]
+    before = standing_from_attempts(earlier)
+    if before.established_at is not None and at_ - before.established_at >= RECALL_AFTER:
+        return steps + ["recalled"]
+    return steps + ["shown_independently"]
+
+
+async def record_learning_step(db, user_id: str, topic: Any, puzzle_id: Any, correct: bool,
+                               attempt_id: Any, now: Optional[datetime] = None) -> List[str]:
+    """Write the learning steps one graded answer proves to coach memory, with
+    the attempt as the proof. Never raises: not remembering is no reason to
+    fail the answer. Returns the steps written."""
+    import logging
+    from datetime import timezone
+
+    try:
+        from services import coaching_relationship as cr
+
+        now = now or datetime.now(timezone.utc)
+        topic = str(topic or "")
+        study_ideas: Dict[str, str] = {}
+        if topic.startswith("study-"):
+            doc = await db.teaching_games.find_one({"puzzle_id": topic[len("study-"):]}, {"_id": 0, "idea": 1})
+            if doc and doc.get("idea"):
+                study_ideas[topic[len("study-"):]] = doc["idea"]
+        idea_id = idea_for_topic(topic, study_ideas)
+        if idea_id not in curriculum_map():
+            return []
+        rows = await db.puzzle_attempts.find(
+            {"user_id": user_id, "topic": {"$regex": "^(theme|study)-"}},
+            {"_id": 1, "puzzle_id": 1, "correct": 1, "at": 1, "topic": 1}).sort("at", -1).limit(ATTEMPTS_READ).to_list(None)
+        pids = sorted({str(r["topic"])[len("study-"):] for r in rows if str(r.get("topic") or "").startswith("study-")})
+        pids = [p for p in pids if p not in study_ideas]
+        if pids:
+            async for d in db.teaching_games.find({"puzzle_id": {"$in": pids}}, {"_id": 0, "puzzle_id": 1, "idea": 1}):
+                if d.get("idea"):
+                    study_ideas[d["puzzle_id"]] = d["idea"]
+        earlier = []
+        for r in rows:
+            if str(r.get("_id")) == str(attempt_id) or idea_for_topic(r.get("topic"), study_ideas) != idea_id:
+                continue
+            if r.get("at") is not None and r["at"].tzinfo is None:
+                r["at"] = r["at"].replace(tzinfo=timezone.utc)
+            earlier.append({**r, "assisted": True} if is_assisted(r.get("topic")) else r)
+        steps = learning_steps(earlier, puzzle_id, bool(correct), now, assisted=is_assisted(topic))
+        ref = {"kind": "solve_attempt", "id": str(attempt_id)} if attempt_id else None
+        for step in steps:
+            await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "curriculum", ref=ref, now=now)
+        return steps
+    except Exception:
+        logging.getLogger(__name__).exception("learning step not recorded for %s", user_id)
+        return []

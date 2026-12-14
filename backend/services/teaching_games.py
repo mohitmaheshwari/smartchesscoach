@@ -405,5 +405,165 @@ async def study_payload(db, puzzle_id: str) -> Optional[Dict[str, Any]]:
     if s is None:
         return None
     idea = daily_themes().get(doc.get("idea")) or {}
+    c = await contrast_for(db, doc, compute=False)
+    contrast = {**c, **contrast_words(c, s["solver"])} if c else None
     return {**s, "puzzle_id": puzzle_id, "position_id": f"lichess_puzzles:{puzzle_id}", "topic": f"study-{puzzle_id}",
-            "idea_title": idea.get("title"), "idea_text": idea.get("idea")}
+            "idea_title": idea.get("title"), "idea_text": idea.get("idea"), "contrast": contrast}
+
+
+# --------------------------------------------------------------------------
+# When the idea would not work (chessguru_tasks/CURRICULUM/scope.md, §3)
+# --------------------------------------------------------------------------
+# The same game, but the opponent plays a sound move instead of the one that
+# allowed the idea. If the engine confirms the idea's first move then fails,
+# the student is asked whether it would still work, and shown why not. Every
+# move and verdict comes from the engine; the words are fixed templates.
+CONTRAST_VERSION = 1
+CONTRAST_DEPTH = 14
+CONTRAST_CANDIDATES = 3
+CONTRAST_SOUND_WITHIN = 100   # the defence is no worse than this for the defender (cp)
+CONTRAST_NOT_WINNING = 60     # after the idea move the solver is at most this well off (cp)
+CONTRAST_DROP = 150           # and at least this much worse than his best there (cp)
+REPLY_PLIES = 3
+_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+
+
+def _material(board: chess.Board, colour: bool) -> int:
+    return sum(v * (len(board.pieces(p, colour)) - len(board.pieces(p, not colour))) for p, v in _VALUES.items())
+
+
+def contrast_inputs(pgn: str, puzzle: Mapping[str, Any]) -> Optional[Tuple[chess.Board, chess.Move, chess.Move]]:
+    """(position before the opponent's mistake, the mistake, the idea's first
+    move), or None when the game does not reach the puzzle."""
+    game = chess.pgn.read_game(io.StringIO(pgn))
+    if game is None or game.headers.get("FEN"):
+        return None
+    target = chess.Board(puzzle["fen"])
+    key = (target.board_fen(), target.turn)
+    board = game.board()
+    for mv in game.mainline_moves():
+        if (board.board_fen(), board.turn) == key:
+            break
+        board.push(mv)
+    else:
+        return None
+    line = _moves(puzzle.get("moves"))
+    if len(line) < 2:
+        return None
+    mistake, idea = chess.Move.from_uci(line[0]), chess.Move.from_uci(line[1])
+    if mistake not in board.legal_moves:
+        return None
+    after = board.copy()
+    after.push(mistake)
+    if idea not in after.legal_moves:
+        return None
+    return board, mistake, idea
+
+
+def _cp(info: Mapping[str, Any], colour: bool) -> int:
+    return int(info["score"].pov(colour).score(mate_score=10000))
+
+
+def find_contrast(engine, before: chess.Board, mistake: chess.Move, idea: chess.Move,
+                  depth: int = CONTRAST_DEPTH) -> Optional[Dict[str, Any]]:
+    """The engine part. `engine` is a python-chess engine (or a stand-in with
+    `analyse`). Returns the contrast, or None when no sound defence makes the
+    idea fail, in which case the step is skipped and nothing is said."""
+    import chess.engine
+
+    limit = chess.engine.Limit(depth=depth)
+    defender = before.turn
+    solver = not defender
+    lines = engine.analyse(before, limit, multipv=CONTRAST_CANDIDATES + 1)
+    lines = lines if isinstance(lines, list) else [lines]
+    best_for_defender = _cp(lines[0], defender) if lines else None
+    for line in lines:
+        pv = line.get("pv") or []
+        if not pv or pv[0] == mistake or best_for_defender is None:
+            continue
+        if best_for_defender - _cp(line, defender) > CONTRAST_SOUND_WITHIN:
+            continue
+        b2 = before.copy()
+        b2.push(pv[0])
+        if idea not in b2.legal_moves:
+            continue
+        best_here = _cp(engine.analyse(b2, limit), solver)
+        b3 = b2.copy()
+        b3.push(idea)
+        info = engine.analyse(b3, limit)
+        after_idea = _cp(info, solver)
+        if after_idea > CONTRAST_NOT_WINNING or best_here - after_idea < CONTRAST_DROP:
+            continue
+        reply = []
+        b4 = b3.copy()
+        for mv in (info.get("pv") or [])[:REPLY_PLIES]:
+            if mv not in b4.legal_moves:
+                break
+            reply.append(b4.san(mv))
+            b4.push(mv)
+        if not reply:
+            continue
+        gained = _material(b4, solver) - _material(b2, solver)
+        return {"version": CONTRAST_VERSION, "fen": b2.fen(), "before_fen": before.fen(),
+                "defence": before.san(pv[0]), "mistake": before.san(mistake), "idea": b2.san(idea),
+                "reply": reply, "material": "loses" if gained < 0 else "nothing" if gained == 0 else "some"}
+    return None
+
+
+def contrast_words(c: Mapping[str, Any], solver: str) -> Dict[str, str]:
+    """Fixed English around the engine's facts. No numbers."""
+    side = "Black" if solver == "white" else "White"
+    me = "White" if solver == "white" else "Black"
+    tail = {"loses": f" {me} would lose material.", "nothing": f" {me} would win nothing."}.get(c["material"], "")
+    return {
+        "question": f"Suppose {side} had played {c['defence']} instead of {c['mistake']}. Would {c['idea']} still work?",
+        "answer": f"No. After {c['defence']}, {c['idea']} runs into {c['reply'][0]}. It no longer wins.{tail}",
+        "lesson": f"It worked in the game only because {c['mistake']} allowed it. Before you play an idea, "
+                  f"check what your opponent's last move changed.",
+    }
+
+
+def compute_contrast(pgn: str, puzzle: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """Open the engine once and look for the contrast. Blocking: run it in a thread."""
+    import chess.engine
+
+    from config import STOCKFISH_PATH
+
+    inputs = contrast_inputs(pgn, puzzle)
+    if not inputs:
+        return None
+    with chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH) as engine:
+        return find_contrast(engine, *inputs)
+
+
+_CONTRAST_JOBS: Dict[str, Any] = {}
+
+
+async def contrast_for(db, doc: Mapping[str, Any], compute: bool = True) -> Optional[Dict[str, Any]]:
+    """The stored contrast for a teaching game, computed once and kept on the
+    game ({"version", "none": True} when there is none, so it is not retried).
+
+    compute=False (the study page's own request): never search on a web
+    request. When nothing is stored yet, the step is skipped on this open and
+    the search is queued in the background; the next open shows it."""
+    import asyncio
+    import logging
+
+    kept = doc.get("contrast")
+    if isinstance(kept, Mapping) and kept.get("version") == CONTRAST_VERSION:
+        return None if kept.get("none") else dict(kept)
+    if not compute:
+        pid = str(doc.get("puzzle_id") or "")
+        if pid and pid not in _CONTRAST_JOBS:
+            task = asyncio.create_task(contrast_for(db, doc, compute=True))
+            _CONTRAST_JOBS[pid] = task
+            task.add_done_callback(lambda _t, k=pid: _CONTRAST_JOBS.pop(k, None))
+        return None
+    try:
+        c = await asyncio.to_thread(compute_contrast, doc["pgn"], doc)
+    except Exception:
+        logging.getLogger(__name__).exception("contrast failed for %s", doc.get("puzzle_id"))
+        return None
+    await db[COLLECTION].update_one({"puzzle_id": doc["puzzle_id"]},
+                                    {"$set": {"contrast": c or {"version": CONTRAST_VERSION, "none": True}}})
+    return c
