@@ -4062,6 +4062,2707 @@
    "truth_source": "lichess_puzzles/01xaX carries a mate theme and no fork theme",
    "prompt": "Can you win material with a knight fork here?",
    "rating": 1745
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-Ndr2g",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r1k1/ppp3pp/3p4/3P1q2/2PQp2r/1P2Pp2/P4P1P/2R3RK w - - 0 25",
+   "truth_source": "lichess_puzzles/Ndr2g moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 669,
+   "solution_uci": "d4g7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-1Dsto",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rnb1k2r/1pp5/p2p1n1q/3Pp2p/PPPbPp1P/2N2Pp1/3BB1P1/1R1QKN1R b Kkq - 0 16",
+   "truth_source": "lichess_puzzles/1Dsto moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 697,
+   "solution_uci": "d4f2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-nqZIA",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/6pk/5p2/2p4p/4PQ2/1P3P1P/2P3rq/4BKR1 b - - 0 36",
+   "truth_source": "lichess_puzzles/nqZIA moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 664,
+   "solution_uci": "h2g1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-X819b",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r7/2pR1Qpk/p6p/1p6/4q3/2P4P/PP4P1/6K1 w - - 0 28",
+   "truth_source": "lichess_puzzles/X819b moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 722,
+   "solution_uci": "f7g7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-xHP7a",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/3N2p1/1P3p2/R3pk2/P4n2/2P5/2r2P2/5K2 b - - 0 43",
+   "truth_source": "lichess_puzzles/xHP7a moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 625,
+   "solution_uci": "c2c1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-Ctow3",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2qk2r/p1pnppbp/1p3np1/2p3N1/3P4/1QN3P1/PP2PPbP/R1B1K2R w KQkq - 0 10",
+   "truth_source": "lichess_puzzles/Ctow3 moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 722,
+   "solution_uci": "b3f7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-hsV9P",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/p4pp1/1p5p/2r5/P1q5/5PP1/2QR2KP/8 w - - 0 31",
+   "truth_source": "lichess_puzzles/hsV9P moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 839,
+   "solution_uci": "d2d8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-xHF5V",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/p4pbp/1p2p1p1/8/2P4P/2q2Q2/P4PP1/1K1R4 b - - 0 28",
+   "truth_source": "lichess_puzzles/xHF5V moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 987,
+   "solution_uci": "c3b2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-hSC5S",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2k5/1pp2p2/1p5p/1P1Pq3/4P3/3Q1pPK/P4P2/R4R2 b - - 0 31",
+   "truth_source": "lichess_puzzles/hSC5S moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 863,
+   "solution_uci": "e5h5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-V43NP",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1b1r2rk/pp5p/1q4p1/3pNNPQ/2pPnB2/PnP4P/1P2BP2/4R1K1 w - - 0 27",
+   "truth_source": "lichess_puzzles/V43NP moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 885,
+   "solution_uci": "e5f7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-GH8LI",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r4rk1/5ppp/5n2/pB3N2/3pP3/bP4Q1/1q4PP/5RK1 w - - 0 21",
+   "truth_source": "lichess_puzzles/GH8LI moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 980,
+   "solution_uci": "g3g7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-0nFoZ",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/2p3pp/2p3r1/Q3p3/4P3/5r1P/PPP1N3/6RK b - - 0 24",
+   "truth_source": "lichess_puzzles/0nFoZ moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 850,
+   "solution_uci": "f3h3"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-NRDPz",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/6p1/6kp/8/3q2PP/5QK1/8/8 w - - 0 49",
+   "truth_source": "lichess_puzzles/NRDPz moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1033,
+   "solution_uci": "f3f5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-h0oiy",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "N6k/1p2p2p/p2p2p1/2p1b1B1/P3P3/3P1q1r/BPP2Q2/R3RK2 b - - 1 25",
+   "truth_source": "lichess_puzzles/h0oiy moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1126,
+   "solution_uci": "h3h1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-JMgWz",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1bqk2r/p1pp3n/1pn5/5Qp1/2PP3p/B3P3/PP1N1PPP/R3K2R w KQkq - 1 15",
+   "truth_source": "lichess_puzzles/JMgWz moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1078,
+   "solution_uci": "f5g6"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-A9yE0",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/2p3pp/2r1kp2/8/4PKP1/1RPrRPP1/8/8 b - - 2 41",
+   "truth_source": "lichess_puzzles/A9yE0 moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1153,
+   "solution_uci": "g7g5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-IyuOD",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2qk1r1/nbpp1p2/1p2p3/pPP2p2/P2B3p/3B4/3N1PPP/1R1Q1RKN b q - 0 18",
+   "truth_source": "lichess_puzzles/IyuOD moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1099,
+   "solution_uci": "g8g2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-tBitj",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r4rk1/1b2bppp/4p3/q5P1/B2Qn3/1P5N/PBP2p1P/1K1R1R2 w - - 2 20",
+   "truth_source": "lichess_puzzles/tBitj moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1157,
+   "solution_uci": "d4g7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-H42GQ",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r1k1/1b3p1p/2qpR1pB/1p6/5p1Q/2P5/P1P3PP/4R1K1 b - - 0 27",
+   "truth_source": "lichess_puzzles/H42GQ moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1313,
+   "solution_uci": "c6g2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-DVvQm",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/3N1R2/2p1p1Kp/3p4/5Pn1/8/6rP/8 w - - 1 41",
+   "truth_source": "lichess_puzzles/DVvQm moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1318,
+   "solution_uci": "f7f8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-S3Rl5",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rnbq1knr/1p4b1/p2p2p1/2p1p1N1/4P3/1QP5/PP1P1PPP/RNB1K2R w KQ - 0 9",
+   "truth_source": "lichess_puzzles/S3Rl5 moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1284,
+   "solution_uci": "b3f7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-km1wv",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rn3r1k/1p2Np1p/p2p4/5pQ1/4q3/8/PPP3PP/R5K1 w - - 0 19",
+   "truth_source": "lichess_puzzles/km1wv moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1289,
+   "solution_uci": "g5f6"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-BDek0",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2kr1b2/ppp5/4p3/3q1rnp/3P1P2/2BN2P1/PPQ4P/4RRK1 b - - 0 24",
+   "truth_source": "lichess_puzzles/BDek0 moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1256,
+   "solution_uci": "g5h3"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-DGZNu",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2k5/1p6/p3NN2/5P2/7p/4r1r1/P2R3K/8 w - - 1 42",
+   "truth_source": "lichess_puzzles/DGZNu moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1273,
+   "solution_uci": "d2d8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-svdPy",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5k2/R6R/5p1p/6nP/5KP1/4r3/8/8 b - - 5 67",
+   "truth_source": "lichess_puzzles/svdPy moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1442,
+   "solution_uci": "e3f3"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-okOfa",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rnbk3r/pp4Qp/2p5/4N3/4K3/8/P1P2qPP/R4B1R b - - 0 16",
+   "truth_source": "lichess_puzzles/okOfa moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1468,
+   "solution_uci": "c8f5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-KBqtk",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2q1rk1/2b2ppp/2p5/2Ppn3/6b1/5N2/PnQN1PPP/RB3RK1 w - - 0 20",
+   "truth_source": "lichess_puzzles/KBqtk moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1475,
+   "solution_uci": "c2h7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-Llvqt",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1br1k2r/pbqN1ppp/2p1pn2/6B1/B2P4/2N5/PPP2PPP/R2Q1RK1 b k - 0 12",
+   "truth_source": "lichess_puzzles/Llvqt moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1431,
+   "solution_uci": "c7h2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-XEDtw",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1Q3b1k/p5pp/8/2q5/3PB3/P1P5/KP1r3P/1R6 b - - 0 34",
+   "truth_source": "lichess_puzzles/XEDtw moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1605,
+   "solution_uci": "c5a3"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901r-KfJbV",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "q7/2P1QKpk/8/8/8/8/8/8 b - - 10 77",
+   "truth_source": "lichess_puzzles/KfJbV moves[1] is checkmate, verified with is_checkmate()",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1493,
+   "solution_uci": "a8g8"
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-fs0ca",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/R5p1/8/p7/3P3P/3N3k/r4P2/6K1 b - - 0 39",
+   "truth_source": "lichess_puzzles/fs0ca: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 705
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-AanG6",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3rr1k1/bpp3p1/p4P1p/P7/1P3Q2/2P2N1P/R4PP1/5K2 b - - 0 25",
+   "truth_source": "lichess_puzzles/AanG6: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 710
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-vTjT0",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "k6r/pp3p2/3Qp2p/1p2P1p1/2P2nq1/8/PP6/1K1R4 w - - 4 28",
+   "truth_source": "lichess_puzzles/vTjT0: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 691
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-uAw74",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3r3k/6rp/q7/8/b4PP1/1PB4P/1K6/3R4 w - - 0 37",
+   "truth_source": "lichess_puzzles/uAw74: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 683
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-4ifuc",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/5ppp/3q4/3P4/2P1pRQP/2b5/6PK/1r6 w - - 0 31",
+   "truth_source": "lichess_puzzles/4ifuc: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 785
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-Bd7AM",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rq6/pp1r1p1k/2p1nBp1/4Pp2/5P2/2P2R2/P1P3PP/1R4K1 w - - 0 27",
+   "truth_source": "lichess_puzzles/Bd7AM: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 747
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-nfzYN",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/R7/8/8/5p2/6k1/Pr4PN/7K b - - 2 41",
+   "truth_source": "lichess_puzzles/nfzYN: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 831
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-s374W",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3nQ3/3R1ppk/4p3/3p3p/3b4/8/r5RP/7K b - - 0 33",
+   "truth_source": "lichess_puzzles/s374W: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 908
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-gg2GI",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rqb3k1/pp3ppp/2n1p3/1N6/2BN2n1/8/P3QPPP/2BR2K1 b - - 5 19",
+   "truth_source": "lichess_puzzles/gg2GI: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 965
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-S719U",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r7/1bp2p2/1p4pp/p2PBk2/1nP2P2/2R4P/P4KP1/8 w - - 1 33",
+   "truth_source": "lichess_puzzles/S719U: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 974
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-TZBnh",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "Q4bk1/1q3p1p/4p1p1/3p4/3BnP1Q/2P5/R5PP/6K1 b - - 0 40",
+   "truth_source": "lichess_puzzles/TZBnh: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 934
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-9e6lx",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3k4/pp5p/2pBPN1P/5K2/8/8/Pq6/8 w - - 4 41",
+   "truth_source": "lichess_puzzles/9e6lx: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 998
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-1ZoY1",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r6r/2p2p1k/1p1q1Pp1/p1nPp1Qp/2P3NP/2P5/8/4RBK1 w - - 4 32",
+   "truth_source": "lichess_puzzles/1ZoY1: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1196
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-hZxt3",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6Q1/6p1/5bk1/8/5PK1/1P2r1P1/P7/6r1 w - - 7 46",
+   "truth_source": "lichess_puzzles/hZxt3: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1095
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-cAJnm",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1k6/1pp5/P7/8/q2P1P2/3QP3/7r/1RKR4 b - - 0 43",
+   "truth_source": "lichess_puzzles/cAJnm: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1165
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-nxEKQ",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r2q2r1/p4p2/2pp1p1k/7p/2p1P3/3PN1R1/PPP1KP2/7R w - - 2 24",
+   "truth_source": "lichess_puzzles/nxEKQ: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1147
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-PClLk",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3qr1k1/1p3ppp/8/1Q1n4/p7/P3Pp1P/1BN2P2/3R1RK1 b - - 0 28",
+   "truth_source": "lichess_puzzles/PClLk: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1159
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-T5DyT",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6r1/ppp4k/5Q2/8/4P3/1R2BP1P/P1q2P2/7K b - - 2 29",
+   "truth_source": "lichess_puzzles/T5DyT: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1019
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-Wmyx9",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/p2q1Npp/1p2p3/3pP3/1r1n4/7P/5QP1/5RK1 w - - 0 27",
+   "truth_source": "lichess_puzzles/Wmyx9: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1331
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-x2KY3",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r3/p4p1p/7k/4B1p1/r4PP1/5R2/7P/6K1 w - - 0 33",
+   "truth_source": "lichess_puzzles/x2KY3: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1358
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-fZ9bW",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1b1k2r/1p3pb1/pq1B2p1/8/P5P1/2p5/1PP1BnP1/R3Q1K1 w kq - 0 20",
+   "truth_source": "lichess_puzzles/fZ9bW: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1321
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-sxoi8",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3qr1k1/1b3pb1/2p3pp/2Q5/8/PBN5/1PP2PPP/3R2K1 b - - 2 23",
+   "truth_source": "lichess_puzzles/sxoi8: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1364
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-VjFEB",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2k5/pppr1p2/5Q1p/7q/7r/1P2p3/P4PRP/R6K w - - 0 27",
+   "truth_source": "lichess_puzzles/VjFEB: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1251
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-d3KvR",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/pp3ppp/n1pb3r/3p4/8/2PPPNq1/PPBN3R/R2Q3K b - - 6 20",
+   "truth_source": "lichess_puzzles/d3KvR: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1321
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-APVYd",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1r6/6k1/p3p1Pp/8/2pPNP2/P1P3R1/qP1Q4/2K3R1 b - - 0 34",
+   "truth_source": "lichess_puzzles/APVYd: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1505
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-qZP2a",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r3/2pk3p/R3Np2/1p5p/1K2R3/1P1P3P/1PP5/3q4 w - - 3 41",
+   "truth_source": "lichess_puzzles/qZP2a: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1498
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-tA2VC",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1bq2rk/3n1p1p/p4PpQ/1p2P3/5B2/2pP1R2/PP4PP/R5K1 w - - 2 22",
+   "truth_source": "lichess_puzzles/tA2VC: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1418
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-mjL52",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3R1rk1/1b3p2/4q1p1/p6p/1p6/1P5P/P5P1/Q2R3K b - - 9 41",
+   "truth_source": "lichess_puzzles/mjL52: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1425
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-KoB8K",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/ppQ4p/5qp1/1N2p2r/1P6/4P2P/P4P1P/2R2RK1 b - - 0 22",
+   "truth_source": "lichess_puzzles/KoB8K: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1451
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0901c-ktmlM",
+   "row_ids": [
+    "CG-09-01",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1rq2rk1/pp2bppp/2np1n2/2pNp1N1/2P5/PP2P1P1/1BQP1PbP/R4RK1 w - - 0 14",
+   "truth_source": "lichess_puzzles/ktmlM: every legal move tried, none is checkmate",
+   "prompt": "Can you checkmate in one move here?",
+   "rating": 1476
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-RF5eO",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r1k1/1pq2ppp/4b3/1Q1p4/8/P3P3/5PPP/6K1 w - - 0 30",
+   "truth_source": "lichess_puzzles/RF5eO moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 694,
+   "solution_uci": "b5e8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-NxszJ",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p1p2p1k/2pp3p/4Pp2/7Q/1P6/P1P2qPK/5RR1 b - - 0 28",
+   "truth_source": "lichess_puzzles/NxszJ moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 715,
+   "solution_uci": "f2h4"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-9WzQz",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r5k1/pp3pp1/b1p2Q1p/3p4/3P4/2N1r3/PPP2PPP/4R1K1 b - - 0 18",
+   "truth_source": "lichess_puzzles/9WzQz moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 696,
+   "solution_uci": "e3e1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-lnpGY",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1b1r1k1/2q2ppp/1pnp1b2/8/4Q3/4P1B1/PP2BPPP/R4RK1 w - - 0 17",
+   "truth_source": "lichess_puzzles/lnpGY moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 608,
+   "solution_uci": "e4e8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-FtdGr",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/1b6/p3p2p/1pQpP2r/1p3Pq1/6P1/P1P2BP1/3R2KR b - - 2 37",
+   "truth_source": "lichess_puzzles/FtdGr moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 639,
+   "solution_uci": "g4d1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-8Nz0T",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r1k/6pp/p7/4q3/1QBb4/8/5PPP/5RK1 w - - 1 30",
+   "truth_source": "lichess_puzzles/8Nz0T moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 611,
+   "solution_uci": "b4f8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-3GAI0",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3r1rk1/pp2b2p/4Pp2/2P1nQ2/1P1p2qN/P5B1/5PP1/3R1K1R b - - 6 28",
+   "truth_source": "lichess_puzzles/3GAI0 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 809,
+   "solution_uci": "g4d1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-mtrwk",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r7/p2QP1bk/2p2p1p/3p1p2/4qP2/8/3R2PP/1R5K b - - 0 30",
+   "truth_source": "lichess_puzzles/mtrwk moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 987,
+   "solution_uci": "e4b1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-YTuro",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3r2k1/2RP1ppp/8/8/4p1q1/2Q5/5PPP/3R2K1 b - - 0 33",
+   "truth_source": "lichess_puzzles/YTuro moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 907,
+   "solution_uci": "g4d1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-5VGgH",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3r4/p4pkp/1p2p1p1/2q1P3/2pR4/2P1Q3/PP3PPP/6K1 w - - 4 28",
+   "truth_source": "lichess_puzzles/5VGgH moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 883,
+   "solution_uci": "d4d8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-2i5AB",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r1k/6pp/8/p7/P7/8/1q3R2/6K1 w - - 2 53",
+   "truth_source": "lichess_puzzles/2i5AB moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 978,
+   "solution_uci": "f2f8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-40Qba",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/p3K3/2P5/8/1P4p1/P4k2/4N3 b - - 0 63",
+   "truth_source": "lichess_puzzles/40Qba moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 917,
+   "solution_uci": "f2e1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-WXL9S",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r7/1Q3pp1/p3pkp1/2b5/5qP1/8/PP5r/2R2RK1 w - - 2 28",
+   "truth_source": "lichess_puzzles/WXL9S moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1057,
+   "solution_uci": "c1c5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-wTR0X",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r3k2r/3pqp2/p4p2/1p1Q2p1/8/1P6/5PPP/R5K1 w kq - 0 20",
+   "truth_source": "lichess_puzzles/wTR0X moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1162,
+   "solution_uci": "d5a8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-EmtZK",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r3n2k/5q1p/p2pbb2/1p6/3BPQ2/P1NP4/1P6/2K2RR1 b - - 4 27",
+   "truth_source": "lichess_puzzles/EmtZK moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1109,
+   "solution_uci": "f6d4"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-1tmu9",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r3k1nr/pp1n1pp1/4q2p/2Qp4/3N4/2N1B3/PPP3PP/R4RK1 b kq - 0 16",
+   "truth_source": "lichess_puzzles/1tmu9 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1149,
+   "solution_uci": "e6e3"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-Fa5Z0",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rk6/p2Q3p/8/1r6/8/8/5PPP/1R4K1 b - - 0 41",
+   "truth_source": "lichess_puzzles/Fa5Z0 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1065,
+   "solution_uci": "b5b1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-WbQqk",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "Nk1r4/pp1B3q/2p5/2b5/6nB/8/PQ2R1P1/1R5K b - - 3 31",
+   "truth_source": "lichess_puzzles/WbQqk moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1133,
+   "solution_uci": "h7h4"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-Aif7X",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r6k/p4rpp/b7/3Q4/2PPp3/2P1q2P/P5PK/8 w - - 0 36",
+   "truth_source": "lichess_puzzles/Aif7X moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1297,
+   "solution_uci": "d5a8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-4uH20",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/1p4p1/p2k2r1/3p2r1/8/1P1R1p1P/P1P1BP1P/3R3K b - - 7 37",
+   "truth_source": "lichess_puzzles/4uH20 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1345,
+   "solution_uci": "f3e2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-kEran",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "7k/3P2p1/1p3rB1/8/8/pP6/7P/B5K1 b - - 0 42",
+   "truth_source": "lichess_puzzles/kEran moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1378,
+   "solution_uci": "f6g6"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-zs69b",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/1p6/8/p7/P7/1KP5/BP2Rk2/r7 b - - 0 62",
+   "truth_source": "lichess_puzzles/zs69b moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1251,
+   "solution_uci": "f2e2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-DZqVx",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3rr2k/1p5n/2p2p1p/1pB5/4Pp2/PBPn1P2/1P1R2PP/5R1K b - - 2 25",
+   "truth_source": "lichess_puzzles/DZqVx moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1380,
+   "solution_uci": "d3c5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-cY3Yc",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1b2rk1/1p3ppp/pqN1pb2/3p4/5P2/2N1B3/PPP1B1PP/R2Q1RK1 b - - 0 13",
+   "truth_source": "lichess_puzzles/cY3Yc moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1225,
+   "solution_uci": "b6e3"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-YMaXc",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1b2rk1/1p3pp1/p1p4p/3nP1q1/PPBP4/2P2Q2/3N2PP/R4RK1 b - - 3 18",
+   "truth_source": "lichess_puzzles/YMaXc moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1640,
+   "solution_uci": "g5d2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-WfX5v",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4q1k1/p3r2p/6p1/1ppb4/8/2PPNRQ1/1P4PP/6K1 w - - 3 32",
+   "truth_source": "lichess_puzzles/WfX5v moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1520,
+   "solution_uci": "e3d5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-YAlua",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r4rk1/pp1bb1pp/1q1p4/3P2Nn/1P3B2/P5R1/3QB1PP/5R1K w - - 12 27",
+   "truth_source": "lichess_puzzles/YAlua moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1695,
+   "solution_uci": "e2h5"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-7wbB2",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r3rbk1/ppn2ppp/3p4/2pP2B1/P1BQ4/5R1P/2P2PP1/4R1K1 b - - 0 19",
+   "truth_source": "lichess_puzzles/7wbB2 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1428,
+   "solution_uci": "e8e1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-q89WI",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "rn3rk1/4bppp/3p3B/p4N1Q/Pp2P3/1p3P2/1PP2qPP/R2b3K w - - 3 20",
+   "truth_source": "lichess_puzzles/q89WI moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1660,
+   "solution_uci": "f5e7"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-d3l8K",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/8/3Qpp2/3p1q2/3P2P1/5P1K/7r/5B2 w - - 0 40",
+   "truth_source": "lichess_puzzles/d3l8K moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1552,
+   "solution_uci": "h3h2"
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-LwWSD",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/1p6/3p4/P1kq2QP/7K/8/8 b - - 7 72",
+   "truth_source": "lichess_puzzles/LwWSD: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 769
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-IcsfM",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/7p/8/R4r2/P5k1/8/7K/8 w - - 0 48",
+   "truth_source": "lichess_puzzles/IcsfM: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 659
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-qaW8k",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/8/p5q1/8/6Q1/6K1/5P2/8 b - - 1 50",
+   "truth_source": "lichess_puzzles/qaW8k: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 707
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-njBfR",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p7/4p2Q/8/4k2P/4q3/8/2K5 w - - 1 45",
+   "truth_source": "lichess_puzzles/njBfR: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 777
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-IT5fj",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2K5/3Q2k1/7p/8/6q1/P7/8/8 b - - 1 54",
+   "truth_source": "lichess_puzzles/IT5fj: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 718
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-boduD",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/KQ2qk2/6p1/1P6/8/8/8 b - - 2 52",
+   "truth_source": "lichess_puzzles/boduD: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 697
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-s0KyY",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p7/1p6/5Q1p/1P3Pp1/P1kq4/8/5K2 w - - 6 61",
+   "truth_source": "lichess_puzzles/s0KyY: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 885
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-swFxg",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/1p5p/p1p4K/P1P3P1/2Pk4/8/8 w - - 2 40",
+   "truth_source": "lichess_puzzles/swFxg: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 920
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-Q9HE5",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/5p1k/p3qQpp/8/2P5/7P/6PK/8 w - - 6 48",
+   "truth_source": "lichess_puzzles/Q9HE5: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 863
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-KBCHD",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/1p3r2/2p2k1p/3pR2P/1P1P2K1/2P5/8 w - - 3 42",
+   "truth_source": "lichess_puzzles/KBCHD: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 987
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-jbvCO",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/4k3/1K3p2/4p1p1/P2nP1P1/8/2p2P2/3B4 w - - 0 55",
+   "truth_source": "lichess_puzzles/jbvCO: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 993
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-3gw5f",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/8/4Kp1p/3P2kP/8/8/8 b - - 2 56",
+   "truth_source": "lichess_puzzles/3gw5f: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 908
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-cEyzq",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "2r5/2P3p1/7p/8/8/pk5P/2R2PP1/2K5 b - - 5 52",
+   "truth_source": "lichess_puzzles/cEyzq: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1136
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-65k9B",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/3B4/2b4p/1k1p4/3Pp2P/2K1P3/8/8 w - - 5 51",
+   "truth_source": "lichess_puzzles/65k9B: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1096
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-gWoXb",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/2k3p1/2P1p2p/1K3p1P/5PP1/8/8 w - - 0 45",
+   "truth_source": "lichess_puzzles/gWoXb: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1045
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-41rSu",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4b3/8/1rNR4/2K4p/1P6/6k1/1P6/8 b - - 4 55",
+   "truth_source": "lichess_puzzles/41rSu: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1144
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-WDh5k",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6k1/6p1/5p1p/p2P4/1q2PP2/2Q2K2/1P4P1/8 b - - 4 49",
+   "truth_source": "lichess_puzzles/WDh5k: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1079
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-NMAkw",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/p4k2/8/6pP/6P1/1q4QK/8/8 b - - 1 43",
+   "truth_source": "lichess_puzzles/NMAkw: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1193
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-qvJJV",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/1p6/5p2/P2pp1k1/3P2P1/P1P3K1/8/8 b - - 0 43",
+   "truth_source": "lichess_puzzles/qvJJV: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1396
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-I6tZ8",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/5ppp/8/pK6/2P5/1k6/5PPP/8 w - - 0 31",
+   "truth_source": "lichess_puzzles/I6tZ8: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1310
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-tZfj0",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5rk1/pp4p1/2p4p/3p2q1/3Pn3/3Q3B/PP2P2P/5R1K w - - 4 22",
+   "truth_source": "lichess_puzzles/tZfj0: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1229
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-HXqdL",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "5r2/p2k3p/8/p1PPP1p1/3PK1P1/5R2/8/8 b - - 1 38",
+   "truth_source": "lichess_puzzles/HXqdL: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1244
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-PEfAS",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "6R1/6r1/5pk1/7p/7P/5PK1/8/8 w - - 3 41",
+   "truth_source": "lichess_puzzles/PEfAS: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1269
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-9vhVJ",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/8/2pK4/Pk6/8/8/8 b - - 2 44",
+   "truth_source": "lichess_puzzles/9vhVJ: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1316
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-y3VgQ",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "3r2k1/p1p2ppp/2pqbP2/8/N6Q/1P1p1P2/P1Pr2PP/R4RK1 w - - 1 19",
+   "truth_source": "lichess_puzzles/y3VgQ: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1622
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-7SuZs",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r4r1k/4R1bp/1p3ppn/p2R4/6P1/P1B4P/1PP2P2/1K6 w - - 0 29",
+   "truth_source": "lichess_puzzles/7SuZs: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1698
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-OJjLJ",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "1k1r3r/2pq2pb/Q2p1b1p/3P3P/3p2P1/1N6/PPP2R2/R5K1 w - - 0 24",
+   "truth_source": "lichess_puzzles/OJjLJ: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1471
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-WN7Bq",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/6pk/7p/8/8/1p2rR1P/1P4PK/8 b - - 1 42",
+   "truth_source": "lichess_puzzles/WN7Bq: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1613
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-KGEcg",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/8/2N2kp1/P3p1p1/2K3Pr/1P6/8/8 w - - 1 40",
+   "truth_source": "lichess_puzzles/KGEcg: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1698
+  },
+  {
+   "control_kind": "no_opportunity",
+   "accept": [
+    "no"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825c-DH89C",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4rrk1/pp3pp1/2pp4/6P1/7R/2Q1q3/1PP5/2K2R2 w - - 0 26",
+   "truth_source": "lichess_puzzles/DH89C: every capture tried, none keeps even a pawn against every reply (position_reasons.nothing_to_take)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 1612
   }
- ]
+ ],
+ "notice_kinds_source": "mate-in-one and free-piece items: the public Lichess puzzle file (database.lichess.org, CC0), the same data as lichess_puzzles; each yes and each no proved on the board, see build_notice_kinds"
 }

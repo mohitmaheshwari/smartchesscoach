@@ -137,3 +137,66 @@ def test_motivation_picks_the_first_kind_only():
     # Then the usual rotation follows from there.
     assert choose_moment(M, _done("skipped"), 1250, M, lead="move") == "r1"
     assert set(LEAD_FOR_MOTIVATION.values()) <= set(MOMENT_ORDER)
+
+
+# ── the other notice questions: mate in one, a free piece (2026-12-14) ──────
+from services.position_reasons import (                        # noqa: E402
+    free_piece_captures, mating_moves, nothing_to_take)
+
+
+def test_every_mate_in_one_counts():
+    # Two mates: the question is whether one exists, so both are found.
+    two = chess.Board("k7/8/1K6/8/8/8/8/Q6R w - - 0 1")
+    assert "h1h8" in {m.uci() for m in mating_moves(two)}
+    assert len(mating_moves(two)) >= 2
+    assert mating_moves(chess.Board()) == []
+
+
+def test_a_free_piece_must_survive_every_recapture():
+    take = chess.Move.from_uci("d2d5")
+    loose = chess.Board("4k3/8/8/3n4/8/8/3R4/4K3 w - - 0 1")
+    assert free_piece_captures(loose) == [take]
+    # Guarded by a pawn: the rook is lost for the knight.
+    assert free_piece_captures(chess.Board("4k3/8/4p3/3n4/8/8/3R4/4K3 w - - 0 1")) == []
+    # An x-ray: the rook on d8 stands behind the knight.
+    xray = chess.Board("3rk3/8/8/3n4/8/8/3R4/4K3 w - - 0 1")
+    assert free_piece_captures(xray) == []
+    assert nothing_to_take(xray)
+
+
+def test_a_no_never_hides_a_free_pawn():
+    # Nothing but a loose pawn to take: that is something for free.
+    assert not nothing_to_take(chess.Board("4k3/8/8/3p4/8/8/3R4/4K3 w - - 0 1"))
+
+
+def test_the_shipped_notice_questions_are_of_three_kinds_and_proved_both_ways(rows):
+    notice = {k: m for k, m in load_moments().items() if m["moment"] == "notice"}
+    assert {m["kind"] for m in notice.values()} == {"fork", "mate", "free"}
+    for item_id, m in notice.items():
+        board, yes = chess.Board(rows[item_id]["fen"]), rows[item_id]["accept"] == ["yes"]
+        assert m["note"], item_id
+        if m["kind"] == "mate":
+            assert bool(mating_moves(board)) == yes, item_id
+            if yes:
+                assert chess.Move.from_uci(m["move"]) in mating_moves(board)
+        if m["kind"] == "free":
+            if yes:
+                assert chess.Move.from_uci(m["move"]) in free_piece_captures(board)
+            else:
+                assert nothing_to_take(board), item_id
+
+
+def test_a_beginner_meets_a_different_question_each_time():
+    moments = load_moments()
+    for rating in (600, 800, 1000):
+        ids, attempts, kinds = list(moments), [], []
+        for turn in range(9):
+            chosen = choose_moment(ids, attempts, rating, moments)
+            if moments[chosen]["moment"] == "notice":
+                kinds.append(moments[chosen]["kind"])
+            ids.remove(chosen)
+            attempts.append({"context": "first_lesson", "verdict": "skipped",
+                             "created_at": str(turn), "item_id": chosen})
+        # Every kind once before any comes back, and never the same twice running.
+        assert len(set(kinds[:3])) == 3, (rating, kinds)
+        assert all(a != b for a, b in zip(kinds, kinds[1:])), (rating, kinds)

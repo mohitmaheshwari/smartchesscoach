@@ -46,7 +46,7 @@ _PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 @lru_cache(maxsize=1)
 def load_moments() -> Dict[str, Dict[str, Any]]:
-    """item_id -> {moment, rating, why, move}. Empty if the file is missing:
+    """item_id -> {moment, rating, why, move, and for "notice" kind and note}. Empty if the file is missing:
     the lesson then goes on without positions rather than serving one it
     cannot explain."""
     try:
@@ -87,12 +87,18 @@ def choose_moment(candidates: Iterable[str], attempts: Iterable[Mapping[str, Any
     def gap(i: str) -> int:
         return abs(moments[i]["rating"] - target)
 
+    # Within a kind of moment, a question they have not met yet comes before
+    # another of the same: two knight forks in one lesson taught one idea twice.
+    met: Dict[str, int] = {}
+    for a in done:
+        sort = (moments.get(str(a.get("item_id"))) or {}).get("kind")
+        if sort:
+            met[sort] = met.get(sort, 0) + 1
+
     for kind in wanted:
-        of_kind = [i for i in usable if moments[i]["moment"] == kind]
-        if of_kind:
-            best = min(of_kind, key=lambda i: (gap(i), i))
-            if gap(best) <= REACH:
-                return best
+        near = [i for i in usable if moments[i]["moment"] == kind and gap(i) <= REACH]
+        if near:
+            return min(near, key=lambda i: (met.get(moments[i].get("kind"), 0), gap(i), i))
     # Nothing of a wanted kind is near their level: the right level matters
     # more than the variety.
     return min(usable, key=lambda i: (gap(i), wanted.index(moments[i]["moment"])

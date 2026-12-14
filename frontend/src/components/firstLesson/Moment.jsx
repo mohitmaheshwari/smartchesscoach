@@ -5,6 +5,8 @@ const opposite = (side) => (side === "black" ? "white" : "black");
 const pair = (uci) => [uci.slice(0, 2), uci.slice(2, 4)];
 const sideName = (side) => (side === "black" ? "Black" : "White");
 
+const FORK_NOTE = "A fork is one piece attacking two things at once. You win material when you come out ahead in pieces.";
+
 export const MOMENT_TITLE = {
   notice: "What do you notice?",
   move: "What would you play?",
@@ -74,9 +76,9 @@ export function MomentAnswer({ moment }) {
         <>
           {item.moment === "notice" && (
             <>
-              <p className="fl-note">
-                A fork is one piece attacking two things at once. You win material when you come out ahead in pieces.
-              </p>
+              {/* What this question is about, from the server: a fork, a
+                  checkmate or a free piece. Older responses carry none. */}
+              <p className="fl-note" data-testid="moment-note">{item.note || FORK_NOTE}</p>
               <div className="fl-row">
                 <button type="button" className="fl-choice fl-choice-mid" disabled={sending} data-testid="moment-yes" onClick={() => answer({ answer: "yes" })}>Yes</button>
                 <button type="button" className="fl-choice fl-choice-mid" disabled={sending} data-testid="moment-no" onClick={() => answer({ answer: "no" })}>No</button>

@@ -178,6 +178,19 @@ describe("the first lesson", () => {
 
   // ── the positions ─────────────────────────────────────────────────────
 
+  test("a notice question says what it is about, from the server", async () => {
+    server["/diagnostic/probe/next"] = [{ item: { ...NOTICE, item_id: "n9", prompt: "Can you checkmate in one move here?",
+      note: "Checkmate means the king is attacked and has no way out." } }, { item: null }];
+    await toMoments();
+    expect(el("moment-note").textContent).toBe("Checkmate means the king is attacked and has no way out.");
+    expect(text()).not.toContain("A fork is");
+  });
+
+  test("an older response with no note keeps the fork line", async () => {
+    await toMoments();
+    expect(el("moment-note").textContent).toContain("A fork is one piece attacking two things at once.");
+  });
+
   test("three positions, each explained only after it is answered", async () => {
     await toMoments();
     expect(text()).toContain("What do you notice?");

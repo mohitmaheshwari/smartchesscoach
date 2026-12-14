@@ -78,6 +78,8 @@ PROMPTS = {
     "cg_05_02": "Your move.",
     "cg_15_06": "You played {played}. What is the opponent's strongest reply?",
     "cg_08_01": "Can you win material with a knight fork here?",
+    "cg_09_01": "Can you checkmate in one move here?",
+    "cg_08_25": "Can you take one of their pieces for free here?",
 }
 
 
@@ -301,11 +303,171 @@ def build(coll, per_kind: int, seed: int = 7) -> List[Dict[str, Any]]:
     return items
 
 
+# ---- The other "notice" questions: mate in one, a free piece -------------
+# Added 2026-12-14. Every knight-fork question was the only kind a beginner
+# met, twice. Each kind here is Yes/No and, unlike the fork controls above,
+# its "No" is PROVED on the board, not inferred from a missing label:
+#   CG-09-01  yes = Lichess's own move mates (mating_moves);   no = no legal move mates.
+#   CG-08-25  yes = Lichess's own move takes a knight or bigger and keeps its
+#             whole worth against every reply (free_piece_captures);
+#             no  = no capture at all keeps even a pawn (nothing_to_take).
+# Same search for both sides of each question, so a "No" is never a hidden yes.
+NOTICE_BANDS = ((600, 800), (800, 1000), (1000, 1200), (1200, 1400), (1400, 1700))
+
+
+def _band(rating: Any) -> Optional[int]:
+    for k, (lo, hi) in enumerate(NOTICE_BANDS):
+        if isinstance(rating, int) and lo <= rating < hi:
+            return k
+    return None
+
+
+def build_notice_kinds(rows, per_kind: int, seed: int = 11) -> List[Dict[str, Any]]:
+    """rows: puzzle dicts {puzzle_id, fen, moves, rating, themes}, from
+    lichess_puzzles or the public Lichess file (the same CC0 data)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    from services.position_reasons import (free_piece_captures, mating_moves,
+                                           nothing_to_take)
+    rng = random.Random(seed)
+    per_band = max(1, per_kind // len(NOTICE_BANDS))
+
+    def setup(p):
+        moves = list(p.get("moves") or [])
+        if len(moves) < 2:
+            return None, None
+        board = _replay(p["fen"], moves, 1)
+        if board is None:
+            return None, None
+        try:
+            sol = chess.Move.from_uci(moves[1])
+        except Exception:
+            return None, None
+        return (board, sol) if sol in board.legal_moves else (None, None)
+
+    def mate_yes(p):
+        board, sol = setup(p)
+        return (board, sol) if board is not None and sol in mating_moves(board) else None
+
+    def mate_no(p):
+        board, _ = setup(p)
+        return (board, None) if board is not None and not mating_moves(board) else None
+
+    def free_yes(p):
+        board, sol = setup(p)
+        return (board, sol) if board is not None and sol in free_piece_captures(board) else None
+
+    def free_no(p):
+        board, _ = setup(p)
+        if board is None or not any(board.is_capture(m) for m in board.legal_moves):
+            return None     # nothing to capture at all is too easy a "No"
+        return (board, None) if nothing_to_take(board) else None
+
+    kinds = (
+        ("p0901r", "CG-09-01", "cg_09_01", "real", lambda t: "mateIn1" in t, mate_yes,
+         "lichess_puzzles/%s moves[1] is checkmate, verified with is_checkmate()"),
+        # mateIn2 without mateIn1: a mate is near, just not in one.
+        ("p0901c", "CG-09-01", "cg_09_01", "no_opportunity",
+         lambda t: "mateIn2" in t and "mateIn1" not in t, mate_no,
+         "lichess_puzzles/%s: every legal move tried, none is checkmate"),
+        ("p0825r", "CG-08-25", "cg_08_25", "real", lambda t: "hangingPiece" in t, free_yes,
+         "lichess_puzzles/%s moves[1] takes a knight or bigger and keeps its whole "
+         "worth against every reply (position_reasons.free_piece_captures)"),
+        ("p0825c", "CG-08-25", "cg_08_25", "no_opportunity",
+         lambda t: "hangingPiece" not in t and ("defensiveMove" in t or "quietMove" in t), free_no,
+         "lichess_puzzles/%s: every capture tried, none keeps even a pawn against "
+         "every reply (position_reasons.nothing_to_take)"),
+    )
+    buckets: Dict[tuple, List[Dict[str, Any]]] = {}
+    for p in rows:
+        b = _band(p.get("rating"))
+        if b is None:
+            continue
+        themes = p.get("themes") or []
+        for kind in kinds:
+            if kind[4](themes):
+                buckets.setdefault((kind[0], b), []).append(p)
+    items: List[Dict[str, Any]] = []
+    for prefix, row_id, prompt, control, _match, prove, source in kinds:
+        for b in range(len(NOTICE_BANDS)):
+            pool = buckets.get((prefix, b), [])
+            rng.shuffle(pool)
+            got = 0
+            for p in pool:
+                proved = prove(p)
+                if proved is None:
+                    continue
+                board, sol = proved
+                yes = control == "real"
+                item = _item(
+                    item_id="%s-%s" % (prefix, p["puzzle_id"]),
+                    row_ids=[row_id, "CG-24-02"],
+                    task="concept_discrimination", fen=board.fen(),
+                    accept=["yes" if yes else "no"], control_kind=control,
+                    truth_source=source % p["puzzle_id"],
+                    prompt=PROMPTS[prompt], max_taps=1, rating=p.get("rating"),
+                )
+                if yes:
+                    item["solution_uci"] = sol.uci()
+                items.append(item)
+                got += 1
+                if got >= per_band:
+                    break
+    return items
+
+
+def read_lichess_csv(path: str, max_rating: int = 1700):
+    """The public Lichess puzzle file (database.lichess.org, CC0), plain CSV
+    or .zst. Only the columns build_notice_kinds reads."""
+    import csv
+    import io
+    if path.endswith(".zst"):
+        import zstandard
+        fh = io.TextIOWrapper(zstandard.ZstdDecompressor().stream_reader(open(path, "rb")),
+                              encoding="utf-8")
+    else:
+        fh = open(path, encoding="utf-8")
+    with fh:
+        for r in csv.DictReader(fh):
+            try:
+                rating = int(r["Rating"])
+            except (KeyError, ValueError):
+                continue
+            if rating >= max_rating:
+                continue
+            yield {"puzzle_id": r["PuzzleId"], "fen": r["FEN"], "moves": r["Moves"].split(),
+                   "rating": rating, "themes": r["Themes"].split()}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-kind", type=int, default=40)
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--add-notice-kinds", metavar="LICHESS_CSV",
+                    help="append the mate-in-one and free-piece notice items, "
+                         "built from the public Lichess puzzle file, to the "
+                         "existing bank; nothing else in it changes")
+    ap.add_argument("--notice-per-kind", type=int, default=30)
     args = ap.parse_args()
+
+    if args.add_notice_kinds:
+        with open(args.out, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        keep = [i for i in payload["items"]
+                if not i["item_id"].startswith(("p0901", "p0825"))]
+        added = build_notice_kinds(read_lichess_csv(args.add_notice_kinds),
+                                   args.notice_per_kind)
+        payload["items"] = keep + added
+        payload["notice_kinds_source"] = (
+            "mate-in-one and free-piece items: the public Lichess puzzle file "
+            "(database.lichess.org, CC0), the same data as lichess_puzzles; "
+            "each yes and each no proved on the board, see build_notice_kinds")
+        with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(payload, fh, indent=1, ensure_ascii=False)
+            fh.write("\n")
+        from collections import Counter
+        print("added", len(added), dict(Counter(i["item_id"][:6] for i in added)))
+        return 0
 
     uri = os.environ.get("CHESSGURU_RO_URI")
     if not uri:
