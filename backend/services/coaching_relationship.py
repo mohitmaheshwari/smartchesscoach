@@ -738,7 +738,7 @@ async def record_once(db, user_id: str, topic_key: str, event_type: str, surface
 _HOME = "home_2"
 # The pages that hold this talk. Events carry the page the student was on; the
 # reflection's id keeps "home_2", the store's key for the answer.
-HOME_SURFACES = ("home_2", "home_3")
+HOME_SURFACES = ("home_2", "home_3", "my_coach")
 
 
 def home_surface(surface: Any) -> str:

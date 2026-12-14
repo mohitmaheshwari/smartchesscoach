@@ -33,7 +33,8 @@ import {
   Flag,
   Target,
   Users,
-  PlayCircle
+  PlayCircle,
+  GraduationCap
 } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { API } from "@/App";
@@ -243,6 +244,9 @@ const Layout = ({ children, user, fullBleed = false }) => {
   const playTwo = usePageTwo("play_2", user?.user_id);
   const homeTwo = usePageTwo("home_2", user?.user_id);
   const homeThree = usePageTwo("home_3", user?.user_id);
+  const myCoach = usePageTwo("my_coach", user?.user_id);
+  // Opened from a My Coach step (scope piece 3): one link back to the same place.
+  const fromMyCoach = new URLSearchParams(location.search).get("from") === "my-coach";
   const progressTwo = usePageTwo("progress_2", user?.user_id);
   const isActive = (href) => location.pathname === href ||
     (href === '/learn' && [
@@ -274,7 +278,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
      Coach while you were reading Home 2 or Progress 2, which is the same
      mistake on two more pages. Today's pages are untouched by this: on /home
      or /progress the gold stays exactly as it is. */
-  const PAGES_TWO = ['/home-2', '/home-3', '/play-with-coach-2', '/progress-2'];
+  const PAGES_TWO = ['/home-2', '/home-3', '/my-coach', '/play-with-coach-2', '/progress-2'];
   const onCoachTwo = location.pathname === '/play-with-coach-2';
   const onPageTwo = PAGES_TWO.includes(location.pathname);
 
@@ -408,6 +412,20 @@ const Layout = ({ children, user, fullBleed = false }) => {
                 >
                   <Home className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={2} />
                   {!sidebarCollapsed && <span>Home 3</span>}
+                </div>
+              </Link>
+            )}
+            {myCoach && (
+              <Link to="/my-coach" aria-current={location.pathname === '/my-coach' ? 'page' : undefined}>
+                <div
+                  className={`mt-2 w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] transition-all duration-200 ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
+                  } ${location.pathname === '/my-coach' ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-white/5'}`}
+                  data-testid="nav-my-coach"
+                  title={sidebarCollapsed ? "My Coach" : undefined}
+                >
+                  <GraduationCap className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={2} />
+                  {!sidebarCollapsed && <span>My Coach</span>}
                 </div>
               </Link>
             )}
@@ -642,6 +660,13 @@ const Layout = ({ children, user, fullBleed = false }) => {
                     </Button>
                   </Link>
                 )}
+                {myCoach && (
+                  <Link to="/my-coach" onClick={() => setMobileMenuOpen(false)}>
+                    <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-my-coach">
+                      <GraduationCap className="w-4 h-4" /> My Coach
+                    </Button>
+                  </Link>
+                )}
                 {playTwo && (
                   <Link to="/play-with-coach-2" onClick={() => setMobileMenuOpen(false)}>
                     <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-play-coach-2">
@@ -692,6 +717,12 @@ const Layout = ({ children, user, fullBleed = false }) => {
             transition={{ duration: 0.25 }}
             className={fullBleed ? "flex-1 min-h-0 flex flex-col" : undefined}
           >
+            {fromMyCoach && (
+              <Link to="/my-coach" data-testid="back-to-my-coach"
+                className={`${fullBleed ? "mx-4 mt-3 shrink-0 self-start" : "mb-4"} inline-flex min-h-[40px] items-center gap-1.5 text-note font-medium text-primary hover:underline`}>
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Back to My Coach
+              </Link>
+            )}
             {children}
           </motion.div>
         </div>

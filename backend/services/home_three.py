@@ -238,9 +238,14 @@ def _this_week_title(file: Mapping[str, Any]) -> Optional[str]:
 # --------------------------------------------------------------------------
 # The page
 # --------------------------------------------------------------------------
-async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = True) -> Dict[str, Any]:
+async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = True,
+               surface: str = "home_3") -> Dict[str, Any]:
     """The whole page in one answer: greeting, strip, today, and the coach's
-    message (Home 2's conversation), so Fix knows whether there is a talk."""
+    message (Home 2's conversation), so Fix knows whether there is a talk.
+
+    `surface`: the page asking, for the visit and coach memory's events. My
+    Coach (/my-coach) reads this same answer as its "my_coach" (HOME_AND_MY_
+    COACH scope, piece 3): one day, one talk, two pages showing them."""
     from routes.home import coach_file_for
     from services import daily_plan as dp
     from services import home_two_student
@@ -262,12 +267,12 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
                                                  with_button=False)
     lead_on_page(today, conversation)
     if store:
-        await pcf.record_visit(db, user_id, "home_3")
+        await pcf.record_visit(db, user_id, surface)
         if move_talk:
             # Home 3 calls talk() itself, so the GET /home-2/talk hook that
             # records "presented" never runs here. It never raises.
             from services import coaching_relationship
-            await coaching_relationship.home_presented(db, user_id, conversation, surface="home_3")
+            await coaching_relationship.home_presented(db, user_id, conversation, surface=surface)
 
     account = await db.users.find_one({"user_id": user_id},
                                       {"_id": 0, GOAL_FIELD: 1, "self_assessed_level": 1}) or {}
