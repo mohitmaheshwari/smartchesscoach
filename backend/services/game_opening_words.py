@@ -565,9 +565,17 @@ def _found(gifts, events, before, rows) -> Optional[Dict[str, Any]]:
     return {"move_number": at, "san": gift["your_answer"], "side": "you", "eval_before": gift.get("eval_after")}
 
 
+# "Level" is a claim about the board. The tester (2026-12-14) read "At move 24
+# the game was level" with White +1.3. EDGE stays the line the story turns on;
+# under it, only a position within half a pawn is called level.
+LEVEL = 50
+
+
 def _state(stood: int) -> str:
-    if abs(stood) < EDGE:
+    if abs(stood) < LEVEL:
         return "the game was level"
+    if abs(stood) < EDGE:
+        return "you were a little better" if stood > 0 else "they were a little better"
     if stood > 0:
         return "you were winning" if stood >= WINNING else "you had the better position"
     return "you were losing" if stood <= -WINNING else "they had the better position"

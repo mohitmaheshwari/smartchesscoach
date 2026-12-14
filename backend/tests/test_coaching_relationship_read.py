@@ -312,3 +312,76 @@ def test_really_finished():
     assert not cr.game_really_finished({"status": "abandoned", "result": "loss", "move_history": [{}] * 80})
     assert not cr.game_really_finished({"status": "active"})
     assert cr.game_really_finished({"status": "resigned", "move_history": [{}] * cr.PRACTICE_MIN_PLIES_IF_RESIGNED})
+
+
+@pytest.mark.asyncio
+async def test_an_answered_talk_survives_a_reload(stubs):
+    """Tester, 14 Dec: after a reload the talk must carry on, not vanish."""
+    db = _DB()
+    db["games"].docs.append(_game("g1", T0 - timedelta(days=1)))
+    stubs["moments"] = [{"game_id": "g1", "ply": 24, "pattern": "piece_safety"}]
+    first = await cr.next_conversation(db, UID, now=T0)
+    assert first["pick"] == "teaching_moment" and first["moment"]["ply"] == 24
+    cid = "mine:g1:24"
+    await cr.home_presented(db, UID, {"id": cid}, now=T0)
+    await cr.home_answered(db, UID, {"conversation_id": cid, "turn_id": "s1q", "choice": "aim_take"},
+                           TURNS, now=T0 + timedelta(minutes=1))
+    again = await cr.next_conversation(db, UID, now=T0 + timedelta(minutes=5))
+    assert again["same_visit"] and again["pick"] == "teaching_moment"
+    assert again["moment"] == {"game_id": "g1", "ply": 24}
+    responded = [e for e in db["coaching_topics"].docs[0]["events"] if e["type"] == "responded"][0]
+    assert responded["answer"] == "aim_take"
+    # The next day, with no new game, the discussed move is not asked again.
+    later = await cr.next_conversation(db, UID, now=T0 + timedelta(days=1))
+    assert not later["same_visit"]
+    assert (later["moment"] or {}).get("ply") != 24 or later["pick"] == "unfinished"
+
+
+@pytest.mark.asyncio
+async def test_view_as_writes_nothing(stubs):
+    db = _DB()
+    await cr.record(db, UID, "king_safety", "advice_given", "home_2", now=T0)
+    db["games"].docs += [_game("g1", T0 + timedelta(days=1)), _game("g2", T0 + timedelta(days=2))]
+    db["move_observations"].docs += [_threat("g1", 10, True), _threat("g2", 12, False)]
+    db["coach_sessions"].docs.append({"session_id": "s1", "user_id": UID, "status": "completed", "result": "win"})
+    before = repr(db["coaching_topics"].docs)
+    out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3), write=False)
+    assert out["pick"] == "follow_up_applied"          # the answer is the same ...
+    assert repr(db["coaching_topics"].docs) == before   # ... and nothing was written
+
+
+@pytest.mark.asyncio
+async def test_lesson_look_back_only_when_the_day_card_says_due(stubs):
+    """Curriculum window, 14 Dec: day 3 and day 10 after "alone", read from the
+    day card's stored set; never a second schedule here."""
+    db = _DB()
+    alone = T0
+    await cr.record(db, UID, "lesson:theme:fork", "shown_independently", "curriculum", now=alone,
+                    ref={"kind": "solve_attempt", "id": "p1"})
+    # Minutes later, nothing stored as due: no look back.
+    soon = await cr.next_conversation(db, UID, now=alone + timedelta(minutes=5), tz_name="Asia/Kolkata")
+    assert soon["pick"] == "teach_new"
+    # Day 3: the day card's doc lists it.
+    day3 = alone + timedelta(days=3)
+    from services import daily_plan as dp
+    today = dp.local_day(day3, dp.zone("Asia/Kolkata")).isoformat()
+    db["daily_plans"].docs.append({"user_id": UID, "day": today, "look_backs_due": ["lesson:theme:fork"]})
+    due = await cr.next_conversation(db, UID, now=day3, tz_name="Asia/Kolkata")
+    assert due["pick"] == "look_back" and due["topic"]["key"] == "lesson:theme:fork"
+    # Done today on the day card: the stored set still lists it, the memory does not.
+    await cr.record(db, UID, "lesson:theme:fork", "recalled", "curriculum", now=day3 + timedelta(minutes=30),
+                    ref={"kind": "solve_attempt", "id": "p2"})
+    topics = await cr.read_topics(db, UID)
+    same_day = day3 + timedelta(hours=1)
+    assert dp.local_day(same_day, dp.zone("Asia/Kolkata")).isoformat() == today
+    assert await cr.lesson_look_backs_due(db, UID, same_day, "Asia/Kolkata", topics) == set()
+    # A day with no day card made yet: nothing due, and nothing heavy read.
+    assert await cr.lesson_look_backs_due(db, UID, day3 + timedelta(days=2), "Asia/Kolkata", topics) == set()
+
+
+@pytest.mark.asyncio
+async def test_a_game_topic_look_back_needs_no_day_card(stubs):
+    db = _DB()
+    await cr.record(db, UID, "king_safety", "advice_given", "home_2", now=T0)
+    out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=1))
+    assert out["pick"] == "look_back" and out["topic"]["key"] == "king_safety"

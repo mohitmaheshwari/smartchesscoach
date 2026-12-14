@@ -1151,8 +1151,10 @@ class CoachingPuzzleService:
         # defending one. Where that module has no opinion on a topic, the older
         # mapping in this file still applies.
         from services.topic_practice_themes import (
-            question_for_themes as _question_for_themes,
+            TOPIC_CHECKS as _TOPIC_CHECKS,
+            question_for_position as _question_for_position,
             themes_for as _practice_themes_for,
+            topic_point as _topic_point,
         )
 
         themes = list(_practice_themes_for(weakness_pattern)) or (
@@ -1187,6 +1189,10 @@ class CoachingPuzzleService:
         # Pull a few extra to handle edge cases (illegal-move puzzles,
         # parse failures). Cap pull at limit*3 so we don't churn the DB.
         pull_n = max(limit * 3, limit + 5)
+        # A topic with a board check (king_safety) rejects most of what its
+        # themes return, so it needs a far deeper pull to fill the page.
+        if weakness_pattern in _TOPIC_CHECKS:
+            pull_n = limit * 40
         try:
             cursor = self.db.lichess_puzzles.find(
                 query, {"_id": 0}
@@ -1225,6 +1231,11 @@ class CoachingPuzzleService:
                     verify_board.push(line_move)
                 if not legal_line:
                     continue
+                # The theme is only a label: the board must carry the topic
+                # (topic_practice_themes.king_point).
+                fits, why = _topic_point(weakness_pattern, board, solution_moves)
+                if not fits:
+                    continue
                 verdict = build_position_verdict(
                     source_kind="lichess_import",
                     source_ref=str(p.get("puzzle_id")),
@@ -1258,7 +1269,7 @@ class CoachingPuzzleService:
                     "pattern_type": weakness_pattern or "calculation_depth",
                     # Asked from the THEME, never the topic: a defensiveMove
                     # puzzle promises only that the right move is defensive.
-                    "question": _question_for_themes(_row_themes),
+                    "question": _question_for_position(_row_themes, why),
                     "verified_admission": verdict.to_document(),
                     "popularity": p.get("popularity"),
                     "opening": (p.get("opening_tags") or [None])[0] if p.get("opening_tags") else "",

@@ -176,15 +176,23 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
         names = [(_piece_name(tafter, s), s) for s in targets]
         if len(names) < 2 or not all(n for n, _ in names):
             return None, []
-        def _hit(name, sq):
-            return (f"checks {other} king on {sq}" if name == "king"
-                    else f"attacks {other} {name} on {sq}")
-        # A king target is said first ("checks ... and attacks ...").
-        names.sort(key=lambda n: n[0] != "king")
+        # Every piece it hits, once: the step under the card names the same
+        # list (caption_facts.everything_it_hits), so the card cannot say
+        # "your king and your rook" above "the queen and the rook".
+        from services.caption_facts import everything_it_hits
+        for n, sq in everything_it_hits(tafter, tmove.to_square) or []:
+            if sq not in {s for _, s in names}:
+                names.append((n, sq))
+        _rank = {"king": 0, "queen": 1, "rook": 2, "bishop": 3, "knight": 3}
+        names.sort(key=lambda n: _rank.get(n[0], 4))
         captured = tboard.piece_at(tmove.to_square) if tboard.is_capture(tmove) else None
         lead = (f"{own} {mover_piece} takes {other} {_NAME[captured.piece_type]} on {to}, then "
                 if captured else f"{own} {mover_piece} on {to} ")
-        body = f"{lead}{_hit(*names[0])} and {_hit(*names[1])} at once"
+        hit = [f"{other} {n} on {sq}" for n, sq in names if n != "king"]
+        hit_said = hit[0] if len(hit) == 1 else ", ".join(hit[:-1]) + f" and {hit[-1]}"
+        king = next((sq for n, sq in names if n == "king"), None)
+        body = (f"{lead}checks {other} king on {king} and attacks {hit_said}" if king
+                else f"{lead}attacks {hit_said}") + " at once"
         arrows = [_arrow(frm, to, "blue")] + [_arrow(to, s, "green" if reader_plays_it else "red") for _, s in names]
     elif motif == "free_piece":
         sq = facts.get("captured_square")
