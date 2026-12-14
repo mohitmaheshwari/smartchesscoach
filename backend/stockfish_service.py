@@ -855,21 +855,53 @@ def same_root_cp_loss(pair: Optional[Tuple[int, int]], is_white_move: bool) -> O
 
 
 def measured_loss(engine, board: chess.Board, best: chess.Move, played: chess.Move,
-                  depth: int, confirm: bool = True) -> Optional[int]:
+                  depth: int, confirm: bool = True,
+                  seen: Optional[Dict[str, Any]] = None) -> Optional[int]:
     """The played move's loss against the best move, read from ONE search.
 
     Both moves are scored side by side from `board`, the position before the
     move. A loss at or over the inaccuracy bar is looked at again at
     CONFIRM_DEPTH and the deeper answer stands. None when the engine does not
-    answer, and the caller keeps its own number.
+    answer, and the caller keeps its own number. `seen`, when given, gets the
+    scores the answer came from under "pair": (best_cp, played_cp), White's
+    side, mates as _mate_cp.
     """
     white = board.turn == chess.WHITE
-    loss = same_root_cp_loss(engine.played_vs_best(board, best, played, depth), white)
+    pair = engine.played_vs_best(board, best, played, depth)
+    loss = same_root_cp_loss(pair, white)
     if confirm and loss is not None and _near_a_line(loss) and depth < CONFIRM_DEPTH:
-        deeper = same_root_cp_loss(engine.played_vs_best(board, best, played, CONFIRM_DEPTH), white)
+        deeper_pair = engine.played_vs_best(board, best, played, CONFIRM_DEPTH)
+        deeper = same_root_cp_loss(deeper_pair, white)
         if deeper is not None:
-            loss = deeper
+            loss, pair = deeper, deeper_pair
+    if seen is not None and loss is not None:
+        seen["pair"] = pair
     return loss
+
+
+# A score at or beyond this is a mate (_mate_cp writes 10000 - 10 * moves).
+PAIR_MATE_CP = 9000
+
+
+def mate_the_pair_saw(pair: Optional[Tuple[int, int]], mover_is_white: bool) -> Optional[int]:
+    """A forced mate against the mover that the side-by-side search found
+    after the PLAYED move and not after the best one: the mate, White-relative
+    and signed like mate_info (negative = Black mates). None otherwise.
+
+    Mate is found at some depths and not at others (5a26ab68 17.Be3, mate in
+    8: one depth-18 search of the position after the move saw it, another did
+    not, and the card read "inaccuracy"). When the search that scored the two
+    moves side by side sees it, the row says so, and the review's own
+    walked-into-mate rule grades it (services/severity.classify_severity).
+    """
+    if pair is None:
+        return None
+    best_cp, played_cp = pair
+    sign = 1 if mover_is_white else -1
+    if sign * played_cp > -PAIR_MATE_CP or sign * best_cp <= -PAIR_MATE_CP:
+        return None
+    moves = max(1, (10000 - abs(int(played_cp))) // 10)
+    return moves if played_cp > 0 else -moves
 
 
 def _mate_cp(mate_in: int) -> int:
@@ -1275,6 +1307,11 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                 # sees any change on any existing card.
                 current_eval, current_mate, eval_line_played = (
                     engine.evaluate_position_with_line(board, depth))
+                # The next move starts from what this search saw. A mate
+                # written onto THIS row from the side-by-side search below is
+                # not carried on: the opponent is never marked for "missing"
+                # a mate their own search did not see.
+                next_from = (current_eval, current_mate)
                 
                 # Centipawn loss, measured against the BEST move and with both
                 # evaluations clamped first. best_eval was previously computed
@@ -1300,12 +1337,18 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                     _measured = None
                     _sign = 1 if is_white_move else -1
                     _older = max(cp_loss, _clamp_eval(_sign * prev_eval) - _clamp_eval(_sign * current_eval))
+                    _seen: Dict[str, Any] = {}
                     if ((same_root == "all" and _older >= SAME_ROOT_FROM_CP)
                             or (mover_is_user and _older >= FIRST_WORDS_PAIR_FROM_CP)):
                         _measured = measured_loss(engine, board_before_move, best_move, move, depth,
-                                                  confirm=same_root == "all")
+                                                  confirm=same_root == "all", seen=_seen)
                     if _measured is not None:
                         cp_loss, cp_loss_basis = _measured, "same_root"
+                    # A mate after the played move that the search of the
+                    # position after it missed, and the best move avoids.
+                    _pair_mate = mate_the_pair_saw(_seen.get("pair"), is_white_move)
+                    if _pair_mate is not None and _sign * current_eval > -PAIR_MATE_CP:
+                        current_eval, current_mate = _mate_cp(_pair_mate), _pair_mate
 
                 if cp_loss > 0:
                     if is_white_move:
@@ -1623,8 +1666,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                         ))
 
                 # Update previous evaluation for next iteration
-                prev_eval = current_eval
-                prev_mate = current_mate
+                prev_eval, prev_mate = next_from
         
         # Calculate accuracies using CAPS2-style scoring
         accuracy_white = calculate_accuracy(white_cp_losses, white_classifications)

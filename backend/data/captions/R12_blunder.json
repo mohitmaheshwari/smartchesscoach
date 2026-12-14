@@ -101,6 +101,7 @@
     "curriculum_opening_name": "The matched opening's position_name from the curriculum.",
     "user_is_winning": "true when user_eval_after >= +200cp from user POV. Triggers user_winning_position variant for cp_loss < 250 with no why_clause — reframes 'X is a mistake' as 'X is fine, you're still winning' (per Mohit 2026-05-21: when up by a queen, no positional move should be labeled 'a mistake' — it's misleading coaching).",
     "user_is_losing": "true when user_eval_after <= -200cp. Triggers user_losing_position — reframes as context ('you were already losing') instead of blame.",
+    "walked_into_mate": "true when the move let in a forced mate that was not there before (eval after at or past -3000 from the mover's side, eval before not). Keeps the \"doesn't change much here\" variant off such a move however lost the game was (88fa1cf8 44.Ra4).",
     "blocked_pawn_file": "File letter ('a'..'h') of a user pawn whose advance was blocked by the played piece move. Set by principle_blocked_pawn detector when the engine's best move was a pawn move to square X and the user played a non-pawn piece to X. Fires the why_user_blocks_own_pawn variant — names the opening principle the user just violated (don't block your own central pawn support).",
     "blocked_pawn_square": "The target square (e.g. 'c3') the user's pawn would have moved to.",
     "blocked_pawn_would_support": "The first central-pawn square (e.g. 'd4') the user's pawn would have supported diagonally. Only set when the pawn would have supported a real central pawn — gives the why-clause its specific teaching value.",
@@ -1129,6 +1130,7 @@
       "when": {
         "mover_is_user": true,
         "user_is_losing": true,
+        "walked_into_mate": "absent",
         "why_clause": "absent",
         "best_move_san_differs": true,
         "cp_loss": {
