@@ -9,7 +9,7 @@ The board decides every answer; nothing here reads caption prose, and the page
 never sends its own verdict.
 
   landing        one of the child's pieces can be taken after the move:
-                 "which of his pieces could take it?"
+                 "which of their pieces could take it?"
   missed_tactic  there was a mate or a material win: "find the move"
 
 Everything except the optional "is this other move also good?" check is
@@ -123,7 +123,7 @@ _VAL = {chess.piece_name(t): v for t, v in cp.VALUE.items()}
 
 
 def _his(piece: str, sq: str) -> str:
-    return f"his {piece} on {sq}"
+    return f"their {piece} on {sq}"
 
 
 def _guards_of(board: chess.Board, me: bool, sq: int, skip: Optional[int] = None) -> List[Dict[str, Any]]:
@@ -247,7 +247,7 @@ def story_lines(m: Mapping[str, Any]) -> List[str]:
     lines: List[str] = []
     first = steps[0] if steps else {"by": "you"}
     if first["by"] == "him":
-        lines.append(f"He didn't take it. He played {first['san']}.")
+        lines.append(f"They didn't take it. They played {first['san']}.")
         rest = steps[1:]
     else:
         rest = steps
@@ -259,17 +259,17 @@ def story_lines(m: Mapping[str, Any]) -> List[str]:
         lines.append(f"Then you played {WORD_COUNT.get(len(yours), 'several')} more moves, "
                      f"and your {piece} was still on {sq}.")
     elif yours:
-        # In move order: "you played Ne2, he played d5, and you played exd5".
-        parts = [f"{'you' if s_['by'] == 'you' else 'he'} played {s_['san']}" for s_ in rest]
+        # In move order: "you played Ne2, they played d5, and you played exd5".
+        parts = [f"{'you' if s_['by'] == 'you' else 'they'} played {s_['san']}" for s_ in rest]
         said = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]
         lines.append(f"Then {said}. Your {piece} was still on {sq}.")
     if end.get("kind") == "taken":
         if end.get("can_recapture") and _VAL.get(end["lost"], 0) > _VAL.get(end["won"], 100):
-            lines.append(f"Then he took it with {end['san']}. You can take back, but that's your {end['lost']} for his {end['won']}.")
+            lines.append(f"Then they took it with {end['san']}. You can take back, but that's your {end['lost']} for their {end['won']}.")
         elif not end.get("can_recapture"):
-            lines.append(f"Then he took it with {end['san']}, and nothing of yours could take back.")
+            lines.append(f"Then they took it with {end['san']}, and nothing of yours could take back.")
         else:
-            lines.append(f"Then he took it with {end['san']}.")
+            lines.append(f"Then they took it with {end['san']}.")
     elif end.get("kind") == "moved":
         lines.append(f"Then you played {end.get('san')}, and it got away.")
     elif end.get("kind") == "safe":
@@ -495,7 +495,7 @@ def summary(m: Mapping[str, Any], answers: Mapping[str, Any]) -> List[str]:
     found = answers.get("found_when_asked")
     if m.get("kind") == "landing":
         a = ((m.get("test") or {}).get("answer") or [{}])[0]
-        what = f"his {a.get('piece')} on {a.get('sq')}"
+        what = f"their {a.get('piece')} on {a.get('sq')}"
     else:
         what = ((m.get("test") or {}).get("best") or {}).get("san") or "the move"
     seen = {"no": "In the game you didn't see it.",
@@ -619,7 +619,7 @@ def better_words(f: Mapping[str, Any], problem: Mapping[str, Any]) -> str:
         t = f"{f['san']} breaks the pin, so your {g['piece']} on {g['sq']} guards {problem['sq']} again."
     elif f.get("guards_problem"):
         t = (f"{f['san']} guards {p}." if f.get("lands_hanging")
-             else f"{f['san']} guards {p}, from a square he can't hit.")
+             else f"{f['san']} guards {p}, from a square they can't hit.")
     elif f.get("moves_problem_piece"):
         t = f"{f['san']} moves {p} to a safe square."
     elif not f.get("problem_still_hangs"):

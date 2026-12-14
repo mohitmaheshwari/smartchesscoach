@@ -163,7 +163,7 @@ def test_the_document_stores_the_cause_and_no_raw_position():
     doc = rt.build_document(user_id="u", game_id="g", event=_event(), m=m, answers=answers)
     assert doc["reflection_kind"] == "game_review_tap"
     assert doc["response"]["cause"] == "not_looking"
-    assert doc["response"]["summary"] == ["You found his knight on e5 when you looked.",
+    assert doc["response"]["summary"] == ["You found their knight on e5 when you looked.",
                                           "In the game you didn't see it."]
     assert "fen" not in str(doc).lower()
     hist = rt.public_tap_history([doc])
@@ -231,9 +231,9 @@ def test_the_story_counts_the_moves_he_left_the_queen_there():
     assert st["left_there"] == 2
     assert st["end"] == {"kind": "taken", "san": "Nxf3+", "lost": "queen", "won": "knight", "can_recapture": True}
     assert st["lines"] == [
-        "He didn't take it. He played O-O.",
-        "Then you played Ne2, he played d5, and you played exd5. Your queen was still on f3.",
-        "Then he took it with Nxf3+. You can take back, but that's your queen for his knight.",
+        "They didn't take it. They played O-O.",
+        "Then you played Ne2, they played d5, and you played exd5. Your queen was still on f3.",
+        "Then they took it with Nxf3+. You can take back, but that's your queen for their knight.",
     ]
     assert m["seen_from_game"] == "no"
 
@@ -261,7 +261,7 @@ def test_answering_a_threat_gets_its_own_keep_line_and_summary():
     answers["found_when_asked"] = True
     assert rt.summary(m, answers) == [
         "Qf3 looked after your pawn on e4.",
-        "You found his knight on e5 when you looked.",
+        "You found their knight on e5 when you looked.",
         "In the game your queen stayed on f3 for two more moves, so you didn't see it.",
     ]
 
@@ -272,7 +272,7 @@ def test_better_way_words_come_from_the_board():
     prob = rt.own_problem(b, b.parse_san("Qf3"))
     words = {san: rt.better_words(rt.move_facts(b, b.parse_san(san), prob), prob) for san in ("Bd2", "f3", "Qd3")}
     assert words["Bd2"] == "Bd2 breaks the pin, so your knight on c3 guards e4 again. It also brings a piece into play."
-    assert words["f3"] == "f3 guards your pawn on e4, from a square he can't hit."
+    assert words["f3"] == "f3 guards your pawn on e4, from a square they can't hit."
     # Qd3 lands where the e5 knight hits it: never called safe
     assert words["Qd3"] == "Qd3 guards your pawn on e4."
     assert rt.move_facts(b, b.parse_san("Qd3"), prob)["lands_hanging"] is True
@@ -291,5 +291,5 @@ def test_the_move_that_rescues_the_piece_is_not_told_as_still_there():
     m = rt.build_tap_moment(ev, rows[0], rows[1], rows[1:])
     assert m["story"]["left_there"] == 0
     assert m["story"]["end"] == {"kind": "moved", "san": "Ra4"}
-    assert m["story"]["lines"] == ["He didn't take it. He played Kd7.", "Then you played Ra4, and it got away."]
+    assert m["story"]["lines"] == ["They didn't take it. They played Kd7.", "Then you played Ra4, and it got away."]
     assert m.get("seen_from_game") is None  # rescued at once: ask, don't assume
