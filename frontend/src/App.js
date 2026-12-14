@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, useLocation, useNavigate, Navigate } from
 import ViewAsBanner from "@/components/ViewAsBanner";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { Capacitor } from "@capacitor/core";
-import { AUTH_TIMEOUT_MS, isServerUnreachable } from "@/lib/authReachability";
+import { AUTH_TIMEOUT_MS, readSession } from "@/lib/authReachability";
 import { App as CapApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import "@/App.css";
@@ -192,44 +192,24 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
           if (token) {
             headers['Authorization'] = `Bearer ${token}`;
           }
-          const timeoutController = new AbortController();
-          const timer = setTimeout(() => timeoutController.abort(), AUTH_TIMEOUT_MS);
-          let response;
+          // Tried twice before the student is told anything (readSession).
+          let session;
           try {
-            response = await fetch(`${API}/auth/me`, {
+            session = await readSession((signal) => fetch(`${API}/auth/me`, {
               credentials: 'include',
               headers,
-              signal: timeoutController.signal,
-            });
-          } catch (networkError) {
-            // Aborted by our own timer, or the connection failed outright.
-            // Either way the server never answered, so we know nothing about
-            // this session.
-            reachedServer = !isServerUnreachable({ networkFailure: true });
-            clearTimeout(timer);
-            throw networkError;
-          }
-          if (isServerUnreachable({ status: response.status })) {
-            clearTimeout(timer);
+              signal,
+            }));
+          } catch (unreachableError) {
+            // No attempt got a usable answer, so we know nothing about this
+            // session: never sign them out for it.
             reachedServer = false;
-            throw new Error(`Server unreachable (${response.status})`);
+            throw unreachableError;
           }
-          if (!response.ok) {
-            clearTimeout(timer);
+          if (!session.signedIn) {
             throw new Error('Not authenticated');
           }
-          // The timer keeps running until the body has arrived: an answer can
-          // stall after its headers, and that is the same endless "Loading".
-          try {
-            userData = await response.json();
-          } catch (bodyError) {
-            // Signed in, but the answer broke off or was not ours (a proxy's
-            // error page with a 200). Still says nothing against the session.
-            reachedServer = !isServerUnreachable({ networkFailure: true });
-            throw bodyError;
-          } finally {
-            clearTimeout(timer);
-          }
+          userData = session.user;
         }
 
         if (cancelled) return;
