@@ -1391,7 +1391,63 @@ STRENGTH_KINDS = (
 STRENGTH_PROJECTION = {
     "_id": 0, "fen_before": 1, "move_san": 1, "move_uci": 1, "game_id": 1,
     "move_number": 1, "phase": 1, "destination_safety_exact": 1,
+    "execution_quality": 1, "cp_loss": 1,
 }
+
+# How many recent instances of one kind are tried before giving up on it.
+STRENGTH_CANDIDATES = 5
+
+
+def _same_position(a: Any, b: Any) -> bool:
+    """The same board and side to move; the move counters do not matter."""
+    return (isinstance(a, str) and isinstance(b, str)
+            and a.split(" ")[:4] == b.split(" ")[:4])
+
+
+async def engine_agrees_it_was_good(db, row: Mapping[str, Any]) -> bool:
+    """Praise only a move the engine agrees was good.
+
+    A stored flag is not enough. On 14 Dec 2026 four pages told a student "in
+    that game you found Kf3 at the moment it mattered", while the review card
+    for the same move called it a blunder: the rook on d2 was left to be taken.
+    So the move's own grade, and the grade the game review shows for it, must
+    both clear the bar the observations themselves use for a good decision
+    (best, excellent, good or brilliant, and under half a pawn lost). When the
+    review has no grade for the move, nothing is said: silence beats praise
+    nobody checked.
+    """
+    from services.move_observation_deriver import _is_good_enough as is_good_enough
+
+    own = {"evaluation": row.get("execution_quality"), "cp_loss": row.get("cp_loss")}
+    if own["evaluation"] is not None and not is_good_enough(own):
+        return False
+    try:
+        analysis = await db.game_analyses.find_one(
+            {"game_id": row.get("game_id")},
+            {"_id": 0,
+             "stockfish_analysis.move_evaluations.fen_before": 1,
+             "stockfish_analysis.move_evaluations.evaluation": 1,
+             "stockfish_analysis.move_evaluations.cp_loss": 1,
+             "stockfish_analysis.move_evaluations.is_opponent_move": 1})
+    except Exception as exc:
+        logger.warning("engine_agrees_it_was_good: read failed (%s)", str(exc)[:120])
+        return False
+    moves = ((analysis or {}).get("stockfish_analysis") or {}).get("move_evaluations") or []
+    graded = [m for m in moves if not m.get("is_opponent_move")
+              and _same_position(m.get("fen_before"), row.get("fen_before"))]
+    return bool(graded) and all(is_good_enough(m) for m in graded)
+
+
+async def checked_strength_note(db, kind: str,
+                                row: Mapping[str, Any]) -> Dict[str, Any]:
+    """`build_strength_note`, said only when the engine agrees. The one door
+    every page's praise goes through."""
+    from services.caption_pipeline import build_strength_note
+
+    if not await engine_agrees_it_was_good(db, row):
+        return {"text": "", "verified": False,
+                "violations": [{"check": "engine_disagrees", "detail": str(kind)}]}
+    return build_strength_note(kind, row)
 
 
 async def recent_strengths(db, user_id: str, limit: int = 2) -> List[Dict[str, Any]]:
@@ -1401,8 +1457,6 @@ async def recent_strengths(db, user_id: str, limit: int = 2) -> List[Dict[str, A
     can be checked by the student against their own memory. Returns [] when
     there is nothing to point at -- silence beats vague praise.
     """
-    from services.caption_pipeline import build_strength_note
-
     out: List[Dict[str, Any]] = []
     for kind, selector in STRENGTH_KINDS:
         if len(out) >= limit:
@@ -1411,15 +1465,18 @@ async def recent_strengths(db, user_id: str, limit: int = 2) -> List[Dict[str, A
             rows = await db.move_observations.find(
                 {"user_id": user_id, "fen_before": {"$type": "string"},
                  **selector},
-                STRENGTH_PROJECTION).sort("derived_at", -1).to_list(length=1)
+                STRENGTH_PROJECTION).sort("derived_at", -1).to_list(
+                    length=STRENGTH_CANDIDATES)
         except Exception as exc:
             logger.warning("recent_strengths: read failed (%s)", str(exc)[:120])
             return out
-        if not rows:
-            continue
-        row = rows[0]
-        note = build_strength_note(kind, row)
-        if not note.get("verified"):
+        row = note = None
+        for candidate in rows:
+            note = await checked_strength_note(db, kind, candidate)
+            if note.get("verified"):
+                row = candidate
+                break
+        if row is None:
             continue
         out.append({
             "kind": kind,

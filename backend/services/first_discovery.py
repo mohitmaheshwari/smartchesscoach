@@ -319,18 +319,21 @@ async def load_moment(db: Any, game: Mapping[str, Any]) -> Optional[Dict[str, An
 async def praise_for(db: Any, game: Mapping[str, Any]) -> Optional[str]:
     """One good move from this game, in the words Home and the coach already
     use for it, or None. Verified against the board before it is returned."""
-    from services.caption_pipeline import build_strength_note
-    from services.objective_practice import STRENGTH_KINDS, STRENGTH_PROJECTION
+    from services.objective_practice import (
+        STRENGTH_CANDIDATES, STRENGTH_KINDS, STRENGTH_PROJECTION,
+        checked_strength_note)
 
     for kind, selector in STRENGTH_KINDS:
         if kind not in PRAISED:
             continue
-        row = await db.move_observations.find_one(
+        rows = await db.move_observations.find(
             {"game_id": game["game_id"], "user_id": game["user_id"],
-             "fen_before": {"$type": "string"}, **selector}, STRENGTH_PROJECTION)
-        note = build_strength_note(kind, row) if row else {}
-        if note.get("verified"):
-            return note["text"]
+             "fen_before": {"$type": "string"}, **selector},
+            STRENGTH_PROJECTION).to_list(length=STRENGTH_CANDIDATES)
+        for row in rows:
+            note = await checked_strength_note(db, kind, row)
+            if note.get("verified"):
+                return note["text"]
     return None
 
 
