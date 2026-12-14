@@ -49,6 +49,13 @@ PUNISHMENT_DEPTH = 18
 # tester's check of galsanje 23...Nxf1 was depth 22.
 CONFIRM_DEPTH = 22
 CONFIRM_FROM_CP = 30          # the "inaccuracy" bar (services/severity.py)
+# The first words a new student waits for (services/first_moment.py) look only at
+# the student's own moves that lost at least first_discovery.MIN_LOSS_CP, and prove
+# each one on the board. So in that read only those moves are scored side by side,
+# at the analysis depth, and the depth-22 look waits for the full read. Measured
+# 2026-12-14 on 5 test games, 4 engines: scoring every move made the first words
+# take 92 s against 27 s.
+FIRST_WORDS_PAIR_FROM_CP = 100
 
 # How much of the punishment line we KEEP. The search already produces ~15
 # plies at PUNISHMENT_DEPTH; get_principal_variation then slices the list, so
@@ -829,7 +836,7 @@ def same_root_cp_loss(pair: Optional[Tuple[int, int]], is_white_move: bool) -> O
 
 
 def measured_loss(engine, board: chess.Board, best: chess.Move, played: chess.Move,
-                  depth: int) -> Optional[int]:
+                  depth: int, confirm: bool = True) -> Optional[int]:
     """The played move's loss against the best move, read from ONE search.
 
     Both moves are scored side by side from `board`, the position before the
@@ -839,7 +846,7 @@ def measured_loss(engine, board: chess.Board, best: chess.Move, played: chess.Mo
     """
     white = board.turn == chess.WHITE
     loss = same_root_cp_loss(engine.played_vs_best(board, best, played, depth), white)
-    if loss is not None and loss >= CONFIRM_FROM_CP and depth < CONFIRM_DEPTH:
+    if confirm and loss is not None and loss >= CONFIRM_FROM_CP and depth < CONFIRM_DEPTH:
         deeper = same_root_cp_loss(engine.played_vs_best(board, best, played, CONFIRM_DEPTH), white)
         if deeper is not None:
             loss = deeper
@@ -1062,7 +1069,8 @@ def _run_searches(jobs: List[tuple], workers: int, path: str) -> Dict[tuple, Any
 
 
 def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: str,
-                        seed: Optional[Dict[tuple, Any]] = None) -> Dict[tuple, Any]:
+                        seed: Optional[Dict[tuple, Any]] = None,
+                        same_root: str = "all") -> Dict[tuple, Any]:
     """Pass 1: every position of the game once. Pass 2: the extra searches the
     loop runs for the player's costly moves and big swings, judged from pass 1
     with the loop's own arithmetic. A superset is harmless (unused entries are
@@ -1095,10 +1103,24 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
             return (10000 if sc.mate() > 0 else -10000) if best_convention else _mate_cp(sc.mate())
         return sc.score()
 
+    def two_search_loss(before, after, move, is_white):
+        """The loop's own first number for a move: best move's score minus the
+        score after the move. Pass 3 below replaces it where it is measured."""
+        info = table.get((before, depth, 1))
+        best_eval, cur = white_eval(before, True), white_eval(after, False)
+        if info is None or best_eval is None or cur is None or not info.get("pv"):
+            return 0
+        bm = best_eval if is_white else -best_eval
+        am = cur if is_white else -cur
+        return max(0, _clamp_eval(bm) - _clamp_eval(am))
+
     extra = []
     for before, after, move, is_white, mate in plies:
         info = table.get((before, depth, 1))
-        if info and info.get("pv") and info["pv"][0] != move and not mate:
+        if info and info.get("pv") and info["pv"][0] != move and not mate and (
+                same_root == "all"
+                or ((user_color == "white") == is_white
+                    and two_search_loss(before, after, move, is_white) >= FIRST_WORDS_PAIR_FROM_CP)):
             extra.append((before, depth, 2, (info["pv"][0].uci(), move.uci())))
         if (user_color == "white") != is_white:
             continue
@@ -1121,7 +1143,7 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
     table.update(_run_searches([j for j in extra if j not in table], workers, path))
 
     confirm = []
-    if depth < CONFIRM_DEPTH:
+    if depth < CONFIRM_DEPTH and same_root == "all":
         for job in extra:
             if len(job) < 4 or job not in table:
                 continue
@@ -1138,10 +1160,15 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
 
 def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", depth: int = DEFAULT_DEPTH,
                                 prefetch_workers: Optional[int] = None,
-                                seed_table: Optional[Dict[tuple, Any]] = None) -> Dict[str, Any]:
+                                seed_table: Optional[Dict[tuple, Any]] = None,
+                                same_root: str = "all") -> Dict[str, Any]:
     # seed_table: searches already paid for, filled in place with everything
     # this run adds. Pass the same dict to a later run of the same game and no
     # position is searched twice (services/first_moment.py).
+    # same_root: "all" scores every non-best move side by side with the best
+    # move (and looks again at depth 22 from the inaccuracy bar). "first_words":
+    # only the player's own moves the first words can show
+    # (FIRST_WORDS_PAIR_FROM_CP and up), at this depth only.
     """
     Analyze a complete game using Stockfish.
     
@@ -1187,7 +1214,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                 _t0 = time.perf_counter()
                 engine = _PrefetchedEngine(
                     engine, _prefetch_positions(game, depth, workers, ANALYSIS_STOCKFISH_PATH,
-                                                user_color, seed_table))
+                                                user_color, seed_table, same_root))
                 prefetch_seconds = time.perf_counter() - _t0
                 logger.info("[prefetch] %d searches in %.1fs with %d engines (%s)",
                             len(engine._table), prefetch_seconds, workers,
@@ -1249,7 +1276,11 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                     # (the position before, the position after), so their
                     # difference carries both searches' noise. Score the two
                     # moves side by side from the SAME position instead.
-                    _measured = measured_loss(engine, board_before_move, best_move, move, depth)
+                    mover_is_user = (user_color == "white") == is_white_move
+                    _measured = None
+                    if same_root == "all" or (mover_is_user and cp_loss >= FIRST_WORDS_PAIR_FROM_CP):
+                        _measured = measured_loss(engine, board_before_move, best_move, move, depth,
+                                                  confirm=same_root == "all")
                     if _measured is not None:
                         cp_loss, cp_loss_basis = _measured, "same_root"
 

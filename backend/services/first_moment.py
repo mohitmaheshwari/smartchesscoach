@@ -95,8 +95,11 @@ def read_opening(game: Mapping[str, Any], depth: int,
             break
         # `table` is filled in place: after this it holds every position this
         # window searched, and the full read is given the same dict.
+        # same_root="first_words": only the student's own moves that could be
+        # this moment are scored side by side with the best move; the full read
+        # scores the rest (stockfish_service.FIRST_WORDS_PAIR_FROM_CP).
         result = analyze_game_with_stockfish(part, user_color=user_color, depth=depth,
-                                             seed_table=table)
+                                             seed_table=table, same_root="first_words")
         if not result or not result.get("success"):
             logger.info("[first-moment] %s: engine said no at %d plies",
                         game.get("game_id"), plies)

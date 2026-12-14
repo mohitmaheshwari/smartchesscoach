@@ -179,3 +179,79 @@ class TestTheReviewGradesFromOneSearch:
     def test_a_one_search_loss_over_the_bar_still_is(self):
         card = _their_re1(cp_loss=140, cp_loss_basis="same_root")
         assert card["severity_canonical"] in ("mistake", "opp_mistake")
+
+
+# ---- the first words a new student waits for (2026-12-14) ---------------------------------
+# Scoring every move side by side made the first words take 92 s against 27 s on
+# 5 test games. The first words only ever show the student's own moves that lost
+# first_discovery.MIN_LOSS_CP or more, so only those are scored there, at the
+# analysis depth; the full read does the rest.
+
+class TestTheFirstWordsMeasureOnlyWhatTheyCanShow:
+    def test_the_bar_is_the_first_moments_own(self):
+        from services.first_discovery import MIN_LOSS_CP
+        from stockfish_service import FIRST_WORDS_PAIR_FROM_CP
+        assert FIRST_WORDS_PAIR_FROM_CP == MIN_LOSS_CP
+
+    def test_no_deeper_look_when_told_not_to(self):
+        from stockfish_service import measured_loss
+        eng = _Depths({18: (576, 530)})
+        assert measured_loss(eng, chess.Board(RE1), BEST, PLAYED, 18, confirm=False) == 46
+        assert eng.asked == [18]
+
+    @staticmethod
+    def _jobs(monkeypatch, same_root):
+        """Run the prefetch on 1.e4 e5 2.Nf3 Nc6 with made-up searches; return every job asked.
+
+        White-POV scores of each position's own search: the student (White)
+        loses 150 with 1.e4 and 40 with 2.Nf3; Black loses 350 with 1...e5.
+        Every move differs from the engine's, and each side-by-side search
+        says the played move is 50 worse."""
+        import io
+
+        import chess.pgn
+
+        import stockfish_service as sf
+        game = chess.pgn.read_game(io.StringIO("1. e4 e5 2. Nf3 Nc6 *"))
+        b, fens = game.board(), []
+        for mv in game.mainline_moves():
+            fens.append(b.fen())
+            b.push(mv)
+        fens.append(b.fen())
+        evals = dict(zip(fens, [(0, "d2d4"), (-150, "c7c5"), (200, "d2d4"), (160, "d7d6"), (160, "a2a3")]))
+        asked = []
+
+        def fake(jobs, workers, path):
+            out = {}
+            for job in jobs:
+                asked.append(job)
+                fen, _d, mpv = job[:3]
+                if len(job) > 3:
+                    turn = chess.Board(fen).turn
+                    best, played = (chess.Move.from_uci(u) for u in job[3])
+                    cp = evals[fen][0]
+                    worse = cp - 50 if turn == chess.WHITE else cp + 50
+                    out[job] = [{"score": chess.engine.PovScore(chess.engine.Cp(cp), chess.WHITE), "pv": [best]},
+                                {"score": chess.engine.PovScore(chess.engine.Cp(worse), chess.WHITE), "pv": [played]}]
+                elif mpv == 1 and fen in evals:
+                    cp, mv = evals[fen]
+                    out[job] = {"score": chess.engine.PovScore(chess.engine.Cp(cp), chess.WHITE),
+                                "pv": [chess.Move.from_uci(mv)]}
+            return out
+
+        monkeypatch.setattr(sf, "_run_searches", fake)
+        sf._prefetch_positions(game, 18, 1, "unused", "white", None, same_root)
+        return fens, asked
+
+    def test_first_words_score_only_the_students_costly_moves_and_never_deeper(self, monkeypatch):
+        from stockfish_service import CONFIRM_DEPTH
+        fens, asked = self._jobs(monkeypatch, "first_words")
+        pairs = [j for j in asked if len(j) > 3]
+        assert [j[0] for j in pairs] == [fens[0]]          # 1.e4 only: 2.Nf3 lost 40, 1...e5 is Black's
+        assert not [j for j in asked if j[1] == CONFIRM_DEPTH]
+
+    def test_the_full_read_still_scores_every_move_and_looks_deeper(self, monkeypatch):
+        from stockfish_service import CONFIRM_DEPTH
+        fens, asked = self._jobs(monkeypatch, "all")
+        assert sorted(j[0] for j in asked if len(j) > 3 and j[1] == 18) == sorted(fens[:4])
+        assert sorted(j[0] for j in asked if j[1] == CONFIRM_DEPTH) == sorted(fens[:4])
