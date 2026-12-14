@@ -385,3 +385,27 @@ def test_away_twelve_days_new_still_moves_on_but_says_level_after_two_weeks():
     pick = cm.next_new(m, st_old, 1300, now=NOW)
     assert pick["reason_code"] in ("level", "opening", "in_games")                     # no stale "just learned"
     assert "theme:hanging_piece" in m[pick["id"]].after or m[pick["id"]].after == ()
+
+
+def _stuck_on_skewer():
+    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:{c}", "correct": ok, "at": at(d), "topic": "theme-skewer"}
+            for c, ok, d in (("a", False, 3), ("b", False, 2), ("c", True, 1))]
+    rows += [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:q{i}", "correct": True, "at": at(20), "topic": "theme-pin"}
+             for i in range(3)]
+    return _DB(puzzle_attempts=_Coll(rows))
+
+
+def test_stuck_with_a_game_for_that_idea_gets_the_real_game():
+    game = {"puzzle_id": "g1", "idea": {"key": "skewer", "title": "Skewer"}, "opening": "Italian Game"}
+    plan, due = day_plan(_stuck_on_skewer(), 1300, game=game)
+    assert plan["tactic"]["reason_code"] == "another_way"
+    new = dp.pick_new(1300, {}, set(), ["theme", "game", "trap", "lesson"], game, (), plan)
+    assert new["kind"] == "game" and new["url"].startswith("/study/g1")
+    assert new["text"].startswith("This one has been hard. Let's try it another way, in a real game.")
+
+
+def test_stuck_without_a_game_never_promises_one():
+    plan, _ = day_plan(_stuck_on_skewer(), 1300)
+    new = dp.pick_new(1300, {}, set(), ["theme", "game", "trap", "lesson"], None, (), plan)
+    assert new["kind"] == "theme" and "real game" not in new["text"]
+    assert new["text"].startswith(dp.ANOTHER_WAY_NO_GAME)
