@@ -14,6 +14,12 @@ def ev(t, days_ago, **kw):
     return {"type": t, "at": NOW - timedelta(days=days_ago), "surface": "x", **kw}
 
 
+def check(days_ago, new_chances, new_handled, new_missed):
+    """One watch check, as watch_check writes it."""
+    return ev("reassessed", days_ago, counts={"new_chances": new_chances, "new_handled": new_handled,
+                                              "new_missed": new_missed})
+
+
 def topic(key, events, watch=False):
     d = {"user_id": UID, "topic_key": key, "events": events}
     if watch:
@@ -23,11 +29,12 @@ def topic(key, events, watch=False):
 
 def test_an_unresolved_fix_carries_over_and_counts_its_weeks():
     t = [topic("king_safety", [ev("presented", 16), ev("advice_given", 16), ev("monitoring", 16),
-                               ev("reassessed", 2), ev("repeated", 2)], watch=True)]
+                               check(2, 2, 0, 2), ev("repeated", 2)], watch=True)]
     out = cr.week_carry(t, NOW)
     assert [c["key"] for c in out["carry"]] == ["king_safety"]
     c = out["carry"][0]
     assert c["part"] == "fix" and c["weeks"] == 3 and c["games_showed"] == "repeated"
+    assert c["this_week"] == {"chances": 2, "handled": 0, "missed": 2}
 
 
 def test_resolved_and_dismissed_do_not_carry():
@@ -37,9 +44,9 @@ def test_resolved_and_dismissed_do_not_carry():
     assert cr.week_carry(t, NOW)["carry"] == []
 
 
-def test_repeated_before_improving_and_postponed_last():
-    t = [topic("piece_safety", [ev("advice_given", 30), ev("improving", 1)], watch=True),
-         topic("king_safety", [ev("advice_given", 10), ev("repeated", 1)], watch=True),
+def test_repeated_before_applied_and_postponed_last():
+    t = [topic("piece_safety", [ev("advice_given", 30), check(1, 3, 3, 0)], watch=True),
+         topic("king_safety", [ev("advice_given", 10), check(1, 2, 0, 2)], watch=True),
          topic("missed_tactic", [ev("advice_given", 40), ev("postponed", 1)], watch=True)]
     assert [c["key"] for c in cr.week_carry(t, NOW)["carry"]] == \
         ["king_safety", "piece_safety", "missed_tactic"]
@@ -89,3 +96,26 @@ async def test_the_read_writes_nothing():
     out = await cr.week(db, UID, now=NOW)
     assert out["carry"][0]["key"] == "king_safety"
     assert db["coaching_topics"].docs == before
+
+
+def test_a_second_advice_does_not_reset_the_weeks():
+    t = [topic("piece_safety", [ev("advice_given", 15), ev("monitoring", 15),
+                                ev("repeated", 8), ev("advice_given", 1)], watch=True)]
+    assert cr.week_carry(t, NOW)["carry"][0]["weeks"] == 3
+
+
+def test_this_week_is_this_weeks_own_games_summed_over_its_checks():
+    t = [topic("piece_safety", [ev("advice_given", 20), check(9, 4, 0, 4),     # last week: all missed
+                                ev("repeated", 9), check(5, 2, 2, 0), check(1, 1, 1, 0),
+                                ev("repeated", 1)], watch=True)]           # cumulative events still say repeated
+    c = cr.week_carry(t, NOW)["carry"][0]
+    assert c["this_week"] == {"chances": 3, "handled": 3, "missed": 0}
+    assert c["games_showed"] == "applied"
+
+
+def test_no_check_this_week_is_not_no_chance():
+    t = [topic("piece_safety", [ev("advice_given", 20), check(10, 2, 1, 1)], watch=True)]
+    c = cr.week_carry(t, NOW)["carry"][0]
+    assert c["this_week"] is None and c["games_showed"] is None
+    t = [topic("piece_safety", [ev("advice_given", 20), check(2, 0, 0, 0)], watch=True)]
+    assert cr.week_carry(t, NOW)["carry"][0]["games_showed"] == "no_chance"
