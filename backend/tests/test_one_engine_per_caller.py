@@ -66,10 +66,37 @@ class _FakeEngine:
 def empty_pool(monkeypatch):
     """A pool with nothing in it, restored afterwards."""
     import queue
+    import threading as _th
 
     monkeypatch.setattr(fast_eval_service, "_engine_pool", queue.LifoQueue())
     monkeypatch.setattr(fast_eval_service, "_engines_made", 0)
+    # The re-entrancy record is a thread-local, so without this a test that
+    # leaves an engine checked out hands it to the NEXT test on this thread.
+    monkeypatch.setattr(fast_eval_service, "_held", _th.local())
     yield
+
+
+def _borrow_from_another_thread(timeout=5.0):
+    """Check an engine out as a DIFFERENT caller.
+
+    Two `_get_engine()` calls on one thread deliberately return the same
+    engine (a nested borrow must not queue behind itself), so a test about two
+    CALLERS has to use two threads or it is testing the re-entrancy path by
+    accident.
+    """
+    out = {}
+
+    def go():
+        try:
+            out["engine"] = fast_eval_service._get_engine()
+        except BaseException as exc:  # noqa: BLE001 - recorded for the caller
+            out["error"] = exc
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(timeout)
+    out["alive"] = t.is_alive()
+    return out
 
 
 def _pooled(**kw):
@@ -93,7 +120,7 @@ def test_an_engine_is_handed_to_one_caller_at_a_time(empty_pool, monkeypatch):
     monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 2)
 
     first = fast_eval_service._get_engine()
-    second = fast_eval_service._get_engine()
+    second = _borrow_from_another_thread()["engine"]
 
     assert first is not second, (
         "two callers were handed the same engine -- this is the old bug"
@@ -121,7 +148,10 @@ def test_the_pool_never_grows_past_its_size(empty_pool, monkeypatch):
     monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
     monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 2)
 
-    held = [fast_eval_service._get_engine() for _ in range(2)]
+    # Two separate callers, so two threads -- see _borrow_from_another_thread.
+    held = [_borrow_from_another_thread()["engine"] for _ in range(2)]
+    assert all(held)
+    assert held[0] is not held[1]
     assert fast_eval_service._engines_made == 2
 
     # A third caller must WAIT, not spawn a third engine.
@@ -206,7 +236,10 @@ def test_draining_the_pool_leaves_the_count_honest(empty_pool, monkeypatch):
     monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
     monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 3)
 
-    engines = [fast_eval_service._get_engine() for _ in range(3)]
+    # Three separate callers, so three threads -- two borrows on one thread
+    # deliberately share an engine.
+    engines = [_borrow_from_another_thread()["engine"] for _ in range(3)]
+    assert len(set(map(id, engines))) == 3
     for e in engines:
         fast_eval_service._release_engine(e)
     assert fast_eval_service._engine_pool.qsize() == 3
@@ -275,6 +308,234 @@ def test_a_scope_that_raises_does_not_pool_the_engine(empty_pool, monkeypatch):
 
     assert fast_eval_service._engine_pool.qsize() == 0
     assert fast_eval_service._engines_made == 0
+
+
+# ─── NOBODY WAITS FOR EVER ────────────────────────────────────────
+#
+# The first pool waited for ever when every engine was busy. No review of the
+# borrowers can rule that hang out, because an engine that WEDGES is never
+# handed back -- a hang raises nothing for broken=True to catch -- so the pool
+# shrinks permanently and eventually every student blocks.
+
+
+def test_a_busy_pool_gives_up_instead_of_waiting_for_ever(empty_pool, monkeypatch):
+    monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
+    monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 1)
+    monkeypatch.setattr(fast_eval_service, "_POOL_WAIT_S", 0.2)
+
+    hog = fast_eval_service._get_engine()  # the only engine, never returned
+    assert hog is not None
+
+    done = []
+
+    def other_student():
+        try:
+            fast_eval_service._get_engine()
+            done.append("got one")
+        except fast_eval_service.EnginePoolBusy:
+            done.append("gave up")
+
+    # A different THREAD, so the re-entrancy path cannot hand it the same
+    # engine -- this is a second student, not a nested borrow.
+    waiter = threading.Thread(target=other_student, daemon=True)
+    waiter.start()
+    waiter.join(5.0)
+
+    assert not waiter.is_alive(), "a borrower hung on a busy pool"
+    assert done == ["gave up"]
+
+
+def test_the_evaluator_stubs_rather_than_hangs_when_the_pool_is_busy(
+    empty_pool, monkeypatch
+):
+    """fast_eval must come back with its honest 'not evaluated', not block."""
+    monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
+    monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 1)
+    monkeypatch.setattr(fast_eval_service, "_POOL_WAIT_S", 0.2)
+
+    fen = "rnb2bnr/pppqpkpp/3p4/8/3PP3/2N5/PPP2PPP/R1BQK1NR w KQ - 0 6"
+    out = {}
+
+    def student():
+        out["result"] = fast_eval_service.fast_eval(fen, "d1g4", user_rating=1200)
+
+    hog = fast_eval_service._get_engine()
+    assert hog is not None
+    t = threading.Thread(target=student, daemon=True)
+    t.start()
+    t.join(5.0)
+
+    assert not t.is_alive(), "the evaluator hung waiting for an engine"
+    assert out["result"]["move_quality"] == "unknown"
+    assert out["result"]["depth"] == 0
+    assert out["result"]["best_move"] == "", (
+        "a card that could not be evaluated must name no better move"
+    )
+
+
+def test_the_verifier_goes_quiet_rather_than_hangs_when_the_pool_is_busy(
+    empty_pool, monkeypatch
+):
+    """None is what both callers already read as 'cannot verify'."""
+    from services import threat_verifier
+
+    monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
+    monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 1)
+    monkeypatch.setattr(fast_eval_service, "_POOL_WAIT_S", 0.2)
+
+    seen = {}
+
+    def student():
+        with threat_verifier.verifier_engine() as engine:
+            seen["engine"] = engine
+
+    hog = fast_eval_service._get_engine()
+    assert hog is not None
+    t = threading.Thread(target=student, daemon=True)
+    t.start()
+    t.join(5.0)
+
+    assert not t.is_alive(), "the mate verifier hung waiting for an engine"
+    assert seen["engine"] is None
+
+
+def test_one_thread_borrowing_twice_gets_the_same_engine(empty_pool, monkeypatch):
+    """A nested borrow must not queue behind itself.
+
+    No borrower nests today -- every `with warm_engine_scope` body was read,
+    the only one that calls out (coach_blunder_guard.select_sound_coach_move)
+    does not borrow, and none holds an engine across an `await`. But a future
+    call site that nested would otherwise deadlock the whole site, and one
+    thread cannot run two searches at once, so sharing within a thread is safe
+    where sharing across threads is not.
+    """
+    monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
+    monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 1)
+    monkeypatch.setattr(fast_eval_service, "_POOL_WAIT_S", 0.2)
+
+    outer = fast_eval_service._get_engine()
+    inner = fast_eval_service._get_engine()  # would have blocked before
+    assert inner is outer
+
+    # The inner release must NOT hand the engine away while the outer caller
+    # is still using it.
+    fast_eval_service._release_engine(inner)
+    assert fast_eval_service._engine_pool.qsize() == 0, (
+        "an inner borrower gave away the engine its caller was still using"
+    )
+
+    fast_eval_service._release_engine(outer)
+    assert fast_eval_service._engine_pool.qsize() == 1
+
+
+def test_a_nested_borrow_that_breaks_discards_the_engine_once(empty_pool, monkeypatch):
+    """Broken at any depth kills it, and the count falls exactly once."""
+    monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
+    monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 2)
+
+    outer = fast_eval_service._get_engine()
+    inner = fast_eval_service._get_engine()
+    assert fast_eval_service._engines_made == 1
+
+    fast_eval_service._release_engine(inner, broken=True)
+    assert fast_eval_service._engines_made == 0
+    assert outer.quit_calls == 1
+
+    # The outer release must not decrement a second time, or the pool believes
+    # it owes engines it never made and the cap drifts upward for ever.
+    fast_eval_service._release_engine(outer)
+    assert fast_eval_service._engines_made == 0
+    assert fast_eval_service._engine_pool.qsize() == 0
+    assert outer.quit_calls == 1
+
+
+def test_no_scope_body_holds_an_engine_across_an_await():
+    """An engine lent to a coroutine that then awaits is shared, not borrowed:
+    another task on the same event-loop thread can run while it waits, and the
+    re-entrancy above would hand it the very same engine."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    offenders = []
+    for folder in ("services", "routes", "coach_play"):
+        for path in (root / folder).rglob("*.py"):
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            for i, line in enumerate(lines):
+                stripped = line.lstrip()
+                if not (stripped.startswith("with ")
+                        and "warm_engine_scope(" in line):
+                    continue
+                indent = len(line) - len(stripped)
+                for body_line in lines[i + 1:]:
+                    if body_line.strip() and (
+                        len(body_line) - len(body_line.lstrip())
+                    ) <= indent:
+                        break
+                    if re.search(r"\bawait\b", body_line):
+                        offenders.append(
+                            f"{path.relative_to(root)}:{i + 1} -> "
+                            f"{body_line.strip()[:60]}"
+                        )
+    assert offenders == [], (
+        "these hold a pooled engine across an await: " + str(offenders)
+    )
+
+
+def test_no_module_keeps_its_own_long_lived_engine():
+    """The pool is the ONE place a Stockfish outlives a request.
+
+    `services/threat_verifier.py` kept its own `_engine_singleton` and ran
+    three analyse() calls on it with no lock held -- the lock it carried,
+    and the comment claiming it stopped "concurrent coaching requests
+    trampling each other", covered only the engine's creation.
+    `shared_coaching_v5.generate_move_coaching` reaches it on the live card
+    path, so two students getting cards in one second drove one engine
+    together. A module-level engine is the shape of the bug, so this test
+    watches for the shape, not for that one module.
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    # A spawn assigned to a MODULE-level name (no leading indentation) keeps
+    # the engine alive past the call that made it. A spawn inside a function,
+    # or in a `with`, is per-call and fine.
+    module_level_spawn = re.compile(
+        r"^(?!\s)(?!.*\bwith\b)[A-Za-z_][A-Za-z_0-9]*\s*(?::[^=]+)?=\s*"
+        r".*popen_uci\(",
+        re.MULTILINE,
+    )
+    offenders = []
+    for folder in ("services", "routes", "coach_play"):
+        for path in (root / folder).rglob("*.py"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if module_level_spawn.search(text):
+                offenders.append(str(path.relative_to(root)))
+
+    assert offenders == [], (
+        "these modules spawn a Stockfish at import and keep it for the life "
+        f"of the process: {offenders}. Borrow one from the pool instead "
+        "(services.engine_pool.warm_engine_scope), or spawn per call with "
+        "`with`."
+    )
+
+
+def test_the_verifier_borrows_and_hands_back(empty_pool, monkeypatch):
+    """threat_verifier's replacement must return its engine, or the card path
+    drains the pool one verification at a time."""
+    from services import threat_verifier
+
+    monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
+    monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 1)
+
+    with threat_verifier.verifier_engine() as engine:
+        assert engine is not None
+        assert fast_eval_service._engine_pool.qsize() == 0  # on loan
+
+    assert fast_eval_service._engine_pool.qsize() == 1, (
+        "the mate verifier did not hand its engine back"
+    )
 
 
 def test_a_weakened_engine_never_goes_back_into_the_pool(empty_pool, monkeypatch):
