@@ -3558,6 +3558,7 @@ async def _record_engine2_skill(user_id: str, skill_id: str, outcome: str) -> di
 
     kind = node.get("kind", "concept")
     memory = await get_or_create_memory(db, user_id)
+    first_time = not any(s.skill_id == skill_id for s in memory.learning.skills)
     before_learned = skill_id in (
         memory.learning.openings_learned
         + memory.learning.traps_learned
@@ -3585,6 +3586,11 @@ async def _record_engine2_skill(user_id: str, skill_id: str, outcome: str) -> di
         {"$set": _memory_to_doc(memory)},
         upsert=True,
     )
+
+    # The curriculum's learning step in coach memory (never raises).
+    from services.curriculum_map import record_skill_step
+
+    await record_skill_step(db, user_id, skill_id, outcome, first_time, node.get("content_ref"))
 
     # Look up the skill's updated state
     skill = next((s for s in memory.learning.skills if s.skill_id == skill_id), None)

@@ -531,3 +531,35 @@ async def record_learning_step(db, user_id: str, topic: Any, puzzle_id: Any, cor
     except Exception:
         logging.getLogger(__name__).exception("learning step not recorded for %s", user_id)
         return []
+
+
+def skill_steps(outcome: str, first_time: bool) -> List[str]:
+    """Learning steps for a skill-tree lesson page (/engine2/skill-seen and
+    /engine2/skill-completed). A lesson walks him through the idea, so a
+    completed lesson is practice with help, never independent proof; the
+    independent steps come from fresh positions, not from lesson pages."""
+    steps = ["introduced"] if first_time else []
+    if outcome in ("correct", "wrong"):
+        steps.append("practised_with_help")
+    return steps
+
+
+async def record_skill_step(db, user_id: str, skill_id: str, outcome: str, first_time: bool,
+                            content_ref: Any = None) -> List[str]:
+    """Write a skill-tree lesson's learning steps to coach memory. Never raises."""
+    import logging
+
+    try:
+        from services import coaching_relationship as cr
+
+        idea_id = f"skill:{skill_id}"
+        if idea_id not in curriculum_map():
+            return []
+        steps = skill_steps(outcome, first_time)
+        ref = {"kind": "lesson", "id": str(content_ref or skill_id)}
+        for step in steps:
+            await cr.record(db, user_id, f"lesson:{idea_id}", step, "curriculum", ref=ref)
+        return steps
+    except Exception:
+        logging.getLogger(__name__).exception("skill step not recorded for %s", user_id)
+        return []

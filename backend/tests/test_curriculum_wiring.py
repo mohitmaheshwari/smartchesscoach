@@ -289,3 +289,23 @@ def test_study_page_answers_had_a_hint_so_they_are_help_not_independence():
     rows = [{"puzzle_id": f"lichess_puzzles:s{i}", "correct": True, "at": at(1), "topic": f"study-s{i}"} for i in range(4)]
     st = cm.build_standings(cm.curriculum_map(), rows, {f"s{i}": "fork" for i in range(4)}, {}, {})
     assert st["theme:fork"].state == StudentState.CAN_DO_WITH_HELP and st["theme:fork"].first_correct == 0
+
+
+def test_skill_lesson_pages_send_introduced_then_practice_with_help(monkeypatch):
+    from services import coaching_relationship as cr
+
+    calls = []
+
+    async def fake_record(db, user_id, topic_key, event_type, surface, **kw):
+        calls.append((topic_key, event_type, kw.get("ref")))
+        return {"type": event_type}
+
+    monkeypatch.setattr(cr, "record", fake_record)
+    assert cm.skill_steps("seen", True) == ["introduced"]
+    assert cm.skill_steps("seen", False) == []
+    assert cm.skill_steps("correct", False) == ["practised_with_help"]          # a guided lesson
+    steps = run(cm.record_skill_step(_DB(), "u1", "endgame_opposition", "correct", True, "opposition"))
+    assert steps == ["introduced", "practised_with_help"]
+    assert calls[0] == ("lesson:skill:endgame_opposition", "introduced", {"kind": "lesson", "id": "opposition"})
+    assert all(cr.valid_topic(t) and e in cr.CLIENT_EVENTS for t, e, _ in calls)
+    assert run(cm.record_skill_step(_DB(), "u1", "not_a_skill", "seen", True)) == []
