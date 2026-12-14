@@ -317,17 +317,25 @@ def _shaped(one: Optional[Mapping[str, Any]], turn_id: str,
     return out
 
 
+def game_line(one: Mapping[str, Any]) -> str:
+    """Which game the talk is about. A game played here against the coach is
+    said to be one (coordinator, 14 Dec)."""
+    when = one.get("when")
+    whose = "your game with me" if one.get("with_me") else "your game"
+    if when:
+        return f"I have just been through {whose} on {when}."
+    return f"I have just been through {whose.replace('your game', 'your newest game')}."
+
+
 def turns_for(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
     """What the coach opens with. None when the board cannot be read."""
     after = _after(one)
     san = ((one.get("played") or {}).get("san")) or ""
     if not after or not san:
         return None
-    when = one.get("when")
     method = method_of(one)
     opening = [{"id": "s0", "kind": "say", "lines": [
-        f"I have just been through your game on {when}." if when
-        else "I have just been through your newest game.",
+        game_line(one),
         OWN_GAME_OPENING if method == "own_game_positions"
         else "One moment in it is worth a minute of yours.",
     ]}]
@@ -1043,7 +1051,8 @@ async def moment_at(db: Any, user_id: str, game_id: Any, ply: Any) -> Optional[D
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("home_two_student: objective unread (%s)", exc)
     for how in ({"topic": topic, "order": "topic"}, {"order": "age"}):
-        for found in await progress_two.read_moments(db, user_id, most=MOMENTS_LOOKED_AT, **how):
+        for found in await progress_two.read_moments(db, user_id, most=MOMENTS_LOOKED_AT,
+                                                     with_coach_games=True, **how):
             if str(found.get("game_id")) == str(game_id) and str(found.get("ply")) == str(ply):
                 return found
     return None

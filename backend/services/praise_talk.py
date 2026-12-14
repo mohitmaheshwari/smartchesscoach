@@ -26,6 +26,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import chess
 
+from services.progress_two import COACH_PLATFORMS
+
 logger = logging.getLogger(__name__)
 
 # The topic each kind of praise belongs to (coaching_relationship topics).
@@ -39,6 +41,8 @@ TOPIC_OF = {
 # The order when no kind matches the topic being worked on: the rarer first
 # (one student, 8 Dec: punished 628 times, answered a threat 2,756).
 KIND_ORDER = ("punished_opponent_blunder", "responded_to_threat")
+# Praise for taking a piece they left: never in a game with the coach.
+TAKES_THEIR_PIECE = ("punished_opponent_blunder",)
 CANDIDATES = 8
 NAMES = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
          chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
@@ -115,7 +119,7 @@ async def _game(db, game_id: Any) -> Mapping[str, Any]:
     try:
         return await db.games.find_one({"game_id": game_id},
                                        {"_id": 0, "game_id": 1, "played_at_utc": 1,
-                                        "user_color": 1}) or {}
+                                        "user_color": 1, "platform": 1}) or {}
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("praise_talk: game unread (%s)", str(exc)[:120])
         return {}
@@ -129,11 +133,19 @@ async def _as_moment(db, kind: str, row: Mapping[str, Any]) -> Optional[Dict[str
     if row.get("ply") is None or not row.get("game_id"):
         return None
     why = why_line(kind, row.get("fen_before"), row.get("move_uci"))
-    if not why or not await engine_agrees_it_was_good(db, row):
+    if not why:
+        return None
+    game = await _game(db, row["game_id"])
+    with_me = game.get("platform") in COACH_PLATFORMS
+    if with_me and kind in TAKES_THEIR_PIECE:
+        # The coach can leave a piece on purpose (trap lessons, bait), so
+        # "they left it and you took it" may be untrue in a game with the
+        # coach (coordinator, 14 Dec). Kept chances there are still praise.
+        return None
+    if not await engine_agrees_it_was_good(db, row):
         return None
     board = chess.Board(str(row["fen_before"]))
     move = chess.Move.from_uci(str(row["move_uci"]).lower())
-    game = await _game(db, row["game_id"])
     when = _day(_when(game.get("played_at_utc")))
     number = row.get("move_number")
     return {
@@ -144,7 +156,7 @@ async def _as_moment(db, kind: str, row: Mapping[str, Any]) -> Optional[Dict[str
         "played": {"uci": move.uci(), "san": board.san(move)},
         "orientation": "white" if board.turn == chess.WHITE else "black",
         "why": why, "habit": habit_of(kind),
-        "when": when,
+        "when": when, "with_me": with_me,
         "href": f"/game/{row['game_id']}" + (f"?move={number}" if number else ""),
     }
 
@@ -213,11 +225,9 @@ def turns(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
     after = h._after(one)
     if not after or not one.get("why"):
         return None
-    when = one.get("when")
     return [
         {"id": "s0", "kind": "say", "lines": [
-            f"I have just been through your game on {when}." if when
-            else "I have just been through your newest game.",
+            h.game_line(one),
             "There is a move in it I want you to see again.",
         ]},
         {"id": "s1", "kind": "moment", "fen": after["fen"],

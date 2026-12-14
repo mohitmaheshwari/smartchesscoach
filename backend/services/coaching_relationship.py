@@ -773,7 +773,9 @@ async def topic_for_move(db, user_id: str, game_id: str, ply: Any) -> Optional[s
         return str(doc["topic_key"])
     from services import progress_two
 
-    for one in await progress_two.read_moments(db, user_id, most=3, order="age"):
+    # Home's talk reads games with the coach too (coordinator, 14 Dec).
+    for one in await progress_two.read_moments(db, user_id, most=3, order="age",
+                                               with_coach_games=True):
         if str(one.get("game_id")) == str(game_id) and str(one.get("ply")) == str(ply):
             key = "king_safety" if one.get("mate") else str(one.get("pattern") or "")
             key = _SAME_AS.get(key, key)
@@ -1228,8 +1230,11 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         from services import progress_two
         from services import praise_talk
         try:
+            # Games with the coach too: the watch already counts them, and a
+            # move it picks from one must be a move the talk can show.
             moments = [m for m in await progress_two.read_moments(
-                db, user_id, most=6, topic=objective_key or "", order="topic")
+                db, user_id, most=6, topic=objective_key or "", order="topic",
+                with_coach_games=True)
                 if str(m.get("game_id")) in new_ids]
         except Exception as exc:                               # noqa: BLE001
             logger.warning("next_conversation: moments unread (%s)", str(exc)[:160])

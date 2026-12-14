@@ -51,6 +51,10 @@ WHY_HE_LOSES = {
     "time_management": "your clock ran out while the position was still fine",
 }
 
+# Games played here against the coach. Progress 2 leaves them out; Home's
+# talk reads them (coordinator, 14 Dec), saying it was a game with the coach.
+COACH_PLATFORMS = ("coach", "chessguru")
+
 _GAME = {"_id": 0, "game_id": 1, "result": 1, "user_color": 1, "platform": 1,
          "played_at_utc": 1, "opening": 1}
 _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
@@ -318,6 +322,8 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         "mate": mate,
         "topic": _topic_of(row),
         "when": when,
+        # A game played here against the coach (Home's talk only reads these).
+        "with_me": game.get("platform") in COACH_PLATFORMS,
         "words": f"your game on {when}" if when else "one of your games",
         "href": href,
     }
@@ -386,8 +392,10 @@ def moments_from(games: Sequence[Mapping[str, Any]],
     return out
 
 
-async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+async def games_and_moves(db: Any, user_id: str,
+                          with_coach_games: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """His newest read games and what went wrong in them, newest game first.
+    `with_coach_games`: also his games against the coach (Home's talk).
 
     Bounded reads only: `games` by date, then `move_observations` for those
     game ids. Both pages build their moments out of this one pair, so neither
@@ -400,7 +408,7 @@ async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], 
         {"user_id": user_id, "is_analyzed": True}, _GAME,
     ).sort("played_at_utc", -1).limit(MOMENT_GAMES + 8).to_list(None)
     games = [g for g in dedupe_games(without_variants(found))
-             if g.get("platform") not in ("coach", "chessguru")][:MOMENT_GAMES]
+             if with_coach_games or g.get("platform") not in COACH_PLATFORMS][:MOMENT_GAMES]
     if not games:
         return [], []
     rows = await db.move_observations.find(
@@ -413,10 +421,10 @@ async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], 
 
 async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
                        topic: str = "", skip: Sequence[tuple] = (),
-                       order: str = "topic") -> List[Dict[str, Any]]:
+                       order: str = "topic", with_coach_games: bool = False) -> List[Dict[str, Any]]:
     from services import moment_reason
 
-    games, rows = await games_and_moves(db, user_id)
+    games, rows = await games_and_moves(db, user_id, with_coach_games=with_coach_games)
     found = moments_from(games, rows, most, topic, skip, order)
     tell_apart(found, games)
     # The review card's proved reason for each move, so the lesson is about
