@@ -308,6 +308,10 @@ export default function HomeThree({ user }) {
               <p className="mt-2 text-lead leading-relaxed text-foreground/85" data-testid="home-three-since">{data.since}</p>
             )}
             {state === "ready" && <Strip strip={data.strip} askGoal={data.ask_goal} onGoal={onGoal} />}
+            {/* What carries over from last week, one line from coach memory. */}
+            {state === "ready" && data.week_line && (
+              <p className="mt-3 text-note text-muted-foreground" data-testid="home-three-week-line">{data.week_line}</p>
+            )}
           </header>
 
           {state === "loading" && <p className="mt-10 text-body text-muted-foreground">Getting your coach{"…"}</p>}

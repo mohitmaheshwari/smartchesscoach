@@ -244,6 +244,73 @@ def taken_board(one: Optional[Mapping[str, Any]],
             "last_move": [hit["from"], hit["to"]]}
 
 
+# The ways coach memory teaches a topic (coaching_relationship.next_method,
+# its METHOD contract): coach memory owns which one, this file owns the words.
+# Only the opening line and the ending change; the board and the question stay.
+METHODS = ("explain_idea", "own_game_positions", "play_out_the_line", "decision_talk", "training_game")
+METHOD_IDEA = "s0i"
+OWN_GAME_OPENING = "You already find this in puzzles. In your games it slips, so let us look at yours."
+_TIMES = {1: "once", 2: "twice", 3: "three times", 4: "four times", 5: "five times",
+          6: "six times", 7: "seven times", 8: "eight times", 9: "nine times", 10: "ten times"}
+
+
+def looked_before(count: Any) -> str:
+    """How often this topic was talked about before, in words (no numbers on
+    the page). Without a count: "before"."""
+    try:
+        n = int(count or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        return "We have looked at this before."
+    return f"We have looked at this {_TIMES.get(n, 'many times')}."
+
+
+def method_of(one: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The method this talk follows. Playing the line out needs a proved line
+    (the reason board); without one the talk explains the idea instead."""
+    method = (one or {}).get("method")
+    if method not in METHODS:
+        return None
+    if method == "play_out_the_line" and not _lesson(one):
+        return "explain_idea"
+    return method
+
+
+def _shaped(one: Optional[Mapping[str, Any]], turn_id: str,
+            turns: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The reply's ending, by method (coach memory's METHOD contract).
+
+      own_game_positions  he knows the idea: no rule said again, no line board,
+                          and the only way on is a game
+      training_game       the same lesson twice already: say how often, then
+                          only a game
+      play_out_the_line   the better line is played on the board in the reply
+                          to his first answer, when it was not already
+    """
+    method = method_of(one)
+    if not method or not turns:
+        return turns
+    rule = habit(one)
+    out: List[Dict[str, Any]] = []
+    for t in turns:
+        if method == "own_game_positions" and t.get("id") == LESSON:
+            continue
+        if t.get("id") == "s1r" and method in ("own_game_positions", "training_game"):
+            lines = [x for x in t.get("lines") or [] if x != rule]
+            if method == "training_game":
+                lines.append(f"{looked_before((one or {}).get('talked_before'))} This time, let us try it in a game.")
+            t = dict(t, lines=lines)
+        if t.get("id") == PLAY and method in ("own_game_positions", "training_game"):
+            t = dict(t, choices=[c for c in t.get("choices") or [] if c.get("id") == "play"])
+        out.append(t)
+    if (method == "play_out_the_line" and turn_id == ASK
+            and not any(t.get("id") == LESSON for t in out)):
+        at = next((i for i, t in enumerate(out) if t.get("id") == "s1r"), len(out))
+        out[at:at] = _lesson(one)
+    return out
+
+
 def turns_for(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
     """What the coach opens with. None when the board cannot be read."""
     after = _after(one)
@@ -251,12 +318,18 @@ def turns_for(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
     if not after or not san:
         return None
     when = one.get("when")
-    return [
-        {"id": "s0", "kind": "say", "lines": [
-            f"I have just been through your game on {when}." if when
-            else "I have just been through your newest game.",
-            "One moment in it is worth a minute of yours.",
-        ]},
+    method = method_of(one)
+    opening = [{"id": "s0", "kind": "say", "lines": [
+        f"I have just been through your game on {when}." if when
+        else "I have just been through your newest game.",
+        OWN_GAME_OPENING if method == "own_game_positions"
+        else "One moment in it is worth a minute of yours.",
+    ]}]
+    if method == "explain_idea":
+        # The idea first, then his position (coach memory: explain_idea).
+        opening.append({"id": METHOD_IDEA, "kind": "say",
+                        "lines": ["Before we look at your game, here is the idea.", habit(one)]})
+    return opening + [
         {"id": "s1", "kind": "moment",
          "fen": after["fen"],
          "orientation": "black" if one.get("orientation") == "black" else "white",
@@ -279,6 +352,9 @@ def question(one: Mapping[str, Any], san: str) -> str:
         return f"When you played {san}, did you look at what {mate['by']} could do on {mate['line']}?"
     if mate:
         return f"When you played {san}, did you look at every check {mate['by']} could give?"
+    if method_of(one) == "decision_talk":
+        # He had a plan: the talk is about the decision (coach memory).
+        return f"When you played {san}, what was your plan?"
     return f"When you played {san}, what were you looking at?"
 
 
@@ -1005,6 +1081,9 @@ async def talk(db: Any, user_id: str, write: bool = True,
         from services import praise_talk
         turns = praise_talk.turns(one)
     else:
+        topic_key = (nxt.get("topic") or {}).get("key")
+        _, before = await memory_of_move(db, user_id, one.get("game_id"), one.get("ply"), topic_key)
+        one = {**one, "method": nxt.get("method"), "talked_before": before}
         turns = turns_for(one)
     if not turns:
         return None
@@ -1020,6 +1099,33 @@ async def talk(db: Any, user_id: str, write: bool = True,
             "topic_key": topic, "pick": nxt.get("pick"),
             # What this talk teaches, in words, so a page can name one lesson.
             "lesson": lesson["label"] if lesson else None}
+
+
+async def memory_of_move(db: Any, user_id: str, game_id: Any, ply: Any,
+                         topic_key: Any = None) -> tuple:
+    """(method, earlier talks) for a move, read from coach memory: the method
+    its last selection carried, and how many OTHER moves of the same topic
+    were talked through before. Read only. (None, 0) when nothing is known."""
+    from services import coaching_relationship as cr
+
+    ref_id = f"{game_id}:{ply}"
+    query: Dict[str, Any] = {"user_id": user_id}
+    if topic_key:
+        query["topic_key"] = topic_key
+    else:
+        query["events"] = {"$elemMatch": {"type": "selected", "ref.id": ref_id}}
+    try:
+        doc = await db[cr.COLLECTION].find_one(query, {"_id": 0, "events": 1})
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("home_two_student: coach memory unread (%s)", str(exc)[:160])
+        return None, 0
+    events = (doc or {}).get("events") or []
+    chosen = [e for e in events if e.get("type") == "selected"
+              and str((e.get("ref") or {}).get("id")) == ref_id]
+    method = chosen[-1].get("method") if chosen else None
+    others = {str((e.get("ref") or {}).get("id")) for e in events
+              if e.get("type") == "discussed" and str((e.get("ref") or {}).get("id")) != ref_id}
+    return method, len(others)
 
 
 async def _answers_so_far(db: Any, user_id: str, cid: str) -> List[Dict[str, Any]]:
@@ -1103,6 +1209,10 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
     if turn_id not in (ASK, AGAIN, BOARD_ASK):
         return {"turns": []}
     one = await _the_moment_again(db, user_id, payload.get("conversation_id"))
+    if one:
+        # The method the talk opened with, as coach memory selected it.
+        method, before = await memory_of_move(db, user_id, one.get("game_id"), one.get("ply"))
+        one = {**one, "method": method, "talked_before": before}
     turns = _reply(one, {**payload, "turn_id": turn_id})
     if turns and one:
         await _remember(db, user_id, one, str(payload.get("conversation_id")),
@@ -1121,11 +1231,11 @@ def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List
         return praise_talk.reply(one, str(payload.get("choice") or ""),
                                  str(payload.get("said") or "").strip())
     if turn_id == ASK:
-        return reply_turns(one, str(payload.get("choice") or ""),
-                           str(payload.get("said") or "").strip())
+        return _shaped(one, turn_id, reply_turns(one, str(payload.get("choice") or ""),
+                                                 str(payload.get("said") or "").strip()))
     # The second step of the two replies that have one. Nothing to say to an
     # answer that did not arrive, so the talk waits rather than moving on.
-    return after_the_second_question(one, turn_id, payload) or []
+    return _shaped(one, turn_id, after_the_second_question(one, turn_id, payload) or [])
 
 
 def _mate_answer(one: Mapping[str, Any], mate: Mapping[str, Any],
