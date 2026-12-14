@@ -232,3 +232,72 @@ def test_both_waiting_endpoints_call_the_resume():
     for fn in (route.get_coach_play_state, route.get_coach_play_move_feedback):
         src = inspect.getsource(inspect.unwrap(fn))
         assert "_resume_the_coachs_turn_if_owed" in src, fn.__name__
+
+
+# ─── AND THE REOPENED GAME NAMES THE COACH'S MOVE ─────────────────
+#
+# report_2026-12-14, R92/R93 retest, game c29cb389: the reload reopened the
+# right position with the coach's reply on the board, but the panel read
+# "COACH PLAYED ?" instead of "Be7". Two holes, one on each side.
+
+
+def _route_source():
+    import io
+    import os
+
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "routes", "coach_play.py")
+    return io.open(path, encoding="utf-8").read()
+
+
+def _coach_play2_source():
+    import io
+    import os
+
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "frontend", "src", "pwc2", "CoachPlay2.jsx")
+    return io.open(path, encoding="utf-8").read()
+
+
+def test_every_writer_of_the_coachs_last_move_stores_its_san():
+    """Three places write last_coach_move. The panel reads `san` before
+    `move`; one writer leaving `san` out is a name waiting to go missing."""
+    source = _route_source()
+    writers = []
+    at = 0
+    while True:
+        at = source.find('"last_coach_move": {', at)
+        if at == -1:
+            break
+        end = source.index("},", at)
+        writers.append(source[at:end])
+        at = end
+    assert len(writers) >= 3, f"expected every writer to be found, got {len(writers)}"
+    for block in writers:
+        assert '"san"' in block, block
+
+
+def test_a_reopened_game_restores_the_name_of_the_coachs_move():
+    """setLastCoachMoveSan is called by the poll that arrives with the
+    coach's reply. A reload never goes through that poll, so resumeSession
+    has to restore it too -- or the panel renders its "?" fallback."""
+    source = _coach_play2_source()
+    at = source.index("const resumeSession = async (sessionId")
+    body = source[at:source.index("resumeSessionRef.current = resumeSession", at)]
+    assert "setLastCoachMoveSan(" in body, (
+        "resumeSession must name the coach's move, like the poll does"
+    )
+    assert "last_coach_move" in body
+
+
+def test_the_panel_still_has_a_fallback_rather_than_a_blank():
+    """Belt and braces: if the name is ever missing again the student sees
+    a "?", not an empty line that reads like the coach said nothing."""
+    import io
+    import os
+
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        "frontend", "src", "components", "coach", "CoachPlaySidebar.jsx")
+    assert 'lastCoachMoveSan || "?"' in io.open(path, encoding="utf-8").read()

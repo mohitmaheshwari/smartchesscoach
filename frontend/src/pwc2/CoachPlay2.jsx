@@ -1677,13 +1677,22 @@ const CoachPlay = ({ user }) => {
           setEvaluation(data.evaluation);
         }
         
+        // The coach's move, named. The poll that normally arrives with the
+        // reply sets this; a reload never goes through the poll, so without
+        // it the panel said "COACH PLAYED ?" over a real move (tester,
+        // R92/R93 retest, game c29cb389). Same field the poll reads.
+        const resumedCoachMove = data.session.last_coach_move;
+        if (resumedCoachMove?.san || resumedCoachMove?.move) {
+          setLastCoachMoveSan(resumedCoachMove.san || resumedCoachMove.move);
+        }
+
         // Highlight last move
         if (data.session.move_history?.length > 0) {
           const lastMoveData = data.session.move_history[data.session.move_history.length - 1];
           if (lastMoveData.uci) {
             setLastMove([lastMoveData.uci.slice(0, 2), lastMoveData.uci.slice(2, 4)]);
           }
-          
+
           // Legacy sessions recover their legacy message surface. Unified
           // sessions restore the one-panel state directly from the session
           // contract and must never poll the old message pipeline.
