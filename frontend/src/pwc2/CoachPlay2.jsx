@@ -49,6 +49,7 @@ import PredictMovePanel from "@/components/coach/PredictMovePanel";
 import RateMovePanel from "@/components/coach/RateMovePanel";
 import "@/styles/pwc-theme.css";
 import "./pwc-room.css";
+import { applyOf } from "./applyRow";
 
 // KILL-SWITCHES (2026-06-11): the "withhold the reveal after /move applied it" approach LEAKS — the
 // coach move shows on the board + in the COACH PLAYED sidebar while the panel still asks you to predict
@@ -110,6 +111,11 @@ const CoachPlay = ({ user }) => {
   // From Home 2's "Play a game": the key of the lesson it just taught. The
   // server checks it against Home 2's list and supplies the words.
   const homeLessonFromUrl = searchParams.get("lesson");
+  // From today's Apply row (HOME_AND_MY_COACH piece 6): the row and its day.
+  // The server checks them against the day plan and ticks the row when this
+  // game ends. `from=my-coach` keeps the way back through the game.
+  const applyFromUrl = applyOf(searchParams);
+  const fromMyCoach = searchParams.get("from") === "my-coach";
   // Deep-link from the Lab "Practice the <trap>" CTA — auto-launch that trap lesson.
   const trapFromUrl = searchParams.get("trap");
   // Deep-link from "Play from here" on Learn/Home — replay one position out of
@@ -2052,6 +2058,9 @@ const CoachPlay = ({ user }) => {
       if (homeLessonFromUrl) {
         requestBody.home_lesson = homeLessonFromUrl;
       }
+      if (applyFromUrl) {
+        requestBody.day_task = applyFromUrl;
+      }
       
       // If in practice mode, use custom starting position
       if (practiceMode && practicePosition?.fen) {
@@ -2150,7 +2159,7 @@ const CoachPlay = ({ user }) => {
 
       // Add gameMode to URL so we can verify it without asking
       console.log("[CoachPlay] URL update: gameMode=", effectiveGameMode, "sessionId=", data.session?.session_id);
-      const newUrl = `/play-with-coach-2?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}`;
+      const newUrl = `/play-with-coach-2?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}${fromMyCoach ? '&from=my-coach' : ''}`;
       console.log("[CoachPlay] Setting URL to:", newUrl);
       window.history.replaceState({ gameMode: effectiveGameMode, sessionId: data.session?.session_id }, '', newUrl);
 

@@ -247,11 +247,58 @@ async def day(db, user_id: str, tz: Optional[str], file: Mapping[str, Any],
         if isinstance(row.get("then"), list):
             row["then"] = [{k: x.get(k) for k in keep if x.get(k) is not None}
                            | {"done": bool(x.get("done_at"))} for x in row["then"]]
-        shown.append(row)
+        shown.append(apply_row(row, plan["day"], talk_topic, file))
     return {"state": "ready", "day": plan["day"], "size": chosen, "sizes": list(dp.SIZES),
             "activities": shown,
             "has_new": any(t.get("slot") == "new" for t in tasks),
             "working_on": _this_week_title(file)}
+
+
+# --------------------------------------------------------------------------
+# Apply opens the new Play with Coach with today's lesson (scope piece 6)
+# --------------------------------------------------------------------------
+PWC2 = "/play-with-coach-2"
+# Ticked when the game started from the row ends (daily_plan.
+# applied_games_ended), not when the row is opened.
+TICKS_ON_GAME_END = "game_end"
+
+
+def lesson_of_day(talk_topic: Optional[str], file: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The lesson key a game today carries: the talk's topic, else this
+    week's step's topic, through Home 2's own lesson list. None without one."""
+    from services.home_two_student import _lesson_of_topic
+
+    topics = [_game_topic(talk_topic)]
+    for step in ((file or {}).get("plan") or {}).get("steps") or []:
+        if step.get("this_week"):
+            topics.append(plan_step_topic(step.get("key")))
+    for topic in topics:
+        lesson = _lesson_of_topic(topic) if topic else None
+        if lesson:
+            return lesson["key"]
+    return None
+
+
+def apply_row(row: Dict[str, Any], day_iso: str, talk_topic: Optional[str],
+              file: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The Apply row as My Coach, Home 3 and the dashboard open it: the new
+    Play with Coach, the day's lesson, and which row it came from, so the
+    game's end can tick it. Only the coach game and the position from his
+    games; a trap, a clock or the first game are left as they are."""
+    from urllib.parse import urlencode
+
+    if row.get("slot") != "play":
+        return row
+    mark = {"apply": row.get("id") or "", "day": day_iso}
+    # First: Long's deeper Apply keeps the coach game's id (activities()).
+    if row.get("action") == "play_position" and row.get("position"):
+        return {**row, "practice_url": f"{PWC2}?{urlencode({'mode': 'practice', **mark})}",
+                "ticks": TICKS_ON_GAME_END}
+    if row.get("id") == "play:coach" and row.get("action") == "open":
+        lesson = lesson_of_day(talk_topic, file)
+        query = {**({"lesson": lesson} if lesson else {}), **mark}
+        return {**row, "url": f"{PWC2}?{urlencode(query)}", "ticks": TICKS_ON_GAME_END}
+    return row
 
 
 def _this_week_title(file: Mapping[str, Any]) -> Optional[str]:

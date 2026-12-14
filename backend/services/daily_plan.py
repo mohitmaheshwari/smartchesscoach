@@ -556,10 +556,14 @@ def clock_of(pgn: Any) -> Optional[str]:
 
 def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, int],
                  clocks_today: Mapping[str, int], week_done: Mapping[str, Any], now: datetime,
-                 classes_today: Optional[Mapping[Tuple[str, str], int]] = None) -> bool:
+                 classes_today: Optional[Mapping[Tuple[str, str], int]] = None,
+                 games_ended: Optional[Iterable[str]] = None) -> bool:
     """Ticks tasks whose proof now exists. Returns True when anything changed.
     `classes_today`: (class id, "class", "recall" or "practice") -> First Steps sessions
-    of it finished today; a class task is done when one is, passed or not."""
+    of it finished today; a class task is done when one is, passed or not.
+    `games_ended`: Apply task ids whose game, started from that row, has ended
+    (applied_games_ended). Opening the row is not doing it."""
+    ended = set(games_ended or ())
     done = (week_done or {}).get("done") or {}
     changed = False
     for t in tasks:
@@ -575,6 +579,8 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
             ok = (classes_today or {}).get((t.get("class_id"), kind), 0) > 0
         elif t.get("slot") == "fix" and t.get("step_key"):
             ok = t.get("ref") in ((done.get(t["step_key"]) or {}).get(t.get("plan_action")) or [])
+        elif t.get("slot") == "play" and t.get("id") in ended:
+            ok = True
         if ok:
             t["done_at"] = now
             changed = True
@@ -987,6 +993,46 @@ def _needs_prep(doc: Mapping[str, Any], prep_game: Optional[Mapping[str, Any]]) 
     return any(t.get("id") == f"game:{prep_game.get('puzzle_id')}" for t in doc.get("tasks") or [])
 
 
+# --------------------------------------------------------------------------
+# Apply: done when its game ends (HOME_AND_MY_COACH scope, piece 6)
+# --------------------------------------------------------------------------
+# A game "ends" when it is won, lost, drawn (status completed) or resigned.
+# An abandoned game is not a finished one.
+APPLY_ENDED = ("completed", "resigned")
+APPLY_ACTIONS = ("open", "play_position")
+
+
+async def day_task_of(db, user_id: str, raw: Any) -> Optional[Dict[str, str]]:
+    """The Apply row a new game was started from, checked against this
+    student's own day plan: {"id", "day"}, or None. The browser names the
+    row; only a row that exists, on that day, in the Apply slot, is kept."""
+    if not isinstance(raw, Mapping):
+        return None
+    task_id, day = raw.get("id"), raw.get("day")
+    if not isinstance(task_id, str) or not isinstance(day, str) or not task_id or len(day) != 10:
+        return None
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day, "tasks.id": task_id},
+                                        {"_id": 0, "tasks": 1})
+    task = next((t for t in (doc or {}).get("tasks") or [] if t.get("id") == task_id), None)
+    if not task or task.get("slot") != "play" or task.get("action") not in APPLY_ACTIONS:
+        return None
+    return {"id": task_id, "day": day}
+
+
+async def applied_games_ended(db, user_id: str, day: str, tasks: Sequence[Mapping[str, Any]]) -> set:
+    """The Apply task ids of `day` with a game, started from that row, that
+    has ended. Marked at the start (coach_sessions.day_task), never guessed
+    from the time."""
+    ids = [t.get("id") for t in tasks if t.get("slot") == "play" and t.get("id") and not t.get("done_at")]
+    if not ids:
+        return set()
+    rows = await db.coach_sessions.find(
+        {"user_id": user_id, "day_task.day": day, "day_task.id": {"$in": ids},
+         "status": {"$in": list(APPLY_ENDED)}},
+        {"_id": 0, "day_task": 1}).to_list(None)
+    return {r["day_task"]["id"] for r in rows if (r.get("day_task") or {}).get("id")}
+
+
 async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime] = None,
                 store: bool = True) -> Dict[str, Any]:
     """Today's plan, made on the first call of the day, with fresh ticks, and the week.
@@ -1033,7 +1079,8 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
     doc = await _without_variant_tasks(db, user_id, doc, file, week_done, store)
     attempts, clocks = await _proofs(db, user_id, doc["tasks"], day, tz)
     classes = await _class_proofs(db, user_id, doc["tasks"], day, tz)
-    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes) and store:
+    ended = await applied_games_ended(db, user_id, doc["day"], doc["tasks"])
+    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended) and store:
         await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$set": {"tasks": doc["tasks"]}})
     week = await db[COLLECTION].find({"user_id": user_id, "day": {"$in": [d.isoformat() for d in week_days(day)]}},
                                      {"_id": 0, "day": 1, "size": 1, "tasks": 1}).to_list(None)
