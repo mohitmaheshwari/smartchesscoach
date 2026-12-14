@@ -226,6 +226,8 @@ def test_every_pair_on_one_page():
                     line, card = _week_line(shown, step, status, replaced, topic=topic)
                     seen.append((shown, step, status, replaced, line, card))
                     same = h3.plan_step_topic(step) == h3._game_topic(topic)
+                    # "came back" next to "kept" never, whatever the topics.
+                    assert not ("came back" in (line or "") and card == KEPT), (shown, step, status, line, card)
                     if same:
                         assert not _opposite(line, card), (shown, step, status, replaced, line, card)
                     else:
@@ -244,7 +246,10 @@ def test_the_clashing_pairs_fall_back_to_still_with_us():
     # They agree, or are about another topic: the week line stands.
     assert _week_line("applied", STEP, "kept")[0] == "Keeping your pieces safe is going better in your games this week."
     assert _week_line("repeated", STEP, "not_yet")[0] == "Keeping your pieces safe came back in your games this week."
-    assert _week_line("repeated", KING_STEP, "kept")[0] == "Keeping your pieces safe came back in your games this week."
+    # "Came back" next to "kept" on another topic falls back too (one voice);
+    # "came back" next to another topic's "not yet" stands.
+    assert _week_line("repeated", KING_STEP, "kept")[0] is None      # first week: no fallback line
+    assert _week_line("repeated", KING_STEP, "not_yet")[0] == "Keeping your pieces safe came back in your games this week."
     # A replaced step says nothing about last week's step: no clash.
     assert _week_line("applied", STEP, "not_yet", replaced=True)[0] == \
         "Keeping your pieces safe is going better in your games this week."
@@ -277,3 +282,21 @@ def test_an_unread_plan_card_gives_no_claim_either_way():
         assert asyncio.run(h3.week_line(db, "u1", now=NOW)) == "Still with us from last week: keeping your pieces safe."
     finally:
         cr.week_carry = was
+
+
+def test_came_back_never_sits_next_to_kept_on_any_topic():
+    """Week line about piece safety, card about another step: every pair."""
+    weeks2 = dict(ALL_MISSED, weeks=2)
+    for step in (KING_STEP, FORK_STEP, "opening:white:e4", "knowledge:development", STEP):
+        line, card = _week_line("repeated", step, "kept")
+        assert card == KEPT and line is None, step
+        was = ALL_MISSED.copy()
+        ALL_MISSED.update(weeks2)
+        try:
+            line, card = _week_line("repeated", step, "kept")
+        finally:
+            ALL_MISSED.clear()
+            ALL_MISSED.update(was)
+        assert (line, card) == ("Still with us from last week: keeping your pieces safe.", KEPT), step
+    # "Going better" next to another topic's "not yet" is two topics, left as is.
+    assert "going better" in _week_line("applied", "opening:white:e4", "not_yet")[0]

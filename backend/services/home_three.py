@@ -317,6 +317,8 @@ CAME_BACK_MIN_CHANCES = 2
 # must not contradict on the same topic, by what the week line would say
 # (coordinator, 14 Dec: never "came back" next to "kept"). "Not enough games
 # to tell yet" next to "going better" reads as a contradiction too.
+# "Came back" next to "kept" falls back whatever the topics: a student reads
+# the page as one voice (coordinator, 14 Dec).
 PLAN_CLASH = {"applied": frozenset({"not_yet", "no_chance"}), "repeated": frozenset({"kept"})}
 
 
@@ -435,7 +437,8 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
             if await _this_weeks_games_after_last_talk(db, user_id, doc.get("events") or [], now):
                 try:
                     plan_topic, plan_status = await _plan_last_week(db, user_id, now)
-                    clash = plan_topic == _game_topic(item["key"]) and plan_status in PLAN_CLASH[shown]
+                    clash = (plan_topic == _game_topic(item["key"]) and plan_status in PLAN_CLASH[shown]) \
+                        or (shown == "repeated" and plan_status == "kept")
                 except Exception as exc:                       # noqa: BLE001
                     # The card's verdict unread: say nothing either way
                     # rather than risk the opposite of it.
