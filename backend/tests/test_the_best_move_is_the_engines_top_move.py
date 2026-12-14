@@ -245,8 +245,11 @@ def test_pass_b_deepens_the_before_score_too(engine_script):
     })
     result = fast_eval_service.fast_eval(START, "e2e4")
     assert result["eval_before"] == 0.2, "the deep before-score is the one kept"
-    assert result["best_move"] == "d5", "and the deep search names the move"
+    assert result["engine_top_move"] == "d5", "and the deep search names the move"
     assert result["cp_loss"] == 5
+    # 5 centipawns is nothing at this rating, so the student is shown no
+    # better move -- but the deep search's choice is still on the record.
+    assert result["best_move"] == ""
 
 
 # ─── fast_eval_lines: THE SAME, FOR PLAY WITH COACH 2 ─────────────
@@ -285,8 +288,9 @@ def test_pwc2_pass_b_takes_score_line_and_move_from_one_search(engine_script):
     })
     result = fast_eval_lines.fast_eval(START, "e2e4")
     assert result["eval_before"] == 0.2
-    assert result["best_move"] == "d5"
-    assert result["line_best"] == ["d5", "Nc6"]
+    assert result["engine_top_move"] == "d5"
+    assert result["best_move"] == "", "5 centipawns is nothing to show"
+    assert result["line_best"] == []
     # The deep before-search happened exactly once, not once for the score and
     # once for the move.
     deep_before = [c for c in engine.calls
@@ -385,3 +389,180 @@ def test_an_unevaluated_move_is_never_called_strong():
         fast_eval_service._timeout_result(1.45),
     )
     assert signals["is_strong_move"] is False
+
+
+# ─── A BETTER MOVE ONLY WHEN THE MOVE COST SOMETHING ──────────────
+
+
+def test_a_costless_move_is_not_told_about_a_better_one(engine_script):
+    """On the tester's 10.Nxc3 the card said "Best: a3" over a move that lost
+    nothing: at that depth the engine preferred another move by a couple of
+    centipawns. Naming it tells the student their good move was not good."""
+    engine_script({
+        START: (1.45, ["c4"]),
+        _after(START, "e2e4"): (1.44, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+    assert result["move_quality"] == "good"
+    assert result["best_move"] == "", "nothing to show the student"
+    assert result["engine_top_move"] == "c4", "the engine's choice is still known"
+
+
+def test_a_move_that_did_cost_something_still_names_the_better_one(engine_script):
+    engine_script({
+        START: (1.45, ["c4"]),
+        _after(START, "e2e4"): (0.10, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+    assert result["move_quality"] != "good"
+    assert result["best_move"] == "c4"
+    assert result["engine_top_move"] == "c4"
+
+
+def test_what_counts_as_costing_something_is_the_students_own_band(engine_script):
+    """25 centipawns is nothing to an 800 and an inaccuracy to an 1900."""
+    for rating, shown in ((800, ""), (1900, "c4")):
+        engine_script({
+            START: (1.45, ["c4"]),
+            _after(START, "e2e4"): (1.20, ["e5"]),
+        })
+        result = fast_eval_service.fast_eval(START, "e2e4", None, rating)
+        assert result["best_move"] == shown, rating
+        assert result["engine_top_move"] == "c4", rating
+
+
+def test_pwc2_drops_the_line_with_the_move(engine_script):
+    engine_script({
+        START: (1.45, ["c4", "e5"]),
+        _after(START, "e2e4"): (1.44, ["e5"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert result["best_move"] == ""
+    assert result["line_best"] == []
+    assert result["line_played"] == ["e5"]
+
+
+def test_pwc2_keeps_the_line_when_there_is_a_move_to_show(engine_script):
+    engine_script({
+        START: (1.45, ["c4", "e5"]),
+        _after(START, "e2e4"): (0.10, ["e5"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert result["best_move"] == "c4"
+    assert result["line_best"] == ["c4", "e5"]
+
+
+def _critique_quality(eval_result, uci="a2a3", fen=START, cp_loss=4.0):
+    """Drive the route's own deviation-critique step over a real board."""
+    import chess
+    from routes.coach_play import quality_after_deviation_critique
+
+    board = chess.Board(fen)
+    move = chess.Move.from_uci(uci)
+    assert move in board.legal_moves
+    return quality_after_deviation_critique(board, move, eval_result, cp_loss, "good")
+
+
+def test_the_critique_still_sees_a_move_whose_card_names_none():
+    """Decision 1 blanks best_move on a move that cost nothing. The critique
+    exists for exactly that move, so it must not go blind with the card: it
+    reads the engine's own choice, which is still there."""
+    import chess
+    from routes.coach_play import quality_after_deviation_critique
+    from services import move_critique
+
+    cheap = {"move_quality": "good", "best_move": "", "engine_top_move": "e4"}
+    seen = {}
+    real = move_critique.classify_move
+
+    def spy(board, played, played_san, best_move, best_san, **kw):
+        seen["best_san"] = best_san
+        return real(board, played, played_san, best_move, best_san, **kw)
+
+    move_critique.classify_move = spy
+    try:
+        board = chess.Board(START)
+        quality_after_deviation_critique(
+            board, chess.Move.from_uci("a2a3"), cheap, 4.0, "good")
+    finally:
+        move_critique.classify_move = real
+    assert seen.get("best_san") == "e4", (
+        "the critique must still be handed the engine's move"
+    )
+
+
+def test_reading_only_the_student_facing_field_would_have_gone_blind():
+    """With engine_top_move taken away -- what the old read saw the moment
+    best_move went blank -- the critique is never consulted at all."""
+    import chess
+    from routes.coach_play import quality_after_deviation_critique
+    from services import move_critique
+
+    blinded = {"move_quality": "good", "best_move": "", "engine_top_move": ""}
+    calls = []
+    real = move_critique.classify_move
+    move_critique.classify_move = lambda *a, **k: calls.append(a) or real(*a, **k)
+    try:
+        quality_after_deviation_critique(
+            chess.Board(START), chess.Move.from_uci("a2a3"), blinded, 4.0, "good")
+    finally:
+        move_critique.classify_move = real
+    assert calls == []
+
+
+def test_the_two_floors_do_not_meet_so_the_upgrade_never_speaks():
+    """MEASURED 2026-12-14, and reported to the coordinator rather than
+    quietly fixed.
+
+    The upgrade only runs on a move graded "good", and the harshest band
+    stops calling a move good at 31 centipawns. move_critique returns a
+    gentle ON_PLAN_NUDGE for anything under 60 (commit 6f5fd57da,
+    2026-06-08, "don't classify sub-60cp moves as harsh deviations").
+    Between 31 and 59 there is no grade that is both "good" and eligible,
+    so the upgrade has been unreachable since that commit -- before
+    Decision 1, and still. This test fails the day either floor moves,
+    which is the day the upgrade comes back to life.
+    """
+    import chess
+    from routes.coach_play import quality_after_deviation_critique
+    from services.realtime_coaching_feedback import quality_for_loss
+
+    board = chess.Board(START)
+    move = chess.Move.from_uci("a2a3")
+    result = {"move_quality": "good", "best_move": "", "engine_top_move": "e4"}
+
+    reachable = [
+        (rating, cp)
+        for rating in (600, 800, 1000, 1200, 1400, 1600, 1900, 2200)
+        for cp in range(0, 400)
+        if quality_for_loss(cp, rating) == "good"
+        and quality_after_deviation_critique(
+            board, move, result, float(cp), "good") != "good"
+    ]
+    assert reachable == [], f"the upgrade became reachable again: {reachable}"
+
+
+def test_a_move_the_engine_itself_chose_is_not_critiqued():
+    on_plan = {"move_quality": "good", "best_move": "", "engine_top_move": "e4"}
+    assert _critique_quality(on_plan, uci="e2e4") == "good"
+
+
+def test_a_move_already_graded_is_left_alone():
+    graded = {"move_quality": "mistake", "best_move": "e4", "engine_top_move": "e4"}
+    import chess
+    from routes.coach_play import quality_after_deviation_critique
+
+    board = chess.Board(START)
+    assert quality_after_deviation_critique(
+        board, chess.Move.from_uci("a2a3"), graded, 120.0, "mistake") == "mistake"
+
+
+def test_an_unparsable_move_never_crashes_the_card():
+    nonsense = {"move_quality": "good", "best_move": "", "engine_top_move": "Qz9"}
+    assert _critique_quality(nonsense) == "good"
+
+
+def test_the_timeout_answer_names_no_move_either_way():
+    answer = fast_eval_service._timeout_result(1.0)
+    assert answer["best_move"] == ""
+    assert answer["engine_top_move"] == ""
