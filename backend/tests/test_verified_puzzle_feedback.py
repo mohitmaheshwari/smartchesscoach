@@ -159,3 +159,31 @@ def test_feedback_renderer_has_no_engine_model_or_network_dependency():
         "httpx.",
     )
     assert not [token for token in forbidden if token in source]
+
+
+# Tester, 14 Dec: after ...a6 the queen on d6 stayed attacked by Nb5, and the
+# drill said a6 left nothing to be won. ...a6 Nxd6 cxd6 wins the queen.
+QUEEN_LEFT = {
+    "fen": "r6k/ppp4p/1b1q1p2/1N3b1p/1P1p4/P4NPP/6PK/3R1R2 b - - 0 1",
+    "best_move_uci": "d6e7",
+    "verified_admission": {
+        "status": "specific",
+        "concept_id": "piece_safety.destination_safety_exact",
+    },
+}
+
+
+def test_a_piece_left_behind_is_named_not_called_safe():
+    result = feedback.build_verified_puzzle_retry_feedback(QUEEN_LEFT, "a7a6", primary_uci="d6e7")
+    assert result["why"].startswith("After a6, your queen on d6 can still be won.")
+    assert "does not leave" not in result["feedback"]
+    assert "keeps your" not in result["feedback"]
+
+
+def test_the_safe_line_is_said_only_when_nothing_can_be_won():
+    import chess
+
+    board = chess.Board(QUEEN_LEFT["fen"])
+    assert feedback.piece_left_to_be_won(board, chess.Move.from_uci("a7a6")) == ("queen", "d6")
+    # The queen stepping away leaves nothing to be won.
+    assert feedback.piece_left_to_be_won(board, chess.Move.from_uci("d6e7")) is None

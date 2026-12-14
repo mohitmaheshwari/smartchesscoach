@@ -162,7 +162,9 @@ def test_a_day_talk_leads_with_the_step_it_names():
     talk = {"day": True, "pick": "teach_new", "slot": "new"}
     h3.lead_on_page(today, talk)
     assert [a["slot"] for a in today["activities"] if a["lead"]] == ["new"]
-    assert h3.lesson_of_the_day(talk, today) == "Fork"            # its display name
+    # The card leads; the strip keeps this week's step (tester, 14 Dec: one
+    # page said two different things were being worked on).
+    assert h3.lesson_of_the_day(talk, today) == "leaving a piece where it can be taken"
 
 
 def test_with_no_talk_the_first_activity_leads():

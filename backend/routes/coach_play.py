@@ -408,6 +408,35 @@ def classify_move(eval_before: float, eval_after: float, user_color: str) -> str
         return "good"
 
 
+def decision_grades_played_move(item, move_index: int, played_uci: str) -> bool:
+    """Does this `coaching_decisions` row grade the move the student PLAYED?
+
+    `/evaluate-pending` pushes one row per (move_index, uci) -- its
+    `move_key`. A student who picks a piece up, sees the evaluation and puts
+    it back leaves a row at the same index for a move they never played.
+    Matching on move_index alone took the LAST row at that index, so the end
+    screen could report a move the student only considered: a clean played
+    move reading as an inaccuracy because the candidate beside it was one
+    (report_2026-12-14, "Retest after releases 96-98", game 90c6f085 -- 6.f4
+    and 7.Nf3 were both the engine's top move and both cards were clean, yet
+    the screen counted them as inaccuracies losing 0.3 and 0.2 pawns).
+
+    Two cases still match on the index alone, because there is nothing to
+    compare and leaving the move ungraded is the worse answer: a row written
+    before `move_key` existed, and a stored move that carries no `uci`.
+    """
+    if not isinstance(item, dict):
+        return False
+    if item.get("move_index") != move_index:
+        return False
+    if not played_uci:
+        return True
+    key = str(item.get("move_key") or "")
+    if ":" not in key:
+        return True
+    return key.rsplit(":", 1)[1].lower() == played_uci.lower()
+
+
 def quality_after_deviation_critique(board_before, move, eval_result, cp_loss_val, move_quality):
     """Upgrade a cheap-but-off-plan move from "good" to what it really is.
 
@@ -10261,6 +10290,12 @@ async def _unified_coach_turn(
             -1,
         )
         decisions = session_doc.get("coaching_decisions") or []
+        played_uci = ""
+        if 0 <= user_index < len(move_history):
+            played_uci = str(move_history[user_index].get("uci") or "").lower()
+
+        def _is_this_move(item) -> bool:
+            return decision_grades_played_move(item, user_index, played_uci)
 
         # The unified decision first -- it is the one the student's card was
         # written from. Failing that, ANY decision that graded this move,
@@ -10272,7 +10307,7 @@ async def _unified_coach_turn(
                 item
                 for item in reversed(decisions)
                 if item.get("source") == "pwc_unified_v1"
-                and item.get("move_index") == user_index
+                and _is_this_move(item)
                 and item.get("eval_valid")
             ),
             None,
@@ -10280,7 +10315,7 @@ async def _unified_coach_turn(
             (
                 item
                 for item in reversed(decisions)
-                if item.get("move_index") == user_index
+                if _is_this_move(item)
                 and item.get("eval_valid")
                 and item.get("move_quality")
             ),

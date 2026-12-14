@@ -115,3 +115,18 @@ def test_the_strip_keeps_this_weeks_step_when_the_line_only_points_at_the_fix():
     today = {"activities": [dict(FIX, lead=True)], "working_on": "leaving a piece where it can be taken"}
     talk = h2.day_talk({"pick": "look_back"}, today["activities"], with_button=False)
     assert h3.lesson_of_the_day(talk, today) == "leaving a piece where it can be taken"
+
+
+def test_a_new_idea_today_does_not_move_the_strip_off_this_weeks_step():
+    """Tester, 14 Dec: "working on Checkmate in one" above a plan saying
+    "Leaving a piece where it can be taken"."""
+    from services import home_three as h3
+
+    mate = {"slot": "new", "title": "Checkmate in one", "url": "/training/theme/theme-mateIn1", "lead": True}
+    today = {"activities": [dict(FIX), mate], "working_on": "leaving a piece where it can be taken"}
+    for pick in ("teach_new", "look_back"):
+        talk = h2.day_talk({"pick": pick}, today["activities"], with_button=False)
+        assert h3.lesson_of_the_day(talk, today) == "leaving a piece where it can be taken", pick
+    # With no week step, the day's step still names something.
+    talk = h2.day_talk({"pick": "teach_new"}, today["activities"], with_button=False)
+    assert h3.lesson_of_the_day(talk, {"activities": today["activities"]}) == "Checkmate in one"
