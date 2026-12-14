@@ -42,10 +42,10 @@ const STUDY = {
   outcome: "Black gives checkmate.",
 };
 
-async function render() {
+async function render(study = STUDY) {
   global.fetch = jest.fn((url) => Promise.resolve({
     ok: true,
-    json: () => Promise.resolve(String(url).includes("/attempt") ? { correct: true, answer_san: "Qxg2" } : STUDY),
+    json: () => Promise.resolve(String(url).includes("/attempt") ? { correct: true, answer_san: "Qxg2" } : study),
   }));
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -87,4 +87,44 @@ test("names every move of the idea, says what it does, draws what it attacks, an
   expect(host.textContent).not.toContain("That is the idea at work.");
   await click("study-idea-back");
   expect(host.querySelector('[data-testid="study-idea-note"]').textContent).toBe(STUDY.solution_steps[3].note);
+});
+
+
+// teaching_games.find_contrast + contrast_words, checked with Stockfish on the
+// Fried Liver line (5...Na5 instead of 5...Nxd5: 6.Nxf7 Kxf7 loses the knight).
+const CONTRAST = {
+  version: 1, fen: "r1bqkb1r/ppp2ppp/5n2/n2Pp1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 1 6",
+  before_fen: "r1bqkb1r/ppp2ppp/2n2n2/3Pp1N1/2B5/8/PPPP1PPP/RNBQK2R b KQkq - 0 5",
+  defence: "Na5", mistake: "Nxd5", idea: "Nxf7", reply: ["Kxf7", "Be2", "Qxd5"], material: "loses",
+  question: "Suppose Black had played Na5 instead of Nxd5. Would Nxf7 still work?",
+  answer: "No. After Na5, Nxf7 runs into Kxf7. It no longer wins. White would lose material.",
+  lesson: "It worked in the game only because Nxd5 allowed it. Before you play an idea, check what your opponent's last move changed.",
+};
+
+test("without an engine-checked contrast there is no 'When it fails' step", async () => {
+  const host = await render();
+  expect(host.querySelector('[data-testid="study-steps"]').textContent).not.toContain("When it fails");
+});
+
+test("after the idea, it asks whether the move still works after a better defence, then shows why not", async () => {
+  const host = await render({ ...STUDY, contrast: CONTRAST });
+  const click = async (id) => { await act(async () => { host.querySelector(`[data-testid="${id}"]`).click(); }); };
+  expect(host.querySelector('[data-testid="study-steps"]').textContent).toContain("When it fails");
+  await click("study-skip");
+  await click("board-move");
+  await click("study-to-idea");
+  for (let i = 0; i < STUDY.solution.length; i += 1) await click("study-idea-next");
+  await click("study-to-contrast");
+  expect(host.querySelector('[data-testid="study-step-3"]').dataset.state).toBe("current");
+  expect(host.querySelector('[data-testid="study-contrast-question"]').textContent).toBe(CONTRAST.question);
+  // Asked before anything is revealed: the board shows the defence, not the answer.
+  expect(host.querySelector('[data-testid="board"]').textContent).toBe(CONTRAST.fen);
+  expect(host.querySelector('[data-testid="study-contrast-answer"]')).toBeNull();
+  await click("study-contrast-fails");
+  expect(host.querySelector('[data-testid="study-contrast-answer"]').textContent).toContain("Right.");
+  expect(host.querySelector('[data-testid="study-contrast-answer"]').textContent).toContain(CONTRAST.answer);
+  for (let i = 0; i < 1 + CONTRAST.reply.length; i += 1) await click("study-contrast-next");
+  expect(host.querySelector('[data-testid="study-contrast-lesson"]').textContent).toBe(CONTRAST.lesson);
+  await click("study-to-game");
+  expect(host.querySelector('[data-testid="study-step-4"]').dataset.state).toBe("current");
 });

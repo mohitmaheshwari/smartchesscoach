@@ -282,3 +282,10 @@ def test_a_topic_outside_the_curriculum_writes_nothing_and_never_raises(monkeypa
     monkeypatch.setattr(cr, "record_once", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
     assert run(cm.record_learning_step(_DB(), "u1", "piece_safety", "lichess_puzzles:a", True, "x1")) == []
     assert run(cm.record_learning_step(_DB(), "u1", "theme-fork", "lichess_puzzles:a", True, "x1")) == []
+
+
+def test_study_page_answers_had_a_hint_so_they_are_help_not_independence():
+    assert cm.learning_steps([], "s1", True, at(0), assisted=True) == ["introduced", "practised_with_help"]
+    rows = [{"puzzle_id": f"lichess_puzzles:s{i}", "correct": True, "at": at(1), "topic": f"study-s{i}"} for i in range(4)]
+    st = cm.build_standings(cm.curriculum_map(), rows, {f"s{i}": "fork" for i in range(4)}, {}, {})
+    assert st["theme:fork"].state == StudentState.CAN_DO_WITH_HELP and st["theme:fork"].first_correct == 0

@@ -168,7 +168,9 @@ def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
         s.last_practised = a["at"]
         if s.established_at is None:
             days_before_alone.add(a["at"].date())
-        if not first:
+        if not first or a.get("assisted"):
+            # A retry follows a revealed answer; an assisted answer had the
+            # idea shown as a hint (the study page). Neither is his own work.
             continue
         s.first_tries += 1
         if ok:
@@ -379,6 +381,13 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
 ATTEMPTS_READ = 3000
 
 
+def is_assisted(topic: Any) -> bool:
+    """The study page shows the idea as a hint before he answers
+    (frontend/src/pages/StudyGame.jsx, "Hint: ..."), so its answers are
+    practice with help, never independent."""
+    return str(topic or "").startswith("study-")
+
+
 def idea_for_topic(topic: Any, study_ideas: Mapping[str, str]) -> Optional[str]:
     """A puzzle_attempts topic -> the idea it practised. "theme-<key>" is the
     idea's own drill; "study-<puzzle id>" is a real teaching game for one."""
@@ -413,7 +422,8 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
     for a in attempts:
         iid = idea_for_topic(a.get("topic"), study_ideas)
         if iid in ideas:
-            by_idea.setdefault(iid, []).append(a)
+            row = {**a, "assisted": True} if is_assisted(a.get("topic")) else a
+            by_idea.setdefault(iid, []).append(row)
     out: Dict[str, IdeaStanding] = {}
     for iid, idea in ideas.items():
         if idea.family == "tactic":
@@ -452,7 +462,7 @@ async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, 
 # Learning steps -> coach memory (services/coaching_relationship, one write)
 # --------------------------------------------------------------------------
 def learning_steps(earlier: Sequence[Mapping[str, Any]], puzzle_id: Any, correct: bool,
-                   at_: datetime) -> List[str]:
+                   at_: datetime, assisted: bool = False) -> List[str]:
     """The learning-step events one answer proves, given his EARLIER answers
     on the same idea ({puzzle_id, correct, at}).
 
@@ -460,14 +470,15 @@ def learning_steps(earlier: Sequence[Mapping[str, Any]], puzzle_id: Any, correct
       shown_independently  - right on the first try at a puzzle he never tried
       recalled             - the same, at least RECALL_AFTER after he first
                              did the idea alone
-      practised_with_help  - wrong, or right only on a puzzle whose answer he
-                             had already been shown
+      practised_with_help  - wrong, right only on a puzzle whose answer he
+                             had already been shown, or answered with the idea
+                             shown as a hint (`assisted`: the study page)
 
     Agreed with the coach-memory window: only a correct first answer with no
     reveal is ever sent as shown_independently or recalled."""
     steps = [] if earlier else ["introduced"]
     first_try = puzzle_id not in {a.get("puzzle_id") for a in earlier}
-    if not (first_try and correct):
+    if assisted or not (first_try and correct):
         return steps + ["practised_with_help"]
     before = standing_from_attempts(earlier)
     if before.established_at is not None and at_ - before.established_at >= RECALL_AFTER:
@@ -511,8 +522,8 @@ async def record_learning_step(db, user_id: str, topic: Any, puzzle_id: Any, cor
                 continue
             if r.get("at") is not None and r["at"].tzinfo is None:
                 r["at"] = r["at"].replace(tzinfo=timezone.utc)
-            earlier.append(r)
-        steps = learning_steps(earlier, puzzle_id, bool(correct), now)
+            earlier.append({**r, "assisted": True} if is_assisted(r.get("topic")) else r)
+        steps = learning_steps(earlier, puzzle_id, bool(correct), now, assisted=is_assisted(topic))
         ref = {"kind": "solve_attempt", "id": str(attempt_id)} if attempt_id else None
         for step in steps:
             await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "curriculum", ref=ref, now=now)
