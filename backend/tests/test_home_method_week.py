@@ -8,8 +8,9 @@ his answer, or explains the idea when no line is proved; decision_talk asks
 about his plan; training_game says how often we have looked at this, from
 coach memory, and ends only on a game.
 
-Week (services/home_three.week_line): "going better" only from games played
-after the topic's last talk; otherwise the "still with us" line.
+Week (services/home_three.week_line): "going better" only when this week's
+own games (coach memory's `this_week`) kept every chance and were played after
+the topic's last talk; otherwise the "still with us" line.
 """
 import asyncio
 import sys
@@ -182,13 +183,33 @@ def _topic(key, events, since):
             "watch": {"since": since}, "state": "monitoring"}
 
 
-def _line(events, since, games=()):
-    return asyncio.run(h3.week_line(_Db([_topic("piece_safety", events, since)], games),
-                                    "u1", now=NOW))
-
-
 def _advice(at):
     return {"type": "advice_given", "at": at, "surface": "home_2"}
+
+
+def _check(at, games, chances=1, handled=1, missed=0):
+    """One watch check, as coach memory writes it (b69b1c5c2)."""
+    return {"type": "reassessed", "at": at, "surface": "watch", "games": games,
+            "counts": {"new_chances": chances, "new_handled": handled, "new_missed": missed}}
+
+
+def _line(events, since, games=(), item=None):
+    """The week line. `item` stands in for coach memory's carry item in its
+    new shape (this_week, games_showed); without it the real week_carry
+    reads the events."""
+    db = _Db([_topic("piece_safety", events, since)], games)
+    if item is None:
+        return asyncio.run(h3.week_line(db, "u1", now=NOW))
+    was = cr.week_carry
+    cr.week_carry = lambda *_a, **_k: {"carry": [{"key": "piece_safety", "postponed": False, **item}]}
+    try:
+        return asyncio.run(h3.week_line(db, "u1", now=NOW))
+    finally:
+        cr.week_carry = was
+
+
+ALL_KEPT = {"weeks": 2, "games_showed": "applied", "this_week": {"chances": 2, "handled": 2, "missed": 0}}
+ALL_MISSED = {"weeks": 1, "games_showed": "repeated", "this_week": {"chances": 2, "handled": 0, "missed": 2}}
 
 
 def test_nothing_carried_means_no_line():
@@ -205,41 +226,67 @@ def test_the_first_week_with_nothing_shown_says_nothing():
     assert _line([_advice(start)], start) is None
 
 
-def test_going_better_only_from_games_played_after_the_last_talk():
+def test_going_better_when_this_weeks_games_were_all_kept_after_the_last_talk():
     talk = NOW - timedelta(days=10)
-    after = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=3)}]
-    events = [_advice(talk), {"type": "applied", "at": NOW - timedelta(days=2), "games": ["g5"]}]
-    assert _line(events, talk, after) == "Keeping your pieces safe is going better in your games this week."
+    played = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=3)}]
+    events = [_advice(talk), _check(NOW - timedelta(days=2), ["g5"])]
+    assert _line(events, talk, played, ALL_KEPT) == (
+        "Keeping your pieces safe is going better in your games this week.")
 
 
 def test_games_from_before_the_last_talk_give_the_still_with_us_line():
     talk = NOW - timedelta(days=10)
-    again = NOW - timedelta(days=4)                # talked again after the game
     played = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=6)}]
-    events = [_advice(talk), {"type": "applied", "at": NOW - timedelta(days=5), "games": ["g5"]},
-              {"type": "discussed", "at": again, "ref": {"kind": "game", "id": "g5:20"}}]
-    assert _line(events, talk, played) == "Still with us from last week: keeping your pieces safe."
+    events = [_advice(talk), _check(NOW - timedelta(days=5), ["g5"]),
+              {"type": "discussed", "at": NOW - timedelta(days=4), "ref": {"kind": "game", "id": "g5:20"}}]
+    assert _line(events, talk, played, ALL_KEPT) == "Still with us from last week: keeping your pieces safe."
 
 
-def test_old_evidence_is_not_this_week():
+def test_a_check_older_than_a_week_is_not_this_weeks_games():
     talk = NOW - timedelta(days=20)
     played = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=12)}]
-    events = [_advice(talk), {"type": "improving", "at": NOW - timedelta(days=11), "games": ["g5"]}]
-    assert _line(events, talk, played) == "Still with us from last week: keeping your pieces safe."
+    events = [_advice(talk), _check(NOW - timedelta(days=11), ["g5"])]
+    assert _line(events, talk, played, ALL_KEPT) == "Still with us from last week: keeping your pieces safe."
 
 
-def test_a_topic_that_came_back_says_so():
+def test_a_topic_whose_chances_were_all_missed_came_back():
     talk = NOW - timedelta(days=3)
     played = [{"game_id": "g6", "played_at_utc": NOW - timedelta(days=1)}]
-    events = [_advice(talk), {"type": "repeated", "at": NOW - timedelta(hours=20), "games": ["g6"]}]
-    assert _line(events, talk, played) == "Keeping your pieces safe came back in your games this week."
+    events = [_advice(talk), _check(NOW - timedelta(hours=20), ["g6"], 2, 0, 2)]
+    assert _line(events, talk, played, ALL_MISSED) == (
+        "Keeping your pieces safe came back in your games this week.")
+
+
+def test_a_mixed_week_or_no_chance_is_never_going_better():
+    talk = NOW - timedelta(days=10)
+    played = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=3)}]
+    events = [_advice(talk), _check(NOW - timedelta(days=2), ["g5"], 2, 1, 1)]
+    for shown, week in (("mixed", {"chances": 2, "handled": 1, "missed": 1}),
+                        ("no_chance", {"chances": 0, "handled": 0, "missed": 0})):
+        item = {"weeks": 2, "games_showed": shown, "this_week": week}
+        assert _line(events, talk, played, item) == "Still with us from last week: keeping your pieces safe."
+
+
+def test_the_old_verdict_applied_does_not_say_going_better():
+    """Coach-memory window, 14 Dec: the watch writes "applied" when ANY chance
+    since the advice was kept, so a week of misses still said it. Without
+    this week's own counts there is no "going better"."""
+    talk = NOW - timedelta(days=10)
+    played = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=3)}]
+    events = [_advice(talk),
+              {"type": "reassessed", "at": NOW - timedelta(days=2), "games": ["g5"],
+               "counts": {"chances": 6, "handled": 1, "missed": 5}},
+              {"type": "applied", "at": NOW - timedelta(days=2), "games": ["g5"]},
+              {"type": "repeated", "at": NOW - timedelta(days=2), "games": ["g5"]}]
+    assert _line(events, talk, played) == "Still with us from last week: keeping your pieces safe."
+    assert _line(events, talk, played, {"weeks": 2, "games_showed": "applied", "this_week": None}) == (
+        "Still with us from last week: keeping your pieces safe.")
 
 
 def test_the_week_line_has_no_digits_and_never_says_the_coaching_did_it():
     talk = NOW - timedelta(days=10)
-    after = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=3)}]
-    events = [_advice(talk), {"type": "applied", "at": NOW - timedelta(days=2), "games": ["g5"]}]
-    line = _line(events, talk, after)
+    played = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=3)}]
+    line = _line([_advice(talk), _check(NOW - timedelta(days=2), ["g5"])], talk, played, ALL_KEPT)
     assert not any(ch.isdigit() for ch in line)
     assert "because" not in line and "thanks" not in line.lower()
 

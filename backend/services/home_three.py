@@ -304,7 +304,6 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
 # What carries over from last week (coach memory's WEEK contract)
 # --------------------------------------------------------------------------
 _TALK_EVENTS = ("discussed", "advice_given")
-_GAME_EVIDENCE = ("repeated", "reopened", "applied", "improving")
 _A_WEEK = timedelta(days=7)
 
 
@@ -322,49 +321,50 @@ def carry_title(key: Any) -> Optional[str]:
     return OBJECTIVE_TITLES.get(key)
 
 
-def _last_of(events: Sequence[Mapping[str, Any]], kinds: Sequence[str]) -> Optional[Mapping[str, Any]]:
-    return next((e for e in reversed(list(events)) if e.get("type") in kinds), None)
-
-
 def _at(value: Any) -> Optional[datetime]:
     from services.coaching_relationship import _when
 
     return _when(value)
 
 
-async def _evidence_after_last_talk(db, user_id: str, events: Sequence[Mapping[str, Any]],
-                                    shown: str, now: datetime) -> bool:
-    """Did the games that showed this come after the topic's last talk, and
-    this week? (coordinator, 14 Dec: "going better" only from games played
-    after the last talk.) Every game the evidence names must be after it."""
-    evidence = _last_of(events, _GAME_EVIDENCE)
-    if not evidence or evidence.get("type") != shown:
-        return False
-    when = _at(evidence.get("at"))
-    if not when or now - when > _A_WEEK:
-        return False
-    talk = _last_of(events, _TALK_EVENTS)
-    talked = _at((talk or {}).get("at"))
-    ids = [str(g) for g in evidence.get("games") or [] if g]
+async def _this_weeks_games_after_last_talk(db, user_id: str, events: Sequence[Mapping[str, Any]],
+                                            now: datetime) -> bool:
+    """Were the games this week's checks read all played after the topic's
+    last talk? (coordinator, 14 Dec: "going better" only from games played
+    after the last talk.) The checks are the `reassessed` events of the last
+    7 days that found a chance in their new games: the same events coach
+    memory's `this_week` adds up."""
+    checks = [e for e in events if e.get("type") == "reassessed"
+              and int((e.get("counts") or {}).get("new_chances") or 0) > 0
+              and (_at(e.get("at")) or now - 2 * _A_WEEK) >= now - _A_WEEK]
+    ids = sorted({str(g) for e in checks for g in e.get("games") or [] if g})
     if not ids:
         return False
+    talk = next((e for e in reversed(list(events)) if e.get("type") in _TALK_EVENTS), None)
+    talked = _at((talk or {}).get("at"))
     if not talked:
         return True
     rows = await db.games.find({"user_id": user_id, "game_id": {"$in": ids}},
                                {"_id": 0, "played_at_utc": 1}).to_list(None)
     played = [_at(r.get("played_at_utc")) for r in rows]
-    return bool(played) and len(played) == len(ids) and all(p and p > talked for p in played)
+    return len(played) == len(ids) and all(p and p > talked for p in played)
 
 
 async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optional[str]:
     """One line about the first carried priority, or None.
 
-      better      "{Title} is going better in your games this week." -- only
-                  when that came from games played after the topic's last
-                  talk; never that the coaching caused it
-      came back   "{Title} came back in your games this week."
+      better      "{Title} is going better in your games this week." -- this
+                  week's games gave chances and every one was kept
+                  (games_showed "applied" from `this_week`), and those games
+                  were played after the topic's last talk. Never says the
+                  coaching caused it.
+      came back   "{Title} came back in your games this week." -- every
+                  chance this week was missed, same game rule
       still on    "Still with us from last week: {title}." -- two weeks or more
-    No numbers. A postponed topic is not carried onto the page."""
+    Only coach memory's `this_week` counts: its older `games_showed` came
+    from the watch verdict, which counts every chance since the advice, so it
+    said "applied" in a week of misses (coach-memory window, 14 Dec). No
+    numbers. A postponed topic is not carried onto the page."""
     from services import coaching_relationship as cr
 
     now = now or datetime.now(timezone.utc)
@@ -376,11 +376,11 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
         if not item or not title:
             return None
         small = title[:1].lower() + title[1:]
-        shown = item.get("games_showed")
-        if shown in _GAME_EVIDENCE:
+        shown = item.get("games_showed") if item.get("this_week") else None
+        if shown in ("applied", "repeated"):
             doc = next((t for t in topics if t.get("topic_key") == item["key"]), {})
-            if await _evidence_after_last_talk(db, user_id, doc.get("events") or [], shown, now):
-                if shown in ("applied", "improving"):
+            if await _this_weeks_games_after_last_talk(db, user_id, doc.get("events") or [], now):
+                if shown == "applied":
                     return f"{title} is going better in your games this week."
                 return f"{title} came back in your games this week."
     except Exception as exc:                                   # noqa: BLE001
