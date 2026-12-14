@@ -57,6 +57,12 @@ class _Cursor:
         self.docs = self.docs[:n]
         return self
 
+    def __aiter__(self):
+        async def gen():
+            for d in self.docs:
+                yield dict(d)
+        return gen()
+
     async def to_list(self, length=None):
         return [dict(d) for d in self.docs[:length] if True] if length else [dict(d) for d in self.docs]
 

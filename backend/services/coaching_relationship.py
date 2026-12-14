@@ -126,6 +126,21 @@ _SAME_AS = {"fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_t
             "missed_fork": "missed_tactic", "opponent_threats": "king_safety"}
 _NOT_INDEPENDENT_PLATFORMS = ("coach", "chessguru")
 
+# Where a game topic's knowledge evidence lives: its own learning events, plus
+# those of the curriculum lessons that teach the same chances chance_outcome
+# counts. missed_tactic's chances are a mate in one, a free piece, a fork or a
+# skewer, so knowing any of those four counts (coordinator, 14 Dec).
+_LESSONS_FOR = {
+    "missed_tactic": ("lesson:theme:mate_in_one", "lesson:theme:hanging_piece",
+                      "lesson:theme:fork", "lesson:theme:skewer"),
+    "fork": ("lesson:theme:fork",),
+    "missed_fork": ("lesson:theme:fork",),
+    "skewer": ("lesson:theme:skewer",),
+}
+# "Knows it": the idea was done alone (the curriculum's rule, which the
+# diagnostic follows too) or recalled later.
+KNOWS_EVENTS = ("shown_independently", "recalled")
+
 
 def valid_topic(topic_key: Any) -> bool:
     return isinstance(topic_key, str) and bool(_TOPIC_RX.match(topic_key))
@@ -415,11 +430,26 @@ def events_for_verdict(verdict: Mapping[str, Any], state: Optional[str]) -> List
 # --------------------------------------------------------------------------
 # Knowledge versus application, and changing the method
 # --------------------------------------------------------------------------
-def knows_but_not_applying(unassisted_correct: int, game_missed: int) -> bool:
-    """Shown in practice or the diagnostic without help at least twice, and
-    missed in real games at least twice: the coach asks why it was not seen,
-    and does not teach the idea again (master §18)."""
-    return unassisted_correct >= 2 and game_missed >= 2
+def knows_but_not_applying(knows: bool, game_missed: int) -> bool:
+    """Done alone in practice or the diagnostic (`knows_idea`), and missed in
+    real games at least twice: the coach asks why it was not seen, and does
+    not teach the idea again (master §18)."""
+    return bool(knows) and game_missed >= 2
+
+
+def lessons_for(topic_key: Any) -> Tuple[str, ...]:
+    key = str(topic_key or "")
+    return _LESSONS_FOR.get(key) or _LESSONS_FOR.get(_SAME_AS.get(key, key)) or ()
+
+
+def knows_idea(topic_key: Any, topics: Iterable[Mapping[str, Any]]) -> bool:
+    """Has he done this topic's idea alone? Read on the topic itself and on the
+    lessons that teach it (lessons_for): the curriculum writes its learning
+    events on "lesson:..." topics, never on the game topic."""
+    keys = {str(topic_key or "")} | set(lessons_for(topic_key))
+    return any(ev.get("type") in KNOWS_EVENTS
+               for doc in topics or [] if doc.get("topic_key") in keys
+               for ev in doc.get("events") or [])
 
 
 # Home's answer codes, grouped by what they tell the coach. Board-built answers
@@ -436,7 +466,7 @@ def answer_kind(answer: Optional[str]) -> Optional[str]:
     return None
 
 
-def next_method(*, answer: Optional[str], unassisted_correct: int, practice_missed: int,
+def next_method(*, answer: Optional[str], knows: bool, practice_missed: int,
                 game_missed: int, line_wrong: bool,
                 methods_given: Sequence[str]) -> str:
     """The next way to teach this topic (master §35, §53). Two students with
@@ -458,7 +488,7 @@ def next_method(*, answer: Optional[str], unassisted_correct: int, practice_miss
         choice = "play_out_the_line"
     elif kind == "intention":
         choice = "decision_talk"
-    elif knows_but_not_applying(unassisted_correct, game_missed):
+    elif knows_but_not_applying(knows, game_missed):
         choice = "own_game_positions"
     else:
         choice = "explain_idea"
@@ -805,6 +835,98 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
 
 
 # --------------------------------------------------------------------------
+# The diagnostic: a new student's first answers (routes/diagnostic.py)
+# --------------------------------------------------------------------------
+# Which topic a diagnostic concept's answer is evidence for. The tactic
+# concepts are curriculum lessons, so the diagnostic and the daily puzzles
+# speak about one idea; piece_safety and threat_response test the very thing
+# the game topic counts (destination_safety_exact, responded_to_threat).
+# calculation, opening, endgame and winning_technique have no topic and no
+# chance in games: nothing is written for them (coordinator, 14 Dec).
+_DIAGNOSTIC_TOPIC = {
+    "fork": "lesson:theme:fork",
+    "pin": "lesson:theme:pin",
+    "skewer": "lesson:theme:skewer",
+    "discovered_attack": "lesson:theme:discovered_attack",
+    "piece_safety": "piece_safety",
+    "threat_response": "king_safety",
+}
+# mate_patterns covers several lessons: the puzzle's own mate theme says which.
+# A named pattern first, then the mate's length. The pool draws mate_patterns
+# from mateIn1 and backRankMate (scripts/build_diagnostic_pool.py).
+_DIAGNOSTIC_MATE_THEMES = (
+    ("backRankMate", "lesson:theme:back_rank_mate"),
+    ("smotheredMate", "lesson:theme:smothered_mate"),
+    ("mateIn1", "lesson:theme:mate_in_one"),
+    ("mateIn2", "lesson:theme:mate_in_two"),
+)
+_DIAGNOSTIC_SURFACE = "diagnostic"
+
+
+def diagnostic_topic(concept: Any, themes: Optional[Sequence[str]] = None) -> Optional[str]:
+    if concept == "mate_patterns":
+        have = set(themes or ())
+        return next((topic for theme, topic in _DIAGNOSTIC_MATE_THEMES if theme in have), None)
+    return _DIAGNOSTIC_TOPIC.get(str(concept or ""))
+
+
+def diagnostic_correct(verdict: Any) -> Optional[bool]:
+    """A diagnostic answer is right only when graded UNDERSTOOD. PARTIAL is a
+    playable move that is not the idea; UNGRADED is our gap, not his answer."""
+    if verdict == "UNDERSTOOD":
+        return True
+    if verdict in ("PARTIAL", "MISSING"):
+        return False
+    return None
+
+
+async def diagnostic_answered(db, user_id: str, session: Mapping[str, Any],
+                              attempt: Mapping[str, Any],
+                              themes: Optional[Sequence[str]] = None) -> List[str]:
+    """Write the learning steps one finished diagnostic answer proves, by the
+    curriculum's own rule (curriculum_map.learning_steps): no special case
+    for the diagnostic. `session` is the session as it was BEFORE this answer
+    was pushed; `attempt` is the attempt just stored. Never raises; returns the
+    steps written."""
+    try:
+        from services.curriculum_map import learning_steps
+
+        topic = diagnostic_topic(attempt.get("concept"), themes)
+        correct = diagnostic_correct(attempt.get("verdict"))
+        at = _when(attempt.get("attempted_at"))
+        if not topic or correct is None or at is None:
+            return []
+        earlier_rows = [a for a in session.get("attempts") or []
+                        if diagnostic_correct(a.get("verdict")) is not None]
+        mate_ids = [a.get("puzzle_id") for a in earlier_rows if a.get("concept") == "mate_patterns"]
+        mate_themes: Dict[str, Sequence[str]] = {}
+        if mate_ids:
+            async for p in db.diagnostic_pool.find({"puzzle_id": {"$in": mate_ids}},
+                                                   {"_id": 0, "puzzle_id": 1, "themes": 1}):
+                mate_themes[p["puzzle_id"]] = p.get("themes") or []
+        earlier = [{"puzzle_id": a.get("puzzle_id"), "correct": diagnostic_correct(a.get("verdict")),
+                    "at": _when(a.get("attempted_at"))}
+                   for a in earlier_rows
+                   if diagnostic_topic(a.get("concept"), mate_themes.get(a.get("puzzle_id"))) == topic
+                   and _when(a.get("attempted_at"))]
+        steps = learning_steps(earlier, attempt.get("puzzle_id"), correct, at)
+        if "introduced" in steps:
+            # Introduced once per topic, whoever introduced it first.
+            doc = await db[COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
+                                                {"_id": 0, "events.type": 1})
+            if any(e.get("type") in LEARNING_EVENTS for e in (doc or {}).get("events") or []):
+                steps = [s for s in steps if s != "introduced"]
+        number = len(session.get("attempts") or []) + 1
+        ref = {"kind": "diagnostic_attempt", "id": f"{session.get('started_at') or 'session'}#{number}"}
+        for step in steps:
+            await record_once(db, user_id, topic, step, _DIAGNOSTIC_SURFACE, ref=ref, now=at)
+        return steps
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: diagnostic answer not kept (%s)", str(exc)[:160])
+        return []
+
+
+# --------------------------------------------------------------------------
 # Play with Coach: the practice game Home offered
 # --------------------------------------------------------------------------
 # A resigned game counts as practice done only after this many plies: a game
@@ -988,14 +1110,20 @@ async def lesson_look_backs_due(db, user_id: str, now: datetime, tz_name: Option
     return due
 
 
-def _method_for(doc: Optional[Mapping[str, Any]], verdict: Optional[Mapping[str, Any]]) -> str:
+# Picks that teach a game topic, so they carry a method. A good decision or
+# an applied habit is praise, not teaching.
+_METHOD_PICKS = ("follow_up_repeated", "new_concern", "teaching_moment", "objective_moment")
+
+
+def _method_for(key: Any, topics: Sequence[Mapping[str, Any]], game_missed: int) -> str:
+    doc = next((d for d in topics or [] if d.get("topic_key") == key), None)
     events = (doc or {}).get("events") or []
     answered = _last(events, ("responded",))
     return next_method(
         answer=(answered or {}).get("answer"),
-        unassisted_correct=sum(1 for e in events if e.get("type") in ("shown_independently", "recalled")),
+        knows=knows_idea(key, topics),
         practice_missed=sum(1 for e in events if e.get("type") == "practised_with_help"),
-        game_missed=int((verdict or {}).get("missed") or 0),
+        game_missed=int(game_missed or 0),
         line_wrong=False,
         methods_given=[str(e.get("method")) for e in events
                        if e.get("type") == "selected" and e.get("method")],
@@ -1088,7 +1216,14 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
                        look_back_due=await _due_or_none(db, user_id, now, tz_name, topics))
     key = pick.get("topic_key")
     doc = next((d for d in topics if d.get("topic_key") == key), None)
-    method = _method_for(doc, verdicts.get(key)) if pick["pick"] == "follow_up_repeated" else None
+    method = None
+    if key and pick["pick"] in _METHOD_PICKS and not str(key).startswith("lesson:"):
+        # Misses since the advice when the topic is watched; otherwise the
+        # misses in the new games, independent ones only, as the watch counts.
+        v = verdicts.get(key)
+        missed = int(v.get("missed") or 0) if v else sum(
+            1 for c in chances(key, new, rows) if c["independent"] and c["outcome"] == "missed")
+        method = _method_for(key, topics, missed)
     # The move the page will talk about: for a good decision that is `also`.
     talked = (pick.get("also") if pick["pick"] in ("good_decision", "follow_up_applied")
               and pick.get("also") else pick.get("moment")) or {}
