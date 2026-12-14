@@ -27,12 +27,18 @@ def set_db(database):
 
 
 @router.get("/talk")
-async def get_talk(request: Request, which: str = "", user: User = Depends(require_page_two)):
+async def get_talk(request: Request, which: str = "", tz: str = "",
+                   user: User = Depends(require_page_two)):
     if not which:
         # View-as reads the same pick and writes nothing into the student's
         # coach memory (GETs are not blocked by admin_view_as, POSTs are).
-        mine = await home_two_student.talk(
-            db, user.user_id, write=not getattr(request.state, "view_as", None))
+        store = not getattr(request.state, "view_as", None)
+        mine = await home_two_student.talk(db, user.user_id, write=store,
+                                           with_day=True, tz=tz or None)
+        if mine and mine.get("day") and not mine.get("turns"):
+            # No move to talk about: the same line Home 3 says, naming today's
+            # step, with its button (this page has no day card of its own).
+            mine = await _day_line(user.user_id, mine, tz or None, store)
         if mine:
             if not getattr(request.state, "view_as", None):   # an admin's look is not history
                 await coaching_relationship.home_presented(db, user.user_id, mine)
@@ -41,6 +47,15 @@ async def get_talk(request: Request, which: str = "", user: User = Depends(requi
         return {"conversation": home_talk.start(f"practice_{which or 'a'}")}
     except home_talk.CannotAnswer as exc:
         raise HTTPException(404, str(exc))
+
+
+async def _day_line(user_id: str, pick: Dict[str, Any], tz: Any, store: bool) -> Any:
+    from routes.home import coach_file_for
+    from services import home_three
+
+    file = await coach_file_for(user_id)
+    today = await home_three.day(db, user_id, tz, file, has_talk=False, store=store)
+    return home_two_student.day_talk(pick, today.get("activities") or [])
 
 
 @router.post("/talk/answer")
