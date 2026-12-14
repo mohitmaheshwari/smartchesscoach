@@ -299,8 +299,11 @@ def curriculum_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[s
     if due.get("reason_code") == "slipped":
         text = "This one slipped last time. One new position, to see where it stands."
     else:
-        when = due["first_practised"].strftime("%A") if due.get("first_practised") else "earlier"
-        text = f"You worked on this on {when}. One position you have not seen, to show it stuck."
+        first = due.get("first_practised")
+        # A weekday name is only clear inside the last week.
+        when = (f"on {first.strftime('%A')}" if first and (today - first.date()).days <= 6
+                else "more than a week ago")
+        text = f"You worked on this {when}. One position you have not seen, to show it stuck."
     return {"id": f"look:theme:{key}:{today.isoformat()}", "of": f"theme:{key}", "kind": "theme",
             "action": "puzzles", "title": f"Look back: {title}.", "text": text,
             "topic": f"theme-{key}", "count": 1, "reason_code": due.get("reason_code"),

@@ -233,3 +233,10 @@ def test_daily_theme_drill_skips_every_puzzle_he_tried_right_or_wrong():
         {"user_id": "u2", "puzzle_id": "lichess_puzzles:c", "correct": False}]))
     assert run(md._attempted_ids(db, "u1")) == {"lichess_puzzles:a", "lichess_puzzles:b"}
     assert run(md._solved_ids(db, "u1")) == {"lichess_puzzles:b"}
+
+
+def test_look_back_names_a_weekday_only_inside_the_last_week():
+    due = {"id": "theme:fork", "title": "Fork", "reason_code": "recall", "first_practised": at(10)}
+    assert "more than a week ago" in dp.curriculum_look_back(due, TODAY)["text"]
+    due["first_practised"] = at(3)
+    assert "on Friday" in dp.curriculum_look_back(due, TODAY)["text"]
