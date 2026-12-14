@@ -16,12 +16,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CheckCircle2, ChevronDown, Circle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Circle, Clock3 } from "lucide-react";
 
 import Layout from "@/components/Layout";
 import HomeConversation from "@/components/Home/conversation/HomeConversation";
 import { useTalkMemory } from "@/components/Home/conversation/coachMemory";
 import CoachPlanCard from "@/components/Home/CoachPlanCard";
+import { CoachLine } from "@/components/Home/BetweenGamesPanel";
 import LastGameCard from "@/components/Home/LastGameCard";
 import { API } from "@/App";
 import { playFrom } from "@/lib/coachFile";
@@ -379,6 +380,16 @@ export default function HomeThree({ user }) {
               <Fold title="Your last game" testid="home-three-last-game" startOpen={false} everywhere>
                 <LastGameCard withLesson={false} />
               </Fold>
+              {/* Home 1's "what to play" line, word for word, for a clock he
+                  still plays (coordinator, 14 Dec). Its behaviour line stays
+                  off: it names a habit other than the week's step. */}
+              {data.clock_advice?.headline && (
+                <div className="max-w-[52rem]">
+                  <Fold title="Before your next game" testid="home-three-clock" startOpen={false} everywhere>
+                    <CoachLine testId="home-three-clock-line" icon={Clock3} label="What to play" line={data.clock_advice} />
+                  </Fold>
+                </div>
+              )}
             </div>
           )}
         </div>

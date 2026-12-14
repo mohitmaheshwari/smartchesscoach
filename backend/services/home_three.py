@@ -292,6 +292,9 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
         # What carries over from last week, in one line (coach memory's WEEK
         # contract; reads only, so view-as is safe). None when nothing does.
         "week_line": await week_line(db, user_id),
+        # Home 1's "what to play" line, word for word, only for a clock he
+        # still plays. Home 1's behaviour line stays off (3f309e9fa).
+        "clock_advice": await clock_line(db, user_id),
         "view_as": not store,
         # The way in for a student who is still learning how the pieces move,
         # or who has no games yet: shown where Today would otherwise be empty
@@ -454,6 +457,52 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
     if int(item.get("weeks") or 1) >= 2:
         return f"Still with us from last week: {small}."
     return None
+
+
+# --------------------------------------------------------------------------
+# Which clock to play (Home 1's signed line, docs/home_behaviour_and_clock_scope.md)
+# --------------------------------------------------------------------------
+RECENT_CLOCK_GAMES = 10   # "a time control he really plays now" (coordinator, 14 Dec)
+
+
+def recent_clocks(rows: Sequence[Mapping[str, Any]], most: int = RECENT_CLOCK_GAMES) -> set:
+    """The clocks of his newest `most` games, as play_advice names them.
+    `rows` are play_advice.clock_rows: analysed, unanalysed and skipped games."""
+    from services.play_advice import clock_name
+
+    dated = [(r, _at(r.get("at"))) for r in rows]
+    dated = sorted((x for x in dated if x[1]), key=lambda x: x[1], reverse=True)[:most]
+    return {clock_name(*r["clock"]) for r, _ in dated}
+
+
+def clock_for_now(advice: Optional[Mapping[str, Any]], recent: set) -> Optional[Dict[str, Any]]:
+    """The advice as Home 1 says it, only when a clock it names is one of
+    his newest games' clocks: advice about a clock he left is not advice."""
+    if not advice or not advice.get("headline"):
+        return None
+    if not any(c in recent for c in advice.get("clocks") or []):
+        return None
+    return {"headline": advice["headline"], "detail": advice.get("detail")}
+
+
+async def clock_line(db, user_id: str) -> Optional[Dict[str, Any]]:
+    from services import play_advice as pa
+    from services import player_coach_file as pcf
+
+    try:
+        advice = (await pcf.home_lines(db, user_id)).get("clock_advice")
+        if not advice:
+            return None
+        games = await db.games.find({"user_id": user_id}, {"_id": 0, **{k: 1 for k in (
+            "game_id", "pgn", "result", "user_color", "game_outcome", "termination",
+            "played_at_utc", "is_analyzed")}}).sort("played_at_utc", -1) \
+            .limit(RECENT_CLOCK_GAMES).to_list(None)
+        skipped = await db.skipped_game_records.find({"user_id": user_id}, pcf._SKIPPED_FIELDS) \
+            .sort("played_at_utc", -1).limit(RECENT_CLOCK_GAMES).to_list(None)
+        return clock_for_now(advice, recent_clocks(pa.clock_rows(games, skipped)))
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("home_three: clock line unread (%s)", str(exc)[:160])
+        return None
 
 
 def lead_on_page(today: Dict[str, Any], conversation: Optional[Mapping[str, Any]]) -> None:
