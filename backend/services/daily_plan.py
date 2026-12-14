@@ -226,7 +226,10 @@ def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Op
     sid = str(pick.get("id") or "").split(":", 1)[-1]
     for c in lesson_candidates(rating, set()):
         if c["id"] == f"lesson:{sid}":
-            return {**c, "text": f"{pick['reason_text']} {c['text']}", "reason_code": pick.get("reason_code")}
+            # The lesson's own words already say "at your level": the level
+            # reason would only say it twice.
+            text = c["text"] if pick.get("reason_code") == "level" else f"{pick['reason_text']} {c['text']}"
+            return {**c, "text": text, "reason_code": pick.get("reason_code")}
     return None
 
 
