@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import chess
 
@@ -192,6 +192,34 @@ def evaluate_for_puzzle(
     return None
 
 
+def _played(board: Optional[chess.Board], san: str) -> Optional[chess.Board]:
+    """The position after `san`, or None when it cannot be played there."""
+    if board is None or not san:
+        return None
+    try:
+        after = board.copy()
+        after.push(after.parse_san(san))
+        return after
+    except Exception:                       # noqa: BLE001 - any bad SAN
+        return None
+
+
+def _run_to(board: chess.Board) -> List[str]:
+    """Squares the side to move can walk their king to. Read off the board."""
+    king = board.king(board.turn)
+    if king is None:
+        return []
+    return sorted({chess.square_name(m.to_square)
+                   for m in board.legal_moves if m.from_square == king})
+
+
+def _and_list(names: Sequence[str]) -> str:
+    names = list(names)
+    if len(names) <= 1:
+        return names[0] if names else ""
+    return f"{', '.join(names[:-1])} or {names[-1]}"
+
+
 def evaluate_user_response(
     *,
     user_move_san: str,
@@ -200,23 +228,70 @@ def evaluate_user_response(
     """Classify the user's response to an active puzzle. Generates the
     feedback text the sidebar will show.
 
+    Every sentence here about the board is checked against the board.
+    A student was told "Yes! Qe6+ is checkmate. Game-ending move." on
+    2026-12-14 when Qe6+ was not mate -- Black had Kh7, Kg5 and Rg6, and
+    Qh5# was the mate. The claim came from the pattern's NAME plus an
+    eval-tolerance membership test, and neither of those knows what is
+    on the board. "Checkmate" is now said only when python-chess says
+    is_checkmate() after the move the student actually played.
+
     Args:
       user_move_san: the move the user actually played (in SAN)
       puzzle: dict shape stored in coach_sessions.active_puzzle —
               must have keys 'expected_sans', 'near_miss_sans',
-              'reveal', 'pattern_type'.
+              'reveal', 'pattern_type'; 'armed_at_fen' is the position
+              the student moved in, and is what makes the check possible.
     """
     expected = list(puzzle.get("expected_sans") or [])
     near_miss = list(puzzle.get("near_miss_sans") or [])
     reveal = puzzle.get("reveal") or ""
     pattern = puzzle.get("pattern_type") or "puzzle"
 
+    fen = puzzle.get("armed_at_fen")
+    try:
+        board = chess.Board(fen) if fen else None
+    except ValueError:
+        board = None
+    after = _played(board, user_move_san)
+    is_mate = bool(after and after.is_checkmate())
+    is_check = bool(after and after.is_check())
+
+    if pattern == "mate_in_1":
+        mate_san = expected[0] if expected else None
+        if is_mate:
+            return PuzzleEvaluation(
+                outcome="solved", user_san=user_move_san, expected_sans=expected,
+                feedback_text=f"Yes — {user_move_san} is checkmate. That ends the game.",
+            )
+        if after is None:
+            # No position to check against (an old stored puzzle). Say the
+            # move was the one looked for, and claim nothing about mate.
+            if user_move_san in expected:
+                return PuzzleEvaluation(
+                    outcome="solved", user_san=user_move_san, expected_sans=expected,
+                    feedback_text=f"Yes — {user_move_san} was the move. {reveal}",
+                )
+        elif is_check:
+            # A check that is not mate: name where the king still goes.
+            runs = _run_to(after)
+            where = f" The king can still go to {_and_list(runs)}." if runs else ""
+            tail = f" {mate_san} was the mate." if mate_san else ""
+            return PuzzleEvaluation(
+                outcome="close", user_san=user_move_san, expected_sans=expected,
+                feedback_text=f"Close — {user_move_san} is check, not mate.{where}{tail}",
+            )
+        # `reveal` already names the mate and why it is mate, so saying it
+        # again here would be the same sentence twice.
+        tail = reveal or (f"{mate_san} was mate." if mate_san else "")
+        return PuzzleEvaluation(
+            outcome="missed", user_san=user_move_san, expected_sans=expected,
+            feedback_text=f"Not this time — {tail}".strip(),
+        )
+
     if user_move_san in expected:
         # Solved — celebrate concretely
-        if pattern == "mate_in_1":
-            text = f"Yes! {user_move_san} is checkmate. Game-ending move."
-        else:
-            text = f"Yes! {user_move_san} is the punishment. {reveal.split(' — ', 1)[-1] if ' — ' in reveal else reveal}"
+        text = f"Yes! {user_move_san} is the punishment. {reveal.split(' — ', 1)[-1] if ' — ' in reveal else reveal}"
         return PuzzleEvaluation(
             outcome="solved",
             user_san=user_move_san,
@@ -268,6 +343,24 @@ def _detect_mate_in_1(
         return None
     if not b.is_checkmate():
         return None
+
+    # What counts as solved here is mate, and nothing else. The caller's
+    # expected_sans comes from an eval tolerance, and a move can sit within
+    # 30cp of mate without being mate at all -- that is how "Qe6+ is
+    # checkmate" reached a student on 2026-12-14. Read the mates off the
+    # board instead, and let the checks that are not mate be the near miss.
+    mates, checks = [], []
+    for move in board_after_coach.legal_moves:
+        reply = board_after_coach.copy()
+        reply.push(move)
+        if reply.is_checkmate():
+            mates.append(board_after_coach.san(move))
+        elif reply.is_check():
+            checks.append(board_after_coach.san(move))
+    if not mates:                                  # cannot happen; proven above
+        return None
+    best_first = sorted(mates, key=lambda s: s != best_user_san)
+    expected_sans, near_miss_sans = best_first, checks
 
     # Build observation: describe coach king's predicament
     coach_king_sq = board_after_coach.king(not user_color)

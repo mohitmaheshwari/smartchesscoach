@@ -304,10 +304,37 @@ class _Collection:
         return _Cursor(self._rows)
 
 
+class _Analyses:
+    """game_analyses: what the game review says about each move."""
+    def __init__(self, by_game, cards=None):
+        self._by_game = by_game
+        self._cards = cards or {}
+
+    async def find_one(self, query, *_args, **_kwargs):
+        moves = self._by_game.get(query.get("game_id"))
+        if moves is None:
+            return None
+        doc = {"stockfish_analysis": {"move_evaluations": moves}}
+        if query.get("game_id") in self._cards:
+            doc["decryption_v5_data"] = self._cards[query.get("game_id")]
+        return doc
+
+
+class _Games:
+    def __init__(self, by_id):
+        self._by_id = by_id
+
+    async def find_one(self, query, *_args, **_kwargs):
+        return self._by_id.get(query.get("game_id"))
+
+
 class _Db:
-    def __init__(self, observations, attempts=()):
+    def __init__(self, observations, attempts=(), analyses=None, cards=None,
+                 games=None):
         self.move_observations = _Collection(list(observations))
         self.training_solve_attempts = _Collection(list(attempts))
+        self.game_analyses = _Analyses(dict(analyses or {}), cards)
+        self.games = _Games(dict(games or {}))
 
 
 def _ds_row(game_id="g1", move_number=17):
@@ -702,11 +729,129 @@ async def test_a_good_decision_is_named_with_the_actual_move():
                                      "moved_piece": "rook",
                                      "destination": "e3"},
     }
-    db = _Db([row])
+    db = _Db([row], analyses={"g4": [
+        {"fen_before": PIECE_SAFETY_FEN, "evaluation": "best", "cp_loss": 0}]})
     out = await recent_strengths(db, "user_x", limit=1)
     assert out, "a real successful decision should be appreciated"
     assert "Re3" in out[0]["text"] or "rook on e3" in out[0]["text"]
     assert out[0]["source"]["game_id"] == "g4"
+
+
+# 14 Dec 2026, the tester: four pages said "in that game you found Kf3 at the
+# moment it mattered". 42.Kf3 left the rook on d2 to the king on c3, and the
+# review card for it says blunder.
+KF3_FEN = "3r4/ppp5/8/8/3p4/2k3K1/P2R4/8 w - - 4 42"
+
+
+def _kf3_row(**extra):
+    return {"fen_before": KF3_FEN, "move_san": "Kf3", "move_uci": "g3f3",
+            "game_id": "galsanje", "move_number": 42,
+            "found_best_in_critical": True, **extra}
+
+
+@pytest.mark.asyncio
+async def test_a_move_the_review_calls_a_blunder_is_never_praised():
+    db = _Db([_kf3_row()], analyses={"galsanje": [
+        {"fen_before": KF3_FEN, "evaluation": "blunder", "cp_loss": 900}]})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+
+
+@pytest.mark.asyncio
+async def test_a_move_whose_own_grade_was_bad_is_never_praised():
+    db = _Db([_kf3_row(execution_quality="inaccuracy", cp_loss=223)],
+             analyses={"galsanje": [
+                 {"fen_before": KF3_FEN, "evaluation": "best", "cp_loss": 0}]})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+
+
+@pytest.mark.asyncio
+async def test_praise_nobody_could_check_is_not_said():
+    assert await recent_strengths(_Db([_kf3_row()]), "user_x", limit=3) == []
+
+
+# Release 72 still praised Kf3 on live: the stored grade passed while the
+# review card said "Kf3??". The card has the last word.
+@pytest.mark.asyncio
+async def test_praise_agrees_with_the_grade_on_the_review_card():
+    stored = {"galsanje": [
+        {"fen_before": KF3_FEN, "evaluation": "good", "cp_loss": 0,
+         "eval_before": -300, "eval_after": -300, "move": "Kf3"}]}
+    card = {"fen_before": KF3_FEN, "is_user_move": True, "severity": "blunder",
+            "severity_canonical": "blunder"}
+    db = _Db([_kf3_row()], analyses=stored, cards={"galsanje": [card]})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+    card = {**card, "severity": "good", "severity_canonical": "good"}
+    db = _Db([_kf3_row()], analyses=stored, cards={"galsanje": [card]})
+    assert await recent_strengths(db, "user_x", limit=3), \
+        "a move the card calls good keeps its praise"
+
+
+@pytest.mark.asyncio
+async def test_before_the_review_is_built_its_grader_decides():
+    """Walking into mate is a blunder even when the drop reads as nothing."""
+    db = _Db([_kf3_row()], analyses={"galsanje": [
+        {"fen_before": KF3_FEN, "evaluation": "best", "cp_loss": 0,
+         "eval_before": -800, "eval_after": -100000, "best_move": "Rf2",
+         "move": "Kf3"}]})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+
+
+@pytest.mark.asyncio
+async def test_a_move_in_a_long_lost_game_is_not_praised():
+    db = _Db([_kf3_row()], analyses={"galsanje": [
+        {"fen_before": KF3_FEN, "evaluation": "best", "cp_loss": 0,
+         "eval_before": -1000, "eval_after": -1000, "best_move": "Rf2",
+         "move": "Kf3"}]})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+
+
+@pytest.mark.asyncio
+async def test_a_true_best_move_is_still_praised_before_the_review_is_built():
+    row = {"fen_before": PIECE_SAFETY_FEN, "move_san": "Re3", "move_uci": "f3e3",
+           "game_id": "g4", "move_number": 17,
+           "destination_safety_exact": {"outcome": "handled",
+                                        "moved_piece": "rook",
+                                        "destination": "e3"}}
+    db = _Db([row], analyses={"g4": [
+        {"fen_before": PIECE_SAFETY_FEN, "evaluation": "best", "cp_loss": 0,
+         "eval_before": 40, "eval_after": 40, "best_move": "Re3", "move": "Re3"}]})
+    assert await recent_strengths(db, "user_x", limit=1)
+
+
+@pytest.mark.asyncio
+async def test_a_move_from_a_variant_game_is_never_praised():
+    """15 Dec 2026: every page praised Rxe3 from a Racing Kings game."""
+    row = {"fen_before": PIECE_SAFETY_FEN, "move_san": "Re3", "move_uci": "f3e3",
+           "game_id": "rk1", "move_number": 17,
+           "destination_safety_exact": {"outcome": "handled",
+                                        "moved_piece": "rook",
+                                        "destination": "e3"}}
+    analyses = {"rk1": [{"fen_before": PIECE_SAFETY_FEN, "evaluation": "best",
+                         "cp_loss": 0, "eval_before": 40, "eval_after": 40,
+                         "best_move": "Re3", "move": "Re3"}]}
+    racing = {"pgn": '[Event "Rated game"]\n[Variant "Racing Kings"]\n\n1. Be3 Be4 *'}
+    db = _Db([row], analyses=analyses, games={"rk1": racing})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+    labelled = {"opening": "Racing Kings - None", "pgn": ""}
+    db = _Db([row], analyses=analyses, games={"rk1": labelled})
+    assert await recent_strengths(db, "user_x", limit=3) == []
+    standard = {"pgn": '[Event "Rated game"]\n\n1. e4 e5 *'}
+    db = _Db([row], analyses=analyses, games={"rk1": standard})
+    assert await recent_strengths(db, "user_x", limit=3)
+
+
+@pytest.mark.asyncio
+async def test_the_review_is_matched_on_the_board_not_the_move_counters():
+    from services.objective_practice import engine_agrees_it_was_good
+    other_counters = KF3_FEN.rsplit(" ", 2)[0] + " 0 1"
+    db = _Db([], analyses={"galsanje": [
+        {"fen_before": other_counters, "evaluation": "good", "cp_loss": 20},
+        {"fen_before": KF3_FEN, "evaluation": "good", "cp_loss": 20,
+         "is_opponent_move": True}]})
+    assert await engine_agrees_it_was_good(db, _kf3_row()) is True
+    db = _Db([], analyses={"galsanje": [
+        {"fen_before": KF3_FEN, "evaluation": "excellent", "cp_loss": 60}]})
+    assert await engine_agrees_it_was_good(db, _kf3_row()) is False
 
 
 def test_strengths_carry_no_score_and_no_threshold():

@@ -1310,8 +1310,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   if (loading) return (
     <div className="flex flex-col items-center justify-center h-96" data-testid="decryption-loading">
       <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
-      <span className="mt-3 text-gray-500 dark:text-zinc-400">Your coach is analyzing every move...</span>
-      <span className="mt-1 text-gray-400 text-sm">This takes about 45 seconds for V5 analysis</span>
+      <span className="mt-3 text-gray-500 dark:text-zinc-400">Your coach is going through every move...</span>
+      <span className="mt-1 text-gray-400 text-sm">This can take a minute the first time.</span>
     </div>
   );
 

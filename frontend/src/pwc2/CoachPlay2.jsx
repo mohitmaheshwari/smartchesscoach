@@ -47,7 +47,6 @@ import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
 import PredictMovePanel from "@/components/coach/PredictMovePanel";
 import RateMovePanel from "@/components/coach/RateMovePanel";
-import SessionReflectionCard from "@/components/coach/SessionReflectionCard";
 import "@/styles/pwc-theme.css";
 import "./pwc-room.css";
 
@@ -337,11 +336,6 @@ const CoachPlay = ({ user }) => {
   const [summary, setSummary] = useState(null);
   const [cprResult, setCprResult] = useState(null);
   const [playerIdentity, setPlayerIdentity] = useState(null);
-  const [sessionReflection, setSessionReflection] = useState(null);
-
-  useLayoutEffect(() => {
-    setSessionReflection(null);
-  }, [session?.session_id]);
 
   // ─── Resync on tab becoming visible again ────────────────────────────
   // Long-running tabs can have their poll timers throttled or their SSE
@@ -1475,31 +1469,6 @@ const CoachPlay = ({ user }) => {
     practiceGradedRef.current = false;
     practiceWarnedRef.current = false;
   }, []);
-
-  // Compute session reflection when game ends (Phase 1, 2026-07-09)
-  useEffect(() => {
-    const sessionId = session?.session_id;
-    if (unifiedExperience || !gameOver || !gameResult || !sessionId) return;
-
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const response = await fetch(`${API}/coach/play/session-reflection/${sessionId}`, {
-          credentials: "include",
-          signal: controller.signal,
-        });
-
-        if (response.ok && !controller.signal.aborted) {
-          const data = await response.json();
-          if (!controller.signal.aborted) setSessionReflection(data.reflection);
-        }
-      } catch (e) {
-        if (e.name !== "AbortError") console.warn("Failed to compute session reflection:", e);
-        // Reflection is nice-to-have, don't break the game
-      }
-    })();
-    return () => controller.abort();
-  }, [gameOver, gameResult, session?.session_id, unifiedExperience]);
 
   // Keyboard arrow navigation — browse through move history
   const [browseIndex, setBrowseIndex] = useState(-1); // -1 = live position
@@ -4372,7 +4341,6 @@ const CoachPlay = ({ user }) => {
     setGameStarted(false);
     setGameOver(false);
     setGameResult(null);
-    setSessionReflection(null);
     setSummary(null);
     setCprResult(null);
     setPlayerIdentity(null);
@@ -4914,6 +4882,7 @@ const CoachPlay = ({ user }) => {
           />
         ) : (
         <CoachPlaySidebar
+          user={user}
           session={session}
           practiceVerdict={practiceVerdict}
           practiceObjective={practiceMode ? practicePosition : null}
@@ -5064,18 +5033,6 @@ const CoachPlay = ({ user }) => {
         />
       )}
 
-      {/* Session Goal Reflection Card (Phase 1, 2026-07-09) */}
-      {!unifiedExperience && sessionReflection && (
-        <SessionReflectionCard
-          sessionId={session?.session_id}
-          reflection={sessionReflection}
-          onClose={() => {
-            setSessionReflection(null);
-            setGameResult(null);
-            setGameOver(false);
-          }}
-        />
-      )}
     </Layout>
   );
 };
