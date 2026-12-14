@@ -211,14 +211,21 @@ def mating_moves(board: chess.Board) -> List[chess.Move]:
 def free_piece_captures(board: chess.Board) -> List[chess.Move]:
     """Captures of a knight or bigger that keep at least that piece's whole
     worth against every reply, recaptures and x-rays included (nets_at_least).
-    Biggest piece first."""
+    Biggest piece first.
+
+    A capture that is also checkmate is left out: the lesson there is the
+    mate, and calling it "free" teaches the wrong idea. It belongs to
+    mating_moves."""
     from services.caption_facts import PIECE_VALUE_CP
+    mates = set(mating_moves(board))
     out = []
     for m in board.legal_moves:
         if not board.is_capture(m) or board.is_en_passant(m):
             continue
         victim = board.piece_at(m.to_square)
         if victim is None or victim.piece_type in (chess.PAWN, chess.KING):
+            continue
+        if m in mates:
             continue
         if nets_at_least(board, m, PIECE_VALUE_CP[victim.piece_type]):
             out.append(m)
@@ -244,8 +251,6 @@ def free_piece_sentence(board: chess.Board, move: chess.Move) -> str:
     sq = chess.square_name(move.to_square)
     after = board.copy(stack=False)
     after.push(move)
-    if after.is_checkmate():
-        return f"Your {piece} takes the {victim} on {sq}, and it's checkmate."
     if any(r.to_square == move.to_square for r in after.legal_moves):
         return f"Your {piece} takes the {victim} on {sq}. Even if they take back, you come out ahead."
     return f"Your {piece} takes the {victim} on {sq}, and nothing can take it back."
