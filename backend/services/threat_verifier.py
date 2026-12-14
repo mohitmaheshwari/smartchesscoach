@@ -23,7 +23,7 @@ these post-hoc; this module catches them at emit-time.
 from __future__ import annotations
 
 import logging
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Iterator, Optional
 
 import chess
@@ -55,11 +55,22 @@ def verifier_engine() -> Iterator[Optional[chess.engine.SimpleEngine]]:
     """
     try:
         from services.engine_pool import warm_engine_scope
+        from services.fast_eval_service import EnginePoolBusy
     except Exception as exc:  # pragma: no cover - import guard
         logger.warning(f"[threat_verifier] engine pool unavailable ({exc})")
         yield None
         return
-    with warm_engine_scope(full_strength=True) as engine:
+
+    stack = ExitStack()
+    try:
+        engine = stack.enter_context(warm_engine_scope(full_strength=True))
+    except EnginePoolBusy as exc:
+        # Every engine is busy. A verification is the cheapest thing to drop:
+        # both callers read None as "cannot verify, trust the static check".
+        logger.info(f"[threat_verifier] skipped, pool busy ({exc})")
+        yield None
+        return
+    with stack:  # hands the engine back, body exception or not
         yield engine
 
 # Material values in centipawns — match move_comparison.PIECE_VALUES * 100

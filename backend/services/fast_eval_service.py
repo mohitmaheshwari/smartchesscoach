@@ -68,6 +68,31 @@ _POOL_SIZE = max(1, int(os.getenv("FAST_EVAL_ENGINES") or 0)
 # patched _get_engine is never pushed into the real pool.
 _POOL_MARK = "_fast_eval_pooled"
 
+# How long a caller waits for a busy pool before giving up. Waiting for ever
+# was the first version, and it had one way to hang that no code review of the
+# borrowers can rule out: an engine that WEDGES is never handed back, because a
+# hang raises nothing for `broken=True` to catch. Enough wedges and every
+# student waits for ever. Five seconds is longer than any legitimate single
+# card (measured p50 2.7s at eight simultaneous callers) and short enough that a
+# wedge surfaces as one honest "not evaluated" instead of a dead page.
+_POOL_WAIT_S = float(os.getenv("FAST_EVAL_ENGINE_WAIT_S") or 5.0)
+
+
+class EnginePoolBusy(RuntimeError):
+    """No engine came free in time. Every caller already treats a failure here
+    as 'cannot evaluate' -- an honest stub, a quiet verifier, or the coach's
+    own private-engine fallback."""
+
+
+# A thread that already holds an engine gets the SAME one back if it borrows
+# again, instead of queueing behind itself. No borrower nests today -- every
+# `with warm_engine_scope` body was read, the only one that calls out
+# (coach_blunder_guard.select_sound_coach_move) does not borrow, and no body
+# holds an engine across an `await` -- but a future call site that nests would
+# otherwise deadlock the whole site, and one thread cannot run two searches at
+# once, so sharing within a thread is safe where sharing across threads is not.
+_held = threading.local()
+
 
 def _spawn_engine() -> chess.engine.SimpleEngine:
     """Start one Stockfish, configured exactly as the single engine was."""
@@ -94,26 +119,46 @@ def _get_engine() -> chess.engine.SimpleEngine:
     it is on loan until _release_engine takes it back.
     """
     global _engines_made
+
+    # Already holding one on this thread? Lend it again rather than queue
+    # behind ourselves. See the _held comment above.
+    if getattr(_held, "engine", None) is not None:
+        _held.depth += 1
+        return _held.engine
+
+    engine = None
     try:
-        return _engine_pool.get_nowait()
+        engine = _engine_pool.get_nowait()
     except queue.Empty:
         pass
 
-    with _engine_lock:
-        room = _engines_made < _POOL_SIZE
+    if engine is None:
+        with _engine_lock:
+            room = _engines_made < _POOL_SIZE
+            if room:
+                _engines_made += 1
         if room:
-            _engines_made += 1
-    if room:
-        try:
-            return _spawn_engine()
-        except Exception:
-            with _engine_lock:
-                _engines_made -= 1
-            raise
+            try:
+                engine = _spawn_engine()
+            except Exception:
+                with _engine_lock:
+                    _engines_made -= 1
+                raise
+        else:
+            # Every engine is busy. Waiting here is the honest cost: the caller
+            # queues for a whole engine instead of interleaving commands into
+            # one. It gives up rather than waiting for ever -- see _POOL_WAIT_S.
+            try:
+                engine = _engine_pool.get(timeout=_POOL_WAIT_S)
+            except queue.Empty:
+                raise EnginePoolBusy(
+                    f"no Stockfish free after {_POOL_WAIT_S:.0f}s "
+                    f"({_POOL_SIZE} in the pool)"
+                ) from None
 
-    # Every engine is busy. Waiting here is the honest cost: the caller
-    # queues for a whole engine instead of interleaving commands into one.
-    return _engine_pool.get()
+    _held.engine = engine
+    _held.depth = 1
+    return engine
 
 
 def _release_engine(engine, broken: bool = False) -> None:
@@ -124,13 +169,35 @@ def _release_engine(engine, broken: bool = False) -> None:
     restarted on EngineTerminatedError, so a corrupted protocol -- which
     raises plain InvalidStateError -- was returned to service and poisoned
     every later call for the life of the process.
+
+    A thread that borrowed the same engine more than once gives it back on the
+    OUTERMOST release only, so an inner borrower cannot hand away an engine the
+    outer one is still using. `broken` from any depth still discards it.
     """
     global _engines_made
     if not getattr(engine, _POOL_MARK, False):
         return  # not ours (a test's scripted engine); nothing to give back
+
+    if getattr(_held, "engine", None) is engine:
+        _held.depth = getattr(_held, "depth", 1) - 1
+        if broken:
+            _held.depth = 0  # nobody may keep using an engine we are killing
+        if _held.depth > 0:
+            return
+        _held.engine = None
+
     if not broken:
         _engine_pool.put(engine)
         return
+
+    # Unmark it BEFORE killing it, so any later release of the same object --
+    # an outer borrower finishing after an inner one broke, or a plain double
+    # release -- reads it as "not ours" and cannot put a dead engine back into
+    # the pool for the next student.
+    try:
+        setattr(engine, _POOL_MARK, False)
+    except Exception:  # pragma: no cover
+        pass
     with _engine_lock:
         _engines_made -= 1
     try:
@@ -159,6 +226,10 @@ def _restart_engine():
             dead = _engine_pool.get_nowait()
         except queue.Empty:
             break
+        try:
+            setattr(dead, _POOL_MARK, False)  # cannot be re-pooled once killed
+        except Exception:  # pragma: no cover
+            pass
         with _engine_lock:
             _engines_made -= 1
         try:
