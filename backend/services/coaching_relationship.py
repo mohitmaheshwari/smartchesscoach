@@ -1458,8 +1458,20 @@ def line_not_finished(rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]
     tactic_opportunity.MIN_COACHABLE_CP_LOSS). Same line: the forking piece
     is still on its square and attacks the piece left on the board.
 
+    Not "didn't collect": a capture by the forking piece itself, which took
+    one of the pieces it attacked (just not a free one).
+
     Every input is a stored field of move_observations; the board is only
-    read to check that square. Returns one hit per unfinished line."""
+    read to check that square. Returns one hit per unfinished line.
+
+    PARKED, unwired (coordinator, 14 Dec: under 1 hit per 100 games). Measured
+    on public Lichess games (2013-01, both players 1500 or under, Stockfish
+    depth 14), read by hand: 20 hits in 966 games, 10 real, 8 false, 2
+    borderline. Six of the false ones named a capture that was itself bad (the
+    engine's best was something else); that check needs the next move's
+    engine best, which move_observations does not store. With it and the rule
+    above: 9 hits in 966 games (0.9 per 100), 8 real, 1 borderline.
+    COACH_MEMORY_FOLLOWUP.md has the list."""
     import chess
 
     by_ply = {(str(r.get("game_id")), r.get("ply")): r for r in rows or []
@@ -1486,6 +1498,12 @@ def line_not_finished(rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]
             continue
         if piece is None or piece.color != mover:
             continue
+        try:
+            played = chess.Move.from_uci(str(nxt.get("move_uci")))
+        except (ValueError, TypeError):
+            played = None
+        if played and played.from_square == square and board.piece_at(played.to_square):
+            continue                     # he took one of the fork's pieces: collected
         reach = board.attacks(square)
         collect = [c for c in free.get("chances") or []
                    if chess.Move.from_uci(c).to_square in reach]

@@ -72,3 +72,16 @@ def test_diagnostic_line_wrong():
     assert not cr.diagnostic_line_wrong({"step_verdicts": ["MISSING"]})
     assert not cr.diagnostic_line_wrong({"step_verdicts": None, "verdict": "MISSING"})
     assert not cr.diagnostic_line_wrong({"step_verdicts": ["PARTIAL", "MISSING"]})
+
+
+def test_taking_another_of_the_forks_pieces_is_collecting():
+    """Measured case: 12...Bxg2+ forked rook f1 and knight f3; he took the
+    rook (not free, the king defends it) instead of Bxf3 mate. Not "did not
+    collect"."""
+    fen = "rn2k1r1/pp3p1p/2p2p1b/4p3/2B1P3/5N2/PPP2PbP/RN3RK1 b - - 1 13"
+    rows = [_row(24, "rn2k1r1/pp3p1p/2p2p1b/4p3/2B1P3/5N1b/PPP2PPP/RN3R1K b - - 7 12", "h3g2", "h3g2", 0, "best",
+                 color="black", gid="g"),
+            _row(26, fen, "g2f1", "g2f3", 470, "blunder", color="black", gid="g")]
+    assert not rows[0]["tactic_opportunity"]["fork"]["fires"]
+    assert rows[1]["tactic_opportunity"]["free_material"]["fires"]
+    assert cr.line_not_finished(rows) == []
