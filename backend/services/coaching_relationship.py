@@ -94,7 +94,7 @@ EVENT_TYPES = frozenset((
     "discovered", "selected", "presented", "seen", "responded", "discussed",
     "advice_given", "practice_assigned", "practice_started", "practice_completed",
     "skipped", "postponed", "dismissed", "monitoring", "reassessed", "applied",
-    "repeated", "improving", "resolved", "reopened",
+    "repeated", "improving", "resolved", "reopened", "checkpoint_checked",
 ) + LEARNING_EVENTS)
 # The only events a page may send. Every other event is written by the server
 # inside the endpoint where the thing happened, so no page can record
@@ -1017,7 +1017,8 @@ async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
 # `opening`: without_variants reads the pgn or the opening label ("Racing
 # Kings - None"); with neither read, it let every game through.
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
-                "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1, "opening": 1}
+                "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1, "opening": 1,
+                "coach_session_id": 1, "coach_helped": 1, "pic_evidence.evidence_mode": 1}
 _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
                   "fen_before": 1, "move_san": 1, "move_uci": 1,
                   "responded_to_threat": 1, "ignored_opponent_threat": 1,
@@ -1102,11 +1103,70 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
                        "new_missed": sum(1 for c in fresh if c["outcome"] == "missed")})
         for event_type in events_for_verdict(verdict, state):
             await record(db, user_id, key, event_type, "watch", now=now, games=ids, counts=counts)
+        await _coach_games_seen(db, user_id, key, unchecked, rows, now)
         newest = max((_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or now)
                      for g in unchecked)
         await db[COLLECTION].update_one({"user_id": user_id, "topic_key": key},
                                         {"$set": {"watch.last_checked_game_at": newest}})
     return out
+
+
+def coach_game_mode(game: Mapping[str, Any]) -> Optional[str]:
+    """How a Play with Coach game counts for coach memory, or None for any
+    other game.
+
+      assisted    coach mode, the coach named its threats (`coach_helped`),
+                  or no evidence mode at all: fails closed, never "knows"
+      checkpoint  a Play-mode game the student chose as an unassisted test
+                  (pic_evidence.evidence_mode checkpoint_unassisted) where
+                  the coach did not name threats
+      None        just_play: an ordinary game against the coach, not a test
+                  and not practice; nothing is written
+    """
+    if str(game.get("platform") or "").lower() not in _NOT_INDEPENDENT_PLATFORMS:
+        return None
+    mode = str(((game.get("pic_evidence") or {}).get("evidence_mode")) or "")
+    if game.get("coach_helped") or mode in ("", "practice_assisted"):
+        return "assisted"
+    if mode == "checkpoint_unassisted":
+        return "checkpoint"
+    return None
+
+
+def coach_game_event(mode: Optional[str], found: Sequence[Mapping[str, Any]]) -> Optional[str]:
+    """The event one coach game writes for one topic, from its chances.
+    Assisted success is never "knows"; an unassisted test shows the idea
+    only with IMPROVING_MIN_CHANCES chances, every one kept; a miss in a
+    test is information too (checkpoint_checked, coordinator 14 Dec)."""
+    if not mode or not found:
+        return None
+    if mode == "assisted":
+        return "practised_with_help"
+    missed = sum(1 for c in found if c["outcome"] == "missed")
+    return "shown_independently" if len(found) >= IMPROVING_MIN_CHANCES and not missed \
+        else "checkpoint_checked"
+
+
+async def _coach_games_seen(db, user_id: str, key: str, unchecked: Sequence[Mapping[str, Any]],
+                            rows: Sequence[Mapping[str, Any]], now: datetime) -> None:
+    """What the newly seen Play with Coach games showed on a watched topic.
+    These chances never reach the watch's verdict or `this_week` (those are
+    independent games only); they are written apart, once per game."""
+    for game in unchecked:
+        session = game.get("coach_session_id")
+        mode = coach_game_mode(game)
+        if not session or not mode:
+            continue
+        found = chances(key, [game], rows)
+        event = coach_game_event(mode, found)
+        if not event:
+            continue
+        counts = {"chances": len(found),
+                  "handled": sum(1 for c in found if c["outcome"] == "handled"),
+                  "missed": sum(1 for c in found if c["outcome"] == "missed")}
+        await record_once(db, user_id, key, event, "pwc", now=now,
+                          ref={"kind": "pwc_session", "id": str(session)},
+                          games=[str(game.get("game_id"))], counts=counts, assisted=mode == "assisted")
 
 
 async def _due_or_none(db, user_id: str, now: datetime, tz_name: Optional[str],
@@ -1324,6 +1384,7 @@ _SLOT_OF = {
     "practised_with_help": "practice", "shown_independently": "practice",
     "practice_started": "practice", "practice_completed": "practice",
     "applied": "application", "applied_in_game": "application",
+    "checkpoint_checked": "practice",
 }
 # What the last 7 days of games showed for a watched topic, most urgent first.
 _EVIDENCE_ORDER = {"repeated": 0, "mixed": 1, "no_chance": 2, None: 2, "applied": 3}
