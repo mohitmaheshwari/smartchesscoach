@@ -79,6 +79,13 @@ HEARD = {
 }
 HEARD_TYPED = "Thank you. That tells me more than the move does."
 
+# The answers built from the board (MASTER_COACHING_EXPERIENCE.md, sections 22
+# and 23). Each one rests on something the position shows: what the move did
+# (a capture, a check, a new attack) and what it left (a piece that can be won,
+# a mate). Nothing is offered that the board does not prove; when it proves
+# nothing, the three answers above stay.
+SAW_ASK = "What did you expect after their {theirs} took it?"
+
 # Which taker a coach names when more than one can do it: the cheapest. The
 # king is last on purpose -- `first_steps.VALUE` scores it 0, which would make
 # "their king can take it" the answer whenever the king is one of them.
@@ -260,7 +267,7 @@ def turns_for(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
         {"id": ASK, "kind": "ask",
          "text": question(one, san),
          "input": "choice",
-         "choices": [dict(one) for one in CHOICES]},
+         "choices": choices_for(one)},
     ]
 
 
@@ -294,8 +301,182 @@ def _mate_board(one: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
             "href": one.get("href") or None}
 
 
-def _label(choice: str) -> str:
-    return next((one["label"] for one in CHOICES if one["id"] == choice), "")
+HOME_SQUARES = {chess.WHITE: {chess.B1, chess.G1, chess.C1, chess.F1},
+                chess.BLACK: {chess.B8, chess.G8, chess.C8, chess.F8}}
+OPENING_MOVES = 15
+
+
+def _winners_on(board: chess.Board, target: int) -> List[int]:
+    """Squares of the side to move whose capture on `target` really wins it,
+    cheapest first. Empty unless the piece there is loose (`can_be_won`)."""
+    from services.progress_two import can_be_won
+
+    if not can_be_won(board, target):
+        return []
+    return sorted((sq for sq in board.attackers(board.turn, target) if _wins_it(board, sq, target)),
+                  key=lambda sq: WORTH[board.piece_type_at(sq)])
+
+
+def _loose_before(board: chess.Board) -> List[int]:
+    """His pieces their last move left loose: what they could win if it were
+    their turn again, before his move. Not read while he is in check."""
+    if board.is_check():
+        return []
+    them_to_move = board.copy(stack=False)
+    them_to_move.push(chess.Move.null())
+    return [sq for sq in chess.SquareSet(board.occupied_co[board.turn])
+            if _winners_on(them_to_move, sq)]
+
+
+def _read(one: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Everything the answers may rest on, read off the board once.
+
+    aims    what his move did, each a reason he can pick: took, checked, got
+            an attacked piece out of danger, protected an attacked piece,
+            attacked a loose or bigger piece, brought a piece out.
+    threats what the move left, proved: the moved piece can be won, or a
+            piece of his their last move attacked is still loose (ignored).
+    """
+    uci = str(((one or {}).get("played") or {}).get("uci") or "")
+    try:
+        board = chess.Board(str((one or {}).get("fen")))
+        move = chess.Move.from_uci(uci)
+    except (ValueError, TypeError):
+        return None
+    if move not in board.legal_moves:
+        return None
+    me = board.turn
+    mover_type = board.piece_type_at(move.from_square)
+    aims: List[Dict[str, str]] = []
+    loose = _loose_before(board)
+    before = board.attacks(move.from_square)
+    after = board.copy(stack=False)
+    after.push(move)
+    # A capture that removed the piece attacking one of his is said as that:
+    # "protecting" would name the wrong thing (demo, Nxe5 took the pawn on e5
+    # that hit the knight on f6).
+    saved = None
+    if board.is_capture(move) and not board.is_en_passant(move):
+        saved = next((sq for sq in loose if sq != move.from_square
+                      and move.to_square in board.attackers(not me, sq)
+                      and not _winners_on(after, sq)), None)
+    if board.is_capture(move):
+        taken = chess.PAWN if board.is_en_passant(move) else board.piece_type_at(move.to_square)
+        name = chess.piece_name(taken)
+        if saved is not None:
+            his = chess.piece_name(board.piece_type_at(saved))
+            aims.append({"id": "aim_take", "label": f"I was taking the {name} that attacked my {his}",
+                         "heard": f"Taking the {name} that attacked your {his} was a fair thing to want."})
+        else:
+            aims.append({"id": "aim_take", "label": f"I was taking their {name}",
+                         "heard": f"Taking their {name} was a fair thing to want."})
+    if board.gives_check(move):
+        aims.append({"id": "aim_check", "label": "I was giving check",
+                     "heard": "A check is always worth looking at."})
+    mover = after.piece_at(move.to_square)
+    threats: List[Dict[str, Any]] = []
+    for sq in loose:
+        name = chess.piece_name(board.piece_type_at(sq))
+        if sq == move.from_square:
+            aims.append({"id": "aim_escape", "label": f"I was moving my {name} out of danger",
+                         "heard": f"Getting your {name} out of danger was the right thing to look at."})
+            continue
+        if after.piece_at(sq) is None or after.piece_at(sq).color != me:
+            continue
+        hits = _winners_on(after, sq)
+        if not hits and sq == saved:
+            continue
+        if not hits:
+            aims.append({"id": "aim_defend",
+                         "label": f"I was protecting my {name} on {chess.square_name(sq)}",
+                         "heard": f"Looking after your {name} was right."})
+        else:
+            theirs = chess.piece_name(after.piece_type_at(hits[0]))
+            threats.append({"id": "missed_threat",
+                            "label": f"I did not see their {theirs} was attacking my {name}",
+                            "from": chess.square_name(hits[0]), "to": chess.square_name(sq),
+                            "theirs": theirs, "his": name})
+    if not after.is_check() and not after.is_pinned(me, move.to_square):
+        targets = []
+        for sq in after.attacks(move.to_square):
+            piece = after.piece_at(sq)
+            if (piece is None or piece.color == me or piece.piece_type == chess.KING
+                    or sq in before or sq == move.to_square):
+                continue
+            if not after.attackers(not me, sq) or WORTH[piece.piece_type] > WORTH[mover.piece_type]:
+                targets.append((WORTH[piece.piece_type], sq, piece.piece_type))
+        if targets:
+            _worth, sq, kind = max(targets)
+            name = chess.piece_name(kind)
+            aims.append({"id": "aim_attack",
+                         "label": f"I wanted to attack their {name} on {chess.square_name(sq)}",
+                         "heard": f"Going after their {name} was a fair idea."})
+    if (mover_type in (chess.KNIGHT, chess.BISHOP) and move.from_square in HOME_SQUARES[me]
+            and board.fullmove_number <= OPENING_MOVES):
+        name = chess.piece_name(mover_type)
+        aims.append({"id": "aim_develop", "label": f"I was bringing my {name} out",
+                     "heard": "Bringing your pieces out is the right thing to want."})
+    return {"aims": aims, "threats": threats}
+
+
+def _aims(one: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    return (_read(one) or {}).get("aims") or []
+
+
+def _ignored(one: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The piece of his their last move attacked and his move left loose."""
+    threats = (_read(one) or {}).get("threats") or []
+    return threats[0] if threats else None
+
+
+def choices_for(one: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """The answers to the first question, built from this board (section 22).
+
+    Up to three, each true of the position: the first thing his move did, the
+    first proved danger it left, then whichever of these the board supports
+    (a second reason, "I saw it", their earlier threat, the better move he
+    may have weighed). Always "I am not sure"; the page always shows the box
+    for his own words. The plain three only when nothing is proved, and that
+    is logged.
+    """
+    read = _read(one) or {"aims": [], "threats": []}
+    aims = read["aims"]
+    mate = (one or {}).get("mate") or None
+    them = None if mate else taker(one)
+    dangers: List[Dict[str, str]] = []
+    if mate:
+        dangers.append({"id": "missed", "label": "I did not look at their checks"})
+    elif them:
+        dangers.append({"id": "missed", "label": f"I did not see my {them['his']} could be taken"})
+    dangers += [{"id": t["id"], "label": t["label"]} for t in read["threats"][:1]]
+    extra: List[Dict[str, str]] = []
+    if them:
+        extra.append({"id": "saw", "label": "I saw it could be taken, but went ahead"})
+    reason = (one or {}).get("reason") or None
+    san = ((one or {}).get("played") or {}).get("san") or ""
+    if reason and reason.get("best_san") and not mate:
+        extra.append({"id": "considered", "label": f"I thought about {reason['best_san']}, but chose {san}"})
+    if not aims and not dangers and not extra:
+        logger.info("home_two_student: no board answers for %s:%s, plain set used",
+                    (one or {}).get("game_id"), (one or {}).get("ply"))
+        return [dict(c) for c in CHOICES]
+    plain = [{"id": a["id"], "label": a["label"]} for a in aims]
+    out = plain[:1] + dangers[:1]
+    for more in plain[1:2] + extra + dangers[1:]:
+        if len(out) >= 3:
+            break
+        out.append(more)
+    if len(out) < 2:
+        out.append(dict(CHOICES[1] if plain else CHOICES[0]))
+    out.append(dict(CHOICES[2]))
+    return out
+
+
+def _label(choice: str, one: Optional[Mapping[str, Any]] = None) -> str:
+    for known in (choices_for(one) if one else []) + CHOICES:
+        if known["id"] == choice:
+            return known["label"]
+    return ""
 
 
 def _you(turn_id: str, said: str) -> Dict[str, Any]:
@@ -431,6 +612,30 @@ def _then_a_game(lines: Sequence[str],
     ]
 
 
+def _taker_board(one: Optional[Mapping[str, Any]], them: Mapping[str, Any]) -> Dict[str, Any]:
+    """The position with their piece's capture drawn on it."""
+    return {"id": BOARD, "kind": "moment", "replaces": "s1",
+            "fen": them["fen"], "orientation": them["orientation"],
+            "last_move": them["last_move"],
+            "arrows": [[them["from"], them["to"], "red"]],
+            "note": f"Their {them['theirs']} on {them['from']} can take it.",
+            "href": (one or {}).get("href") or None}
+
+
+def _ignored_board(one: Optional[Mapping[str, Any]], threat: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The position after his move with their capture of the piece he left."""
+    after = _after(one or {})
+    if not after:
+        return None
+    return {"id": BOARD, "kind": "moment", "replaces": "s1",
+            "fen": after["fen"],
+            "orientation": "black" if (one or {}).get("orientation") == "black" else "white",
+            "last_move": after["last_move"],
+            "arrows": [[threat["from"], threat["to"], "red"]],
+            "note": f"Their {threat['theirs']} on {threat['from']} can take your {threat['his']}.",
+            "href": (one or {}).get("href") or None}
+
+
 def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> List[Dict[str, Any]]:
     """The answer to what he actually said.
 
@@ -441,7 +646,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     game.
     """
     them = taker(one)
-    mine = _you(ASK, said or _label(choice) or "I am not sure")
+    mine = _you(ASK, said or _label(choice, one) or "I am not sure")
 
     if said:
         # His own words. Nothing is read into them, and nothing is asked back:
@@ -456,6 +661,54 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                  "input": "choice", "choices": []}]
 
     mate = (one or {}).get("mate") or None
+    aim = next((a for a in _aims(one) if a["id"] == choice), None)
+    if aim:
+        # He says what he was doing, and the board shows it was true. That is
+        # heard as a fair aim, then what it left behind (section 23: he was on
+        # his own idea and the threat went unseen, so the threat is shown).
+        heard = {"id": "s1h", "kind": "say", "lines": [aim["heard"], "But look at what it left."]}
+        shown = _mate_board(one) if mate else None
+        if shown:
+            return [mine, heard, shown] + _then_a_game([habit(one)], one)
+        if them:
+            return [mine, heard, _taker_board(one, them)] + _then_a_game([better(one), habit(one)], one)
+        ignored = _ignored(one)
+        shown = _ignored_board(one, ignored) if ignored else None
+        if shown:
+            return [mine, heard, shown] + _then_a_game([better(one), habit(one)], one)
+        return ([mine, {"id": "s1h", "kind": "say", "lines": [aim["heard"]]}]
+                + _lesson(one) + _then_a_game([habit(one)], one))
+
+    ignored = _ignored(one)
+    shown = _ignored_board(one, ignored) if ignored else None
+    if choice == "missed_threat" and shown:
+        # Their last move had already made the threat; his move did not answer
+        # it (section 23, threat awareness): the threat is shown on the board.
+        return [mine,
+                {"id": "s1h", "kind": "say", "lines": [
+                    "That happens to all of us.",
+                    "Before you move, look at what their last move went after."]},
+                shown] + _then_a_game([better(one), habit(one)], one)
+
+    reason = (one or {}).get("reason") or None
+    if choice == "considered" and reason and reason.get("best_san"):
+        # He had the better move in view: so the choice between the two is
+        # what to look at, not the seeing (section 23, a fair alternative).
+        return ([mine, {"id": "s1h", "kind": "say", "lines": [
+                    f"Then you were close. {reason['best_san']} was the one to choose."]}]
+                + _lesson(one)
+                + _then_a_game(["When two moves look good, check what each one leaves loose.",
+                                habit(one)], one))
+
+    if choice == "saw" and them:
+        # He saw it and went ahead: that is a sum he did, so it is asked about
+        # rather than corrected (section 23, calculation).
+        return [mine,
+                {"id": "s1h", "kind": "say", "lines": ["Then it came down to what happens next."]},
+                _taker_board(one, them),
+                {"id": AGAIN, "kind": "ask", "text": SAW_ASK.format(theirs=them["theirs"]),
+                 "input": "choice", "choices": []}]
+
     if mate and choice in ("missed", "unsure"):
         shown = _mate_board(one)
         if mate.get("in_one") and choice == "unsure" and shown:
@@ -477,12 +730,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
         # is their piece and the square it can take on, both off the board.
         return [mine,
                 {"id": "s1h", "kind": "say", "lines": [HEARD["missed"]]},
-                {"id": BOARD, "kind": "moment", "replaces": "s1",
-                 "fen": them["fen"], "orientation": them["orientation"],
-                 "last_move": them["last_move"],
-                 "arrows": [[them["from"], them["to"], "red"]],
-                 "note": f"Their {them['theirs']} on {them['from']} can take it.",
-                 "href": (one or {}).get("href") or None}] + _then_a_game([better(one), habit(one)], one)
+                _taker_board(one, them)] + _then_a_game([better(one), habit(one)], one)
 
     if choice == "unsure" and them:
         # Not sure is a place to look, not a place to be told. One small
@@ -610,7 +858,7 @@ async def _remember(db: Any, user_id: str, one: Mapping[str, Any],
                       "reflection_kind": REFLECTION_KIND, "surface": SURFACE,
                       "user_id": user_id, "conversation_id": cid, "payload": keep,
                       "updated_at": now, "insight": turn_id,
-                      "answer": said or keep.get("move_san") or _label(str(keep.get("choice") or "")),
+                      "answer": said or keep.get("move_san") or _label(str(keep.get("choice") or ""), one),
                       "coaching": {"about": f"the move {((one.get('played') or {}).get('san'))}",
                                    "position_fen": str(one.get("fen") or ""),
                                    "input_mode": mode,
