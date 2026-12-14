@@ -185,7 +185,8 @@ def test_the_stored_score_is_never_reused_as_the_score_before_this_move(monkeypa
     """
     seen = []
 
-    def engine(_fen, _uci, cached=None):
+    # fast_eval(fen, uci, cached, rating): the rating came in 68c1590ce.
+    def engine(_fen, _uci, cached=None, _rating=None):
         seen.append(cached)
         return _engine(0.5, -8.0)()
 
