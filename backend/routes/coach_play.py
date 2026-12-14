@@ -1161,6 +1161,54 @@ async def submit_coach_feedback(
 
 
 
+async def _resume_the_coachs_turn_if_owed(session_doc: Dict[str, Any]) -> bool:
+    """Re-queue the coach's reply when a restart lost the task that owed it.
+
+    The reply runs as `asyncio.create_task(_process_move_and_respond(...))`,
+    so a deploy mid-game kills it and `coach_move_pending` stays True with
+    nothing left to clear it — the tester lost 2 of 4 games that way on
+    2026-12-14. Safe to call on any read: `services.coach_turn_recovery`
+    decides from the stored POSITION (not the flag alone) whether the coach
+    really is to move, holds off for RESUME_AFTER_S so a running task is not
+    duplicated, and the move itself still lands through
+    _append_move_atomically's expected_history_length check, which no
+    duplicate can pass twice.
+
+    Returns True when a resume was queued. Never raises.
+    """
+    try:
+        from services import coach_turn_recovery as recovery
+
+        if not recovery.resume_is_due(session_doc):
+            return False
+        kwargs = recovery.resume_arguments(session_doc)
+        if not kwargs:
+            return False
+
+        session_id = kwargs["session_id"]
+        recovery.mark_resuming(session_id)
+
+        async def _run():
+            try:
+                await _process_move_and_respond(**kwargs)
+            except Exception as exc:
+                logger.error(f"[RESUME] coach reply failed for {session_id}: {exc}")
+            finally:
+                recovery.clear_resuming(session_id)
+
+        logger.info(
+            "[RESUME] re-queuing the coach's reply for %s after %s",
+            session_id[:8], kwargs["user_move"],
+        )
+        # _asyncio: the module-level alias. A bare `asyncio` is not bound at
+        # module scope here (only inside functions that import it locally).
+        _asyncio.create_task(_run())
+        return True
+    except Exception as exc:
+        logger.info(f"[RESUME] check failed (non-critical): {exc}")
+        return False
+
+
 @router.get("/state/{session_id}")
 async def get_coach_play_state(
     session_id: str,
@@ -1190,6 +1238,11 @@ async def get_coach_play_state(
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
     
+    # A deploy kills the asyncio task that owes this game the coach's reply.
+    # Whoever asks for the state next re-queues it, so a game survives a
+    # restart instead of sitting on "Your turn" forever.
+    await _resume_the_coachs_turn_if_owed(session_doc)
+
     state = await get_session_state(db, session_id)
     if not state:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -1386,6 +1439,10 @@ async def get_coach_play_move_feedback(
         raise HTTPException(status_code=404, detail="Session not found")
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
+
+    # The client polls this while it waits for the coach. If a deploy killed
+    # the task that owes the reply, that wait would never end — re-queue it.
+    await _resume_the_coachs_turn_if_owed(session_doc)
 
     # Play Mode: no coaching captions. Return empty feedback for pure chess.
     if session_doc.get("game_mode") == "play":
@@ -6477,7 +6534,11 @@ async def evaluate_pending_move(
         # event loop and stall the /state + /messages polls. 2026-06-24.
         import asyncio as _asyncio
         eval_result = await _asyncio.get_event_loop().run_in_executor(
-            None, fast_eval, fen_before, uci, cached_eval)
+            None, fast_eval, fen_before, uci, cached_eval,
+            # The same rating the unified path resolves at :6295. fast_eval
+            # grades the move now, so it needs the student's band: its own
+            # 300/120/60 ladder graded an 800 and an 1900 alike.
+            int(session_doc.get("user_rating") or user_rating or 1200))
 
         # If fast_eval failed (all zeros), log it
         if eval_result.get("depth", 0) == 0 and eval_result.get("elapsed_ms", 0) > 500:
@@ -9451,6 +9512,9 @@ async def _promote_session_to_game(
         or session.get("created_at")
     ) or completed_at_iso
     from services.helped_games import coach_named_threats
+    from services.opening_unified_source import (
+        display_name as _opening_display_name,
+    )
 
     game_doc = {
         "game_id": game_id,
@@ -9471,7 +9535,16 @@ async def _promote_session_to_game(
         **({"coach_helped": True} if coach_named_threats(session) else {}),
         "opponent_name": "Coach",
         "time_control": "untimed",
-        "opening": opening_name.replace("_", " ").title() if opening_name else "",
+        # The curriculum's name first. `opening_name` falls back to
+        # `opening_to_teach`, which is a KEY, so title-casing it wrote
+        # "Italian Game Black" onto the game record (report_2026-12-14). A
+        # real name is left exactly as the curriculum spells it.
+        "opening": (
+            _opening_display_name(opening_key)
+            or _opening_display_name(opening_name)
+            or opening_name
+            or ""
+        ),
         "opening_name": opening_name,
         "opening_key": opening_key,
         "white_player": "You" if user_color == "white" else "Coach",

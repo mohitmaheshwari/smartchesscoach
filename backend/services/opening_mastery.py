@@ -1125,27 +1125,29 @@ async def suggest_opening_for_session(db, user_id: str, user_color: str, user_ra
     # STEP 2: Filter openings by user's color
     # ============================================
     
+    # Whose side of the opening the student plays is RECORDED, on every
+    # curriculum entry. It used to be guessed here from eleven name fragments
+    # plus seven first moves, and "italian_game_black" matched neither test --
+    # so a Black defence was handed to a student playing White, and the coach
+    # panel labelled his game "Italian Game Black" (report_2026-12-14). Twenty
+    # of the thirty-six openings below carry no first move at all, so for
+    # those the filter did nothing whatever.
+    from services.opening_unified_source import side_of
+
     suitable_openings = []
     for key, opening in OPENING_DATABASE.items():
-        # Determine if this opening is for white or black
-        first_move = opening.first_moves[0] if opening.first_moves else ""
-        
-        # White starts with e4, d4, c4, Nf3, etc.
-        # Black responds to white's moves (e.g., Sicilian starts with e4, c5)
-        is_white_opening = first_move in ["e4", "d4", "c4", "Nf3", "g3", "b3", "f4"]
-        
-        # For black openings, we look at the SECOND move or opening name
-        # Sicilian, French, Caro-Kann are black responses to e4
-        black_openings = ["sicilian", "french", "caro_kann", "scandinavian", "pirc", "alekhine", 
-                         "kings_indian", "queens_gambit_declined", "nimzo_indian", "grunfeld", "dutch"]
-        is_black_opening = any(b in key.lower() for b in black_openings)
-        
-        # Match to user's chosen color
-        if user_color == "white" and is_black_opening:
+        side = side_of(key)
+        if side is None:
+            # Nothing says whose opening it is, so it is not offered. An
+            # opening given to the wrong colour cannot be played at all.
+            logger.warning(
+                f"[OPENING-SUGGEST] {key} has no side in the curriculum; "
+                f"not offering it"
+            )
             continue
-        if user_color == "black" and is_white_opening and not is_black_opening:
+        if side != user_color:
             continue
-        
+
         # Check rating suitability
         suitable = opening.suitable_for
         rating_ok = True

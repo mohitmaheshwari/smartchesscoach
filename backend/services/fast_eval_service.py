@@ -20,6 +20,7 @@ import time
 import threading
 from typing import Optional, Dict, Tuple
 from config import STOCKFISH_PATH
+from services.realtime_coaching_feedback import quality_for_loss
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,7 @@ def fast_eval(
     fen_before: str,
     uci_move: str,
     cached_eval_before: Optional[float] = None,
+    user_rating: int = 1200,
 ) -> Dict:
     """
     2-pass fast evaluation.
@@ -97,7 +99,8 @@ def fast_eval(
             "eval_before": float,  # centipawns / 100
             "eval_after": float,
             "cp_loss": int,  # always positive, from side-to-move perspective
-            "best_move": str,  # SAN
+            "best_move": str,  # SAN; "" when the student played the top move
+            "played_is_best": bool,  # the move IS this search's first choice
             "move_quality": str,  # good/inaccuracy/mistake/blunder
             "depth": int,
             "nodes": int,
@@ -116,15 +119,14 @@ def fast_eval(
         side_to_move = board_before.turn  # WHITE or BLACK
         engine = _get_engine()
 
-        # ─── EVAL BEFORE (use cache or quick compute) ─────
-        best_move_san = ""
-        if cached_eval_before is not None:
-            eval_before = cached_eval_before
-        else:
-            # One search answers both "how was it before?" and "what was
-            # best?", so a caller without a cached score pays no extra pass.
-            eval_before, best_move_san = _quick_eval_and_best(
-                engine, board_before, PASS_A_NODES)
+        # ─── EVAL BEFORE AND BEST MOVE: ONE SEARCH ─────
+        # The cached score is not used when it would split the pair. A cached
+        # eval_before with a separately searched best move is how the card came
+        # to name a move its own numbers score worse.
+        before_score, best_move_uci, best_move_san = _search_before(
+            engine, board_before, PASS_A_NODES)
+        eval_before = (before_score if before_score is not None
+                       else (cached_eval_before if cached_eval_before is not None else 0.0))
 
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
@@ -139,18 +141,12 @@ def fast_eval(
 
         eval_after = _quick_eval(engine, board_after, PASS_A_NODES)
 
-        # ─── BEST MOVE ─────
-        if not best_move_san:
-            try:
-                info_best = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_A_NODES))
-                if info_best.get("pv"):
-                    best_move_san = board_before.san(info_best["pv"][0])
-            except Exception:
-                pass
-
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
-            return _build_result(eval_before, eval_after, best_move_san, side_to_move, 8, PASS_A_NODES, elapsed)
+            return _build_result(eval_before, eval_after, best_move_san, side_to_move,
+                                 8, PASS_A_NODES, elapsed,
+                                 played_is_best=(best_move_uci == uci_move),
+                                 user_rating=user_rating)
 
         # ─── PASS B: Only if risky ─────
         cp_loss_raw = _compute_cp_loss(eval_before, eval_after, side_to_move)
@@ -159,16 +155,23 @@ def fast_eval(
             eval_after_deep = _quick_eval(engine, board_after, PASS_B_NODES)
             eval_after = eval_after_deep
 
-            # Re-eval best move deeper too
-            try:
-                info_deep = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_B_NODES))
-                if info_deep.get("pv"):
-                    best_move_san = board_before.san(info_deep["pv"][0])
-            except Exception:
-                pass
+            # The position BEFORE is re-searched at the same depth, from the
+            # same call that gives the deeper best move. Pass B used to deepen
+            # only the after-score and the best move, so the loss compared a
+            # shallow before with a deep after and the "better" move came from
+            # a search the grade never saw.
+            deep_score, deep_uci, deep_san = _search_before(
+                engine, board_before, PASS_B_NODES)
+            if deep_score is not None:
+                eval_before = deep_score
+            if deep_san:
+                best_move_uci, best_move_san = deep_uci, deep_san
 
         elapsed = (time.monotonic() - start) * 1000
-        return _build_result(eval_before, eval_after, best_move_san, side_to_move, 10, PASS_B_NODES, elapsed)
+        return _build_result(eval_before, eval_after, best_move_san, side_to_move,
+                             10, PASS_B_NODES, elapsed,
+                             played_is_best=(best_move_uci == uci_move),
+                             user_rating=user_rating)
 
     except chess.engine.EngineTerminatedError:
         logger.warning("Fast eval: engine crashed, restarting")
@@ -198,16 +201,25 @@ def _quick_eval(engine: chess.engine.SimpleEngine, board: chess.Board, nodes: in
         return 0.0
 
 
-def _quick_eval_and_best(
+def _search_before(
     engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int,
-) -> Tuple[float, str]:
-    """`_quick_eval`, plus the best move (SAN, or "") the same search found."""
+) -> Tuple[Optional[float], str, str]:
+    """One search of the position: (score in pawns, best UCI, best SAN).
+
+    The score and the best move MUST come from the same search. When they did
+    not, the card could name a "better" move the card's own numbers score
+    worse — the tester's 20.Qb5+ at -6.60 with "Best: Qc4" at -7.20
+    (report_2026-12-14, R81-84 retest). The score is None when the search
+    failed, so a caller can tell "no answer" from "zero".
+    """
     try:
         info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
-        pv = info.get("pv")
-        return _white_pawns(info), (board.san(pv[0]) if pv else "")
     except Exception:
-        return 0.0, ""
+        return None, "", ""
+    pv = info.get("pv") or []
+    if not pv:
+        return _white_pawns(info), "", ""
+    return _white_pawns(info), pv[0].uci(), board.san(pv[0])
 
 
 def _compute_cp_loss(eval_before: float, eval_after: float, side_to_move: chess.Color) -> int:
@@ -218,29 +230,36 @@ def _compute_cp_loss(eval_before: float, eval_after: float, side_to_move: chess.
         return max(0, int((eval_after - eval_before) * 100))
 
 
-def _classify_quality(cp_loss: int) -> str:
-    if cp_loss >= 300:
-        return "blunder"
-    if cp_loss >= 120:
-        return "mistake"
-    if cp_loss >= 60:
-        return "inaccuracy"
-    return "good"
-
-
 def _build_result(
     eval_before: float, eval_after: float, best_move: str,
-    side_to_move: chess.Color, depth: int, nodes: int, elapsed_ms: float
+    side_to_move: chess.Color, depth: int, nodes: int, elapsed_ms: float,
+    played_is_best: bool = False, user_rating: int = 1200,
 ) -> Dict:
+    if played_is_best:
+        # The search that produced eval_before chose this very move, so
+        # eval_before IS the engine's score for the position after it. Two
+        # separate searches of the two positions disagree by a few centipawns,
+        # and that noise is what graded the engine's own first choice an
+        # "Inaccuracy" on the tester's 9.Qb3 (report_2026-12-14, R81-84).
+        eval_after = eval_before
+        # There is no better move to name. The card's "Best:" line only
+        # renders when this differs from the move played, so a blank is also
+        # what stops it naming the move back to the student.
+        best_move = ""
     cp_loss = _compute_cp_loss(eval_before, eval_after, side_to_move)
     return {
         "eval_before": round(eval_before, 2),
         "eval_after": round(eval_after, 2),
         "cp_loss": cp_loss,
         "best_move": best_move,
+        "played_is_best": played_is_best,
         # depth 0 means the search did not happen. A cp_loss of 0 then means
         # "we compared a position with itself", not "the move was fine".
-        "move_quality": (_classify_quality(cp_loss) if depth > 0
+        #
+        # quality_for_loss, not a ladder of this file's own: a fixed
+        # 300/120/60 was a THIRD grader beside quality_for_change and
+        # postgame_analysis, and it graded an 800 and an 1900 alike.
+        "move_quality": (quality_for_loss(cp_loss, user_rating) if depth > 0
                          else UNKNOWN_QUALITY),
         "depth": depth,
         "nodes": nodes,
@@ -266,6 +285,7 @@ def _timeout_result(cached_eval: Optional[float] = None) -> Dict:
         "eval_after": cached_eval or 0.0,
         "cp_loss": 0,
         "best_move": "",
+        "played_is_best": False,
         "move_quality": UNKNOWN_QUALITY,
         "depth": 0,
         "nodes": 0,
@@ -416,13 +436,20 @@ def detect_signals_fast(
             signals["is_first_major_swing"] = not had_prior_swing
 
     # Strong non-obvious move
-    if move_quality == "good" and eval_result.get("best_move"):
+    #
+    # `played_is_best` is the search's own answer. The SAN comparison below it
+    # is kept for callers that pre-date the flag, but it can no longer be the
+    # only test: fast_eval now blanks best_move exactly WHEN the student played
+    # the top move, so a string compare would never match again.
+    if move_quality in ("good", "excellent") and (
+        eval_result.get("played_is_best") or eval_result.get("best_move")
+    ):
         played_move = board_after.peek() if board_after.move_stack else None
         if played_move:
             try:
-                best_san = eval_result["best_move"]
+                best_san = eval_result.get("best_move") or ""
                 played_san = board_before.san(played_move)
-                if played_san == best_san:
+                if eval_result.get("played_is_best") or played_san == best_san:
                     signals["is_strong_move"] = True
                     is_recapture = (board_before.is_capture(played_move) and
                                     board_before.move_stack and
