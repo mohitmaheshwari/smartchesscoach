@@ -305,6 +305,12 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
 # --------------------------------------------------------------------------
 _TALK_EVENTS = ("discussed", "advice_given")
 _A_WEEK = timedelta(days=7)
+# One kept chance is not "going better", the same way one slip is not a
+# weakness (coach-memory window, 14 Dec). "Going better" needs as many
+# chances as the watch's own "improving" (coaching_relationship.
+# IMPROVING_MIN_CHANCES); "came back" needs two missed, the "missed in real
+# games at least twice" of knows_but_not_applying. Starting picks, like those.
+CAME_BACK_MIN_CHANCES = 2
 
 
 def carry_title(key: Any) -> Optional[str]:
@@ -355,11 +361,12 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
 
       better      "{Title} is going better in your games this week." -- this
                   week's games gave chances and every one was kept
-                  (games_showed "applied" from `this_week`), and those games
+                  (games_showed "applied" from `this_week`), with at least
+                  IMPROVING_MIN_CHANCES chances, and those games
                   were played after the topic's last talk. Never says the
                   coaching caused it.
       came back   "{Title} came back in your games this week." -- every
-                  chance this week was missed, same game rule
+                  chance this week was missed, at least two, same game rule
       still on    "Still with us from last week: {title}." -- two weeks or more
     Only coach memory's `this_week` counts: its older `games_showed` came
     from the watch verdict, which counts every chance since the advice, so it
@@ -376,8 +383,10 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
         if not item or not title:
             return None
         small = title[:1].lower() + title[1:]
-        shown = item.get("games_showed") if item.get("this_week") else None
-        if shown in ("applied", "repeated"):
+        week_now = item.get("this_week") or {}
+        shown = item.get("games_showed") if week_now else None
+        enough = {"applied": cr.IMPROVING_MIN_CHANCES, "repeated": CAME_BACK_MIN_CHANCES}
+        if shown in enough and int(week_now.get("chances") or 0) >= enough[shown]:
             doc = next((t for t in topics if t.get("topic_key") == item["key"]), {})
             if await _this_weeks_games_after_last_talk(db, user_id, doc.get("events") or [], now):
                 if shown == "applied":

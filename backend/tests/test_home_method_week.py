@@ -208,7 +208,7 @@ def _line(events, since, games=(), item=None):
         cr.week_carry = was
 
 
-ALL_KEPT = {"weeks": 2, "games_showed": "applied", "this_week": {"chances": 2, "handled": 2, "missed": 0}}
+ALL_KEPT = {"weeks": 2, "games_showed": "applied", "this_week": {"chances": 3, "handled": 3, "missed": 0}}
 ALL_MISSED = {"weeks": 1, "games_showed": "repeated", "this_week": {"chances": 2, "handled": 0, "missed": 2}}
 
 
@@ -265,6 +265,19 @@ def test_a_mixed_week_or_no_chance_is_never_going_better():
                         ("no_chance", {"chances": 0, "handled": 0, "missed": 0})):
         item = {"weeks": 2, "games_showed": shown, "this_week": week}
         assert _line(events, talk, played, item) == "Still with us from last week: keeping your pieces safe."
+
+
+def test_one_kept_chance_is_not_going_better_and_one_miss_is_not_came_back():
+    talk = NOW - timedelta(days=10)
+    played = [{"game_id": "g5", "played_at_utc": NOW - timedelta(days=3)}]
+    events = [_advice(talk), _check(NOW - timedelta(days=2), ["g5"])]
+    still = "Still with us from last week: keeping your pieces safe."
+    for chances in (1, 2):
+        kept = {"weeks": 2, "games_showed": "applied",
+                "this_week": {"chances": chances, "handled": chances, "missed": 0}}
+        assert _line(events, talk, played, kept) == still
+    one_miss = {"weeks": 2, "games_showed": "repeated", "this_week": {"chances": 1, "handled": 0, "missed": 1}}
+    assert _line(events, talk, played, one_miss) == still
 
 
 def test_the_old_verdict_applied_does_not_say_going_better():
