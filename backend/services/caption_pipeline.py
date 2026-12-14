@@ -7802,6 +7802,8 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
         # prover shows that whatever they reply, one of the two is taken
         # (position_reasons.is_proved_fork); otherwise the step says what the
         # board shows: it attacks both. (2026-12-13.)
+        # A check that also hits two pieces names the king with them, so the
+        # step and the card read the same pieces once (everything_it_hits).
         _pair = forked_pair(after, move.to_square)
         fork_targets = []
         if _pair is not None:
@@ -7810,13 +7812,19 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
                 _proved = is_proved_fork(board, move)
             except Exception:                    # noqa: BLE001
                 _proved = False
-            _both = (f"the {_pair[0][0]} on {_pair[0][1]} and "
-                     f"the {_pair[1][0]} on {_pair[1][1]}")
-            text += (f" It forks {_both}." if _proved else f" It attacks both {_both}.")
+            from services.caption_facts import everything_it_hits
+            _all = everything_it_hits(after, move.to_square) or [_pair[0], _pair[1]]
+            _named = [f"the {n} on {sq}" for n, sq in _all]
+            if len(_named) == 2:
+                _list = f"{_named[0]} and {_named[1]}"
+                text += (f" It forks {_list}." if _proved else f" It attacks both {_list}.")
+            else:
+                _list = ", ".join(_named[:-1]) + f" and {_named[-1]}"
+                text += (f" It forks {_list}." if _proved else f" It attacks {_list}.")
             # The squares the arrows are drawn to, from the board this ply
             # happens on. The card replays the line and draws them on that
             # frame, so a fork is never drawn on a position it is not true of.
-            fork_targets = [_pair[0][1], _pair[1][1]]
+            fork_targets = [sq for _, sq in _all]
 
         steps.append({
             "san": str(san),

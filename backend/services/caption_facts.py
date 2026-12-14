@@ -10633,6 +10633,35 @@ def forked_pair(board_after: chess.Board, square: int):
     return (hits[0][1], hits[0][2]), (hits[1][1], hits[1][2])
 
 
+def everything_it_hits(board_after: chess.Board, square: int):
+    """Every enemy piece the piece on `square` hits that a fork is about:
+    the king, and anything worth a knight or more. [(name, square), ...],
+    the king first, then the most valuable. None when fewer than two.
+
+    forked_pair names two and leaves the king to the check, so a knight
+    that checks the king on g1 and hits the queen on d4 and the rook on e1
+    came out as "checks your king and attacks your rook" on the card and
+    "forks the queen and the rook" on the step below it (tester,
+    2026-12-14, 0c5081ef move 24). A player should read every piece once.
+    """
+    piece = board_after.piece_at(square)
+    if piece is None:
+        return None
+    hits = []
+    for target in board_after.attacks(square):
+        found = board_after.piece_at(target)
+        if found is None or found.color == piece.color:
+            continue
+        value = 10_000 if found.piece_type == chess.KING else PIECE_VALUE_CP.get(found.piece_type, 0)
+        if value < PIECE_VALUE_CP[chess.KNIGHT]:
+            continue
+        hits.append((value, PIECE_TYPE_NAMES.get(found.piece_type, "piece"), chess.square_name(target)))
+    if len(hits) < 2:
+        return None
+    hits.sort(key=lambda h: -h[0])
+    return [(name, sq) for _, name, sq in hits]
+
+
 def _line_fork_payoff(
     board: chess.Board, move: chess.Move, line: Optional[Sequence[str]]
 ):
