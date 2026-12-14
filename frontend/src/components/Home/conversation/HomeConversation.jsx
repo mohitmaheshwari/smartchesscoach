@@ -18,6 +18,7 @@
  * pressure test (df): say, moment, ask, student, test, error.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import newReviewHref from "../../../lib/newReviewLink";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Link } from "react-router-dom";
 
@@ -184,7 +185,7 @@ function Moment({ turn, canMove, onMove }) {
         )}
         {view.href && (
           <Link
-            to={view.href}
+            to={newReviewHref(view.href)}
             data-testid="home-talk-open-game"
             className="text-note text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
           >

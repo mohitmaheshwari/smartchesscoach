@@ -388,6 +388,13 @@ const LabV2 = ({ user }) => {
   const initialMoveParam = searchParams.get("move");
   const prescriptionParam = searchParams.get("prescription");
   const resumeParam = searchParams.get("resume");
+  // A link from Home 2 or Progress 2 asks for the new review. Honoured only
+  // for an account that has it, and only once: "Back to the usual review"
+  // still works after it.
+  const askedForNew = searchParams.get("review") === "new";
+  useEffect(() => {
+    if (askedForNew && reviewTwo === true && !wantsNew) setWantsNew(true);
+  }, [askedForNew, reviewTwo]); // eslint-disable-line react-hooks/exhaustive-deps
   const [initialMoveHandled, setInitialMoveHandled] = useState(false);
   const [positionObject, setPositionObject] = useState(() => fenToPositionObject(START_FEN));
   const [boardOrientation, setBoardOrientation] = useState("white");
