@@ -38,7 +38,7 @@ rules out some obvious-looking ones:
 """
 from __future__ import annotations
 
-from typing import Dict, Sequence, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 # topic -> (themes, what the player is told they are practising)
 #
@@ -171,3 +171,95 @@ def question_for_themes(themes) -> str:
     # Exactly one known theme means we can be specific. More than one and the
     # specific sentence might describe the other one.
     return matched[0] if len(matched) == 1 else GENERIC_THEME_QUESTION
+
+
+# A THEME IS A LABEL; THE BOARD MUST CARRY THE TOPIC. (2026-12-14)
+#
+# Mohit, on /training/theme/king_safety: "this is not king safety at all". The
+# position was a defensiveMove puzzle where White wins a bishop with Bxe5 and
+# Rxf6+ -- no king is in danger. `$in` on ("defensiveMove", "exposedKing")
+# takes any position carrying either label, and defensiveMove means only "a
+# precise move is needed to keep an advantage", about any piece at all.
+#
+# So a king_safety position must show, on the board, that a king is the point:
+#
+#   mating_net  the puzzle's own line ends in checkmate;
+#   stops_mate  the side to move would be mated next move if it passed, and
+#               the answer stops that mate.
+#
+# A line that merely gives checks on the way to winning a piece is neither.
+
+MATING_NET = "mating_net"
+STOPS_MATE = "stops_mate"
+
+QUESTION_FOR_KING_POINT = {
+    MATING_NET: "This position ends in checkmate. Find the first move.",
+    STOPS_MATE: "Your opponent threatens checkmate. Find the move that stops it.",
+}
+
+
+def _mate_in_one(board) -> bool:
+    for move in list(board.legal_moves):
+        if not board.gives_check(move):
+            continue
+        board.push(move)
+        mate = board.is_checkmate()
+        board.pop()
+        if mate:
+            return True
+    return False
+
+
+def king_point(board, solution: Sequence[str]) -> Optional[str]:
+    """Why a king's safety is the point of this position, or None.
+
+    `board` has the solver to move; `solution` is the solver's line from
+    there, the solver's first move first. Board facts only, no engine.
+    """
+    import chess
+
+    try:
+        moves = [chess.Move.from_uci(str(u)) for u in solution]
+    except (ValueError, TypeError):
+        return None
+    if not moves or moves[0] not in board.legal_moves:
+        return None
+
+    end = board.copy(stack=False)
+    for move in moves:
+        if move not in end.legal_moves:
+            end = None
+            break
+        end.push(move)
+    if end is not None and end.is_checkmate():
+        return MATING_NET
+
+    if board.is_check():
+        return None
+    passed = board.copy(stack=False)
+    passed.push(chess.Move.null())
+    if not _mate_in_one(passed):
+        return None
+    answered = board.copy(stack=False)
+    answered.push(moves[0])
+    return None if _mate_in_one(answered) else STOPS_MATE
+
+
+# topic -> the board check its positions must pass. A topic not listed here
+# is served on its themes alone.
+TOPIC_CHECKS = {"king_safety": king_point}
+
+
+def topic_point(topic: str, board, solution: Sequence[str]):
+    """(fits, why). `why` is the check's own reason, or None when the topic has
+    no check. A topic without a check always fits."""
+    check = TOPIC_CHECKS.get(str(topic or ""))
+    if check is None:
+        return True, None
+    why = check(board, solution)
+    return why is not None, why
+
+
+def question_for_position(themes, why: Optional[str]) -> str:
+    """The board check's own question when there is one, else the theme's."""
+    return QUESTION_FOR_KING_POINT.get(why) or question_for_themes(themes)
