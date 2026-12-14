@@ -344,7 +344,9 @@ def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional
     (lesson_look_back_due). `done`: days its earlier look backs were done.
 
       slipped (a fresh miss after doing it alone) -> the day after the slip
-      otherwise -> LOOK_BACK_DAYS after he first practised it: day 3, then day 10
+      otherwise -> LOOK_BACK_DAYS after he first practised it: day 3, then day 10,
+                   and never sooner than the planned gap after the last one done
+      A missed date stays owed: it is counted in look backs done, not days.
     Ideas he has not practised, or knows only from his games, are not owed one."""
     if standing.state not in LOOKABLE or standing.from_games:
         return None
@@ -355,7 +357,14 @@ def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional
         return last + timedelta(days=1)
     if not standing.first_practised or len(done) >= len(LOOK_BACK_DAYS):
         return None
-    return standing.first_practised.date() + timedelta(days=LOOK_BACK_DAYS[len(done)])
+    n = len(done)
+    planned = standing.first_practised.date() + timedelta(days=LOOK_BACK_DAYS[n])
+    if not n:
+        return planned
+    # Keep the planned gap after the look back he actually did: a student away
+    # for two weeks does day 3's check late and must not get day 10's the very
+    # next morning.
+    return max(planned, done[-1] + timedelta(days=LOOK_BACK_DAYS[n] - LOOK_BACK_DAYS[n - 1]))
 
 
 def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],

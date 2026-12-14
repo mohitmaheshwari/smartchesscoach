@@ -356,3 +356,32 @@ def test_the_day_doc_keeps_every_due_lesson_topic():
             for i in range(3)]
     plan, _ = day_plan(_DB(puzzle_attempts=_Coll(rows)), 1300)
     assert plan["look_backs_due"] == ["lesson:theme:fork"]
+
+
+def test_away_twelve_days_day_three_stays_owed_and_day_ten_keeps_its_gap():
+    """Coordinator 14 Dec: an idea done alone, then 12 days away."""
+    d0 = at(12)
+    alone = cm.standing_from_attempts([{"puzzle_id": f"p{i}", "correct": True, "at": d0} for i in range(3)])
+    back = TODAY
+    # The missed day 3 is still owed, and is today's look back.
+    st = {"theme:fork": alone}
+    due = cm.due_look_back(cm.curriculum_map(), st, {}, back)
+    assert due["id"] == "theme:fork" and due["reason_code"] == "recall"
+    # Done today: the next one keeps the 7-day gap instead of coming tomorrow.
+    assert cm.look_back_due_date(alone, [back]) == back + timedelta(days=7)
+    assert cm.due_look_back(cm.curriculum_map(), st, {"theme:fork": [back]}, back + timedelta(days=1)) is None
+    assert cm.due_look_back(cm.curriculum_map(), st, {"theme:fork": [back]}, back + timedelta(days=7))["id"] == "theme:fork"
+    # And the words do not name a weekday from two weeks ago.
+    assert "more than a week ago" in dp.curriculum_look_back(due, back)["text"]
+
+
+def test_away_twelve_days_new_still_moves_on_but_says_level_after_two_weeks():
+    m = cm.curriculum_map()
+    st = {"theme:hanging_piece": cm.standing_from_attempts(
+        [{"puzzle_id": f"h{i}", "correct": True, "at": at(12)} for i in range(3)])}
+    assert cm.next_new(m, st, 1300, now=NOW)["reason_code"] == "next_step"            # within 14 days
+    st_old = {"theme:hanging_piece": cm.standing_from_attempts(
+        [{"puzzle_id": f"h{i}", "correct": True, "at": at(20)} for i in range(3)])}
+    pick = cm.next_new(m, st_old, 1300, now=NOW)
+    assert pick["reason_code"] in ("level", "opening", "in_games")                     # no stale "just learned"
+    assert "theme:hanging_piece" in m[pick["id"]].after or m[pick["id"]].after == ()
