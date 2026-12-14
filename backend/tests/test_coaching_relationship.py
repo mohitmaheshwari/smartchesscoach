@@ -227,9 +227,10 @@ def test_a_discussed_move_is_not_asked_again():
     assert pick["moment"] is None or pick["moment"].get("game_id") != "old"
 
 
-def test_one_slip_is_not_a_new_concern():
+def test_one_slip_is_not_a_new_concern_but_still_a_lesson():
     one = [{"game_id": "g1", "ply": 3, "pattern": "pawn_structure"}]
-    assert cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=1, moments=one)["pick"] == "teach_new"
+    pick = cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=1, moments=one)
+    assert pick["pick"] == "teaching_moment" and pick["moment"]["game_id"] == "g1"
     two = one + [{"game_id": "g2", "ply": 7, "pattern": "pawn_structure"}]
     pick = cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=2, moments=two)
     assert pick["pick"] == "new_concern" and pick["topic_key"] == "pawn_structure"
@@ -386,3 +387,29 @@ async def test_ensure_indexes_makes_topic_unique_per_student():
 
     await cr.ensure_indexes(_D())
     assert ([("user_id", 1), ("topic_key", 1)], {"unique": True}) in made
+
+
+def test_answer_codes_from_board_built_answers():
+    assert cr.answer_kind("aim_take") == cr.answer_kind("plan") == "intention"
+    assert cr.answer_kind("missed_threat") == cr.answer_kind("missed") == "not_seen"
+    assert cr.answer_kind("saw") == cr.answer_kind("considered") == "seen_and_weighed"
+    assert cr.answer_kind("unsure") is None
+    base = dict(unassisted_correct=0, practice_missed=0, game_missed=0, line_wrong=False, methods_given=[])
+    assert cr.next_method(answer="aim_attack", **base) == "decision_talk"
+    assert cr.next_method(answer="saw", **base) == "play_out_the_line"
+    assert cr.next_method(answer="missed_threat", **base) == "explain_idea"
+
+
+def test_good_decision_carries_the_lesson_as_also():
+    good = [{"game_id": "g2", "ply": None, "move_san": "Nf3"}]
+    live = [{"game_id": "g1", "ply": 3, "pattern": "pawn_structure"}]
+    pick = cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=2, moments=live, good_decisions=good)
+    assert pick["pick"] == "good_decision" and pick["also"]["game_id"] == "g1"
+
+
+def test_chances_carry_the_board_facts():
+    games = [_game("g1", 1)]
+    row = {**_threat("g1", 11, True), "fen_before": "8/8/8/8/8/8/8/K6k w - - 0 1",
+           "move_san": "Kb1", "move_uci": "a1b1"}
+    c = cr.chances("king_safety", games, [row])[0]
+    assert c["fen_before"].startswith("8/8") and c["move_san"] == "Kb1" and c["move_uci"] == "a1b1"

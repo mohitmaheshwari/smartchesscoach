@@ -312,3 +312,39 @@ def test_really_finished():
     assert not cr.game_really_finished({"status": "abandoned", "result": "loss", "move_history": [{}] * 80})
     assert not cr.game_really_finished({"status": "active"})
     assert cr.game_really_finished({"status": "resigned", "move_history": [{}] * cr.PRACTICE_MIN_PLIES_IF_RESIGNED})
+
+
+@pytest.mark.asyncio
+async def test_an_answered_talk_survives_a_reload(stubs):
+    """Tester, 14 Dec: after a reload the talk must carry on, not vanish."""
+    db = _DB()
+    db["games"].docs.append(_game("g1", T0 - timedelta(days=1)))
+    stubs["moments"] = [{"game_id": "g1", "ply": 24, "pattern": "piece_safety"}]
+    first = await cr.next_conversation(db, UID, now=T0)
+    assert first["pick"] == "teaching_moment" and first["moment"]["ply"] == 24
+    cid = "mine:g1:24"
+    await cr.home_presented(db, UID, {"id": cid}, now=T0)
+    await cr.home_answered(db, UID, {"conversation_id": cid, "turn_id": "s1q", "choice": "aim_take"},
+                           TURNS, now=T0 + timedelta(minutes=1))
+    again = await cr.next_conversation(db, UID, now=T0 + timedelta(minutes=5))
+    assert again["same_visit"] and again["pick"] == "teaching_moment"
+    assert again["moment"] == {"game_id": "g1", "ply": 24}
+    responded = [e for e in db["coaching_topics"].docs[0]["events"] if e["type"] == "responded"][0]
+    assert responded["answer"] == "aim_take"
+    # The next day, with no new game, the discussed move is not asked again.
+    later = await cr.next_conversation(db, UID, now=T0 + timedelta(days=1))
+    assert not later["same_visit"]
+    assert (later["moment"] or {}).get("ply") != 24 or later["pick"] == "unfinished"
+
+
+@pytest.mark.asyncio
+async def test_view_as_writes_nothing(stubs):
+    db = _DB()
+    await cr.record(db, UID, "king_safety", "advice_given", "home_2", now=T0)
+    db["games"].docs += [_game("g1", T0 + timedelta(days=1)), _game("g2", T0 + timedelta(days=2))]
+    db["move_observations"].docs += [_threat("g1", 10, True), _threat("g2", 12, False)]
+    db["coach_sessions"].docs.append({"session_id": "s1", "user_id": UID, "status": "completed", "result": "win"})
+    before = repr(db["coaching_topics"].docs)
+    out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3), write=False)
+    assert out["pick"] == "follow_up_applied"          # the answer is the same ...
+    assert repr(db["coaching_topics"].docs) == before   # ... and nothing was written
