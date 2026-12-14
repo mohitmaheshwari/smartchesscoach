@@ -9058,6 +9058,24 @@ async def make_coach_play_move(
         # That made the frontend (which re-reads session.result on refresh)
         # fall back to "Draw" even after a user mate.
         game_over = board.is_game_over()
+        # `board` is one FEN plus one push, so its move stack is one deep and
+        # python-chess cannot see a repetition in it, whatever happened. Ask
+        # the session's own moves (report_2026-12-14, item e).
+        drawn_outright = None
+        if not game_over:
+            try:
+                from services.coach_game_board import (
+                    board_with_history, drawn_without_a_claim,
+                )
+                # move_history above is session_doc's own list and the move
+                # just played is already appended to it, so nothing to add.
+                drawn_outright = drawn_without_a_claim(
+                    board_with_history(session_doc)
+                )
+            except Exception as exc:
+                logger.debug("[COACH] repetition check skipped: %s", str(exc)[:120])
+            if drawn_outright:
+                game_over = True
         result = None
         if game_over:
             if board.is_checkmate():
@@ -9067,6 +9085,7 @@ async def make_coach_play_move(
                 or board.is_insufficient_material()
                 or board.is_seventyfive_moves()
                 or board.is_fivefold_repetition()
+                or drawn_outright
             ):
                 result = "draw"
 
@@ -9641,7 +9660,22 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
     after whoever just moved, and checkmate there means the side to move is
     mated. Callers tell us who that is via `user_is_mated`.
     """
-    if not board.is_game_over():
+    # A repetition is invisible to the board this is usually handed: it is
+    # rebuilt from one FEN each request, and python-chess answers every
+    # repetition question from the move stack. So the session's own moves are
+    # replayed to ask that one question. A tester repeated Rh7+ Kg8 Rg7+ Kh8
+    # five times and the game went on (report_2026-12-14, item e).
+    drawn_outright = None
+    try:
+        from services.coach_game_board import board_with_history, drawn_without_a_claim
+        if board.move_stack and len(board.move_stack) > 1:
+            drawn_outright = drawn_without_a_claim(board)
+        if drawn_outright is None and surface_session:
+            drawn_outright = drawn_without_a_claim(board_with_history(surface_session))
+    except Exception as exc:
+        logger.debug("[coach_play] repetition check skipped: %s", str(exc)[:120])
+
+    if not board.is_game_over() and not drawn_outright:
         return update
     # Every finished game says how it ended and how long it was
     # (docs/coaching_intelligence_scope.md, 1b). Plies are counted from the
@@ -9653,10 +9687,8 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
         update["termination_reason"] = "stalemate"
     elif board.is_insufficient_material():
         update["termination_reason"] = "insufficient_material"
-    elif board.is_seventyfive_moves():
-        update["termination_reason"] = "seventyfive_moves"
-    elif board.is_fivefold_repetition():
-        update["termination_reason"] = "fivefold_repetition"
+    elif drawn_outright:
+        update["termination_reason"] = drawn_outright
     if board.is_checkmate():
         update["status"] = "completed"
         # No silent default. A caller that does not say who was mated gets a
@@ -9670,7 +9702,10 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
                 "[coach_play] game over stamped without _user_is_mated; "
                 "result left unset rather than guessed"
             )
-    elif board.is_stalemate() or board.is_insufficient_material():
+    elif board.is_stalemate() or board.is_insufficient_material() or drawn_outright:
+        # Repetition and the move count used to set a termination_reason and
+        # leave the game active with no result -- the reason was stamped and
+        # the game went on anyway.
         update["status"] = "completed"
         update["result"] = "draw"
     update.pop("_user_is_mated", None)
