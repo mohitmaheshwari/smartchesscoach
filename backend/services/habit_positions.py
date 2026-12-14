@@ -57,7 +57,7 @@ NEAREST = 5
 
 WORDS = {
     "win_free": {"say": "One position from a real game.", "sub": "There is a piece you can win for free. Find it."},
-    "save": {"say": "One position from a real game.", "sub": "After their last move, a piece of yours can be taken for free. Keep it safe."},
+    "save": {"say": "One position from a real game.", "sub": "After their last move, a piece of yours is in danger. Keep it safe."},
 }
 
 
@@ -158,7 +158,9 @@ def item(pool: str, row: Sequence[Any]) -> Dict[str, Any]:
         right = (f"Free. The {chess.piece_name(taken.piece_type)} on {chess.square_name(move.to_square)} "
                  f"had no protector.")
     else:
-        right = "Safe. Nothing of yours can be taken for free now."
+        # "In danger", not "free": a protected rook a bishop attacks is lost
+        # in a bad trade, not for nothing (is_hanging counts both).
+        right = "Safe. Nothing of yours is in danger now."
     out = {"id": item_id(pool, pid), "part": "Look back", "kind": "move_goal", "goal": pool, "fen": fen,
            **WORDS[pool], "right": right, "flip": board.turn == chess.BLACK,
            "source": {"kind": "lichess_puzzle", "id": pid}}
