@@ -7,8 +7,8 @@ the same advice again. Every typed answer got that reply
 (home_two_student.reply_turns, "Nothing is read into them").
 
 This file reads the words for what a board can settle -- a square, a move,
-a piece, and a few plain words (mate, check, attack, take, defend, "did not
-see", the clock) -- and settles it on the position with python-chess. No
+a piece, and a few plain words (mate, fork, check, attack, take, defend,
+"did not see", the clock) -- and settles it on the position with python-chess. No
 model reads chess here. What the words name that a board cannot check is
 left as words: the caller asks one follow-up question instead.
 
@@ -36,6 +36,7 @@ _GROUPS = (
     ("mate", r"\b(?:check)?mat(?:e|es|ed|ing)\b"),
     ("unsure", r"not sure|\bno idea\b|do ?n[o']?t know|dont know|\bdunno\b"),
     ("missed", r"did ?n[o']?t see|didnt see|never saw|\bmissed\b|overlook|forgot"),
+    ("fork", r"\bfork"),
     ("check", r"\bchecks?\b|\bchecking\b"),
     ("attack", r"\battack|\bpressure\b|\baim(?:ing|ed)?\b|\btarget|go(?:ing)? after|\bhit(?:ting)?\b|\bthreat"),
     ("take", r"\btak(?:e|es|ing|en)\b|\btook\b|\bcaptur|\bwin(?:ning)?\b|\bwon\b|\bgrab|\bpick(?:ing|ed)? up\b"),
@@ -48,6 +49,8 @@ _SQUARE = re.compile(r"(?<![a-z0-9])([a-h][1-8])(?![a-z0-9])")
 _MOVE = re.compile(r"(?<![A-Za-z0-9])(O-O-O|O-O|0-0-0|0-0|[KQRBNkqrbn][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNqrbn])?"
                    r"|[a-h]x[a-h][1-8](?:=[QRBNqrbn])?)[+#]?(?![A-Za-z0-9])")
 _PIECE_WORD = re.compile(r"\b(pawn|knight|bishop|rook|queen|king)s?\b")
+# "my knight", "with the knight": the piece that forks, not one it hits.
+_OWN_PIECE = re.compile(r"\b(?:my|with (?:my|a|the))\s+(?:pawn|knight|bishop|rook|queen|king)s?\b")
 
 
 def words(said: Any) -> Dict[str, Any]:
@@ -144,6 +147,90 @@ def describe(board: chess.Board, move: chess.Move) -> str:
         board.pop()
 
 
+def _fork_named(said: Any) -> List[int]:
+    """The pieces of theirs a fork claim names: "forking their queen and
+    rook" -> queen, rook. His own forking piece ("my knight") is left out."""
+    low = _OWN_PIECE.sub(" ", str(said or "").lower())
+    at = re.search(r"\bfork", low)
+    after = _PIECE_WORD.findall(low[at.start():]) if at else []
+    return sorted({PIECES[p] for p in (after or _PIECE_WORD.findall(low))})
+
+
+def _hits(board: chess.Board, square: int, named: List[int]) -> List[int]:
+    """Their pieces the piece on `square` attacks: every piece but a pawn,
+    and a pawn too when he named pawns. Biggest piece first."""
+    me = board.color_at(square)
+    out = [sq for sq in board.attacks(square)
+           if board.color_at(sq) == (not me)
+           and (board.piece_type_at(sq) != chess.PAWN or chess.PAWN in named)]
+    return sorted(out, key=lambda sq: (-board.piece_type_at(sq), sq))
+
+
+def _is_fork(board: chess.Board, hits: List[int], named: List[int]) -> bool:
+    """Two pieces of theirs hit at once, and every piece he named among them."""
+    kinds = {board.piece_type_at(sq) for sq in hits}
+    return len(hits) >= 2 and all(k in kinds for k in named)
+
+
+def _theirs(board: chess.Board, squares: List[int]) -> str:
+    """"their queen on e8 and their rook on a8"; three or more with commas."""
+    named = [f"their {chess.piece_name(board.piece_type_at(sq))} on {chess.square_name(sq)}"
+             for sq in squares]
+    return " and ".join(named) if len(named) < 3 else ", ".join(named[:-1]) + " and " + named[-1]
+
+
+def _fork(board: chess.Board, move: chess.Move, after: chess.Board,
+          nxt: Optional[chess.Board], said: Any, base: Dict[str, Any]) -> Dict[str, Any]:
+    """A fork he says he made or set up, settled on the board. True when his
+    moved piece now hits two pieces of theirs (all the ones he named), or
+    when, if they did nothing, he had a fork next move that this move made
+    possible. False: what his piece really hits, in words."""
+    named = _fork_named(said)
+    piece, on = base["piece"], base["on"]
+    hits = _hits(after, move.to_square, named)
+    if _is_fork(after, hits, named):
+        return {**base, "code": "aim_fork", "true": True, "now": True,
+                "words": f"Yes. Your {piece} on {on} attacks {_theirs(after, hits)}."}
+    if nxt is not None:
+        found = []
+        for m in nxt.legal_moves:
+            nxt.push(m)
+            then = _hits(nxt, m.to_square, named)
+            fork = _is_fork(nxt, then, named)
+            nxt.pop()
+            if not fork:
+                continue
+            # A fork he could already play before this move is not one it set up.
+            if m in board.legal_moves:
+                board.push(m)
+                had = _is_fork(board, _hits(board, m.to_square, named), named)
+                board.pop()
+                if had:
+                    continue
+            found.append((m.from_square != move.to_square, m.uci(), m, then))
+        if found:
+            _, _, m, then = min(found, key=lambda f: f[:2])
+            san = nxt.san(m)
+            nxt.push(m)
+            text = _theirs(nxt, then)
+            nxt.pop()
+            return {**base, "code": "aim_fork", "true": True, "now": False, "fork_san": san,
+                    "words": f"Yes. If they did nothing, {san} would attack {text}."}
+    kinds = {after.piece_type_at(sq) for sq in hits}
+    missing = [chess.piece_name(k) for k in named if k not in kinds]
+    if hits and missing:
+        text = (f"Your {piece} on {on} attacks {_theirs(after, hits)}, "
+                f"but not their {' or '.join(missing)}.")
+    elif hits:
+        text = (f"Your {piece} on {on} attacks only {_theirs(after, hits)}. "
+                "A fork attacks two pieces at once.")
+    elif missing:
+        text = f"Your {piece} on {on} does not attack their {' or '.join(missing)} from there."
+    else:
+        text = f"Your {piece} on {on} does not attack any of their pieces from there."
+    return {**base, "code": "aim_fork_not", "true": False, "words": text}
+
+
 def claim(fen: str, played_uci: str, said: Any) -> Dict[str, Any]:
     """What his words claim, settled on the board.
 
@@ -204,6 +291,9 @@ def claim(fen: str, played_uci: str, said: Any) -> Dict[str, Any]:
         return {**base, "code": "missed", "true": None}
     if "unsure" in groups:
         return {**base, "code": "unsure", "true": None}
+
+    if "fork" in groups:
+        return _fork(board, move, after, nxt, said, base)
 
     targets = list(w["squares"])
     if not targets and w["pieces"]:
