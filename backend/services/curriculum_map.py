@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -134,6 +134,7 @@ def curriculum_map() -> Dict[str, Idea]:
 class IdeaStanding:
     state: StudentState = StudentState.NEW
     established_at: Optional[datetime] = None   # when he first did it alone
+    first_practised: Optional[datetime] = None
     last_practised: Optional[datetime] = None
     practice_days: int = 0                      # days with answers before doing it alone
     first_tries: int = 0
@@ -163,6 +164,7 @@ def standing_from_attempts(attempts: Iterable[Mapping[str, Any]],
         seen.add(pid)
         ok = bool(a.get("correct"))
         any_correct = any_correct or ok
+        s.first_practised = s.first_practised or a["at"]
         s.last_practised = a["at"]
         if s.established_at is None:
             days_before_alone.add(a["at"].date())
@@ -230,11 +232,12 @@ def _in_window(idea: Idea, rating: int) -> bool:
 
 
 def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
-                family: Optional[str] = None) -> List[Idea]:
+                family: Optional[str] = None, skip: Iterable[str] = ()) -> List[Idea]:
     """Not yet established, prerequisites in place, at his level, teachable."""
+    skip = set(skip)
     out = []
     for idea in ideas.values():
-        if family and idea.family != family:
+        if (family and idea.family != family) or idea.id in skip:
             continue
         st = standings.get(idea.id)
         if not idea.teachable or (st and st.established) or not _in_window(idea, rating):
@@ -260,20 +263,22 @@ def _payload(idea: Idea, standing: Optional[IdeaStanding], code: str, ideas: Map
 def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int, *,
              now: datetime, family_order: Sequence[str] = ("tactic", "knowledge"),
              opening_ideas: Optional[Mapping[str, str]] = None,
-             missed: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
+             missed: Sequence[str] = (), skip: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
     """The next new idea for this player, and why. None only when the map has
     nothing at all for him.
 
     `opening_ideas`: idea id -> an opening he plays that a real teaching game
     for the idea is in (from the prepared teaching game). `missed`: idea ids
-    his games show him missing (idea_knowledge.to_teach), most missed first."""
+    his games show him missing (idea_knowledge.to_teach), most missed first.
+    `skip`: ideas not to offer today (a skill-tree lesson already opened: those
+    lessons record no completion of their own, so they would repeat forever)."""
     opening_ideas = opening_ideas or {}
     missed_set = set(missed)
     for family in family_order:
         picked = _continue(ideas, standings, rating, family)
         if picked:
             return picked
-        ready = ready_ideas(ideas, standings, rating, family)
+        ready = ready_ideas(ideas, standings, rating, family, skip)
         if not ready:
             continue
         ranked = sorted((_reason(i, ideas, standings, now, opening_ideas, missed_set) + (i,) for i in ready),
@@ -320,3 +325,124 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
 
 def _lower(title: str) -> str:
     return title[:1].lower() + title[1:] if title and not title[:2].isupper() else title
+
+
+# --------------------------------------------------------------------------
+# The LOOK BACK rule
+# --------------------------------------------------------------------------
+# Days after an idea was first practised that it comes back (the daily plan's
+# LOOK_BACK_DAYS, kept so the schedule students know does not move).
+LOOK_BACK_DAYS = (3, 10)
+LOOKABLE = (StudentState.CAN_DO_WITH_HELP, StudentState.CAN_DO_ALONE, StudentState.RELIABLE)
+
+
+def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
+                  looks: Mapping[str, Sequence[date]], today: date) -> Optional[Dict[str, Any]]:
+    """The idea to look back at today, or None. `looks`: idea id -> days its
+    earlier look backs were done. An idea that slipped on a fresh position
+    comes back first; then the most overdue of the 3- and 10-day checks.
+
+    The position is always a fresh one: the theme drill never serves a
+    puzzle he has tried (motif_drill_service.get_themed_positions), so a
+    remembered answer cannot pass for recall."""
+    due = []
+    for iid, st in standings.items():
+        idea = ideas.get(iid)
+        if not idea or idea.family != "tactic" or st.state not in LOOKABLE or st.from_games:
+            continue
+        done = sorted(looks.get(iid) or ())
+        if done and done[-1] == today:
+            continue
+        if st.needs_reinforcement:
+            due.append((1, 10 ** 6, idea, st))
+            continue
+        if not st.first_practised or len(done) >= len(LOOK_BACK_DAYS):
+            continue
+        since = (today - st.first_practised.date()).days
+        wait = LOOK_BACK_DAYS[len(done)]
+        if since >= wait:
+            due.append((0, since - wait, idea, st))
+    if not due:
+        return None
+    slipped, _, idea, st = max(due, key=lambda d: (d[0], d[1], -d[2].order))
+    return {
+        "id": idea.id, "topic_key": f"lesson:{idea.id}", "title": idea.title, "state": st.state.value,
+        "taught_on": st.first_practised.date().isoformat() if st.first_practised else None,
+        "reason_code": "slipped" if slipped else "recall",
+        "first_practised": st.first_practised,
+    }
+
+
+# --------------------------------------------------------------------------
+# Reading the evidence (read-only)
+# --------------------------------------------------------------------------
+ATTEMPTS_READ = 3000
+
+
+def idea_for_topic(topic: Any, study_ideas: Mapping[str, str]) -> Optional[str]:
+    """A puzzle_attempts topic -> the idea it practised. "theme-<key>" is the
+    idea's own drill; "study-<puzzle id>" is a real teaching game for one."""
+    topic = str(topic or "")
+    if topic.startswith("theme-"):
+        return f"theme:{topic[len('theme-'):]}"
+    if topic.startswith("study-"):
+        key = study_ideas.get(topic[len("study-"):])
+        return f"theme:{key}" if key else None
+    return None
+
+
+def skill_learned(learning: Mapping[str, Any], skill_id: str) -> Tuple[bool, int]:
+    """(learned, seen) for a skill-tree lesson, by coach memory's own rule."""
+    from services.coach_memory import SkillProgress
+
+    for key in ("openings_learned", "traps_learned", "endgames_learned", "concepts_mastered"):
+        if skill_id in (learning.get(key) or ()):
+            return True, 1
+    for raw in learning.get("skills") or ():
+        if isinstance(raw, Mapping) and raw.get("skill_id") == skill_id:
+            known = SkillProgress.__dataclass_fields__
+            sp = SkillProgress(**{k: v for k, v in raw.items() if k in known})
+            return sp.is_learned(), int(sp.seen or 0)
+    return False, 0
+
+
+def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, Any]],
+                    study_ideas: Mapping[str, str], games_rec: Mapping[str, Mapping[str, Any]],
+                    learning: Mapping[str, Any]) -> Dict[str, IdeaStanding]:
+    by_idea: Dict[str, List[Mapping[str, Any]]] = {}
+    for a in attempts:
+        iid = idea_for_topic(a.get("topic"), study_ideas)
+        if iid in ideas:
+            by_idea.setdefault(iid, []).append(a)
+    out: Dict[str, IdeaStanding] = {}
+    for iid, idea in ideas.items():
+        if idea.family == "tactic":
+            key = iid.split(":", 1)[1]
+            if iid in by_idea or key in games_rec:
+                out[iid] = standing_from_attempts(by_idea.get(iid, ()), games_rec.get(key))
+        else:
+            learned, seen = skill_learned(learning, iid.split(":", 1)[1])
+            if learned or seen:
+                out[iid] = standing_from_skill(learned, seen)
+    return out
+
+
+async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, Any]]) -> Dict[str, IdeaStanding]:
+    """Where he stands on every idea, from what is already stored. Every query
+    is by user_id or by puzzle id, with a projection."""
+    attempts = await db.puzzle_attempts.find(
+        {"user_id": user_id, "topic": {"$regex": "^(theme|study)-"}},
+        {"_id": 1, "puzzle_id": 1, "correct": 1, "at": 1, "topic": 1}).sort("at", -1).limit(ATTEMPTS_READ).to_list(None)
+    pids = sorted({str(a["topic"])[len("study-"):] for a in attempts if str(a.get("topic") or "").startswith("study-")})
+    study_ideas: Dict[str, str] = {}
+    if pids:
+        async for d in db.teaching_games.find({"puzzle_id": {"$in": pids}}, {"_id": 0, "puzzle_id": 1, "idea": 1}):
+            if d.get("idea"):
+                study_ideas[d["puzzle_id"]] = d["idea"]
+    mem = await db.coach_memory.find_one({"user_id": user_id}, {"_id": 0, "learning": 1}) or {}
+    for a in attempts:
+        if a.get("at") is not None and a["at"].tzinfo is None:
+            from datetime import timezone
+
+            a["at"] = a["at"].replace(tzinfo=timezone.utc)
+    return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {})

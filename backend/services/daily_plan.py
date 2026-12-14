@@ -198,14 +198,45 @@ def game_task(game: Mapping[str, Any]) -> Dict[str, Any]:
             "url": f"/study/{pid}?from=today"}
 
 
+def curriculum_theme_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
+    """The curriculum's tactic idea (services/curriculum_map.next_new) as a day
+    task, when Lichess has enough of its puzzles at his level."""
+    from services.topic_practice_themes import daily_themes, rating_window
+
+    key = str(pick.get("id") or "").split(":", 1)[-1]
+    row = daily_themes().get(key)
+    low, high = rating_window(rating)
+    if not row or supply_in_window(row["theme"], low, high) < MIN_THEME_SUPPLY:
+        return None
+    return {"id": f"theme:{key}", "kind": "theme", "title": row["title"],
+            "text": f"{pick['reason_text']} {row['idea']}", "action": "puzzles",
+            "topic": f"theme-{key}", "count": THEME_PUZZLES, "reason_code": pick.get("reason_code"),
+            "url": f"/training/theme/theme-{key}?count={THEME_PUZZLES}&from=today"}
+
+
+def curriculum_lesson_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
+    """The curriculum's skill-tree lesson as a day task (same link as before)."""
+    sid = str(pick.get("id") or "").split(":", 1)[-1]
+    for c in lesson_candidates(rating, set()):
+        if c["id"] == f"lesson:{sid}":
+            return {**c, "text": f"{pick['reason_text']} {c['text']}", "reason_code": pick.get("reason_code")}
+    return None
+
+
 def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
-             game: Optional[Mapping[str, Any]] = None, priority: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
-    """One new item, from the first kind in `order` that has one."""
+             game: Optional[Mapping[str, Any]] = None, priority: Sequence[str] = (),
+             plan: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """One new item, from the first kind in `order` that has one. `plan`: the
+    curriculum's picks ({"tactic": ..., "knowledge": ...}); when it has one,
+    it decides the theme and the lesson, otherwise the old ladder does."""
+    plan = plan or {}
+    theme = curriculum_theme_task(plan["tactic"], rating) if plan.get("tactic") else None
+    lesson = curriculum_lesson_task(plan["knowledge"], rating) if plan.get("knowledge") else None
     pools = {
         "game": [game_task(game)] if game and f"game:{game['puzzle_id']}" not in done_ids else [],
-        "theme": theme_candidates(rating, done_ids, priority),
+        "theme": [theme] if theme else theme_candidates(rating, done_ids, priority),
         "trap": trap_candidates(traps, done_ids),
-        "lesson": lesson_candidates(rating, done_ids),
+        "lesson": [lesson] if lesson else lesson_candidates(rating, done_ids),
     }
     for kind in order:
         if pools.get(kind):
@@ -246,15 +277,58 @@ def pick_fix(file: Mapping[str, Any], week_done: Mapping[str, Any]) -> Optional[
     return None
 
 
-def pick_look_back(history: Sequence[Mapping[str, Any]], today: date) -> Optional[Dict[str, Any]]:
+def look_back_days(history: Sequence[Mapping[str, Any]]) -> Dict[str, List[date]]:
+    """idea id -> the days its look backs were done."""
+    out: Dict[str, List[date]] = {}
+    for doc in history:
+        for t in doc.get("tasks") or []:
+            if t.get("slot") == "look_back" and t.get("done_at") and t.get("of"):
+                out.setdefault(t["of"], []).append(date.fromisoformat(doc["day"]))
+    return out
+
+
+def curriculum_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[str, Any]]:
+    """The curriculum's look back (curriculum_map.due_look_back) as a day task:
+    one position he has never tried, on an idea he practised before."""
+    from services.topic_practice_themes import daily_themes
+
+    key = str(due.get("id") or "").split(":", 1)[-1]
+    if key not in daily_themes():
+        return None
+    title = due["title"][:1].lower() + due["title"][1:]
+    if due.get("reason_code") == "slipped":
+        text = "This one slipped last time. One new position, to see where it stands."
+    else:
+        when = due["first_practised"].strftime("%A") if due.get("first_practised") else "earlier"
+        text = f"You worked on this on {when}. One position you have not seen, to show it stuck."
+    return {"id": f"look:theme:{key}:{today.isoformat()}", "of": f"theme:{key}", "kind": "theme",
+            "action": "puzzles", "title": f"Look back: {title}.", "text": text,
+            "topic": f"theme-{key}", "count": 1, "reason_code": due.get("reason_code"),
+            "url": f"/training/theme/theme-{key}?count=1&from=today"}
+
+
+def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
+                   due: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The most overdue idea learned LOOK_BACK_DAYS ago that has not had that
-    look back yet. `history`: earlier day documents, any order."""
+    look back yet. `history`: earlier day documents, any order.
+
+    `due`: the curriculum's pick for tactic ideas (curriculum_map.due_look_back).
+    When the curriculum is in use it owns themes, because a finished day task
+    ("six attempts, right or wrong") is not learning; this history rule is
+    then kept only for traps."""
+    if due:
+        task = curriculum_look_back(due, today)
+        if task:
+            return task
+    curriculum_owns_themes = due is not None
     learned: Dict[str, Tuple[date, Mapping[str, Any]]] = {}
     looks: Dict[str, int] = {}
     for doc in history:
         d = date.fromisoformat(doc["day"])
         for t in doc.get("tasks") or []:
             if not t.get("done_at"):
+                continue
+            if curriculum_owns_themes and t.get("kind") == "theme":
                 continue
             if t.get("slot") == "new" and t.get("kind") in ("theme", "trap"):
                 learned.setdefault(t["id"], (d, t))
@@ -300,17 +374,20 @@ def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
 
 def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: Sequence[Mapping[str, Any]],
                 today: date, game: Optional[Mapping[str, Any]] = None,
-                priority: Sequence[str] = ()) -> List[Dict[str, Any]]:
-    """The long list for the day, in order: fix, new, look back, play."""
+                priority: Sequence[str] = (), plan: Optional[Mapping[str, Any]] = None,
+                due: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """The long list for the day, in order: fix, new, look back, play.
+    `plan` / `due`: the curriculum's NEW picks and look back (see `curriculum`);
+    `due` is {} when the curriculum is in use and nothing is due."""
     done_ids = done_new_ids(history)
     tasks: List[Dict[str, Any]] = []
     fix = pick_fix(file, week_done)
     if fix:
         tasks.append({**fix, "slot": "fix"})
-    new = pick_new(file.get("rating"), file.get("traps"), done_ids, kind_order(history), game, priority)
+    new = pick_new(file.get("rating"), file.get("traps"), done_ids, kind_order(history), game, priority, plan)
     if new:
         tasks.append({**new, "slot": "new"})
-    look = pick_look_back(history, today)
+    look = pick_look_back(history, today, due)
     if look:
         tasks.append({**look, "slot": "look_back"})
     tasks.append({**pick_play(file, new), "slot": "play"})
@@ -395,25 +472,70 @@ async def _his_games(db, user_id: str, with_pgn: bool = False) -> List[Dict[str,
     return await db.games.find({"user_id": user_id}, fields).sort("played_at_utc", -1).limit(tg.OPENINGS_READ).to_list(None)
 
 
-async def _priority(db, user_id: str, games: Sequence[Mapping[str, Any]]) -> List[str]:
+async def _idea_record(db, user_id: str, games: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """What his games and theme puzzles show, idea by idea (services/idea_knowledge.py)."""
+    from services import idea_knowledge as ik
+
+    return await ik.load(db, user_id, [g["game_id"] for g in games if g.get("is_analyzed")])
+
+
+async def _priority(db, user_id: str, games: Sequence[Mapping[str, Any]],
+                    rec: Optional[Mapping[str, Any]] = None) -> List[str]:
     """The ideas he misses in his own games, most missed first."""
     from services import idea_knowledge as ik
     from services.topic_practice_themes import daily_themes
 
-    rec = await ik.load(db, user_id, [g["game_id"] for g in games if g.get("is_analyzed")])
+    rec = rec if rec is not None else await _idea_record(db, user_id, games)
     return [k for k in ik.to_teach(rec) if k in daily_themes()]
 
 
 async def _knowledge_and_game(db, user_id: str, file: Mapping[str, Any],
-                              history: Sequence[Mapping[str, Any]]) -> Tuple[List[str], Optional[Dict[str, Any]]]:
-    """The ideas he misses, and the teaching game prepared for him in the
-    background (finding one takes seconds, so Home never waits for it)."""
-    priority = await _priority(db, user_id, await _his_games(db, user_id))
+                              history: Sequence[Mapping[str, Any]]
+                              ) -> Tuple[List[str], Optional[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    """The ideas he misses, the teaching game prepared for him in the
+    background (finding one takes seconds, so Home never waits for it), and
+    the idea record they were read from."""
+    rec = await _idea_record(db, user_id, await _his_games(db, user_id))
+    priority = await _priority(db, user_id, (), rec)
     prep = await db[PREP_COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "game": 1})
     game = (prep or {}).get("game")
     if game and f"game:{game.get('puzzle_id')}" in done_new_ids(history):
         game = None
-    return priority, game
+    return priority, game, rec
+
+
+async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
+                     today_: date, rec: Mapping[str, Any], priority: Sequence[str],
+                     game: Optional[Mapping[str, Any]] = None
+                     ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """The curriculum's NEW picks and look back (services/curriculum_map.py,
+    chessguru_tasks/CURRICULUM/scope.md). (None, None) if it cannot be read,
+    so the day falls back to the old ladder rather than failing."""
+    from services import curriculum_map as cm
+
+    try:
+        ideas = cm.curriculum_map()
+        standings = await cm.load_standings(db, user_id, rec)
+        level = int(rating or 1200)
+        now = datetime.now(timezone.utc)
+        opening_ideas = {}
+        if game and isinstance(game.get("idea"), Mapping) and game.get("opening"):
+            # next_game only looks in the openings his own games reach.
+            opening_ideas[f"theme:{game['idea']['key']}"] = str(game["opening"])
+        done_lessons = {f"skill:{i.split(':', 1)[1]}" for i in done_new_ids(history) if i.startswith("lesson:")}
+        plan = {
+            "tactic": cm.next_new(ideas, standings, level, now=now, family_order=("tactic",),
+                                  opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority]),
+            "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
+                                     skip=done_lessons),
+        }
+        due = cm.due_look_back(ideas, standings, look_back_days(history), today_) or {}
+        return plan, due
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("curriculum read failed for %s", user_id)
+        return None, None
 
 
 async def prepare_game(db, user_id: str, rating: Optional[int]) -> None:
@@ -428,11 +550,17 @@ async def prepare_game(db, user_id: str, rating: Optional[int]) -> None:
     _preparing.add(user_id)
     try:
         games = await _his_games(db, user_id, with_pgn=True)
-        priority = await _priority(db, user_id, games)
+        rec = await _idea_record(db, user_id, games)
+        priority = await _priority(db, user_id, games, rec)
         themes = daily_themes()
-        ideas = [themes[k] for k in priority] + [
+        # The curriculum's next tactic idea first, so the real game teaches
+        # the same idea the day card does.
+        plan, _ = await curriculum(db, user_id, rating, [], date.today(), rec, priority)
+        first = str(((plan or {}).get("tactic") or {}).get("id") or "").split(":", 1)[-1]
+        lead = [first] if first in themes else []
+        ideas = [themes[k] for k in lead] + [themes[k] for k in priority if k not in lead] + [
             themes[c["id"].split(":", 1)[1]] for c in theme_candidates(rating, set(), ())
-            if c["id"].split(":", 1)[1] not in priority]
+            if c["id"].split(":", 1)[1] not in priority and c["id"].split(":", 1)[1] not in lead]
         studied = set()
         async for d in db[COLLECTION].find({"user_id": user_id, "tasks.kind": "game"}, {"_id": 0, "tasks": 1}):
             studied.update(t["id"].split(":", 1)[1] for t in d.get("tasks") or []
@@ -476,10 +604,12 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
     if not doc:
         history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
                                             {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
-        priority, game = await _knowledge_and_game(db, user_id, file, history)
+        priority, game, rec = await _knowledge_and_game(db, user_id, file, history)
+        plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game)
         doc = {"user_id": user_id, "day": day.isoformat(), "tz": str(getattr(tz, "key", DEFAULT_TZ)),
                "size": (history[0].get("size") if history else None) or DEFAULT_SIZE,
-               "tasks": build_tasks(file, week_done, history, day, game, priority), "created_at": now}
+               "tasks": build_tasks(file, week_done, history, day, game, priority, plan, due),
+               "created_at": now}
         if store:
             await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$setOnInsert": doc}, upsert=True)
             doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()}, {"_id": 0})
@@ -501,7 +631,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
 
 
 def payload(doc: Mapping[str, Any], week: Sequence[Tuple[date, str]], day: date) -> Dict[str, Any]:
-    keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count", "clock")
+    keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count", "clock", "reason_code")
     tasks = [{**{k: t.get(k) for k in keep if t.get(k) is not None}, "done": bool(t.get("done_at"))} for t in shown(doc)]
     return {
         "state": "ready",
