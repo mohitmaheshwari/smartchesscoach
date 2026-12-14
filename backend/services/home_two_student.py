@@ -1502,7 +1502,7 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
         turn_id = SHOW_ASK
     from services import praise_talk
 
-    if turn_id == praise_talk.ASK:
+    if turn_id in (praise_talk.ASK, praise_talk.FOLLOW):
         # The praise talk's one question: the move is read again as a good move.
         game_id, ply = _said_of(payload.get("conversation_id"))
         one = await praise_talk.good_move_at(db, user_id, game_id, ply)
@@ -1530,10 +1530,10 @@ def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List
     turn_id = str(payload.get("turn_id") or "")
     if (one or {}).get("praise"):
         from services import praise_talk
-        if turn_id != praise_talk.ASK:
+        if turn_id not in (praise_talk.ASK, praise_talk.FOLLOW):
             return []
         return praise_talk.reply(one, str(payload.get("choice") or ""),
-                                 str(payload.get("said") or "").strip())
+                                 str(payload.get("said") or "").strip(), turn_id)
     if turn_id == ASK:
         return _shaped(one, turn_id, reply_turns(one, str(payload.get("choice") or ""),
                                                  str(payload.get("said") or "").strip()))

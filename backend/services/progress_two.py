@@ -607,6 +607,57 @@ def says_back(here: Mapping[str, Any],
     return [h2.HEARD_TYPED, mine]
 
 
+def words_back(one: Mapping[str, Any], said: str,
+               elsewhere: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+    """What the coach says back to what he typed about this move, read on the
+    board (services/said_on_board; HOME_AND_MY_COACH.md section 16). Before
+    14 Dec this page said "Thank you. That tells me more than the move does."
+    to anything at all -- the Qd4 bug.
+
+    This page asks one question and has no board to answer on, so the reply
+    is said in words: what his claim was, settled on the board; then what
+    they could do; then the habit, unless Home 2 is saying it tonight.
+    {"lines": [...], "read": the answer code}.
+    """
+    from services import home_two_student as h2
+    from services.said_on_board import claim
+
+    c = claim(str(one.get("fen") or ""), str((one.get("played") or {}).get("uci") or ""), said)
+    code = c.get("code") or "unread"
+    first = h2._said_line(code, c)
+    if code == "considered":
+        first = f"So you were choosing between {c['said_move']} and {c['san']}."
+    elif code in ("missed", "unsure"):
+        first = h2.HEARD[code]
+    elif not first:
+        first = h2.KEPT
+    lines = [first]
+    them = h2.taker(one)
+    mate = one.get("mate") or None
+    lead = "But it was their move first. " if (code.startswith("aim_") and c.get("true")) else ""
+    if mate:
+        lines.append(f"{lead}They had checkmate there.".strip())
+    elif them:
+        lines.append(f"{lead}Their {them['theirs']} on {them['from']} could take your {them['his']}.".strip())
+    lines += says_back(one, elsewhere)[1:]
+    return {"lines": [x for x in lines if x], "read": code}
+
+
+async def moment_for(db: Any, user_id: str, game_id: Any, ply: Any) -> Optional[Dict[str, Any]]:
+    """The moment for one move of his, built again from the stored game and
+    move row: two indexed reads (user_id + game_id, user_id + game_id + ply)."""
+    try:
+        ply_value = int(ply)
+    except (TypeError, ValueError):
+        return None
+    game = await db.games.find_one({"user_id": user_id, "game_id": str(game_id)}, _GAME)
+    row = await db.move_observations.find_one(
+        {"user_id": user_id, "game_id": str(game_id), "ply": ply_value}, _MOVE)
+    if not game or not row:
+        return None
+    return moment(row, None, game, "said")
+
+
 def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
             moments: Sequence[Mapping[str, Any]],
             elsewhere: Sequence[Mapping[str, Any]] = ()) -> Optional[Dict[str, Any]]:
@@ -644,6 +695,10 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
             # it rides with the question rather than costing a second read
             # of his games when he answers.
             "reply": says_back(shown, elsewhere),
+            # Which move the question is about, so his answer can be read on
+            # that board when he sends it (words_back).
+            "game_id": shown.get("game_id"),
+            "ply": shown.get("ply"),
         },
         # One step off this page, and it is a game: the board above already
         # carries "Open your game on ...", so the thing left to offer is the
@@ -751,14 +806,16 @@ async def story(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def save_said(db: Any, user_id: str, question_id: str,
-                    question: str, said: str) -> Dict[str, Any]:
+                    question: str, said: str,
+                    one: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """What the student typed, in the store the rest of the coach already reads.
 
     The same collection, kind and shape as every other answer
     (services/coaching_conversation_runtime), with `input_mode: "typed"` as the
     only difference, so Game Review, Play With Coach and Coach Chat read this
     exactly as they read a tapped option. No new store. Nothing here grades or
-    parses the words.
+    parses the words -- except, when `one` (the move asked about) is given,
+    reading them on that board for the reply (words_back).
     """
     from services.coaching_conversation_runtime import REFLECTION_KIND, _evidence_class
 
@@ -772,17 +829,24 @@ async def save_said(db: Any, user_id: str, question_id: str,
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: evidence class unavailable (%s)", str(exc)[:160])
         evidence_class = "unknown"
+    back = words_back(one, words) if one else None
+    coaching = {"about": f"how they play ({question})", "position_fen": str((one or {}).get("fen") or ""),
+                "input_mode": "typed", "student_option": words}
+    if back:
+        coaching["read"] = back["read"]
     await db.reflection_sessions.update_one(
         {"reflection_id": rid},
         {"$set": {"reflection_id": rid, "schema_version": SCHEMA_VERSION,
                   "reflection_kind": REFLECTION_KIND, "surface": SURFACE,
                   "user_id": user_id, "updated_at": now, "insight": question_id,
                   "answer": words, "question": question, "evidence_class": evidence_class,
-                  "coaching": {"about": f"how they play ({question})", "position_fen": "",
-                               "input_mode": "typed", "student_option": words}},
+                  "coaching": coaching},
          "$setOnInsert": {"created_at": now}},
         upsert=True,
     )
     # No promise about what happens next: whether another surface reads this is
     # not something this function can know.
-    return {"saved": True, "thanks": "Thank you — that helps me more than the moves do."}
+    out = {"saved": True, "thanks": "Thank you — that helps me more than the moves do."}
+    if back:
+        out["reply"] = back["lines"]
+    return out

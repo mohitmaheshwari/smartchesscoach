@@ -162,3 +162,21 @@ def test_an_unanswered_praise_talk_carries_on(engine_agrees, monkeypatch):
     db.reflection_sessions = None          # read fails, caught: no answers yet
     got = asyncio.run(h2.talk(db, "u1"))
     assert got["id"] == "mine:g1:35" and "Bxd8" in str(got["turns"])
+
+
+def test_typed_words_are_read_on_the_board_not_thanked(engine_agrees):
+    """The Qd4 bug (14 Dec) was on this talk too: any typed words got "Thank
+    you. That tells me more than the move does." They are read now."""
+    one = asyncio.run(pt.good_move_at(_Db(ROWS), "u1", "g1", "35"))
+    took = h2._reply(one, {"turn_id": pt.ASK, "said": "I wanted to take their queen"})
+    assert took[0]["read"] == "aim_take"
+    assert "Yes. Bxd8 took their queen." in str(took)
+    assert h2.HEARD_TYPED not in str(took)
+    # Nothing to check: this talk's own question once more, then kept.
+    vague = h2._reply(one, {"turn_id": pt.ASK, "said": "it just felt right"})
+    assert [t["kind"] for t in vague] == ["student", "ask"]
+    assert vague[-1]["id"] == pt.FOLLOW and vague[-1]["choices"] == pt.CHOICES
+    kept = h2._reply(one, {"turn_id": pt.FOLLOW, "said": "hard to say"})
+    assert h2.KEPT in str(kept) and one["habit"] in str(kept)
+    tapped = h2._reply(one, {"turn_id": pt.FOLLOW, "choice": "praise_quick"})
+    assert pt.HEARD["praise_quick"] in str(tapped)

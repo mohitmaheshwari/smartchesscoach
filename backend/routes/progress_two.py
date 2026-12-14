@@ -42,12 +42,20 @@ async def get_story(user: User = Depends(require_page_two)):
 @router.post("/said")
 async def post_said(payload: Dict[str, Any] = Body(...), user: User = Depends(require_page_two)):
     """What the student typed at the end of their story, in their own words."""
+    # The move the question was about, so his words are read on that board.
+    one = None
+    if payload.get("game_id") and payload.get("ply") is not None:
+        try:
+            one = await progress_two.moment_for(db, user.user_id, payload["game_id"], payload["ply"])
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("progress-2: moment unread (%s)", str(exc)[:160])
     try:
         return await progress_two.save_said(
             db, user.user_id,
             str(payload.get("question_id") or "progress_2"),
             str(payload.get("question") or ""),
             str(payload.get("said") or ""),
+            one=one,
         )
     except ValueError:
         raise HTTPException(400, "There was nothing to save.")
