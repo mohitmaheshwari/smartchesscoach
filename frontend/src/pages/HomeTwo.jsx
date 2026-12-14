@@ -27,6 +27,7 @@ import { Link } from "react-router-dom";
 
 import Layout from "@/components/Layout";
 import HomeConversation from "@/components/Home/conversation/HomeConversation";
+import { useTalkMemory } from "@/components/Home/conversation/coachMemory";
 import { API } from "@/App";
 import "@/styles/coach-palette.css";
 
@@ -45,6 +46,7 @@ export default function HomeTwo({ user }) {
      not re-run the effect, so the button did nothing (ad, 10 Dec). */
   const [tries, setTries] = useState(0);
   const [done, setDone] = useState(false);
+  const [viewAs, setViewAs] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -64,6 +66,7 @@ export default function HomeTwo({ user }) {
       .then((data) => {
         if (!live) return;
         setTalk(data?.conversation || null);
+        setViewAs(Boolean(data?.view_as));
         setState(data?.conversation ? "ready" : "empty");
       })
       .catch((err) => { if (live) setState(err.message === "not-for-you" ? "hidden" : "failed"); });
@@ -71,6 +74,9 @@ export default function HomeTwo({ user }) {
   }, [which, tries]);
 
   const onDone = useCallback(() => setDone(true), []);
+  /* Coach memory hears that a talk from his own games was on screen. This page
+     has no day steps beside such a talk, so nothing here is a skip. */
+  const [seenRef, onFirstTouch] = useTalkMemory(talk, viewAs, "home_2");
   /* His own games, or a stranger's. Everything the page says about whose
      games these are hangs on this one answer from the server. */
   const mine = !!talk?.mine;
@@ -145,11 +151,14 @@ export default function HomeTwo({ user }) {
         </div>
 
         {state === "ready" && talk && (
-          <HomeConversation
-            talk={talk}
-            answerPath="/home-2/talk/answer"
-            onDone={onDone}
-          />
+          <div ref={seenRef}>
+            <HomeConversation
+              talk={talk}
+              answerPath="/home-2/talk/answer"
+              onFirstTouch={onFirstTouch}
+              onDone={onDone}
+            />
+          </div>
         )}
 
         {state === "ready" && mine && (
