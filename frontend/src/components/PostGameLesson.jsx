@@ -467,26 +467,38 @@ const PostGameLesson = ({
           <CoachMemoryInsights memory={analysis.memory} />
         )}
 
-        {/* Accuracy Bar */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium">Accuracy</span>
-            <span className="text-sm font-bold">{analysis.accuracy}%</span>
+        {/* Accuracy Bar — only when the engine judged enough of the game.
+            A null accuracy would render as "null%", and before the server
+            started withholding it, an unjudged game rendered as 100%. */}
+        {typeof analysis.accuracy === "number" && (
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-medium">Accuracy</span>
+              <span className="text-sm font-bold">{analysis.accuracy}%</span>
+            </div>
+            <Progress value={analysis.accuracy} className="h-2" />
           </div>
-          <Progress value={analysis.accuracy} className="h-2" />
-        </div>
+        )}
 
         {/* Performance Rating */}
         {analysis.performance_rating && (
-          <PerformanceRatingCard 
-            rating={analysis.performance_rating} 
+          <PerformanceRatingCard
+            rating={analysis.performance_rating}
             userRating={userRating}
           />
         )}
 
-        {/* Mistakes */}
-        {analysis.mistakes && (
+        {/* Mistakes. A count is a statement about the moves the engine
+            looked at; with none looked at there is nothing to count, and
+            three zeros read as "you made no mistakes". That is how a hung
+            queen came back as "0 Blunders". */}
+        {analysis.judged_moves > 0 && analysis.mistakes && (
           <MistakeBreakdown mistakes={analysis.mistakes} />
+        )}
+        {!analysis.judged_moves && (
+          <p className="text-sm text-muted-foreground" data-testid="postgame-not-judged">
+            I didn’t get a close enough look at this one to score it.
+          </p>
         )}
 
         {/* Habits */}

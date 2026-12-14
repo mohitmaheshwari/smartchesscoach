@@ -135,6 +135,34 @@ def check_allows_mate_in_1(board: chess.Board) -> Optional[str]:
     return None
 
 
+#: Labels that tell a student their move was fine. None of them may sit on
+#: a move that walked past mate in one.
+_SAYS_IT_WAS_FINE = ("good", "unknown", "excellent", "best")
+
+
+def quality_after_missed_mate(
+    board_before: chess.Board,
+    board_after: chess.Board,
+    quality: str,
+) -> str:
+    """What the move should be called, once the board has been asked.
+
+    The tester was shown Qe6+ badged "Good" on a card that named Qh5# as
+    the best move (report_2026-12-14, item 1). Mate scores make cp_loss
+    unreliable in exactly the positions where mate is available, so the
+    label is decided here instead: mate was on the board, the move played
+    did not mate, so it was not a good move.
+
+    A label that already says something went wrong is left alone -- this
+    never makes a verdict milder.
+    """
+    if str(quality).lower() not in _SAYS_IT_WAS_FINE:
+        return quality
+    if board_after.is_checkmate():
+        return quality
+    return "mistake" if check_mate_in_1(board_before) else quality
+
+
 def check_mate_in_2(board: chess.Board, limit: int = 50) -> bool:
     """
     Check if the side to move has a forced mate in 2.
