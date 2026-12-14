@@ -1366,3 +1366,81 @@ async def week(db, user_id: str, now: Optional[datetime] = None) -> Dict[str, An
     """GET /api/coach/week. Reads coach memory; writes nothing."""
     now = now or datetime.now(timezone.utc)
     return week_carry(await read_topics(db, user_id), now)
+
+
+# --------------------------------------------------------------------------
+# "The line went wrong" (next_method's line_wrong): he found the idea and did
+# not finish it. Two sources, pure functions; NOT yet wired into a pick: the
+# game source is measured by hand on public games first (coordinator, 14 Dec).
+# --------------------------------------------------------------------------
+# "He found the fork" must be engine-true too: the engine's move, or this
+# close to it. A missing cp_loss is stored as 0, so the engine's grade must
+# be present as well.
+FOUND_WITHIN_CP = 50
+_LINE_MOTIFS = ("fork", "skewer")
+
+
+def _found_by_engine(row: Mapping[str, Any]) -> bool:
+    if not row.get("execution_quality") and not row.get("evaluation"):
+        return False
+    try:
+        return float(row.get("cp_loss")) <= FOUND_WITHIN_CP
+    except (TypeError, ValueError):
+        return False
+
+
+def line_not_finished(rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Game source: he played a proved fork or skewer that the engine also
+    wanted (FOUND_WITHIN_CP), and on his very next move left a proved free
+    capture that the engine calls an error (free_material: fires and
+    coachable, i.e. not the engine's move, graded an error, at least
+    tactic_opportunity.MIN_COACHABLE_CP_LOSS). Same line: the forking piece
+    is still on its square and attacks the piece left on the board.
+
+    Every input is a stored field of move_observations; the board is only
+    read to check that square. Returns one hit per unfinished line."""
+    import chess
+
+    by_ply = {(str(r.get("game_id")), r.get("ply")): r for r in rows or []
+              if isinstance(r.get("ply"), int)}
+    hits: List[Dict[str, Any]] = []
+    for (gid, ply), row in sorted(by_ply.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        opp = row.get("tactic_opportunity") or {}
+        motif = next((m for m in _LINE_MOTIFS if isinstance(opp.get(m), Mapping)
+                      and opp[m].get("eligible") and not opp[m].get("fires")), None)
+        if not motif or not _found_by_engine(row):
+            continue
+        nxt = by_ply.get((gid, ply + 2))
+        if not nxt or (row.get("color") and nxt.get("color") and row["color"] != nxt["color"]):
+            continue
+        free = (nxt.get("tactic_opportunity") or {}).get("free_material") or {}
+        if not (free.get("eligible") and free.get("fires") and free.get("coachable") is True):
+            continue
+        try:
+            square = chess.Move.from_uci(str(row.get("move_uci"))).to_square
+            board = chess.Board(str(nxt.get("fen_before")))
+            piece = board.piece_at(square)
+            mover = chess.Board(str(row.get("fen_before"))).turn
+        except (ValueError, TypeError):
+            continue
+        if piece is None or piece.color != mover:
+            continue
+        reach = board.attacks(square)
+        collect = [c for c in free.get("chances") or []
+                   if chess.Move.from_uci(c).to_square in reach]
+        if not collect:
+            continue
+        hits.append({"game_id": gid, "ply": ply, "motif": motif, "found_uci": row.get("move_uci"),
+                     "next_ply": ply + 2, "played_uci": nxt.get("move_uci"), "collect_uci": collect})
+    return hits
+
+
+def diagnostic_line_wrong(attempt: Mapping[str, Any]) -> bool:
+    """Diagnostic source: a multi-move puzzle whose first move was right and a
+    later move was not. Each step is graded against the puzzle's precomputed
+    engine evals (routes/diagnostic.py, step_verdicts); the walk only goes on
+    after the exact first move, so a stored later step means he was on the
+    line."""
+    steps = list(attempt.get("step_verdicts") or [])
+    return len(steps) >= 2 and steps[0] == "UNDERSTOOD" and \
+        any(s in ("MISSING", "PARTIAL") for s in steps[1:])
