@@ -566,44 +566,59 @@ class PreMoveGuardian:
         if not captured_piece or not moving_piece:
             return None
         
-        captured_value = PIECE_VALUES[captured_piece.piece_type]
-        moving_value = PIECE_VALUES[moving_piece.piece_type]
-        
-        # After the capture, is our piece recapturable?
-        board_after = board.copy()
-        board_after.push(move)
-        
-        if board_after.is_attacked_by(not board.turn, move.to_square):
-            # We're capturing but can be recaptured
-            # Is it a bad trade?
-            net_value = captured_value - moving_value
-            
-            if net_value < -1:  # Losing more than a pawn
-                moving_name = PIECE_NAMES[moving_piece.piece_type]
-                captured_name = PIECE_NAMES[captured_piece.piece_type]
-                
-                # Same ceiling bug as the capture path above: a catastrophic
-                # net loss must reach CRITICAL or the guardian can never speak.
-                if net_value <= -5:
-                    level = RiskLevel.CRITICAL
-                elif net_value <= -2:
-                    level = RiskLevel.HIGH
-                else:
-                    level = RiskLevel.MEDIUM
-                
-                return {
-                    "type": RiskType.MATERIAL_LOSS,
-                    "level": level,
-                    "message": f"Bad trade! Losing {moving_name} for {captured_name}.",
-                    "explanation": f"After capturing the {captured_name}, your {moving_name} can be recaptured. You lose {abs(net_value)} points of material.",
-                    "details": {
-                        "moving_piece": moving_name,
-                        "captured_piece": captured_name,
-                        "net_value": net_value
-                    }
-                }
-        
-        return None
+        # What the exchange really comes to, played out on a copied board.
+        #
+        # This used to be `board_after.is_attacked_by(them, to_square)` and a
+        # subtraction of piece values. An attacker is not a recapture: it can
+        # be pinned, it can be the king walking into check, and when the
+        # capture gives CHECK the opponent usually has no capture at all.
+        # 2026-12-14, game 1 move 23: the student was told "Bad trade! Losing
+        # queen for pawn ... You lose 8 points of material" about Qxc6+, where
+        # the only legal reply is Kc8 (the knight on d4 guards c6) and which
+        # was Stockfish's own top move at +4.81. legal_exchange_gain pushes
+        # every capture on the square, so pins, checks, x-rays and king
+        # recaptures are all part of the number.
+        from services.caption_facts import legal_exchange_gain
+
+        try:
+            gain_cp = legal_exchange_gain(
+                board, move.to_square, board.turn, first_move=move
+            )
+        except Exception:
+            return None
+
+        # A pawn either way is a coaching decision, not a warning.
+        if gain_cp >= -100:
+            return None
+
+        net_value = int(round(gain_cp / 100.0))
+        moving_name = PIECE_NAMES[moving_piece.piece_type]
+        captured_name = PIECE_NAMES[captured_piece.piece_type]
+
+        # A catastrophic net loss must reach CRITICAL or the guardian can
+        # never speak: _decide_intervention only fires on CRITICAL, and its
+        # docstring names "losing a queen for nothing" as the case it exists
+        # to block. A real game on 2026-09-10 lost a queen while the guardian
+        # graded it HIGH and stayed silent.
+        if net_value <= -5:
+            level = RiskLevel.CRITICAL
+        elif net_value <= -2:
+            level = RiskLevel.HIGH
+        else:
+            level = RiskLevel.MEDIUM
+
+        return {
+            "type": RiskType.MATERIAL_LOSS,
+            "level": level,
+            "message": f"Bad trade! Losing {moving_name} for {captured_name}.",
+            "explanation": f"After capturing the {captured_name}, they win it back. You come out {abs(net_value)} points down.",
+            "details": {
+                "moving_piece": moving_name,
+                "captured_piece": captured_name,
+                "net_value": net_value,
+                "proved_exchange_cp": gain_cp,
+            }
+        }
     
     def _detect_tactical_blunder(
         self,
