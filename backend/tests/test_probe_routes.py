@@ -671,3 +671,13 @@ def test_the_ordinary_probe_is_unchanged_by_the_first_lesson(_lesson, _db):
         routes.ProbeAnswerRequest(item_id="real1", answer="d5c7"), user=u))
     assert "explanation" not in res and "answer_move" not in res
     assert "context" not in _db[routes.PROBE_ATTEMPTS].rows[0]
+
+
+def test_the_first_lesson_says_what_a_notice_question_is_about(monkeypatch, _db):
+    import services.onboarding_moments as om
+    noted = {k: {**v, "note": "Checkmate means the king is attacked and has no way out."}
+             if v["moment"] == "notice" else v for k, v in LESSON.items()}
+    monkeypatch.setattr(om, "load_moments", lambda: noted)
+    item = _lesson_next(_user("fl-note"))
+    assert item["moment"] == "notice"
+    assert item["note"] == "Checkmate means the king is attacked and has no way out."

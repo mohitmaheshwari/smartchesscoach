@@ -9,7 +9,7 @@
  */
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { BookOpen, Crown, Swords, Target } from "lucide-react";
+import { BookOpen, Crown, GraduationCap, Swords, Target } from "lucide-react";
 
 import { useEffect } from "react";
 
@@ -27,6 +27,8 @@ import {
 } from "@/components/coachfile/CoachFileBlocks";
 
 const LIBRARY = [
+  // The First Steps classes: how each piece moves, for anyone new to chess.
+  { label: "How the pieces move", href: "/learn-the-moves", icon: GraduationCap },
   { label: "Trap school", href: "/learn/traps", icon: Target },
   { label: "Openings", href: "/openings", icon: BookOpen },
   { label: "Tactics and traps", href: "/training", icon: Swords },
@@ -202,6 +204,7 @@ export default function CoachLearn({ user }) {
                 <Link
                   key={href}
                   to={href}
+                  data-testid={`coach-learn-library-${href.replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "")}`}
                   className="flex items-center gap-3 rounded-card border border-border/70 p-4 text-body font-medium text-foreground hover:bg-muted/40"
                 >
                   <Icon className="h-4 w-4 text-muted-foreground" /> {label}
