@@ -71,7 +71,11 @@ def test_explain_idea_says_the_rule_before_the_board():
 def test_own_game_positions_opens_on_his_games_and_never_on_the_rule():
     one = _one("own_game_positions", reason=REASON)
     opening = h2.turns_for(one)
-    assert opening[0]["lines"][1] == h2.OWN_GAME_OPENING
+    assert opening[0]["lines"][1] == (
+        "You have got this right on your own before. "
+        "In your games it still slips, so let us look at yours.")
+    # It may have been a game with the coach, not a puzzle: never claim one.
+    assert "puzzle" not in opening[0]["lines"][1]
     assert h2.METHOD_IDEA not in [t["id"] for t in opening]
     ask = next(t for t in opening if t["id"] == h2.ASK)
     assert ask["text"] == "When you played Nxe5, what were you looking at?"

@@ -249,7 +249,11 @@ def taken_board(one: Optional[Mapping[str, Any]],
 # Only the opening line and the ending change; the board and the question stay.
 METHODS = ("explain_idea", "own_game_positions", "play_out_the_line", "decision_talk", "training_game")
 METHOD_IDEA = "s0i"
-OWN_GAME_OPENING = "You already find this in puzzles. In your games it slips, so let us look at yours."
+# True whatever showed he knows it: a lesson done alone, the diagnostic, or a
+# checkpoint game with the coach (coach games write shown_independently since
+# R106, so "in puzzles" could be untrue; coordinator, 14 Dec).
+OWN_GAME_OPENING = ("You have got this right on your own before. "
+                    "In your games it still slips, so let us look at yours.")
 _TIMES = {1: "once", 2: "twice", 3: "three times", 4: "four times", 5: "five times",
           6: "six times", 7: "seven times", 8: "eight times", 9: "nine times", 10: "ten times"}
 
