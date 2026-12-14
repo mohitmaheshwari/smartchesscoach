@@ -198,6 +198,10 @@ def game_task(game: Mapping[str, Any]) -> Dict[str, Any]:
             "url": f"/study/{pid}?from=today"}
 
 
+# When the curriculum wants a real game for a stuck idea but none is ready yet.
+ANOTHER_WAY_NO_GAME = "This one has been hard. Let's take it slowly, one position at a time."
+
+
 def curriculum_theme_task(pick: Mapping[str, Any], rating: Optional[int]) -> Optional[Dict[str, Any]]:
     """The curriculum's tactic idea (services/curriculum_map.next_new) as a day
     task, when Lichess has enough of its puzzles at his level."""
@@ -230,6 +234,17 @@ def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
     curriculum's picks ({"tactic": ..., "knowledge": ...}); when it has one,
     it decides the theme and the lesson, otherwise the old ladder does."""
     plan = plan or {}
+    tactic = plan.get("tactic") or {}
+    if tactic.get("medium") == "game":
+        # Stuck on this idea: the curriculum asks for a real game instead of
+        # more puzzles (curriculum_map._continue). Only say so when there is
+        # one: the teaching game prepared for this same idea.
+        key = str(tactic.get("id") or "").split(":", 1)[-1]
+        if game and (game.get("idea") or {}).get("key") == key and f"game:{game['puzzle_id']}" not in done_ids:
+            return {**game_task(game), "text": f"{tactic['reason_text']} {game_task(game)['text']}",
+                    "reason_code": "another_way"}
+        tactic = {**tactic, "reason_text": ANOTHER_WAY_NO_GAME}
+        plan = {**plan, "tactic": tactic}
     theme = curriculum_theme_task(plan["tactic"], rating) if plan.get("tactic") else None
     lesson = curriculum_lesson_task(plan["knowledge"], rating) if plan.get("knowledge") else None
     pools = {
