@@ -18,6 +18,7 @@
  * In the sheet there is no paragraph, so nothing is dropped there.
  */
 import { useEffect, useMemo, useState } from "react";
+import newReviewHref from "../lib/newReviewLink";
 import { Link } from "react-router-dom";
 import { Chess } from "chess.js";
 import { useReducedMotion } from "framer-motion";
@@ -107,7 +108,7 @@ export default function MomentBoard({ moment, autoPlay = true, className = "", s
           )}
           {moment.href && (
             <Link
-              to={moment.href}
+              to={newReviewHref(moment.href)}
               className="text-meta font-medium text-primary underline underline-offset-4"
               data-testid="progress-two-open-game"
             >
