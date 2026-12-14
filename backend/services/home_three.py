@@ -239,13 +239,17 @@ def _this_week_title(file: Mapping[str, Any]) -> Optional[str]:
 # The page
 # --------------------------------------------------------------------------
 async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = True,
-               surface: str = "home_3") -> Dict[str, Any]:
+               surface: str = "home_3", present_talk: bool = True) -> Dict[str, Any]:
     """The whole page in one answer: greeting, strip, today, and the coach's
     message (Home 2's conversation), so Fix knows whether there is a talk.
 
     `surface`: the page asking, for the visit and coach memory's events. My
     Coach (/my-coach) reads this same answer as its "my_coach" (HOME_AND_MY_
-    COACH scope, piece 3): one day, one talk, two pages showing them."""
+    COACH scope, piece 3): one day, one talk, two pages showing them.
+
+    `present_talk` False: the page asking does not show the talk (the Home
+    dashboard, piece 5), so coach memory must not record it as presented
+    there. The visit is still recorded."""
     from routes.home import coach_file_for
     from services import daily_plan as dp
     from services import home_two_student
@@ -268,7 +272,7 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
     lead_on_page(today, conversation)
     if store:
         await pcf.record_visit(db, user_id, surface)
-        if move_talk:
+        if move_talk and present_talk:
             # Home 3 calls talk() itself, so the GET /home-2/talk hook that
             # records "presented" never runs here. It never raises.
             from services import coaching_relationship
@@ -434,31 +438,46 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
         if not item or not title:
             return None
         small = title[:1].lower() + title[1:]
-        week_now = item.get("this_week") or {}
-        shown = item.get("games_showed") if week_now else None
-        enough = {"applied": cr.IMPROVING_MIN_CHANCES, "repeated": CAME_BACK_MIN_CHANCES}
-        if shown in enough and int(week_now.get("chances") or 0) >= enough[shown]:
-            doc = next((t for t in topics if t.get("topic_key") == item["key"]), {})
-            if await _this_weeks_games_after_last_talk(db, user_id, doc.get("events") or [], now):
-                try:
-                    plan_topic, plan_status = await _plan_last_week(db, user_id, now)
-                    clash = (plan_topic == _game_topic(item["key"]) and plan_status in PLAN_CLASH[shown]) \
-                        or (shown == "repeated" and plan_status == "kept")
-                except Exception as exc:                       # noqa: BLE001
-                    # The card's verdict unread: say nothing either way
-                    # rather than risk the opposite of it.
-                    logger.warning("home_three: plan week unread (%s)", str(exc)[:160])
-                    clash = True
-                if not clash:
-                    if shown == "applied":
-                        return f"{title} is going better in your games this week."
-                    return f"{title} came back in your games this week."
+        verdict = await carry_verdict(db, user_id, item, topics, now)
+        if verdict == "applied":
+            return f"{title} is going better in your games this week."
+        if verdict == "repeated":
+            return f"{title} came back in your games this week."
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("home_three: week unread (%s)", str(exc)[:160])
         return None
     if int(item.get("weeks") or 1) >= 2:
         return f"Still with us from last week: {small}."
     return None
+
+
+async def carry_verdict(db, user_id: str, item: Mapping[str, Any],
+                        topics: Sequence[Mapping[str, Any]], now: datetime) -> Optional[str]:
+    """"applied" (going better) or "repeated" (came back) for one carried
+    topic, only when every rule of week_line holds: this week's own games,
+    enough chances, games played after the last talk, and no clash with the
+    plan card's last-week verdict. None otherwise. Shared by the week line
+    and the Home dashboard's watchlist, so the two never disagree."""
+    from services import coaching_relationship as cr
+
+    week_now = item.get("this_week") or {}
+    shown = item.get("games_showed") if week_now else None
+    enough = {"applied": cr.IMPROVING_MIN_CHANCES, "repeated": CAME_BACK_MIN_CHANCES}
+    if shown not in enough or int(week_now.get("chances") or 0) < enough[shown]:
+        return None
+    doc = next((t for t in topics if t.get("topic_key") == item.get("key")), {})
+    if not await _this_weeks_games_after_last_talk(db, user_id, doc.get("events") or [], now):
+        return None
+    try:
+        plan_topic, plan_status = await _plan_last_week(db, user_id, now)
+        clash = (plan_topic == _game_topic(item.get("key")) and plan_status in PLAN_CLASH[shown]) \
+            or (shown == "repeated" and plan_status == "kept")
+    except Exception as exc:                                   # noqa: BLE001
+        # The card's verdict unread: say nothing either way rather than
+        # risk the opposite of it.
+        logger.warning("home_three: plan week unread (%s)", str(exc)[:160])
+        clash = True
+    return None if clash else shown
 
 
 def lead_on_page(today: Dict[str, Any], conversation: Optional[Mapping[str, Any]]) -> None:

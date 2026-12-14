@@ -28,6 +28,7 @@ import HomePageNew from "@/pages/HomePageNew";  // NEW focused homepage (2026-07
 const HomeTwo = lazy(() => import("@/pages/HomeTwo"));
 const HomeThree = lazy(() => import("@/pages/HomeThree"));
 const MyCoach = lazy(() => import("@/pages/MyCoach"));
+const HomeDashboard = lazy(() => import("@/pages/HomeDashboard"));
 const ProgressTwo = lazy(() => import("@/pages/ProgressTwo"));
 import PersonalCurriculum from "@/pages/PersonalCurriculum";
 import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.learn_page
@@ -599,6 +600,19 @@ function AppRouter() {
           {({ user }) => (
             <Suspense fallback={null}>
               <MyCoach user={user} />
+            </Suspense>
+          )}
+        </ProtectedRoute>
+      } />
+      {/* The Home dashboard (HOME_AND_MY_COACH scope, piece 5): greeting,
+          rating and goal, today's coaching, the way into My Coach. A new
+          route beside /home, which is not touched. Gated on the server
+          (/api/home-dashboard answers 404 outside the page-2 gate). */}
+      <Route path="/home-dashboard" element={
+        <ProtectedRoute>
+          {({ user }) => (
+            <Suspense fallback={null}>
+              <HomeDashboard user={user} />
             </Suspense>
           )}
         </ProtectedRoute>

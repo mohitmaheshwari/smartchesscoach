@@ -883,6 +883,10 @@ app.include_router(home_three_routes.router, prefix="/api")
 from routes import my_coach as my_coach_routes  # noqa: E402
 my_coach_routes.set_db(db)
 app.include_router(my_coach_routes.router, prefix="/api")
+# The Home dashboard (HOME_AND_MY_COACH scope, piece 5), page-2 gate.
+from routes import home_dashboard as home_dashboard_routes  # noqa: E402
+home_dashboard_routes.set_db(db)
+app.include_router(home_dashboard_routes.router, prefix="/api")
 # The coach's memory of the student: what to talk about next, and what happened.
 from routes import coach_relationship as coach_relationship_routes  # noqa: E402
 coach_relationship_routes.set_db(db)
