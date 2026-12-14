@@ -7742,6 +7742,55 @@ def _say_the_plan_is_blocked(blocked, mover_is_user):
 # -- drawn with nothing said about it. On Mohit's Bd3 card that was the
 # last gap: seven arrows through to Nxh1, six steps, and the sentence
 # naming the fork landed inside the overlap only by luck.
+_SWAP_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5,
+               chess.QUEEN: 9, chess.KING: 0}
+
+
+def _piece_given_up(board, move, next_san=None):
+    """Is the piece making this capture really given up?
+
+    The exchange count on the square says the CAPTURE loses material, but not
+    WHICH piece pays for it. On move 23 of 0c5081ef (24.Qxe5 Qxe5 25.Rxe5
+    Rxe5) the count on e5 ends two points down because a rook is lost at the
+    end, and the card said "Queen gives itself up on e5" about a queen that is
+    swapped for the other queen.
+
+    The piece is given up only when what it took, plus what its side can take
+    back straight after the reply, is worth less than the piece itself. The
+    reply is the line's next move when that takes on the square, else the
+    cheapest legal one. A king that takes back cannot itself be taken.
+    """
+    square = move.to_square
+    mover = board.turn
+    piece = board.piece_at(move.from_square)
+    victim = board.piece_at(square)
+    if piece is None:
+        return False
+    took = _SWAP_VALUE.get(victim.piece_type, 0) if victim else 1  # en passant
+    after = board.copy(stack=False)
+    after.push(move)
+    replies = [m for m in after.legal_moves if m.to_square == square and after.is_capture(m)]
+    if not replies:
+        return False
+    reply = None
+    if next_san:
+        try:
+            parsed = after.parse_san(str(next_san))
+            if parsed in replies:
+                reply = parsed
+        except (ValueError, AssertionError):
+            reply = None
+    if reply is None:
+        reply = min(replies, key=lambda m: _SWAP_VALUE.get(after.piece_type_at(m.from_square), 0))
+    taker = after.piece_type_at(reply.from_square)
+    after.push(reply)
+    back = 0
+    if taker != chess.KING and any(
+            m.to_square == square and after.is_capture(m) for m in after.legal_moves):
+        back = _SWAP_VALUE.get(taker, 0)
+    return took + back < _SWAP_VALUE.get(piece.piece_type, 0)
+
+
 def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=None):
     """Turn an engine line into one short sentence per move.
 
@@ -7777,7 +7826,7 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
     mover = board.turn
     steps = []
     previous_to = None
-    for san in moves[:max_steps]:
+    for _step_index, san in enumerate(moves[:max_steps]):
         if not san:
             break
         try:
@@ -7801,6 +7850,13 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
                 gain = legal_exchange_gain(board, move.to_square, board.turn,
                                            first_move=move)
                 sacrifice = gain is not None and gain < 0
+                # A losing count is not the same as THIS piece being given
+                # up: a queen swapped for a queen is a trade, even when a
+                # rook is lost later on the same square.
+                if sacrifice:
+                    _next = (moves[_step_index + 1]
+                             if _step_index + 1 < len(moves) else None)
+                    sacrifice = _piece_given_up(board, move, _next)
             except Exception:
                 sacrifice = False
 
