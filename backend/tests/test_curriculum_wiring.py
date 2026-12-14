@@ -240,3 +240,45 @@ def test_look_back_names_a_weekday_only_inside_the_last_week():
     assert "more than a week ago" in dp.curriculum_look_back(due, TODAY)["text"]
     due["first_practised"] = at(3)
     assert "on Friday" in dp.curriculum_look_back(due, TODAY)["text"]
+
+
+# --------------------------------------------------------------------------
+# Learning steps written to coach memory
+# --------------------------------------------------------------------------
+def test_learning_steps_for_each_kind_of_answer():
+    first = [{"puzzle_id": "a", "correct": False, "at": at(9)}]
+    assert cm.learning_steps([], "a", True, at(9)) == ["introduced", "shown_independently"]
+    assert cm.learning_steps([], "a", False, at(9)) == ["introduced", "practised_with_help"]
+    assert cm.learning_steps(first, "a", True, at(9)) == ["practised_with_help"]      # answer was shown
+    assert cm.learning_steps(first, "b", True, at(8)) == ["shown_independently"]
+    alone = [{"puzzle_id": f"p{i}", "correct": True, "at": at(10)} for i in range(3)]
+    assert cm.learning_steps(alone, "new", True, at(5)) == ["recalled"]               # 5 days after alone
+    assert cm.learning_steps(alone, "new", True, at(9)) == ["shown_independently"]    # too soon to be recall
+    assert cm.learning_steps(alone, "new", False, at(5)) == ["practised_with_help"]
+
+
+def test_record_learning_step_writes_to_coach_memory_with_the_attempt_as_proof(monkeypatch):
+    from services import coaching_relationship as cr
+
+    calls = []
+
+    async def fake_record_once(db, user_id, topic_key, event_type, surface, *, ref=None, now=None, **kw):
+        calls.append((user_id, topic_key, event_type, surface, ref))
+        return {"type": event_type}
+
+    monkeypatch.setattr(cr, "record_once", fake_record_once)
+    db = _DB(puzzle_attempts=_Coll([
+        {"_id": "x1", "user_id": "u1", "puzzle_id": "lichess_puzzles:a", "correct": True, "at": at(0),
+         "topic": "theme-fork"}]))
+    steps = run(cm.record_learning_step(db, "u1", "theme-fork", "lichess_puzzles:a", True, "x1", now=at(0)))
+    assert steps == ["introduced", "shown_independently"]
+    assert calls[0] == ("u1", "lesson:theme:fork", "introduced", "curriculum", {"kind": "solve_attempt", "id": "x1"})
+    assert all(cr.valid_topic(c[1]) and c[2] in cr.CLIENT_EVENTS for c in calls)
+
+
+def test_a_topic_outside_the_curriculum_writes_nothing_and_never_raises(monkeypatch):
+    from services import coaching_relationship as cr
+
+    monkeypatch.setattr(cr, "record_once", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    assert run(cm.record_learning_step(_DB(), "u1", "piece_safety", "lichess_puzzles:a", True, "x1")) == []
+    assert run(cm.record_learning_step(_DB(), "u1", "theme-fork", "lichess_puzzles:a", True, "x1")) == []

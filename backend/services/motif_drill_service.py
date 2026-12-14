@@ -495,7 +495,7 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
     answer = moves[THEME_ANSWER_INDEX]
     correct = str(move_uci) == answer
 
-    await db.puzzle_attempts.insert_one({
+    inserted = await db.puzzle_attempts.insert_one({
         "user_id": user_id,
         "puzzle_id": position_id,
         "move_uci": str(move_uci),
@@ -511,4 +511,6 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
     except Exception:
         answer_san = ""
     return {"ok": True, "correct": bool(correct), "answer_san": answer_san,
-            "answer_uci": answer if answer_san else ""}
+            "answer_uci": answer if answer_san else "",
+            # The proof a learning step points at (services/curriculum_map.record_learning_step).
+            "attempt_id": str(getattr(inserted, "inserted_id", "") or "")}

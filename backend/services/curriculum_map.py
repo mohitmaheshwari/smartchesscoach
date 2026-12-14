@@ -446,3 +446,77 @@ async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, 
 
             a["at"] = a["at"].replace(tzinfo=timezone.utc)
     return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {})
+
+
+# --------------------------------------------------------------------------
+# Learning steps -> coach memory (services/coaching_relationship, one write)
+# --------------------------------------------------------------------------
+def learning_steps(earlier: Sequence[Mapping[str, Any]], puzzle_id: Any, correct: bool,
+                   at_: datetime) -> List[str]:
+    """The learning-step events one answer proves, given his EARLIER answers
+    on the same idea ({puzzle_id, correct, at}).
+
+      introduced           - his first answer on this idea ever
+      shown_independently  - right on the first try at a puzzle he never tried
+      recalled             - the same, at least RECALL_AFTER after he first
+                             did the idea alone
+      practised_with_help  - wrong, or right only on a puzzle whose answer he
+                             had already been shown
+
+    Agreed with the coach-memory window: only a correct first answer with no
+    reveal is ever sent as shown_independently or recalled."""
+    steps = [] if earlier else ["introduced"]
+    first_try = puzzle_id not in {a.get("puzzle_id") for a in earlier}
+    if not (first_try and correct):
+        return steps + ["practised_with_help"]
+    before = standing_from_attempts(earlier)
+    if before.established_at is not None and at_ - before.established_at >= RECALL_AFTER:
+        return steps + ["recalled"]
+    return steps + ["shown_independently"]
+
+
+async def record_learning_step(db, user_id: str, topic: Any, puzzle_id: Any, correct: bool,
+                               attempt_id: Any, now: Optional[datetime] = None) -> List[str]:
+    """Write the learning steps one graded answer proves to coach memory, with
+    the attempt as the proof. Never raises: not remembering is no reason to
+    fail the answer. Returns the steps written."""
+    import logging
+    from datetime import timezone
+
+    try:
+        from services import coaching_relationship as cr
+
+        now = now or datetime.now(timezone.utc)
+        topic = str(topic or "")
+        study_ideas: Dict[str, str] = {}
+        if topic.startswith("study-"):
+            doc = await db.teaching_games.find_one({"puzzle_id": topic[len("study-"):]}, {"_id": 0, "idea": 1})
+            if doc and doc.get("idea"):
+                study_ideas[topic[len("study-"):]] = doc["idea"]
+        idea_id = idea_for_topic(topic, study_ideas)
+        if idea_id not in curriculum_map():
+            return []
+        rows = await db.puzzle_attempts.find(
+            {"user_id": user_id, "topic": {"$regex": "^(theme|study)-"}},
+            {"_id": 1, "puzzle_id": 1, "correct": 1, "at": 1, "topic": 1}).sort("at", -1).limit(ATTEMPTS_READ).to_list(None)
+        pids = sorted({str(r["topic"])[len("study-"):] for r in rows if str(r.get("topic") or "").startswith("study-")})
+        pids = [p for p in pids if p not in study_ideas]
+        if pids:
+            async for d in db.teaching_games.find({"puzzle_id": {"$in": pids}}, {"_id": 0, "puzzle_id": 1, "idea": 1}):
+                if d.get("idea"):
+                    study_ideas[d["puzzle_id"]] = d["idea"]
+        earlier = []
+        for r in rows:
+            if str(r.get("_id")) == str(attempt_id) or idea_for_topic(r.get("topic"), study_ideas) != idea_id:
+                continue
+            if r.get("at") is not None and r["at"].tzinfo is None:
+                r["at"] = r["at"].replace(tzinfo=timezone.utc)
+            earlier.append(r)
+        steps = learning_steps(earlier, puzzle_id, bool(correct), now)
+        ref = {"kind": "solve_attempt", "id": str(attempt_id)} if attempt_id else None
+        for step in steps:
+            await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "curriculum", ref=ref, now=now)
+        return steps
+    except Exception:
+        logging.getLogger(__name__).exception("learning step not recorded for %s", user_id)
+        return []
