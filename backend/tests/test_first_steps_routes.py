@@ -20,6 +20,7 @@ from routes import academy as ac  # noqa: E402
 from routes import first_steps as routes  # noqa: E402
 from routes.auth import User  # noqa: E402
 from tests.test_academy_routes import _DB  # noqa: E402
+from tests.test_habit_positions import stored  # noqa: E402,F401  (fixture)
 
 ME = User(user_id="user_new", email="new@example.com", name="New Student")
 OTHER = User(user_id="user_other", email="other@example.com", name="Other")
@@ -115,7 +116,10 @@ def test_the_day_card_opens_the_class_it_names_not_the_rook(db):
     assert nope.value.status_code == 404
 
 
-def test_a_look_back_is_the_class_recall_item_alone_and_is_not_a_pass(db):
+def test_a_look_back_is_the_class_recall_item_alone_and_is_not_a_pass(db, monkeypatch):
+    from services import habit_positions as hp
+
+    monkeypatch.setattr(hp, "pools", lambda: {})     # no real-game positions: the class's own item
     view = run(routes.first_steps_start({"class_id": "captures", "recall": True}, user=ME))
     assert view["kind"] == "recall" and view["count"] == 1 and view["current"]["id"] == "cap-recall"
     _answer(view, {"choice": "no"})
@@ -127,3 +131,26 @@ def test_a_look_back_is_the_class_recall_item_alone_and_is_not_a_pass(db):
     assert ac._passed(db["academy_class_sessions"].rows) == []
     with pytest.raises(HTTPException):
         run(routes.first_steps_start({"class_id": "checkmate", "recall": True}, user=ME))   # no recall item
+
+
+def test_a_habit_look_back_serves_the_real_position_the_day_card_named(db, stored):
+    view = run(routes.first_steps_start({"class_id": "captures", "recall": True,
+                                         "item": "real-win_free-007OE"}, user=ME))
+    cur = view["current"]
+    assert view["kind"] == "recall" and view["count"] == 1 and cur["id"] == "real-win_free-007OE"
+    assert cur["kind"] == "move_goal" and cur["flip"] is True and "goal" not in cur   # the answer stays hidden
+    _answer(view, {"move": "d4d1"})
+    done = run(routes.first_steps_next({"session_id": view["session_id"]}, user=ME))
+    assert done["summary"]["say"] == "Right first time."
+    # The next look back, by a bare link, is one he has not had.
+    again = run(routes.first_steps_start({"class_id": "captures", "recall": True}, user=ME))
+    assert again["current"]["id"] == "real-win_free-00BNd"
+
+
+def test_a_named_position_from_another_habit_is_not_served(db, stored):
+    view = run(routes.first_steps_start({"class_id": "threats", "recall": True,
+                                         "item": "real-win_free-007OE"}, user=ME))
+    assert view["current"]["id"].startswith("real-save-")
+    opening = run(routes.first_steps_start({"class_id": "opening_basics", "recall": True,
+                                            "item": "real-save-0BS1o"}, user=OTHER))
+    assert opening["current"]["id"] == "open-recall"

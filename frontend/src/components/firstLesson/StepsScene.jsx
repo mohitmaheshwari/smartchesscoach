@@ -16,7 +16,8 @@ const api = (path, body) => callApi(`/first-steps/${path}`, body);
  *
  * `?class=<id>` opens that class (the day card's pick: a rated student starts
  * at the thinking habits, not at the rook); `&recall=1` opens only its look
- * back. Without them the server picks the next class from the start.
+ * back, and `&item=` names the real-game position the day card picked for
+ * it. Without them the server picks the next class from the start.
  */
 export default function StepsScene({ onSkip, onHome }) {
   const params = new URLSearchParams(useLocation().search || "");
@@ -25,16 +26,19 @@ export default function StepsScene({ onSkip, onHome }) {
   const [error, setError] = useState("");
   const asked = params.get("class");
   const recall = params.get("recall") === "1";
+  const item = params.get("item");
 
   const start = useCallback(async (classId = asked, isRecall = recall) => {
     setError("");
     try {
       setDone(null);
-      setView(await api("start", classId ? { class_id: classId, recall: isRecall } : {}));
+      const body = classId ? { class_id: classId, recall: isRecall } : {};
+      if (classId && isRecall && item) body.item = item;
+      setView(await api("start", body));
     } catch (e) {
       setError(e.message || "I couldn’t set up the board. Please try again.");
     }
-  }, [asked, recall]);
+  }, [asked, recall, item]);
   useEffect(() => { start(); }, [start]);
 
   if (error) {

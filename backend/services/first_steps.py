@@ -124,7 +124,13 @@ def class_by_id(class_id: str) -> Optional[Dict[str, Any]]:
 
 
 def item_by_id(cls: Mapping[str, Any], item_id: str) -> Optional[Dict[str, Any]]:
-    return next((it for it in cls["items"] if it["id"] == item_id), None)
+    found = next((it for it in cls["items"] if it["id"] == item_id), None)
+    if found is None and str(item_id).startswith("real-"):
+        # A habit look back's position from a real game (services/habit_positions.py).
+        from services import habit_positions as hp
+
+        found = hp.item_by_id(item_id) if hp.belongs(cls["id"], item_id) else None
+    return found
 
 
 # ---------------------------------------------------------------------------
