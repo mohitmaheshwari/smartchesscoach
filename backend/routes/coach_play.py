@@ -5027,6 +5027,8 @@ async def get_interactive_coaching(
                     "teaching_goal": last_coach_move.get("teaching_intent"),
                     "why_instructive": last_coach_move.get("why_instructive"),
                     "v2_breakdown": last_coach_move.get("v2_breakdown", {}),
+                    # Carried from the search run when the move was played.
+                    "student_best_reply_uci": last_coach_move.get("student_best_reply_uci"),
                 }
 
             # ─── Coach-move narration via central layer (PR-5, 2026-05-26) ───
@@ -12021,6 +12023,12 @@ async def _process_move_and_respond_inner(
                         "intent_reason": teaching_context.get("intent_reason"),
                         "why_instructive": teaching_context.get("why_instructive"),
                         "v2": teaching_context.get("v2", False),
+                        # What the student should actually do about this move,
+                        # from one search at the time it was played. The cards
+                        # that tell a student to go and take something read it.
+                        # Absent means nobody searched -- never "go ahead".
+                        "student_best_reply": teaching_context.get("student_best_reply"),
+                        "student_best_reply_uci": teaching_context.get("student_best_reply_uci"),
                     })
                     
                     # === COACH MOVE SNAPSHOT: Dump everything ===

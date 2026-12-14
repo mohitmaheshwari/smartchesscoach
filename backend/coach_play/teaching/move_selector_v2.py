@@ -82,6 +82,50 @@ class TeachingMoveSelectorV2:
                 pass
             self.engine = None
 
+    def student_best_reply(self, board_after: chess.Board, depth: int = 10):
+        """The student's own best reply to the coach's move, or None.
+
+        ONE search, on the engine this selector already has open, so it
+        costs a search and not a spawn -- a spawn is the expensive half
+        (0.683s against 0.503s for three analyses, measured 2026-12-09).
+
+        It exists because "the coach left a piece loose -- look for the
+        capture" was being decided by a static exchange count. The tester
+        was pointed at Bxh8 after 7...Nb4; taking scores -3.69 against
+        -2.44 for Rd1, because ...Nxc2+ forks king and rook. A count of
+        wood cannot see that. One search can.
+
+        The search runs at full strength. The coach PLAYS at the student's
+        skill level; what the student should do about it is not a question
+        to ask a weakened engine.
+
+        Returns the move, or None when there is nothing to search or the
+        engine could not answer -- and None must never be read as "the
+        capture is fine". It means nobody knows.
+        """
+        if board_after.is_game_over():
+            return None
+        try:
+            engine = self._get_engine()
+        except Exception:
+            return None
+        try:
+            try:
+                engine.configure({"Skill Level": 20})
+            except Exception:
+                pass
+            info = engine.analyse(board_after, chess.engine.Limit(depth=depth))
+            pv = info.get("pv")
+            return pv[0] if pv else None
+        except Exception as exc:
+            logger.info(f"[SELECTOR-V2] student_best_reply unavailable: {exc}")
+            return None
+        finally:
+            try:
+                engine.configure({"Skill Level": self.skill_level})
+            except Exception:
+                pass
+
     def select_move(
         self,
         board: chess.Board,
