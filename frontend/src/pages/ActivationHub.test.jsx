@@ -1046,4 +1046,15 @@ describe("the first lesson", () => {
     await open(<ActivationHub startAt="steps" />);
     expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: true, item: "real-win_free-00d6g" }]);
   });
+
+  test("a habit's practice asks for the three real-game positions the day card picked", async () => {
+    mockSearch = "?class=captures&practice=1&items=real-win_free-00d6g,real-win_free-007OE,real-save-0AaC0";
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET, { kind: "practice", count: 3 });
+    await open(<ActivationHub startAt="steps" />);
+    expect(bodies("/first-steps/start")).toEqual([{
+      class_id: "captures", recall: false, practice: true,
+      items: ["real-win_free-00d6g", "real-win_free-007OE", "real-save-0AaC0"],
+    }]);
+  });
 });

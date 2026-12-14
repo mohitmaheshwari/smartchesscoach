@@ -80,7 +80,11 @@ BASICS_REASONS = {
     "next_step": "You passed \u201c{prereq}\u201d. This builds on it.",
     "focus": "This is part of what we are working on: {objective}.",
     "level": "",
+    "practice": "You passed it {when}.",
 }
+# A habit's practice on real games is offered on one day only, the first day
+# he opens his plan after passing it, and no later than this.
+PRACTICE_DAYS = 7
 # Thinking habits are taught up to this rating and presumed known above it,
 # unless his own coaching says otherwise (HABIT_FOR_TOPIC). A STARTING PICK,
 # not a measured number: the same ceiling as the skill tree's lowest ideas.
@@ -187,6 +191,7 @@ class IdeaStanding:
     recalled: bool = False
     needs_reinforcement: bool = False
     from_games: bool = False                    # established by his games, not by lessons
+    practised: bool = False                     # opened its practice on real games
     tried_puzzles: frozenset = field(default_factory=frozenset)
 
     @property
@@ -252,10 +257,17 @@ def standing_from_skill(learned: bool, seen: int) -> IdeaStanding:
 
 
 def _aware(at: Any) -> Optional[datetime]:
-    if not isinstance(at, datetime):
-        return None
+    """A stored time as an aware datetime. First Steps sessions store theirs
+    as ISO text (routes/academy._now), puzzle attempts as datetimes."""
     from datetime import timezone
 
+    if isinstance(at, str):
+        try:
+            at = datetime.fromisoformat(at)
+        except ValueError:
+            return None
+    if not isinstance(at, datetime):
+        return None
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
@@ -263,6 +275,18 @@ def recall_right(session: Mapping[str, Any]) -> bool:
     """A look back at a class: its one recall item, right first time."""
     states = session.get("item_state") or {}
     return any((st or {}).get("clean") and not (st or {}).get("revealed") for st in states.values())
+
+
+def practice_slipped(session: Mapping[str, Any]) -> bool:
+    """A finished practice on real games with PRACTICE_SLIP_WRONG or more
+    positions not right first time (wrong, or the answer shown)."""
+    from services import habit_positions as hp
+
+    states = session.get("item_state") or {}
+    wrong = sum(1 for r in session.get("items") or []
+                if not ((states.get(r.get("item_id")) or {}).get("clean")
+                        and not (states.get(r.get("item_id")) or {}).get("revealed")))
+    return wrong >= hp.PRACTICE_SLIP_WRONG
 
 
 def standing_from_sessions(sessions: Iterable[Mapping[str, Any]]) -> IdeaStanding:
@@ -273,7 +297,9 @@ def standing_from_sessions(sessions: Iterable[Mapping[str, Any]]) -> IdeaStandin
     shown the answer (routes/academy.class_passed). Started or failed is
     "learning". A look back is a recall session: right first time at least
     RECALL_AFTER after the pass makes it reliable; the latest look back
-    being wrong means it slipped."""
+    being wrong means it slipped. A practice on real games (kind
+    "practice") is help, not recall: it changes nothing, except that a
+    practice that slipped (practice_slipped) brings the look back first."""
     rows = sorted((r for r in sessions if _aware(r.get("started_at"))), key=lambda r: _aware(r["started_at"]))
     s = IdeaStanding()
     days_before_alone: set = set()
@@ -291,6 +317,10 @@ def standing_from_sessions(sessions: Iterable[Mapping[str, Any]]) -> IdeaStandin
             if ok and finished - s.established_at >= RECALL_AFTER:
                 s.recalled = True
             s.needs_reinforcement = not ok
+        elif r.get("kind") == "practice":
+            s.practised = True
+            if finished and s.established_at is not None and practice_slipped(r):
+                s.needs_reinforcement = True
     s.practice_days = len(days_before_alone)
     if s.established_at is not None:
         s.state = StudentState.RELIABLE if s.recalled else StudentState.CAN_DO_ALONE
@@ -389,7 +419,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
              opening_ideas: Optional[Mapping[str, str]] = None,
              missed: Sequence[str] = (), skip: Iterable[str] = (),
              new_to_chess: bool = False, focus: Iterable[str] = (),
-             objective: Optional[str] = None) -> Optional[Dict[str, Any]]:
+             objective: Optional[str] = None,
+             practice_offered: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
     """The next new idea for this player, and why. None only when the map has
     nothing at all for him.
 
@@ -399,7 +430,9 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
     `skip`: ideas not to offer today (a skill-tree lesson already opened: those
     lessons record no completion of their own, so they would repeat forever).
     `new_to_chess`, `focus`: see ready_ideas. `objective`: the objective's
-    name in his words, for the "focus" reason."""
+    name in his words, for the "focus" reason. `practice_offered`: habit
+    ideas whose practice an earlier day's plan already offered (once only:
+    skipping it never holds up the next class)."""
     opening_ideas = opening_ideas or {}
     missed_set = set(missed)
     focus = frozenset(focus)
@@ -407,6 +440,10 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
         picked = _continue(ideas, standings, rating, family)
         if picked:
             return picked
+        if family == "basics":
+            picked = _practice(ideas, standings, now, set(practice_offered))
+            if picked:
+                return picked
         ready = ready_ideas(ideas, standings, rating, family, skip, new_to_chess, focus)
         if not ready:
             continue
@@ -456,6 +493,27 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
         if pre and pre.teachable and not (standings.get(p) and standings[p].established):
             return _payload(pre, standings.get(p), "step_back", ideas, stalled=_lower(idea.title))
     return {**_payload(idea, st, "another_way", ideas), "medium": "game"}
+
+
+def _practice(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
+              offered: set) -> Optional[Dict[str, Any]]:
+    """The thinking habit he passed most recently, on an earlier day within
+    PRACTICE_DAYS, never practised and never offered: three positions from
+    real games before the next class (habit_positions.PRACTICE_COUNT)."""
+    from services import habit_positions as hp
+
+    today = now.date()
+    due = [(st.established_at, ideas[i]) for i, st in standings.items()
+           if i in ideas and ideas[i].family == "basics" and st.established_at is not None
+           and not st.practised and i not in offered
+           and 1 <= (today - st.established_at.date()).days <= PRACTICE_DAYS
+           and hp.has_positions(i.split(":", 1)[1])]
+    if not due:
+        return None
+    passed_at, idea = max(due, key=lambda t: t[0])
+    days = (today - passed_at.date()).days
+    when = "yesterday" if days == 1 else f"on {passed_at.strftime('%A')}"
+    return {**_payload(idea, standings[idea.id], "practice", ideas, when=when), "practice": True}
 
 
 def _lower(title: str) -> str:
@@ -645,7 +703,7 @@ def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, A
             by_idea.setdefault(iid, []).append(row)
     by_class: Dict[str, List[Mapping[str, Any]]] = {}
     for r in class_sessions:
-        if r.get("class_id") and r.get("kind") in ("class", "recall"):
+        if r.get("class_id") and r.get("kind") in ("class", "recall", "practice"):
             by_class.setdefault(f"steps:{r['class_id']}", []).append(r)
     out: Dict[str, IdeaStanding] = {}
     for iid, idea in ideas.items():
@@ -822,8 +880,13 @@ def class_steps(earlier: Sequence[Mapping[str, Any]], session: Mapping[str, Any]
                              was not right first time
       recalled             - a look back right first time at least
                              RECALL_AFTER after the pass
-    """
+
+    A practice on real games is practice whatever the answers: like a right
+    puzzle answer soon after the idea was done alone (learning_steps), it is
+    not a new proof."""
     steps = [] if earlier else ["introduced"]
+    if session.get("kind") == "practice":
+        return steps + ["practised_with_help"]
     before = standing_from_sessions(earlier)
     if session.get("kind") == "recall":
         finished = _aware(session.get("finished_at"))

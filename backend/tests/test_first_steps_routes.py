@@ -21,6 +21,8 @@ from routes import first_steps as routes  # noqa: E402
 from routes.auth import User  # noqa: E402
 from tests.test_academy_routes import _DB  # noqa: E402
 from tests.test_habit_positions import stored  # noqa: E402,F401  (fixture)
+from services import first_steps as fs  # noqa: E402
+from services import habit_positions as hp  # noqa: E402
 
 ME = User(user_id="user_new", email="new@example.com", name="New Student")
 OTHER = User(user_id="user_other", email="other@example.com", name="Other")
@@ -154,3 +156,77 @@ def test_a_named_position_from_another_habit_is_not_served(db, stored):
     opening = run(routes.first_steps_start({"class_id": "opening_basics", "recall": True,
                                             "item": "real-save-0BS1o"}, user=OTHER))
     assert opening["current"]["id"] == "open-recall"
+
+
+# --------------------------------------------------------------------------
+# Practice on real games (the day after a habit class)
+# --------------------------------------------------------------------------
+def test_a_practice_serves_the_named_positions_and_counts_first_answers_in_words(db, stored):
+    view = run(routes.first_steps_start({"class_id": "before_you_move", "practice": True,
+                                         "items": "real-win_free-007OE,real-save-nope,real-save-0AaC0"}, user=ME))
+    ids = [r["item_id"] for r in db["academy_class_sessions"].rows[0]["items"]]
+    assert view["kind"] == "practice" and view["count"] == 3
+    assert ids[:2] == ["real-win_free-007OE", "real-save-0AaC0"] and ids[2].startswith("real-")   # filled up
+    assert view["current"]["part"] == "Practice"
+    answers = {"real-win_free-007OE": "d4d1", "real-save-0AaC0": "d1f1", "real-save-0BS1o": "a4b6",
+               "real-win_free-00d6g": "h3f5"}
+    for iid in ids:
+        cur = view["current"]
+        assert cur["id"] == iid
+        _answer(view, {"move": answers[iid]})
+        view = run(routes.first_steps_next({"session_id": view["session_id"]}, user=ME))
+    assert view["summary"]["say"] == "All three first time."
+    assert view["summary"]["passed"] is True and view["summary"]["next_id"] is None
+    assert ac._passed(db["academy_class_sessions"].rows) == []     # practice is never a class pass
+    # A look back afterwards never repeats a practised position.
+    back = run(routes.first_steps_start({"class_id": "before_you_move", "recall": True}, user=ME))
+    assert back["current"]["id"] not in ids
+
+
+def test_two_misses_out_of_three_say_we_will_come_back(db, stored):
+    view = run(routes.first_steps_start({"class_id": "threats", "practice": True}, user=OTHER))
+    assert view["count"] == 2                      # only two save positions in the test file
+    wrong_then_right = {"real-save-0AaC0": ("b3b4", "d1f1"), "real-save-0BS1o": ("h2h3", "a4b6")}
+    for _ in range(2):
+        bad, good = wrong_then_right[view["current"]["id"]]
+        assert _answer(view, {"move": bad}, user=OTHER)["result"]["outcome"] == "wrong"
+        _answer(view, {"move": good}, user=OTHER)
+        view = run(routes.first_steps_next({"session_id": view["session_id"]}, user=OTHER))
+    assert view["summary"]["say"] == "None of two first time. We will come back to this one soon."
+    assert view["summary"]["passed"] is False
+    with pytest.raises(HTTPException) as none_left:
+        run(routes.first_steps_start({"class_id": "threats", "practice": True}, user=OTHER))
+    assert none_left.value.status_code == 409
+    with pytest.raises(HTTPException) as no_pool:
+        run(routes.first_steps_start({"class_id": "opening_basics", "practice": True}, user=OTHER))
+    assert no_pool.value.status_code == 409
+
+
+def test_sessions_the_route_writes_count_on_the_map_and_tick_the_day(db, stored):
+    """The route stores times as ISO text (academy._now). The map and the
+    day card's tick must read them: before 14 Dec they were skipped, so a
+    passed class never counted and no class task was ever ticked."""
+    from datetime import date, datetime, timedelta, timezone
+
+    from services import curriculum_map as cm
+    from services import daily_plan as dp
+
+    now = datetime.now(timezone.utc)
+    passed = {"session_id": "cls_p", "user_id": ME.user_id, "self_serve": True, "kind": "class",
+              "class_id": "captures", "items": [], "item_state": {}, "passed": True,
+              "started_at": (now - timedelta(days=1, minutes=9)).isoformat(),
+              "finished_at": (now - timedelta(days=1)).isoformat()}
+    run(ac.db["academy_class_sessions"].insert_one(passed))
+    st = cm.standing_from_sessions([passed])
+    assert st.established and st.established_at is not None
+    pick = cm.next_new(cm.curriculum_map(), {"steps:captures": st}, 800, now=now, family_order=("basics",))
+    assert pick["practice"] is True and pick["reason_text"] == "You passed it yesterday."
+    # The practice, done through the route, ticks today's practice task.
+    view = run(routes.first_steps_start({"class_id": "captures", "practice": True}, user=ME))
+    for _ in range(view["count"]):
+        iid = view["current"]["id"]
+        _answer(view, {"move": next(iter(fs.answers(hp.item_by_id(iid))))})
+        view = run(routes.first_steps_next({"session_id": view["session_id"]}, user=ME))
+    task = {"id": "practice:steps:captures", "action": "class", "class_id": "captures", "practice": True}
+    got = run(dp._class_proofs(ac.db, ME.user_id, [task], now.date(), timezone.utc))
+    assert got == {("captures", "practice"): 1}

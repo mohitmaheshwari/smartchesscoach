@@ -229,7 +229,7 @@ def test_habits_are_presumed_above_their_ceiling_unless_his_coaching_is_about_on
 
 def test_a_passed_class_brings_the_next_and_a_failed_one_comes_back():
     passed = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 1)])}
-    nxt = _basics(600, passed)
+    nxt = _basics(600, passed, practice_offered={"steps:captures"})   # its practice was offered already
     assert nxt["id"] == "steps:threats" and nxt["reason_code"] == "next_step"
     assert nxt["reason_text"] == "You passed “Look for captures”. This builds on it."
     failed = {"steps:captures": _cm.standing_from_sessions([_class("captures", False, d) for d in (5, 3, 1)])}
@@ -256,3 +256,54 @@ def test_class_standing_look_back_and_coach_memory_steps():
     # checkmate has no recall item: never owed a look back.
     cm_st = {"steps:checkmate": _cm.standing_from_sessions([_class("checkmate", True, 4)])}
     assert _cm.due_look_back(_cm.curriculum_map(), cm_st, {}, date(2026, 12, 14)) is None
+
+
+# --------------------------------------------------------------------------
+# Practice on real games, the day after a habit class (coordinator, 14 Dec)
+# --------------------------------------------------------------------------
+def _practice(cid, days_ago, wrong):
+    from datetime import datetime, timedelta, timezone
+
+    t = datetime(2026, 12, 14, 12, tzinfo=timezone.utc) - timedelta(days=days_ago)
+    items = [{"item_id": f"p{i}"} for i in range(3)]
+    state = {f"p{i}": {"clean": i >= wrong, "solved": True} for i in range(3)}
+    return {"class_id": cid, "kind": "practice", "started_at": t - timedelta(minutes=5), "finished_at": t,
+            "items": items, "item_state": state}
+
+
+def test_the_day_after_a_habit_class_new_is_its_practice_once():
+    passed = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 1)])}
+    pick = _basics(600, passed)
+    assert pick["id"] == "steps:captures" and pick["practice"] is True
+    assert pick["reason_code"] == "practice" and pick["reason_text"] == "You passed it yesterday."
+    # Passed today: the class is the day's learning; practice waits for tomorrow.
+    today = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 0)])}
+    assert _basics(600, today)["id"] == "steps:threats"
+    # Back after four days: still offered, with the day named.
+    later = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 4)])}
+    assert _basics(600, later)["reason_text"] == "You passed it on Thursday."
+    # Too long ago, already practised, or offered on an earlier day: the next class.
+    old = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 8)])}
+    assert _basics(600, old)["id"] == "steps:threats"
+    done = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 2), _practice("captures", 1, 0)])}
+    assert done["steps:captures"].practised and _basics(600, done)["id"] == "steps:threats"
+    # "Starting the game" has no real-game positions: no practice.
+    opening = {"steps:opening_basics": _cm.standing_from_sessions([_class("opening_basics", True, 1)])}
+    assert not (_basics(600, opening) or {}).get("practice")
+
+
+def test_a_practice_is_help_not_recall_and_two_misses_bring_the_look_back_first():
+    from datetime import date
+
+    clean = _cm.standing_from_sessions([_class("captures", True, 2), _practice("captures", 1, 1)])
+    assert clean.state == StudentState.CAN_DO_ALONE and not clean.needs_reinforcement and not clean.recalled
+    slipped = _cm.standing_from_sessions([_class("captures", True, 2), _practice("captures", 1, 2)])
+    assert slipped.needs_reinforcement
+    due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": slipped}, {}, date(2026, 12, 14))
+    assert due["id"] == "steps:captures" and due["reason_code"] == "slipped"
+    # A look back right first time afterwards clears it.
+    back = _cm.standing_from_sessions([_class("captures", True, 4), _practice("captures", 3, 3),
+                                       _class("captures", True, 0, "recall")])
+    assert not back.needs_reinforcement and back.state == StudentState.RELIABLE
+    # Coach memory: practice is practised_with_help, whatever the answers.
+    assert _cm.class_steps([_class("captures", True, 2)], _practice("captures", 1, 0)) == ["practised_with_help"]

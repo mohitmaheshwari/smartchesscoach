@@ -498,3 +498,31 @@ def test_rules_passed_makes_the_first_game_the_days_step_until_one_is_played():
 def test_a_rated_beginner_keeps_the_game_on_the_card():
     plan, tasks = _day(_DB(users=_users("know_rules")), 600)
     assert plan["stage"] is None and any(t["slot"] == "play" for t in tasks)
+
+
+# --------------------------------------------------------------------------
+# Practice on real games, the day after a habit class (coordinator, 14 Dec)
+# --------------------------------------------------------------------------
+def _captures_passed(days_ago=1):
+    return _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": "captures", "passed": True,
+                   "started_at": at(days_ago) - timedelta(minutes=9), "finished_at": at(days_ago),
+                   "item_state": {}}])
+
+
+def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class():
+    from services import habit_positions as hp
+
+    plan, tasks = _day(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed()), 600)
+    new = next(t for t in tasks if t["slot"] == "new")
+    assert new["id"] == "practice:steps:captures" and new["practice"] is True
+    assert new["text"] == "You passed it yesterday. Three positions from real games, near your level."
+    items = new["url"].split("&items=")[1].split(",")
+    assert len(items) == hp.PRACTICE_COUNT == len(set(items))
+    assert all(hp.belongs("captures", i) for i in items)
+    # Near his level: 600 -> rated 400 to 700.
+    rated = {f"real-win_free-{r[0]}": r[1] for r in hp.pools()["win_free"]}
+    assert all(400 <= rated[i] <= 700 for i in items)
+    # Offered yesterday and skipped: the next class, never held up.
+    offered = [{"day": "2026-12-13", "tasks": [dict(new, done_at=None)]}]
+    plan, _ = day_plan(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed(2)), 600, offered)
+    assert plan["basics"]["id"] == "steps:threats" and not plan["basics"].get("practice")
