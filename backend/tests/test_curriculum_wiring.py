@@ -246,15 +246,41 @@ def test_look_back_names_a_weekday_only_inside_the_last_week():
 # Learning steps written to coach memory
 # --------------------------------------------------------------------------
 def test_learning_steps_for_each_kind_of_answer():
+    """Coordinator 14 Dec: shown_independently only on the fresh right answer
+    that makes the idea his own (the 3rd); earlier right answers are practice."""
     first = [{"puzzle_id": "a", "correct": False, "at": at(9)}]
-    assert cm.learning_steps([], "a", True, at(9)) == ["introduced", "shown_independently"]
+    assert cm.learning_steps([], "a", True, at(9)) == ["introduced", "practised_with_help"]
     assert cm.learning_steps([], "a", False, at(9)) == ["introduced", "practised_with_help"]
     assert cm.learning_steps(first, "a", True, at(9)) == ["practised_with_help"]      # answer was shown
-    assert cm.learning_steps(first, "b", True, at(8)) == ["shown_independently"]
+    two = [{"puzzle_id": f"p{i}", "correct": True, "at": at(11)} for i in range(2)]
+    assert cm.learning_steps(two, "p2", True, at(10)) == ["shown_independently"]      # the 3rd fresh right
+    assert cm.learning_steps(two, "p0", True, at(10)) == ["practised_with_help"]      # a repeat, not fresh
     alone = [{"puzzle_id": f"p{i}", "correct": True, "at": at(10)} for i in range(3)]
     assert cm.learning_steps(alone, "new", True, at(5)) == ["recalled"]               # 5 days after alone
-    assert cm.learning_steps(alone, "new", True, at(9)) == ["shown_independently"]    # too soon to be recall
+    assert cm.learning_steps(alone, "new", True, at(9)) == ["practised_with_help"]    # too soon to be recall
     assert cm.learning_steps(alone, "new", False, at(5)) == ["practised_with_help"]
+
+
+def test_look_back_due_date_is_one_rule_for_day_card_and_coach_memory():
+    alone = cm.standing_from_attempts([{"puzzle_id": f"p{i}", "correct": True, "at": at(5)} for i in range(3)])
+    first_day = at(5).date()
+    assert cm.look_back_due_date(alone, ()) == first_day + timedelta(days=3)
+    assert cm.look_back_due_date(alone, [first_day + timedelta(days=3)]) == first_day + timedelta(days=10)
+    assert cm.look_back_due_date(alone, [first_day + timedelta(days=3), first_day + timedelta(days=10)]) is None
+    slipped = cm.standing_from_attempts([{"puzzle_id": f"p{i}", "correct": True, "at": at(9)} for i in range(3)]
+                                        + [{"puzzle_id": "n", "correct": False, "at": at(2)}])
+    assert cm.look_back_due_date(slipped, ()) == at(2).date() + timedelta(days=1)
+    assert cm.look_back_due_date(cm.standing_from_attempts([], {"state": "knows"}), ()) is None
+    assert cm.look_back_due_date(cm.IdeaStanding(), ()) is None
+
+
+def test_lesson_look_back_due_reads_the_same_stores_as_the_day_card():
+    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:f{i}", "correct": True, "at": at(5),
+             "topic": "theme-fork"} for i in range(3)]
+    db = _DB(puzzle_attempts=_Coll(rows))
+    assert run(cm.lesson_look_back_due(db, "u1", "lesson:theme:fork")) == at(5).date() + timedelta(days=3)
+    assert run(cm.lesson_look_back_due(db, "u1", "lesson:theme:pin")) is None
+    assert run(cm.lesson_look_back_due(db, "u1", "piece_safety")) is None
 
 
 def test_record_learning_step_writes_to_coach_memory_with_the_attempt_as_proof(monkeypatch):
@@ -271,7 +297,7 @@ def test_record_learning_step_writes_to_coach_memory_with_the_attempt_as_proof(m
         {"_id": "x1", "user_id": "u1", "puzzle_id": "lichess_puzzles:a", "correct": True, "at": at(0),
          "topic": "theme-fork"}]))
     steps = run(cm.record_learning_step(db, "u1", "theme-fork", "lichess_puzzles:a", True, "x1", now=at(0)))
-    assert steps == ["introduced", "shown_independently"]
+    assert steps == ["introduced", "practised_with_help"]          # one right answer is not yet his own
     assert calls[0] == ("u1", "lesson:theme:fork", "introduced", "curriculum", {"kind": "solve_attempt", "id": "x1"})
     assert all(cr.valid_topic(c[1]) and c[2] in cr.CLIENT_EVENTS for c in calls)
 

@@ -338,6 +338,26 @@ LOOK_BACK_DAYS = (3, 10)
 LOOKABLE = (StudentState.CAN_DO_WITH_HELP, StudentState.CAN_DO_ALONE, StudentState.RELIABLE)
 
 
+def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional[date]:
+    """THE due date of an idea's next look back, or None when none is owed.
+    One source for the day card (due_look_back) and coach memory
+    (lesson_look_back_due). `done`: days its earlier look backs were done.
+
+      slipped (a fresh miss after doing it alone) -> the day after the slip
+      otherwise -> LOOK_BACK_DAYS after he first practised it: day 3, then day 10
+    Ideas he has not practised, or knows only from his games, are not owed one."""
+    if standing.state not in LOOKABLE or standing.from_games:
+        return None
+    done = sorted(done or ())
+    if standing.needs_reinforcement:
+        last = max([d for d in (standing.last_practised.date() if standing.last_practised else None,
+                                done[-1] if done else None) if d])
+        return last + timedelta(days=1)
+    if not standing.first_practised or len(done) >= len(LOOK_BACK_DAYS):
+        return None
+    return standing.first_practised.date() + timedelta(days=LOOK_BACK_DAYS[len(done)])
+
+
 def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
                   looks: Mapping[str, Sequence[date]], today: date) -> Optional[Dict[str, Any]]:
     """The idea to look back at today, or None. `looks`: idea id -> days its
@@ -350,20 +370,14 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
     due = []
     for iid, st in standings.items():
         idea = ideas.get(iid)
-        if not idea or idea.family != "tactic" or st.state not in LOOKABLE or st.from_games:
+        if not idea or idea.family != "tactic":
             continue
-        done = sorted(looks.get(iid) or ())
-        if done and done[-1] == today:
+        done = looks.get(iid) or ()
+        if done and max(done) == today:
             continue
-        if st.needs_reinforcement:
-            due.append((1, 10 ** 6, idea, st))
-            continue
-        if not st.first_practised or len(done) >= len(LOOK_BACK_DAYS):
-            continue
-        since = (today - st.first_practised.date()).days
-        wait = LOOK_BACK_DAYS[len(done)]
-        if since >= wait:
-            due.append((0, since - wait, idea, st))
+        when = look_back_due_date(st, done)
+        if when is not None and when <= today:
+            due.append((1 if st.needs_reinforcement else 0, (today - when).days, idea, st))
     if not due:
         return None
     slipped, _, idea, st = max(due, key=lambda d: (d[0], d[1], -d[2].order))
@@ -373,6 +387,25 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
         "reason_code": "slipped" if slipped else "recall",
         "first_practised": st.first_practised,
     }
+
+
+async def lesson_look_back_due(db, user_id: str, topic_key: str) -> Optional[date]:
+    """For coach memory: the due date of the look back on a "lesson:..." topic,
+    read exactly as the day card reads it. None = no look back owed (or not a
+    curriculum topic). Read-only."""
+    from services import daily_plan as dp
+
+    idea_id = str(topic_key or "")[len("lesson:"):] if str(topic_key or "").startswith("lesson:") else ""
+    if idea_id not in curriculum_map():
+        return None
+    rec = await dp._idea_record(db, user_id, await dp._his_games(db, user_id))
+    standings = await load_standings(db, user_id, rec)
+    st = standings.get(idea_id)
+    if st is None:
+        return None
+    history = await db[dp.COLLECTION].find({"user_id": user_id}, {"_id": 0, "day": 1, "tasks": 1}) \
+        .sort("day", -1).limit(60).to_list(None)
+    return look_back_due_date(st, dp.look_back_days(history).get(idea_id) or ())
 
 
 # --------------------------------------------------------------------------
@@ -467,9 +500,11 @@ def learning_steps(earlier: Sequence[Mapping[str, Any]], puzzle_id: Any, correct
     on the same idea ({puzzle_id, correct, at}).
 
       introduced           - his first answer on this idea ever
-      shown_independently  - right on the first try at a puzzle he never tried
-      recalled             - the same, at least RECALL_AFTER after he first
-                             did the idea alone
+      shown_independently  - the fresh right first answer that makes the idea
+                             his own (ALONE_MIN_CORRECT of them, coordinator
+                             14 Dec); earlier right answers are practice
+      recalled             - a fresh right first answer at least RECALL_AFTER
+                             after he first did the idea alone
       practised_with_help  - wrong, right only on a puzzle whose answer he
                              had already been shown, or answered with the idea
                              shown as a hint (`assisted`: the study page)
@@ -481,9 +516,14 @@ def learning_steps(earlier: Sequence[Mapping[str, Any]], puzzle_id: Any, correct
     if assisted or not (first_try and correct):
         return steps + ["practised_with_help"]
     before = standing_from_attempts(earlier)
-    if before.established_at is not None and at_ - before.established_at >= RECALL_AFTER:
-        return steps + ["recalled"]
-    return steps + ["shown_independently"]
+    if before.established_at is not None:
+        # Already done alone: a fresh right answer days later is recall;
+        # sooner, it is more practice, not a new proof.
+        return steps + (["recalled"] if at_ - before.established_at >= RECALL_AFTER else ["practised_with_help"])
+    after = standing_from_attempts(list(earlier) + [{"puzzle_id": puzzle_id, "correct": True, "at": at_}])
+    # shown_independently only when this answer makes it his own (the
+    # ALONE_MIN_CORRECT-th fresh right answer); earlier ones are practice.
+    return steps + (["shown_independently"] if after.established_at is not None else ["practised_with_help"])
 
 
 async def record_learning_step(db, user_id: str, topic: Any, puzzle_id: Any, correct: bool,
