@@ -426,8 +426,34 @@ async def start_coach_session(
     # Strength may be re-estimated from how someone plays. Register may not:
     # addressing an intermediate player as a beginner is wrong regardless of
     # how badly the last ten games went.
-    coaching_rating = int(user_rating)
+    # The register comes from the canonical resolver, not from this path's own
+    # read. get_user_rating_from_games takes the MEAN of the last 10 games with
+    # every platform mixed together; resolve_coaching_rating takes the MEDIAN
+    # of the last 3 on one chosen platform, and drops a platform that has gone
+    # stale. One tester's end screen showed "your 1200" beside "usual level
+    # 1407" while Home said 1321 -- three numbers for one player, because three
+    # places each worked it out their own way (report_2026-12-14).
+    #
+    # Resolved ONCE, here, and stored on the session. Every surface that grades
+    # a move or chooses how to speak reads the stored number.
+    # Kept because the move-quality override below REASSIGNS user_rating. The
+    # register's fallback has to be the imported number, not a strength
+    # estimate taken from the last ten games -- that is the whole split.
+    imported_rating, imported_rating_source = int(user_rating), rating_source
+
+    coaching_rating = imported_rating
     coaching_rating_source = rating_source
+    try:
+        from services.rating_resolver import resolve_coaching_rating
+        _resolved = await resolve_coaching_rating(db, user_id)
+        if int(_resolved.get("rating") or 0) > 0:
+            coaching_rating = int(_resolved["rating"])
+            coaching_rating_source = _resolved.get("source") or "recent_game_median"
+    except Exception as _rr_exc:
+        # A rating lookup must never stop someone starting a game.
+        logger.warning(
+            "[coach_play] coaching rating lookup failed for %s: %s", user_id, _rr_exc
+        )
 
     # Move-quality override (flag-gated, docs/move_quality_rating_scope.md): the
     # coach's OWN read of strength from how the user plays — not the platform Elo,
@@ -444,10 +470,21 @@ async def start_coach_session(
     except Exception as _mq_exc:
         logger.warning(f"[move_quality_rating] fell back to imported: {_mq_exc}")
 
-    # Register never drops below the imported rating. The move-quality read can
-    # lower the OPPONENT (user_rating) as much as the evidence supports.
-    if coaching_rating < int(user_rating):
-        coaching_rating = int(user_rating)
+    # The register is the resolver's number and nothing overwrites it.
+    #
+    # This used to read "register never drops below the imported rating", which
+    # it needed when the register was a copy of user_rating made a few lines
+    # up: the guard let it rise with a higher move-quality read. It is not a
+    # copy any more, and leaving the guard in would let the move-quality read
+    # overwrite the canonically resolved number -- which is the one thing this
+    # change exists to stop. The split it protected is intact: strength may
+    # still be re-estimated downward from recent play, the register may not --
+    # and the fallback below reads the IMPORTED rating, captured before the
+    # override ran. Reading user_rating here would hand the register the very
+    # 984 that the 1490-rapid player was addressed as a beginner for.
+    if coaching_rating <= 0:
+        coaching_rating = imported_rating
+        coaching_rating_source = imported_rating_source
 
     # Log for debugging
     logger.info(

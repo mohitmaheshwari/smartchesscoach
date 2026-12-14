@@ -938,17 +938,28 @@ async def generate_move_coaching(
     board_after = board_before.copy()
     board_after.push(move)
 
-    # Determine severity
+    # Determine severity.
+    #
+    # The same ladder the badge uses, not a second one. This read its own
+    # fixed ladder (<30 good, <100 inaccuracy, <250 mistake) while the card's
+    # badge asked quality_for_loss, which knows the student's band. Measured
+    # 2026-12-14 over 14 cp values: the two disagreed for at least one band at
+    # 13 of them. The tester read "Inaccuracy" on the badge and "This was a
+    # mistake" underneath it, which is cp_loss 100-130 for an 800.
+    #
+    # One consequence, approved: R18 has no inaccuracy variants, so a move the
+    # band calls an inaccuracy now gets no Socratic words rather than words
+    # that contradict the badge.
     if not is_user_move:
         severity = "context"
-    elif cp_loss < 30:
-        severity = "good"
-    elif cp_loss < 100:
-        severity = "inaccuracy"
-    elif cp_loss < 250:
-        severity = "mistake"
     else:
-        severity = "blunder"
+        from services.realtime_coaching_feedback import quality_for_loss
+        # max(0, ...) because quality_for_loss reads its argument as a loss
+        # whatever its sign (-abs). A move that GAINED score arrives here as a
+        # negative cp_loss and must not come back graded as a loss of the same
+        # size -- the old ladder called anything under 30 good, negatives
+        # included.
+        severity = quality_for_loss(max(0, cp_loss or 0), int(user_rating or 1200))
 
     # Override: known opening book moves should not be flagged
     if is_user_move and severity in ("inaccuracy", "mistake") and phase == "opening":
