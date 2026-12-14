@@ -27,6 +27,7 @@ import HomePageNew from "@/pages/HomePageNew";  // NEW focused homepage (2026-07
 // server's /api/page-two lets in. Lazy, so nobody else downloads it.
 const HomeTwo = lazy(() => import("@/pages/HomeTwo"));
 const HomeThree = lazy(() => import("@/pages/HomeThree"));
+const MyCoach = lazy(() => import("@/pages/MyCoach"));
 const ProgressTwo = lazy(() => import("@/pages/ProgressTwo"));
 import PersonalCurriculum from "@/pages/PersonalCurriculum";
 import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.learn_page
@@ -586,6 +587,18 @@ function AppRouter() {
           {({ user }) => (
             <Suspense fallback={null}>
               <HomeThree user={user} />
+            </Suspense>
+          )}
+        </ProtectedRoute>
+      } />
+      {/* My Coach: today's activities in order, the talk with the board beside
+          it. A new route beside /home, which is not touched. Gated on the
+          server (/api/my-coach answers 404 outside the page-2 gate). */}
+      <Route path="/my-coach" element={
+        <ProtectedRoute>
+          {({ user }) => (
+            <Suspense fallback={null}>
+              <MyCoach user={user} />
             </Suspense>
           )}
         </ProtectedRoute>

@@ -1,0 +1,102 @@
+/** My Coach: the steps in order, the way back, and the talk as REFLECT. */
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+
+jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, { virtual: true });
+jest.mock("@/components/Home/conversation/HomeConversation", () => ({ talk, surface, answerPath, boardHost }) => (
+  <div data-testid="talk" data-surface={surface} data-path={answerPath} data-hosted={boardHost ? "yes" : "no"}>{talk.id}</div>
+), { virtual: true });
+jest.mock("@/components/Home/conversation/coachMemory", () => ({
+  useTalkMemory: () => [{ current: null }, () => {}, () => {}],
+}), { virtual: true });
+jest.mock("@/App", () => ({ API: "/api" }), { virtual: true });
+jest.mock("@/lib/coachFile", () => ({ playFrom: jest.fn() }), { virtual: true });
+const mockNavigate = jest.fn();
+jest.mock("react-router-dom", () => ({
+  Link: ({ children, to }) => <a href={to}>{children}</a>,
+  useNavigate: () => mockNavigate,
+}), { virtual: true });
+
+import MyCoach, { stepsOf, withFrom } from "./MyCoach";
+
+const PAGE = {
+  conversation: { id: "talk-1", turns: [] },
+  today: {
+    state: "ready", size: "normal", sizes: ["short", "normal", "long"],
+    activities: [
+      { slot: "fix", id: "talk", label: "Fix", title: "Talk through a move from your last game.", anchor: "coach-message", lead: true },
+      { slot: "new", id: "n1", label: "New", title: "A new idea", url: "/learn/x", lead: true },
+      { slot: "look_back", id: "l1", label: "Look back", title: "An old idea", url: "/learn/y?z=1", lead: false },
+    ],
+  },
+};
+
+test("the url gets the way back, after any query", () => {
+  expect(withFrom("/learn/x")).toBe("/learn/x?from=my-coach");
+  expect(withFrom("/learn/y?z=1")).toBe("/learn/y?z=1&from=my-coach");
+  expect(withFrom("/a#b")).toBe("/a?from=my-coach#b");
+});
+
+test("lead steps come first", () => {
+  const today = { activities: [{ id: "a", lead: false }, { id: "b", lead: true }] };
+  expect(stepsOf(today).map((s) => s.id)).toEqual(["b", "a"]);
+});
+
+describe("the page", () => {
+  let host;
+  let root;
+  beforeEach(() => {
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    sessionStorage.clear();
+    mockNavigate.mockReset();
+    window.scrollTo = jest.fn();
+    window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+  afterEach(() => { act(() => root.unmount()); host.remove(); });
+
+  const open = async (status = 200) => {
+    global.fetch = jest.fn((url, opts) => Promise.resolve({
+      ok: status === 200, status, json: () => Promise.resolve(PAGE),
+    }));
+    await act(async () => { root.render(<MyCoach user={{}} />); });
+  };
+  const byId = (id) => host.querySelector(`[data-testid="${id}"]`);
+
+  test("it reads /my-coach and starts on the talk, as REFLECT, board beside it", async () => {
+    await open();
+    expect(global.fetch.mock.calls[0][0]).toMatch(/^\/api\/my-coach\?tz=/);
+    expect(byId("my-coach-step-label").textContent).toContain("Reflect");
+    expect(byId("my-coach-step-label").textContent).toContain("1 of 3");
+    const talk = byId("talk");
+    expect(talk.getAttribute("data-surface")).toBe("my_coach");
+    expect(talk.getAttribute("data-path")).toBe("/home-2/talk/answer");
+    expect(byId("my-coach-reflect").className).not.toContain("hidden");
+  });
+
+  test("next shows the step's card, and Open goes there with the way back and a tick", async () => {
+    await open();
+    await act(async () => { byId("my-coach-next").click(); });
+    expect(byId("my-coach-reflect").className).toContain("hidden");
+    expect(byId("my-coach-card-new").textContent).toContain("A new idea");
+    await act(async () => { byId("my-coach-open").click(); });
+    expect(mockNavigate).toHaveBeenCalledWith("/learn/x?from=my-coach");
+    const tick = global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick");
+    expect(JSON.parse(tick[1].body).task_id).toBe("n1");
+    expect(sessionStorage.getItem("my_coach_at")).toBe("n1");
+  });
+
+  test("coming back starts where the student left", async () => {
+    sessionStorage.setItem("my_coach_at", "l1");
+    await open();
+    expect(byId("my-coach-step-label").textContent).toContain("3 of 3");
+    expect(byId("my-coach-last")).toBeTruthy();
+  });
+
+  test("outside the gate it says there is nothing here", async () => {
+    await open(404);
+    expect(host.textContent).toContain("nothing here");
+  });
+});

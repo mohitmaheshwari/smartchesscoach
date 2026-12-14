@@ -18,6 +18,7 @@
  * pressure test (df): say, moment, ask, student, test, error.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import newReviewHref from "../../../lib/newReviewLink";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Link } from "react-router-dom";
@@ -337,7 +338,7 @@ function played(turn, move) {
 }
 
 export default function HomeConversation({ talk, answerPath = "/home/conversation/answer",
-                                          onFirstTouch, onDone, surface }) {
+                                          onFirstTouch, onDone, surface, boardHost }) {
   const [talkTurns, setTurns] = useState(talk?.turns || []);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(null);
@@ -429,17 +430,42 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
      off the top of the screen, unseen. */
   const anchorAt = useMemo(() => {
     if (liveFrom <= 0) return -1;
+    // With the board drawn beside the talk it never leaves the screen.
+    if (boardHost) return liveFrom;
     const redraw = talkTurns.slice(liveFrom, shown)
       .find((t) => t.kind === "moment" && t.replaces);
     const at = redraw ? talkTurns.findIndex((t) => t.id === redraw.replaces) : -1;
     return at >= 0 ? at : liveFrom;
-  }, [talkTurns, shown, liveFrom]);
+  }, [talkTurns, shown, liveFrom, boardHost]);
 
   if (!talkTurns.length) return null;
 
   const turns = talkTurns.slice(0, shown);
   const drawnElsewhere = (t) => t.kind === "moment" && t.replaces
     && turns.some((o) => o.id === t.replaces);
+  /* `boardHost` (My Coach, desktop): a place beside the talk where the board
+     lives. The latest moment is drawn there and the column keeps only words,
+     so there is still one board on screen. Without it nothing changes. */
+  let hosted = null;
+  if (boardHost) {
+    let hostAt = -1;
+    turns.forEach((t, i) => { if (t.kind === "moment" && !drawnElsewhere(t)) hostAt = i; });
+    if (hostAt >= 0) {
+      const t = turns[hostAt];
+      const at = redrawn.has(t.id) ? redrawn.get(t.id) : hostAt;
+      const live = turns[at] || t;
+      hosted = createPortal(
+        <div data-testid="home-talk-hosted-board">
+          <Moment
+            turn={live}
+            canMove={at >= liveFrom && live.input === "move" && !busy}
+            onMove={(move) => answer(played(live, move))}
+          />
+        </div>,
+        boardHost,
+      );
+    }
+  }
 
   return (
     <section
@@ -470,6 +496,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
                and the move goes to that turn, not to the one it replaced. */
             const at = redrawn.has(turn.id) ? redrawn.get(turn.id) : i;
             const live = turns[at] || turn;
+            if (boardHost) return null;  // drawn beside the talk, below
             return (
               <Turn key={key} anchor={i === anchorAt} pullUp={anchorAt < liveFrom ? turns.length : 0}>
                 <Moment
@@ -507,6 +534,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
           return null;
         })}
       </AnimatePresence>
+      {hosted}
 
       {/* Something went wrong on the way to the coach. The student keeps
           their answer and can send it again. */}
