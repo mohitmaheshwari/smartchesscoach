@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from services import coaching_relationship as cr
+from services.academy_service import carry_section
 from tests.test_coaching_relationship_read import _DB, stubs  # noqa: F401
 
 CHILD = "child_1"
@@ -34,6 +35,13 @@ def _safety(gid, ply, handled):
 def _types(db, key="piece_safety"):
     doc = next((d for d in db["coaching_topics"].docs if d["topic_key"] == key), None)
     return [e["type"] for e in (doc or {}).get("events") or []]
+
+
+def _parent(week):
+    """The report's "Week by week" section, as the parent reads it."""
+    item = next(c for c in week["carry"] if c["key"] == "piece_safety")
+    section = carry_section("Asha", item)
+    return [section["headline"], *section["lines"]]
 
 
 def test_the_habits_map_to_the_topics_that_count_them():
@@ -84,6 +92,8 @@ async def test_three_weekly_reports_for_one_child(stubs):
     assert await cr.academy_report_sent(db, CHILD, "piece_left_takeable", "rep_w1", now=sent1) == []
     week1 = cr.week_carry(db["coaching_topics"].docs, sent1 + timedelta(hours=3))
     assert [(c["key"], c["weeks"], c["games_showed"]) for c in week1["carry"]] == [("piece_safety", 1, None)]
+    assert _parent(week1) == ["Asha started working on this this week: not moving a piece where it can be taken.",
+                              "No games were read this week. We will look again next week."]
 
     # Week 2: three games, the habit still there in two of them.
     w2 = WEEK1 + timedelta(days=7)
@@ -98,6 +108,8 @@ async def test_three_weekly_reports_for_one_child(stubs):
     c2 = week2["carry"][0]
     assert (c2["key"], c2["weeks"]) == ("piece_safety", 2)
     assert c2["games_showed"] == "mixed" and c2["this_week"] == {"chances": 3, "handled": 1, "missed": 2}
+    assert _parent(week2) == ["Asha has been working on this for two weeks: not moving a piece where it can be taken.",
+                              "In this week's games, Asha kept it safe some of the time, not every time."]
 
     # Week 3: three games, the piece kept safe every time.
     w3 = WEEK1 + timedelta(days=14)
@@ -115,6 +127,9 @@ async def test_three_weekly_reports_for_one_child(stubs):
     # This week's own games: every chance kept, though the events since the
     # advice still include last week's misses.
     assert c3["games_showed"] == "applied" and c3["this_week"] == {"chances": 3, "handled": 3, "missed": 0}
+    # The parent hears about this week's games, not the running "mixed".
+    assert _parent(week3) == ["Asha has been working on this for three weeks: not moving a piece where it can be taken.",
+                              "In this week's games, Asha kept the piece safe each time it came up."]
     types = _types(db)
     assert types.count("reassessed") == 2                     # each week's games judged once
     assert "resolved" not in types                            # three clean games are not "resolved"

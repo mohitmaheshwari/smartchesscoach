@@ -24,7 +24,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 import chess
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -584,6 +584,21 @@ async def batch_view(batch_id: str, user: User = Depends(get_current_user)):
             "week_start": start, "summary": summary, "topic": svc.class_topic(weeks), "rows": rows}
 
 
+async def _carry_for(student: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The child's piece_safety item from coach memory's week, for the
+    report's "Week by week" section, or None. Reads only; never raises: a
+    report goes out without the section rather than not at all."""
+    try:
+        child = student.get("child_user_id")
+        if not child:
+            return None
+        week = await coach_memory.week(db, child)
+        return next((c for c in week.get("carry") or [] if c.get("key") == "piece_safety"), None)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("academy: coach memory week unread (%s)", str(exc)[:160])
+        return None
+
+
 @router.get("/student/{student_id}")
 async def student_view(student_id: str, user: User = Depends(get_current_user)):
     student = await _student_for(user, student_id)
@@ -598,7 +613,8 @@ async def student_view(student_id: str, user: User = Depends(get_current_user)):
         preview = svc.render_report(week, child_name=student["display_name"],
                                     batch_name=(batch or {}).get("name", ""),
                                     coach_name=(batch or {}).get("coach_name", ""),
-                                    better_moves=week.get("better_moves"))
+                                    better_moves=week.get("better_moves"),
+                                    carry=await _carry_for(student))
         preview["blocked"] = svc.report_blocked(week)
     academy = student["academy"]
     await _class_token(student)
@@ -759,7 +775,8 @@ async def approve_report(student_id: str, payload: Dict[str, Any] = Body(default
     rendered = svc.render_report(week, child_name=student["display_name"],
                                  batch_name=batch.get("name", ""),
                                  coach_name=batch.get("coach_name", ""), coach_note=note,
-                                 better_moves=week.get("better_moves"))
+                                 better_moves=week.get("better_moves"),
+                                 carry=await _carry_for(student))
     report = {"report_id": svc.new_id("rep"), "student_id": student_id, "week_start": start,
               "payload": rendered, "coach_note": note, "approved_by": user.user_id,
               "approved_by_name": user.name, "approved_at": _now(), "opens": 0}
