@@ -473,6 +473,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error initializing home answer indexes: {e}")
 
+    # The coach's memory: one topic document per (student, topic). The unique
+    # index must exist before the first write, or two concurrent first writes
+    # make two documents.
+    try:
+        from services.coaching_relationship import ensure_indexes as ensure_coaching_topic_indexes
+        await ensure_coaching_topic_indexes(db)
+    except Exception as e:
+        logger.error(f"Error initializing coaching topic indexes: {e}")
+
     _background_sync_task = asyncio.create_task(background_sync_loop())
     logger.info("Background sync scheduler started (6 hour interval)")
 

@@ -608,8 +608,24 @@ async def record(db, user_id: str, topic_key: str, event_type: str, surface: str
         add["concepts"] = {"$each": concepts}
     if add:
         update["$addToSet"] = add
-    await db[COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key}, update, upsert=True)
+    query = {"user_id": user_id, "topic_key": topic_key}
+    try:
+        await db[COLLECTION].update_one(query, update, upsert=True)
+    except Exception as exc:                                   # noqa: BLE001
+        # Two first writes at once: the unique index lets one insert and the
+        # other fail. The document exists now, so the retry is a plain update.
+        if not _is_duplicate_key(exc):
+            raise
+        await db[COLLECTION].update_one(query, update, upsert=True)
     return ev
+
+
+def _is_duplicate_key(exc: Exception) -> bool:
+    try:
+        from pymongo.errors import DuplicateKeyError
+    except ImportError:                                        # pragma: no cover
+        return False
+    return isinstance(exc, DuplicateKeyError)
 
 
 async def record_once(db, user_id: str, topic_key: str, event_type: str, surface: str, *,

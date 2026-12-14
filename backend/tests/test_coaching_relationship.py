@@ -345,3 +345,44 @@ async def test_resolved_topic_leaves_the_watchlist():
     assert not cr.on_watchlist(db[cr.COLLECTION].docs[("u1", "king_safety")])
     await cr.record(db, "u1", "king_safety", "reopened", "watch", now=NOW + timedelta(days=20))
     assert cr.on_watchlist(db[cr.COLLECTION].docs[("u1", "king_safety")])
+
+
+@pytest.mark.asyncio
+async def test_two_first_writes_at_once_keep_both_events():
+    """The unique index makes the losing upsert raise; record retries once."""
+    from pymongo.errors import DuplicateKeyError
+
+    db = _FakeDB()
+    coll = db[cr.COLLECTION]
+    real = coll.update_one
+    calls = {"n": 0}
+
+    async def racing(query, update, upsert=False):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            await real(query, {"$setOnInsert": update["$setOnInsert"],
+                               "$push": {"events": {"$each": [cr.make_event("seen", NOW, "home_3")],
+                                                    "$slice": -cr.EVENTS_KEPT}}}, upsert=True)
+            raise DuplicateKeyError("E11000 duplicate key")
+        return await real(query, update, upsert=upsert)
+
+    coll.update_one = racing
+    await cr.record(db, "u1", "king_safety", "discussed", "home_2", now=NOW)
+    doc = coll.docs[("u1", "king_safety")]
+    assert [e["type"] for e in doc["events"]] == ["seen", "discussed"]
+
+
+@pytest.mark.asyncio
+async def test_ensure_indexes_makes_topic_unique_per_student():
+    made = []
+
+    class _C:
+        async def create_index(self, keys, **kw):
+            made.append((keys, kw))
+
+    class _D(dict):
+        def __getitem__(self, name):
+            return _C()
+
+    await cr.ensure_indexes(_D())
+    assert ([("user_id", 1), ("topic_key", 1)], {"unique": True}) in made
