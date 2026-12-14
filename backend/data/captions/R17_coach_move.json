@@ -299,7 +299,7 @@
       "explanation": "{played_san} — improving the piece's position.",
       "plan": "Strong players make small improvements between bigger plans — every move should make some piece better.",
       "teaching_point": "Not every move needs to be a tactical strike — quiet positioning compounds into a winning position.",
-      "hint_for_user": "No threats on the board. Which of your pieces is placed worst, and where would it rather be?"
+      "hint_for_user": "Before you reply: what does my last move make possible for me? Then ask which of your pieces is placed worst."
     }
   }
 }
