@@ -93,12 +93,12 @@ def fast_eval(
 
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
-            return {**_build_result(eval_before, eval_after, best_move_san, side_to_move,
-                                    8, PASS_A_NODES, elapsed,
-                                    played_is_best=(best_move_uci == uci_move),
-                                    user_rating=user_rating),
-                    "line_played": line_played,
-                    "line_best": [] if best_move_uci == uci_move else line_best}
+            return _with_lines(
+                _build_result(eval_before, eval_after, best_move_san, side_to_move,
+                              8, PASS_A_NODES, elapsed,
+                              played_is_best=(best_move_uci == uci_move),
+                              user_rating=user_rating),
+                line_played, line_best)
 
         # ─── PASS B: Only if risky ─────
         cp_loss_raw = _compute_cp_loss(eval_before, eval_after, side_to_move)
@@ -122,12 +122,12 @@ def fast_eval(
                 best_move_san = deep_line[0]
 
         elapsed = (time.monotonic() - start) * 1000
-        return {**_build_result(eval_before, eval_after, best_move_san, side_to_move,
-                                10, PASS_B_NODES, elapsed,
-                                played_is_best=(best_move_uci == uci_move),
-                                user_rating=user_rating),
-                "line_played": line_played,
-                "line_best": [] if best_move_uci == uci_move else line_best}
+        return _with_lines(
+            _build_result(eval_before, eval_after, best_move_san, side_to_move,
+                          10, PASS_B_NODES, elapsed,
+                          played_is_best=(best_move_uci == uci_move),
+                          user_rating=user_rating),
+            line_played, line_best)
 
     except chess.engine.EngineTerminatedError:
         logger.warning("Fast eval: engine crashed, restarting")
@@ -136,6 +136,26 @@ def fast_eval(
     except Exception as e:
         logger.error(f"Fast eval failed: {e}")
         return _timeout_result(cached_eval_before)
+
+
+def _with_lines(
+    result: Dict, line_played: List[str], line_best: List[str],
+) -> Dict:
+    """The two lines, beside the result the shared builder made.
+
+    `line_best` follows `best_move`: it is the line of the move the student
+    is being shown, so it is empty whenever there is no such move -- the
+    student played the engine's own choice, or the move cost them nothing at
+    their rating and naming something else would say their good move was not
+    good (report_2026-12-14, 10.Nxc3 with "Best: a3" over a move that lost
+    nothing). The engine's own first line is not thrown away: it is whatever
+    `engine_top_move` names.
+    """
+    return {
+        **result,
+        "line_played": line_played,
+        "line_best": line_best if result.get("best_move") else [],
+    }
 
 
 def _line_san(board: chess.Board, pv: List[chess.Move]) -> List[str]:

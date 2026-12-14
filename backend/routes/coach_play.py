@@ -408,6 +408,49 @@ def classify_move(eval_before: float, eval_after: float, user_color: str) -> str
         return "good"
 
 
+def quality_after_deviation_critique(board_before, move, eval_result, cp_loss_val, move_quality):
+    """Upgrade a cheap-but-off-plan move from "good" to what it really is.
+
+    fast_eval grades purely by cp_loss. The /v5/interactive-feedback critique
+    pipeline grades by DEVIATION TYPE, so a small-cp move that is off plan
+    (a3 when the position needs development) comes back "good" from one and
+    "inaccuracy" from the other, and the student watches the badge flicker.
+    Run the critique here and take the worse answer.
+
+    It reads `engine_top_move`, never `best_move`. This exists precisely for
+    the move that cost the student nothing, and `best_move` is blank for such
+    a move -- so reading it would switch the critique off for the only moves
+    it is for. Returns the quality to show, unchanged when nothing fires.
+    """
+    if move_quality != "good":
+        return move_quality
+    best_san = eval_result.get("engine_top_move") or eval_result.get("best_move")
+    if not best_san:
+        return move_quality
+    try:
+        from services.move_critique import classify_move as _cm_classify, DeviationType as _DT
+
+        try:
+            best_move_obj = board_before.parse_san(best_san)
+        except Exception:
+            return move_quality
+        if best_move_obj == move:
+            return move_quality
+        critique = _cm_classify(
+            board_before, move, board_before.san(move),
+            best_move_obj, best_san,
+            cp_loss=cp_loss_val,
+        )
+        if critique.deviation_type in (_DT.WALKED_INTO, _DT.TACTICAL_MISS):
+            return "mistake"
+        if critique.deviation_type in (_DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE):
+            return "inaccuracy"
+        # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
+    except Exception as _e:
+        logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+    return move_quality
+
+
 # ==================== MODELS ====================
 
 class CoachPlayStartRequest(BaseModel):
@@ -6702,44 +6745,17 @@ async def evaluate_pending_move(
                 move_quality = "good"  # internal only — see reported_quality
 
         # ─── UNIFY WITH CRITIQUE TAXONOMY ─────
-        # fast_eval classifies purely by cp_loss. But the /v5/interactive-feedback
-        # critique pipeline uses DEVIATION TYPE — so a small-cp move that's
-        # off-plan (e.g. a3 flank push when position needs development) gets
-        # tagged "good" here but "inaccuracy" there. This produces a visible
-        # flicker in the UI. Fix: run the critique now and upgrade severity
-        # when it detects a teaching-worthy deviation.
-        if eval_is_valid and move_quality == "good" and eval_result.get("best_move"):
-            try:
-                from services.move_critique import classify_move as _cm_classify, DeviationType as _DT
-                _best_san = eval_result["best_move"]
-                _best_move_obj = None
-                try:
-                    _best_move_obj = board_before.parse_san(_best_san)
-                except Exception:
-                    _best_move_obj = None
-                if _best_move_obj is not None and _best_move_obj != move:
-                    _critique = _cm_classify(
-                        board_before, move, board_before.san(move),
-                        _best_move_obj, _best_san,
-                        cp_loss=cp_loss_val,
-                    )
-                    # The badge on the board and the words under it are the
-                    # same grade. reported_quality is "good" here too (this
-                    # branch needs move_quality == "good" and a valid eval,
-                    # and only the invalid-eval branch parts them), so the
-                    # upgrade has to reach both or the student reads a tick
-                    # over a sentence calling the move a mistake.
-                    if _critique.deviation_type in (
-                        _DT.WALKED_INTO, _DT.TACTICAL_MISS,
-                    ):
-                        move_quality = reported_quality = "mistake"
-                    elif _critique.deviation_type in (
-                        _DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE,
-                    ):
-                        move_quality = reported_quality = "inaccuracy"
-                    # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
-            except Exception as _e:
-                logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+        # The badge on the board and the words under it are the same grade.
+        # reported_quality is "good" here too (this needs move_quality ==
+        # "good" and a valid eval, and only the invalid-eval branch parts
+        # them), so the upgrade has to reach both or the student reads a tick
+        # over a sentence calling the move a mistake.
+        if eval_is_valid:
+            _upgraded = quality_after_deviation_critique(
+                board_before, move, eval_result, cp_loss_val, move_quality,
+            )
+            if _upgraded != move_quality:
+                move_quality = reported_quality = _upgraded
 
         # ─── A MISSED MATE IN ONE IS NEVER "GOOD" ─────
         # The tester was shown Qe6+ badged "Good" on a card that named Qh5#
@@ -12372,6 +12388,11 @@ async def _process_move_and_respond_inner(
                         "coach_move_pending": False,
                         "last_coach_move": {
                             "move": coach_move,
+                            # The other two writers of this field store `san`
+                            # too, and the panel reads san before move. One
+                            # writer leaving it out is a name waiting to go
+                            # missing.
+                            "san": coach_move,
                             "uci": chess_move.uci(),
                             "timestamp": datetime.now(timezone.utc).isoformat(),
                             "explanation": get_coach_move_explanation(coach_move, fen_after_user, fen_after_coach, len(move_history) // 2),

@@ -242,25 +242,34 @@ def _build_result(
         # and that noise is what graded the engine's own first choice an
         # "Inaccuracy" on the tester's 9.Qb3 (report_2026-12-14, R81-84).
         eval_after = eval_before
-        # There is no better move to name. The card's "Best:" line only
-        # renders when this differs from the move played, so a blank is also
-        # what stops it naming the move back to the student.
-        best_move = ""
     cp_loss = _compute_cp_loss(eval_before, eval_after, side_to_move)
+    # depth 0 means the search did not happen. A cp_loss of 0 then means
+    # "we compared a position with itself", not "the move was fine".
+    #
+    # quality_for_loss, not a ladder of this file's own: a fixed 300/120/60
+    # was a THIRD grader beside quality_for_change and postgame_analysis,
+    # and it graded an 800 and an 1900 alike.
+    quality = (quality_for_loss(cp_loss, user_rating) if depth > 0
+               else UNKNOWN_QUALITY)
     return {
         "eval_before": round(eval_before, 2),
         "eval_after": round(eval_after, 2),
         "cp_loss": cp_loss,
-        "best_move": best_move,
-        "played_is_best": played_is_best,
-        # depth 0 means the search did not happen. A cp_loss of 0 then means
-        # "we compared a position with itself", not "the move was fine".
+        # TWO fields, because two questions are being asked.
         #
-        # quality_for_loss, not a ladder of this file's own: a fixed
-        # 300/120/60 was a THIRD grader beside quality_for_change and
-        # postgame_analysis, and it graded an 800 and an 1900 alike.
-        "move_quality": (quality_for_loss(cp_loss, user_rating) if depth > 0
-                         else UNKNOWN_QUALITY),
+        # best_move is what to put in front of the STUDENT, so it is blank
+        # unless the move actually cost them something at their own rating.
+        # On the tester's 10.Nxc3 the card said "Best: a3" over a move that
+        # lost nothing: at this depth the engine simply preferred another
+        # move by a few centipawns, and naming it tells the student their
+        # good move was not good (report_2026-12-14, R81-84 retest).
+        "best_move": "" if quality in ("excellent", "good") else best_move,
+        # engine_top_move is the engine's first choice whatever the grade.
+        # The deviation critique reads it (routes/coach_play.py:6711) to ask
+        # whether a cheap move was still off-plan, and must keep working.
+        "engine_top_move": best_move,
+        "played_is_best": played_is_best,
+        "move_quality": quality,
         "depth": depth,
         "nodes": nodes,
         "elapsed_ms": round(elapsed_ms, 1),
@@ -285,6 +294,7 @@ def _timeout_result(cached_eval: Optional[float] = None) -> Dict:
         "eval_after": cached_eval or 0.0,
         "cp_loss": 0,
         "best_move": "",
+        "engine_top_move": "",
         "played_is_best": False,
         "move_quality": UNKNOWN_QUALITY,
         "depth": 0,
