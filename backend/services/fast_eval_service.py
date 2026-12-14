@@ -16,6 +16,8 @@ Strategy:
 import chess
 import chess.engine
 import logging
+import os
+import queue
 import time
 import threading
 from typing import Optional, Dict, Tuple
@@ -25,44 +27,147 @@ from services.realtime_coaching_feedback import quality_for_loss
 logger = logging.getLogger(__name__)
 
 # ─── WARM ENGINE POOL ─────────────────────────────────────────────
+#
+# This used to be ONE module-global engine shared by every caller. The
+# production backend runs `uvicorn server:app` with no --workers
+# (docker/supervisord.conf:15, Dockerfile.backend:56), so that was one engine
+# for every student at once, and evaluate_unified_pending hands fast_eval to a
+# thread executor -- students moving at the same moment really did arrive at
+# the same engine at the same moment. UCI is one command at a time, and
+# python-chess funnels every analyse() through one protocol event loop, so
+# concurrent callers did not merely queue. Measured locally
+# (concurrency_table.py, 6.Qg4 from game 90c6f085, a real 883cp blunder):
+#
+#   1 caller  -- 1453ms, graded 1/1, named 1/1
+#   2 callers --  235ms median, graded 2/2
+#   4 callers --  one call never came back; the rest returned in 16ms
+#   8 callers --  all eight returned in under 16ms, none graded
+#
+# A 16ms answer is not a search. Past two callers the protocol broke
+# (asyncio InvalidStateError raised from inside chess/engine.py's own
+# callbacks) and the engine never healed, because only EngineTerminatedError
+# reached _restart_engine -- every other failure was swallowed into a result.
+#
+# One engine per in-flight caller, checked out for the whole call, is the fix.
+# Each is Threads: 1, exactly as before, so the pool costs cores only while
+# students are actually moving.
 
 _engine_lock = threading.Lock()
-_warm_engine: Optional[chess.engine.SimpleEngine] = None
+# LIFO: the most recently used engine comes back first, so a quiet box keeps
+# re-using one warm process instead of rotating coldly through all of them.
+_engine_pool: "queue.LifoQueue" = queue.LifoQueue()
+_engines_made = 0
+
+# Sized from cores, overridable per deployment. The cap matters more than the
+# exact number: each engine is one Stockfish thread, and the backend container
+# shares its box with the website.
+_POOL_SIZE = max(1, int(os.getenv("FAST_EVAL_ENGINES") or 0)
+                 or min(4, max(1, (os.cpu_count() or 2) - 1)))
+
+# Marks an engine this module made, so an engine handed in by a test's
+# patched _get_engine is never pushed into the real pool.
+_POOL_MARK = "_fast_eval_pooled"
+
+
+def _spawn_engine() -> chess.engine.SimpleEngine:
+    """Start one Stockfish, configured exactly as the single engine was."""
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
+        engine.configure({"Threads": 1, "Hash": 64})
+    except Exception as e:
+        logger.error(f"Fast eval: Failed to start Stockfish: {e}")
+        raise
+    try:
+        setattr(engine, _POOL_MARK, True)
+    except Exception:  # pragma: no cover - SimpleEngine takes attributes
+        pass
+    logger.info("Fast eval: Stockfish engine warmed up")
+    return engine
 
 
 def _get_engine() -> chess.engine.SimpleEngine:
-    """Get or create warm Stockfish instance."""
-    global _warm_engine
+    """Check out a warm engine. The caller MUST hand it back.
+
+    Kept under its original name because it is the seam the tests patch and
+    the one fast_eval_lines imports. What changed is that the answer is now
+    one engine OUT OF A POOL rather than the single shared process, and that
+    it is on loan until _release_engine takes it back.
+    """
+    global _engines_made
+    try:
+        return _engine_pool.get_nowait()
+    except queue.Empty:
+        pass
+
     with _engine_lock:
-        if _warm_engine is None:
-            try:
-                _warm_engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
-                _warm_engine.configure({"Threads": 1, "Hash": 64})
-                logger.info("Fast eval: Stockfish engine warmed up")
-            except Exception as e:
-                logger.error(f"Fast eval: Failed to start Stockfish: {e}")
-                raise
-        return _warm_engine
+        room = _engines_made < _POOL_SIZE
+        if room:
+            _engines_made += 1
+    if room:
+        try:
+            return _spawn_engine()
+        except Exception:
+            with _engine_lock:
+                _engines_made -= 1
+            raise
+
+    # Every engine is busy. Waiting here is the honest cost: the caller
+    # queues for a whole engine instead of interleaving commands into one.
+    return _engine_pool.get()
+
+
+def _release_engine(engine, broken: bool = False) -> None:
+    """Hand a checked-out engine back, or throw it away if it misbehaved.
+
+    `broken` covers ANY exception that escaped while this engine was on loan,
+    not just EngineTerminatedError. That is deliberate: the old code only
+    restarted on EngineTerminatedError, so a corrupted protocol -- which
+    raises plain InvalidStateError -- was returned to service and poisoned
+    every later call for the life of the process.
+    """
+    global _engines_made
+    if not getattr(engine, _POOL_MARK, False):
+        return  # not ours (a test's scripted engine); nothing to give back
+    if not broken:
+        _engine_pool.put(engine)
+        return
+    with _engine_lock:
+        _engines_made -= 1
+    try:
+        engine.quit()
+    except Exception:
+        # Same leak as StockfishEngine.stop(): a wedged engine refuses to
+        # quit and the process is orphaned. close() kills the transport so it
+        # cannot outlive us.
+        try:
+            engine.close()
+        except Exception:
+            logger.warning("fast_eval engine would not close", exc_info=True)
 
 
 def _restart_engine():
-    """Restart engine if it crashes."""
-    global _warm_engine
-    with _engine_lock:
-        if _warm_engine:
-            _dead, _warm_engine = _warm_engine, None
+    """Throw away every idle pooled engine.
+
+    Kept for the callers that import it. Under the pool a crashed engine is
+    discarded by its own caller through _release_engine(broken=True), so this
+    no longer has to be the crash path -- it only drains what is idle, and
+    engines still on loan are discarded when their own calls finish.
+    """
+    global _engines_made
+    while True:
+        try:
+            dead = _engine_pool.get_nowait()
+        except queue.Empty:
+            break
+        with _engine_lock:
+            _engines_made -= 1
+        try:
+            dead.quit()
+        except Exception:
             try:
-                _dead.quit()
+                dead.close()
             except Exception:
-                # Same leak as StockfishEngine.stop(): a wedged engine refuses
-                # to quit and the process is orphaned. close() kills the
-                # transport so it cannot outlive us.
-                try:
-                    _dead.close()
-                except Exception:
-                    logger.warning("fast_eval engine would not close", exc_info=True)
-        _warm_engine = None
-    return _get_engine()
+                logger.warning("fast_eval engine would not close", exc_info=True)
 
 
 # ─── FAST EVAL ────────────────────────────────────────────────────
@@ -108,6 +213,8 @@ def fast_eval(
         }
     """
     start = time.monotonic()
+    engine = None
+    broke = False
 
     try:
         board_before = chess.Board(fen_before)
@@ -210,12 +317,20 @@ def fast_eval(
                              deep_pass_ran=deep_pass_ran)
 
     except chess.engine.EngineTerminatedError:
-        logger.warning("Fast eval: engine crashed, restarting")
-        _restart_engine()
+        logger.warning("Fast eval: engine crashed, discarding it")
+        broke = True
         return _timeout_result(cached_eval_before)
     except Exception as e:
         logger.error(f"Fast eval failed: {e}")
+        # Suspect, not just unlucky. Before the pool, only a terminated engine
+        # was replaced, so a protocol that had started raising plain
+        # InvalidStateError stayed in service and every later card came back
+        # unevaluated for the life of the process.
+        broke = True
         return _timeout_result(cached_eval_before)
+    finally:
+        if engine is not None:
+            _release_engine(engine, broken=broke)
 
 
 def _white_pawns(info: Dict) -> float:
