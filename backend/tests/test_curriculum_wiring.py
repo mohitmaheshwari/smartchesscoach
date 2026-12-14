@@ -35,6 +35,11 @@ def _match(doc, query):
         elif isinstance(v, dict) and "$in" in v:
             if got not in v["$in"]:
                 return False
+        elif isinstance(v, dict) and ("$exists" in v or "$ne" in v):
+            if "$exists" in v and (got is not None) != v["$exists"]:
+                return False
+            if "$ne" in v and got == v["$ne"]:
+                return False
         elif got != v:
             return False
     return True
@@ -457,3 +462,39 @@ def test_a_class_task_ticks_on_a_finished_session_and_its_look_back_on_a_recall(
     assert dp.apply_proofs([task, look], {}, {}, {}, NOW, {("captures", "recall"): 1})
     assert look["done_at"] == NOW and "done_at" not in task
     assert dp.apply_proofs([task], {}, {}, {}, NOW, {("captures", "class"): 1}) and task["done_at"] == NOW
+
+
+def _checkmate_passed():
+    return _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": "checkmate", "passed": True,
+                   "started_at": at(2) - timedelta(minutes=9), "finished_at": at(2), "item_state": {}}])
+
+
+def _day(db, rating=None):
+    plan, due = day_plan(db, rating)
+    return plan, dp.build_tasks(file(rating), {}, [], TODAY, plan=plan, due=due)
+
+
+def test_while_learning_the_rules_there_is_no_game_on_the_card():
+    plan, tasks = _day(_DB(users=_users("learning_moves")))
+    assert plan["stage"] == "rules"
+    assert [t["slot"] for t in tasks] == ["new"] and tasks[0]["id"] == "steps:rook"
+    doc = {"day": TODAY.isoformat(), "tasks": tasks, "stage": plan["stage"]}
+    assert dp.payload(doc, [], TODAY)["stage"] == "rules"
+
+
+def test_rules_passed_makes_the_first_game_the_days_step_until_one_is_played():
+    plan, tasks = _day(_DB(users=_users("learning_moves"), academy_class_sessions=_checkmate_passed()))
+    assert plan["stage"] == "first_game"
+    play = next(t for t in tasks if t["slot"] == "play")
+    assert play["title"] == "Play your first game." and play["url"] == "/play-with-coach"
+    assert next(t for t in tasks if t["slot"] == "new")["id"] == "steps:captures"
+    played = _Coll([{"user_id": "u1", "ended_at": at(1)}])
+    plan, tasks = _day(_DB(users=_users("learning_moves"), academy_class_sessions=_checkmate_passed(),
+                           coach_sessions=played))
+    assert plan["stage"] is None
+    assert next(t for t in tasks if t["slot"] == "play")["title"] == "Play a game against your coach."
+
+
+def test_a_rated_beginner_keeps_the_game_on_the_card():
+    plan, tasks = _day(_DB(users=_users("know_rules")), 600)
+    assert plan["stage"] is None and any(t["slot"] == "play" for t in tasks)

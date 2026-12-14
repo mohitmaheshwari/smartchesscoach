@@ -433,6 +433,13 @@ def pick_play(file: Mapping[str, Any], new: Optional[Mapping[str, Any]]) -> Dict
             "title": "Play a game against your coach.", "text": "Use what you worked on today."}
 
 
+# After the rules classes, for a student who has never finished a game here:
+# the day's step is that first game (coordinator, 14 Dec).
+FIRST_GAME = {"id": "play:first", "kind": "play", "action": "open", "url": "/play-with-coach",
+              "title": "Play your first game.",
+              "text": "You know how the pieces move now. Try it in a real game against your coach."}
+
+
 def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
     return {t["id"] for doc in history for t in doc.get("tasks") or [] if t.get("slot") == "new" and t.get("done_at")}
 
@@ -455,7 +462,12 @@ def build_tasks(file: Mapping[str, Any], week_done: Mapping[str, Any], history: 
     look = pick_look_back(history, today, due)
     if look:
         tasks.append({**look, "slot": "look_back"})
-    tasks.append({**pick_play(file, new), "slot": "play"})
+    stage = (plan or {}).get("stage")
+    if stage == "rules":
+        # Still learning how the pieces move: no game yet.
+        return tasks
+    play = FIRST_GAME if stage == "first_game" else pick_play(file, new)
+    tasks.append({**play, "slot": "play"})
     return tasks
 
 
@@ -620,6 +632,25 @@ async def _beginner_inputs(db, user_id: str) -> Tuple[Optional[str], frozenset, 
     return said, cm.habits_in_focus(objective_key, watched), objective
 
 
+# The rules classes end with checkmate (data/first_steps_classes.json).
+LAST_RULES_CLASS = "steps:checkmate"
+
+
+async def _stage(db, user_id: str, new_to_chess: bool, standings: Mapping[str, Any]) -> Optional[str]:
+    """Where a student who told us they are new to chess stands:
+    "rules" until the checkmate class is passed (no game on the card, and Home
+    hides its game and diagnostic buttons); then "first_game" until he has
+    finished a game against the coach. None for everyone else."""
+    if not new_to_chess:
+        return None
+    st = standings.get(LAST_RULES_CLASS)
+    if not (st and st.established):
+        return "rules"
+    played = await db.coach_sessions.find_one({"user_id": user_id, "ended_at": {"$exists": True, "$ne": None}},
+                                              {"_id": 1})
+    return None if played else "first_game"
+
+
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
                      game: Optional[Mapping[str, Any]] = None
@@ -659,6 +690,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         # Every lesson topic owed a look back today, for coach memory's
         # next_conversation (curriculum_map.lesson_look_backs_due).
         plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_)
+        plan["stage"] = await _stage(db, user_id, new_to_chess, standings)
         return plan, due
     except Exception:
         import logging
@@ -750,6 +782,8 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
             # directly (feat/coach-memory-followup, 14 Dec). Renaming this field
             # or the `day` key breaks its look backs: tell that window first.
             doc["look_backs_due"] = plan.get("look_backs_due") or []
+            if plan.get("stage"):
+                doc["stage"] = plan["stage"]
         if store:
             await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$setOnInsert": doc}, upsert=True)
             doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()}, {"_id": 0})
@@ -781,6 +815,9 @@ def payload(doc: Mapping[str, Any], week: Sequence[Tuple[date, str]], day: date)
         "sizes": list(SIZES),
         "tasks": tasks,
         "all_done": bool(tasks) and all(t["done"] for t in tasks),
+        # "rules": he is still learning how the pieces move (Home hides its
+        # game and diagnostic buttons); "first_game"; or None.
+        "stage": doc.get("stage"),
         "week": [{"day": d.isoformat(), "label": d.strftime("%a"), "state": s, "today": d == day} for d, s in week],
     }
 
