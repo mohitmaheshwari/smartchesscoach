@@ -24,8 +24,12 @@ import Layout from "@/components/Layout";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 
 const RESULT_WORDS = { "1-0": "White won the game.", "0-1": "Black won the game.", "1/2-1/2": "The game was drawn." };
-const STEPS = ["The game", "Your move", "The idea", "What happened"];
-const STEP_OF = { replay: 0, ask: 1, verdict: 1, idea: 2, game: 3 };
+// "When it fails" appears only when the server found an engine-checked
+// position where the same move does not work (teaching_games.find_contrast).
+const stepsFor = (hasContrast) => (hasContrast
+  ? ["The game", "Your move", "The idea", "When it fails", "What happened"]
+  : ["The game", "Your move", "The idea", "What happened"]);
+const stepOf = (phase, hasContrast) => ({ replay: 0, ask: 1, verdict: 1, idea: 2, contrast: 3, game: hasContrast ? 4 : 3 }[phase]);
 
 /** Every position along `sans` from `startFen`: [{ fen, from, to, label }]. */
 function walk(sans, startFen) {
@@ -72,7 +76,8 @@ export default function StudyGame({ user }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState(0);            // moves of the game shown so far
-  const [phase, setPhase] = useState("replay");  // replay | ask | verdict | idea | game
+  const [phase, setPhase] = useState("replay");  // replay | ask | verdict | idea | contrast | game
+  const [guess, setGuess] = useState(null);       // contrast: "works" | "fails"
   const [verdict, setVerdict] = useState(null);
   const [tried, setTried] = useState(null);       // { fen, from, to }
   const [lineStep, setLineStep] = useState(0);
@@ -93,6 +98,18 @@ export default function StudyGame({ user }) {
   const before = useMemo(() => walk(data?.moves_before), [data]);
   const idea = useMemo(() => walk(data?.solution, data?.pause_fen), [data]);
   const actual = useMemo(() => walk(data?.game_after, data?.pause_fen), [data]);
+  const contrast = data?.contrast || null;
+  const contrastLine = useMemo(
+    () => (contrast ? walk([contrast.idea, ...(contrast.reply || [])], contrast.fen) : []),
+    [contrast]);
+  const defenceMove = useMemo(() => {
+    if (!contrast) return null;
+    try {
+      return new Chess(contrast.before_fen).move(contrast.defence);
+    } catch {
+      return null;
+    }
+  }, [contrast]);
   const total = before.length - 1;
   const ideaSteps = data?.solution_steps || [];
 
@@ -133,9 +150,15 @@ export default function StudyGame({ user }) {
         highlights: (s?.arrows || []).map(([, b]) => ({ square: b, kind: "target" })),
       };
     }
+    if (phase === "contrast") {
+      if (!guess) return { fen: contrast.fen, lastMove: defenceMove ? [defenceMove.from, defenceMove.to] : null };
+      const p = contrastLine[lineStep] || contrastLine[0];
+      return { fen: p.fen, lastMove: p.from ? [p.from, p.to] : null };
+    }
     const p = actual[lineStep] || actual[0];
     return { fen: p.fen, lastMove: p.from ? [p.from, p.to] : null };
-  }, [data, phase, step, tried, lineStep, before, idea, actual, ideaSteps, answerMove]);
+  }, [data, phase, step, tried, lineStep, before, idea, actual, ideaSteps, answerMove, contrast, contrastLine,
+    defenceMove, guess]);
 
   const onDrop = useCallback((from, to) => {
     if (phase !== "ask" || !data) return false;
@@ -180,7 +203,9 @@ export default function StudyGame({ user }) {
   }
 
   const solverWord = data.solver === "black" ? "Black" : "White";
-  const now = STEP_OF[phase];
+  const STEPS = stepsFor(Boolean(contrast));
+  const now = stepOf(phase, Boolean(contrast));
+  const toGame = () => { setLineStep(0); setPhase("game"); };
 
   const nextButton = (label, onClick, testId) => (
     <button type="button" onClick={onClick} data-testid={testId}
@@ -332,8 +357,51 @@ export default function StudyGame({ user }) {
                     {lineStep > 0 && backButton(() => setLineStep(lineStep - 1), "study-idea-back")}
                     {!ideaDone
                       ? nextButton(lineStep === 0 ? `Play ${data.solution[0]}` : "Next move", () => setLineStep(lineStep + 1), "study-idea-next")
-                      : nextButton("What happened in the game", () => { setLineStep(0); setPhase("game"); }, "study-to-game")}
+                      : contrast
+                        ? nextButton("When it would not work", () => { setLineStep(0); setGuess(null); setPhase("contrast"); }, "study-to-contrast")
+                        : nextButton("What happened in the game", toGame, "study-to-game")}
                   </div>
+                </>
+              )}
+
+              {phase === "contrast" && contrast && (
+                <>
+                  <p className="text-lead font-semibold text-foreground" data-testid="study-contrast-question">
+                    {contrast.question}
+                  </p>
+                  {!guess && (
+                    <div className="mt-5 flex flex-wrap gap-3">
+                      <button type="button" data-testid="study-contrast-works" onClick={() => setGuess("works")}
+                        className="cg-secondary-action inline-flex min-h-[44px] items-center gap-2">
+                        Yes, it still works
+                      </button>
+                      <button type="button" data-testid="study-contrast-fails" onClick={() => setGuess("fails")}
+                        className="cg-secondary-action inline-flex min-h-[44px] items-center gap-2">
+                        No, it fails
+                      </button>
+                    </div>
+                  )}
+                  {guess && (
+                    <div data-testid="study-contrast-answer">
+                      <p className="mt-3 inline-flex items-center gap-2 text-body font-semibold text-foreground">
+                        {guess === "fails" ? <Check className="h-5 w-5 text-emerald-600" /> : <X className="h-5 w-5 text-amber-600" />}
+                        {guess === "fails" ? "Right." : "Not this time."}
+                      </p>
+                      <p className="mt-1 text-body text-foreground">{contrast.answer}</p>
+                      <MoveStrip positions={contrastLine} at={lineStep} testId="study-contrast-moves" />
+                      {lineStep >= contrastLine.length - 1 && (
+                        <p className="mt-4 rounded-lg bg-muted/60 px-4 py-3 text-body text-foreground" data-testid="study-contrast-lesson">
+                          {contrast.lesson}
+                        </p>
+                      )}
+                      <div className="mt-5 flex flex-wrap gap-3">
+                        {lineStep > 0 && backButton(() => setLineStep(lineStep - 1), "study-contrast-back")}
+                        {lineStep < contrastLine.length - 1
+                          ? nextButton(lineStep === 0 ? `Play ${contrast.idea}` : "Next move", () => setLineStep(lineStep + 1), "study-contrast-next")
+                          : nextButton("What happened in the game", toGame, "study-to-game")}
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
 

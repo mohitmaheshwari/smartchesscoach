@@ -395,7 +395,8 @@ async def get_themed_positions(db, user_id: str, topic: str,
     import chess
 
     from services.topic_practice_themes import (
-        blurb_for, daily_theme, mongo_query, question_for_themes, theme_question,
+        blurb_for, daily_theme, mongo_query, question_for_position, theme_question,
+        topic_point,
     )
 
     query = mongo_query(topic, await _rating_for(db, user_id))
@@ -435,15 +436,22 @@ async def get_themed_positions(db, user_id: str, topic: str,
             board.push(setup)
         except Exception:
             continue
+        # The theme is only a label: the board must carry the topic. A
+        # defensiveMove puzzle that wins a bishop is not king safety
+        # (topic_practice_themes.king_point).
+        fits, why = topic_point(topic, board, moves[THEME_ANSWER_INDEX:])
+        if not fits:
+            continue
         out.append({
             "position_id": position_id,
             "fen": board.fen(),
             "to_move": "white" if board.turn == chess.WHITE else "black",
             "source": "lichess",
-            # From the THEME, not the topic: a defensiveMove puzzle promises
-            # that the answer is defensive and nothing about whose king is
-            # where. See topic_practice_themes.question_for_themes.
-            "question": theme_question(lesson) if lesson else question_for_themes(doc.get("themes")),
+            # From what the board proved, else the THEME, never the topic: a
+            # defensiveMove puzzle promises that the answer is defensive and
+            # nothing about whose king is where.
+            "question": (theme_question(lesson) if lesson
+                         else question_for_position(doc.get("themes"), why)),
             "task_line": "" if lesson else spec.task_line_for(spec.accepts),
             "reason_prompt": "" if lesson else spec.reason_prompt,
             "reason_options": [] if lesson else [{"id": o.id, "label": o.label}
@@ -495,7 +503,7 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
     answer = moves[THEME_ANSWER_INDEX]
     correct = str(move_uci) == answer
 
-    await db.puzzle_attempts.insert_one({
+    inserted = await db.puzzle_attempts.insert_one({
         "user_id": user_id,
         "puzzle_id": position_id,
         "move_uci": str(move_uci),
@@ -511,4 +519,6 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
     except Exception:
         answer_san = ""
     return {"ok": True, "correct": bool(correct), "answer_san": answer_san,
-            "answer_uci": answer if answer_san else ""}
+            "answer_uci": answer if answer_san else "",
+            # The proof a learning step points at (services/curriculum_map.record_learning_step).
+            "attempt_id": str(getattr(inserted, "inserted_id", "") or "")}

@@ -569,6 +569,12 @@ async def prepare_game(db, user_id: str, rating: Optional[int]) -> None:
             studied.update(t["id"].split(":", 1)[1] for t in d.get("tasks") or []
                            if t.get("kind") == "game" and t.get("done_at"))
         game = await tg.next_game(db, ideas, tg.his_openings(games), rating, studied)
+        if game:
+            # Look for "when it would not work" now, off the request, so the
+            # study page opens without waiting for the engine.
+            doc = await db[tg.COLLECTION].find_one({"puzzle_id": game["puzzle_id"]}, {"_id": 0})
+            if doc:
+                await tg.contrast_for(db, doc)
         await db[PREP_COLLECTION].update_one(
             {"user_id": user_id},
             {"$set": {"user_id": user_id, "game": game, "prepared_at": datetime.now(timezone.utc)}}, upsert=True)
