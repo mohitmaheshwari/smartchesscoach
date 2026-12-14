@@ -95,6 +95,31 @@ def _habit(board: chess.Board, reason: Mapping[str, Any], best: Optional[chess.M
     return THREAT_HABIT
 
 
+_SAN = re.compile(r"^(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?(?=\s|$)")
+_TAKES = re.compile(r"^([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?) takes your")
+
+
+def _their_answer(board: chess.Board, after: chess.Board, reply: Optional[chess.Move],
+                  san: str, text: str) -> str:
+    """The card's sentence about their answer, said so it cannot be read as
+    his. On the card it sits under his move; here it follows "When you
+    played Nxe5", and "Nxe5 takes your knight on e5" read as his own Nxe5
+    taking his own knight (coordinator, 15 Dec). The piece and the square
+    are read off the board."""
+    if reply is not None and reply in after.legal_moves and after.is_capture(reply) and _TAKES.match(text):
+        mover = chess.piece_name(after.piece_type_at(reply.from_square))
+        square = chess.square_name(reply.to_square)
+        mine = after.piece_at(reply.to_square)
+        played = board.parse_san(san)
+        if board.is_capture(played) and reply.to_square == played.to_square:
+            return f"After your {san}, their {mover} takes back on {square}."
+        return (f"After your {san}, their {mover} takes your "
+                f"{chess.piece_name(mine.piece_type)} on {square}.")
+    if _SAN.match(text):
+        return f"After your {san}, " + _sentence(text)
+    return _sentence(text)
+
+
 def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The proved reason for this moment's move, from its stored engine row.
 
@@ -129,10 +154,7 @@ def reason_for(one: Mapping[str, Any], entry: Mapping[str, Any]) -> Optional[Dic
     except ValueError:
         reply = None
     if reason.get("played"):
-        # Said right after his own move is named, so their answer is marked
-        # as theirs: "Nxe5 takes your knight" read as his Nxe5 (15 Dec).
-        said = _sentence(re.sub(r"^([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?) takes your",
-                                r"Then \1 takes your", str(reason["played"])))
+        said = _their_answer(board, after, reply, san, str(reason["played"]))
         said += f" {board.san(best)} was better."  # allow-noncentral-caption
     else:
         # The card's own proved clause, said the way the card says it.
