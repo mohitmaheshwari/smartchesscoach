@@ -42,7 +42,10 @@ class _NoProgress:
 
 def _suggest(moves, user_color):
     history = [{"move": san} for san in moves]
-    return asyncio.get_event_loop().run_until_complete(
+    # asyncio.run, not get_event_loop(): another test file in the same session
+    # can leave the default loop closed, and get_event_loop() then raises
+    # instead of giving us one.
+    return asyncio.run(
         _suggest_opening(_NoProgress(), "u1", history, user_color)
     )
 

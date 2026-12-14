@@ -306,6 +306,7 @@ def select_intent(
     student_weaknesses: Optional[List[str]] = None,
     last_game_violations: Optional[List[str]] = None,
     user_rating: int = 1200,
+    gifts_allowed: bool = False,
 ) -> tuple:
     """
     Select the best feasible teaching intent for this position.
@@ -319,6 +320,9 @@ def select_intent(
         teaching_focus: Session focus string
         student_weaknesses: Focus engine clusters
         last_game_violations: Previous session violations (learning loop)
+        gifts_allowed: Passed straight to the evaluator. False (the default)
+            means a candidate that hangs one of the coach's own pieces scores
+            zero, whatever intent is being tried.
 
     Returns:
         (selected_intent, intent_reason, all_scores, fallback_count)
@@ -334,7 +338,8 @@ def select_intent(
     for intent in ranked:
         # Score all candidates for this intent
         scores = score_all_candidates(board, candidates, intent, coach_color,
-                                       user_rating=user_rating)
+                                       user_rating=user_rating,
+                                       gifts_allowed=gifts_allowed)
 
         if is_intent_feasible(scores):
             reason = _build_reason(intent, teaching_focus, student_weaknesses,
@@ -354,6 +359,7 @@ def select_intent(
     scores = score_all_candidates(
         board, candidates, TeachingIntent.THREAT_AWARENESS, coach_color,
         user_rating=user_rating,
+        gifts_allowed=gifts_allowed,
     )
     return (
         TeachingIntent.THREAT_AWARENESS,
