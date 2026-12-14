@@ -107,3 +107,29 @@ def test_real_engine_finds_the_fried_liver_contrast():
     with chess.engine.SimpleEngine.popen_uci(_SF) as engine:
         c = _find(engine)
     assert c and c["defence"] == "Na5" and c["reply"][0] == "Kxf7"
+
+
+def test_the_study_request_never_searches_it_queues_and_skips(monkeypatch):
+    """No engine on a web request: the first open skips the step and the
+    search runs in the background; the stored result shows next time."""
+    stored = []
+
+    class Coll:
+        async def update_one(self, q, u):
+            stored.append(u["$set"]["contrast"])
+
+    class DB:
+        def __getitem__(self, name):
+            return Coll()
+
+    monkeypatch.setattr(tg, "compute_contrast", lambda pgn, doc: {"version": tg.CONTRAST_VERSION, "defence": "Na5"})
+
+    async def go():
+        first = await tg.contrast_for(DB(), _puzzle(), compute=False)
+        assert first is None and "fl1" in tg._CONTRAST_JOBS
+        await tg._CONTRAST_JOBS["fl1"]
+        return first
+
+    assert asyncio.run(go()) is None
+    assert stored == [{"version": tg.CONTRAST_VERSION, "defence": "Na5"}]
+    assert "fl1" not in tg._CONTRAST_JOBS

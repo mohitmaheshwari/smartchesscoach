@@ -405,7 +405,7 @@ async def study_payload(db, puzzle_id: str) -> Optional[Dict[str, Any]]:
     if s is None:
         return None
     idea = daily_themes().get(doc.get("idea")) or {}
-    c = await contrast_for(db, doc)
+    c = await contrast_for(db, doc, compute=False)
     contrast = {**c, **contrast_words(c, s["solver"])} if c else None
     return {**s, "puzzle_id": puzzle_id, "position_id": f"lichess_puzzles:{puzzle_id}", "topic": f"study-{puzzle_id}",
             "idea_title": idea.get("title"), "idea_text": idea.get("idea"), "contrast": contrast}
@@ -536,15 +536,29 @@ def compute_contrast(pgn: str, puzzle: Mapping[str, Any]) -> Optional[Dict[str, 
         return find_contrast(engine, *inputs)
 
 
-async def contrast_for(db, doc: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+_CONTRAST_JOBS: Dict[str, Any] = {}
+
+
+async def contrast_for(db, doc: Mapping[str, Any], compute: bool = True) -> Optional[Dict[str, Any]]:
     """The stored contrast for a teaching game, computed once and kept on the
-    game ({"version", "none": True} when there is none, so it is not retried)."""
+    game ({"version", "none": True} when there is none, so it is not retried).
+
+    compute=False (the study page's own request): never search on a web
+    request. When nothing is stored yet, the step is skipped on this open and
+    the search is queued in the background; the next open shows it."""
     import asyncio
     import logging
 
     kept = doc.get("contrast")
     if isinstance(kept, Mapping) and kept.get("version") == CONTRAST_VERSION:
         return None if kept.get("none") else dict(kept)
+    if not compute:
+        pid = str(doc.get("puzzle_id") or "")
+        if pid and pid not in _CONTRAST_JOBS:
+            task = asyncio.create_task(contrast_for(db, doc, compute=True))
+            _CONTRAST_JOBS[pid] = task
+            task.add_done_callback(lambda _t, k=pid: _CONTRAST_JOBS.pop(k, None))
+        return None
     try:
         c = await asyncio.to_thread(compute_contrast, doc["pgn"], doc)
     except Exception:
