@@ -757,6 +757,73 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
 
 
 # --------------------------------------------------------------------------
+# Play with Coach: the practice game Home offered
+# --------------------------------------------------------------------------
+# A resigned game counts as practice done only after this many plies: a game
+# left at move three was not played (47% of coach games end before move 5,
+# memory note 12-08). STARTING PICK, to be tuned.
+PRACTICE_MIN_PLIES_IF_RESIGNED = 20
+
+
+async def _topic_for_lesson(db, user_id: str, lesson_key: str) -> Optional[str]:
+    doc = await db[COLLECTION].find_one(
+        {"user_id": user_id, "links": {"kind": "lesson", "id": lesson_key}},
+        {"_id": 0, "topic_key": 1})
+    return str(doc["topic_key"]) if doc and doc.get("topic_key") else None
+
+
+async def pwc_started(db, user_id: str, lesson_key: Any, session_id: Any) -> None:
+    """Called at the end of POST /coach/play/start. Writes practice_started
+    only when the game carries a lesson this student was given; a game
+    started from anywhere else is not practice for a topic. Never raises."""
+    try:
+        key = str(lesson_key or "").strip()
+        if not key or not session_id or len(key) > 120:
+            return
+        topic = await _topic_for_lesson(db, user_id, key)
+        if topic:
+            await record_once(db, user_id, topic, "practice_started", "pwc",
+                              ref={"kind": "pwc_session", "id": str(session_id)})
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: practice start not kept (%s)", str(exc)[:160])
+
+
+def game_really_finished(session: Mapping[str, Any]) -> bool:
+    """A board finish (apply_game_over_to_update stamps status "completed"
+    with a result), or a resignation after a real game. Abandoned never."""
+    status = str(session.get("status") or "").lower()
+    if status == "completed" and session.get("result"):
+        return True
+    if status == "resigned":
+        return len(session.get("move_history") or []) >= PRACTICE_MIN_PLIES_IF_RESIGNED
+    return False
+
+
+async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
+                          now: datetime) -> bool:
+    """practice_completed for every started practice game that has since
+    really finished. Read from the session itself, so nothing in the move
+    path writes here and an abandoned game can never fire it."""
+    changed = False
+    for doc in topics:
+        events = doc.get("events") or []
+        done = {(e.get("ref") or {}).get("id") for e in events if e.get("type") == "practice_completed"}
+        for ev in events:
+            ref = ev.get("ref") or {}
+            if ev.get("type") != "practice_started" or ref.get("kind") != "pwc_session" \
+                    or ref.get("id") in done:
+                continue
+            session = await db.coach_sessions.find_one(
+                {"session_id": ref["id"], "user_id": user_id},
+                {"_id": 0, "status": 1, "result": 1, "move_history": 1})
+            if session and game_really_finished(session):
+                await record_once(db, user_id, str(doc["topic_key"]), "practice_completed", "pwc",
+                                  ref={"kind": "pwc_session", "id": ref["id"]}, now=now)
+                changed = True
+    return changed
+
+
+# --------------------------------------------------------------------------
 # The read: what to talk about next, and why
 # --------------------------------------------------------------------------
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
@@ -861,8 +928,9 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None) ->
            or (_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or now) > last_visit]
     new_ids = {str(g["game_id"]) for g in new}
 
+    finished = await pwc_completions(db, user_id, topics, now)
     verdicts = await watch_check(db, user_id, topics, games, rows, now)
-    if verdicts:
+    if verdicts or finished:
         topics = await read_topics(db, user_id)
 
     moments: List[Dict[str, Any]] = []

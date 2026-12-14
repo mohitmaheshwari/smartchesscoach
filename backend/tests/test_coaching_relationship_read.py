@@ -32,6 +32,10 @@ def _matches(doc, query):
                 return False
             continue
         got = _get(doc, k)
+        if isinstance(got, list) and not (isinstance(v, dict) and "$in" in v):
+            if v not in got:
+                return False
+            continue
         if isinstance(v, dict) and "$in" in v:
             if got not in v["$in"]:
                 return False
@@ -272,3 +276,39 @@ async def test_page_cannot_write_server_events(monkeypatch):
     assert dup == {"recorded": False}
     doc = db["coaching_topics"].docs[0]
     assert doc["concepts"] == ["CG-08-01"] and cr.on_watchlist(doc)
+
+
+@pytest.mark.asyncio
+async def test_practice_game_started_and_really_finished(stubs):
+    db = _DB()
+    stubs["moments"] = [{"game_id": "g1", "ply": 24, "pattern": "opponent_threats"}]
+    cid = "mine:g1:24:2026-12-01"
+    await cr.home_answered(db, UID, {"conversation_id": cid, "turn_id": "s1q", "choice": "missed"},
+                           TURNS, now=T0)
+    # A game with some other lesson, or none, is not practice for this topic.
+    await cr.pwc_started(db, UID, None, "s0")
+    await cr.pwc_started(db, UID, "some_other_lesson", "s0")
+    assert "practice_started" not in _types(db)
+
+    for sid, status, plies in (("s_ab", "abandoned", 40), ("s_rs", "resigned", 4),
+                               ("s_ok", "completed", 30)):
+        await cr.pwc_started(db, UID, "threats_check", sid)
+        db["coach_sessions"].docs.append({"session_id": sid, "user_id": UID, "status": status,
+                                          "result": "loss", "move_history": [{}] * plies})
+    await cr.pwc_started(db, UID, "threats_check", "s_ok")      # a reload of /start
+    assert _types(db).count("practice_started") == 3
+
+    stubs["moments"] = []
+    await cr.next_conversation(db, UID, now=T0 + timedelta(hours=1))
+    await cr.next_conversation(db, UID, now=T0 + timedelta(hours=2))
+    doc = db["coaching_topics"].docs[0]
+    done = [e["ref"]["id"] for e in doc["events"] if e["type"] == "practice_completed"]
+    assert done == ["s_ok"]
+
+
+def test_really_finished():
+    assert cr.game_really_finished({"status": "completed", "result": "draw"})
+    assert not cr.game_really_finished({"status": "completed"})
+    assert not cr.game_really_finished({"status": "abandoned", "result": "loss", "move_history": [{}] * 80})
+    assert not cr.game_really_finished({"status": "active"})
+    assert cr.game_really_finished({"status": "resigned", "move_history": [{}] * cr.PRACTICE_MIN_PLIES_IF_RESIGNED})
