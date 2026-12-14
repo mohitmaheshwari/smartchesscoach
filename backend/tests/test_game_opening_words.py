@@ -284,3 +284,13 @@ def test_a_game_their_mistake_decided_ends_on_a_lesson():
     assert said["words"][1].startswith("They went wrong with Qxe4, and you found Bxe4.")
     assert said["words"][-1] == "When they go wrong, look at every check and capture you have."
     assert said["about"] == "missed_tactic"
+
+
+# The tester, 0c5081ef: "At move 24 the game was level" with White +1.3.
+@pytest.mark.parametrize("stood, said", [
+    (0, "the game was level"), (49, "the game was level"), (-49, "the game was level"),
+    (130, "you were a little better"), (-130, "they were a little better"),
+    (200, "you had the better position"), (-350, "you were losing")])
+def test_level_means_within_half_a_pawn(stood, said):
+    from services.game_opening_words import _state
+    assert _state(stood) == said

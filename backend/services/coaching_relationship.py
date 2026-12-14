@@ -948,6 +948,46 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
     return out
 
 
+async def _due_or_none(db, user_id: str, now: datetime, tz_name: Optional[str],
+                       topics: Sequence[Mapping[str, Any]]) -> set:
+    try:
+        return await lesson_look_backs_due(db, user_id, now, tz_name, topics)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("next_conversation: look backs unread (%s)", str(exc)[:160])
+        return set()
+
+
+async def lesson_look_backs_due(db, user_id: str, now: datetime, tz_name: Optional[str],
+                                topics: Sequence[Mapping[str, Any]]) -> set:
+    """The lesson topics whose look back the curriculum says is due today.
+
+    One indexed read of the day card's own stored set (daily_plans
+    .look_backs_due, written by daily_plan.today(); curriculum window,
+    14 Dec). A day not made yet means nothing is due here: the curriculum's
+    fuller fallback is a heavier read than a Home load should pay, and no
+    second schedule is kept in this file. A lesson already practised today
+    (any learning step on its topic) is left out, because the stored set is
+    fixed when the day is made."""
+    from services import daily_plan as dp
+
+    tz = dp.zone(tz_name)
+    day = dp.local_day(now, tz)
+    doc = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()},
+                                           {"_id": 0, "look_backs_due": 1})
+    stored = (doc or {}).get("look_backs_due")
+    due = {str(k) for k in stored if valid_topic(k) and str(k).startswith("lesson:")} \
+        if isinstance(stored, list) else set()
+    if not due:
+        return due
+    start, _ = dp.day_bounds_utc(day, tz)
+    for d in topics:
+        key = d.get("topic_key")
+        if key in due and any(e.get("type") in LEARNING_EVENTS and (_when(e.get("at")) or start) >= start
+                              for e in d.get("events") or []):
+            due.discard(key)
+    return due
+
+
 def _method_for(doc: Optional[Mapping[str, Any]], verdict: Optional[Mapping[str, Any]]) -> str:
     events = (doc or {}).get("events") or []
     answered = _last(events, ("responded",))
@@ -963,12 +1003,13 @@ def _method_for(doc: Optional[Mapping[str, Any]], verdict: Optional[Mapping[str,
 
 
 async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
-                            write: bool = True) -> Dict[str, Any]:
+                            write: bool = True, tz_name: Optional[str] = None) -> Dict[str, Any]:
     """GET /api/coach/next-conversation. Facts for the page to put into words;
     never a finished sentence.
 
     `write=False` reads without writing anything: for an admin viewing a
     student, whose look must not become the student's history.
+    `tz_name`: the browser's time zone, so "today" is the day card's today.
 
     Within one visit (same_visit) the same pick comes back on every reload,
     answered or not, so the page can show the talk with its answers. A later
@@ -1043,7 +1084,8 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
 
     pick = choose_next(now=now, topics=topics, verdicts=verdicts, new_games=len(new),
                        objective_key=objective_key, moments=moments, good_decisions=good,
-                       analysed_games=len(games), look_back_due=())
+                       analysed_games=len(games),
+                       look_back_due=await _due_or_none(db, user_id, now, tz_name, topics))
     key = pick.get("topic_key")
     doc = next((d for d in topics if d.get("topic_key") == key), None)
     method = _method_for(doc, verdicts.get(key)) if pick["pick"] == "follow_up_repeated" else None

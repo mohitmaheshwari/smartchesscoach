@@ -79,19 +79,19 @@ export default function CoachingConversationPanel({ cc, moveNumber, compact = fa
     );
   }
 
-  // The coach looked and had nothing to say. Say so plainly rather than
-  // manufacturing a question. "Fine" is the engine's word, only when it said so.
+  // The coach looked and had nothing to say. Then it says nothing: the card
+  // below already speaks for the move, and "Your coach has nothing to add on
+  // this move" above a card that explains a blunder read as a contradiction
+  // (tester, 2026-12-14, on all three games). "Fine" is the engine's word,
+  // said only when it said so.
   if (turn.silent || turn.act?.kind === "silent") {
+    if (!turn.engineSaysFine) return null;
     return (
       <div
         className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-5 py-4"
         data-testid="coaching-conversation-silent"
       >
-        <p className="text-sm leading-6 text-slate-600 dark:text-zinc-400">
-          {turn.engineSaysFine
-            ? "Nothing to add here. This move was fine."
-            : "Your coach has nothing to add on this move."}
-        </p>
+        <p className="text-sm leading-6 text-slate-600 dark:text-zinc-400">This move was fine.</p>
       </div>
     );
   }

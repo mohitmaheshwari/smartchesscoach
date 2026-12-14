@@ -48,7 +48,7 @@ export function parseFen(fen) {
 const isWhitePiece = (p) => p === p.toUpperCase();
 const andList = (a) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const his = (p, sq) => `his ${p} on ${sq}`;
+const theirOn = (p, sq) => `their ${p} on ${sq}`;
 const your = (p, sq) => `your ${p} on ${sq}`;
 const DEVELOP = { kind: "develop" };
 
@@ -186,8 +186,8 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
   useEffect(() => {
     const pace = m.think_s == null ? "" : m.think_s >= 15 ? " You took your time over it." : m.think_s <= 5 ? " You played it quickly." : "";
     const options = (m.intents || []).some((x) => x.kind === "defend")
-      ? "Red rings: his pieces it now attacks. Green rings: your pieces it now guards."
-      : (m.intents || []).length ? "Red rings: his pieces it now attacks." : "";
+      ? "Red rings: their pieces it now attacks. Green rings: your pieces it now guards."
+      : (m.intents || []).length ? "Red rings: their pieces it now attacks." : "";
     if (P) {
       setLog([
         { who: "coach", text: `You played ${m.san}.${pace}` },
@@ -211,10 +211,10 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
   // ---------- 0. the player's own problem (review) ----------
   function problemWhy() {
     const a = (P.attackers || [])[0];
-    const by = a ? cap(his(a.piece, a.sq)) : "He";
+    const by = a ? cap(theirOn(a.piece, a.sq)) : "Their piece";
     if (P.issue === "pinned") {
       const g = (P.guards || []).find((x) => x.pinned && x.pinned_by);
-      if (g) return `${by} was attacking it, and your ${g.piece} on ${g.sq} couldn't help: ${his(g.pinned_by.piece, g.pinned_by.sq)} pins it to your king.`;
+      if (g) return `${by} was attacking it, and your ${g.piece} on ${g.sq} couldn't help: ${theirOn(g.pinned_by.piece, g.pinned_by.sq)} pins it to your king.`;
     }
     if (P.issue === "no_guard") return `${by} was attacking it, and nothing guarded it.`;
     if (P.issue === "outnumbered") return `${by} was attacking it, and it had more attackers than guards.`;
@@ -225,7 +225,7 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
     if (P.how === "moved") return `${m.san} moves it away. Good idea.`;
     if (P.how === "breaks_pin") return `${m.san} frees your guard. Good idea.`;
     const att = (m.intents || []).find((it) => it.kind === "attack");
-    return `${m.san} guards it${att ? `, and it also attacks ${his(att.piece, att.sq)}` : ""}. Good idea.`;
+    return `${m.san} guards it${att ? `, and it also attacks ${theirOn(att.piece, att.sq)}` : ""}. Good idea.`;
   }
   function answerProblem(sq, label) {
     const pos = parseFen(m.fen_before);
@@ -241,7 +241,7 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
 
   // ---------- 1. what was it for ----------
   function pickWords(it) {
-    if (it.kind === "attack") return `attack ${his(it.piece, it.sq)}`;
+    if (it.kind === "attack") return `attack ${theirOn(it.piece, it.sq)}`;
     if (it.kind === "defend") return `guard ${your(it.piece, it.sq)}`;
     if (it.kind === "develop") return `bring my ${m.moved} into play`;
     return "get it out of danger";
@@ -251,28 +251,28 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
     if (it.kind === "escape") return "Yes, it was under attack where it stood, so moving it made sense.";
     if (it.kind === "develop") {
       if (!(m.develops ?? develops(m.color, m.moved, m.from))) return `Your ${m.moved} was already in play before this move, so this one wasn't about bringing it out.`;
-      if (m.moved === "queen") return "Bringing pieces into play is a good plan. With the queen it's usually best to bring the knights and bishops out first, because his smaller pieces can chase a queen around. Where it lands is the part to check.";
+      if (m.moved === "queen") return "Bringing pieces into play is a good plan. With the queen it's usually best to bring the knights and bishops out first, because their smaller pieces can chase a queen around. Where it lands is the part to check.";
       return "Bringing pieces into play is a good plan. Where it lands is the part to check.";
     }
     if (it.kind === "attack") {
-      let t = `Yes. From ${m.to} your ${m.moved} attacks ${his(it.piece, it.sq)}.`;
+      let t = `Yes. From ${m.to} your ${m.moved} attacks ${theirOn(it.piece, it.sq)}.`;
       if (it.already_attacked) t += " It was already under attack before this move.";
-      t += it.guarded_by_them ? " But it's guarded, so he doesn't have to worry about it yet." : " And nothing guards it, so that's a real threat.";
+      t += it.guarded_by_them ? " But it's guarded, so they don't have to worry about it yet." : " And nothing guards it, so that's a real threat.";
       return t;
     }
     const a = it.attackers || [];
     const cheapest = a.slice().sort((x, y) => VALUE[x.piece] - VALUE[y.piece])[0];
     if (!cheapest) return `Yes, from ${m.to} it guards ${your(it.piece, it.sq)}.`;
-    if (it.verdict === "cheaper_attacker") return `Right, ${his(cheapest.piece, cheapest.sq)} was attacking ${your(it.piece, it.sq)}. But guarding doesn't help against a ${cheapest.piece}. It's worth less than your ${it.piece}, so taking still wins for him.`;
+    if (it.verdict === "cheaper_attacker") return `Right, ${theirOn(cheapest.piece, cheapest.sq)} was attacking ${your(it.piece, it.sq)}. But guarding doesn't help against a ${cheapest.piece}. It's worth less than your ${it.piece}, so taking still wins for them.`;
     if (it.verdict === "needed") {
       const stuck = (it.guards || []).find((g) => g.pinned && g.pinned_by);
-      let t = `Good eye. ${cap(his(a[0].piece, a[0].sq))} was attacking ${your(it.piece, it.sq)}.`;
-      if (stuck) t += ` Your ${stuck.piece} on ${stuck.sq} couldn't help: it was stuck in front of your king, on the line of ${his(stuck.pinned_by.piece, stuck.pinned_by.sq)}.`;
+      let t = `Good eye. ${cap(theirOn(a[0].piece, a[0].sq))} was attacking ${your(it.piece, it.sq)}.`;
+      if (stuck) t += ` Your ${stuck.piece} on ${stuck.sq} couldn't help: it was stuck in front of your king, on the line of ${theirOn(stuck.pinned_by.piece, stuck.pinned_by.sq)}.`;
       return `${t} So ${it.sq} really did need a guard.`;
     }
     const g = (it.guards || [])[0];
-    return g ? `${cap(his(a[0].piece, a[0].sq))} was attacking ${your(it.piece, it.sq)}, but ${your(g.piece, g.sq)} already guarded it.`
-      : `${cap(his(a[0].piece, a[0].sq))} was attacking ${your(it.piece, it.sq)}.`;
+    return g ? `${cap(theirOn(a[0].piece, a[0].sq))} was attacking ${your(it.piece, it.sq)}, but ${your(g.piece, g.sq)} already guarded it.`
+      : `${cap(theirOn(a[0].piece, a[0].sq))} was attacking ${your(it.piece, it.sq)}.`;
   }
   function finishIntent(chosen, label) {
     const real = (chosen || []).filter((it) => ["attack", "defend", "escape", "develop"].includes(it.kind));
@@ -292,8 +292,8 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
 
   // ---------- 2. the check ----------
   function testAsk() {
-    if (m.kind === "landing") return { who: "ask", text: movedIsTarget ? `Now the check. With your ${m.moved} on ${m.to}, which of his pieces could take it?` : `Now the check. After ${m.san}, which of his pieces could take your ${T.piece} on ${T.sq}?`, small: "Tap every piece you think can reach it, then press Done. If none can, just press Done." };
-    if (m.kind === "king_attack") return { who: "ask", text: "Back to the position before your move. Which of his pieces were aiming at the squares around your king?", small: "Tap them, then press Done." };
+    if (m.kind === "landing") return { who: "ask", text: movedIsTarget ? `Now the check. With your ${m.moved} on ${m.to}, which of their pieces could take it?` : `Now the check. After ${m.san}, which of their pieces could take your ${T.piece} on ${T.sq}?`, small: "Tap every piece you think can reach it, then press Done. If none can, just press Done." };
+    if (m.kind === "king_attack") return { who: "ask", text: "Back to the position before your move. Which of their pieces were aiming at the squares around your king?", small: "Tap them, then press Done." };
     if (m.kind === "development") return { who: "ask", text: "Back to the position before your move. Which piece should come out, and where?", small: "Tap the piece, then where it goes." };
     return { who: "ask", text: "Back to the position before your move. There was a move here that wins something. Find it.", small: "Tap the piece, then where it goes." };
   }
@@ -309,17 +309,17 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
     if (m.kind === "landing") {
       const missed = answer.filter((a) => !taps.includes(a.sq));
       ok = missed.length === 0;
-      if (ok) items.push({ who: "coach", text: `Yes, ${andList(answer.map((a) => his(a.piece, a.sq)))}. You saw it.${wrong.length ? ` (The ${andList(wrong.map(nm))} can't reach ${T.sq}.)` : ""}` });
+      if (ok) items.push({ who: "coach", text: `Yes, ${andList(answer.map((a) => theirOn(a.piece, a.sq)))}. You saw it.${wrong.length ? ` (The ${andList(wrong.map(nm))} can't reach ${T.sq}.)` : ""}` });
       else {
         const l = missed[0];
-        items.push({ who: "coach", text: `${wrong.length ? `Not ${andList(wrong.map(nm))}: ${wrong.length > 1 ? "they" : "it"} can't reach ${T.sq}. ` : ""}The piece that can take it is ${his(l.piece, l.sq)}.` });
+        items.push({ who: "coach", text: `${wrong.length ? `Not ${andList(wrong.map(nm))}: ${wrong.length > 1 ? "they" : "it"} can't reach ${T.sq}. ` : ""}The piece that can take it is ${theirOn(l.piece, l.sq)}.` });
         items.push({ who: "coach", text: kindWords(l, T.sq) });
         const both = movedIsTarget && (m.intents || []).find((it) => it.kind === "attack" && it.sq === l.sq);
         if (both) items.push({ who: "coach", text: `And look: your ${m.moved} was attacking that ${l.piece}. A line works both ways. If your ${m.moved} can see ${l.sq}, the ${l.piece} on ${l.sq} can see ${m.to}.` });
       }
     } else {
       ok = hit.length >= Math.ceil(answer.length / 2) && wrong.length <= 1;
-      const list = andList(answer.map((a) => his(a.piece, a.sq)));
+      const list = andList(answer.map((a) => theirOn(a.piece, a.sq)));
       items.push({ who: "coach", text: ok ? `Yes. ${cap(list)} ${answer.length > 1 ? "were" : "was"} aiming at the squares around your king.` : `These were aiming at the squares around your king: ${list}.` });
       items.push({ who: "coach", text: "When several squares next to your king are under fire, the next move should help the king first." });
     }
@@ -403,9 +403,9 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
       return `It brings your ${p ? p.piece : "piece"} into the game. A piece at home can't attack or defend anything.`;
     }
     if (ex.mate || m.pattern === "mate") return "It leads to checkmate.";
-    if (m.pattern === "fork" && t.length >= 2) return `It attacks ${andList(t.map((x) => his(x.piece, x.sq)))} at once.`;
-    if ((m.pattern === "pin" || m.pattern === "skewer") && t.length >= 2) return `It lines up ${his(t[0].piece, t[0].sq)} and ${his(t[1].piece, t[1].sq)}.`;
-    if (ex.wins?.piece && ex.wins?.sq) return ex.wins.first ? `It takes ${his(ex.wins.piece, ex.wins.sq)}.` : `Keep going after it, and you take ${his(ex.wins.piece, ex.wins.sq)}.`;
+    if (m.pattern === "fork" && t.length >= 2) return `It attacks ${andList(t.map((x) => theirOn(x.piece, x.sq)))} at once.`;
+    if ((m.pattern === "pin" || m.pattern === "skewer") && t.length >= 2) return `It lines up ${theirOn(t[0].piece, t[0].sq)} and ${theirOn(t[1].piece, t[1].sq)}.`;
+    if (ex.wins?.piece && ex.wins?.sq) return ex.wins.first ? `It takes ${theirOn(ex.wins.piece, ex.wins.sq)}.` : `Keep going after it, and you take ${theirOn(ex.wins.piece, ex.wins.sq)}.`;
     return "It wins something for you.";
   }
   async function tryFind(uci) {
@@ -441,11 +441,11 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
   function seenAsk() {
     if (review && m.story?.lines?.length && m.kind === "landing") {
       const l = (m.test.answer || [])[0];
-      return { who: "ask", text: `One honest question. When you played ${m.san}, did you see ${l ? his(l.piece, l.sq) : "the piece that could take it"}?`, small: "There is no wrong answer here. It tells us what to practise." };
+      return { who: "ask", text: `One honest question. When you played ${m.san}, did you see ${l ? theirOn(l.piece, l.sq) : "the piece that could take it"}?`, small: "There is no wrong answer here. It tells us what to practise." };
     }
     let what;
-    if (m.kind === "landing") { const l = (m.test.answer || [])[0]; what = l ? his(l.piece, l.sq) : "the piece that could take it"; }
-    else if (m.kind === "king_attack") what = "his pieces gathering near your king";
+    if (m.kind === "landing") { const l = (m.test.answer || [])[0]; what = l ? theirOn(l.piece, l.sq) : "the piece that could take it"; }
+    else if (m.kind === "king_attack") what = "their pieces gathering near your king";
     else if (m.kind === "development") what = `that your ${homeWords} ${homePieces.length > 1 ? "were" : "was"} still at home`;
     else what = m.test.best.san;
     return { who: "ask", text: `One honest question. In the game, before you played ${m.san}, did you see ${what}?`, small: "There is no wrong answer here. It tells us what to practise." };
@@ -465,7 +465,7 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
         ? "Then the idea to learn: in the opening, bringing a new piece out is usually worth more than moving one that is already out."
         : m.kind === "missed_tactic"
         ? "Then the habit to build is trusting what you see: when you spot a move like that, look at it properly before playing something else."
-        : "Then the gap is the next question: if he takes, is that okay for me? Let's see what happened.";
+        : "Then the gap is the next question: if they take, is that okay for me? Let's see what happened.";
     } else t = "That's fine. Most players don't remember. The look we practise covers it either way.";
     const items = [{ who: "child", text: label }, { who: "coach", text: t }];
     if (findKind) { sayAll(items); finish(); return; }
@@ -478,7 +478,7 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
   function replyLines() {
     if (!m.reply_san) return [];
     let cost = "";
-    if (m.cost) cost = m.cost.can_recapture ? ` You can take back, but that's your ${m.cost.lost} for his ${m.cost.won}.` : ` Nothing of yours can take back, so your ${m.cost.lost} is simply gone.`;
+    if (m.cost) cost = m.cost.can_recapture ? ` You can take back, but that's your ${m.cost.lost} for their ${m.cost.won}.` : ` Nothing of yours can take back, so your ${m.cost.lost} is simply gone.`;
     return [{ who: "coach", text: `What happened next: ${m.reply_san}.${cost}` }];
   }
   function job() {
@@ -492,7 +492,7 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
     if (m.kind === "king_attack") ask = { who: "ask", text: "Your turn. Back to the position before your move. Find a move that looks after your king.", small: "Tap a piece, then where it goes." };
     else {
       const want = j ? (j.kind === "defend" && j.verdict !== "cheaper_attacker" ? ` Try to find one where it still guards ${j.sq} and can't be taken.`
-        : j.kind === "attack" ? ` Try to find one where it still attacks ${his(j.piece, j.sq)} and can't be taken.` : " Try to find one where it can't be taken.")
+        : j.kind === "attack" ? ` Try to find one where it still attacks ${theirOn(j.piece, j.sq)} and can't be taken.` : " Try to find one where it can't be taken.")
         : " Try to find one where it can't be taken.";
       ask = { who: "ask", text: `Your turn. Back to the position before your move. Where else could your ${m.moved} go?${want}`, small: "Tap a dotted square. I will do the check with you." };
     }
@@ -516,18 +516,18 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
     if (m.kind === "king_attack") {
       good = v.loss <= 80;
       t = good ? "That's a good move here. It keeps you safe." : "There's a stronger move here.";
-      if ((v.takers || []).length) t = `Do the check: ${andList(v.takers.map((x) => his(x.piece, x.sq)))} can take it on ${to}. ${good ? "Still, the engine likes this move." : "Not safe."}`;
+      if ((v.takers || []).length) t = `Do the check: ${andList(v.takers.map((x) => theirOn(x.piece, x.sq)))} can take it on ${to}. ${good ? "Still, the engine likes this move." : "Not safe."}`;
     } else {
       const keeps = j && (j.kind === "defend" ? (v.guards || []).includes(j.sq) : (v.attacks || []).includes(j.sq));
-      if ((v.takers || []).length) t = `Do the check: ${andList(v.takers.map((x) => his(x.piece, x.sq)))} can take it on ${to}. Not safe.`;
+      if ((v.takers || []).length) t = `Do the check: ${andList(v.takers.map((x) => theirOn(x.piece, x.sq)))} can take it on ${to}. Not safe.`;
       else if (j && j.verdict === "cheaper_attacker") {
         const low = (j.attackers || []).slice().sort((x, y) => VALUE[x.piece] - VALUE[y.piece])[0];
         good = v.loss <= 120;
-        t = `Safe. ${keeps ? `It still guards your ${j.piece}, but remember, guarding doesn't stop ${his(low.piece, low.sq)} from taking it.` : `But your ${j.piece} is still under attack.`}${good ? " Still, the engine likes this move." : " The engine finds something much stronger here."}`;
-      } else if (j && !keeps) t = `Safe. But from ${to} it no longer ${j.kind === "defend" ? `guards ${j.sq}` : `attacks ${his(j.piece, j.sq)}`}.`;
+        t = `Safe. ${keeps ? `It still guards your ${j.piece}, but remember, guarding doesn't stop ${theirOn(low.piece, low.sq)} from taking it.` : `But your ${j.piece} is still under attack.`}${good ? " Still, the engine likes this move." : " The engine finds something much stronger here."}`;
+      } else if (j && !keeps) t = `Safe. But from ${to} it no longer ${j.kind === "defend" ? `guards ${j.sq}` : `attacks ${theirOn(j.piece, j.sq)}`}.`;
       else {
         good = v.loss <= 120;
-        t = `Safe. Nothing of his can reach ${to}.${j ? ` And it still ${j.kind === "defend" ? `guards ${j.sq}` : `attacks ${his(j.piece, j.sq)}`}.` : ""}${good ? " That's a good move." : " There's a stronger move here, though."}`;
+        t = `Safe. Nothing of theirs can reach ${to}.${j ? ` And it still ${j.kind === "defend" ? `guards ${j.sq}` : `attacks ${theirOn(j.piece, j.sq)}`}.` : ""}${good ? " That's a good move." : " There's a stronger move here, though."}`;
       }
     }
     sayAll([{ who: "child", text: v.san }, { who: "coach", text: t }]);
@@ -542,7 +542,7 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
     const alsoDevelops = picks.includes(DEVELOP) && develops(m.color, bPiece, bFrom);
     let t;
     if (freed) t = `The strongest move here was ${b.san}.${alsoDevelops ? " It brings a piece into play too, like you wanted." : ""} After it, your ${freed.piece} on ${freed.sq} is no longer stuck in front of your king, so it guards ${andList(freed.now_guards)} again. And nothing is left where it can be taken.`;
-    else if (sameJob && b.safe) t = `The strongest move here was ${b.san}. It attacks the same ${sameJob.piece} on ${sameJob.sq}, from a square none of his pieces can reach.`;
+    else if (sameJob && b.safe) t = `The strongest move here was ${b.san}. It attacks the same ${sameJob.piece} on ${sameJob.sq}, from a square none of their pieces can reach.`;
     else if (b.san && m.kind === "king_attack") t = `The strongest move here was ${b.san}.`;
     else t = "The strongest move here is a hard one, and it isn't today's lesson. Today's lesson is the check you just did.";
     setRevealView({ freed, sameJob });
@@ -591,8 +591,8 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
   function cardLines(a) {
     const wanted = picks.filter((it) => ["attack", "defend", "escape", "develop"].includes(it.kind)).map(pickWords);
     let missed;
-    if (m.kind === "landing") { const l = (m.test.answer || [])[0]; missed = l ? `Could be taken by: ${his(l.piece, l.sq)}, ${takerKindWords(l.kind)}.` : ""; }
-    else if (m.kind === "king_attack") missed = `Pieces near your king: ${andList((m.test.answer || []).map((x) => his(x.piece, x.sq)))}.`;
+    if (m.kind === "landing") { const l = (m.test.answer || [])[0]; missed = l ? `Could be taken by: ${theirOn(l.piece, l.sq)}, ${takerKindWords(l.kind)}.` : ""; }
+    else if (m.kind === "king_attack") missed = `Pieces near your king: ${andList((m.test.answer || []).map((x) => theirOn(x.piece, x.sq)))}.`;
     else if (m.kind === "development") missed = `The better move: ${m.test.best.san}, bringing a piece out. Still at home: ${homeWords}.`;
     else missed = `The better move: ${m.test.best.san}, ${PATTERN_WORDS[m.pattern] || "a move that wins something"}.`;
     return [
@@ -712,7 +712,7 @@ export default function ReflectFlow({ moment, warningSign, rule, onSubmit, onClo
 
   const key = stage === "intent"
     // Same paint as the board (LichessBoard brushes and square marks).
-    ? [["box-shadow:inset 0 0 0 3px #882020;border-radius:50%", "his piece it attacks"], ["box-shadow:inset 0 0 0 3px #15781B;border-radius:50%", "your piece it guards"], ["background:rgba(216,167,44,.6);border-radius:3px", "your picks"]]
+    ? [["box-shadow:inset 0 0 0 3px #882020;border-radius:50%", "their piece it attacks"], ["box-shadow:inset 0 0 0 3px #15781B;border-radius:50%", "your piece it guards"], ["background:rgba(216,167,44,.6);border-radius:3px", "your picks"]]
     : stage === "practice" || (stage === "test" && !tapTest)
       ? [["background:radial-gradient(circle,rgba(20,40,28,.62) 0 35%,transparent 36%)", "squares it can go to"]]
       : graded && tapTest && stage !== "reply" ? [["background:rgba(192,38,45,.42);border-radius:3px", m.kind === "landing" ? "can take it" : "aiming at your king"]] : [];
