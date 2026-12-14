@@ -335,8 +335,14 @@ def test_stored_evidence_audit_can_disable_fresh_engine_verification(
         calls.append("started")
         raise AssertionError("fresh engine must not start")
 
+    # Re-anchored 2026-12-14: threat_verifier no longer keeps its own
+    # long-lived singleton (it drove one engine concurrently from every
+    # student's card at once). It borrows one from the shared pool instead, so
+    # `verifier_engine` is the seam this test has to watch -- patching the
+    # removed `_get_singleton_engine` would have passed without guarding
+    # anything.
     monkeypatch.setattr(
-        "services.threat_verifier._get_singleton_engine",
+        "services.threat_verifier.verifier_engine",
         forbidden_engine_start,
     )
     board = chess.Board()

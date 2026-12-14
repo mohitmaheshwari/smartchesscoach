@@ -22,62 +22,45 @@ these post-hoc; this module catches them at emit-time.
 """
 from __future__ import annotations
 
-import atexit
 import logging
-import threading
-from typing import Optional
+from contextlib import contextmanager
+from typing import Iterator, Optional
 
 import chess
 import chess.engine
 
 logger = logging.getLogger(__name__)
 
-# Process-local Stockfish singleton — verification calls reuse one warm
-# engine instead of spawning Stockfish per call. Lazy-init on first use,
-# cleanup at process exit. Wrapped in a lock so concurrent coaching
-# requests don't trample each other.
-_engine_lock = threading.Lock()
-_engine_singleton: Optional[chess.engine.SimpleEngine] = None
-_engine_init_failed = False
 
+@contextmanager
+def verifier_engine() -> Iterator[Optional[chess.engine.SimpleEngine]]:
+    """Borrow one engine from the shared pool for the length of one check.
 
-def _get_singleton_engine() -> Optional[chess.engine.SimpleEngine]:
-    """Return the process-local Stockfish handle, or None if the binary
-    isn't available (e.g. running outside the production container).
-    Failure is sticky: if init fails once, subsequent calls return None
-    immediately rather than retrying repeatedly."""
-    global _engine_singleton, _engine_init_failed
-    if _engine_singleton is not None:
-        return _engine_singleton
-    if _engine_init_failed:
-        return None
-    with _engine_lock:
-        if _engine_singleton is not None:
-            return _engine_singleton
-        if _engine_init_failed:
-            return None
-        try:
-            from config import STOCKFISH_PATH
-            _engine_singleton = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
-            atexit.register(_quit_engine)
-        except Exception as exc:
-            logger.warning(
-                f"[threat_verifier] Stockfish singleton init failed "
-                f"({exc}); verification disabled this process."
-            )
-            _engine_init_failed = True
-            _engine_singleton = None
-    return _engine_singleton
+    This module used to keep its OWN long-lived Stockfish singleton, with a
+    comment saying it was "wrapped in a lock so concurrent coaching requests
+    don't trample each other". The lock covered only the CREATION of the
+    engine, never the three analyse() calls below -- so two students getting
+    cards in the same second drove one engine concurrently. That is the
+    corruption measured in fast_eval_service's pool comment: python-chess
+    raises InvalidStateError from inside its own protocol callbacks, and on
+    the card path the result came back carrying a plausible depth and node
+    count. `shared_coaching_v5.generate_move_coaching` is on that path.
 
+    `full_strength=True` is deliberate: the same pool lends engines to the
+    coach OPPONENT, which configures them to play badly on purpose. A verifier
+    must never inherit that.
 
-def _quit_engine() -> None:
-    global _engine_singleton
-    if _engine_singleton is not None:
-        try:
-            _engine_singleton.quit()
-        except Exception:
-            pass
-        _engine_singleton = None
+    Yields None when no engine can be had, which every caller already treats
+    as "cannot verify -> trust the static check".
+    """
+    try:
+        from services.engine_pool import warm_engine_scope
+    except Exception as exc:  # pragma: no cover - import guard
+        logger.warning(f"[threat_verifier] engine pool unavailable ({exc})")
+        yield None
+        return
+    with warm_engine_scope(full_strength=True) as engine:
+        yield engine
 
 # Material values in centipawns — match move_comparison.PIECE_VALUES * 100
 _PIECE_VAL_CP = {

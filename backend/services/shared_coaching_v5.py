@@ -1306,16 +1306,19 @@ async def generate_move_coaching(
         mate_confirmed = True
         try:
             from services.threat_verifier import (
-                _get_singleton_engine,
+                verifier_engine,
                 position_allows_forced_mate,
             )
-            engine = _get_singleton_engine()
-            if engine is not None:
-                mate_confirmed = position_allows_forced_mate(
-                    fen_after_played_move=board_after.fen(),
-                    losing_side=board_before.turn,
-                    engine=engine,
-                )
+            # Borrowed for this check and handed straight back. It used to be a
+            # module-level singleton this path drove concurrently with every
+            # other student's card; see verifier_engine's docstring.
+            with verifier_engine() as engine:
+                if engine is not None:
+                    mate_confirmed = position_allows_forced_mate(
+                        fen_after_played_move=board_after.fen(),
+                        losing_side=board_before.turn,
+                        engine=engine,
+                    )
         except Exception as exc:
             logger.debug(f"[V5] mate verifier skipped: {exc}")
 

@@ -277,6 +277,62 @@ def test_a_scope_that_raises_does_not_pool_the_engine(empty_pool, monkeypatch):
     assert fast_eval_service._engines_made == 0
 
 
+def test_no_module_keeps_its_own_long_lived_engine():
+    """The pool is the ONE place a Stockfish outlives a request.
+
+    `services/threat_verifier.py` kept its own `_engine_singleton` and ran
+    three analyse() calls on it with no lock held -- the lock it carried,
+    and the comment claiming it stopped "concurrent coaching requests
+    trampling each other", covered only the engine's creation.
+    `shared_coaching_v5.generate_move_coaching` reaches it on the live card
+    path, so two students getting cards in one second drove one engine
+    together. A module-level engine is the shape of the bug, so this test
+    watches for the shape, not for that one module.
+    """
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    # A spawn assigned to a MODULE-level name (no leading indentation) keeps
+    # the engine alive past the call that made it. A spawn inside a function,
+    # or in a `with`, is per-call and fine.
+    module_level_spawn = re.compile(
+        r"^(?!\s)(?!.*\bwith\b)[A-Za-z_][A-Za-z_0-9]*\s*(?::[^=]+)?=\s*"
+        r".*popen_uci\(",
+        re.MULTILINE,
+    )
+    offenders = []
+    for folder in ("services", "routes", "coach_play"):
+        for path in (root / folder).rglob("*.py"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if module_level_spawn.search(text):
+                offenders.append(str(path.relative_to(root)))
+
+    assert offenders == [], (
+        "these modules spawn a Stockfish at import and keep it for the life "
+        f"of the process: {offenders}. Borrow one from the pool instead "
+        "(services.engine_pool.warm_engine_scope), or spawn per call with "
+        "`with`."
+    )
+
+
+def test_the_verifier_borrows_and_hands_back(empty_pool, monkeypatch):
+    """threat_verifier's replacement must return its engine, or the card path
+    drains the pool one verification at a time."""
+    from services import threat_verifier
+
+    monkeypatch.setattr(fast_eval_service, "_spawn_engine", _pooled)
+    monkeypatch.setattr(fast_eval_service, "_POOL_SIZE", 1)
+
+    with threat_verifier.verifier_engine() as engine:
+        assert engine is not None
+        assert fast_eval_service._engine_pool.qsize() == 0  # on loan
+
+    assert fast_eval_service._engine_pool.qsize() == 1, (
+        "the mate verifier did not hand its engine back"
+    )
+
+
 def test_a_weakened_engine_never_goes_back_into_the_pool(empty_pool, monkeypatch):
     """The coach opponent plays deliberately badly by configuring the engine
     down. If the reset to full strength fails, that engine must not be handed
