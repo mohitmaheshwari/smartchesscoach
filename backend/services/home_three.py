@@ -483,7 +483,9 @@ def lesson_of_the_day(conversation: Optional[Mapping[str, Any]],
         return words[:1].lower() + words[1:]
     if conversation and conversation.get("day"):
         named = next((a for a in today.get("activities") or [] if a.get("lead")), None)
-        if named and named.get("title") and conversation.get("pick") != "practice_waiting":
+        # A day line that only points at today's first step (no lesson of
+        # its own) leaves the strip on this week's step.
+        if named and named.get("title") and conversation.get("pick") not in ("practice_waiting", "first_step"):
             # The step's own display name ("Fork"), as the card shows it.
             return str(named["title"])
     return today.get("working_on")

@@ -943,9 +943,29 @@ def day_talk(pick: Mapping[str, Any], steps: Sequence[Mapping[str, Any]],
     not get two Start buttons. Built from the pick and today's
     own steps, nothing else: the new idea's name is the NEW step's title, the
     look back is the LOOK BACK step's, the waiting practice is its lesson.
-    None when today has no such step, rather than a line about nothing.
+    When today has no step for the pick, the next one that is there: a
+    look back, then something new, then today's first step. Home is never
+    silent (coordinator, 14 Dec). None only when today has no step at all.
     """
-    kind = pick.get("pick")
+    for kind in dict.fromkeys([pick.get("pick"), "look_back", "teach_new"]):
+        said = _day_line(pick, kind, steps, with_button)
+        if said:
+            return said
+    first = next((s for s in steps or [] if s.get("url") and s.get("title")), None)
+    if not first:
+        return None
+    title = str(first["title"]).rstrip(".")
+    turns = [{"id": "d0", "kind": "say",
+              "lines": [f"Today, let us start here: {title[:1].lower() + title[1:]}."]}]
+    if with_button:
+        turns.append({"id": "d1", "kind": "ask", "text": "", "input": "go",
+                      "choices": [{"id": "go", "label": "Start", "href": first["url"]}]})
+    return {"id": "day:first_step", "mine": False, "day": True, "pick": "first_step",
+            "topic_key": pick.get("topic_key"), "slot": first.get("slot"), "turns": turns}
+
+
+def _day_line(pick: Mapping[str, Any], kind: Any, steps: Sequence[Mapping[str, Any]],
+              with_button: bool) -> Optional[Dict[str, Any]]:
     by_slot = {s.get("slot"): s for s in steps or [] if s.get("slot")}
     seen = pick.get("evidence") or {}
     line = label = href = None
@@ -1036,6 +1056,14 @@ TALK_ABOUT_ALSO = ("follow_up_applied",)
 DAY_PICKS = ("teach_new", "look_back", "practice_waiting")
 
 
+def _no_move(nxt: Mapping[str, Any]) -> Dict[str, Any]:
+    """The pick for a day with no move to talk about, for `day_talk`. A pick
+    that named a move the page could not show falls back to its look back."""
+    pick = nxt.get("pick") if nxt.get("pick") in DAY_PICKS else "look_back"
+    return {"day": True, "pick": pick, "topic_key": (nxt.get("topic") or {}).get("key"),
+            "evidence": nxt.get("evidence") or {}}
+
+
 async def _picked(db: Any, user_id: str, write: bool = True,
                   tz: Optional[str] = None) -> tuple:
     """The moment the coach-memory read chose, and the read itself.
@@ -1082,11 +1110,13 @@ async def talk(db: Any, user_id: str, write: bool = True,
         logger.warning("home_two_student: no moment for %s (%s)", user_id, str(exc)[:160])
         return None
     if not one:
-        if with_day and nxt.get("pick") in DAY_PICKS:
-            return {"day": True, "pick": nxt.get("pick"),
-                    "topic_key": (nxt.get("topic") or {}).get("key"),
-                    "evidence": nxt.get("evidence") or {}}
-        return None
+        if nxt.get("moment") or nxt.get("also"):
+            # The read picked a move this page cannot find (tester, 14 Dec: a
+            # move from a game with the coach). Say so in the log; the page
+            # names today's step rather than go silent.
+            logger.warning("home_two_student: picked move not found for %s (%s)",
+                           user_id, nxt.get("pick"))
+        return _no_move(nxt) if with_day else None
     if one.get("praise"):
         from services import praise_talk
         turns = praise_talk.turns(one)
@@ -1096,7 +1126,7 @@ async def talk(db: Any, user_id: str, write: bool = True,
         one = {**one, "method": nxt.get("method"), "talked_before": before}
         turns = turns_for(one)
     if not turns:
-        return None
+        return _no_move(nxt) if with_day else None
     cid = conversation_id(one)
     # What he has already answered today, said back in order, so a reload
     # carries on from his answer instead of asking again (tester, 14 Dec).
