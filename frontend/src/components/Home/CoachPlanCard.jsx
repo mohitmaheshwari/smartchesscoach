@@ -20,10 +20,12 @@ import { BETTER, Board, PLAYED } from "@/components/coachfile/CoachFileBlocks";
 const sentence = (t) => (/[.?!]$/.test(t) ? t : `${t}.`);
 
 const ORDER_WORDS = ["First", "Then", "After that"];
-// Rating points are the one figure the plan states: the claim Mohit asked for
-// ("reach +200"), computed from the player's own games on the server.
-const fmt = (n) => `${n > 0 ? "+" : ""}${n}`;
-const GOAL = 200;
+// No rating points. The server's `stake` was the score recomputed as if every
+// game a step touched had been drawn or won: a predicted rating gain, which
+// the master spec (14 Dec, section 7) rules out. The page says the chess
+// instead, and how many games, in words.
+const GAME_WORDS = ["", "one", "two"];
+const gamesWords = (n) => (n >= 3 ? "several" : GAME_WORDS[n] || "");
 const STATE_ICON = { better: TrendingDown, kept: Check, worse: TrendingUp, same: Minus, waiting: Clock };
 
 /** Records a piece of this week's work: the plan's adherence record.
@@ -144,11 +146,6 @@ function Step({ step, index, check, notation, done }) {
         <span className="cg-eyebrow">{ORDER_WORDS[index] || "Then"}</span>
         {step.this_week && (
           <span className="rounded-full bg-primary/15 px-2 py-0.5 text-meta font-medium text-primary">This week</span>
-        )}
-        {step.stake?.high > 0 && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-meta font-medium text-foreground/80" data-testid="coach-plan-step-stake">
-            Worth up to {fmt(step.stake.high)}
-          </span>
         )}
         {/* "Same as before" and "Waiting for games" say nothing about chess
             and read as system notes. Only a CHANGE is worth a player's
@@ -272,16 +269,11 @@ export default function CoachPlanCard({ flush = false }) {
           ))}
         </div>
       )}
-      {plan.stake?.high > 0 && (
+      {plan.stake?.games > 0 && (
         <div className="mt-5 rounded-card border border-primary/30 bg-primary/[0.05] p-4" data-testid="coach-plan-stake">
           <p className="text-body text-foreground">
-            From your recent games, these steps are worth about{" "}
-            <span className="font-semibold">{fmt(plan.stake.low)} to {fmt(plan.stake.high)}</span> rating points.
-          </p>
-          <p className="mt-1 text-note text-muted-foreground">
-            {plan.stake.high >= GOAL
-              ? "Fix them and the next level is within reach."
-              : `That is part of the way to ${fmt(GOAL)}. As you fix these, your coach finds the next ones.`}
+            These came up in {gamesWords(plan.stake.games)} of your recent games.
+            They are the way up: as you fix them, your coach finds the next ones.
           </p>
         </div>
       )}

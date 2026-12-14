@@ -1,0 +1,301 @@
+"""Home 3: Home 1's day and plan, with Home 2's conversation as the coach's message.
+
+Scope: chessguru_tasks/HOME2_CONV/combined_home_step1.md, approved by the
+coordinator on 14 Dec 2026 (Mohit's master spec, sections 4-11 and 40-43).
+
+Nothing here is a second store:
+  - the day is the daily plan's own document (services/daily_plan.py); the
+    size the student picks is written there, as on /home;
+  - the coach's message is Home 2's conversation (services/home_two_student);
+  - the weekly plan is the coach file's plan (services/player_coach_plan);
+  - the rating goal is ONE field on the user document, GOAL_FIELD, which the
+    welcome screen writes too.
+
+What this file adds is the choice of the day's activities by size: the size
+changes which activities appear and how deep they go, not only how many.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+# One field, shared with the welcome screen (WELCOME_BY_LEVEL.md): the rating
+# the student says they would like to reach.
+GOAL_FIELD = "rating_goal"
+GOAL_LOWEST = 400
+GOAL_HIGHEST = 3000
+GOAL_STEPS = (200, 400, 600)
+
+SLOT_LABEL = {"fix": "Fix", "new": "New", "look_back": "Look back", "play": "Apply"}
+
+_NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven",
+                 "eight", "nine", "ten")
+
+# Games from the coach's own board are not "games you played" for this line:
+# the coach was there.
+_NOT_THEIR_GAMES = ("coach", "chessguru")
+
+
+def count_words(n: int) -> str:
+    """Player text carries no numbers except ratings and clock times."""
+    return _NUMBER_WORDS[n] if 0 <= n < len(_NUMBER_WORDS) else "more than ten"
+
+
+# --------------------------------------------------------------------------
+# The greeting (master spec section 6)
+# --------------------------------------------------------------------------
+def since_line(visited_before: bool, played: int, analysed: int, has_new: bool) -> Optional[str]:
+    """What has happened since the student was last here, from what is stored.
+
+    "I have been through them" only when every one of those games has been
+    read (coordinator, 14 Dec, correction b): a game still in the queue has
+    not been reviewed, and saying so would be false."""
+    if not visited_before:
+        return None
+    if played > 0:
+        games = "a game" if played == 1 else f"{count_words(played)} games"
+        line = f"You have played {games} since we last spoke."
+        if analysed >= played:
+            line += " I have been through it." if played == 1 else " I have been through all of them."
+        return line
+    if has_new:
+        return ("You have not played since we last spoke, but there is something "
+                "new I would like to show you today.")
+    return "You have not played since we last spoke."
+
+
+async def last_visit_day(db, user_id: str, today: str) -> Optional[str]:
+    """The last day before today the student opened a coach page. Read before
+    this visit is recorded, so a reload never turns into "since today"."""
+    from services.player_coach_file import VISITS_COLLECTION
+
+    doc = await db[VISITS_COLLECTION].find_one({"user_id": user_id}, {"_id": 0, "days": 1})
+    earlier = [d for d in (doc or {}).get("days") or [] if isinstance(d, str) and d < today]
+    return max(earlier) if earlier else None
+
+
+async def games_since(db, user_id: str, day: str) -> Dict[str, int]:
+    """Games played after `day` (an ISO date), and how many of them are read."""
+    start = datetime.fromisoformat(day).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    rows = await db.games.find(
+        {"user_id": user_id, "played_at_utc": {"$gte": start},
+         "platform": {"$nin": list(_NOT_THEIR_GAMES)}},
+        {"_id": 0, "is_analyzed": 1},
+    ).limit(50).to_list(None)
+    return {"played": len(rows), "analysed": sum(1 for r in rows if r.get("is_analyzed"))}
+
+
+# --------------------------------------------------------------------------
+# The journey strip (section 7)
+# --------------------------------------------------------------------------
+def goal_choices(rating: Optional[int]) -> List[int]:
+    """Three goals above where the student is, in round hundreds."""
+    if not rating:
+        return []
+    base = (int(rating) // 100 + 1) * 100
+    return [g for g in (base + s - 100 for s in GOAL_STEPS) if GOAL_LOWEST <= g <= GOAL_HIGHEST]
+
+
+def valid_goal(value: Any) -> Optional[int]:
+    try:
+        goal = int(value)
+    except (TypeError, ValueError):
+        return None
+    return goal if GOAL_LOWEST <= goal <= GOAL_HIGHEST else None
+
+
+def strip(rating: Optional[int], goal: Optional[int], working_on: Optional[str]) -> Dict[str, Any]:
+    """Only what is measured. No goal stored: no "aiming for" at all."""
+    out: Dict[str, Any] = {}
+    if rating:
+        out["rating"] = int(rating)
+    if goal and (not rating or goal > int(rating)):
+        out["goal"] = int(goal)
+    if working_on:
+        out["working_on"] = working_on
+    return out
+
+
+# --------------------------------------------------------------------------
+# Today's coaching (sections 9 and 10)
+# --------------------------------------------------------------------------
+def _done_recently(history: Sequence[Mapping[str, Any]], slot: str) -> str:
+    """The latest day a task in this slot was finished, or "" for never."""
+    days = [doc.get("day") or "" for doc in history
+            for t in doc.get("tasks") or [] if t.get("slot") == slot and t.get("done_at")]
+    return max(days) if days else ""
+
+
+def _step_play(file: Mapping[str, Any], skip_ref: Optional[str]) -> Optional[Dict[str, Any]]:
+    """This week's step, as a position from the student's own games to play."""
+    for step in ((file.get("plan") or {}).get("steps") or []):
+        if not step.get("this_week"):
+            continue
+        for item in ((step.get("work") or {}).get("play") or []):
+            if item.get("fen") and item.get("ref") != skip_ref:
+                return {"kind": "play_position", "action": "play_position",
+                        "title": "Then play it from your own game.",
+                        "position": {k: item.get(k) for k in ("fen", "user_color", "source_game_id")},
+                        "step_key": step.get("key"), "ref": item.get("ref")}
+    return None
+
+
+def activities(tasks: Sequence[Mapping[str, Any]], size: str,
+               history: Sequence[Mapping[str, Any]], has_talk: bool,
+               file: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """The day's activities for this size, from the day's stored tasks.
+
+    Approved proposal (combined_home_step1.md, section 4):
+      short   Fix as the coach's conversation alone, plus ONE of New or Apply:
+              whichever the student did less recently, New when tied.
+      normal  Fix (the conversation, then its practice), New, Look back
+              (Apply when there is nothing to look back on yet).
+      long    all four, and Fix goes one step deeper: the practice and then
+              the same idea played from the student's own game.
+    """
+    by_slot = {t.get("slot"): dict(t) for t in tasks if t.get("slot")}
+    practice = by_slot.get("fix")
+    new, look, play = by_slot.get("new"), by_slot.get("look_back"), by_slot.get("play")
+
+    out: List[Dict[str, Any]] = []
+    if has_talk:
+        fix: Dict[str, Any] = {"slot": "fix", "kind": "talk", "id": "talk",
+                               "title": "Talk through a move from your last game.",
+                               "anchor": "coach-message", "then": []}
+        if size != "short" and practice:
+            fix["then"].append(practice)
+        if size == "long":
+            deeper = _step_play(file or {}, (practice or {}).get("ref"))
+            if deeper:
+                fix["then"].append(deeper)
+        out.append(fix)
+    elif practice:
+        out.append(practice)
+
+    if size == "short":
+        if new and play:
+            out.append(play if _done_recently(history, "new") > _done_recently(history, "play") else new)
+        elif new or play:
+            out.append(new or play)
+    elif size == "normal":
+        out += [t for t in (new, look or play) if t]
+    else:
+        out += [t for t in (new, look, play) if t]
+    for one in out:
+        one["label"] = SLOT_LABEL.get(one.get("slot"), "")
+    return out
+
+
+async def day(db, user_id: str, tz: Optional[str], file: Mapping[str, Any],
+              has_talk: bool = True, store: bool = True) -> Dict[str, Any]:
+    """Today's activities, from the daily plan's own document."""
+    from services import daily_plan as dp
+
+    plan = await dp.today(db, user_id, tz, store=store)
+    if plan.get("state") != "ready":
+        return {"state": plan.get("state") or "building"}
+    stored = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": plan["day"]},
+                                              {"_id": 0, "tasks": 1, "size": 1})
+    tasks = (stored or {}).get("tasks") or []
+    chosen = (stored or {}).get("size") or dp.DEFAULT_SIZE
+    history = await db[dp.COLLECTION].find(
+        {"user_id": user_id, "day": {"$lt": plan["day"]}},
+        {"_id": 0, "day": 1, "tasks.slot": 1, "tasks.done_at": 1},
+    ).sort("day", -1).limit(14).to_list(None)
+    keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count",
+            "clock", "label", "anchor", "then", "step_key", "ref")
+    shown = []
+    for t in activities(tasks, chosen, history, has_talk, file):
+        row = {k: t.get(k) for k in keep if t.get(k) is not None}
+        row["done"] = bool(t.get("done_at"))
+        if isinstance(row.get("then"), list):
+            row["then"] = [{k: x.get(k) for k in keep if x.get(k) is not None}
+                           | {"done": bool(x.get("done_at"))} for x in row["then"]]
+        shown.append(row)
+    return {"state": "ready", "day": plan["day"], "size": chosen, "sizes": list(dp.SIZES),
+            "activities": shown,
+            "has_new": any(t.get("slot") == "new" for t in tasks),
+            "working_on": _this_week_title(file)}
+
+
+def _this_week_title(file: Mapping[str, Any]) -> Optional[str]:
+    for step in ((file or {}).get("plan") or {}).get("steps") or []:
+        if step.get("this_week") and step.get("title"):
+            title = str(step["title"]).strip()
+            return title[:1].lower() + title[1:]
+    return None
+
+
+# --------------------------------------------------------------------------
+# The page
+# --------------------------------------------------------------------------
+async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = True) -> Dict[str, Any]:
+    """The whole page in one answer: greeting, strip, today, and the coach's
+    message (Home 2's conversation), so Fix knows whether there is a talk."""
+    from routes.home import coach_file_for
+    from services import daily_plan as dp
+    from services import home_two_student
+    from services import player_coach_file as pcf
+
+    user_id = str(user.get("user_id"))
+    today_iso = dp.local_day(datetime.now(timezone.utc), dp.zone(tz)).isoformat()
+    before = await last_visit_day(db, user_id, today_iso)
+    since = await games_since(db, user_id, before) if before else {"played": 0, "analysed": 0}
+    conversation = await home_two_student.talk(db, user_id)
+    file = await coach_file_for(user_id)
+    today = await day(db, user_id, tz, file, has_talk=bool(conversation), store=store)
+    if store:
+        await pcf.record_visit(db, user_id, "home_3")
+
+    account = await db.users.find_one({"user_id": user_id},
+                                      {"_id": 0, GOAL_FIELD: 1, "self_assessed_level": 1}) or {}
+    # Only a measured rating (section 7): with no games read, the number would
+    # be a default or a guess.
+    rating = None
+    if file.get("state") == "ready" and not file.get("no_games"):
+        rating = file.get("rating")
+        if not rating:
+            from services.rating_resolver import resolve_coaching_rating
+
+            rating = (await resolve_coaching_rating(db, user_id)).get("rating")
+    goal = valid_goal(account.get(GOAL_FIELD))
+    return {
+        "since": since_line(bool(before), since["played"], since["analysed"],
+                            bool(today.get("has_new"))),
+        "strip": strip(rating, goal, today.get("working_on")),
+        "ask_goal": None if goal else (goal_choices(rating or _self_assessed(account)) or None),
+        "today": today,
+        "conversation": conversation or None,
+        # The way in for a student who is still learning how the pieces move,
+        # or who has no games yet: shown where Today would otherwise be empty
+        # (coordinator, 14 Dec).
+        "learn_the_moves": learns_the_moves(account, file),
+    }
+
+
+def learns_the_moves(account: Mapping[str, Any], file: Mapping[str, Any]) -> Optional[str]:
+    """"instead": the student said they are new to chess, so learning how the
+    pieces move IS today; a day of tactics puzzles would be the wrong lesson.
+    "offer": no games yet, but they know the rules; the day stays and the way
+    into the moves sits under it. None: neither."""
+    if account.get("self_assessed_level") == "learning_moves":
+        return "instead"
+    if (file or {}).get("no_games"):
+        return "offer"
+    return None
+
+
+def _self_assessed(account: Mapping[str, Any]) -> Optional[int]:
+    """Where the student said they are, for offering goals only, never shown
+    as their rating."""
+    from routes.settings import SELF_ASSESSED_LEVELS
+
+    return SELF_ASSESSED_LEVELS.get(str(account.get("self_assessed_level") or ""))
+
+
+async def set_goal(db, user_id: str, value: Any) -> Optional[int]:
+    goal = valid_goal(value)
+    if goal is None:
+        return None
+    await db.users.update_one({"user_id": user_id}, {"$set": {GOAL_FIELD: goal}})
+    return goal
