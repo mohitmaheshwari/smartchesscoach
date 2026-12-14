@@ -1244,6 +1244,9 @@ def _process_job(db, job):
     retry_count = job.get("retry_count", 0)
     
     logger.info(f"[START] Processing game {game_id} for user {user_id} (attempt {retry_count + 1}/{MAX_RETRIES})")
+    # A new student sits watching this. The clock from claiming the row to the
+    # moment is_analyzed lets the page open IS their wait, so it is recorded.
+    job_started = time.time()
     
     try:
         # Get the game data
@@ -2083,6 +2086,11 @@ def _process_job(db, job):
             "analyzed_at": datetime.now(timezone.utc),
             "created_at": datetime.now(timezone.utc),
             "analysis_duration_seconds": elapsed,
+            # Engines used for this game, and what the parallel pass cost.
+            # services/first_game.py sends a first game to the express worker,
+            # which is given more of them; this says what it really got.
+            "engine_workers": stockfish_result.get("engine_workers"),
+            "prefetch_seconds": stockfish_result.get("prefetch_seconds"),
             "worker_id": WORKER_ID,
             "engine_version": ANALYSIS_ENGINE_VERSION
         }
@@ -2264,6 +2272,22 @@ def _process_job(db, job):
                 "analyzed_at": datetime.now(timezone.utc),
             }},
         )
+
+        # The student's wait, split. Written after is_analyzed because the
+        # moment the page may open is the end of it. Never fails the analysis.
+        try:
+            _to_ready = time.time() - job_started
+            db.game_analyses.update_one(
+                {"game_id": game_id, "user_id": user_id},
+                {"$set": {"analysis_timings": {
+                    "engine_seconds": round(elapsed, 2),
+                    "after_engine_seconds": round(_to_ready - elapsed, 2),
+                    "to_ready_seconds": round(_to_ready, 2),
+                    "priority": job.get("priority") or 0,
+                }}},
+            )
+        except Exception as _t_err:
+            logger.warning(f"[timings] {game_id}: {_t_err}")
 
         # Pattern decay + prescription auto-close (2026-07-14 rewire).
         # OLD behavior computed decay for the single new game with EMPTY puzzle
