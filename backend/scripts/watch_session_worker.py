@@ -649,10 +649,25 @@ def build(game: Dict[str, Any], tools: Tools, on_stage=None) -> Dict[str, Any]:
                          student=student)
 
 
+# Pending files that are not a session, already logged: never sent again.
+_not_a_session: set = set()
+
+
 def send_one(path: Path) -> bool:
-    """Write one built session to prod; the file stays for the next pass if that fails."""
+    """Write one built session to prod; the file stays for the next pass if that fails.
+
+    A file with no game_id is not a session prod can store: it is logged once and
+    skipped, and left where it is for a person to look at. 2026-12-14: pending/done.json
+    (90 bytes, counts/cost/seconds only, written 2026-12-10) failed with KeyError
+    'game_id' on every pass, 10,942 times."""
+    if str(path) in _not_a_session:
+        return False
     try:
         session = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(session, dict) or not session.get("game_id"):
+            _not_a_session.add(str(path))
+            log.warning("%s is not a Watch session (no game_id); skipped, not sent again", path)
+            return False
         remote(_REMOTE_WRITE, {"session": session})
     except Exception:  # noqa: BLE001
         log.exception("write to prod failed for %s; kept at %s for the next pass", path.stem, path)
