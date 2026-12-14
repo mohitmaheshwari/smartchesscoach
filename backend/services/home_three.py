@@ -29,7 +29,10 @@ GOAL_LOWEST = 400
 GOAL_HIGHEST = 3000
 GOAL_STEPS = (200, 400, 600)
 
-SLOT_LABEL = {"fix": "Fix", "new": "New", "look_back": "Look back", "play": "Apply"}
+SLOT_LABEL = {"reflect": "Reflect", "fix": "Fix", "new": "New", "look_back": "Look back", "play": "Apply"}
+# REFLECT and FIX about the same topic are one row (brief section 5: "do not
+# duplicate the work"; HOME_AND_MY_COACH scope, piece 2).
+REFLECT_AND_FIX = "Reflect and fix"
 
 _NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven",
                  "eight", "nine", "ten")
@@ -146,9 +149,19 @@ def _step_play(file: Mapping[str, Any], skip_ref: Optional[str]) -> Optional[Dic
     return None
 
 
+def same_topic(talk_topic: Any, practice: Optional[Mapping[str, Any]]) -> bool:
+    """Is the week's practice about the talk's topic? The practice's plan
+    step (habit:gap:<topic>:...) against the talk's coach-memory topic, both
+    in their counted names (fork -> missed_tactic). False when either is
+    unknown: two rows are safer than hiding the practice."""
+    mine = _game_topic(talk_topic)
+    return bool(mine) and plan_step_topic((practice or {}).get("step_key")) == mine
+
+
 def activities(tasks: Sequence[Mapping[str, Any]], size: str,
                history: Sequence[Mapping[str, Any]], has_talk: bool,
-               file: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+               file: Optional[Mapping[str, Any]] = None,
+               talk_topic: Optional[str] = None) -> List[Dict[str, Any]]:
     """The day's activities for this size, from the day's stored tasks.
 
     Approved proposal (combined_home_step1.md, section 4):
@@ -159,19 +172,29 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
       long    all four, and Apply goes one step deeper: this week's idea
               played from the student's own game when one exists.
 
-    Fix is ONE item (coordinator, 2026-12-14): the coach's conversation when
-    there is one, otherwise the plan's practice task. The practice is not
-    nested under the conversation, which read as two Fix items.
+    REFLECT (piece 2 of HOME_AND_MY_COACH/scope.md): the coach's talk about
+    a move, when there is one, takes Fix's place in the sizes above. When the
+    week's practice is about the same topic, the two are ONE row, "Reflect
+    and fix", and the practice is not listed again. When it is about another
+    topic, the practice is its own Fix row: on Normal with a look back when
+    one is due today (the stored look_back task), else New, and no Apply; on
+    Long as a fifth row. Short stays two items, the talk and one more.
+    Nothing is nested under the talk: that read as two items in one.
     """
     by_slot = {t.get("slot"): dict(t) for t in tasks if t.get("slot")}
     practice = by_slot.get("fix")
     new, look, play = by_slot.get("new"), by_slot.get("look_back"), by_slot.get("play")
 
     out: List[Dict[str, Any]] = []
+    merged = has_talk and practice is not None and same_topic(talk_topic, practice)
+    # The practice as its own row, beside a talk on another topic.
+    beside = practice if has_talk and practice and not merged and size != "short" else None
     if has_talk:
-        out.append({"slot": "fix", "kind": "talk", "id": "talk",
+        out.append({"slot": "reflect", "kind": "talk", "id": "talk",
                     "title": "Talk through a move from your last game.",
-                    "anchor": "coach-message"})
+                    "anchor": "coach-message", **({"label": REFLECT_AND_FIX} if merged else {})})
+        if beside:
+            out.append(beside)
     elif practice:
         out.append(practice)
 
@@ -181,22 +204,26 @@ def activities(tasks: Sequence[Mapping[str, Any]], size: str,
         elif new or play:
             out.append(new or play)
     elif size == "normal":
-        out += [t for t in (new, look or play) if t]
+        # Beside a practice on another topic, one more: a look back that is
+        # due today, else New. A look back has a date and loses value if it
+        # waits; a new idea loses nothing by waiting a day (coordinator, 14 Dec).
+        out += [t for t in ((look or new,) if beside else (new, look or play)) if t]
     else:
         # Skip the practice's own position only when the practice is shown;
-        # behind a conversation it is not, so that position is not a repeat.
-        shown_practice = None if has_talk else (practice or {}).get("ref")
+        # behind a conversation on its topic it is not, so not a repeat.
+        shown_practice = (practice or {}).get("ref") if (beside or not has_talk) else None
         deeper = _step_play(file or {}, shown_practice)
         if deeper:
             deeper = {**deeper, "slot": "play", "id": (play or {}).get("id") or deeper.get("id")}
         out += [t for t in (new, look, deeper or play) if t]
     for one in out:
-        one["label"] = SLOT_LABEL.get(one.get("slot"), "")
+        one["label"] = one.get("label") or SLOT_LABEL.get(one.get("slot"), "")
     return out
 
 
 async def day(db, user_id: str, tz: Optional[str], file: Mapping[str, Any],
-              has_talk: bool = True, store: bool = True) -> Dict[str, Any]:
+              has_talk: bool = True, store: bool = True,
+              talk_topic: Optional[str] = None) -> Dict[str, Any]:
     """Today's activities, from the daily plan's own document."""
     from services import daily_plan as dp
 
@@ -214,7 +241,7 @@ async def day(db, user_id: str, tz: Optional[str], file: Mapping[str, Any],
     keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count",
             "clock", "label", "anchor", "then", "step_key", "ref")
     shown = []
-    for t in activities(tasks, chosen, history, has_talk, file):
+    for t in activities(tasks, chosen, history, has_talk, file, talk_topic):
         row = {k: t.get(k) for k in keep if t.get(k) is not None}
         row["done"] = bool(t.get("done_at"))
         if isinstance(row.get("then"), list):
@@ -263,7 +290,8 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
     conversation = await home_two_student.talk(db, user_id, write=store, with_day=True, tz=tz)
     move_talk = conversation if conversation and not conversation.get("day") else None
     file = await coach_file_for(user_id)
-    today = await day(db, user_id, tz, file, has_talk=bool(move_talk), store=store)
+    today = await day(db, user_id, tz, file, has_talk=bool(move_talk), store=store,
+                      talk_topic=(move_talk or {}).get("topic_key"))
     if conversation and conversation.get("day"):
         # No move to talk about: the coach names today's step instead of going
         # silent (coordinator, 14 Dec). Nothing but the pick and today's steps.
@@ -484,14 +512,14 @@ def lead_on_page(today: Dict[str, Any], conversation: Optional[Mapping[str, Any]
     """Mark the activities that are the day's one lesson (`lead`); the page
     folds the rest under it (tester, 14 Dec: four rules on one page).
 
-    A talk about a move leads with Fix (that talk) and Apply (its game); a
+    A talk about a move leads with Reflect (that talk) and Apply (its game); a
     day talk leads with the step it names; with no talk, the first activity.
     """
     acts = today.get("activities") or []
     if conversation and conversation.get("day"):
         lead = {conversation.get("slot")}
     elif conversation:
-        lead = {"fix", "play"}
+        lead = {"reflect", "play"}
     else:
         lead = {acts[0].get("slot")} if acts else set()
     for one in acts:
