@@ -26,6 +26,7 @@ from .types import (
 from .candidate_generator import generate_candidates
 from .intent_selector import select_intent
 from .teaching_evaluator import score_all_candidates, MIN_FEASIBILITY_SCORE as MIN_FEASIBILITY
+from .free_material import restrict_to_free_material
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,7 @@ class TeachingMoveSelectorV2:
         student_weaknesses: Optional[List[str]] = None,
         last_game_violations: Optional[List[str]] = None,
         max_eval_drop: Optional[int] = None,
+        gifts_allowed: bool = False,
     ) -> MoveSelection:
         """
         Select the best teaching move for this position.
@@ -100,8 +102,11 @@ class TeachingMoveSelectorV2:
             student_weaknesses: Weakness clusters from focus_engine
             last_game_violations: Previous game's fundamental violations (learning loop)
             max_eval_drop: Soft eval cap for candidate generation (auto-scaled by rating if None)
+            gifts_allowed: Only a teaching mode that wants a piece left loose
+                passes True. In an ordinary game this stays False and the coach
+                never plays a move that hangs material.
 
-        Returns:
+    Returns:
             MoveSelection with selected move, intent, and full score breakdown
         """
         try:
@@ -148,15 +153,29 @@ class TeachingMoveSelectorV2:
                 student_weaknesses=student_weaknesses,
                 last_game_violations=last_game_violations,
                 user_rating=self.user_rating,
+                gifts_allowed=gifts_allowed,
             )
 
             # Step 3: Pick the best candidate for this intent
             # scores[i] corresponds to candidates[i]
-            best_idx = 0
+            #
+            # Free material is taken first. Only HANGING_PIECE_PUNISHMENT gives a
+            # capture any intent credit, so under any other intent the coach used
+            # to be free to leave a loose piece alone — see free_material.py.
+            material_cp, allowed = restrict_to_free_material(
+                board, candidates, coach_color
+            )
+            if material_cp is not None:
+                logger.info(
+                    f"[SELECTOR-V2] {material_cp}cp is there to be taken — "
+                    f"choosing among {len(allowed)} of {len(candidates)} candidates"
+                )
+
+            best_idx = allowed[0]
             best_score = -1.0
-            for i, score in enumerate(scores):
-                if score.final_score > best_score:
-                    best_score = score.final_score
+            for i in allowed:
+                if scores[i].final_score > best_score:
+                    best_score = scores[i].final_score
                     best_idx = i
 
             selected = candidates[best_idx]
