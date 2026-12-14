@@ -2053,13 +2053,18 @@ async def get_postgame_analysis(
         result = {
             "session_id": analysis.session_id,
             "game_result": analysis.game_result,
+            # Both are null when the engine did not judge enough of the
+            # game. The end screen shows nothing rather than a number built
+            # out of moves nobody looked at.
             "performance_rating": {
                 "estimated": analysis.performance_rating.estimated_rating,
                 "confidence": analysis.performance_rating.confidence,
                 "vs_actual": analysis.performance_rating.comparison_to_actual,
                 "factors": analysis.performance_rating.key_factors
-            },
+            } if analysis.performance_rating else None,
             "accuracy": analysis.accuracy_percentage,
+            "judged_moves": analysis.judged_moves,
+            "student_moves": analysis.student_moves,
             "mistakes": {
                 "blunders": analysis.total_blunders,
                 "mistakes": analysis.total_mistakes,
@@ -6663,6 +6668,29 @@ async def evaluate_pending_move(
                     # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
             except Exception as _e:
                 logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+
+        # ─── A MISSED MATE IN ONE IS NEVER "GOOD" ─────
+        # The tester was shown Qe6+ badged "Good" on a card that named Qh5#
+        # as the best move (report_2026-12-14, item 1). Mate scores make
+        # cp_loss unreliable in exactly these positions, so the badge is
+        # decided on the board instead: if a mate in one was there and the
+        # move played did not mate, it is not a good move, whatever the
+        # number said. check_mate_in_1 is the same is_checkmate() walk the
+        # verification layer already uses.
+        try:
+            from chess_verification_layer import quality_after_missed_mate
+            _was_called = (move_quality, reported_quality)
+            move_quality = quality_after_missed_mate(board_before, board_after, move_quality)
+            reported_quality = quality_after_missed_mate(
+                board_before, board_after, reported_quality)
+            if (move_quality, reported_quality) != _was_called:
+                logger.info(
+                    f"[FAST-EVAL] mate was on the board and the move played did "
+                    f"not mate; {_was_called} -> {(move_quality, reported_quality)}"
+                )
+        except Exception as _e:
+            logger.debug(f"[FAST-EVAL] missed-mate check skipped: {_e}")
+
         move_history = session_doc.get("move_history", [])
         move_number = len(move_history) // 2 + 1
         move_idx = len(move_history) - 1
