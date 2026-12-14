@@ -12,7 +12,7 @@ student: no admin or per-user gate.
 """
 from typing import Any, Dict
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User, get_current_user
 from services import coaching_relationship as cr
@@ -27,9 +27,18 @@ def set_db(database):
     db = database
 
 
+def viewing_as(request: Request) -> bool:
+    """An admin looking at a student's account (routes/auth.py sets it). The
+    look must not become the student's history; view-as already refuses
+    every POST, so only reads need this."""
+    return bool(getattr(getattr(request, "state", None), "view_as", None))
+
+
 @router.get("/next-conversation")
-async def get_next_conversation(tz: str = "", user: User = Depends(get_current_user)):
-    return await cr.next_conversation(db, user.user_id, tz_name=tz or None)
+async def get_next_conversation(request: Request, tz: str = "",
+                                user: User = Depends(get_current_user)):
+    return await cr.next_conversation(db, user.user_id, tz_name=tz or None,
+                                      write=not viewing_as(request))
 
 
 @router.post("/topic-event")

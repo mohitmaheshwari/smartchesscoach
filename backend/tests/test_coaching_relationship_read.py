@@ -385,3 +385,25 @@ async def test_a_game_topic_look_back_needs_no_day_card(stubs):
     await cr.record(db, UID, "king_safety", "advice_given", "home_2", now=T0)
     out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=1))
     assert out["pick"] == "look_back" and out["topic"]["key"] == "king_safety"
+
+
+@pytest.mark.asyncio
+async def test_the_read_route_writes_nothing_in_view_as(stubs):
+    from types import SimpleNamespace
+
+    from routes import coach_relationship as route
+
+    db = _DB()
+    route.set_db(db)
+    db["games"].docs.append(_game("g1", T0 - timedelta(days=1)))
+    stubs["moments"] = [{"game_id": "g1", "ply": 24, "pattern": "piece_safety"}]
+
+    class _U:
+        user_id = UID
+
+    looked = SimpleNamespace(state=SimpleNamespace(view_as={"target_user_id": UID}))
+    out = await route.get_next_conversation(looked, "", _U())
+    assert out["pick"] == "teaching_moment" and db["coaching_topics"].docs == []
+    own = SimpleNamespace(state=SimpleNamespace())
+    await route.get_next_conversation(own, "", _U())
+    assert db["coaching_topics"].docs                 # the student's own visit is remembered

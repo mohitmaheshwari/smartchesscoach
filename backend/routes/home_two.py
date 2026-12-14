@@ -10,7 +10,7 @@ where they are shown.
 """
 from typing import Any, Dict
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User
 from routes.page_two import require_page_two
@@ -27,11 +27,12 @@ def set_db(database):
 
 
 @router.get("/talk")
-async def get_talk(which: str = "", user: User = Depends(require_page_two)):
+async def get_talk(request: Request, which: str = "", user: User = Depends(require_page_two)):
     if not which:
         mine = await home_two_student.talk(db, user.user_id)
         if mine:
-            await coaching_relationship.home_presented(db, user.user_id, mine)
+            if not getattr(request.state, "view_as", None):   # an admin's look is not history
+                await coaching_relationship.home_presented(db, user.user_id, mine)
             return {"conversation": mine}
     try:
         return {"conversation": home_talk.start(f"practice_{which or 'a'}")}
