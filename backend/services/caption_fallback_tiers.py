@@ -55,7 +55,7 @@ def _eval_suffix(facts: Dict[str, Any]) -> str:
     if facts.get("mover_is_user"):
         if facts.get("user_is_winning"):
             return " You're ahead — keeping it simple is the right idea."
-        if facts.get("user_is_losing"):
+        if facts.get("user_is_losing") and not facts.get("walked_into_mate"):
             return " You're worse here, but playing on is right."
     return ""
 

@@ -4882,6 +4882,7 @@ def apply_promotion_ladder_dispatch(
 
             "user_is_winning": caption_facts.get("user_is_winning"),
             "user_is_losing": caption_facts.get("user_is_losing"),
+            "walked_into_mate": caption_facts.get("walked_into_mate"),
         }
         promoted_text, promoted_source = _dispatch_promotion(promotion_facts)
         if promoted_text:

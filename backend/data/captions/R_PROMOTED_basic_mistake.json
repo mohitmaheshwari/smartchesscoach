@@ -8,6 +8,7 @@
     "cp_loss": "Centipawn loss of the move",
     "user_is_winning": "true when user_eval_after >= +200cp from user POV (decisive winning territory). Triggers the with_winning_position variant for non-tactical mistakes — reframe as encouragement instead of criticism.",
     "user_is_losing": "true when user_eval_after <= -200cp from user POV. Triggers with_losing_position — reframe as context (you were already losing) instead of blame.",
+    "walked_into_mate": "true when the move let in a forced mate that was not there before (eval after at or past -3000 from the mover's side, eval before not). Keeps the \"doesn't change much here\" variant off such a move however lost the game was (88fa1cf8 44.Ra4).",
     "curriculum_deviation_clause": "Hand-authored wrong_feedback from opening_curriculum.json — surfaced by V5 when the user deviated from a curated opening tree. Highest variant priority.",
     "curriculum_expected_move": "Book-theory move the tree expected (used as backup display).",
     "curriculum_opening_name": "Matched opening's name (used as backup display).",
@@ -138,6 +139,7 @@
     {
       "when": {
         "user_is_losing": true,
+        "walked_into_mate": "absent",
         "cp_loss": {
           "lt": 250
         }

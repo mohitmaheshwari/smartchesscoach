@@ -756,6 +756,8 @@ def _r12_render(f):
         # propagated here so R12 / basic_mistake variants can pick.
         "user_is_winning": f.get("user_is_winning"),
         "user_is_losing": f.get("user_is_losing"),
+        # The move let in a forced mate: never "doesn't change much here".
+        "walked_into_mate": f.get("walked_into_mate"),
 
         # User-side why-clause inputs
         "opp_reply_san": opp_reply,
