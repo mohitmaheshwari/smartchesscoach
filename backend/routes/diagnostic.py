@@ -515,6 +515,15 @@ async def start_diagnostic(
     }
 
 
+async def _remember(user_id: str, session: Dict[str, Any], attempt_doc: Dict[str, Any],
+                    puzzle: Dict[str, Any]) -> None:
+    """Coach memory keeps what this answer proves (introduced, done alone, ...)
+    on the idea's topic. Never raises: see coaching_relationship."""
+    from services.coaching_relationship import diagnostic_answered
+
+    await diagnostic_answered(db, user_id, session, attempt_doc, puzzle.get("themes"))
+
+
 async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: AttemptRequest) -> Dict[str, Any]:
     """V2 attempt: consequence-grade the move, walk multi-move lines,
     apply the consistency gate + tier staircase, and either serve the
@@ -704,6 +713,7 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
             {"user_id": user_id, "status": "in_progress"},
             {"$push": {"attempts": attempt_doc}, "$set": base_update},
         )
+        await _remember(user_id, session, attempt_doc, puzzle)
         final_session = await db.diagnostic_sessions.find_one(
             {"user_id": user_id, "status": "in_progress"}, {"_id": 0}
         )
@@ -754,6 +764,7 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         {"user_id": user_id, "status": "in_progress"},
         {"$push": {"attempts": attempt_doc}, "$set": base_update},
     )
+    await _remember(user_id, session, attempt_doc, puzzle)
     return {
         "status": "in_progress",
         "puzzle_number": len(session.get("attempts", [])) + 1,
