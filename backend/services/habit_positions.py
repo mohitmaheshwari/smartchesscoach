@@ -49,6 +49,13 @@ POOLS_FOR_CLASS = {
     "threats": ("save",),
     "before_you_move": ("win_free", "save"),
 }
+# Practice on real games, the day after a habit class is passed
+# (CURRICULUM/habit_practice_scope.md, coordinator 14 Dec: start with three,
+# measure finishes after release). This many wrong first answers or more
+# means it slipped: the look back comes first.
+PRACTICE_COUNT = 3
+PRACTICE_SLIP_WRONG = 2
+NUMBER_WORDS = {0: "none", 1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 # Positions from this far below his rating up to this far above.
 BELOW, ABOVE = 300, 100
 FLOOR = 400
@@ -184,6 +191,23 @@ def item_by_id(iid: Any) -> Optional[Dict[str, Any]]:
 def belongs(class_id: str, iid: Any) -> bool:
     parsed = parse_item_id(iid)
     return bool(parsed) and parsed[0] in POOLS_FOR_CLASS.get(class_id, ()) and item_by_id(iid) is not None
+
+
+def has_positions(class_id: str) -> bool:
+    return any(pools().get(p) for p in POOLS_FOR_CLASS.get(class_id, ()))
+
+
+def pick_many(class_id: str, rating: Optional[int], seen: Iterable[str], count: int,
+              rng: Optional[random.Random] = None) -> List[Dict[str, Any]]:
+    """Up to `count` different positions he has not seen."""
+    seen, out = set(seen), []
+    for _ in range(count):
+        it = pick(class_id, rating, seen, rng)
+        if not it:
+            break
+        out.append(it)
+        seen.add(it["id"])
+    return out
 
 
 def pick(class_id: str, rating: Optional[int], seen: Iterable[str],

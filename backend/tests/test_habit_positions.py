@@ -160,7 +160,10 @@ class _Sessions:
         self.rows = rows
 
     def find(self, query, projection=None):
-        rows = [r for r in self.rows if all(r.get(k) == v for k, v in query.items())]
+        def ok(r, k, v):
+            return r.get(k) in v["$in"] if isinstance(v, dict) else r.get(k) == v
+
+        rows = [r for r in self.rows if all(ok(r, k, v) for k, v in query.items())]
         return _Cursor(rows)
 
 
@@ -187,3 +190,41 @@ def test_the_day_plan_skips_positions_he_has_had_and_keeps_one_all_day(stored):
     days = {asyncio.run(dp._habit_position(fresh, "u2", "before_you_move", 1100, date(2026, 12, 14)))["item"]
             for _ in range(5)}
     assert len(days) == 1
+
+
+# --------------------------------------------------------------------------
+# Practice on real games (the day after a habit class)
+# --------------------------------------------------------------------------
+def test_the_practice_card_names_its_positions_in_words():
+    pick = {"id": "steps:captures", "reason_text": "You passed it yesterday.", "reason_code": "practice",
+            "practice": True, "items": ["real-win_free-007OE", "real-win_free-00d6g", "real-save-0AaC0"]}
+    task = dp.curriculum_basics_task(pick)
+    assert task["id"] == "practice:steps:captures" and task["of"] == "steps:captures" and task["practice"] is True
+    assert task["title"] == "Practise it on real games: spot every capture."
+    assert task["text"] == "You passed it yesterday. Three positions from real games, near your level."
+    assert task["url"] == ("/learn-the-moves?class=captures&practice=1"
+                           "&items=real-win_free-007OE,real-win_free-00d6g,real-save-0AaC0")
+    assert dp.curriculum_basics_task({**pick, "items": []}) is None
+    assert hp.PRACTICE_COUNT == 3
+
+
+def test_practice_is_offered_once_and_ticked_by_its_own_session():
+    history = [{"tasks": [{"id": "practice:steps:captures", "of": "steps:captures", "practice": True}]},
+               {"tasks": [{"id": "steps:threats", "of": None}]}]
+    assert dp.practice_offered(history) == {"steps:captures"}
+    tasks = [{"id": "practice:steps:captures", "action": "class", "class_id": "captures", "practice": True},
+             {"id": "steps:captures", "action": "class", "class_id": "captures", "recall": False}]
+    from datetime import datetime, timezone
+
+    dp.apply_proofs(tasks, {}, {}, {}, datetime.now(timezone.utc), {("captures", "practice"): 1})
+    assert tasks[0].get("done_at") and not tasks[1].get("done_at")
+
+
+def test_practice_and_look_back_never_share_a_position(stored):
+    db = {fs.SESSIONS: _Sessions([{"user_id": "u1", "self_serve": True, "kind": "practice", "class_id": "threats",
+                                   "items": [{"item_id": "real-save-0AaC0"}]}])}
+    day = date(2026, 12, 14)
+    # A practice position counts as seen for the next pick.
+    assert asyncio.run(dp._habit_positions(db, "u1", "threats", 1100, day, 3)) == ["real-save-0BS1o"]
+    # The same day's look back skips the day's practice positions.
+    assert asyncio.run(dp._habit_position(db, "u1", "threats", 1100, day, ["real-save-0BS1o"])) == {}

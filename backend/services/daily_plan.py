@@ -238,15 +238,39 @@ def _class(class_id: str) -> Optional[Dict[str, Any]]:
 
 def curriculum_basics_task(pick: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The curriculum's First Steps class as a day task. The text is the
-    reason, then the class's own rule: the rule is why it is next."""
+    reason, then the class's own rule: the rule is why it is next. A habit's
+    practice on real games names its positions (pick["items"])."""
     cid = str(pick.get("id") or "").split(":", 1)[-1]
     cls = _class(cid)
     if not cls:
         return None
+    if pick.get("practice"):
+        return practice_task(pick, cls)
     title = cls.get("what") or (cls["learnt"][:1].upper() + cls["learnt"][1:])
     return {"id": f"steps:{cid}", "kind": "steps", "action": "class", "class_id": cid, "recall": False,
             "title": title, "text": f"{pick.get('reason_text') or ''} {cls.get('rule') or ''}".strip(),
             "reason_code": pick.get("reason_code"), "url": f"/learn-the-moves?class={cid}"}
+
+
+def practice_task(pick: Mapping[str, Any], cls: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """Three positions from real games, the day after a habit class was
+    passed (curriculum_map._practice, habit_positions.PRACTICE_COUNT)."""
+    from services import habit_positions as hp
+
+    items = [str(i) for i in pick.get("items") or []]
+    if not items:
+        return None
+    cid = cls["id"]
+    name = cls.get("what") or cls["title"]
+    count = hp.NUMBER_WORDS.get(len(items), str(len(items)))
+    noun = "position" if len(items) == 1 else "positions"
+    return {"id": f"practice:steps:{cid}", "of": f"steps:{cid}", "kind": "steps", "action": "class",
+            "class_id": cid, "recall": False, "practice": True,
+            "title": f"Practise it on real games: {name[:1].lower() + name[1:]}.",
+            "text": f"{pick.get('reason_text') or ''} {count.capitalize()} {noun} from real games, "
+                    f"near your level.".strip(),
+            "reason_code": pick.get("reason_code"),
+            "url": f"/learn-the-moves?class={cid}&practice=1&items={','.join(items)}"}
 
 
 def pick_new(rating: Optional[int], traps, done_ids: set, order: Sequence[str],
@@ -354,24 +378,33 @@ def curriculum_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[s
             "url": f"/training/theme/theme-{key}?count=1&from=today"}
 
 
-async def _habit_position(db, user_id: str, cid: str, level: int, today_: date) -> Dict[str, Any]:
-    """For a thinking habit: a position from a real game he has not seen
-    (services/habit_positions.py). One indexed read of his own look backs;
-    the pick itself is from a file, with no board work. Seeded by the day,
-    so the card names the same position all day."""
+async def _habit_positions(db, user_id: str, cid: str, level: int, today_: date, count: int,
+                           also_seen: Iterable[str] = ()) -> List[str]:
+    """For a thinking habit: positions from real games he has not seen in a
+    look back or a practice (services/habit_positions.py). One indexed read
+    of his own sessions; the pick itself is from a file, with no board work.
+    Seeded by the day, so the card names the same positions all day."""
     import random
 
     from services import first_steps as fs
     from services import habit_positions as hp
 
     if cid not in hp.POOLS_FOR_CLASS:
-        return {}
+        return []
     rows = await db[fs.SESSIONS].find(
-        {"user_id": user_id, "self_serve": True, "kind": "recall", "class_id": cid},
+        {"user_id": user_id, "self_serve": True, "kind": {"$in": ["recall", "practice"]}, "class_id": cid},
         {"_id": 0, "items.item_id": 1}).limit(200).to_list(None)
-    seen = [r.get("item_id") for s in rows for r in s.get("items") or []]
-    picked = hp.pick(cid, level, seen, rng=random.Random(f"{user_id}:{cid}:{today_.isoformat()}"))
-    return {"item": picked["id"]} if picked else {}
+    seen = [r.get("item_id") for s in rows for r in s.get("items") or []] + list(also_seen)
+    picked = hp.pick_many(cid, level, seen, count, rng=random.Random(f"{user_id}:{cid}:{today_.isoformat()}"))
+    return [p["id"] for p in picked]
+
+
+async def _habit_position(db, user_id: str, cid: str, level: int, today_: date,
+                          also_seen: Iterable[str] = ()) -> Dict[str, Any]:
+    """The look back's one position (see _habit_positions). `also_seen`:
+    today's practice positions, so the two never show the same one."""
+    picked = await _habit_positions(db, user_id, cid, level, today_, 1, also_seen)
+    return {"item": picked[0]} if picked else {}
 
 
 def basics_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[str, Any]]:
@@ -468,6 +501,12 @@ FIRST_GAME = {"id": "play:first", "kind": "play", "action": "open", "url": "/pla
               "text": "You know how the pieces move now. Try it in a real game against your coach."}
 
 
+def practice_offered(history: Sequence[Mapping[str, Any]]) -> set:
+    """Habit ideas whose practice on real games an earlier day offered, done
+    or not: it is offered once, and skipping it never holds up the next class."""
+    return {t.get("of") for doc in history for t in doc.get("tasks") or [] if t.get("practice")}
+
+
 def done_new_ids(history: Sequence[Mapping[str, Any]]) -> set:
     return {t["id"] for doc in history for t in doc.get("tasks") or [] if t.get("slot") == "new" and t.get("done_at")}
 
@@ -513,7 +552,7 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
                  clocks_today: Mapping[str, int], week_done: Mapping[str, Any], now: datetime,
                  classes_today: Optional[Mapping[Tuple[str, str], int]] = None) -> bool:
     """Ticks tasks whose proof now exists. Returns True when anything changed.
-    `classes_today`: (class id, "class" or "recall") -> First Steps sessions
+    `classes_today`: (class id, "class", "recall" or "practice") -> First Steps sessions
     of it finished today; a class task is done when one is, passed or not."""
     done = (week_done or {}).get("done") or {}
     changed = False
@@ -526,7 +565,8 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
         elif t.get("action") == "games":
             ok = clocks_today.get(t.get("clock"), 0) >= int(t.get("count") or 1)
         elif t.get("action") == "class":
-            ok = (classes_today or {}).get((t.get("class_id"), "recall" if t.get("recall") else "class"), 0) > 0
+            kind = "practice" if t.get("practice") else ("recall" if t.get("recall") else "class")
+            ok = (classes_today or {}).get((t.get("class_id"), kind), 0) > 0
         elif t.get("slot") == "fix" and t.get("step_key"):
             ok = t.get("ref") in ((done.get(t["step_key"]) or {}).get(t.get("plan_action")) or [])
         if ok:
@@ -761,13 +801,29 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                                   opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority]),
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
                                      skip=done_lessons),
-            "basics": cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
-                                  new_to_chess=new_to_chess, focus=focus, objective=objective),
         }
+        offered = practice_offered(history)
+        plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
+                                     new_to_chess=new_to_chess, focus=focus, objective=objective,
+                                     practice_offered=offered)
+        if plan["basics"] and plan["basics"].get("practice"):
+            from services import habit_positions as hp
+
+            cid = plan["basics"]["id"].split(":", 1)[1]
+            items = await _habit_positions(db, user_id, cid, level, today_, hp.PRACTICE_COUNT)
+            if items:
+                plan["basics"]["items"] = items
+            else:
+                # Every position already seen: no practice, the next class.
+                plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
+                                             new_to_chess=new_to_chess, focus=focus, objective=objective,
+                                             practice_offered=offered | {plan["basics"]["id"]})
         looks = look_back_days(history)
         due = cm.due_look_back(ideas, standings, looks, today_) or {}
         if str(due.get("id") or "").startswith("steps:"):
-            due = {**due, **await _habit_position(db, user_id, due["id"].split(":", 1)[1], level, today_)}
+            practising = (plan.get("basics") or {}).get("items") or []
+            due = {**due, **await _habit_position(db, user_id, due["id"].split(":", 1)[1], level, today_,
+                                                  practising)}
         # Every lesson topic owed a look back today, for coach memory's
         # next_conversation (curriculum_map.lesson_look_backs_due).
         plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_)

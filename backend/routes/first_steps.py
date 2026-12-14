@@ -69,35 +69,49 @@ async def first_steps_start(payload: Dict[str, Any] = Body(default={}),
 
     `class_id`: open that class instead (the day card's curriculum pick: a
     rated student starts at the thinking habits, not at the rook). With
-    `recall`, only the class's recall item: the day card's look back."""
+    `recall`, only the class's recall item: the day card's look back. With
+    `practice`, a habit's practice on real games: the positions in `items`
+    (the day card's pick), filled up to PRACTICE_COUNT with others he has
+    not seen."""
+    from services import habit_positions as hp
+
     sessions = await _sessions(user.user_id)
     open_ = _open(sessions)
     wanted = payload.get("class_id")
     recall = bool(payload.get("recall"))
+    practice = bool(payload.get("practice")) and not recall
     if wanted is not None:
         cls = fs.class_by_id(str(wanted))
         if cls is None:
             raise HTTPException(404, "There is no such lesson.")
-        kind = "recall" if recall else "class"
+        kind = "recall" if recall else ("practice" if practice else "class")
         if open_ and open_.get("class_id") == cls["id"] and open_.get("kind") == kind:
             return ac._session_view(open_)
         if recall and not cls.get("recall"):
             raise HTTPException(409, "This lesson has nothing to look back at.")
+        if practice and not hp.has_positions(cls["id"]):
+            raise HTTPException(409, "This lesson has nothing to practise on real games.")
     else:
         if open_:
             return ac._session_view(open_)
         cls = fs.next_class(FIRST_LEVEL, ac._passed(sessions))
         if cls is None:
             raise HTTPException(409, "You have done every lesson. Time for real games!")
-        recall = False
-    if recall:
+        recall = practice = False
+    if practice:
+        refs = [{"owner": cls["id"], "item_id": i, "part": "Practice"}
+                for i in _practice_items(cls, payload.get("items"), sessions)]
+        if not refs:
+            raise HTTPException(409, "You have seen every position for this one. Well done.")
+    elif recall:
         refs = [{"owner": cls["id"], "item_id": _look_back_item(cls, payload.get("item"), sessions),
                  "part": "Look back"}]
     else:
         refs = [{"owner": cls["id"], "item_id": i["id"], "part": i["part"]}
                 for i in cls["items"] if not i.get("recall_only")]
     session = {"session_id": svc.new_id("cls"), "student_id": None, "user_id": user.user_id,
-               "self_serve": True, "kind": "recall" if recall else "class", "class_id": cls["id"],
+               "self_serve": True, "kind": "recall" if recall else ("practice" if practice else "class"),
+               "class_id": cls["id"],
                "title": cls["title"], "items": refs, "index": 0, "item_state": {}, "mistakes": {}, "stars": 0,
                "started_at": ac._now(), "content_version": fs.load_content().get("schema_version")}
     await ac.db[fs.SESSIONS].insert_one(dict(session))
@@ -118,8 +132,27 @@ def _look_back_item(cls: Dict[str, Any], wanted: Any, sessions: List[Dict[str, A
     return picked["id"] if picked else cls["recall"]
 
 
+def _practice_items(cls: Dict[str, Any], wanted: Any, sessions: List[Dict[str, Any]]) -> List[str]:
+    """The day card's positions that belong to this habit and he has not
+    seen, then others, up to PRACTICE_COUNT."""
+    from services import habit_positions as hp
+
+    if isinstance(wanted, str):
+        wanted = wanted.split(",")
+    seen = set(seen_items(sessions))
+    out: List[str] = []
+    for iid in wanted or []:
+        if (len(out) < hp.PRACTICE_COUNT and isinstance(iid, str) and iid not in seen and iid not in out
+                and hp.belongs(cls["id"], iid)):
+            out.append(iid)
+    more = hp.pick_many(cls["id"], None, seen | set(out), hp.PRACTICE_COUNT - len(out))
+    return out + [m["id"] for m in more]
+
+
 def seen_items(sessions: List[Dict[str, Any]]) -> List[str]:
-    return [r.get("item_id") for s in sessions if s.get("kind") == "recall" for r in s.get("items") or []]
+    """Real-game positions he has had in a look back or a practice."""
+    return [r.get("item_id") for s in sessions if s.get("kind") in ("recall", "practice")
+            for r in s.get("items") or []]
 
 
 @router.post("/answer")
@@ -152,6 +185,8 @@ async def _finish(session: Dict[str, Any]) -> Dict[str, Any]:
 
     if session.get("kind") == "recall":
         return await _finish_recall(session)
+    if session.get("kind") == "practice":
+        return await _finish_practice(session)
     states = session["item_state"]
     cls = fs.class_by_id(session["class_id"])
     passed = ac.class_passed(session)
@@ -193,6 +228,34 @@ async def _finish_recall(session: Dict[str, Any]) -> Dict[str, Any]:
     summary = {"say": say, "passed": right, "steps": 1, "first_try": 1 if right else 0,
                "next": None, "next_id": None, "all_done": False, "rule": cls.get("rule")}
     update = {"finished_at": ac._now(), "index": len(session["items"]), "passed": right, "summary": summary}
+    await ac.db[fs.SESSIONS].update_one({"session_id": session["session_id"]}, {"$set": update})
+    session.update(update)
+    await cm.record_class_step(ac.db, session["user_id"], session)
+    return ac._session_view(session)
+
+
+async def _finish_practice(session: Dict[str, Any]) -> Dict[str, Any]:
+    """Close a practice on real games: how many he found first time, in
+    words, and the rule. It is practice, never a pass (curriculum_map)."""
+    from services import curriculum_map as cm
+    from services import habit_positions as hp
+
+    cls = fs.class_by_id(session["class_id"])
+    states = session.get("item_state") or {}
+    n = len(session["items"])
+    first = sum(1 for r in session["items"]
+                if (states.get(r["item_id"]) or {}).get("clean") and not (states.get(r["item_id"]) or {}).get("revealed"))
+    slipped = cm.practice_slipped(session)
+    words = hp.NUMBER_WORDS
+    if first == n:
+        say = f"All {words.get(n, n)} first time."
+    else:
+        say = f"{str(words.get(first, first)).capitalize()} of {words.get(n, n)} first time."
+    if slipped:
+        say += " We will come back to this one soon."
+    summary = {"say": say, "passed": not slipped, "steps": n, "first_try": first,
+               "next": None, "next_id": None, "all_done": False, "rule": cls.get("rule")}
+    update = {"finished_at": ac._now(), "index": n, "passed": not slipped, "summary": summary}
     await ac.db[fs.SESSIONS].update_one({"session_id": session["session_id"]}, {"$set": update})
     session.update(update)
     await cm.record_class_step(ac.db, session["user_id"], session)

@@ -154,3 +154,47 @@ def test_a_named_position_from_another_habit_is_not_served(db, stored):
     opening = run(routes.first_steps_start({"class_id": "opening_basics", "recall": True,
                                             "item": "real-save-0BS1o"}, user=OTHER))
     assert opening["current"]["id"] == "open-recall"
+
+
+# --------------------------------------------------------------------------
+# Practice on real games (the day after a habit class)
+# --------------------------------------------------------------------------
+def test_a_practice_serves_the_named_positions_and_counts_first_answers_in_words(db, stored):
+    view = run(routes.first_steps_start({"class_id": "before_you_move", "practice": True,
+                                         "items": "real-win_free-007OE,real-save-nope,real-save-0AaC0"}, user=ME))
+    ids = [r["item_id"] for r in db["academy_class_sessions"].rows[0]["items"]]
+    assert view["kind"] == "practice" and view["count"] == 3
+    assert ids[:2] == ["real-win_free-007OE", "real-save-0AaC0"] and ids[2].startswith("real-")   # filled up
+    assert view["current"]["part"] == "Practice"
+    answers = {"real-win_free-007OE": "d4d1", "real-save-0AaC0": "d1f1", "real-save-0BS1o": "a4b6",
+               "real-win_free-00d6g": "h3f5"}
+    for iid in ids:
+        cur = view["current"]
+        assert cur["id"] == iid
+        _answer(view, {"move": answers[iid]})
+        view = run(routes.first_steps_next({"session_id": view["session_id"]}, user=ME))
+    assert view["summary"]["say"] == "All three first time."
+    assert view["summary"]["passed"] is True and view["summary"]["next_id"] is None
+    assert ac._passed(db["academy_class_sessions"].rows) == []     # practice is never a class pass
+    # A look back afterwards never repeats a practised position.
+    back = run(routes.first_steps_start({"class_id": "before_you_move", "recall": True}, user=ME))
+    assert back["current"]["id"] not in ids
+
+
+def test_two_misses_out_of_three_say_we_will_come_back(db, stored):
+    view = run(routes.first_steps_start({"class_id": "threats", "practice": True}, user=OTHER))
+    assert view["count"] == 2                      # only two save positions in the test file
+    wrong_then_right = {"real-save-0AaC0": ("b3b4", "d1f1"), "real-save-0BS1o": ("h2h3", "a4b6")}
+    for _ in range(2):
+        bad, good = wrong_then_right[view["current"]["id"]]
+        assert _answer(view, {"move": bad}, user=OTHER)["result"]["outcome"] == "wrong"
+        _answer(view, {"move": good}, user=OTHER)
+        view = run(routes.first_steps_next({"session_id": view["session_id"]}, user=OTHER))
+    assert view["summary"]["say"] == "None of two first time. We will come back to this one soon."
+    assert view["summary"]["passed"] is False
+    with pytest.raises(HTTPException) as none_left:
+        run(routes.first_steps_start({"class_id": "threats", "practice": True}, user=OTHER))
+    assert none_left.value.status_code == 409
+    with pytest.raises(HTTPException) as no_pool:
+        run(routes.first_steps_start({"class_id": "opening_basics", "practice": True}, user=OTHER))
+    assert no_pool.value.status_code == 409
