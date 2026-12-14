@@ -113,10 +113,48 @@ def test_the_top_move_gets_no_best_line():
 def test_a_move_that_is_not_the_top_move_still_names_it():
     result = _build_result(
         -2.33, -2.60, "Bd3", chess.WHITE, 10, 150000, 900.0,
-        played_is_best=False,
+        played_is_best=False, deep_pass_ran=True,
     )
     assert result["best_move"] == "Bd3"
     assert result["played_is_best"] is False
+
+
+def test_only_the_deeper_pass_may_name_a_better_move():
+    """PASS A's own first choice flips between runs of the same position.
+
+    Measured on the four moves the tester reported (game 90c6f085,
+    report_2026-12-14, "Retest after releases 96-98"), 8 runs of each
+    unchanged position at 80,000 nodes: Nc3/Nf3 on move 3, f4/Nf3 on move 6,
+    Be3/Rb1/Rg3 on move 14. The card printed that flip as "Best:" -- naming
+    Nf3 over 3.Nc3, which a depth-22 search scores level with it (+141
+    each), and e5 over 14.Be3, which that search scores WORSE than the move
+    played (+624 against +636).
+
+    So a better move is a claim only the deeper pass is allowed to make. When
+    the budget went before it could run, the card says nothing.
+    """
+    args = (-2.33, -2.60, "Bd3", chess.WHITE, 10, 150000, 900.0)
+    shallow_only = _build_result(*args, played_is_best=False)
+    deepened = _build_result(*args, played_is_best=False, deep_pass_ran=True)
+
+    assert shallow_only["best_move"] == ""
+    assert deepened["best_move"] == "Bd3"
+    # The grade and the cost are unchanged -- only the naming is withheld.
+    assert shallow_only["move_quality"] == deepened["move_quality"]
+    assert shallow_only["cp_loss"] == deepened["cp_loss"]
+    # And the engine's own choice is still on the record for the critique.
+    assert shallow_only["engine_top_move"] == "Bd3"
+
+
+def test_withholding_the_name_is_not_withholding_the_blunder():
+    """A 300cp move is still graded a blunder with nothing named."""
+    result = _build_result(
+        1.00, -2.50, "Qd2", chess.WHITE, 10, 80000, 400.0,
+        played_is_best=False, user_rating=1200,
+    )
+    assert result["move_quality"] == "blunder"
+    assert result["cp_loss"] == 350
+    assert result["best_move"] == ""
 
 
 def test_the_top_move_cannot_cost_the_student_anything():
@@ -250,6 +288,262 @@ def test_pass_b_deepens_the_before_score_too(engine_script):
     # 5 centipawns is nothing at this rating, so the student is shown no
     # better move -- but the deep search's choice is still on the record.
     assert result["best_move"] == ""
+
+
+# ─── PASS B RUNS WHENEVER A BETTER MOVE IS ABOUT TO BE NAMED ──────
+#
+# It used to run only when PASS A already reported 80cp or more. All four
+# moves the tester reported on game 90c6f085 lost less than that, so all
+# four were graded, and had a better move named, by PASS A alone -- and
+# PASS A's first choice is not steady enough to name one.
+
+
+def test_a_move_about_to_be_named_is_looked_at_again(engine_script):
+    """PASS A says 35cp -- an inaccuracy at 1200, so it was about to put a
+    better move in front of the student. That used to be the end of it: PASS B
+    ran only from 80cp up.
+
+    This is 6.f4. PASS A preferred Nf3; a 1,000,000-node search preferred f4
+    in 8 runs out of 8.
+    """
+    engine = engine_script({
+        (START, fast_eval_service.PASS_A_NODES): (1.45, ["c4"]),
+        (START, fast_eval_service.PASS_B_NODES): (1.45, ["e4"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_A_NODES): (1.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_B_NODES): (1.45, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+
+    assert [c for c in engine.calls
+            if c[1] == fast_eval_service.PASS_B_NODES], \
+        "the deeper pass must run before a better move is named"
+    # And it changed the answer: e4 IS the deeper search's first choice, so
+    # the student is told nothing at all.
+    assert result["played_is_best"] is True
+    assert result["cp_loss"] == 0
+    assert result["best_move"] == ""
+
+
+def test_a_cheap_off_top_move_is_not_paid_for(engine_script):
+    """The second search is bought only where a claim would be made.
+
+    A 1200 does not play the engine's first choice most of the time, so
+    deepening on "not the top move" alone would buy a 150,000-node search on
+    most moves of most games. A loss under the student's own band is one the
+    card says nothing about, so there is nothing there to verify.
+    """
+    engine = engine_script({
+        (START, fast_eval_service.PASS_A_NODES): (1.45, ["c4"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_A_NODES): (1.40, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4", user_rating=1200)
+
+    assert result["cp_loss"] == 5
+    assert result["move_quality"] == "good"
+    assert result["best_move"] == "", "a good move is told about nothing"
+    assert not [c for c in engine.calls
+                if c[1] == fast_eval_service.PASS_B_NODES], \
+        "nothing was going to be said, so nothing was searched twice"
+
+
+def test_the_deeper_pass_decides_the_grade_and_the_name_together(engine_script):
+    """One answer, not two.
+
+    PASS A calls it 35cp -- an inaccuracy at 1200. PASS B, looking harder,
+    makes it 8cp, and the student did NOT play the top move even then. The
+    card must not read "Inaccuracy" with no better move beside it: the loss
+    PASS B measured is the loss the grade is worked out from, so the grade
+    becomes good and the name goes with it. A badge the words contradict is
+    the tester's 14.Be3 ("Inaccuracy" above "Be3 is totally fine, so do not
+    worry", report_2026-12-14) from the other direction.
+    """
+    engine_script({
+        (START, fast_eval_service.PASS_A_NODES): (1.45, ["c4"]),
+        (START, fast_eval_service.PASS_B_NODES): (1.45, ["c4"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_A_NODES): (1.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_B_NODES): (1.37, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4", user_rating=1200)
+
+    # 7, not 8: 1.45 - 1.37 in floats is 0.0799..., and the loss truncates.
+    assert result["cp_loss"] == 7, "the deeper pass's loss, not PASS A's 35"
+    assert result["move_quality"] == "good", "and the grade follows that loss"
+    assert result["best_move"] == ""
+    # The move still is not the engine's choice, and that is still on record
+    # -- it is just not something the student is told about.
+    assert result["played_is_best"] is False
+    assert result["engine_top_move"] == "c4"
+
+
+def test_pwc2_also_moves_the_grade_and_the_name_together(engine_script):
+    engine_script({
+        (START, fast_eval_lines.PASS_A_NODES): (1.45, ["c4", "e5"]),
+        (START, fast_eval_lines.PASS_B_NODES): (1.45, ["c4", "e5"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_A_NODES): (1.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_B_NODES): (1.37, ["e5"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4", user_rating=1200)
+
+    assert result["cp_loss"] == 7
+    assert result["move_quality"] == "good"
+    assert result["best_move"] == ""
+    assert result["line_best"] == [], "no line either, for the same reason"
+
+
+def test_a_named_move_always_means_the_move_cost_something(engine_script):
+    """The direction that must hold everywhere: if a move is named, the grade
+    beside it is worse than good, at every band and whichever pass answered.
+
+    The converse does NOT hold, deliberately. A move can be graded worse than
+    good with nothing named -- see
+    test_a_timeout_keeps_the_grade_but_withholds_the_name. The two halves are
+    not equally trustworthy: measured over 8 runs of an unchanged position at
+    80,000 nodes, the SIZE of the loss held still (3.Nc3 came back 0cp in 8
+    runs out of 8) while the IDENTITY of the best move flipped between three
+    different moves. So a grade may rest on PASS A; a name may not.
+    """
+    scripts = {
+        "deep says cheap": (1.10, 1.37),
+        "deep says dear": (1.10, 0.60),
+        "shallow already cheap": (1.42, 1.42),
+    }
+    for label, (shallow_after, deep_after) in scripts.items():
+        for rating in (800, 1200, 1600, 1900):
+            engine_script({
+                (START, fast_eval_service.PASS_A_NODES): (1.45, ["c4"]),
+                (START, fast_eval_service.PASS_B_NODES): (1.45, ["c4"]),
+                (_after(START, "e2e4"), fast_eval_service.PASS_A_NODES):
+                    (shallow_after, ["e5"]),
+                (_after(START, "e2e4"), fast_eval_service.PASS_B_NODES):
+                    (deep_after, ["e5"]),
+            })
+            r = fast_eval_service.fast_eval(START, "e2e4", user_rating=rating)
+            if r["best_move"]:
+                assert r["move_quality"] not in ("excellent", "good", "unknown"), (
+                    f"{label} at {rating}: named {r['best_move']!r} over a "
+                    f"move graded {r['move_quality']}"
+                )
+
+
+def test_a_timeout_keeps_the_grade_but_withholds_the_name(monkeypatch):
+    """What "a timeout means silence" means, exactly.
+
+    The budget went before the deeper pass could run. The loss PASS A measured
+    still stands -- a 350cp drop is a blunder whoever measured it -- but the
+    move PASS A would have named does not, because that is the half that
+    moves between runs. The card shows the grade and names nothing.
+    """
+    result = _build_result(
+        1.00, -2.50, "Qd2", chess.WHITE, 8, fast_eval_service.PASS_A_NODES,
+        1501.0, played_is_best=False, user_rating=1200, deep_pass_ran=False,
+    )
+    assert result["cp_loss"] == 350
+    assert result["move_quality"] == "blunder", "the grade is not withheld"
+    assert result["best_move"] == "", "the name is"
+    assert result["engine_top_move"] == "Qd2", "and is still on the record"
+
+
+def test_the_band_that_buys_the_search_is_the_students_own(engine_script):
+    """5cp is nothing to an 800 and something to a 1900, and the decision to
+    look again follows the same grader the card is graded by."""
+    script = {
+        (START, fast_eval_service.PASS_A_NODES): (1.45, ["c4"]),
+        (START, fast_eval_service.PASS_B_NODES): (1.45, ["c4"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_A_NODES): (1.37, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_B_NODES): (1.37, ["e5"]),
+    }
+    beginner_engine = engine_script(script)
+    fast_eval_service.fast_eval(START, "e2e4", user_rating=800)
+    beginner_deep = [c for c in beginner_engine.calls
+                     if c[1] == fast_eval_service.PASS_B_NODES]
+
+    strong_engine = engine_script(script)
+    fast_eval_service.fast_eval(START, "e2e4", user_rating=1900)
+    strong_deep = [c for c in strong_engine.calls
+                   if c[1] == fast_eval_service.PASS_B_NODES]
+
+    assert not beginner_deep, "8cp is nothing at 800 -- nothing to check"
+    assert strong_deep, "8cp clears 1900's band, so the claim gets checked"
+
+
+def test_the_top_move_is_not_searched_twice(engine_script):
+    """When PASS A's own choice IS the move played, nothing is named and
+    nothing more is searched. The extra pass is paid for only where a claim
+    would otherwise be made."""
+    engine = engine_script({
+        START: (1.45, ["e4", "e5"]),
+        _after(START, "e2e4"): (1.45, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+    assert result["best_move"] == ""
+    assert not [c for c in engine.calls
+                if c[1] == fast_eval_service.PASS_B_NODES]
+
+
+def test_the_deeper_pass_can_confirm_the_move_really_was_worse(engine_script):
+    """14.Be3: PASS A flipped between Be3 and Rb1, and a 1,000,000-node
+    search called Rb1 best in 8 runs out of 8, by about 0.68 pawns. When the
+    deeper pass agrees the move cost something, the card speaks."""
+    engine = engine_script({
+        (START, fast_eval_service.PASS_A_NODES): (1.45, ["c4"]),
+        (START, fast_eval_service.PASS_B_NODES): (1.45, ["c4"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_A_NODES): (1.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_service.PASS_B_NODES): (0.77, ["e5"]),
+    })
+    result = fast_eval_service.fast_eval(START, "e2e4")
+    assert result["cp_loss"] == 68
+    # "Inaccuracy" is what the tester's card said on Be3, and at 1200 that is
+    # the right word for 68cp. The badge was never the problem; the move it
+    # named beside the badge was.
+    assert result["move_quality"] == "inaccuracy"
+    assert result["best_move"] == "c4", "the deeper pass named it, so it is said"
+    assert engine.calls[-1][1] == fast_eval_service.PASS_B_NODES
+
+
+def test_the_reported_node_count_is_the_pass_that_actually_ran(engine_script):
+    """A card that says 150,000 nodes over a PASS A answer is a card lying
+    about its own evidence."""
+    engine_script({
+        START: (1.45, ["e4", "e5"]),
+        _after(START, "e2e4"): (1.45, ["e5"]),
+    })
+    shallow = fast_eval_service.fast_eval(START, "e2e4")
+    assert shallow["nodes"] == fast_eval_service.PASS_A_NODES
+
+    engine_script({
+        START: (1.45, ["c4"]),
+        _after(START, "e2e4"): (0.10, ["e5"]),
+    })
+    deep = fast_eval_service.fast_eval(START, "e2e4")
+    assert deep["nodes"] == fast_eval_service.PASS_B_NODES
+
+
+def test_pwc2_looks_again_too(engine_script):
+    engine = engine_script({
+        (START, fast_eval_lines.PASS_A_NODES): (1.45, ["c4", "e5"]),
+        (START, fast_eval_lines.PASS_B_NODES): (1.45, ["e4", "e5"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_A_NODES): (1.10, ["e5"]),
+        (_after(START, "e2e4"), fast_eval_lines.PASS_B_NODES): (1.45, ["e5"]),
+    })
+    result = fast_eval_lines.fast_eval(START, "e2e4")
+    assert [c for c in engine.calls if c[1] == fast_eval_lines.PASS_B_NODES]
+    assert result["played_is_best"] is True
+    assert result["best_move"] == ""
+    assert result["line_best"] == []
+
+
+def test_both_evaluators_gate_on_the_same_thing():
+    """One rule, not two. The shared builder owns it and both callers pass
+    the flag."""
+    import inspect
+
+    builder = inspect.getsource(fast_eval_service._build_result)
+    assert "deep_pass_ran" in builder
+
+    for module in (fast_eval_service, fast_eval_lines):
+        source = inspect.getsource(module.fast_eval)
+        assert "best_move_uci != uci_move" in source, module.__name__
+        assert "deep_pass_ran=deep_pass_ran" in source, module.__name__
 
 
 # ─── fast_eval_lines: THE SAME, FOR PLAY WITH COACH 2 ─────────────
