@@ -129,7 +129,8 @@ def _threat(gid, ply, handled):
 def stubs(monkeypatch):
     state = {"moments": [], "strengths": [], "objective": None}
 
-    async def read_moments(db, user_id, most=3, topic="", skip=(), order="topic"):
+    async def read_moments(db, user_id, most=3, topic="", skip=(), order="topic",
+                           with_coach_games=False):
         return list(state["moments"])
 
     # Good decisions now come from the praise talk's reader (services/praise_talk).
