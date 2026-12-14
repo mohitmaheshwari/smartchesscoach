@@ -132,15 +132,17 @@ def stubs(monkeypatch):
     async def read_moments(db, user_id, most=3, topic="", skip=(), order="topic"):
         return list(state["moments"])
 
-    async def recent_strengths(db, user_id, limit=2):
-        return list(state["strengths"])
+    # Good decisions now come from the praise talk's reader (services/praise_talk).
+    async def praise_moves(db, user_id, game_ids, objective_key=None, most=2):
+        ids = {str(g) for g in game_ids}
+        return [g for g in state["strengths"] if str(g.get("game_id")) in ids]
 
     async def active_objective(db, user_id):
         return {"topic_key": state["objective"]} if state["objective"] else None
 
-    from services import coaching_objective, objective_practice, progress_two
+    from services import coaching_objective, praise_talk, progress_two
     monkeypatch.setattr(progress_two, "read_moments", read_moments)
-    monkeypatch.setattr(objective_practice, "recent_strengths", recent_strengths)
+    monkeypatch.setattr(praise_talk, "praise_moves", praise_moves)
     monkeypatch.setattr(coaching_objective, "active_objective", active_objective)
     monkeypatch.setattr("services.player_coach_file.dedupe_games", lambda g: list(g))
     monkeypatch.setattr("services.standard_chess.without_variants", lambda g: list(g))
@@ -433,3 +435,24 @@ async def test_the_read_route_writes_nothing_in_view_as(stubs):
     own = SimpleNamespace(state=SimpleNamespace())
     await route.get_next_conversation(own, "", _U())
     assert db["coaching_topics"].docs                 # the student's own visit is remembered
+
+
+@pytest.mark.asyncio
+async def test_a_good_decision_is_selected_as_the_good_move_itself(stubs):
+    # The praise talk is about the good move, so coach memory points there:
+    # the selection's ref is that move, and a reload finds the same move.
+    db = _DB()
+    db["games"].docs.append(_game("g1", T0 + timedelta(days=1)))
+    stubs["strengths"] = [{"game_id": "g1", "ply": 17, "move_number": 9, "move_san": "Bxd8",
+                           "kind": "punished_opponent_blunder", "topic_key": "missed_tactic",
+                           "praise": True}]
+    out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3))
+    assert out["pick"] == "good_decision" and out["topic"]["key"] == "missed_tactic"
+    assert (out["moment"]["game_id"], out["moment"]["ply"]) == ("g1", 17)
+    doc = next(d for d in db["coaching_topics"].docs if d["topic_key"] == "missed_tactic")
+    selected = [e for e in doc["events"] if e["type"] == "selected"][-1]
+    assert selected["ref"]["id"] == "g1:17"
+    assert await cr.topic_for_move(db, UID, "g1", 17) == "missed_tactic"
+    again = await cr.next_conversation(db, UID, now=T0 + timedelta(days=3, minutes=5))
+    assert again["pick"] == "good_decision"
+    assert (again["moment"]["game_id"], str(again["moment"]["ply"])) == ("g1", "17")

@@ -587,10 +587,18 @@ def test_no_moment_means_no_talk_and_none_is_made_up():
         assert _talk_with({"pick": pick, "moment": None}, [_newest()]) is None
 
 
-def test_a_good_decision_talks_about_the_miss_after_it():
-    got = _talk_with({"pick": "good_decision", "moment": {"game_id": "g9", "ply": None},
-                      "also": _newest()})
-    assert got["id"] == "mine:g1:7"
+def test_a_good_decision_talks_about_the_good_move_itself():
+    # The praise talk (coordinator, 14 Dec): no longer the miss after it.
+    good = {"praise": True, "kind": "punished_opponent_blunder", "topic_key": "missed_tactic",
+            "game_id": "g9", "ply": 35,
+            "fen": "1rbq1rk1/p2p1pbp/2nQ2p1/1pP1P1B1/3P4/8/PP3PPP/R3K2R w KQ - 3 18",
+            "played": {"uci": "g5d8", "san": "Bxd8"}, "orientation": "white",
+            "why": "They left their queen on d8 where it could be won, and you took it with Bxd8.",
+            "habit": "Before each move, look at every capture you have, and see which one leaves you ahead."}
+    got = _talk_with({"pick": "good_decision", "moment": good, "also": _newest(),
+                      "topic": {"key": "missed_tactic"}})
+    assert got["id"] == "mine:g9:35" and got["pick"] == "good_decision"
+    assert good["why"] in str(got["turns"]) and got["lesson"] == "The captures you have"
 
 
 # -- a day with no move to talk about names today's step (day_talk) --------
