@@ -354,8 +354,68 @@ def _lesson(one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     return [shown] if shown else []
 
 
-def _then_a_game(lines: Sequence[str]) -> List[Dict[str, Any]]:
-    """The last thing the coach says, and the two places to go."""
+# Every lesson Home 2 can teach, under the short key its "Play a game" link
+# carries, and the name the game shows it under ("Today we're working on
+# ..."). The words are the constants above and in moment_reason, never a
+# copy: the game takes them from here (tester, 14 Dec: Home 2 taught one
+# thing and the game it opened worked on another).
+def _lesson_list() -> List[tuple]:
+    from services import moment_reason as mr
+
+    return [
+        ("piece", mr.PIECE_HABIT, "Keeping each piece safe where it lands"),
+        ("their_checks", mr.CHECK_HABIT, "The checks they get next"),
+        ("captures", mr.CAPTURE_HABIT, "The captures you have"),
+        ("your_checks", mr.OWN_CHECK_HABIT, "The checks you can give"),
+        ("threats", mr.THREAT_HABIT, "Moves that threaten something of theirs"),
+        ("mate", MATE_TEACH, "The checks they get next"),
+        ("back_rank", BACK_RANK_TEACH, "Giving your king a square to run to"),
+        ("general", GENERAL_TEACH, "What they can do to you next"),
+        ("missed_tactic", TEACH["missed_tactic"], "Moves that hit two things at once"),
+        ("king_safety", TEACH["king_safety"], "What is pointing at your king"),
+        ("opponent_threats", TEACH["opponent_threats"], "What their move is for"),
+        ("calculation_depth", TEACH["calculation_depth"], "Their best answer to your move"),
+        ("piece_activity", TEACH["piece_activity"], "Giving every piece a job"),
+        ("pawn_structure", TEACH["pawn_structure"], "Thinking before a pawn push"),
+        ("opening_knowledge", TEACH["opening_knowledge"], "Getting your pieces out first"),
+        ("endgame_technique", TEACH["endgame_technique"], "Using your king in the endgame"),
+    ]
+
+
+# The one lesson the destination-safety checker in the game watches for.
+PIECE_LESSON = "piece"
+
+
+def lesson_key(one: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The key of the lesson Home 2 teaches for this moment."""
+    words = habit(one)
+    for key, text, _ in _lesson_list():
+        if text == words:
+            return key
+    return None
+
+
+def lesson_for(key: Any) -> Optional[Dict[str, Any]]:
+    """The lesson behind a key from the link, or None for anything not on
+    the list: the browser sends the key, never the words."""
+    if not isinstance(key, str):
+        return None
+    for known, text, label in _lesson_list():
+        if known == key:
+            return {"key": known, "label": label, "instruction_text": text,
+                    "piece_safety": known == PIECE_LESSON}
+    return None
+
+
+def _play_href(one: Optional[Mapping[str, Any]]) -> str:
+    key = lesson_key(one)
+    return f"/play-with-coach-2?lesson={key}" if key else "/play-with-coach-2"
+
+
+def _then_a_game(lines: Sequence[str],
+                 one: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """The last thing the coach says, and the two places to go. "Play a game"
+    carries the lesson just taught, so the game works on the same thing."""
     return [
         {"id": "s1r", "kind": "say", "lines": [line for line in lines if line]},
         {"id": PLAY, "kind": "ask",
@@ -364,7 +424,7 @@ def _then_a_game(lines: Sequence[str]) -> List[Dict[str, Any]]:
          # And, once, where the rest of it is. Progress 2 is the whole
          # picture; this page is one moment out of one game (ad, 10 Dec).
          "choices": [
-             {"id": "play", "label": "Play a game", "href": "/play-with-coach-2"},
+             {"id": "play", "label": "Play a game", "href": _play_href(one)},
              {"id": "whole", "label": "See what I think of your chess",
               "href": "/progress-2"},
          ]},
@@ -386,7 +446,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     if said:
         # His own words. Nothing is read into them, and nothing is asked back:
         # he has just told the coach what it wanted to know.
-        return [mine] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)])
+        return [mine] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)], one)
 
     if choice == "plan":
         # A plan is a thing to ask about, not to correct.
@@ -410,7 +470,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                      "input": "move", "move_prompt": PLAY_IT}]
         if shown:
             return [mine, {"id": "s1h", "kind": "say", "lines": [HEARD[choice]]},
-                    shown] + _then_a_game([habit(one)])
+                    shown] + _then_a_game([habit(one)], one)
 
     if choice == "missed" and them:
         # He did not see it, so it is shown rather than described: the arrow
@@ -422,7 +482,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                  "last_move": them["last_move"],
                  "arrows": [[them["from"], them["to"], "red"]],
                  "note": f"Their {them['theirs']} on {them['from']} can take it.",
-                 "href": (one or {}).get("href") or None}] + _then_a_game([better(one), habit(one)])
+                 "href": (one or {}).get("href") or None}] + _then_a_game([better(one), habit(one)], one)
 
     if choice == "unsure" and them:
         # Not sure is a place to look, not a place to be told. One small
@@ -440,7 +500,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
 
     # No piece of his to point at: the better move and its line, when the
     # card proved one, then the habit.
-    return [mine] + _lesson(one) + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)])
+    return [mine] + _lesson(one) + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)], one)
 
 
 def after_the_second_question(one: Optional[Mapping[str, Any]],
@@ -451,7 +511,7 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
         said = str(payload.get("said") or "").strip()
         if not said:
             return None
-        return [_you(AGAIN, said)] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)])
+        return [_you(AGAIN, said)] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)], one)
 
     mate = (one or {}).get("mate") or None
     if turn_id in (BOARD, BOARD_ASK) and mate and mate.get("in_one"):
@@ -472,7 +532,7 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
                  f"Not that one. It is their {them['theirs']} on {them['from']}.")
         shown = taken_board(one, hit) if hit else None
         return ([_you(BOARD_ASK, san or played)] + ([shown] if shown else [])
-                + _then_a_game([found, better(one), habit(one)]))
+                + _then_a_game([found, better(one), habit(one)], one))
 
     return None
 
@@ -570,4 +630,4 @@ def _mate_answer(one: Mapping[str, Any], mate: Mapping[str, Any],
                  "orientation": "black" if one.get("orientation") == "black" else "white",
                  "last_move": [played[:2], played[2:4]]}
     return ([_you(BOARD_ASK, san or played)] + ([shown] if shown else [])
-            + _then_a_game([said, habit(one)]))
+            + _then_a_game([said, habit(one)], one))

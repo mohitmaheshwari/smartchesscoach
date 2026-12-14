@@ -8236,6 +8236,10 @@ async def start_play_with_coach(
     teaching_focus = request.get("teaching_focus", None)  # e.g. "tactics", "king_safety", "endgame_technique"
     training_focus_cognitive_gap = request.get("training_focus_cognitive_gap", None)  # Active training plan's cognitive gap
     geometry_focus_requested = request.get("geometry_focus", None)
+    # Opened from Home 2's "Play a game": the key of the lesson it just taught.
+    # Checked against Home 2's own list; the words never come from the browser.
+    from services.home_two_student import lesson_for
+    home_lesson = lesson_for(request.get("home_lesson"))
 
     # Validate user_color
     if user_color not in ["white", "black"]:
@@ -8343,6 +8347,8 @@ async def start_play_with_coach(
             experience_version=experience_version,
             pwc_v2_shadow_enabled=pwc_v2_shadow_enabled,
             pwc2=pwc2,
+            # A lesson is coaching: a pure game says nothing (Play Mode).
+            home_lesson=home_lesson if game_mode == "coach" else None,
         )
 
         # Practising an opening from one position (T1 section 7).
@@ -8588,6 +8594,11 @@ async def start_play_with_coach(
             if await _pilot_is_open_for(user.user_id):
                 from coach_play.session_coaching import session_objective
                 _objective = await session_objective(db, user.user_id)
+                if home_lesson and _objective.get("has_objective"):
+                    # The coach's first words are the Home 2 lesson, not a
+                    # second one (tester, 14 Dec).
+                    _objective = dict(
+                        _objective, opening_line=home_lesson["instruction_text"])
                 await db.coach_sessions.update_one(
                     {"session_id": session.session_id},
                     {"$set": {"session_objective": _objective}},
@@ -8773,6 +8784,9 @@ async def start_play_with_coach(
         visible_coaching_context = coaching_context_visible_in_mode(
             canonical_session_context, game_mode
         )
+        from coach_play.coach_game_session import show_home_lesson
+        visible_coaching_context = show_home_lesson(
+            visible_coaching_context, session.home_lesson)
         if visible_coaching_context is not None:
             canonical_primary = visible_coaching_context.get("primary_focus")
             if canonical_primary and canonical_primary.get("instruction_text"):

@@ -77,7 +77,8 @@ def test_the_reply_teaches_a_habit_and_then_offers_a_game():
     turns = h2.reply_turns(_newest(), "missed", "")
     assert h2.TEACH["piece_safety"] in _coach_said(turns)
     where = {one["label"]: one["href"] for one in turns[-1]["choices"]}
-    assert where["Play a game"] == "/play-with-coach-2"
+    # The game it opens works on the lesson just taught.
+    assert where["Play a game"] == "/play-with-coach-2?lesson=piece"
     # Said once, and only here: this page is one moment, Progress 2 is the
     # whole picture.
     assert where["See what I think of your chess"] == "/progress-2"
@@ -183,7 +184,8 @@ def _kinds(turns):
 def _last_is_a_game(turns):
     play = turns[-1]
     return (play["kind"] == "ask"
-            and [one["href"] for one in play["choices"]][0] == "/play-with-coach-2")
+            and [one["href"] for one in play["choices"]][0].startswith(
+                "/play-with-coach-2"))
 
 
 def test_a_plan_is_asked_about_before_it_is_corrected():

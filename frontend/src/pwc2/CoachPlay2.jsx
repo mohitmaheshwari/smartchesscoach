@@ -107,6 +107,9 @@ const CoachPlay = ({ user }) => {
   const openingFromUrl = searchParams.get("opening");
   const focusFromUrl = searchParams.get("focus");
   const geometryFocusFromUrl = searchParams.get("geometry_focus");
+  // From Home 2's "Play a game": the key of the lesson it just taught. The
+  // server checks it against Home 2's list and supplies the words.
+  const homeLessonFromUrl = searchParams.get("lesson");
   // Deep-link from the Lab "Practice the <trap>" CTA — auto-launch that trap lesson.
   const trapFromUrl = searchParams.get("trap");
   // Deep-link from "Play from here" on Learn/Home — replay one position out of
@@ -2000,6 +2003,9 @@ const CoachPlay = ({ user }) => {
       requestBody.pwc2 = true; // a game of this page's own
       if (geometryFocusFromUrl) {
         requestBody.geometry_focus = geometryFocusFromUrl;
+      }
+      if (homeLessonFromUrl) {
+        requestBody.home_lesson = homeLessonFromUrl;
       }
       
       // If in practice mode, use custom starting position
