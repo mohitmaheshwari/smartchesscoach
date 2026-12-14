@@ -77,11 +77,13 @@ async def last_visit_day(db, user_id: str, today: str) -> Optional[str]:
 async def games_since(db, user_id: str, day: str) -> Dict[str, int]:
     """Games played after `day` (an ISO date), and how many of them are read."""
     start = datetime.fromisoformat(day).replace(tzinfo=timezone.utc) + timedelta(days=1)
-    rows = await db.games.find(
+    from services.standard_chess import without_variants
+
+    rows = without_variants(await db.games.find(
         {"user_id": user_id, "played_at_utc": {"$gte": start},
          "platform": {"$nin": list(_NOT_THEIR_GAMES)}},
-        {"_id": 0, "is_analyzed": 1},
-    ).limit(50).to_list(None)
+        {"_id": 0, "is_analyzed": 1, "pgn": 1, "opening": 1},
+    ).limit(50).to_list(None))
     return {"played": len(rows), "analysed": sum(1 for r in rows if r.get("is_analyzed"))}
 
 

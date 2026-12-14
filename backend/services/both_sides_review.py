@@ -31,6 +31,8 @@ from typing import Any, Dict, Mapping, Optional
 import chess
 import chess.pgn
 
+from services.standard_chess import is_variant_game
+
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "both_sides_review.v2"
@@ -326,6 +328,7 @@ def turning_point_squares(turning: Optional[Mapping[str, Any]]) -> Dict[str, Any
 
 # The games the home card may be about: finished, with a PGN to read both
 # sides from, and not a Play with Coach game.
+_HOME_GAMES_LOOKED_AT = 10
 _HOME_GAME_FILTER = {
     "played_at_utc": {"$ne": None},
     "platform": {"$ne": "coach"},
@@ -336,6 +339,7 @@ _HOME_GAME_PROJECTION = {
     "game_id": 1,
     "user_id": 1,
     "pgn": 1,
+    "opening": 1,     # standard_chess.is_variant_game reads the pgn or this label
     "user_color": 1,
     "result": 1,
     "termination": 1,
@@ -374,16 +378,18 @@ async def _home_game(db, user_id: str):
                 {"user_id": user_id, "game_id": picked_id, **_HOME_GAME_FILTER},
                 _HOME_GAME_PROJECTION,
             )
-            if picked:
+            if picked and not is_variant_game(picked):
                 return picked, "coach_pick", prescription.get("review_url")
     except Exception:
         logger.warning("home card could not read the review pick", exc_info=True)
 
-    game = await db.games.find_one(
+    # The newest standard game: a Racing Kings game reviewed as chess is worse
+    # than an older game (tester, 14 Dec; services/standard_chess).
+    recent = await db.games.find(
         {"user_id": user_id, **_HOME_GAME_FILTER},
         _HOME_GAME_PROJECTION,
-        sort=[("played_at_utc", -1)],
-    )
+    ).sort("played_at_utc", -1).limit(_HOME_GAMES_LOOKED_AT).to_list(None)
+    game = next((g for g in recent if not is_variant_game(g)), None)
     return game, "last_game", None
 
 
