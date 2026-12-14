@@ -23,7 +23,8 @@
     "is_check": "Coach's move gave check",
     "is_capture": "Coach's move was a capture",
     "phase": "opening / middlegame / endgame",
-    "student_nothing_is_attacked": "Proved from the board by services/quiet_board_proof.py: no piece of the student's stands on a square the coach attacks, the coach has no capture that wins a pawn or more, and no check and no knight or queen fork. False whenever it is not proved. Only the variants gated on it may say so."
+    "student_nothing_is_attacked": "Proved from the board by services/quiet_board_proof.py: no piece of the student's stands on a square the coach attacks, the coach has no capture that wins a pawn or more, and no check and no knight or queen fork. False whenever it is not proved. Only the variants gated on it may say so.",
+    "coach_best_reply_takes_the_loose_piece": "Proved by ONE search from the position after the coach's move, run when the move was played (TeachingMoveSelectorV2.student_best_reply, depth 10, full strength): the student's best reply is a capture of the square the static exchange count calls free. The square, not the move -- the card never says which piece takes. False when the search did not run or chose a move that is not a capture of that square. Only the variants that tell a student to go and take something may gate on it."
   },
   "requires": [
     "played_san"
@@ -50,13 +51,15 @@
     {
       "when": {
         "coach_move_is_sound": false,
-        "coach_left_piece_loose": true
+        "coach_left_piece_loose": true,
+        "coach_best_reply_takes_the_loose_piece": true
       },
       "variant": "coach_left_loose"
     },
     {
       "when": {
-        "coach_move_is_sound": false
+        "coach_move_is_sound": false,
+        "coach_best_reply_takes_the_loose_piece": true
       },
       "variant": "coach_overreach"
     },

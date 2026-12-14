@@ -2337,6 +2337,7 @@ def inject_coach_move_facts(
     # two of your pieces" while Bxf6 just wins the queen). Mohit 2026-06-27. The fork/
     # threat variants gate on this; an unsound coach move gets the honest overreach line.
     caption_facts["coach_move_is_sound"] = True
+    caption_facts["coach_best_reply_takes_the_loose_piece"] = False
     try:
         from coach_play.coach_blunder_guard import material_hung_after
         _worst_hang, _worst_cap = material_hung_after(board_before, move)
@@ -2347,6 +2348,32 @@ def inject_coach_move_facts(
             caption_facts["coach_left_piece_loose"] = bool(
                 _worst_cap is not None and _worst_cap.to_square != move.to_square
             )
+            # Both "look for the capture" variants gate on this. material_hung_
+            # after is a static count of wood: it says Bxh8 wins a rook and
+            # cannot see that ...Nxc2+ forks king and rook, so taking scores
+            # -3.69 against -2.44 for the quiet move. The tester was sent after
+            # that rook (report_2026-12-14, item 5). One search, run when the
+            # move was played, answers what the count cannot.
+            #
+            # The test is the SQUARE, not the move. Measured over 60 positions
+            # where the count said a piece was free: the engine played the exact
+            # capture in 42, took the SAME SQUARE with a different piece in 15,
+            # and did something else in 3. The card never says which piece
+            # takes, so those 15 are true and keep their card; the 3 are the
+            # tester's case and lose it.
+            _reply_uci = (coach_move_context.get("student_best_reply_uci") or "").strip()
+            if _reply_uci and _worst_cap is not None:
+                try:
+                    _after = board_before.copy()
+                    _after.push(move)
+                    _reply = chess.Move.from_uci(_reply_uci)
+                    caption_facts["coach_best_reply_takes_the_loose_piece"] = bool(
+                        _after.is_legal(_reply)
+                        and _after.is_capture(_reply)
+                        and _reply.to_square == _worst_cap.to_square
+                    )
+                except Exception:
+                    pass
     except Exception:
         pass
 

@@ -924,6 +924,30 @@ class PedagogicalOpponent(CoachOpponent):
                     f"[human_policy] pedagogical selector fallback: {_human_select_exc}"
                 )
 
+            # What should the student do about it? Asked ONCE, on the move
+            # actually being played -- after the blunder guard and the punish
+            # override, which can both replace the selector's choice. Asking
+            # before them would answer about a move nobody sees.
+            #
+            # The card that says "the coach left a piece loose, look for the
+            # capture" is gated on this: without it the prompt came from a
+            # static count of wood, and pointed the tester at Bxh8 when taking
+            # loses (report_2026-12-14, item 5).
+            try:
+                board_after = board.copy()
+                board_after.push(board.parse_san(selected_san))
+                reply = selector.student_best_reply(board_after)
+                self.last_teaching_context["student_best_reply"] = (
+                    board_after.san(reply) if reply else None
+                )
+                self.last_teaching_context["student_best_reply_uci"] = (
+                    reply.uci() if reply else None
+                )
+            except Exception as _reply_exc:
+                logger.info(f"[SELECTOR-V2] no student reply searched: {_reply_exc}")
+                self.last_teaching_context["student_best_reply"] = None
+                self.last_teaching_context["student_best_reply_uci"] = None
+
             print(
                 f"[CoachOpponent] V2 selected: {selected_san} "
                 f"(intent={result.intent.value}, "

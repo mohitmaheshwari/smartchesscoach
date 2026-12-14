@@ -69,7 +69,16 @@ def test_taking_back_needs_the_piece_that_captured():
 
 
 def test_another_loose_piece_is_not_called_the_piece_that_moved():
-    said = words("rnb1kb1r/pp2pppp/5n2/2P5/3q1B2/2N5/PPP1PPPP/3RKBNR b Kkq - 1 6", "e5", "white")
+    # Rxd4 (d1d4) wins the queen AND is the engine's own best reply here, so
+    # the card is allowed to send the student after it. The endorsement comes
+    # from the search run when the move was played -- see
+    # tests/test_look_for_the_capture_only_when_taking_is_right.py for why a
+    # static exchange count alone is not enough.
+    said = narrate(
+        fen_before="rnb1kb1r/pp2pppp/5n2/2P5/3q1B2/2N5/PPP1PPPP/3RKBNR b Kkq - 1 6",
+        played_san="e5", user_color="white",
+        v2_context={"v2": True, "student_best_reply_uci": "d1d4"},
+    )["explanation"]
     assert "left one of its pieces loose" in said
 
 
