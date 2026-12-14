@@ -50,7 +50,45 @@ def public_session_document(session_payload: Dict[str, Any]) -> Dict[str, Any]:
         visible["coaching_context"] = student_view_of_context(
             visible["coaching_context"]
         )
+    if visible.get("home_lesson"):
+        visible["coaching_context"] = show_home_lesson(
+            visible.get("coaching_context"), visible["home_lesson"])
     return visible
+
+
+def checkpoint_may_run(primary_focus: Dict[str, Any],
+                       home_lesson: Optional[Dict[str, Any]]) -> bool:
+    """The destination-safety checkpoint runs on a verified focus, and stays
+    quiet for a game opened on a different Home 2 lesson, so the student
+    hears one lesson."""
+    from services.analysis_completion_evidence import (
+        pwc_checkpoint_focus_available,
+    )
+
+    return bool(pwc_checkpoint_focus_available(primary_focus or {})
+                and (not home_lesson or home_lesson.get("piece_safety")))
+
+
+def show_home_lesson(context: Optional[Dict[str, Any]],
+                     lesson: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """A game opened from Home 2's "Play a game" says the lesson Home 2 just
+    taught, under the name and in the words Home 2 used.
+
+    Pure, and for the student's eyes only: the saved focus, the opponent's
+    teaching focus, the scoreboard and the progress records keep reading the
+    stored context exactly as it was (coordinator, 14 Dec, option A)."""
+    if not isinstance(lesson, dict) or not lesson.get("instruction_text"):
+        return context
+    said = {"label": lesson.get("label"),
+            "instruction_text": lesson["instruction_text"],
+            "instruction_source": "home_2_lesson"}
+    if not isinstance(context, dict):
+        # No saved focus: the lesson is all the game has to say.
+        return {"primary_focus": said}
+    primary = context.get("primary_focus")
+    if not isinstance(primary, dict):
+        return dict(context, primary_focus=said)
+    return dict(context, primary_focus=dict(primary, **said))
 
 
 class SessionStatus(str, Enum):
@@ -166,6 +204,10 @@ class CoachGameSession:
     # focus_bridge rather than chaining from this stored copy.
     coaching_context: Optional[Dict] = None
 
+    # The lesson Home 2 taught just before "Play a game" opened this session:
+    # {key, label, instruction_text, piece_safety}. None for every other game.
+    home_lesson: Optional[Dict] = None
+
     # Async coaching state
     coach_move_pending: bool = False  # Whether coach is still thinking
     last_coach_move: Optional[Dict] = None  # Last move made by coach
@@ -230,6 +272,8 @@ class CoachGameSession:
             data['ended_at'] = self.ended_at.isoformat()
         if not self.pwc2:
             data.pop('pwc2')
+        if not self.home_lesson:
+            data.pop('home_lesson')
         return data
 
     def to_public_dict(self) -> Dict:
@@ -283,6 +327,7 @@ async def start_coach_session(
     experience_version: str = "legacy",
     pwc_v2_shadow_enabled: bool = False,
     pwc2: bool = False,
+    home_lesson: Optional[Dict[str, Any]] = None,
 ) -> CoachGameSession:
     """
     Start a new Play With Coach session.
@@ -506,6 +551,14 @@ async def start_coach_session(
         except Exception as e:
             logger.warning(f"session_goal derivation failed for {user_id}: {e}")
 
+    # Opened from Home 2: today's goal is the lesson Home 2 just taught.
+    if home_lesson and game_mode == "coach":
+        session_goal = dict(
+            session_goal or {},
+            text=home_lesson["instruction_text"],
+            source="home_2_lesson",
+        )
+
     # 2026-07-03 (P3): warm greeting from session_greeting_service (uses focus + last-session)
     session_greeting: Optional[Dict] = None
     if coaching_context is None:
@@ -540,7 +593,6 @@ async def start_coach_session(
 
     from services.analysis_completion_evidence import (
         effective_pwc_evidence_mode,
-        pwc_checkpoint_focus_available,
     )
 
     primary_focus = (
@@ -549,7 +601,7 @@ async def start_coach_session(
     effective_evidence_mode = effective_pwc_evidence_mode(
         evidence_mode,
         game_mode=game_mode,
-        has_verified_focus=pwc_checkpoint_focus_available(primary_focus),
+        has_verified_focus=checkpoint_may_run(primary_focus, home_lesson),
     )
 
     session = CoachGameSession(
@@ -582,6 +634,7 @@ async def start_coach_session(
         experience_version=experience_version,
         pwc_v2_shadow_enabled=bool(pwc_v2_shadow_enabled),
         pwc2=bool(pwc2),
+        home_lesson=dict(home_lesson) if home_lesson else None,
     )
 
     logger.info(f"[start_coach_session] Created session with game_mode={session.game_mode}")
