@@ -668,3 +668,9 @@ def test_follow_up_applied_talks_about_the_miss():
                       "moment": {"game_id": "g9", "ply": 3, "outcome": "handled"},
                       "also": _newest()})
     assert got["id"] == "mine:g1:7"
+
+
+def test_where_the_step_is_already_a_card_the_line_has_no_button():
+    talk = h2.day_talk({"pick": "teach_new", "evidence": {"new_games": 3}}, STEPS, with_button=False)
+    assert talk["turns"] == [{"id": "d0", "kind": "say",
+                              "lines": ["Today I would like to show you something new: Fork."]}]

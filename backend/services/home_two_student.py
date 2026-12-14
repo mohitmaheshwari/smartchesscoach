@@ -840,9 +840,12 @@ def _lesson_of_topic(topic_key: Any) -> Optional[Dict[str, Any]]:
     return lesson_for(key)
 
 
-def day_talk(pick: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+def day_talk(pick: Mapping[str, Any], steps: Sequence[Mapping[str, Any]],
+             with_button: bool = True) -> Optional[Dict[str, Any]]:
     """The coach's line on a day with no move to talk about: one sentence
-    naming today's step and one button to it. Built from the pick and today's
+    naming today's step and one button to it. `with_button=False` where the
+    step is already the lead card on the same page (Home 3), so one step does
+    not get two Start buttons. Built from the pick and today's
     own steps, nothing else: the new idea's name is the NEW step's title, the
     look back is the LOOK BACK step's, the waiting practice is its lesson.
     None when today has no such step, rather than a line about nothing.
@@ -880,7 +883,7 @@ def day_talk(pick: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> Opt
     if not line:
         return None
     turns = [{"id": "d0", "kind": "say", "lines": [line]}]
-    if href:
+    if href and with_button:
         turns.append({"id": "d1", "kind": "ask", "text": "", "input": "go",
                       "choices": [{"id": "go", "label": label, "href": href}]})
     return {"id": f"day:{kind}", "mine": False, "day": True, "pick": kind,

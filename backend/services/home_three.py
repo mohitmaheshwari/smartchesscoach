@@ -253,7 +253,8 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
     if conversation and conversation.get("day"):
         # No move to talk about: the coach names today's step instead of going
         # silent (coordinator, 14 Dec). Nothing but the pick and today's steps.
-        conversation = home_two_student.day_talk(conversation, today.get("activities") or [])
+        conversation = home_two_student.day_talk(conversation, today.get("activities") or [],
+                                                 with_button=False)
     lead_on_page(today, conversation)
     if store:
         await pcf.record_visit(db, user_id, "home_3")
@@ -319,7 +320,8 @@ def lesson_of_the_day(conversation: Optional[Mapping[str, Any]],
     if conversation and conversation.get("day"):
         named = next((a for a in today.get("activities") or [] if a.get("lead")), None)
         if named and named.get("title") and conversation.get("pick") != "practice_waiting":
-            return str(named["title"]).lower()
+            # The step's own display name ("Fork"), as the card shows it.
+            return str(named["title"])
     return today.get("working_on")
 
 

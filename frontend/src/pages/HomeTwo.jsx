@@ -51,7 +51,11 @@ export default function HomeTwo({ user }) {
     setState("loading");
     setDone(false);
     setTalk(null);
-    fetch(`${API}/home-2/talk${which ? `?which=${which}` : ""}`, { credentials: "include" })
+    // The student's own day, so the coach's "today" is the day card's today.
+    let tz = "";
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { tz = ""; }
+    const query = which ? `?which=${which}` : `?tz=${encodeURIComponent(tz)}`;
+    fetch(`${API}/home-2/talk${query}`, { credentials: "include" })
       .then((res) => {
         if (res.status === 404) throw new Error("not-for-you");
         if (!res.ok) throw new Error(String(res.status));
@@ -70,6 +74,9 @@ export default function HomeTwo({ user }) {
   /* His own games, or a stranger's. Everything the page says about whose
      games these are hangs on this one answer from the server. */
   const mine = !!talk?.mine;
+  /* A day with no move to talk about: the coach names today's step. It is
+     about this student, so it is not labelled a practice talk. */
+  const ownDay = !!talk?.day;
 
   if (state === "hidden") {
     return (
@@ -89,7 +96,7 @@ export default function HomeTwo({ user }) {
         <div className="mx-auto max-w-[34rem]">
           {/* Whose games these are. Said plainly, above everything, because
               the talk itself is written in the second person. */}
-          {!mine && (
+          {!mine && !ownDay && (
             <>
               <p className="text-meta uppercase tracking-[0.2em] text-muted-foreground">
                 {talk?.label || "A practice talk, not about your games"}
