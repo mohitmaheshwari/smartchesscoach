@@ -750,6 +750,7 @@ _ANSWER_CODE = re.compile(r"^[a-z_]{1,30}$")
 _HOME_TEACH_TURN = "s1r"     # home_two_student._then_a_game: the habit is said
 _HOME_PLAY_TURN = "s1p"      # "Shall we put it to work?" with the lesson's game
 _HOME_BOARD, _HOME_BOARD_ASK = "s1b", "s1bq"
+_HOME_SHOW, _HOME_SHOW_ASK = "s1v", "s1vq"   # his idea, played on the board
 
 
 def home_move_of(conversation_id: Any) -> Optional[Tuple[str, Any]]:
@@ -831,8 +832,18 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
         turn_id = str(payload.get("turn_id") or "")
         if turn_id == _HOME_BOARD:
             turn_id = _HOME_BOARD_ASK
+        if turn_id == _HOME_SHOW:
+            turn_id = _HOME_SHOW_ASK
         choice = str(payload.get("choice") or "")
         typed = bool(str(payload.get("said") or "").strip())
+        if typed:
+            # His own words, as the board read them (home_two_student.read_said
+            # puts the code on his turn): "I was setting up mate on f2" is an
+            # intention, "I did not see it" is not seeing, so his typed answer
+            # steers the next talk the way a tapped one does (section 18).
+            choice = next((str(t.get("read") or "") for t in turns
+                           if t.get("kind") == "student" and t.get("read")), "")
+            typed = False
         await _ensure_discovered(db, user_id, topic, surface, now, move_ref(*move))
         # The same id home_two_student._remember keys the answer by.
         await record(db, user_id, topic, "responded", surface, now=now,

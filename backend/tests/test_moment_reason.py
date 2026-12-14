@@ -52,8 +52,11 @@ def test_no_fork_lesson_without_a_fork():
 def test_after_he_answers_he_sees_the_better_move_and_the_line():
     one = _moment()
     one["reason"] = mr.reason_for(one, NXF1)
-    for choice, said in (("missed", ""), ("unsure", ""), ("", "I wanted to trade")):
-        turns = h2.reply_turns(one, choice, said)
+    # Typed words with nothing a board can check get one follow-up first
+    # (coordinator, 14 Dec); the lesson comes with the answer to it.
+    assert h2.reply_turns(one, "", "I wanted to trade")[-1]["id"] == h2.FOLLOW
+    typed = h2.after_the_second_question(one, h2.FOLLOW, {"said": "I wanted to trade"})
+    for turns in (h2.reply_turns(one, "missed", ""), h2.reply_turns(one, "unsure", ""), typed):
         board = next(t for t in turns if t.get("id") == h2.LESSON)
         assert board["fen"] == NXF1["fen_before"]
         assert board["replaces"] == "s1"

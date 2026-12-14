@@ -76,6 +76,9 @@ HEARD = {
     "missed": "That happens to all of us.",
     "unsure": "That is a fair answer.",
 }
+# Retired 14 Dec: every typed answer got this and nothing else (the Qd4
+# talk). Typed answers are read on the board now (read_said). Kept so an old
+# test or page that names it still imports.
 HEARD_TYPED = "Thank you. That tells me more than the move does."
 
 # The answers built from the board (MASTER_COACHING_EXPERIENCE.md, sections 22
@@ -100,11 +103,36 @@ PLAY_IT = "Show me: play their move on the board."
 SHOW_MATE = "Which move of theirs is checkmate?"
 
 ASK = "s1q"        # when you played Nxe5, what were you looking at?
-AGAIN = "s1q2"     # what were you hoping they would do?
+AGAIN = "s1q2"     # what did you expect after their knight took it?
+WONDER = "s1q2w"  # what were you hoping they would do? (his own move, read like s1q)
 BOARD = "s1b"      # the same position, to be answered with a move
 BOARD_ASK = "s1bq"
 TAKEN = "s1t"      # the same board with the piece actually gone
 PLAY = "s1p"
+# His own words, read on the board (services/said_on_board.py; HOME_AND_MY_
+# COACH.md sections 16-18). "I was setting up mate on f2" is checked, said
+# back, and then what THEY could do is looked at -- never "thank you" and the
+# same advice again (the Qd4 talk, 14 Dec).
+SHOW = "s1v"       # his idea, shown on the board: the move he had in mind
+SHOW_ASK = "s1vq"
+FOLLOW = "s1q3"    # one follow-up in words when his words name nothing to check
+SHOW_IT = "Show me: play the move you had in mind."
+FOLLOW_ASK = "Which of these comes closest?"
+FOLLOW_CLOCK_ASK = "Was it the clock, or something on the board?"
+KEPT = "Thank you. I will keep that in mind."
+# The clock, as move_observations flagged this move (move_observation_deriver
+# _classify_time_flag). Each answer is offered only when its flag is there.
+CLOCK_CHOICES = {
+    "time_pressure_blunder": {"id": "clock_low", "label": "I had very little time left"},
+    "snap_decision": {"id": "clock_fast", "label": "I played it quickly"},
+    "slow_paralysis": {"id": "clock_long", "label": "I thought about it for a long time"},
+}
+CLOCK_HEARD = {
+    "clock_low": "Little time makes everything harder. One quick look at what they can take is still worth it.",
+    "clock_fast": "Quick moves are fine when nothing is attacked. This one needed one more look.",
+    "clock_long": "When a long think still goes wrong, the look was usually in the wrong place.",
+}
+LOW_CLOCK_SECONDS = 30   # the same line time_pressure_blunder draws
 
 
 def _position(one: Mapping[str, Any]) -> Optional[tuple]:
@@ -441,6 +469,15 @@ def _read(one: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     me = board.turn
     mover_type = board.piece_type_at(move.from_square)
     aims: List[Dict[str, str]] = []
+    # The checkmate his move set up, if they did nothing (section 17: "I was
+    # preparing an attack on f2", offered only when the board proves it).
+    from services.said_on_board import mate_threat
+
+    threat_mate = mate_threat(board, move)
+    if threat_mate is not None:
+        sq = chess.square_name(threat_mate.to_square)
+        aims.append({"id": "aim_mate", "label": f"I was setting up checkmate on {sq}",
+                     "heard": f"Checkmate on {sq} was a real threat."})
     loose = _loose_before(board)
     before = board.attacks(move.from_square)
     after = board.copy(stack=False)
@@ -581,7 +618,7 @@ def _label(choice: str, one: Optional[Mapping[str, Any]] = None) -> str:
     if (one or {}).get("praise"):
         from services.praise_talk import CHOICES as PRAISE_CHOICES
         return next((c["label"] for c in PRAISE_CHOICES if c["id"] == choice), "")
-    for known in (choices_for(one) if one else []) + CHOICES:
+    for known in (choices_for(one) if one else []) + CHOICES + list(CLOCK_CHOICES.values()):
         if known["id"] == choice:
             return known["label"]
     return ""
@@ -805,15 +842,15 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     mine = _you(ASK, said or _label(choice, one) or "I am not sure")
 
     if said:
-        # His own words. Nothing is read into them, and nothing is asked back:
-        # he has just told the coach what it wanted to know.
-        return [mine] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)], one)
+        # His own words, read on the board: what they claim is checked and
+        # said back, then what they could do (sections 16-18).
+        return read_said(one, said, ASK)
 
     if choice == "plan":
         # A plan is a thing to ask about, not to correct.
         return [mine,
                 {"id": "s1h", "kind": "say", "lines": [HEARD["plan"]]},
-                {"id": AGAIN, "kind": "ask", "text": WONDERED,
+                {"id": WONDER, "kind": "ask", "text": WONDERED,
                  "input": "choice", "choices": []}]
 
     mate = (one or {}).get("mate") or None
@@ -907,15 +944,227 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     return [mine] + _lesson(one) + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)], one)
 
 
+# --------------------------------------------------------------------------
+# His own words, read on the board (sections 16-18)
+# --------------------------------------------------------------------------
+_TRUE_WORDS = {
+    "aim_mate": "You are right. If they did nothing, {mate_san} would be checkmate.",
+    "aim_move": "If they did nothing: {words}",
+    "aim_attack": "Yes. Your {piece} on {on} does attack {square}.",
+    "aim_take": "Yes. If they did nothing: {words}",
+    "aim_defend": "Yes. Your {piece} on {on} does protect {square}.",
+}
+_FALSE_WORDS = {
+    "aim_attack_not": "Your {piece} on {on} does not reach {square} from there.",
+    "aim_take_not": "From there you could not take on {square} next move.",
+    "aim_defend_not": "Your {piece} on {on} does not protect {square}.",
+    "aim_check_not": "From there you had no new check next move.",
+    "aim_move_not": "{said_move} is not possible there.",
+}
+
+
+def _said_line(code: str, c: Mapping[str, Any]) -> Optional[str]:
+    """What the coach says back to a claim the board settled."""
+    if code == "aim_take" and c.get("now"):
+        return f"Yes. {c['words']}"
+    if code == "aim_check":
+        return (f"Yes, {c['san']} was check." if c.get("now")
+                else f"Yes. If they did nothing, you had {c['check_san']}.")
+    if code == "aim_mate_not":
+        where = f" on {c['square']}" if c.get("square") else ""
+        return f"I looked. Even if they did nothing, there was no checkmate{where} in one move."
+    text = _TRUE_WORDS.get(code) or _FALSE_WORDS.get(code)
+    try:
+        return text.format(**c) if text else None
+    except (KeyError, IndexError):
+        return None
+
+
+def _their_turn(one: Optional[Mapping[str, Any]], lines: Sequence[str],
+                say_id: str = "s1h") -> List[Dict[str, Any]]:
+    """After his idea is settled: what THEY could do, on the board (section
+    16: was the attack sound, did they have an important reply?). The same
+    board question and grading the talk already has (threat_target,
+    after_the_second_question), else the mate they had, else the better move
+    and the habit."""
+    lines = [x for x in lines if x]
+    mate = (one or {}).get("mate") or None
+    shown = _mate_board(one) if mate else None
+    if shown:
+        return ([{"id": say_id, "kind": "say", "lines": lines + ["But it was their move first, and they had checkmate."]},
+                 shown] + _then_a_game([habit(one)], one))
+    look = threat_target(one)
+    if look:
+        return [{"id": say_id, "kind": "say", "lines": lines + ["But it was their move first."]},
+                {"id": BOARD, "kind": "moment", "replaces": "s1",
+                 "fen": look["fen"], "orientation": look["orientation"],
+                 "last_move": look["last_move"], "side_to_move": look["side_to_move"],
+                 "note": f"Your {look['his']} is on {look['to']}.", "input": "move"},
+                {"id": BOARD_ASK, "kind": "ask", "text": SHOW_ME,
+                 "input": "move", "move_prompt": PLAY_IT}]
+    return ([{"id": say_id, "kind": "say", "lines": lines}] + _lesson(one)
+            + _then_a_game([better(one), habit(one)], one))
+
+
+def _his_next_board(one: Optional[Mapping[str, Any]]):
+    """The position after his move, his turn again ("if they did nothing")."""
+    from services.said_on_board import his_next
+
+    found = _position(one or {})
+    return his_next(found[0]) if found else None
+
+
+def _clock_choices(one: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
+    """The clock answers this move's stored clock supports, at most one."""
+    clock = (one or {}).get("clock") or {}
+    flag = clock.get("flag")
+    if flag in CLOCK_CHOICES:
+        return [dict(CLOCK_CHOICES[flag])]
+    left = clock.get("left")
+    if isinstance(left, (int, float)) and left < LOW_CLOCK_SECONDS:
+        return [dict(CLOCK_CHOICES["time_pressure_blunder"])]
+    return []
+
+
+def follow_up(one: Optional[Mapping[str, Any]], code: str) -> Dict[str, Any]:
+    """ONE question in words when his words name nothing the board can check
+    (coordinator, 14 Dec): choices from what is known -- his clock on that
+    move, then the answers this board supports. Never asks him to show a
+    feeling on the board."""
+    clock = _clock_choices(one)
+    board = [c for c in choices_for(one) if c["id"] != "unsure"]
+    choices = (clock + board)[:3] + [dict(CHOICES[2])]
+    text = FOLLOW_CLOCK_ASK if code == "time" and clock else FOLLOW_ASK
+    return {"id": FOLLOW, "kind": "ask", "text": text, "input": "choice", "choices": choices}
+
+
+def read_said(one: Optional[Mapping[str, Any]], said: str, turn_id: str,
+              last: bool = False) -> List[Dict[str, Any]]:
+    """The reply to his own words. `last`: this was already a second question,
+    so nothing more is asked in words; what cannot be checked is kept."""
+    from services.said_on_board import claim
+
+    c = claim(str((one or {}).get("fen") or ""),
+              str(((one or {}).get("played") or {}).get("uci") or ""), said)
+    code = c.get("code") or "unread"
+    mine = _you(turn_id, said)
+    mine["read"] = code
+    line = _said_line(code, c)
+
+    if code in _TRUE_WORDS or code == "aim_check":
+        return [mine] + _their_turn(one, [line])
+
+    if code in _FALSE_WORDS or code == "aim_mate_not":
+        nxt = _his_next_board(one)
+        if nxt is not None and not last:
+            # Wrong about the board, so he shows what he meant instead.
+            return [mine,
+                    {"id": "s1h", "kind": "say", "lines": [line]},
+                    {"id": SHOW, "kind": "moment", "replaces": "s1", "fen": nxt.fen(),
+                     "orientation": "black" if (one or {}).get("orientation") == "black" else "white",
+                     "side_to_move": "white" if nxt.turn == chess.WHITE else "black",
+                     "note": "If they did nothing: your move.", "input": "move"},
+                    {"id": SHOW_ASK, "kind": "ask", "text": SHOW_IT, "input": "move",
+                     "move_prompt": "Play it on the board."}]
+        return [mine] + _their_turn(one, [line])
+
+    if code == "considered":
+        reason = (one or {}).get("reason") or {}
+        if reason.get("best_san") == c.get("said_move"):
+            return [mine] + reply_turns(one, "considered", "")[1:]
+        return [mine] + _their_turn(one, [f"So you were choosing between {c['said_move']} and {c['san']}."])
+
+    if code in ("missed", "unsure"):
+        return [mine] + reply_turns(one, code, "")[1:]
+
+    # Nothing a board can check ("I felt rushed"): one question in words,
+    # then whatever he says is kept and the talk moves on.
+    if last:
+        return ([mine, {"id": "s1h4", "kind": "say", "lines": [KEPT]}]
+                + _lesson(one) + _then_a_game([habit(one)], one))
+    return [mine, follow_up(one, code)]
+
+
+def _after_their_capture(one: Optional[Mapping[str, Any]], said: str) -> Optional[str]:
+    """A move he names, read on the board after their piece took his."""
+    from services.said_on_board import describe, parse, words
+
+    them = taker(one)
+    shown = taken_board(one, them) if them else None
+    if not shown:
+        return None
+    board = chess.Board(shown["fen"])
+    for token in words(said)["moves"]:
+        move = parse(board, token)
+        if move is not None:
+            return f"After their {them['theirs']} took it: {describe(board, move)}"
+    return None
+
+
+def _show_answer(one: Optional[Mapping[str, Any]],
+                 payload: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """The move he had in mind, played on the board: what it does, from the
+    board, then what they could do."""
+    from services.said_on_board import describe
+
+    nxt = _his_next_board(one)
+    played = str(payload.get("move") or "")
+    if nxt is None or len(played) < 4:
+        return None
+    try:
+        move = chess.Move.from_uci(played[:5])
+    except ValueError:
+        return None
+    if move not in nxt.legal_moves and len(played) == 4:
+        move = chess.Move.from_uci(played + "q")   # a pawn reaching the end
+    if move not in nxt.legal_moves:
+        return None
+    san = str(payload.get("move_san") or "").strip() or nxt.san(move)
+    mine = _you(SHOW_ASK, san)
+    return [mine] + _their_turn(one, [f"If they did nothing: {describe(nxt, move)}"], say_id="s1h3")
+
+
 def after_the_second_question(one: Optional[Mapping[str, Any]],
                               turn_id: str,
                               payload: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
     """The end of the talk, once the extra step has been answered."""
+    if turn_id == WONDER:
+        said = str(payload.get("said") or "").strip()
+        if not said:
+            return None
+        # About his own move again, so read the same way; no third question.
+        return read_said(one, said, WONDER, last=True)
+
     if turn_id == AGAIN:
         said = str(payload.get("said") or "").strip()
         if not said:
             return None
+        # "What did you expect after their knight took it?": a move he names
+        # is read on THAT board, after their capture, never "if they did
+        # nothing". Before 14 Dec this was also the plan question; a talk
+        # saved then replays here and gets the same reply it got.
+        seen = _after_their_capture(one, said)
+        if seen:
+            return [_you(AGAIN, said)] + _lesson(one) + _then_a_game([seen, better(one), habit(one)], one)
         return [_you(AGAIN, said)] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)], one)
+
+    if turn_id == FOLLOW:
+        said = str(payload.get("said") or "").strip()
+        if said:
+            return read_said(one, said, FOLLOW, last=True)
+        choice = str(payload.get("choice") or "")
+        if choice in CLOCK_HEARD:
+            mine = _you(FOLLOW, _label(choice, one) or choice)
+            mine["read"] = choice
+            return ([mine, {"id": "s1h4", "kind": "say", "lines": [CLOCK_HEARD[choice]]}]
+                    + _lesson(one) + _then_a_game([habit(one)], one))
+        if not choice:
+            return None
+        rest = reply_turns(one, choice, "")
+        return [_you(FOLLOW, _label(choice, one) or choice)] + rest[1:]
+
+    if turn_id in (SHOW, SHOW_ASK):
+        return _show_answer(one, payload)
 
     mate = (one or {}).get("mate") or None
     if turn_id in (BOARD, BOARD_ASK) and mate and mate.get("in_one"):
@@ -1249,6 +1498,8 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
     # BOARD_ASK alone ended the talk the moment he found the piece.
     if turn_id == BOARD:
         turn_id = BOARD_ASK
+    if turn_id == SHOW:
+        turn_id = SHOW_ASK
     from services import praise_talk
 
     if turn_id == praise_talk.ASK:
@@ -1259,7 +1510,7 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
         if turns and one:
             await _remember(db, user_id, one, str(payload.get("conversation_id")), payload)
         return {"turns": turns}
-    if turn_id not in (ASK, AGAIN, BOARD_ASK):
+    if turn_id not in (ASK, AGAIN, WONDER, BOARD_ASK, FOLLOW, SHOW_ASK):
         return {"turns": []}
     one = await _the_moment_again(db, user_id, payload.get("conversation_id"))
     if one:

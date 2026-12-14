@@ -97,13 +97,22 @@ def test_his_own_answer_comes_back_first_in_his_own_words():
 
 def test_an_unknown_pattern_still_gets_one_true_habit():
     odd = dict(_newest(), pattern="no_such_thing", plain=False)
-    assert h2.GENERAL_TEACH in _coach_said(h2.reply_turns(odd, "", "I just took it"))
+    # Words with nothing to check, after the one follow-up: kept, then the habit.
+    turns = h2.after_the_second_question(odd, h2.FOLLOW, {"said": "I just felt like it"})
+    assert h2.GENERAL_TEACH in _coach_said(turns)
 
 
-def test_typed_words_are_answered_as_words():
-    said = _coach_said(h2.reply_turns(_newest(), "", "I thought the pawn was free"))
-    assert h2.HEARD_TYPED in said
-    assert h2.HEARD["plan"] not in said
+def test_typed_words_are_read_not_thanked():
+    """The Qd4 talk (HOME_AND_MY_COACH.md section 16): typed words got
+    "Thank you" and the same advice. Words with nothing a board can check now
+    get ONE follow-up question, its answers built from this board."""
+    turns = h2.reply_turns(_newest(), "", "I thought the pawn was free")
+    said = _coach_said(turns)
+    assert h2.HEARD_TYPED not in said and h2.HEARD["plan"] not in said
+    assert turns[0]["read"] == "unread"
+    assert turns[-1]["id"] == h2.FOLLOW and turns[-1]["text"] == h2.FOLLOW_ASK
+    assert [c for c in turns[-1]["choices"] if c["id"] != "unsure"] == \
+        [c for c in h2.choices_for(_newest()) if c["id"] != "unsure"][:3]
 
 
 def test_the_reply_never_says_what_the_board_did_not_show():
@@ -201,10 +210,11 @@ def test_a_plan_is_asked_about_before_it_is_corrected():
 
 
 def test_and_then_the_habit_comes_after_his_answer():
+    assert h2.reply_turns(_newest(), "plan", "")[-1]["id"] == h2.WONDER
     turns = h2.after_the_second_question(
-        _newest(), h2.AGAIN, {"said": "I wanted the pawn back"})
-    assert turns[0] == {"id": "s1q2:you", "kind": "student",
-                        "said": "I wanted the pawn back"}
+        _newest(), h2.WONDER, {"said": "I wanted the pawn back"})
+    assert turns[0] == {"id": "s1q2w:you", "kind": "student",
+                        "said": "I wanted the pawn back", "read": "unread"}
     assert h2.TEACH["piece_safety"] in _coach_said(turns)
     assert _last_is_a_game(turns)
 
@@ -354,12 +364,15 @@ def test_the_words_beside_the_tap_say_whose_piece_to_play():
     assert "their" in ask["move_prompt"]
 
 
-def test_his_own_words_are_not_asked_about_again():
+def test_his_own_words_get_one_follow_up_then_are_kept():
+    """Coordinator, 14 Dec: one follow-up in words; if that still names
+    nothing checkable, accept it and move on -- never a third question."""
     turns = h2.reply_turns(_newest(), "", "I thought it was free")
-    assert _kinds(turns) == ["student", "say", "ask"]
-    assert h2.HEARD_TYPED in _coach_said(turns)
-    assert h2.TEACH["piece_safety"] in _coach_said(turns)
-    assert _last_is_a_game(turns)
+    assert _kinds(turns) == ["student", "ask"] and turns[-1]["id"] == h2.FOLLOW
+    end = h2.after_the_second_question(_newest(), h2.FOLLOW, {"said": "I just thought so"})
+    assert h2.KEPT in _coach_said(end)
+    assert h2.TEACH["piece_safety"] in _coach_said(end)
+    assert _last_is_a_game(end)
 
 
 # -- what the board will not show, the coach does not say -------------------
