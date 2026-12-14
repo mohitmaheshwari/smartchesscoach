@@ -16,8 +16,11 @@ changes which activities appear and how deep they go, not only how many.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+logger = logging.getLogger(__name__)
 
 # One field, shared with the welcome screen (WELCOME_BY_LEVEL.md): the rating
 # the student says they would like to reach.
@@ -286,12 +289,115 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
         "ask_goal": None if goal else (goal_choices(rating or _self_assessed(account)) or None),
         "today": today,
         "conversation": conversation or None,
+        # What carries over from last week, in one line (coach memory's WEEK
+        # contract; reads only, so view-as is safe). None when nothing does.
+        "week_line": await week_line(db, user_id),
         "view_as": not store,
         # The way in for a student who is still learning how the pieces move,
         # or who has no games yet: shown where Today would otherwise be empty
         # (coordinator, 14 Dec).
         "learn_the_moves": learns_the_moves(account, file),
     }
+
+
+# --------------------------------------------------------------------------
+# What carries over from last week (coach memory's WEEK contract)
+# --------------------------------------------------------------------------
+_TALK_EVENTS = ("discussed", "advice_given")
+_A_WEEK = timedelta(days=7)
+# One kept chance is not "going better", the same way one slip is not a
+# weakness (coach-memory window, 14 Dec). "Going better" needs as many
+# chances as the watch's own "improving" (coaching_relationship.
+# IMPROVING_MIN_CHANCES); "came back" needs two missed, the "missed in real
+# games at least twice" of knows_but_not_applying. Starting picks, like those.
+CAME_BACK_MIN_CHANCES = 2
+
+
+def carry_title(key: Any) -> Optional[str]:
+    """A carried topic's name: game topics by coaching_objective, lessons by
+    the curriculum map. None for a key with no name (then no line)."""
+    key = str(key or "")
+    if key.startswith("lesson:"):
+        from services.curriculum_map import curriculum_map
+
+        idea = curriculum_map().get(key[len("lesson:"):])
+        return getattr(idea, "title", None) or None
+    from services.coaching_objective import OBJECTIVE_TITLES
+
+    return OBJECTIVE_TITLES.get(key)
+
+
+def _at(value: Any) -> Optional[datetime]:
+    from services.coaching_relationship import _when
+
+    return _when(value)
+
+
+async def _this_weeks_games_after_last_talk(db, user_id: str, events: Sequence[Mapping[str, Any]],
+                                            now: datetime) -> bool:
+    """Were the games this week's checks read all played after the topic's
+    last talk? (coordinator, 14 Dec: "going better" only from games played
+    after the last talk.) The checks are the `reassessed` events of the last
+    7 days that found a chance in their new games: the same events coach
+    memory's `this_week` adds up."""
+    checks = [e for e in events if e.get("type") == "reassessed"
+              and int((e.get("counts") or {}).get("new_chances") or 0) > 0
+              and (_at(e.get("at")) or now - 2 * _A_WEEK) >= now - _A_WEEK]
+    ids = sorted({str(g) for e in checks for g in e.get("games") or [] if g})
+    if not ids:
+        return False
+    talk = next((e for e in reversed(list(events)) if e.get("type") in _TALK_EVENTS), None)
+    talked = _at((talk or {}).get("at"))
+    if not talked:
+        return True
+    rows = await db.games.find({"user_id": user_id, "game_id": {"$in": ids}},
+                               {"_id": 0, "played_at_utc": 1}).to_list(None)
+    played = [_at(r.get("played_at_utc")) for r in rows]
+    return len(played) == len(ids) and all(p and p > talked for p in played)
+
+
+async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optional[str]:
+    """One line about the first carried priority, or None.
+
+      better      "{Title} is going better in your games this week." -- this
+                  week's games gave chances and every one was kept
+                  (games_showed "applied" from `this_week`), with at least
+                  IMPROVING_MIN_CHANCES chances, and those games
+                  were played after the topic's last talk. Never says the
+                  coaching caused it.
+      came back   "{Title} came back in your games this week." -- every
+                  chance this week was missed, at least two, same game rule
+      still on    "Still with us from last week: {title}." -- two weeks or more
+    Only coach memory's `this_week` counts: its older `games_showed` came
+    from the watch verdict, which counts every chance since the advice, so it
+    said "applied" in a week of misses (coach-memory window, 14 Dec). No
+    numbers. A postponed topic is not carried onto the page."""
+    from services import coaching_relationship as cr
+
+    now = now or datetime.now(timezone.utc)
+    try:
+        topics = await cr.read_topics(db, user_id)
+        week = cr.week_carry(topics, now)        # the same read as GET /coach/week
+        item = next((c for c in week.get("carry") or [] if not c.get("postponed")), None)
+        title = carry_title((item or {}).get("key"))
+        if not item or not title:
+            return None
+        small = title[:1].lower() + title[1:]
+        week_now = item.get("this_week") or {}
+        shown = item.get("games_showed") if week_now else None
+        enough = {"applied": cr.IMPROVING_MIN_CHANCES, "repeated": CAME_BACK_MIN_CHANCES}
+        if shown in enough and int(week_now.get("chances") or 0) >= enough[shown]:
+            doc = next((t for t in topics if t.get("topic_key") == item["key"]), {})
+            if await _this_weeks_games_after_last_talk(db, user_id, doc.get("events") or [], now):
+                if shown == "applied":
+                    return f"{title} is going better in your games this week."
+                return f"{title} came back in your games this week."
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("home_three: week unread (%s)", str(exc)[:160])
+        return None
+    if int(item.get("weeks") or 1) >= 2:
+        return f"Still with us from last week: {small}."
+    return None
 
 
 def lead_on_page(today: Dict[str, Any], conversation: Optional[Mapping[str, Any]]) -> None:
