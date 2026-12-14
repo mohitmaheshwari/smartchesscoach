@@ -1,0 +1,242 @@
+"""The curriculum inside the daily plan: NEW and LOOK BACK on the day card,
+and the demos §49, §52 and §54 on fixtures (chessguru_tasks/CURRICULUM/scope.md)."""
+import asyncio
+import re
+from datetime import date, datetime, timedelta, timezone
+
+from services import curriculum_map as cm
+from services import daily_plan as dp
+from services.curriculum_map import StudentState
+
+TODAY = date(2026, 12, 14)
+NOW = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+
+
+def at(days_ago):
+    return NOW - timedelta(days=days_ago)
+
+
+def fork_alone(days_ago):
+    return [{"puzzle_id": f"lichess_puzzles:f{i}", "correct": True, "at": at(days_ago), "topic": "theme-fork"}
+            for i in range(3)]
+
+
+# --------------------------------------------------------------------------
+# A small read-only Mongo stand-in
+# --------------------------------------------------------------------------
+def _match(doc, query):
+    for k, v in query.items():
+        got = doc
+        for part in k.split("."):
+            got = got.get(part) if isinstance(got, dict) else None
+        if isinstance(v, dict) and "$regex" in v:
+            if not (isinstance(got, str) and re.search(v["$regex"], got)):
+                return False
+        elif isinstance(v, dict) and "$in" in v:
+            if got not in v["$in"]:
+                return False
+        elif got != v:
+            return False
+    return True
+
+
+class _Cursor:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def sort(self, *a, **k):
+        return self
+
+    def limit(self, n):
+        self.rows = self.rows[:n]
+        return self
+
+    async def to_list(self, n=None):
+        return [dict(r) for r in self.rows]
+
+    def __aiter__(self):
+        self._it = iter(self.rows)
+        return self
+
+    async def __anext__(self):
+        try:
+            return dict(next(self._it))
+        except StopIteration:
+            raise StopAsyncIteration
+
+
+class _Coll:
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+
+    def find(self, query=None, projection=None):
+        return _Cursor([r for r in self.rows if _match(r, query or {})])
+
+    async def find_one(self, query=None, projection=None):
+        rows = [r for r in self.rows if _match(r, query or {})]
+        return dict(rows[0]) if rows else None
+
+
+class _DB:
+    def __init__(self, **cols):
+        self.cols = cols
+
+    def __getattr__(self, name):
+        return self.cols.setdefault(name, _Coll())
+
+    def __getitem__(self, name):
+        return self.cols.setdefault(name, _Coll())
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def day_plan(db, rating, history=(), rec=None, priority=(), game=None):
+    return run(dp.curriculum(db, "u1", rating, list(history), TODAY, rec or {}, list(priority), game))
+
+
+def file(rating):
+    return {"rating": rating, "plan": {}, "traps": {}, "clock_advice": {}, "last_game": {}}
+
+
+# --------------------------------------------------------------------------
+# Evidence -> standings
+# --------------------------------------------------------------------------
+def test_study_game_answers_count_for_the_idea_the_game_teaches():
+    db = _DB(puzzle_attempts=_Coll([{"user_id": "u1", "puzzle_id": "lichess_puzzles:s1", "correct": True,
+                                     "at": at(1), "topic": "study-s1"}]),
+             teaching_games=_Coll([{"puzzle_id": "s1", "idea": "pin"}]))
+    st = run(cm.load_standings(db, "u1", {}))
+    assert st["theme:pin"].state == StudentState.CAN_DO_WITH_HELP
+
+
+def test_skill_tree_lessons_read_coach_memory_learned_lists():
+    db = _DB(coach_memory=_Coll([{"user_id": "u1", "learning": {"endgames_learned": ["endgame_opposition"]}}]))
+    st = run(cm.load_standings(db, "u1", {}))
+    assert st["skill:endgame_opposition"].established
+
+
+# --------------------------------------------------------------------------
+# Demo §49: proactive education without new games
+# --------------------------------------------------------------------------
+def test_demo_49_a_student_with_no_games_gets_a_new_idea_and_an_honest_reason():
+    db = _DB()
+    plan, due = day_plan(db, 1000)
+    assert plan["tactic"]["id"] == "theme:mate_in_one"
+    assert plan["tactic"]["reason_code"] == "level"
+    assert due == {}
+    tasks = dp.build_tasks(file(1000), {}, [], TODAY, plan=plan, due=due)
+    new = next(t for t in tasks if t["slot"] == "new")
+    assert new["id"] == "theme:mate_in_one" and new["topic"] == "theme-mate_in_one"
+    assert new["text"].startswith("A good next idea at your level.")
+    assert "mistake" not in new["text"].lower()
+
+
+# --------------------------------------------------------------------------
+# Demo §54: progression to advanced knowledge
+# --------------------------------------------------------------------------
+def test_demo_54_free_pieces_established_brings_fork_with_no_new_mistake():
+    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:h{i}", "correct": True, "at": at(5),
+             "topic": "theme-hanging_piece"} for i in range(3)]
+    plan, _ = day_plan(_DB(puzzle_attempts=_Coll(rows)), 1300)
+    pick = plan["tactic"]
+    assert pick["reason_code"] == "next_step"
+    assert "theme:hanging_piece" in cm.curriculum_map()[pick["id"]].after
+    assert "free pieces" in pick["reason_text"]
+
+
+def test_six_wrong_answers_keep_the_same_idea_instead_of_moving_on():
+    rows = [{"user_id": "u1", "puzzle_id": f"lichess_puzzles:w{i}", "correct": False, "at": at(1),
+             "topic": "theme-mate_in_one"} for i in range(6)]
+    plan, _ = day_plan(_DB(puzzle_attempts=_Coll(rows)), 1000)
+    assert (plan["tactic"]["id"], plan["tactic"]["reason_code"]) == ("theme:mate_in_one", "continue")
+
+
+# --------------------------------------------------------------------------
+# Demo §52: learning retention
+# --------------------------------------------------------------------------
+def _look(days, rows):
+    db = _DB(puzzle_attempts=_Coll([{"user_id": "u1", **r} for r in rows]))
+    _, due = day_plan(db, 1300, history=days)
+    return dp.pick_look_back(days, TODAY, due), db
+
+
+def test_demo_52_day_three_brings_fork_back_as_one_unseen_position():
+    look, _ = _look([], fork_alone(4))
+    assert look["of"] == "theme:fork" and look["count"] == 1 and look["topic"] == "theme-fork"
+    assert "not seen" in look["text"]
+
+
+def test_demo_52_solved_alone_later_makes_it_reliable_and_nothing_is_due():
+    rows = fork_alone(4) + [{"puzzle_id": "lichess_puzzles:new", "correct": True, "at": at(0), "topic": "theme-fork"}]
+    st = cm.build_standings(cm.curriculum_map(), rows, {}, {}, {})
+    assert st["theme:fork"].state == StudentState.RELIABLE
+    history = [{"day": TODAY.isoformat(), "tasks": [{"slot": "look_back", "of": "theme:fork", "done_at": NOW}]}]
+    assert cm.due_look_back(cm.curriculum_map(), st, dp.look_back_days(history), TODAY + timedelta(days=1)) is None
+
+
+def test_demo_52_right_only_after_the_answer_was_shown_is_not_recall():
+    rows = fork_alone(4) + [
+        {"puzzle_id": "lichess_puzzles:new", "correct": False, "at": at(0), "topic": "theme-fork"},
+        {"puzzle_id": "lichess_puzzles:new", "correct": True, "at": at(0), "topic": "theme-fork"}]
+    st = cm.build_standings(cm.curriculum_map(), rows, {}, {}, {})
+    assert st["theme:fork"].state == StudentState.CAN_DO_ALONE and st["theme:fork"].needs_reinforcement
+    due = cm.due_look_back(cm.curriculum_map(), st, {}, TODAY + timedelta(days=1))
+    assert due["reason_code"] == "slipped"
+    task = dp.curriculum_look_back(due, TODAY + timedelta(days=1))
+    assert "slipped" in task["text"]
+
+
+def test_a_finished_theme_task_is_not_learning_so_no_look_back():
+    """Six wrong attempts ticked the old day task. The old rule would bring it
+    back as 'learned'; the curriculum does not."""
+    history = [{"day": (TODAY - timedelta(days=4)).isoformat(), "tasks": [
+        {"slot": "new", "kind": "theme", "id": "theme:fork", "title": "Fork", "topic": "theme-fork", "done_at": at(4)}]}]
+    rows = [{"puzzle_id": f"lichess_puzzles:w{i}", "correct": False, "at": at(4), "topic": "theme-fork"} for i in range(6)]
+    assert dp.pick_look_back(history, TODAY) is not None          # the old rule
+    look, _ = _look(history, rows)
+    assert look is None
+
+
+# --------------------------------------------------------------------------
+# The day card keeps working when the curriculum cannot be read
+# --------------------------------------------------------------------------
+def test_no_curriculum_falls_back_to_the_old_ladder():
+    tasks = dp.build_tasks(file(1250), {}, [], TODAY)
+    assert next(t for t in tasks if t["slot"] == "new")["id"] == "theme:back_rank_mate"
+
+
+def test_a_broken_read_returns_none_not_an_error():
+    class Broken:
+        def __getattr__(self, name):
+            raise RuntimeError("down")
+
+    assert day_plan(Broken(), 1200) == (None, None)
+
+
+def test_knowledge_day_skips_a_lesson_already_opened():
+    plan, _ = day_plan(_DB(), 1200)
+    first = plan["knowledge"]["id"]
+    opened = [{"day": (TODAY - timedelta(days=1)).isoformat(), "tasks": [
+        {"slot": "new", "kind": "lesson", "id": f"lesson:{first.split(':', 1)[1]}", "done_at": at(1)}]}]
+    plan2, _ = day_plan(_DB(), 1200, history=opened)
+    assert plan2["knowledge"]["id"] != first
+
+
+def test_daily_theme_drill_skips_every_puzzle_he_tried_right_or_wrong():
+    from services import motif_drill_service as md
+
+    db = _DB(puzzle_attempts=_Coll([
+        {"user_id": "u1", "puzzle_id": "lichess_puzzles:a", "correct": False},
+        {"user_id": "u1", "puzzle_id": "lichess_puzzles:b", "correct": True},
+        {"user_id": "u2", "puzzle_id": "lichess_puzzles:c", "correct": False}]))
+    assert run(md._attempted_ids(db, "u1")) == {"lichess_puzzles:a", "lichess_puzzles:b"}
+    assert run(md._solved_ids(db, "u1")) == {"lichess_puzzles:b"}
+
+
+def test_look_back_names_a_weekday_only_inside_the_last_week():
+    due = {"id": "theme:fork", "title": "Fork", "reason_code": "recall", "first_practised": at(10)}
+    assert "more than a week ago" in dp.curriculum_look_back(due, TODAY)["text"]
+    due["first_practised"] = at(3)
+    assert "on Friday" in dp.curriculum_look_back(due, TODAY)["text"]

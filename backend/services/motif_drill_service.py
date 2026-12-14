@@ -119,6 +119,14 @@ async def _solved_ids(db, user_id: str) -> set:
     return out
 
 
+async def _attempted_ids(db, user_id: str) -> set:
+    out = set()
+    async for row in db.puzzle_attempts.find(
+            {"user_id": user_id, "puzzle_id": {"$regex": "^lichess_puzzles:"}}, {"_id": 0, "puzzle_id": 1}):
+        out.add(str(row["puzzle_id"]))
+    return out
+
+
 async def get_drill_positions(db, user_id: str, motif: str,
                               limit: int = 10) -> Dict[str, Any]:
     """Positions for one motif, own games first. The answer is never included.
@@ -394,11 +402,16 @@ async def get_themed_positions(db, user_id: str, topic: str,
     if not query:
         return {"ok": False, "reason": "no_themes_for_topic", "positions": []}
 
-    solved = await _solved_ids(db, user_id)
     spec = spec_or_fallback(topic)
     # A daily-plan idea (docs/daily_coach_plan_scope.md) asks its own question
     # and no reason: the topic specs' reasons were written for other topics.
     lesson = daily_theme(topic)
+    # A daily-plan idea never repeats a puzzle he has TRIED, right or wrong:
+    # the answer is shown with every verdict, so a second try is not his own
+    # work, and the curriculum's look back must be a position he has never
+    # seen (services/curriculum_map.py). Other topics keep skipping only
+    # what he solved.
+    solved = await (_attempted_ids(db, user_id) if lesson else _solved_ids(db, user_id))
     out: List[Dict[str, Any]] = []
     seen = 0
     async for doc in db.lichess_puzzles.find(query, {
