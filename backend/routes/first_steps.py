@@ -91,7 +91,8 @@ async def first_steps_start(payload: Dict[str, Any] = Body(default={}),
             raise HTTPException(409, "You have done every lesson. Time for real games!")
         recall = False
     if recall:
-        refs = [{"owner": cls["id"], "item_id": cls["recall"], "part": "Look back"}]
+        refs = [{"owner": cls["id"], "item_id": _look_back_item(cls, payload.get("item"), sessions),
+                 "part": "Look back"}]
     else:
         refs = [{"owner": cls["id"], "item_id": i["id"], "part": i["part"]}
                 for i in cls["items"] if not i.get("recall_only")]
@@ -101,6 +102,24 @@ async def first_steps_start(payload: Dict[str, Any] = Body(default={}),
                "started_at": ac._now(), "content_version": fs.load_content().get("schema_version")}
     await ac.db[fs.SESSIONS].insert_one(dict(session))
     return ac._session_view(session)
+
+
+def _look_back_item(cls: Dict[str, Any], wanted: Any, sessions: List[Dict[str, Any]]) -> str:
+    """A thinking habit looks back with a position from a real game he has
+    not seen (the day card names one; a bare link gets one picked here), so
+    a second look back tests the habit, not a remembered answer. Other
+    classes, or a habit whose positions have all been seen, use the class's
+    own recall item."""
+    from services import habit_positions as hp
+
+    if wanted and hp.belongs(cls["id"], wanted):
+        return str(wanted)
+    picked = hp.pick(cls["id"], None, seen_items(sessions))
+    return picked["id"] if picked else cls["recall"]
+
+
+def seen_items(sessions: List[Dict[str, Any]]) -> List[str]:
+    return [r.get("item_id") for s in sessions if s.get("kind") == "recall" for r in s.get("items") or []]
 
 
 @router.post("/answer")

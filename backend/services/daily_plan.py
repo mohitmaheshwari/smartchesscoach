@@ -354,25 +354,50 @@ def curriculum_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[s
             "url": f"/training/theme/theme-{key}?count=1&from=today"}
 
 
+async def _habit_position(db, user_id: str, cid: str, level: int, today_: date) -> Dict[str, Any]:
+    """For a thinking habit: a position from a real game he has not seen
+    (services/habit_positions.py). One indexed read of his own look backs;
+    the pick itself is from a file, with no board work. Seeded by the day,
+    so the card names the same position all day."""
+    import random
+
+    from services import first_steps as fs
+    from services import habit_positions as hp
+
+    if cid not in hp.POOLS_FOR_CLASS:
+        return {}
+    rows = await db[fs.SESSIONS].find(
+        {"user_id": user_id, "self_serve": True, "kind": "recall", "class_id": cid},
+        {"_id": 0, "items.item_id": 1}).limit(200).to_list(None)
+    seen = [r.get("item_id") for s in rows for r in s.get("items") or []]
+    picked = hp.pick(cid, level, seen, rng=random.Random(f"{user_id}:{cid}:{today_.isoformat()}"))
+    return {"item": picked["id"]} if picked else {}
+
+
 def basics_look_back(due: Mapping[str, Any], today: date) -> Optional[Dict[str, Any]]:
-    """A look back at a First Steps class: its one recall item. The second
-    look back shows the same item, so the words never say it is unseen."""
+    """A look back at a First Steps class. A thinking habit gets a position
+    from a real game he has not seen (due["item"]); any other class has its
+    one recall item, and its second look back shows the same item, so those
+    words never say it is unseen."""
     cid = str(due.get("id") or "").split(":", 1)[-1]
     cls = _class(cid)
     if not cls or not cls.get("recall"):
         return None
     name = cls.get("what") or cls["title"]
+    fresh = bool(due.get("item"))
+    one = "One new position from a real game" if fresh else "One position"
     if due.get("reason_code") == "slipped":
-        text = "This one slipped last time. One position, to see where it stands."
+        text = f"This one slipped last time. {one}, to see where it stands."
     else:
         first = due.get("first_practised")
         when = (f"on {first.strftime('%A')}" if first and (today - first.date()).days <= 6
                 else "more than a week ago")
-        text = f"You learned this {when}. One position, to show it stuck."
+        text = f"You learned this {when}. {one}, to show it stuck."
+    url = f"/learn-the-moves?class={cid}&recall=1" + (f"&item={due['item']}" if fresh else "")
     return {"id": f"look:steps:{cid}:{today.isoformat()}", "of": f"steps:{cid}", "kind": "steps",
             "action": "class", "class_id": cid, "recall": True,
             "title": f"Look back: {name[:1].lower() + name[1:]}.", "text": text,
-            "reason_code": due.get("reason_code"), "url": f"/learn-the-moves?class={cid}&recall=1"}
+            "reason_code": due.get("reason_code"), "url": url}
 
 
 def pick_look_back(history: Sequence[Mapping[str, Any]], today: date,
@@ -741,6 +766,8 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         }
         looks = look_back_days(history)
         due = cm.due_look_back(ideas, standings, looks, today_) or {}
+        if str(due.get("id") or "").startswith("steps:"):
+            due = {**due, **await _habit_position(db, user_id, due["id"].split(":", 1)[1], level, today_)}
         # Every lesson topic owed a look back today, for coach memory's
         # next_conversation (curriculum_map.lesson_look_backs_due).
         plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_)
