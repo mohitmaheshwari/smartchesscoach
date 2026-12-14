@@ -103,7 +103,13 @@ test("a warning sign ending in a question mark gets no extra full stop", () => {
 });
 
 test("the trained step shows 'Since you started' and not a second, contradicting state", () => {
-  render();
-  expect(host.textContent).toContain("Since you started: Waiting for games. Not enough new games to tell yet.");
+  render({ ...PLAN, check: { state: "better", title: "Getting better", words: "This shows up in fewer of your games than before." } });
+  expect(host.textContent).toContain("Since you started: Getting better. This shows up in fewer of your games than before.");
   expect(host.textContent).not.toContain("Same as before");
+});
+
+test("'Waiting for games' is a system note and is not shown", () => {
+  render();
+  expect(host.textContent).not.toContain("Since you started");
+  expect(host.textContent).not.toContain("Waiting for games");
 });

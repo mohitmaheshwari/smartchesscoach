@@ -128,7 +128,9 @@ function Step({ step, index, check, notation, done }) {
   // The step being trained shows "Since you started" instead: the two read
   // different windows, and side by side they said "Same as before" and
   // "Waiting for games" about the same step.
-  const showCheck = step.training && check?.title;
+  // "Waiting for games" and "Same as before" are system notes, not chess;
+  // they stay silent here as they do in the state badge below.
+  const showCheck = step.training && check?.title && check.state !== "waiting" && check.state !== "same";
   const Icon = showCheck ? null : STATE_ICON[step.state] || null;
   const whereUrl = step.work?.find?.[0]?.url || step.review_url;
   return (

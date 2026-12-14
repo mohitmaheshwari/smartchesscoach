@@ -77,7 +77,7 @@ def test_only_a_sensible_goal_is_stored():
 def test_short_is_the_talk_and_one_more():
     acts = h3.activities(TASKS, "short", [], True, FILE)
     assert _slots(acts) == ["fix", "new"]                 # tied: New first
-    assert acts[0]["kind"] == "talk" and acts[0]["then"] == []
+    assert acts[0]["kind"] == "talk" and "then" not in acts[0]
 
 
 def test_short_picks_whichever_was_done_less_recently():
@@ -89,7 +89,8 @@ def test_short_picks_whichever_was_done_less_recently():
 def test_normal_adds_the_practice_new_and_look_back():
     acts = h3.activities(TASKS, "normal", [], True, FILE)
     assert _slots(acts) == ["fix", "new", "look_back"]
-    assert [t["id"] for t in acts[0]["then"]] == [FIX["id"]]
+    # One Fix item: the conversation, with nothing nested under it.
+    assert [a for a in acts if a["slot"] == "fix"] == [acts[0]] and "then" not in acts[0]
 
 
 def test_normal_without_a_look_back_applies_instead():
@@ -100,14 +101,26 @@ def test_normal_without_a_look_back_applies_instead():
 def test_long_has_all_four_and_goes_deeper():
     acts = h3.activities(TASKS, "long", [], True, FILE)
     assert _slots(acts) == ["fix", "new", "look_back", "play"]
-    deeper = acts[0]["then"][-1]
+    deeper = acts[-1]
     assert deeper["action"] == "play_position" and deeper["position"]["source_game_id"] == "g2"
+    assert deeper["id"] == PLAY["id"]                     # ticking it marks Apply done
     assert [a["label"] for a in acts] == ["Fix", "New", "Look back", "Apply"]
+
+
+def test_long_uses_the_practice_position_when_the_practice_is_not_shown():
+    only = {"plan": {"steps": [{"this_week": True, "key": "habit:x", "work": {"play": [
+        {"ref": FIX["ref"], "fen": "8/8/8/8/8/8/8/K6k w - - 0 1", "user_color": "white", "source_game_id": "g1"}]}}]}}
+    with_talk = h3.activities(TASKS, "long", [], True, only)
+    assert with_talk[-1]["action"] == "play_position"
+    without_talk = h3.activities(TASKS, "long", [], False, only)
+    assert without_talk[0]["id"] == FIX["id"] and without_talk[-1]["id"] == PLAY["id"]
+    assert without_talk[-1].get("action") != "play_position"   # not the same position twice
 
 
 def test_sizes_change_what_appears_not_only_how_many():
     short, normal, long_ = (h3.activities(TASKS, s, [], True, FILE) for s in ("short", "normal", "long"))
-    assert len(short[0]["then"]) < len(normal[0]["then"]) < len(long_[0]["then"])
+    assert len(short) < len(normal) < len(long_)
+    assert long_[-1]["action"] == "play_position" and normal[-1]["slot"] == "look_back"
 
 
 def test_without_a_talk_fix_is_the_plan_task():
