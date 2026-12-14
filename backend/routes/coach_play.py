@@ -8842,6 +8842,8 @@ async def start_play_with_coach(
             welcome_message = message
         logger.info(f"[start_play_with_coach] session.to_dict() has game_mode: {'game_mode' in session_dict}")
         logger.info(f"[start_play_with_coach] session.game_mode attribute: {session.game_mode}")
+        from services.coaching_relationship import pwc_started  # coach memory: practice started
+        await pwc_started(db, user.user_id, request.get("home_lesson"), session.session_id)
         return {
             "success": True,
             "session_id": session.session_id,
