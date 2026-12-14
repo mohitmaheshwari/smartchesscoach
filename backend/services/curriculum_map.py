@@ -116,6 +116,7 @@ class Idea:
     teachable: bool
     order: int             # position on the ladder / in the tree, for stable ties
     lookable: bool = True  # has something to look back with (a class needs a recall item)
+    name: str = ""         # a First Steps class as the day card names it (its "what")
 
 
 def _skill_tree() -> Dict[str, dict]:
@@ -161,7 +162,7 @@ def build_map(themes: Sequence[Mapping[str, Any]], theme_after: Mapping[str, Seq
             id=f"steps:{c['id']}", family="basics", kind="habit" if habit else "rules",
             title=str(c["title"]), low=0, high=BASICS_HABITS_HIGH if habit else 0,
             after=(prev,) if prev else (), teachable=True, order=2000 + int(c["order"]),
-            lookable=bool(c.get("recall")))
+            lookable=bool(c.get("recall")), name=str(c.get("what") or c["title"]))
         prev = f"steps:{c['id']}"
     return out
 
@@ -458,12 +459,16 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
 def _reason(idea: Idea, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
             opening_ideas: Mapping[str, str], missed: set, focus: Iterable[str] = (),
             objective: Optional[str] = None) -> Tuple[str, Dict[str, str]]:
+    # "You solve X on your own now" is not true of an idea whose last look
+    # back slipped: the same card asks for X again (journey proof, 14 Dec).
     fresh = [p for p in idea.after
              if (st := standings.get(p)) and st.established and st.established_at
-             and now - st.established_at <= NEXT_STEP_WINDOW]
+             and not st.needs_reinforcement and now - st.established_at <= NEXT_STEP_WINDOW]
     if fresh:
         latest = max(fresh, key=lambda p: standings[p].established_at)
-        prereq = ideas[latest].title if idea.family == "basics" else _lower(ideas[latest].title)
+        # A class by the name the day card gives it, not its page title.
+        prereq = (ideas[latest].name or ideas[latest].title) if idea.family == "basics" \
+            else _lower(ideas[latest].title)
         return "next_step", {"prereq": prereq}
     if idea.id in set(focus) and objective:
         return "focus", {"objective": _lower(objective)}

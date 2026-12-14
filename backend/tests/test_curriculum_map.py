@@ -121,6 +121,21 @@ def test_demo_54_established_prerequisite_brings_the_next_idea():
     assert "free pieces" in pick["reason_text"]
 
 
+def test_a_prerequisite_that_slipped_is_not_claimed_as_done_alone():
+    """Journey proof, 14 Dec: the day after a fork look back went wrong, NEW
+    said "You solve fork puzzles on your own now" on the same card as "This
+    one slipped last time". Nothing is built on it until its look back is
+    right again: the pick is the next idea at his level, said as that."""
+    m = curriculum_map()
+    slipped = standing_from_attempts(attempts(*[(f"p{i}", True, 6) for i in range(3)], ("look", False, 1)))
+    assert slipped.established and slipped.needs_reinforcement
+    pick = next_new(m, {"theme:hanging_piece": slipped}, 1300, now=NOW)
+    assert pick["reason_code"] == "level" and pick["id"] == "theme:mate_in_one"
+    held = next_new(m, {"theme:hanging_piece": solved_alone(6)}, 1300, now=NOW)
+    assert held["reason_code"] == "next_step"                # the same student had it not slipped
+    assert "on your own" not in pick["reason_text"]
+
+
 def test_two_prerequisites_both_needed_for_the_in_between_move():
     m = curriculum_map()
     only_fork = {"theme:hanging_piece": solved_alone(20), "theme:fork": solved_alone(3)}
@@ -231,7 +246,8 @@ def test_a_passed_class_brings_the_next_and_a_failed_one_comes_back():
     passed = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 1)])}
     nxt = _basics(600, passed, practice_offered={"steps:captures"})   # its practice was offered already
     assert nxt["id"] == "steps:threats" and nxt["reason_code"] == "next_step"
-    assert nxt["reason_text"] == "You passed “Look for captures”. This builds on it."
+    # The class by the name the day card gives it ("what"), not the page title.
+    assert nxt["reason_text"] == "You passed “Spot every capture”. This builds on it."
     failed = {"steps:captures": _cm.standing_from_sessions([_class("captures", False, d) for d in (5, 3, 1)])}
     again = _basics(600, failed)
     assert again["id"] == "steps:captures" and again["reason_code"] == "continue"   # never "in a real game"

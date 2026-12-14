@@ -132,3 +132,17 @@ def test_a_new_teaching_game_is_prepared_when_today_uses_the_kept_one_or_none_is
 def test_clock_of_reads_the_pgn_tag():
     assert dp.clock_of('[TimeControl "300+3"]') == "5+3"
     assert dp.clock_of("no tag") is None
+
+
+def test_a_level_lesson_says_at_your_level_once():
+    """Journey proof, 14 Dec: "A good next idea at your level. An opening
+    lesson at your level." The lesson's own words carry the level."""
+    c = dp.lesson_candidates(1300, set())[0]
+    sid = c["id"].split(":", 1)[1]
+    task = dp.curriculum_lesson_task({"id": f"skill:{sid}", "reason_code": "level",
+                                      "reason_text": "A good next idea at your level."}, 1300)
+    assert task["text"] == c["text"] and task["text"].count("at your level") == 1
+    other = dp.curriculum_lesson_task({"id": f"skill:{sid}", "reason_code": "next_step",
+                                       "reason_text": "You solve fork puzzles on your own now. This builds on it."},
+                                      1300)
+    assert other["text"].startswith("You solve fork puzzles on your own now.")
