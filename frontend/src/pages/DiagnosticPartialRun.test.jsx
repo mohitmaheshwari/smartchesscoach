@@ -26,9 +26,6 @@ jest.mock("@/lib/analytics", () => ({
   track: jest.fn(),
 }), { virtual: true });
 jest.mock("@/components/LichessBoard", () => () => null, { virtual: true });
-jest.mock("@/components/ChessLoader", () => () => null, { virtual: true });
-jest.mock("@/components/Layout", () => ({ children }) => children, { virtual: true });
-jest.mock("@/components/ui/button", () => ({ Button: () => null }), { virtual: true });
 
 import DiagnosticPuzzles from "./DiagnosticPuzzles";
 

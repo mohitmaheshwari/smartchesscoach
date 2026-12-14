@@ -1301,6 +1301,34 @@ def _process_job(db, job):
             {"$set": {"analysis_status": "processing", "analysis_error": None}}
         )
         
+        # A new student is watching this one. Read the opening first and say
+        # the moment it proves, so the words arrive while the rest of the game
+        # is still being read (services/first_moment.py). Same engine, same
+        # depth: nothing said here is cheaper than what follows, and the full
+        # pass keeps this moment rather than choosing another.
+        from services.first_game import FIRST_GAME_PRIORITY
+        early_seconds = 0.0
+        early_moment = None
+        seed_table = None
+        if (job.get("priority") or 0) >= FIRST_GAME_PRIORITY:
+            try:
+                from services.first_moment import publish as _publish_first
+                _t_fm = time.time()
+                _early = _publish_first(db, game, STOCKFISH_DEPTH)
+                early_moment = _early["moment"]
+                # Every opening position it searched, handed to the full read
+                # below, which then pays for each position exactly once.
+                seed_table = _early["table"] or None
+                early_seconds = time.time() - _t_fm
+                logger.info("[first-moment] %s: %s in %.1fs (%d searches kept)",
+                            game_id,
+                            "found" if early_moment else "nothing provable in the opening",
+                            early_seconds, len(_early["table"] or ()))
+                update_job_heartbeat(db, game_id)
+            except Exception as _fm_err:
+                # The student waits the ordinary wait. Nothing else changes.
+                logger.warning(f"[first-moment] {game_id}: {_fm_err}")
+
         # Run Stockfish analysis (this is the slow part!)
         logger.info(f"[STOCKFISH] Starting analysis for {game_id} (depth={STOCKFISH_DEPTH})...")
         start_time = time.time()
@@ -1309,7 +1337,8 @@ def _process_job(db, job):
             stockfish_result = analyze_game_with_stockfish(
                 pgn,
                 user_color=user_color,
-                depth=STOCKFISH_DEPTH
+                depth=STOCKFISH_DEPTH,
+                seed_table=seed_table,
             )
         except Exception as sf_error:
             logger.error(f"[STOCKFISH ERROR] {game_id}: {sf_error}")
@@ -2280,8 +2309,12 @@ def _process_job(db, job):
             db.game_analyses.update_one(
                 {"game_id": game_id, "user_id": user_id},
                 {"$set": {"analysis_timings": {
+                    # What the opening read cost, and whether it had anything
+                    # to say: that is when the student's first words appeared.
+                    "opening_seconds": round(early_seconds, 2),
+                    "opening_said_something": bool(early_moment),
                     "engine_seconds": round(elapsed, 2),
-                    "after_engine_seconds": round(_to_ready - elapsed, 2),
+                    "after_engine_seconds": round(_to_ready - elapsed - early_seconds, 2),
                     "to_ready_seconds": round(_to_ready, 2),
                     "priority": job.get("priority") or 0,
                 }}},

@@ -200,6 +200,29 @@ def _quick_eval_warm_sync(fen_before: str, move_san: str, user_color: str, depth
             "cp_loss": cp_loss, "pv_after_played": pv_after_played, "pv_after_best": pv_after_best}
 
 
+def player_notation(fen_before: str, stored_move: str) -> str:
+    """The move written the way a player writes it.
+
+    A coach session stores the move in engine notation -- "d2d4", "e1g1".
+    python-chess reads that as SAN without complaining, so nothing ever
+    failed and the string travelled unchanged to the student's card, which
+    read "YOUR MOVE d2d4" beside "Best: d4". It also meant the card could
+    not tell that the move played WAS the best move, because "d2d4" never
+    equals "d4".
+
+    Returns the stored string unchanged when the position cannot be read,
+    so a caption is never lost over a question of notation.
+    """
+    for read in (lambda b: b.parse_san(stored_move),
+                 lambda b: chess.Move.from_uci(stored_move)):
+        try:
+            board = chess.Board(fen_before)
+            return board.san(read(board))
+        except Exception:
+            continue
+    return stored_move
+
+
 async def quick_stockfish_eval(fen_before: str, move_san: str, user_color: str, depth: int = 12) -> dict:
     """
     Quick Stockfish evaluation for a move. Returns best_move, eval_before, eval_after, cp_loss.

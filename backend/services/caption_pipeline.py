@@ -2337,6 +2337,7 @@ def inject_coach_move_facts(
     # two of your pieces" while Bxf6 just wins the queen). Mohit 2026-06-27. The fork/
     # threat variants gate on this; an unsound coach move gets the honest overreach line.
     caption_facts["coach_move_is_sound"] = True
+    caption_facts["coach_best_reply_takes_the_loose_piece"] = False
     try:
         from coach_play.coach_blunder_guard import material_hung_after
         _worst_hang, _worst_cap = material_hung_after(board_before, move)
@@ -2347,6 +2348,32 @@ def inject_coach_move_facts(
             caption_facts["coach_left_piece_loose"] = bool(
                 _worst_cap is not None and _worst_cap.to_square != move.to_square
             )
+            # Both "look for the capture" variants gate on this. material_hung_
+            # after is a static count of wood: it says Bxh8 wins a rook and
+            # cannot see that ...Nxc2+ forks king and rook, so taking scores
+            # -3.69 against -2.44 for the quiet move. The tester was sent after
+            # that rook (report_2026-12-14, item 5). One search, run when the
+            # move was played, answers what the count cannot.
+            #
+            # The test is the SQUARE, not the move. Measured over 60 positions
+            # where the count said a piece was free: the engine played the exact
+            # capture in 42, took the SAME SQUARE with a different piece in 15,
+            # and did something else in 3. The card never says which piece
+            # takes, so those 15 are true and keep their card; the 3 are the
+            # tester's case and lose it.
+            _reply_uci = (coach_move_context.get("student_best_reply_uci") or "").strip()
+            if _reply_uci and _worst_cap is not None:
+                try:
+                    _after = board_before.copy()
+                    _after.push(move)
+                    _reply = chess.Move.from_uci(_reply_uci)
+                    caption_facts["coach_best_reply_takes_the_loose_piece"] = bool(
+                        _after.is_legal(_reply)
+                        and _after.is_capture(_reply)
+                        and _reply.to_square == _worst_cap.to_square
+                    )
+                except Exception:
+                    pass
     except Exception:
         pass
 
@@ -2389,7 +2416,20 @@ def inject_coach_move_facts(
         # Defensive: stamp empties and bail.
         caption_facts["coach_attack_targets"] = []
         caption_facts["student_can_exploit"] = {}
+        caption_facts["student_nothing_is_attacked"] = False
         return
+
+    # Is the board really quiet for the student? A caption told them "Nothing
+    # of yours is attacked" out of a file that cannot see the position. Proved
+    # from the board only, no engine: measured p50 0.07 ms, p99 1.9 ms, max
+    # 18.4 ms over 2,400 positions. False whenever it is not proved.
+    try:
+        from services.quiet_board_proof import nothing_of_the_students_is_attacked
+        caption_facts["student_nothing_is_attacked"] = (
+            nothing_of_the_students_is_attacked(board_after, student_color)
+        )
+    except Exception:
+        caption_facts["student_nothing_is_attacked"] = False
 
     # Piece values for the "is this a REAL threat?" filter below.
     _PIECE_VAL = {
@@ -7702,6 +7742,55 @@ def _say_the_plan_is_blocked(blocked, mover_is_user):
 # -- drawn with nothing said about it. On Mohit's Bd3 card that was the
 # last gap: seven arrows through to Nxh1, six steps, and the sentence
 # naming the fork landed inside the overlap only by luck.
+_SWAP_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5,
+               chess.QUEEN: 9, chess.KING: 0}
+
+
+def _piece_given_up(board, move, next_san=None):
+    """Is the piece making this capture really given up?
+
+    The exchange count on the square says the CAPTURE loses material, but not
+    WHICH piece pays for it. On move 23 of 0c5081ef (24.Qxe5 Qxe5 25.Rxe5
+    Rxe5) the count on e5 ends two points down because a rook is lost at the
+    end, and the card said "Queen gives itself up on e5" about a queen that is
+    swapped for the other queen.
+
+    The piece is given up only when what it took, plus what its side can take
+    back straight after the reply, is worth less than the piece itself. The
+    reply is the line's next move when that takes on the square, else the
+    cheapest legal one. A king that takes back cannot itself be taken.
+    """
+    square = move.to_square
+    mover = board.turn
+    piece = board.piece_at(move.from_square)
+    victim = board.piece_at(square)
+    if piece is None:
+        return False
+    took = _SWAP_VALUE.get(victim.piece_type, 0) if victim else 1  # en passant
+    after = board.copy(stack=False)
+    after.push(move)
+    replies = [m for m in after.legal_moves if m.to_square == square and after.is_capture(m)]
+    if not replies:
+        return False
+    reply = None
+    if next_san:
+        try:
+            parsed = after.parse_san(str(next_san))
+            if parsed in replies:
+                reply = parsed
+        except (ValueError, AssertionError):
+            reply = None
+    if reply is None:
+        reply = min(replies, key=lambda m: _SWAP_VALUE.get(after.piece_type_at(m.from_square), 0))
+    taker = after.piece_type_at(reply.from_square)
+    after.push(reply)
+    back = 0
+    if taker != chess.KING and any(
+            m.to_square == square and after.is_capture(m) for m in after.legal_moves):
+        back = _SWAP_VALUE.get(taker, 0)
+    return took + back < _SWAP_VALUE.get(piece.piece_type, 0)
+
+
 def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=None):
     """Turn an engine line into one short sentence per move.
 
@@ -7737,7 +7826,7 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
     mover = board.turn
     steps = []
     previous_to = None
-    for san in moves[:max_steps]:
+    for _step_index, san in enumerate(moves[:max_steps]):
         if not san:
             break
         try:
@@ -7761,6 +7850,13 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
                 gain = legal_exchange_gain(board, move.to_square, board.turn,
                                            first_move=move)
                 sacrifice = gain is not None and gain < 0
+                # A losing count is not the same as THIS piece being given
+                # up: a queen swapped for a queen is a trade, even when a
+                # rook is lost later on the same square.
+                if sacrifice:
+                    _next = (moves[_step_index + 1]
+                             if _step_index + 1 < len(moves) else None)
+                    sacrifice = _piece_given_up(board, move, _next)
             except Exception:
                 sacrifice = False
 
@@ -7802,6 +7898,8 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
         # prover shows that whatever they reply, one of the two is taken
         # (position_reasons.is_proved_fork); otherwise the step says what the
         # board shows: it attacks both. (2026-12-13.)
+        # A check that also hits two pieces names the king with them, so the
+        # step and the card read the same pieces once (everything_it_hits).
         _pair = forked_pair(after, move.to_square)
         fork_targets = []
         if _pair is not None:
@@ -7810,13 +7908,19 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
                 _proved = is_proved_fork(board, move)
             except Exception:                    # noqa: BLE001
                 _proved = False
-            _both = (f"the {_pair[0][0]} on {_pair[0][1]} and "
-                     f"the {_pair[1][0]} on {_pair[1][1]}")
-            text += (f" It forks {_both}." if _proved else f" It attacks both {_both}.")
+            from services.caption_facts import everything_it_hits
+            _all = everything_it_hits(after, move.to_square) or [_pair[0], _pair[1]]
+            _named = [f"the {n} on {sq}" for n, sq in _all]
+            if len(_named) == 2:
+                _list = f"{_named[0]} and {_named[1]}"
+                text += (f" It forks {_list}." if _proved else f" It attacks both {_list}.")
+            else:
+                _list = ", ".join(_named[:-1]) + f" and {_named[-1]}"
+                text += (f" It forks {_list}." if _proved else f" It attacks {_list}.")
             # The squares the arrows are drawn to, from the board this ply
             # happens on. The card replays the line and draws them on that
             # frame, so a fork is never drawn on a position it is not true of.
-            fork_targets = [_pair[0][1], _pair[1][1]]
+            fork_targets = [sq for _, sq in _all]
 
         steps.append({
             "san": str(san),
@@ -11254,9 +11358,55 @@ _STRENGTH_LINES = {
         "When they slipped, you took your chance with {move}.",
     "responded_to_threat":
         "You saw what they were threatening and answered with {move}.",
+    # Never "could not be taken": the detector only judges a square they CAN
+    # take on, so that sentence was false every time it was said (tester,
+    # 14 Dec: "You put your rook on c7 where it could not be taken", and
+    # White's rook took it). Nor "taking it would have cost them" (R79): what
+    # "exchange_is_safe" proves is that taking does not WIN them anything --
+    # often an even trade (Nc3, Nxc3 bxc3). A capture gets its own line below.
     "kept_piece_safe":
-        "You put your {piece} on {square} where it could not be taken.",
+        "You put your {piece} on {square}, where they could not win it.",
 }
+# kept_piece_safe when the move took something: they can often take back
+# (Bxd8 Rxd8), so the proved claim is about the whole exchange.
+_SAFE_CAPTURE_LINE = "You took their {taken} with {move}, and taking back does not win them anything."
+_PIECE_NAMES = {1: "pawn", 2: "knight", 3: "bishop", 4: "rook", 5: "queen"}
+
+
+def _safe_square_proof(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The board, read again: the piece can be taken on its square and every
+    way of taking it loses them material. A move the engine merely did not
+    mind ("move_not_costly") is not keeping a piece safe: that includes a
+    piece simply left to be taken."""
+    from services.destination_safety_detector import derive_destination_safety_exact
+
+    proof = derive_destination_safety_exact({
+        "fen_before": observation.get("fen_before"),
+        "move_uci": observation.get("move_uci"),
+        "cp_loss": observation.get("cp_loss"),
+    })
+    if proof.get("outcome") != "handled" or proof.get("reason") != "exchange_is_safe":
+        return None
+    import chess as _chess
+
+    try:
+        board = _chess.Board(str(observation.get("fen_before")))
+        move = _chess.Move.from_uci(str(observation.get("move_uci") or "").lower())
+    except (ValueError, TypeError):
+        return None
+    if move not in board.legal_moves:
+        return None
+    # Which line is chosen by what the move did, never by its wording.
+    if board.is_capture(move):
+        taken = (_chess.PAWN if board.is_en_passant(move)
+                 else (board.piece_type_at(move.to_square) or 0))
+        if not _PIECE_NAMES.get(taken) or (proof.get("net_material_loss_cp") or 0) > 0:
+            return None
+        return dict(proof, captured=_PIECE_NAMES[taken])
+    # A quiet move: taking it wins them nothing.
+    if (proof.get("exact_exchange_gain_cp") or 0) > 0:
+        return None
+    return dict(proof, captured=None)
 
 
 def build_strength_note(kind: str,
@@ -11269,15 +11419,24 @@ def build_strength_note(kind: str,
     """
     template = _STRENGTH_LINES.get(str(kind or ""))
     played = observation.get("move_san")
+    taken = None
     if not template or not played:
         return {"text": "", "verified": False,
                 "violations": [{"check": "no_candidate", "detail": str(kind)}]}
     fact = observation.get("destination_safety_exact") or {}
+    if kind == "kept_piece_safe":
+        fact = _safe_square_proof(observation)
+        if fact is None:
+            return {"text": "", "verified": False,
+                    "violations": [{"check": "not_safe_on_board", "detail": str(kind)}]}
+        if fact.get("captured"):
+            template, taken = _SAFE_CAPTURE_LINE, fact["captured"]
     try:
         candidate = template.format(
             move=played,
             piece=fact.get("moved_piece") or "piece",
-            square=fact.get("destination") or "")
+            square=fact.get("destination") or "",
+            taken=taken or "")
     except (KeyError, IndexError):
         return {"text": "", "verified": False,
                 "violations": [{"check": "template_error", "detail": str(kind)}]}

@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, useLocation, useNavigate, Navigate } from
 import ViewAsBanner from "@/components/ViewAsBanner";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { Capacitor } from "@capacitor/core";
-import { AUTH_TIMEOUT_MS, isServerUnreachable } from "@/lib/authReachability";
+import { AUTH_TIMEOUT_MS, readSession } from "@/lib/authReachability";
 import { App as CapApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import "@/App.css";
@@ -26,6 +26,7 @@ import HomePageNew from "@/pages/HomePageNew";  // NEW focused homepage (2026-07
 // Page 2 (10 Dec 2026): the coach as a conversation, for the one account the
 // server's /api/page-two lets in. Lazy, so nobody else downloads it.
 const HomeTwo = lazy(() => import("@/pages/HomeTwo"));
+const HomeThree = lazy(() => import("@/pages/HomeThree"));
 const ProgressTwo = lazy(() => import("@/pages/ProgressTwo"));
 import PersonalCurriculum from "@/pages/PersonalCurriculum";
 import CoachLearn from "@/pages/CoachLearn";  // docs/coach_pages_scope.md, behind user.learn_page
@@ -139,7 +140,7 @@ const consumeStoredRedirectPath = () => {
 const getExperienceFamily = (pathname) => {
   if (["/terms", "/privacy", "/refund", "/contact"].includes(pathname)) return "legal";
   if (pathname === "/" || pathname === "/login" || pathname === "/reset-password" || pathname === "/pricing" || pathname.startsWith("/learn/openings")) return "public";
-  if (["/welcome", "/onboarding", "/diagnostic", "/import", "/settings"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "setup";
+  if (["/welcome", "/learn-the-moves", "/onboarding", "/diagnostic", "/import", "/settings"].some((path) => pathname === path || pathname.startsWith(`${path}/`))) return "setup";
   if (pathname.startsWith("/admin") || pathname.startsWith("/review/authoring")) return "admin";
   if (pathname.startsWith("/recover") || pathname.startsWith("/plateau-breaker") || pathname === "/reflect") return "recovery";
   if (pathname.startsWith("/game") || pathname.startsWith("/lab/game") || pathname.startsWith("/replay") || pathname === "/review" || pathname === "/games") return "review";
@@ -192,44 +193,24 @@ const ProtectedRoute = ({ children, skipOnboardingCheck = false }) => {
           if (token) {
             headers['Authorization'] = `Bearer ${token}`;
           }
-          const timeoutController = new AbortController();
-          const timer = setTimeout(() => timeoutController.abort(), AUTH_TIMEOUT_MS);
-          let response;
+          // Tried twice before the student is told anything (readSession).
+          let session;
           try {
-            response = await fetch(`${API}/auth/me`, {
+            session = await readSession((signal) => fetch(`${API}/auth/me`, {
               credentials: 'include',
               headers,
-              signal: timeoutController.signal,
-            });
-          } catch (networkError) {
-            // Aborted by our own timer, or the connection failed outright.
-            // Either way the server never answered, so we know nothing about
-            // this session.
-            reachedServer = !isServerUnreachable({ networkFailure: true });
-            clearTimeout(timer);
-            throw networkError;
-          }
-          if (isServerUnreachable({ status: response.status })) {
-            clearTimeout(timer);
+              signal,
+            }));
+          } catch (unreachableError) {
+            // No attempt got a usable answer, so we know nothing about this
+            // session: never sign them out for it.
             reachedServer = false;
-            throw new Error(`Server unreachable (${response.status})`);
+            throw unreachableError;
           }
-          if (!response.ok) {
-            clearTimeout(timer);
+          if (!session.signedIn) {
             throw new Error('Not authenticated');
           }
-          // The timer keeps running until the body has arrived: an answer can
-          // stall after its headers, and that is the same endless "Loading".
-          try {
-            userData = await response.json();
-          } catch (bodyError) {
-            // Signed in, but the answer broke off or was not ours (a proxy's
-            // error page with a 200). Still says nothing against the session.
-            reachedServer = !isServerUnreachable({ networkFailure: true });
-            throw bodyError;
-          } finally {
-            clearTimeout(timer);
-          }
+          userData = session.user;
         }
 
         if (cancelled) return;
@@ -515,6 +496,12 @@ function AppRouter() {
           {() => <ActivationHub />}
         </ProtectedRoute>
       } />
+      {/* How the pieces move, for a student new to chess (First Steps). */}
+      <Route path="/learn-the-moves" element={
+        <ProtectedRoute skipOnboardingCheck={true}>
+          {() => <ActivationHub startAt="steps" />}
+        </ProtectedRoute>
+      } />
       <Route path="/onboarding" element={
         <ProtectedRoute skipOnboardingCheck={true}>
           {({ user }) => <Onboarding user={user} />}
@@ -588,6 +575,17 @@ function AppRouter() {
           {({ user }) => (
             <Suspense fallback={null}>
               <HomeTwo user={user} />
+            </Suspense>
+          )}
+        </ProtectedRoute>
+      } />
+      {/* Home 3: Home 1's day and plan with Home 2's conversation. Gated on
+          the server (/api/home-3 answers 404 outside the page-2 gate). */}
+      <Route path="/home-3" element={
+        <ProtectedRoute>
+          {({ user }) => (
+            <Suspense fallback={null}>
+              <HomeThree user={user} />
             </Suspense>
           )}
         </ProtectedRoute>

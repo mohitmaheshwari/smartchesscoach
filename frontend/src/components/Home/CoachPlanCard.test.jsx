@@ -78,9 +78,9 @@ afterEach(() => {
   host.remove();
 });
 
-function render(plan = PLAN) {
+function render(plan = PLAN, props = {}) {
   mockFile = { enabled: true, state: "ready", plan, notation: true, week: { done: {} } };
-  act(() => root.render(<CoachPlanCard />));
+  act(() => root.render(<CoachPlanCard {...props} />));
 }
 
 test("the opening step draws its own position with both moves", () => {
@@ -103,7 +103,26 @@ test("a warning sign ending in a question mark gets no extra full stop", () => {
 });
 
 test("the trained step shows 'Since you started' and not a second, contradicting state", () => {
-  render();
-  expect(host.textContent).toContain("Since you started: Waiting for games. Not enough new games to tell yet.");
+  render({ ...PLAN, check: { state: "better", title: "Getting better", words: "This shows up in fewer of your games than before." } });
+  expect(host.textContent).toContain("Since you started: Getting better. This shows up in fewer of your games than before.");
   expect(host.textContent).not.toContain("Same as before");
+});
+
+test("'Waiting for games' is a system note and is not shown", () => {
+  render();
+  expect(host.textContent).not.toContain("Since you started");
+  expect(host.textContent).not.toContain("Waiting for games");
+});
+
+test("one step (Home 3): only this week's step, nothing after it", () => {
+  // Tester, 14 Dec: the plan beside the day's one lesson still listed "THEN".
+  const later = { ...PLAN.steps[0], key: "habit:s", title: "Missing skewers", this_week: false, training: false };
+  render({ ...PLAN, steps: [later, PLAN.steps[0], PLAN.steps[1]], stake: { games: 3 },
+           guard: { title: "Stop after a long run of games", text: "Take a break." } }, { oneStep: true });
+  const titles = [...host.querySelectorAll('[data-testid="coach-plan-step"]')].map((li) => li.textContent);
+  expect(titles).toHaveLength(1);
+  expect(titles[0]).toContain("Not answering an attack on the king");
+  expect(host.textContent).not.toContain("Missing skewers");
+  expect(host.textContent).not.toContain("Your opening as Black");
+  expect(host.textContent).not.toMatch(/First|Then|After that|in this order|Stop after a long run/);
 });

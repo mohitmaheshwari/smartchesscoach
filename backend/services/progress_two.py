@@ -51,6 +51,10 @@ WHY_HE_LOSES = {
     "time_management": "your clock ran out while the position was still fine",
 }
 
+# Games played here against the coach. Progress 2 leaves them out; Home's
+# talk reads them (coordinator, 14 Dec), saying it was a game with the coach.
+COACH_PLATFORMS = ("coach", "chessguru")
+
 _GAME = {"_id": 0, "game_id": 1, "result": 1, "user_color": 1, "platform": 1,
          "played_at_utc": 1, "opening": 1}
 _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
@@ -238,6 +242,19 @@ def _left_loose(board: chess.Board, played: chess.Move) -> Optional[str]:
     return f"{chess.piece_name(piece.piece_type)} on {chess.square_name(played.to_square)}"
 
 
+def ignored_threat_note(fen: str, played: chess.Move, san: str) -> str:
+    """"Their knight on h4 was attacking your pawn on g2, and Nd6 left it
+    there." Empty unless the board proves it: a piece of his was loose before
+    his move (their last move's threat) and is still loose after it."""
+    from services.home_two_student import _ignored
+
+    threat = _ignored({"fen": fen, "played": {"uci": played.uci(), "san": san}})
+    if not threat:
+        return ""
+    return (f"Their {threat['theirs']} on {threat['from']} was attacking your "
+            f"{threat['his']} on {threat['to']}, and {san} left it there.")
+
+
 def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
            game: Mapping[str, Any], mid: str) -> Optional[Dict[str, Any]]:
     """None when the board cannot be read. A moment we cannot stand behind is
@@ -272,8 +289,12 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         note = f"Your {loose} could be taken here."
     elif row.get("missed_free_piece"):
         note = "There was a piece here you could have taken for nothing."
-    elif row.get("ignored_opponent_threat"):
-        note = "They had just threatened something, and this move let it happen."
+    elif ignored_threat_note(fen, played, san):
+        # Named from the board, the same check Home 2's answer "I did not see
+        # their knight was attacking my pawn" rests on. The stored flag alone
+        # said "they had just threatened something", which names nothing
+        # (MASTER_COACHING_EXPERIENCE.md section 24).
+        note = ignored_threat_note(fen, played, san)
     else:
         # A detector flagged the move, which is why this moment is here. What
         # exactly went wrong is not something this line may claim.
@@ -301,6 +322,8 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         "mate": mate,
         "topic": _topic_of(row),
         "when": when,
+        # A game played here against the coach (Home's talk only reads these).
+        "with_me": game.get("platform") in COACH_PLATFORMS,
         "words": f"your game on {when}" if when else "one of your games",
         "href": href,
     }
@@ -369,8 +392,10 @@ def moments_from(games: Sequence[Mapping[str, Any]],
     return out
 
 
-async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+async def games_and_moves(db: Any, user_id: str,
+                          with_coach_games: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """His newest read games and what went wrong in them, newest game first.
+    `with_coach_games`: also his games against the coach (Home's talk).
 
     Bounded reads only: `games` by date, then `move_observations` for those
     game ids. Both pages build their moments out of this one pair, so neither
@@ -383,7 +408,7 @@ async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], 
         {"user_id": user_id, "is_analyzed": True}, _GAME,
     ).sort("played_at_utc", -1).limit(MOMENT_GAMES + 8).to_list(None)
     games = [g for g in dedupe_games(without_variants(found))
-             if g.get("platform") not in ("coach", "chessguru")][:MOMENT_GAMES]
+             if with_coach_games or g.get("platform") not in COACH_PLATFORMS][:MOMENT_GAMES]
     if not games:
         return [], []
     rows = await db.move_observations.find(
@@ -396,15 +421,59 @@ async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], 
 
 async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
                        topic: str = "", skip: Sequence[tuple] = (),
-                       order: str = "topic") -> List[Dict[str, Any]]:
+                       order: str = "topic", with_coach_games: bool = False) -> List[Dict[str, Any]]:
     from services import moment_reason
 
-    games, rows = await games_and_moves(db, user_id)
+    games, rows = await games_and_moves(db, user_id, with_coach_games=with_coach_games)
     found = moments_from(games, rows, most, topic, skip, order)
+    tell_apart(found, games)
     # The review card's proved reason for each move, so the lesson is about
     # what happened on this board and is the same on every page.
     await moment_reason.attach(db, found)
     return found
+
+
+_OUTCOME_WORDS = {"win": "your win", "loss": "your loss", "draw": "your draw"}
+
+
+def tell_apart(moments: Sequence[Dict[str, Any]],
+               games: Sequence[Mapping[str, Any]]) -> None:
+    """Moments from different games played on the same day all read "your
+    game on 12 November", and the student cannot tell which is which (tester,
+    14 Dec, #18). Say which game each one was, from the game record: the
+    result and the colour, and the opening if that is still not enough.
+    Moments from the same game keep the same words: they are the same game."""
+    from collections import defaultdict
+
+    from services.game_outcome import user_outcome
+
+    by_id = {str(g.get("game_id")): g for g in games}
+    games_on: Dict[str, set] = defaultdict(set)
+    for one in moments:
+        if one.get("when"):
+            games_on[one["when"]].add(one.get("game_id"))
+
+    def said(one: Mapping[str, Any], with_opening: bool) -> str:
+        game = by_id.get(str(one.get("game_id"))) or {}
+        words = _OUTCOME_WORDS.get(user_outcome(game), "your game")
+        side = str(game.get("user_color") or "").lower()
+        if side in ("white", "black"):
+            words += f" as {side.capitalize()}"
+        opening = game.get("opening")
+        if isinstance(opening, Mapping):
+            opening = opening.get("name")
+        if with_opening and isinstance(opening, str) and opening.strip():
+            words += f" in the {opening.split(':')[0].strip()}"
+        return f"{words} on {one['when']}"
+
+    for when, ids in games_on.items():
+        if len(ids) < 2:
+            continue
+        same_day = [one for one in moments if one.get("when") == when]
+        short = {one.get("game_id"): said(one, False) for one in same_day}
+        clash = len(set(short.values())) < len(ids)
+        for one in same_day:
+            one["words"] = said(one, True) if clash else short[one.get("game_id")]
 
 
 async def newest_moment(db: Any, user_id: str) -> Optional[Dict[str, Any]]:

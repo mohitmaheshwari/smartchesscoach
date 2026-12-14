@@ -202,3 +202,12 @@ describe("Learn when the coach has read nothing", () => {
     expect(find("coach-learn-habit")).not.toBeNull();
   });
 });
+
+describe("Learn's library", () => {
+  test("links to the classes on how the pieces move, for everyone", () => {
+    render(null);
+    const link = find("coach-learn-library-learn-the-moves");
+    expect(link.getAttribute("href")).toBe("/learn-the-moves");
+    expect(link.textContent).toContain("How the pieces move");
+  });
+});

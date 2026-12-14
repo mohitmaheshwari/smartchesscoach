@@ -549,8 +549,9 @@ async def evaluate_unified_pending(
     # chance invisible. fast_eval gets this search's best move from the same
     # analysis, so it is not an extra one.
     loop = asyncio.get_running_loop()
+    _rating = int(user_rating or session_doc.get("user_rating") or 1200)
     eval_result = await loop.run_in_executor(
-        None, fast_eval, fen_before, uci, None
+        None, fast_eval, fen_before, uci, None, _rating
     )
     eval_valid = bool(eval_result.get("depth", 0) > 0)
 
@@ -569,7 +570,7 @@ async def evaluate_unified_pending(
             "deciding this move is not worth a word"
         )
         eval_result = await loop.run_in_executor(
-            None, fast_eval, fen_before, uci, None
+            None, fast_eval, fen_before, uci, None, _rating
         )
         eval_valid = bool(eval_result.get("depth", 0) > 0)
     quality = _classify_move_quality(
@@ -805,7 +806,8 @@ async def answer_unified_help(
 
     loop = asyncio.get_running_loop()
     eval_result = await loop.run_in_executor(
-        None, fast_eval, fen_before, uci, None
+        None, fast_eval, fen_before, uci, None,
+        int(session_doc.get("user_rating") or 1200),
     )
     if not eval_result.get("depth"):
         return _help_abstention(coaching_context)

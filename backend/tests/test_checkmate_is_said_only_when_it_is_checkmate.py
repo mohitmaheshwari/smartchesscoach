@@ -126,3 +126,44 @@ def test_the_rule_holds_with_the_colours_the_other_way_round():
         user_move_san=imposter, puzzle=puzzle).feedback_text.lower()
     assert "is checkmate" in evaluate_user_response(
         user_move_san=mate, puzzle=puzzle).feedback_text
+
+
+# ── the badge on the same card (report item 1, folded in by the
+#    coordinator on 2026-12-14: missing a mate in one is never "Good") ──
+
+def test_a_move_that_walks_past_mate_in_one_is_not_called_good():
+    from chess_verification_layer import quality_after_missed_mate
+
+    before = chess.Board(BEFORE)
+    coach = before.parse_san(COACH_MOVE)
+    after_coach = before.copy()
+    after_coach.push(coach)
+
+    missed = after_coach.copy()
+    missed.push(missed.parse_san("Qe6+"))
+    for called in ("good", "unknown", "excellent", "best"):
+        assert quality_after_missed_mate(after_coach, missed, called) == "mistake"
+
+    # A verdict that already says something went wrong is left alone.
+    for called in ("blunder", "mistake", "inaccuracy"):
+        assert quality_after_missed_mate(after_coach, missed, called) == called
+
+
+def test_playing_the_mate_keeps_its_good_badge():
+    from chess_verification_layer import quality_after_missed_mate
+
+    before = chess.Board(BEFORE)
+    after_coach = before.copy()
+    after_coach.push(before.parse_san(COACH_MOVE))
+    mated = after_coach.copy()
+    mated.push(mated.parse_san("Qh5#"))
+    assert quality_after_missed_mate(after_coach, mated, "good") == "good"
+
+
+def test_an_ordinary_position_is_untouched():
+    from chess_verification_layer import quality_after_missed_mate
+
+    board = chess.Board()                       # no mate in one anywhere
+    after = board.copy()
+    after.push(board.parse_san("e4"))
+    assert quality_after_missed_mate(board, after, "good") == "good"

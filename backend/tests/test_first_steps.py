@@ -142,6 +142,25 @@ def test_a_protected_piece_attacked_by_a_cheaper_one_is_hanging():
     assert not fs.is_hanging(board, chess.D4)
 
 
+def test_a_king_cannot_win_a_protected_piece():
+    # Black king next to a white knight that the rook on e1 protects. The old
+    # rule valued the king at 0, so "a cheaper piece attacks it" said hanging.
+    board = chess.Board("8/8/8/3k4/4N3/8/8/4R1K1 w - - 0 1")
+    assert fs.is_defended(board, chess.E4)
+    assert not fs.is_hanging(board, chess.E4)
+    # Unprotected, the king can take it.
+    board = chess.Board("8/8/8/3k4/4N3/8/8/6K1 w - - 0 1")
+    assert fs.is_hanging(board, chess.E4)
+
+
+def test_a_pinned_attacker_does_not_make_a_piece_hanging():
+    # The black knight on c6 "attacks" e5, but it is pinned to its king by the
+    # bishop on b5, so the white pawn on e5 cannot be taken.
+    board = chess.Board("4k3/8/2n5/1B2P3/8/8/8/4K3 b - - 0 1")
+    assert board.is_pinned(chess.BLACK, chess.C6)
+    assert not fs.is_hanging(board, chess.E5)
+
+
 def test_a_free_capture_cannot_be_taken_back():
     board = chess.Board("6k1/8/4p3/3n4/b7/8/8/3Q2K1 w - - 0 1")
     assert fs._is_free_capture(board, chess.Move.from_uci("d1a4"))

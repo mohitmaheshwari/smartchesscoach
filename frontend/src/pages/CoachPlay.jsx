@@ -1650,7 +1650,10 @@ const CoachPlay = ({ user }) => {
         else if (!resumedUnified && data.opening_teaching && !data.game_over) {
           const ot = data.opening_teaching;
           const openingKey = ot.opening_key;
-          const openingName = ot.opening_name || (openingKey ? openingKey.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : null);
+          // The server's name, or none. Title-casing the key put
+          // "Italian Game Black" on the screen of a student playing White
+          // (report_2026-12-14); a key is not a name.
+          const openingName = ot.opening_name || null;
           
           // Set trap suggestion if available
           if (ot.suggested_trap) {
@@ -2102,7 +2105,8 @@ const CoachPlay = ({ user }) => {
             if (moveCount >= 2 && stateData.opening_teaching) {
               const ot = stateData.opening_teaching;
               const openingKey = ot.opening_key;
-              const openingName = ot.opening_name || (openingKey ? openingKey.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : null);
+              // The server's name, or none — see the other call above.
+              const openingName = ot.opening_name || null;
               
               // Set trap suggestion if available (prioritize trap over opening)
               if (ot.suggested_trap) {

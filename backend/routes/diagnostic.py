@@ -21,7 +21,7 @@ from typing import Optional, List, Dict, Any
 
 import chess
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from routes.auth import User, get_current_user
 from services.diagnostic_service import (
@@ -67,11 +67,22 @@ def set_db(database):
 class AttemptRequest(BaseModel):
     puzzle_id: str
     user_move_san: str  # e.g. "Nxd3", "O-O", "e8=Q"
+    # Seconds from the position appearing to the move, measured by the page.
+    # Saved with the answer so it can be read later with what was shown.
+    elapsed_s: Optional[float] = Field(default=None, ge=0, le=86400)
 
 
 # ─────────────────────────────────────────────────────────────────────
 # Helpers
 # ─────────────────────────────────────────────────────────────────────
+
+
+def _why_right(fen: Optional[str], uci: Optional[str]) -> Optional[str]:
+    """services.diagnostic_service.proved_reason, or None without a position."""
+    if not fen or not uci:
+        return None
+    from services.diagnostic_service import proved_reason
+    return proved_reason(fen, uci)
 
 
 def _side_to_move(fen: Any) -> Optional[str]:
@@ -299,6 +310,9 @@ async def _v2_start_session(user_id: str) -> Dict[str, Any]:
         "version": 2,
         "current_index": 1,
         "concepts_total": len(CONCEPT_PRIORITY),
+        # Which idea of concepts_total this position belongs to (1-based),
+        # for the page's progress through the ideas.
+        "concept_number": 1,
         "puzzle": _v2_puzzle_payload(first),
     }
 
@@ -428,6 +442,7 @@ async def start_diagnostic(
                 "version": 2,
                 "current_index": len(existing.get("attempts", [])) + 1,
                 "concepts_total": len(existing.get("concept_order", CONCEPT_PRIORITY)),
+                "concept_number": int(existing.get("concept_index", 0)) + 1,
                 "puzzle": _v2_puzzle_payload(
                     pool_doc,
                     fen=cur.get("fen_current"),
@@ -498,6 +513,15 @@ async def start_diagnostic(
         "total": len(picks),
         "puzzle": _strip_puzzle_solution(picks[0]),
     }
+
+
+async def _remember(user_id: str, session: Dict[str, Any], attempt_doc: Dict[str, Any],
+                    puzzle: Dict[str, Any]) -> None:
+    """Coach memory keeps what this answer proves (introduced, done alone, ...)
+    on the idea's topic. Never raises: see coaching_relationship."""
+    from services.coaching_relationship import diagnostic_answered
+
+    await diagnostic_answered(db, user_id, session, attempt_doc, puzzle.get("themes"))
 
 
 async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: AttemptRequest) -> Dict[str, Any]:
@@ -598,6 +622,10 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         "puzzle_rating": puzzle.get("puzzle_rating"),
         "user_move_san": graded["user_move_san"],
         "solution_san": graded["solution_san"],
+        # What was on the board when they answered, and how long they took:
+        # the first, unaided answer to exactly this position.
+        "fen_shown": fen_current,
+        "elapsed_s": req.elapsed_s,
         "verdict": verdict,
         "step_verdicts": step_verdicts if is_multi else None,
         "cp_loss": graded["cp_loss"],
@@ -685,6 +713,7 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
             {"user_id": user_id, "status": "in_progress"},
             {"$push": {"attempts": attempt_doc}, "$set": base_update},
         )
+        await _remember(user_id, session, attempt_doc, puzzle)
         final_session = await db.diagnostic_sessions.find_one(
             {"user_id": user_id, "status": "in_progress"}, {"_id": 0}
         )
@@ -705,6 +734,10 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
             "explanation": graded["explanation"],
             "cp_loss": graded["cp_loss"],
             "best_move_san": graded["solution_san"],
+        # For the arrow: the same move, from the stored solution line.
+        "best_move_uci": solution_uci if graded["solution_san"] else None,
+        # The one line under the right move: only what a check proved.
+        "why_right": _why_right(fen_current, solution_uci) if graded["solution_san"] else None,
             "concept_progress": {
                 concept: prog_symbols(prog),
                 "tier_after": TIER_RATING.get(prog["tier_current"], 1200),
@@ -731,6 +764,7 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         {"user_id": user_id, "status": "in_progress"},
         {"$push": {"attempts": attempt_doc}, "$set": base_update},
     )
+    await _remember(user_id, session, attempt_doc, puzzle)
     return {
         "status": "in_progress",
         "puzzle_number": len(session.get("attempts", [])) + 1,
@@ -739,12 +773,18 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         "explanation": graded["explanation"],
         "cp_loss": graded["cp_loss"],
         "best_move_san": graded["solution_san"],
+        # For the arrow: the same move, from the stored solution line.
+        "best_move_uci": solution_uci if graded["solution_san"] else None,
+        # The one line under the right move: only what a check proved.
+        "why_right": _why_right(fen_current, solution_uci) if graded["solution_san"] else None,
         "concept_progress": {
             concept: prog_symbols(prog),
             "tier_after": TIER_RATING.get(prog["tier_current"], 1200),
         },
         "adaptive_triggered": adaptive,
         "current_index": len(session.get("attempts", [])) + 2,
+        "concepts_total": len(concept_order),
+        "concept_number": concept_index + 1,
         "puzzle": _v2_puzzle_payload(next_puzzle),
     }
 
@@ -820,6 +860,8 @@ async def record_attempt(
         "user_move_san": req.user_move_san,
         "best_move_san": graded.get("best_move_san"),
         "is_correct": is_correct,
+        "fen_shown": puzzle.get("fen"),
+        "elapsed_s": req.elapsed_s,
         "attempted_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -851,6 +893,8 @@ async def record_attempt(
             "status": "complete",
             "is_correct": is_correct,
             "best_move_san": graded.get("best_move_san"),
+            "best_move_uci": puzzle.get("best_move_uci") if graded.get("best_move_san") else None,
+            "why_right": _why_right(puzzle.get("fen"), puzzle.get("best_move_uci")),
             "diagnosis": diagnosis,
         }
 
@@ -867,6 +911,8 @@ async def record_attempt(
         "status": "in_progress",
         "is_correct": is_correct,
         "best_move_san": graded.get("best_move_san"),
+        "best_move_uci": puzzle.get("best_move_uci") if graded.get("best_move_san") else None,
+        "why_right": _why_right(puzzle.get("fen"), puzzle.get("best_move_uci")),
         "current_index": attempts_so_far + 2,
         "total": len(puzzle_ids),
         "puzzle": _strip_puzzle_solution(next_puzzle) if next_puzzle else None,
@@ -1088,6 +1134,18 @@ async def _first_lesson_rating(user_id: str) -> Optional[int]:
         return None
 
 
+async def _first_lesson_lead(user_id: str) -> Optional[str]:
+    """The kind of position their stated motivation starts with, or None."""
+    from services.onboarding_moments import LEAD_FOR_MOTIVATION
+    try:
+        doc = await db.users.find_one(
+            {"user_id": user_id}, {"_id": 0, "player_motivation": 1}) or {}
+        return LEAD_FOR_MOTIVATION.get(doc.get("player_motivation"))
+    except Exception as exc:
+        logger.warning("[first lesson] no motivation for %s: %s", user_id, exc)
+        return None
+
+
 @router.get("/probe/next")
 async def next_probe_item(
     # Plain `None`, not Query(None). FastAPI infers a query parameter
@@ -1139,11 +1197,15 @@ async def next_probe_item(
         item_id = choose_moment(
             [i.item_id for i in remaining],
             await _probe_attempts_for(user.user_id),
-            await _first_lesson_rating(user.user_id), moments)
+            await _first_lesson_rating(user.user_id), moments,
+            lead=await _first_lesson_lead(user.user_id))
         if item_id is None:
             return {"item": None, "remaining": 0, "message": "nothing left to ask"}
         return {"item": {**public_item(bank[item_id]),
-                         "moment": moments[item_id]["moment"]},
+                         "moment": moments[item_id]["moment"],
+                         # What a "notice" question is about, said above the
+                         # Yes/No; it names the idea, never the answer.
+                         "note": moments[item_id].get("note") or ""},
                 "remaining": len([i for i in remaining if i.item_id in moments])}
 
     # Serve the item belonging to the row we know LEAST about.

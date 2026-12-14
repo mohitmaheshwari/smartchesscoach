@@ -1,10 +1,11 @@
 /**
  * THE FIRST LESSON — /welcome (docs/meet_your_coach_scope.md).
  *
- * A new student meets their coach: hello → what would you change → up to
- * three positions → your real games → reading them → one moment from the
- * first game → one thing to work on. Every step can be skipped, and leaving
- * and coming back lands on the same step.
+ * A new student meets their coach: hello → what would you change → where are
+ * you with chess → up to three positions at that level (or, for someone new
+ * to chess, how the pieces move) → your real games → reading them → one
+ * moment from the first game → one thing to work on. Every step can be
+ * skipped, and leaving and coming back lands on the same step.
  *
  * Rules that outlive this design:
  *  - Connecting an account is never a wall. 32% of sign-ups were lost when it
@@ -21,8 +22,8 @@ import { API } from "@/App";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import { MOTIVATIONS, MOTIVATION_QUESTION } from "@/lib/coachingMotivations";
 import {
-  MOMENTS_PER_LESSON, MOTIVATION_REPLIES, SIGNED_OUT, callApi, clearLesson, isNewSitting,
-  lessonForAccount, lessonFromAccount, latestLesson, loadLesson, openingScene, saveLesson,
+  LEVEL_QUESTION, MOMENTS_PER_LESSON, MOTIVATION_REPLIES, SELF_LEVELS, SIGNED_OUT, callApi, clearLesson,
+  isNewSitting, lessonForAccount, lessonFromAccount, latestLesson, loadLesson, openingScene, saveLesson,
 } from "@/lib/firstLesson";
 import Stage from "@/components/firstLesson/Stage";
 import OpeningBoard from "@/components/firstLesson/OpeningBoard";
@@ -32,10 +33,21 @@ import ReadingScene from "@/components/firstLesson/ReadingScene";
 import DiscoveryScene from "@/components/firstLesson/DiscoveryScene";
 import ObjectiveScene from "@/components/firstLesson/ObjectiveScene";
 import StartScene from "@/components/firstLesson/StartScene";
+import StepsScene from "@/components/firstLesson/StepsScene";
+
+// What the coach says back to the level answer. Each one is what happens next.
+const LEVEL_REPLIES = Object.freeze({
+  learning_moves: "Then we’ll start at the beginning: how the pieces move, right here on the board.",
+  know_rules: "Then I’ll start with easier positions.",
+  plays_regularly: "Then I’ll pick positions at your level.",
+  experienced: "Then I’ll pick positions at your level.",
+});
 
 export default function ActivationHub({ startAt = "welcome" }) {
   const navigate = useNavigate();
-  const cameFrom = useLocation().state?.from || "";
+  const location = useLocation();
+  const cameFrom = location.state?.from || "";
+  const fromDayCard = startAt === "steps" && new URLSearchParams(location.search).has("class");
   const [me, setMe] = useState(null);
   const [lesson, setLesson] = useState(null); // null until we know where to open
   const leaving = useRef(false);
@@ -117,7 +129,7 @@ export default function ActivationHub({ startAt = "welcome" }) {
       keepalive: true,
       body: JSON.stringify({
         player_motivation: lesson.motivation || null,
-        self_assessed_level: level || null,
+        self_assessed_level: level || lesson.level || null,
         detected_rating: lesson.detected?.rating ?? null,
         detected_platform: lesson.detected?.platform ?? null,
       }),
@@ -199,12 +211,81 @@ export default function ActivationHub({ startAt = "welcome" }) {
               type="button"
               className="fl-btn"
               data-testid="why-continue"
-              onClick={() => update({ scene: "moments" })}
+              onClick={() => update({ scene: "level" })}
             >
-              {lesson.motivation ? "Show me a position" : "I’d rather not say"}
+              {lesson.motivation ? "Continue" : "I’d rather not say"}
             </button>
           </div>
         </Stage>
+      );
+
+    case "level":
+      return (
+        <Stage
+          key="level"
+          title={LEVEL_QUESTION}
+          lead="It only decides where I start."
+          testId="scene-level"
+          onSkip={skip}
+          onBack={() => update({ scene: "why" })}
+        >
+          <div className="fl-choices" role="group" aria-label={LEVEL_QUESTION}>
+            {SELF_LEVELS.map((l) => (
+              <button
+                key={l.value}
+                type="button"
+                className="fl-choice"
+                aria-pressed={lesson.level === l.value}
+                data-testid={`hub-level-${l.value}`}
+                onClick={() => {
+                  track(ANALYTICS_EVENTS.ONBOARDING_LEVEL_CHOSEN, { level: l.value });
+                  update({ level: l.value });
+                }}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+          <div aria-live="polite">
+            {lesson.level && (
+              <p className="fl-reply" data-testid="level-reply">{LEVEL_REPLIES[lesson.level]}</p>
+            )}
+          </div>
+          <div className="fl-actions">
+            <button
+              type="button"
+              className="fl-btn"
+              data-testid="level-continue"
+              onClick={async () => {
+                // The first position is chosen from the saved level, so the
+                // level is on the account before that position is asked for.
+                if (lesson.level && lesson.level !== "learning_moves") {
+                  // A slow save must not hold the lesson: after 3s the
+                  // position comes anyway, matched as well as we can.
+                  await Promise.race([
+                    callApi("/settings/profile", lessonForAccount(lesson)).catch(() => {}),
+                    new Promise((r) => { setTimeout(r, 3000); }),
+                  ]);
+                }
+                update({ scene: lesson.level === "learning_moves" ? "steps" : "moments" });
+              }}
+            >
+              {!lesson.level ? "I’d rather not say"
+                : lesson.level === "learning_moves" ? "Teach me the moves" : "Show me a position"}
+            </button>
+          </div>
+        </Stage>
+      );
+
+    case "steps":
+      return (
+        <StepsScene
+          onSkip={skip}
+          // From the day card (?class=): a lesson, not onboarding. Saying
+          // "learning the moves" for a rated student would hide his day.
+          onHome={fromDayCard ? () => navigate("/home")
+            : () => finish("/home", "first_steps", { level: lesson.level || "learning_moves" })}
+        />
       );
 
     case "moments":
@@ -268,6 +349,8 @@ export default function ActivationHub({ startAt = "welcome" }) {
       return (
         <StartScene
           key="start"
+          level={lesson.level}
+          onLearn={(level) => update({ level, scene: "steps" })}
           onStart={(cta, path, level) => {
             track(ANALYTICS_EVENTS.FUNNEL_ACTIVATION_CTA, { cta });
             finish(path, cta, { level });

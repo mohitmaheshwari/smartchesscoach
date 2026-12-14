@@ -84,9 +84,18 @@ def test_a_note_may_quote_a_stored_fact_by_name():
     free = {**ROW, "fen_before": OPEN, "move_uci": "f1c4", "missed_free_piece": True}
     assert p2.moment(free, None, GAME, "m1")["note"] == (
         "There was a piece here you could have taken for nothing.")
+    # The flag alone names nothing (section 24): with no threat on the board
+    # the note is the general line, never "they had just threatened something".
     threat = {**ROW, "fen_before": OPEN, "move_uci": "f1c4", "ignored_opponent_threat": True}
-    assert p2.moment(threat, None, GAME, "m1")["note"] == (
-        "They had just threatened something, and this move let it happen.")
+    assert p2.moment(threat, None, GAME, "m1")["note"] == p2.GENERAL
+
+
+def test_an_ignored_threat_is_named_from_the_board():
+    # 19.Nd6 left the pawn on g2 to the knight on h4 (local made-up game).
+    row = {**ROW, "fen_before": "k2r3r/p4ppp/8/1N1p1b2/1Q1P3n/4B3/PPP2PPP/2KR3R w - - 3 19",
+           "move_uci": "b5d6", "ignored_opponent_threat": True}
+    assert p2.moment(row, None, GAME, "m1")["note"] == (
+        "Their knight on h4 was attacking your pawn on g2, and Nd6 left it there.")
 
 
 def test_a_piece_is_only_said_to_be_taken_when_the_board_shows_it():
@@ -399,3 +408,35 @@ def test_the_example_is_not_asked_about_the_student_s_own_game():
 # -- the gate --------------------------------------------------------------
 def test_the_page_is_behind_the_one_gate():
     assert "progress_2" in PAGE_TWO_SURFACES
+
+
+# -- games on the same day are told apart (tester, 14 Dec, #18) --------------
+def test_games_on_the_same_day_say_which_game():
+    games = [{"game_id": "a", "result": "1-0", "user_color": "white"},
+             {"game_id": "b", "result": "1-0", "user_color": "black"},
+             {"game_id": "c", "result": "0-1", "user_color": "white"}]
+    moments = [{"game_id": "a", "when": "12 November", "words": "your game on 12 November"},
+               {"game_id": "a", "when": "12 November", "words": "your game on 12 November"},
+               {"game_id": "b", "when": "12 November", "words": "your game on 12 November"},
+               {"game_id": "c", "when": "9 November", "words": "your game on 9 November"}]
+    p2.tell_apart(moments, games)
+    assert [m["words"] for m in moments] == [
+        "your win as White on 12 November",
+        "your win as White on 12 November",      # same game, same words
+        "your loss as Black on 12 November",
+        "your game on 9 November",               # alone on its day: unchanged
+    ]
+
+
+def test_same_result_and_colour_add_the_opening():
+    games = [{"game_id": "a", "result": "1-0", "user_color": "white",
+              "opening": "Italian Game: Two Knights"},
+             {"game_id": "b", "result": "1-0", "user_color": "white",
+              "opening": {"name": "Scotch Game"}}]
+    moments = [{"game_id": "a", "when": "12 November", "words": ""},
+               {"game_id": "b", "when": "12 November", "words": ""}]
+    p2.tell_apart(moments, games)
+    assert [m["words"] for m in moments] == [
+        "your win as White in the Italian Game on 12 November",
+        "your win as White in the Scotch Game on 12 November",
+    ]

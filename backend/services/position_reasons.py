@@ -191,3 +191,66 @@ def explain_reply(board: chess.Board, reply: chess.Move, played: chess.Move) -> 
         sq = chess.square_name(reply.to_square)
         return f"Their {piece} takes your {mine} on {sq}."
     return None
+
+
+# ── "notice" questions other than the knight fork ────────────────────────
+# A Yes/No question is only as honest as its "No" positions, so each kind has
+# a proof for "yes" AND an exhaustive proof for "no", from the same search.
+
+def mating_moves(board: chess.Board) -> List[chess.Move]:
+    """Every legal move that is checkmate at once."""
+    out = []
+    for m in board.legal_moves:
+        nxt = board.copy(stack=False)
+        nxt.push(m)
+        if nxt.is_checkmate():
+            out.append(m)
+    return out
+
+
+def free_piece_captures(board: chess.Board) -> List[chess.Move]:
+    """Captures of a knight or bigger that keep at least that piece's whole
+    worth against every reply, recaptures and x-rays included (nets_at_least).
+    Biggest piece first.
+
+    A capture that is also checkmate is left out: the lesson there is the
+    mate, and calling it "free" teaches the wrong idea. It belongs to
+    mating_moves."""
+    from services.caption_facts import PIECE_VALUE_CP
+    mates = set(mating_moves(board))
+    out = []
+    for m in board.legal_moves:
+        if not board.is_capture(m) or board.is_en_passant(m):
+            continue
+        victim = board.piece_at(m.to_square)
+        if victim is None or victim.piece_type in (chess.PAWN, chess.KING):
+            continue
+        if m in mates:
+            continue
+        if nets_at_least(board, m, PIECE_VALUE_CP[victim.piece_type]):
+            out.append(m)
+    return sorted(out, key=lambda m: (-VALUE[board.piece_at(m.to_square).piece_type], m.uci()))
+
+
+def nothing_to_take(board: chess.Board) -> bool:
+    """No capture at all, of a pawn or anything else, keeps even a pawn's worth
+    against every reply. The "No" of "can you take something for free"."""
+    from services.caption_facts import PIECE_VALUE_CP
+    return not any(nets_at_least(board, m, PIECE_VALUE_CP[chess.PAWN])
+                   for m in board.legal_moves if board.is_capture(m))
+
+
+def mate_sentence(board: chess.Board, move: chess.Move) -> str:
+    piece = _name(board.piece_at(move.from_square).piece_type)
+    return f"Your {piece} goes to {chess.square_name(move.to_square)}, and it's checkmate. The king has no way out."
+
+
+def free_piece_sentence(board: chess.Board, move: chess.Move) -> str:
+    piece = _name(board.piece_at(move.from_square).piece_type)
+    victim = _name(board.piece_at(move.to_square).piece_type)
+    sq = chess.square_name(move.to_square)
+    after = board.copy(stack=False)
+    after.push(move)
+    if any(r.to_square == move.to_square for r in after.legal_moves):
+        return f"Your {piece} takes the {victim} on {sq}. Even if they take back, you come out ahead."
+    return f"Your {piece} takes the {victim} on {sq}, and nothing can take it back."

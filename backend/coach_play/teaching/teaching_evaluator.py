@@ -35,6 +35,7 @@ def score_candidate(
     best_eval_cp: int,
     max_eval_drop: int = 150,
     user_rating: int = 1200,
+    gifts_allowed: bool = False,
 ) -> IntentScore:
     """
     Score a single candidate move against a specific teaching intent.
@@ -46,6 +47,10 @@ def score_candidate(
         coach_color: The color the coach is playing
         best_eval_cp: Best engine eval among all candidates (for normalization)
         max_eval_drop: Maximum eval drop for engine quality normalization
+        user_rating: The student's rating, which sets the weight balance
+        gifts_allowed: True only when a teaching mode has explicitly asked the
+            coach to leave a piece loose. Default False: in an ordinary game the
+            coach never hangs material.
 
     Returns:
         IntentScore with full breakdown
@@ -115,16 +120,23 @@ def score_candidate(
         rank_penalty = 0.80 if candidate.eval_rank <= 6 else 0.65
         final *= rank_penalty
 
-    # 8. Hanging piece handling:
-    # - If intent IS hanging_piece_punishment and move hangs a piece: BOOST
-    #   (the whole point — coach deliberately leaves a piece for student to take)
-    # - If intent is NOT hanging_piece_punishment and move hangs a piece: KILL
-    #   (coach shouldn't randomly blunder while trying to teach pins)
+    # 8. A move that hangs a piece is not played unless a mode asked for it.
+    #
+    # This used to BOOST such a move by 1.5 whenever the chosen intent was
+    # HANGING_PIECE_PUNISHMENT — and that intent is the first one tried for the
+    # threat_awareness and coordination clusters (intent_selector.py:27-30,
+    # 42-45), so the coach gave material away in ordinary games. Mohit,
+    # 2026-12-14: "what level is it playing, it's playing dumb games".
+    #
+    # _score_hanging_piece below only ever scores the STUDENT's loose pieces, so
+    # hanging one of the coach's own does nothing for the intent it was credited
+    # to. Nothing in the codebase passes gifts_allowed=True today: a gift is now
+    # something a teaching mode has to ask for explicitly, in writing.
     if candidate.hangs_piece:
-        if intent == TeachingIntent.HANGING_PIECE_PUNISHMENT:
-            final *= 1.5  # Boost — this is exactly what we want
+        if gifts_allowed and intent == TeachingIntent.HANGING_PIECE_PUNISHMENT:
+            final *= 1.5  # A mode asked for a piece to be left loose
         else:
-            final *= 0.0  # Kill — never play a blunder for the wrong reason
+            final *= 0.0  # Never hand over material the student did not earn
 
     return IntentScore(
         intent=intent,
@@ -143,6 +155,7 @@ def score_all_candidates(
     coach_color: chess.Color,
     max_eval_drop: int = 150,
     user_rating: int = 1200,
+    gifts_allowed: bool = False,
 ) -> List[IntentScore]:
     """
     Score all candidates against an intent. Returns scores in same order as candidates.
@@ -153,7 +166,10 @@ def score_all_candidates(
     best_eval = candidates[0].eval_cp  # candidates are sorted best-first
 
     return [
-        score_candidate(board, c, intent, coach_color, best_eval, max_eval_drop, user_rating)
+        score_candidate(
+            board, c, intent, coach_color, best_eval, max_eval_drop, user_rating,
+            gifts_allowed=gifts_allowed,
+        )
         for c in candidates
     ]
 

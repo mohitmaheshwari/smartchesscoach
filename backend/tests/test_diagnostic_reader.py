@@ -275,3 +275,13 @@ def _rebuild():
 
 if __name__ == "__main__":
     _rebuild()
+
+
+def test_a_yes_no_question_counts_under_the_idea_it_asks_about():
+    from types import SimpleNamespace as Item
+    ask = lambda *rows: dr._probe_idea(Item(task="concept_discrimination", row_ids=rows))
+    assert ask("CG-08-01", "CG-24-02") == "fork"
+    assert ask("CG-09-01", "CG-24-02") == "mate_patterns"
+    assert ask("CG-08-25", "CG-24-02") == "piece_safety"
+    # A question about an idea the reader does not know is not called a fork.
+    assert ask("CG-99-99") is None

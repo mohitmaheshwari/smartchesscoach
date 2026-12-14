@@ -34,8 +34,20 @@ from services.position_reasons import (  # noqa: E402
     explain_reply,
     fork_sentence,
     fork_targets,
+    free_piece_captures,
+    free_piece_sentence,
     is_proved_fork,
+    mate_sentence,
+    mating_moves,
+    nothing_to_take,
 )
+
+# What each kind of "notice" question is about, said once above the Yes/No.
+NOTICE_NOTE = {
+    "fork": "A fork is one piece attacking two things at once. You win material when you come out ahead in pieces.",
+    "mate": "Checkmate means the king is attacked and has no way out.",
+    "free": "Free means they can't win it back. A knight, bishop, rook or queen counts; a pawn doesn't.",
+}
 
 BANK = os.path.join(HERE, "data", "probe_items.json")
 OUT = os.path.join(HERE, "data", "onboarding_moments.json")
@@ -44,6 +56,33 @@ OUT = os.path.join(HERE, "data", "onboarding_moments.json")
 def explain_item(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     board = chess.Board(row["fen"])
     task, control = row["task"], row["control_kind"]
+    if task == "concept_discrimination" and "CG-09-01" in row["row_ids"]:
+        # Proved again here, from the board alone: the bank's claim is not
+        # taken on trust. Any mate answers "yes"; the arrow is Lichess's.
+        mates = mating_moves(board)
+        if control == "real":
+            sol = chess.Move.from_uci(row.get("solution_uci") or "0000")
+            if sol not in mates:
+                return None
+            return {"moment": "notice", "kind": "mate", "note": NOTICE_NOTE["mate"],
+                    "why": mate_sentence(board, sol), "move": sol.uci()}
+        if mates:
+            return None
+        return {"moment": "notice", "kind": "mate", "note": NOTICE_NOTE["mate"], "move": "",
+                "why": "None of your moves here is checkmate. Every check leaves the king a way out."
+                if any(board.gives_check(m) for m in board.legal_moves)
+                else "None of your moves here is checkmate."}
+    if task == "concept_discrimination" and "CG-08-25" in row["row_ids"]:
+        if control == "real":
+            sol = chess.Move.from_uci(row.get("solution_uci") or "0000")
+            if sol not in free_piece_captures(board):
+                return None
+            return {"moment": "notice", "kind": "free", "note": NOTICE_NOTE["free"],
+                    "why": free_piece_sentence(board, sol), "move": sol.uci()}
+        if not nothing_to_take(board):
+            return None
+        return {"moment": "notice", "kind": "free", "note": NOTICE_NOTE["free"], "move": "",
+                "why": "Everything you could take here, they win back."}
     if task == "concept_discrimination":
         knight_moves = [m for m in board.legal_moves
                         if board.piece_type_at(m.from_square) == chess.KNIGHT]
@@ -51,11 +90,12 @@ def explain_item(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if control == "real":
             if len(forks) != 1:
                 return None
-            return {"moment": "notice", "why": fork_sentence(board, forks[0]), "move": forks[0].uci()}
+            return {"moment": "notice", "kind": "fork", "note": NOTICE_NOTE["fork"],
+                    "why": fork_sentence(board, forks[0]), "move": forks[0].uci()}
         loose = [m for m in knight_moves if len(fork_targets(board, m)) >= 2]
         if not knight_moves or loose:
             return None
-        return {"moment": "notice", "move": "",
+        return {"moment": "notice", "kind": "fork", "note": NOTICE_NOTE["fork"], "move": "",
                 "why": "None of your knight moves here attacks two pieces worth winning at once."}
     if task == "board_move":
         move = chess.Move.from_uci(row["accept"][0])

@@ -47,6 +47,7 @@ import json
 import logging
 import os
 import random
+import re
 import statistics
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -966,10 +967,13 @@ def build_file(
 # --------------------------------------------------------------------------
 # Reading and writing
 # --------------------------------------------------------------------------
+# `opening` too: is_variant_game reads the pgn OR the opening label ("Racing
+# Kings - None"), and the label is the one a game without a variant header has.
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "played_at_utc": 1, "result": 1, "user_color": 1,
-                "is_analyzed": 1, "user_rating": 1, "user_rating_at_time": 1,
+                "is_analyzed": 1, "user_rating": 1, "user_rating_at_time": 1, "opening": 1,
                 "white_rating": 1, "black_rating": 1, "pgn": 1, "platform": 1,
-                "platform_game_id": 1, "url": 1, "termination": 1, "game_outcome": 1}
+                "platform_game_id": 1, "url": 1, "termination": 1, "game_outcome": 1,
+                "rated": 1}
 
 # What the student is officially working on (services/focus_bridge.py owns it).
 FOCUS_COLLECTION = "user_active_focus"
@@ -1346,7 +1350,7 @@ async def build_and_store(db, user_id: str) -> Dict[str, Any]:
 # the reads the two lines need run, and the answer is kept until his games change.
 LINES_COLLECTION = "home_coach_lines"
 _LINE_GAME_FIELDS = {"_id": 0, "game_id": 1, "played_at_utc": 1, "result": 1, "user_color": 1,
-                     "is_analyzed": 1, "pgn": 1, "platform": 1, "platform_game_id": 1, "url": 1,
+                     "is_analyzed": 1, "pgn": 1, "opening": 1, "platform": 1, "platform_game_id": 1, "url": 1,
                      "termination": 1, "game_outcome": 1}
 
 
@@ -1850,3 +1854,58 @@ def payload(doc: Optional[Mapping[str, Any]], recent: Sequence[Mapping[str, Any]
         "clock_advice": doc.get("clock_advice"),
         "source": doc.get("source"),
     }
+
+
+# ---------------------------------------------------------------------------
+# A stored file holds game ids from when it was built
+# ---------------------------------------------------------------------------
+_GAME_URL = re.compile(r"^/game/([^/?#]+)")
+
+
+def _url_game(url: Any) -> Optional[str]:
+    found = _GAME_URL.match(str(url or ""))
+    return found.group(1) if found else None
+
+
+async def without_variant_games(db, out: Dict[str, Any]) -> Dict[str, Any]:
+    """The served file with every moment, link and last game from a variant
+    game taken out, checked again now by standard_chess (the one rule). A
+    file built before the check, or from a game whose pgn has no variant
+    header, can still hold one (tester, 14 Dec: the plan's "find" item and so
+    Home 3's FIX card opened a Racing Kings game). The stored file is not
+    changed; the next build reads the games with the check."""
+    from services.standard_chess import variant_ids
+
+    plan = out.get("plan") or {}
+    steps = plan.get("steps") or []
+    last = out.get("last_game") or {}
+    ids = {last.get("game_id")}
+    for step in steps:
+        work = step.get("work") or {}
+        ids.update(i.get("game_id") for i in work.get("find") or [])
+        ids.update(i.get("source_game_id") for i in work.get("play") or [])
+        ids.add(_url_game(step.get("review_url")))
+    try:
+        bad = await variant_ids(db, ids)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coach file: variant check failed (%s)", str(exc)[:120])
+        return out
+    if not bad:
+        return out
+    clean_steps = []
+    for step in steps:
+        step = dict(step)
+        work = dict(step.get("work") or {})
+        if work:
+            if "find" in work:
+                work["find"] = [i for i in work["find"] or [] if str(i.get("game_id")) not in bad]
+            if "play" in work:
+                work["play"] = [i for i in work["play"] or [] if str(i.get("source_game_id")) not in bad]
+            step["work"] = work
+        if _url_game(step.get("review_url")) in bad:
+            step["review_url"] = None
+        clean_steps.append(step)
+    out = dict(out, plan=dict(plan, steps=clean_steps))
+    if str(last.get("game_id")) in bad:
+        out["last_game"] = None
+    return out
