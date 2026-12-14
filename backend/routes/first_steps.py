@@ -65,20 +65,39 @@ async def first_steps_home(user: User = Depends(get_current_user)):
 @router.post("/start")
 async def first_steps_start(payload: Dict[str, Any] = Body(default={}),
                             user: User = Depends(get_current_user)):
-    """The open lesson if there is one, else the next class not yet passed."""
+    """The open lesson if there is one, else the next class not yet passed.
+
+    `class_id`: open that class instead (the day card's curriculum pick: a
+    rated student starts at the thinking habits, not at the rook). With
+    `recall`, only the class's recall item: the day card's look back."""
     sessions = await _sessions(user.user_id)
     open_ = _open(sessions)
-    if open_:
-        return ac._session_view(open_)
-    passed = ac._passed(sessions)
-    cls = fs.next_class(FIRST_LEVEL, passed)
-    if cls is None:
-        raise HTTPException(409, "You have done every lesson. Time for real games!")
-    refs = [{"owner": cls["id"], "item_id": i["id"], "part": i["part"]}
-            for i in cls["items"] if not i.get("recall_only")]
+    wanted = payload.get("class_id")
+    recall = bool(payload.get("recall"))
+    if wanted is not None:
+        cls = fs.class_by_id(str(wanted))
+        if cls is None:
+            raise HTTPException(404, "There is no such lesson.")
+        kind = "recall" if recall else "class"
+        if open_ and open_.get("class_id") == cls["id"] and open_.get("kind") == kind:
+            return ac._session_view(open_)
+        if recall and not cls.get("recall"):
+            raise HTTPException(409, "This lesson has nothing to look back at.")
+    else:
+        if open_:
+            return ac._session_view(open_)
+        cls = fs.next_class(FIRST_LEVEL, ac._passed(sessions))
+        if cls is None:
+            raise HTTPException(409, "You have done every lesson. Time for real games!")
+        recall = False
+    if recall:
+        refs = [{"owner": cls["id"], "item_id": cls["recall"], "part": "Look back"}]
+    else:
+        refs = [{"owner": cls["id"], "item_id": i["id"], "part": i["part"]}
+                for i in cls["items"] if not i.get("recall_only")]
     session = {"session_id": svc.new_id("cls"), "student_id": None, "user_id": user.user_id,
-               "self_serve": True, "kind": "class", "class_id": cls["id"], "title": cls["title"],
-               "items": refs, "index": 0, "item_state": {}, "mistakes": {}, "stars": 0,
+               "self_serve": True, "kind": "recall" if recall else "class", "class_id": cls["id"],
+               "title": cls["title"], "items": refs, "index": 0, "item_state": {}, "mistakes": {}, "stars": 0,
                "started_at": ac._now(), "content_version": fs.load_content().get("schema_version")}
     await ac.db[fs.SESSIONS].insert_one(dict(session))
     return ac._session_view(session)
@@ -110,6 +129,10 @@ async def first_steps_next(payload: Dict[str, Any] = Body(...),
 
 async def _finish(session: Dict[str, Any]) -> Dict[str, Any]:
     """Close the class and say, to the student, what it showed."""
+    from services import curriculum_map as cm
+
+    if session.get("kind") == "recall":
+        return await _finish_recall(session)
     states = session["item_state"]
     cls = fs.class_by_id(session["class_id"])
     passed = ac.class_passed(session)
@@ -125,10 +148,33 @@ async def _finish(session: Dict[str, Any]) -> Dict[str, Any]:
     summary = {"say": say, "passed": passed, "steps": len(played),
                "first_try": sum(1 for r in played if (states.get(r["item_id"]) or {}).get("clean")),
                "next": nxt["title"] if nxt else None,
+               # So "Next" and "Do it again" open THIS order's next class, not
+               # the first unpassed one from the rook.
+               "next_id": nxt["id"] if nxt else None,
                "all_done": passed and not later,
                "rule": cls.get("rule")}
     update = {"finished_at": ac._now(), "index": len(session["items"]), "passed": passed,
               "summary": summary}
     await ac.db[fs.SESSIONS].update_one({"session_id": session["session_id"]}, {"$set": update})
     session.update(update)
+    await cm.record_class_step(ac.db, session["user_id"], session)
+    return ac._session_view(session)
+
+
+async def _finish_recall(session: Dict[str, Any]) -> Dict[str, Any]:
+    """Close a look back: one position from a class learned before."""
+    from services import curriculum_map as cm
+
+    cls = fs.class_by_id(session["class_id"])
+    right = cm.recall_right(session)
+    # Only what this one answer showed: a look back can be opened by link
+    # without the class ever having been passed.
+    say = ("Right first time." if right
+           else "Not this time. Here is the rule to keep in mind.")
+    summary = {"say": say, "passed": right, "steps": 1, "first_try": 1 if right else 0,
+               "next": None, "next_id": None, "all_done": False, "rule": cls.get("rule")}
+    update = {"finished_at": ac._now(), "index": len(session["items"]), "passed": right, "summary": summary}
+    await ac.db[fs.SESSIONS].update_one({"session_id": session["session_id"]}, {"$set": update})
+    session.update(update)
+    await cm.record_class_step(ac.db, session["user_id"], session)
     return ac._session_view(session)

@@ -4,7 +4,10 @@ One map over lessons that already exist, not a new curriculum:
   - the tactic ladder, data/daily_themes.json (32 ideas; level = the theme's
     typical Lichess puzzle rating; prerequisites = its DRAFT "after" block);
   - the Engine 2 skill tree, data/coaching/skill_tree.json (openings, endgames,
-    traps; level = rating_min..rating_max; its own prerequisites).
+    traps; level = rating_min..rating_max; its own prerequisites);
+  - First Steps, data/first_steps_classes.json (13 classes graded by the rules
+    of chess: how the pieces move, then five thinking habits). The "basics"
+    family, under the ladder: a beginner's NEW pick when the ladder has none.
 
 Where a player stands on each idea uses the existing StudentState vocabulary
 (services/personal_curriculum.py), read from evidence that is already stored:
@@ -18,7 +21,7 @@ tried counts as doing it alone: the answer is revealed with every verdict
 is not independent. The theme drill names the idea, so "alone" here means
 "alone, when told which idea to look for"; recall is checked days later.
 
-Ids: "theme:<ladder key>", "skill:<skill_tree id>". The coach-memory topic key
+Ids: "theme:<ladder key>", "skill:<skill_tree id>", "steps:<class id>". The coach-memory topic key
 is "lesson:" + id (agreed with the coach-memory window, 14 Dec 2026).
 
 Pure functions take everything they need, so the rules are unit-tested
@@ -67,7 +70,31 @@ REASONS = {
     "in_games": "This idea has come up in your own games.",
     "level": "A good next idea at your level.",
 }
-REASON_ORDER = ("next_step", "opening", "in_games", "level")
+REASON_ORDER = ("next_step", "focus", "opening", "in_games", "level")
+
+# First Steps classes: the same reasons, in a class's words. The day card puts
+# the class's own rule after these, so "level" says nothing of its own: the
+# rule is why it is next (coordinator, 14 Dec: no "at your level").
+BASICS_REASONS = {
+    "continue": "Let's finish this one.",
+    "next_step": "You passed \u201c{prereq}\u201d. This builds on it.",
+    "focus": "This is part of what we are working on: {objective}.",
+    "level": "",
+}
+# Thinking habits are taught up to this rating and presumed known above it,
+# unless his own coaching says otherwise (HABIT_FOR_TOPIC). A STARTING PICK,
+# not a measured number: the same ceiling as the skill tree's lowest ideas.
+BASICS_HABITS_HIGH = 1199
+# A habit his objective or a watched topic is about is taught whatever his
+# rating (coordinator, 14 Dec). Topic keys as coaching_objective and coaching
+# topics use them; coaching_relationship.same_topic folds fork/pin/skewer into
+# missed_tactic and opponent_threats into king_safety first.
+HABIT_FOR_TOPIC = {
+    "piece_safety": "steps:loose_pieces",
+    "missed_tactic": "steps:captures",
+    "king_safety": "steps:threats",
+    "opening_knowledge": "steps:opening_basics",
+}
 
 
 # --------------------------------------------------------------------------
@@ -84,6 +111,7 @@ class Idea:
     after: Tuple[str, ...]
     teachable: bool
     order: int             # position on the ladder / in the tree, for stable ties
+    lookable: bool = True  # has something to look back with (a class needs a recall item)
 
 
 def _skill_tree() -> Dict[str, dict]:
@@ -97,10 +125,18 @@ def _ladder() -> Tuple[List[dict], Dict[str, List[str]]]:
     return raw["themes"], after
 
 
+def _first_steps() -> List[dict]:
+    raw = json.loads((DATA / "first_steps_classes.json").read_text(encoding="utf-8"))
+    return sorted(raw["classes"], key=lambda c: c["order"])
+
+
 def build_map(themes: Sequence[Mapping[str, Any]], theme_after: Mapping[str, Sequence[str]],
-              skills: Mapping[str, Mapping[str, Any]]) -> Dict[str, Idea]:
-    """id -> Idea, ladder first, then the tree. A ladder prerequisite written
-    'skill:<id>' points at the tree; a bare key points at the ladder."""
+              skills: Mapping[str, Mapping[str, Any]],
+              classes: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Idea]:
+    """id -> Idea, ladder first, then the tree, then First Steps. A ladder
+    prerequisite written 'skill:<id>' or 'steps:<id>' points there; a bare key
+    points at the ladder. Each class follows the one before it in the
+    authors' order; the first habit follows the last rules class."""
     out: Dict[str, Idea] = {}
     for i, row in enumerate(themes):
         pre = tuple(p if ":" in p else f"theme:{p}" for p in theme_after.get(row["key"], ()))
@@ -114,6 +150,15 @@ def build_map(themes: Sequence[Mapping[str, Any]], theme_after: Mapping[str, Seq
             high=int(node.get("rating_max") or 9999),
             after=tuple(f"skill:{p}" for p in node.get("prerequisites") or ()),
             teachable=node.get("kind") in TEACHABLE_SKILL_KINDS, order=1000 + j)
+    prev = None
+    for c in classes:
+        habit = bool(c.get("stage"))
+        out[f"steps:{c['id']}"] = Idea(
+            id=f"steps:{c['id']}", family="basics", kind="habit" if habit else "rules",
+            title=str(c["title"]), low=0, high=BASICS_HABITS_HIGH if habit else 0,
+            after=(prev,) if prev else (), teachable=True, order=2000 + int(c["order"]),
+            lookable=bool(c.get("recall")))
+        prev = f"steps:{c['id']}"
     return out
 
 
@@ -123,7 +168,7 @@ _MAP: Dict[str, Idea] = {}
 def curriculum_map() -> Dict[str, Idea]:
     if not _MAP:
         themes, after = _ladder()
-        _MAP.update(build_map(themes, after, _skill_tree()))
+        _MAP.update(build_map(themes, after, _skill_tree(), _first_steps()))
     return _MAP
 
 
@@ -206,49 +251,125 @@ def standing_from_skill(learned: bool, seen: int) -> IdeaStanding:
     return IdeaStanding(state=StudentState.LEARNING if seen else StudentState.NEW)
 
 
+def _aware(at: Any) -> Optional[datetime]:
+    if not isinstance(at, datetime):
+        return None
+    from datetime import timezone
+
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def recall_right(session: Mapping[str, Any]) -> bool:
+    """A look back at a class: its one recall item, right first time."""
+    states = session.get("item_state") or {}
+    return any((st or {}).get("clean") and not (st or {}).get("revealed") for st in states.values())
+
+
+def standing_from_sessions(sessions: Iterable[Mapping[str, Any]]) -> IdeaStanding:
+    """One First Steps class's standing, from his self-serve sessions of it
+    (academy_class_sessions; kind "class" or "recall").
+
+    A passed class is "can do it alone": every check item solved without being
+    shown the answer (routes/academy.class_passed). Started or failed is
+    "learning". A look back is a recall session: right first time at least
+    RECALL_AFTER after the pass makes it reliable; the latest look back
+    being wrong means it slipped."""
+    rows = sorted((r for r in sessions if _aware(r.get("started_at"))), key=lambda r: _aware(r["started_at"]))
+    s = IdeaStanding()
+    days_before_alone: set = set()
+    for r in rows:
+        started, finished = _aware(r["started_at"]), _aware(r.get("finished_at"))
+        s.first_practised = s.first_practised or started
+        s.last_practised = max(d for d in (s.last_practised, started, finished) if d)
+        if r.get("kind") == "class":
+            if s.established_at is None:
+                days_before_alone.add(started.date())
+                if r.get("passed") and finished:
+                    s.established_at = finished
+        elif r.get("kind") == "recall" and finished and s.established_at is not None:
+            ok = recall_right(r)
+            if ok and finished - s.established_at >= RECALL_AFTER:
+                s.recalled = True
+            s.needs_reinforcement = not ok
+    s.practice_days = len(days_before_alone)
+    if s.established_at is not None:
+        s.state = StudentState.RELIABLE if s.recalled else StudentState.CAN_DO_ALONE
+    elif rows:
+        s.state = StudentState.LEARNING
+    return s
+
+
 # --------------------------------------------------------------------------
 # The NEW rule
 # --------------------------------------------------------------------------
-def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int) -> bool:
+def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int,
+              new_to_chess: bool = False, focus: Iterable[str] = ()) -> bool:
     """Far below his level and nothing says otherwise: counted as known for
-    prerequisites only (never shown to him as something he has done)."""
+    prerequisites only (never shown to him as something he has done).
+
+    First Steps: the rules classes are presumed known by anyone who did not
+    tell us they are new to chess (a rated player finishes games); a habit is
+    presumed above BASICS_HABITS_HIGH unless his own coaching is about it."""
     if standing and standing.state in IN_PROGRESS:
         return False
     if idea.family == "tactic":
         return idea.high < rating - FLOOR_BELOW
+    if idea.family == "basics":
+        if idea.kind == "rules":
+            return not new_to_chess
+        return idea.id not in set(focus) and idea.high < rating
     return idea.high < rating
 
 
-def _met(pid: str, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int) -> bool:
+def _met(pid: str, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
+         new_to_chess: bool = False, focus: Iterable[str] = ()) -> bool:
     st = standings.get(pid)
     if st and st.established:
         return True
     idea = ideas.get(pid)
-    return idea is not None and _presumed(idea, st, rating)
+    return idea is not None and _presumed(idea, st, rating, new_to_chess, focus)
 
 
-def _in_window(idea: Idea, rating: int) -> bool:
+def _in_window(idea: Idea, rating: int, focus: Iterable[str] = ()) -> bool:
     if idea.family == "tactic":
         return rating - FLOOR_BELOW <= idea.low <= rating + CEILING_ABOVE
+    if idea.family == "basics":
+        return idea.kind == "rules" or idea.id in set(focus) or idea.low <= rating <= idea.high
     return idea.low <= rating <= idea.high
 
 
 def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
-                family: Optional[str] = None, skip: Iterable[str] = ()) -> List[Idea]:
-    """Not yet established, prerequisites in place, at his level, teachable."""
-    skip = set(skip)
+                family: Optional[str] = None, skip: Iterable[str] = (),
+                new_to_chess: bool = False, focus: Iterable[str] = ()) -> List[Idea]:
+    """Not yet established, prerequisites in place, at his level, teachable.
+    `new_to_chess`: he told us so and has no rating. `focus`: the habits his
+    objective or a watched topic is about (habits_in_focus)."""
+    skip, focus = set(skip), set(focus)
     out = []
     for idea in ideas.values():
         if (family and idea.family != family) or idea.id in skip:
             continue
         st = standings.get(idea.id)
-        if not idea.teachable or (st and st.established) or not _in_window(idea, rating):
+        if not idea.teachable or (st and st.established) or not _in_window(idea, rating, focus):
             continue
-        if _presumed(idea, st, rating):
+        if _presumed(idea, st, rating, new_to_chess, focus):
             continue
-        if all(_met(p, ideas, standings, rating) for p in idea.after):
+        if all(_met(p, ideas, standings, rating, new_to_chess, focus) for p in idea.after):
             out.append(idea)
     return out
+
+
+def habits_in_focus(objective_key: Optional[str], watched: Iterable[str] = ()) -> frozenset:
+    """The First Steps habits his own coaching is about: the active
+    objective's topic and every watched topic, by HABIT_FOR_TOPIC."""
+    from services.coaching_relationship import same_topic
+
+    out = set()
+    for key in [objective_key, *watched]:
+        for topic, habit in HABIT_FOR_TOPIC.items():
+            if key and same_topic(key, topic):
+                out.add(habit)
+    return frozenset(out)
 
 
 def _payload(idea: Idea, standing: Optional[IdeaStanding], code: str, ideas: Mapping[str, Idea],
@@ -257,7 +378,8 @@ def _payload(idea: Idea, standing: Optional[IdeaStanding], code: str, ideas: Map
         "id": idea.id, "topic_key": f"lesson:{idea.id}", "family": idea.family, "kind": idea.kind,
         "title": idea.title, "level": idea.low,
         "state": (standing.state if standing else StudentState.NEW).value,
-        "reason_code": code, "reason_text": REASONS[code].format(**words),
+        "reason_code": code,
+        "reason_text": (BASICS_REASONS if idea.family == "basics" else REASONS)[code].format(**words),
         "after": [ideas[p].title for p in idea.after if p in ideas],
     }
 
@@ -265,7 +387,9 @@ def _payload(idea: Idea, standing: Optional[IdeaStanding], code: str, ideas: Map
 def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int, *,
              now: datetime, family_order: Sequence[str] = ("tactic", "knowledge"),
              opening_ideas: Optional[Mapping[str, str]] = None,
-             missed: Sequence[str] = (), skip: Iterable[str] = ()) -> Optional[Dict[str, Any]]:
+             missed: Sequence[str] = (), skip: Iterable[str] = (),
+             new_to_chess: bool = False, focus: Iterable[str] = (),
+             objective: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The next new idea for this player, and why. None only when the map has
     nothing at all for him.
 
@@ -273,17 +397,21 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
     for the idea is in (from the prepared teaching game). `missed`: idea ids
     his games show him missing (idea_knowledge.to_teach), most missed first.
     `skip`: ideas not to offer today (a skill-tree lesson already opened: those
-    lessons record no completion of their own, so they would repeat forever)."""
+    lessons record no completion of their own, so they would repeat forever).
+    `new_to_chess`, `focus`: see ready_ideas. `objective`: the objective's
+    name in his words, for the "focus" reason."""
     opening_ideas = opening_ideas or {}
     missed_set = set(missed)
+    focus = frozenset(focus)
     for family in family_order:
         picked = _continue(ideas, standings, rating, family)
         if picked:
             return picked
-        ready = ready_ideas(ideas, standings, rating, family, skip)
+        ready = ready_ideas(ideas, standings, rating, family, skip, new_to_chess, focus)
         if not ready:
             continue
-        ranked = sorted((_reason(i, ideas, standings, now, opening_ideas, missed_set) + (i,) for i in ready),
+        ranked = sorted((_reason(i, ideas, standings, now, opening_ideas, missed_set, focus, objective) + (i,)
+                         for i in ready),
                         key=lambda r: (REASON_ORDER.index(r[0]), r[2].low, r[2].order))
         code, words, idea = ranked[0]
         return _payload(idea, standings.get(idea.id), code, ideas, **words)
@@ -291,13 +419,17 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
 
 
 def _reason(idea: Idea, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
-            opening_ideas: Mapping[str, str], missed: set) -> Tuple[str, Dict[str, str]]:
+            opening_ideas: Mapping[str, str], missed: set, focus: Iterable[str] = (),
+            objective: Optional[str] = None) -> Tuple[str, Dict[str, str]]:
     fresh = [p for p in idea.after
              if (st := standings.get(p)) and st.established and st.established_at
              and now - st.established_at <= NEXT_STEP_WINDOW]
     if fresh:
         latest = max(fresh, key=lambda p: standings[p].established_at)
-        return "next_step", {"prereq": _lower(ideas[latest].title)}
+        prereq = ideas[latest].title if idea.family == "basics" else _lower(ideas[latest].title)
+        return "next_step", {"prereq": prereq}
+    if idea.id in set(focus) and objective:
+        return "focus", {"objective": _lower(objective)}
     if idea.id in opening_ideas:
         return "opening", {"opening": opening_ideas[idea.id]}
     if idea.id in missed:
@@ -316,7 +448,8 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
         return None
     _, idea = max(started, key=lambda t: t[0])
     st = standings[idea.id]
-    if st.practice_days < STALL_DAYS:
+    if st.practice_days < STALL_DAYS or family == "basics":
+        # A class is the same steps again, with help: no other medium to try.
         return _payload(idea, st, "continue", ideas)
     for p in idea.after:
         pre = ideas.get(p)
@@ -336,6 +469,9 @@ def _lower(title: str) -> str:
 # LOOK_BACK_DAYS, kept so the schedule students know does not move).
 LOOK_BACK_DAYS = (3, 10)
 LOOKABLE = (StudentState.CAN_DO_WITH_HELP, StudentState.CAN_DO_ALONE, StudentState.RELIABLE)
+# Families the curriculum looks back on (a class with its recall item; the
+# skill tree's lessons keep their own schedule).
+LOOKED_BACK = ("tactic", "basics")
 
 
 def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional[date]:
@@ -379,7 +515,7 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
     due = []
     for iid, st in standings.items():
         idea = ideas.get(iid)
-        if not idea or idea.family != "tactic":
+        if not idea or idea.family not in LOOKED_BACK or not idea.lookable:
             continue
         done = looks.get(iid) or ()
         if done and max(done) == today:
@@ -404,7 +540,7 @@ def all_due_topics(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandi
     look_back_due_date (the day card shows one of them a day)."""
     out = []
     for iid, st in standings.items():
-        if iid not in ideas or ideas[iid].family != "tactic":
+        if iid not in ideas or ideas[iid].family not in LOOKED_BACK or not ideas[iid].lookable:
             continue
         done = looks.get(iid) or ()
         if done and max(done) == today:
@@ -499,16 +635,24 @@ def skill_learned(learning: Mapping[str, Any], skill_id: str) -> Tuple[bool, int
 
 def build_standings(ideas: Mapping[str, Idea], attempts: Iterable[Mapping[str, Any]],
                     study_ideas: Mapping[str, str], games_rec: Mapping[str, Mapping[str, Any]],
-                    learning: Mapping[str, Any]) -> Dict[str, IdeaStanding]:
+                    learning: Mapping[str, Any],
+                    class_sessions: Iterable[Mapping[str, Any]] = ()) -> Dict[str, IdeaStanding]:
     by_idea: Dict[str, List[Mapping[str, Any]]] = {}
     for a in attempts:
         iid = idea_for_topic(a.get("topic"), study_ideas)
         if iid in ideas:
             row = {**a, "assisted": True} if is_assisted(a.get("topic")) else a
             by_idea.setdefault(iid, []).append(row)
+    by_class: Dict[str, List[Mapping[str, Any]]] = {}
+    for r in class_sessions:
+        if r.get("class_id") and r.get("kind") in ("class", "recall"):
+            by_class.setdefault(f"steps:{r['class_id']}", []).append(r)
     out: Dict[str, IdeaStanding] = {}
     for iid, idea in ideas.items():
-        if idea.family == "tactic":
+        if idea.family == "basics":
+            if iid in by_class:
+                out[iid] = standing_from_sessions(by_class[iid])
+        elif idea.family == "tactic":
             key = iid.split(":", 1)[1]
             if iid in by_idea or key in games_rec:
                 out[iid] = standing_from_attempts(by_idea.get(iid, ()), games_rec.get(key))
@@ -537,7 +681,21 @@ async def load_standings(db, user_id: str, games_rec: Mapping[str, Mapping[str, 
             from datetime import timezone
 
             a["at"] = a["at"].replace(tzinfo=timezone.utc)
-    return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {})
+    return build_standings(curriculum_map(), attempts, study_ideas, games_rec, mem.get("learning") or {},
+                           await class_sessions(db, user_id))
+
+
+CLASS_SESSIONS_READ = 500
+
+
+async def class_sessions(db, user_id: str) -> List[Dict[str, Any]]:
+    """His own First Steps sessions (indexed on user_id, started_at)."""
+    from services import first_steps as fs
+
+    return await db[fs.SESSIONS].find(
+        {"user_id": user_id, "self_serve": True},
+        {"_id": 0, "session_id": 1, "kind": 1, "class_id": 1, "passed": 1, "started_at": 1,
+         "finished_at": 1, "item_state": 1}).sort("started_at", 1).limit(CLASS_SESSIONS_READ).to_list(None)
 
 
 # --------------------------------------------------------------------------
@@ -651,4 +809,52 @@ async def record_skill_step(db, user_id: str, skill_id: str, outcome: str, first
         return steps
     except Exception:
         logging.getLogger(__name__).exception("skill step not recorded for %s", user_id)
+        return []
+
+
+def class_steps(earlier: Sequence[Mapping[str, Any]], session: Mapping[str, Any]) -> List[str]:
+    """Learning steps one finished First Steps session proves, given his
+    EARLIER finished sessions of the same class.
+
+      introduced           - his first session of this class ever
+      shown_independently  - the class passed (check items solved, no answer shown)
+      practised_with_help  - finished without passing, or a look back that
+                             was not right first time
+      recalled             - a look back right first time at least
+                             RECALL_AFTER after the pass
+    """
+    steps = [] if earlier else ["introduced"]
+    before = standing_from_sessions(earlier)
+    if session.get("kind") == "recall":
+        finished = _aware(session.get("finished_at"))
+        if (recall_right(session) and before.established_at is not None and finished
+                and finished - before.established_at >= RECALL_AFTER):
+            return steps + ["recalled"]
+        return steps + ["practised_with_help"]
+    if session.get("passed") and before.established_at is None:
+        return steps + ["shown_independently"]
+    return steps + ["practised_with_help"]
+
+
+async def record_class_step(db, user_id: str, session: Mapping[str, Any]) -> List[str]:
+    """Write one finished First Steps session's learning steps to coach
+    memory, with the session as the proof. Never raises."""
+    import logging
+
+    try:
+        from services import coaching_relationship as cr
+
+        idea_id = f"steps:{session.get('class_id')}"
+        if idea_id not in curriculum_map():
+            return []
+        earlier = [r for r in await class_sessions(db, user_id)
+                   if r.get("class_id") == session.get("class_id") and r.get("finished_at")
+                   and r.get("session_id") != session.get("session_id")]
+        steps = class_steps(earlier, session)
+        ref = {"kind": "learning_session", "id": str(session.get("session_id"))}
+        for step in steps:
+            await cr.record_once(db, user_id, f"lesson:{idea_id}", step, "first_steps", ref=ref)
+        return steps
+    except Exception:
+        logging.getLogger(__name__).exception("class step not recorded for %s", user_id)
         return []

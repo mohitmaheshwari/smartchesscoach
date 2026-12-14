@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import LichessBoard from "@/components/LichessBoard";
 import useStepsLesson from "@/components/firstSteps/useStepsLesson";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
@@ -12,34 +13,42 @@ const api = (path, body) => callApi(`/first-steps/${path}`, body);
  * on the board, one class at a time (services/first_steps.py, the same classes
  * an academy child takes). Every answer is judged on the server by the rules
  * of chess. No puzzles that assume they can already play.
+ *
+ * `?class=<id>` opens that class (the day card's pick: a rated student starts
+ * at the thinking habits, not at the rook); `&recall=1` opens only its look
+ * back. Without them the server picks the next class from the start.
  */
 export default function StepsScene({ onSkip, onHome }) {
+  const params = new URLSearchParams(useLocation().search || "");
   const [view, setView] = useState(null);
   const [done, setDone] = useState(null);
   const [error, setError] = useState("");
+  const asked = params.get("class");
+  const recall = params.get("recall") === "1";
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (classId = asked, isRecall = recall) => {
     setError("");
     try {
       setDone(null);
-      setView(await api("start", {}));
+      setView(await api("start", classId ? { class_id: classId, recall: isRecall } : {}));
     } catch (e) {
       setError(e.message || "I couldn’t set up the board. Please try again.");
     }
-  }, []);
+  }, [asked, recall]);
   useEffect(() => { start(); }, [start]);
 
   if (error) {
     return (
       <Stage key="steps-error" title="One moment…" lead={error} testId="scene-steps" onSkip={onSkip}>
         <div className="fl-actions">
-          <button type="button" className="fl-btn" onClick={start} data-testid="steps-retry">Try again</button>
+          <button type="button" className="fl-btn" onClick={() => start()} data-testid="steps-retry">Try again</button>
         </div>
       </Stage>
     );
   }
   if (done) {
-    return <StepsDone view={done} onNext={start} onHome={onHome} />;
+    // The next class in the order, or this one again: never back to the rook.
+    return <StepsDone view={done} onNext={() => start(done.summary?.next_id || undefined, false)} onHome={onHome} />;
   }
   if (!view?.current) {
     return <Stage key="steps-loading" title="One moment…" lead="I’m setting up the board." testId="scene-steps" onSkip={onSkip} />;

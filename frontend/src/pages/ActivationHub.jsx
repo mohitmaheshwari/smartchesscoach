@@ -45,7 +45,9 @@ const LEVEL_REPLIES = Object.freeze({
 
 export default function ActivationHub({ startAt = "welcome" }) {
   const navigate = useNavigate();
-  const cameFrom = useLocation().state?.from || "";
+  const location = useLocation();
+  const cameFrom = location.state?.from || "";
+  const fromDayCard = startAt === "steps" && new URLSearchParams(location.search).has("class");
   const [me, setMe] = useState(null);
   const [lesson, setLesson] = useState(null); // null until we know where to open
   const leaving = useRef(false);
@@ -279,7 +281,10 @@ export default function ActivationHub({ startAt = "welcome" }) {
       return (
         <StepsScene
           onSkip={skip}
-          onHome={() => finish("/home", "first_steps", { level: lesson.level || "learning_moves" })}
+          // From the day card (?class=): a lesson, not onboarding. Saying
+          // "learning the moves" for a rated student would hide his day.
+          onHome={fromDayCard ? () => navigate("/home")
+            : () => finish("/home", "first_steps", { level: lesson.level || "learning_moves" })}
         />
       );
 
