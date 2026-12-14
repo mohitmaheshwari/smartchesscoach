@@ -62,7 +62,9 @@ async def _day_line(user_id: str, pick: Dict[str, Any], tz: Any, store: bool) ->
 async def post_answer(payload: Dict[str, Any] = Body(...), user: User = Depends(require_page_two)):
     if home_two_student.is_mine(payload.get("conversation_id")):
         out = await home_two_student.answer(db, user.user_id, payload)
-        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [])
+        # Home 3 answers through this same endpoint and says so.
+        await coaching_relationship.home_answered(db, user.user_id, payload, out.get("turns") or [],
+                                                  surface=payload.get("surface"))
         return out
     try:
         return home_talk.answer(payload)

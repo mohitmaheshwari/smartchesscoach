@@ -262,7 +262,7 @@ async def page(db, user: Mapping[str, Any], tz: Optional[str], store: bool = Tru
             # Home 3 calls talk() itself, so the GET /home-2/talk hook that
             # records "presented" never runs here. It never raises.
             from services import coaching_relationship
-            await coaching_relationship.home_presented(db, user_id, conversation)
+            await coaching_relationship.home_presented(db, user_id, conversation, surface="home_3")
 
     account = await db.users.find_one({"user_id": user_id},
                                       {"_id": 0, GOAL_FIELD: 1, "self_assessed_level": 1}) or {}

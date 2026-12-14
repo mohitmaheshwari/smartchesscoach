@@ -124,7 +124,7 @@ function WeekWork({ step, done: initial }) {
   );
 }
 
-function Step({ step, index, check, notation, done }) {
+function Step({ step, index, check, notation, done, alone = false }) {
   // The step being trained shows "Since you started" instead: the two read
   // different windows, and side by side they said "Same as before" and
   // "Waiting for games" about the same step.
@@ -145,7 +145,8 @@ function Step({ step, index, check, notation, done }) {
       data-testid="coach-plan-step"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="cg-eyebrow">{ORDER_WORDS[index] || "Then"}</span>
+        {/* Alone, it is not "First" of anything. */}
+        {!alone && <span className="cg-eyebrow">{ORDER_WORDS[index] || "Then"}</span>}
         {step.this_week && (
           <span className="rounded-full bg-primary/15 px-2 py-0.5 text-meta font-medium text-primary">This week</span>
         )}
@@ -217,7 +218,11 @@ function Step({ step, index, check, notation, done }) {
   );
 }
 
-export default function CoachPlanCard({ flush = false }) {
+/* `oneStep` (Home 3): only the step being worked on now. The steps after it
+   stay hidden until they are the one being worked on (tester, 14 Dec: the
+   plan, one tap from the day's one lesson, still listed "THEN: Missing
+   skewers"). */
+export default function CoachPlanCard({ flush = false, oneStep = false }) {
   const file = useCoachFile();
   const viewed = useRef(false);
   const stepCount = file?.plan?.steps?.length || 0;
@@ -257,6 +262,8 @@ export default function CoachPlanCard({ flush = false }) {
   const plan = file.plan;
   if (!plan?.steps?.length) return null;
   const notation = file.notation !== false;
+  const current = plan.steps.find((s) => s.this_week) || plan.steps[0];
+  const steps = oneStep ? [current] : plan.steps;
   return (
     <section
       className={flush ? "" : "mb-10 rounded-panel border border-border/70 bg-card p-6 shadow-e2 md:p-8"}
@@ -271,7 +278,8 @@ export default function CoachPlanCard({ flush = false }) {
           ))}
         </div>
       )}
-      {plan.stake?.games > 0 && (
+      {/* "These came up ... as you fix them": it speaks of all the steps. */}
+      {plan.stake?.games > 0 && !oneStep && (
         <div className="mt-5 rounded-card border border-primary/30 bg-primary/[0.05] p-4" data-testid="coach-plan-stake">
           <p className="text-body text-foreground">
             These came up in {gamesWords(plan.stake.games)} of your recent games.
@@ -285,14 +293,16 @@ export default function CoachPlanCard({ flush = false }) {
           {plan.last_week.words}
         </p>
       )}
-      <p className="mt-8 text-note font-semibold text-foreground">To reach the next level, in this order:</p>
-      <ol className="mt-4 space-y-6">
-        {plan.steps.map((s, i) => (
+      {!oneStep && <p className="mt-8 text-note font-semibold text-foreground">To reach the next level, in this order:</p>}
+      <ol className={oneStep ? "mt-6" : "mt-4 space-y-6"}>
+        {steps.map((s, i) => (
           <Step key={`${s.kind}-${s.title}`} step={s} index={i} check={plan.check} notation={notation}
-            done={file.week?.done?.[s.key]} />
+            done={file.week?.done?.[s.key]} alone={oneStep} />
         ))}
       </ol>
-      {plan.guard && (
+      {/* The guard ("Stop after a long run of games") is a second piece of
+          advice beside the step, so it stays off a page with one lesson. */}
+      {plan.guard && !oneStep && (
         <p className="mt-5 text-note text-muted-foreground" data-testid="coach-plan-guard">
           <span className="font-semibold text-foreground/85">{plan.guard.title}.</span> {plan.guard.text}
         </p>
