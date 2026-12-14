@@ -71,7 +71,7 @@ def _db(**over):
         watch_sessions=[{"game_id": "ready", "schema_version": SCHEMA_VERSION, "counts": {"shown": 3}},
                         {"game_id": "old", "schema_version": SCHEMA_VERSION - 1, "counts": {"shown": 2}}],
         watch_queue=[{"game_id": "ready", "status": "done"}, {"game_id": "old", "status": "done"},
-                     {"game_id": "busy", "status": "running", "stage": "reading",
+                     {"game_id": "busy", "status": "running", "source": "pressed", "stage": "reading",
                       "stage_at": datetime.now(timezone.utc).isoformat()}],
         watch_worker=[{"_id": "pc", "last_pass_at": datetime.now(timezone.utc).isoformat(), "every_s": 1}],
     )

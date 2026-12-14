@@ -1,5 +1,8 @@
 """Watch open to every student (2026-12-09): the route gate, and the worker's prod snippets
-(who is queued automatically, the daily cap, the spend log) run against an in-memory Mongo."""
+(what the worker claims, the spend log) run against an in-memory Mongo.
+
+Since 2026-12-14 (Mohit: "games should be moved in watch only when user asks for it") the
+worker queues nothing by itself and builds only games a student pressed."""
 import asyncio
 import base64
 import json
@@ -39,10 +42,12 @@ def _match(doc, q):
                     return False
                 if op == "$exists" and (k in doc) != arg:
                     return False
-                if op in ("$lt", "$gte"):
+                if op in ("$lt", "$gt", "$gte"):
                     if have is None or not _cmp_ok(have, arg):
                         return False
                     if op == "$lt" and not have < arg:
+                        return False
+                    if op == "$gt" and not have > arg:
                         return False
                     if op == "$gte" and not have >= arg:
                         return False
@@ -149,9 +154,8 @@ NOW = datetime.now(timezone.utc)
 TODAY = NOW.date().isoformat()
 
 
-def _claim(db, mp, cap, active, limit=2, **kw):
-    payload = {"limit": limit, "game_id": None, "daily_cap_usd": cap, "active_ids": active, "latest_n": 5,
-               "lease_minutes": 60, "every_s": 1, **kw}
+def _claim(db, mp, limit=2, **kw):
+    payload = {"limit": limit, "game_id": None, "lease_minutes": 60, "every_s": 1, **kw}
     return run(w._REMOTE_CLAIM, payload, db, *mp)
 
 
@@ -160,42 +164,29 @@ def mp(monkeypatch, capsys):
     return monkeypatch, capsys
 
 
-# ---- who is active --------------------------------------------------------------------------
-
-def test_active_is_a_recent_import_or_login_in_either_date_type(mp):
-    recent, old = NOW - timedelta(days=2), NOW - timedelta(days=30)
-    db = _DB(games=_Coll([{"user_id": "a", "imported_at": recent.isoformat()},
-                          {"user_id": "b", "imported_at": recent},
-                          {"user_id": "c", "imported_at": old.isoformat()}]),
-             users=_Coll([{"user_id": "d", "last_login": recent.isoformat()},
-                          {"user_id": "e", "last_login": old},
-                          {"user_id": "c"}]))
-    assert run(w._REMOTE_ACTIVE, {"active_days": 7}, db, *mp)["ids"] == ["a", "b", "d"]
-
-
-# ---- the automatic queue and the cap --------------------------------------------------------
+# ---- only what a student asked for --------------------------------------------------------
 
 def _games(uid, n):
     return [{"game_id": f"{uid}{i}", "user_id": uid, "is_analyzed": True, "imported_at": f"2026-12-0{i}",
              "pgn": "1. e4 e5", "user_color": "white"} for i in range(1, n + 1)]
 
 
-def test_only_active_students_are_queued_and_only_their_latest_five(mp):
-    db = _DB(games=_Coll(_games("a", 7) + _games("z", 3)))
-    res = _claim(db, mp, cap=40, active=["a"], limit=0)
-    assert res["queued_latest"] == 5 and res["auto_open"] is True
-    queued = {r["game_id"] for r in db.watch_queue.docs}
-    assert queued == {"a7", "a6", "a5", "a4", "a3"}
-    assert all(r["source"] == "latest" for r in db.watch_queue.docs)
+def test_the_worker_queues_nothing_by_itself():
+    assert not hasattr(w, "_REMOTE_ACTIVE") and not hasattr(w, "active_students")
 
 
-def test_past_the_cap_nothing_new_is_queued_and_only_pressed_games_are_built(mp):
+def test_a_pass_with_no_press_builds_nothing(mp):
+    db = _DB(games=_Coll(_games("a", 7)))
+    res = _claim(db, mp)
+    assert res["rows"] == [] and db.watch_queue.docs == []
+
+
+def test_a_row_queued_automatically_before_is_left_alone(mp):
     db = _DB(games=_Coll(_games("a", 3)),
-             watch_spend=_Coll([{"_id": TODAY, "latest_usd": 40.2}]),
              watch_queue=_Coll([{"game_id": "auto", "status": "queued", "source": "latest", "created_at": "1"},
-                                {"game_id": "mine", "status": "queued", "source": "pressed", "created_at": "2"}]))
-    res = _claim(db, mp, cap=40, active=["a"])
-    assert res["auto_open"] is False and res["queued_latest"] == 0
+                                {"game_id": "mine", "status": "queued", "source": "pressed", "created_at": "2",
+                                 "pressed_at": "2"}]))
+    res = _claim(db, mp)
     assert [r["queue"]["game_id"] for r in res["rows"]] == ["mine"]
     assert next(r for r in db.watch_queue.docs if r["game_id"] == "auto")["status"] == "queued"
 
@@ -204,14 +195,31 @@ def test_a_pressed_game_is_claimed_first_behind_any_backlog(mp):
     backlog = [{"game_id": f"auto{i:03d}", "status": "queued", "source": "latest", "created_at": f"{i:03d}"}
                for i in range(300)]
     db = _DB(watch_queue=_Coll(backlog + [{"game_id": "mine", "status": "queued", "source": "pressed",
-                                           "created_at": "999"}]))
-    res = _claim(db, mp, cap=40, active=[], limit=1)
+                                           "created_at": "999", "pressed_at": "999"}]))
+    res = _claim(db, mp, limit=1)
     assert [r["queue"]["game_id"] for r in res["rows"]] == ["mine"]
 
 
-def test_no_cap_when_set_to_zero(mp):
-    db = _DB(watch_spend=_Coll([{"_id": TODAY, "latest_usd": 999.0}]))
-    assert _claim(db, mp, cap=0, active=[])["auto_open"] is True
+def test_presses_are_built_in_the_order_they_were_pressed(mp):
+    # "late" was queued long ago by the old automatic queue, then pressed last.
+    db = _DB(watch_queue=_Coll([
+        {"game_id": "late", "status": "queued", "source": "pressed", "created_at": "01", "pressed_at": "30"},
+        {"game_id": "early", "status": "queued", "source": "pressed", "created_at": "20", "pressed_at": "20"}]))
+    res = _claim(db, mp, limit=2)
+    assert [r["queue"]["game_id"] for r in res["rows"]] == ["early", "late"]
+
+
+def test_a_pressed_build_that_died_is_taken_back_an_automatic_one_is_not(mp):
+    past = (NOW - timedelta(minutes=5)).isoformat()
+    db = _DB(watch_queue=_Coll([
+        {"game_id": "auto", "status": "running", "source": "latest", "lease_until": past},
+        {"game_id": "mine", "status": "running", "source": "pressed", "lease_until": past, "pressed_at": "5"}]))
+    res = _claim(db, mp)
+    assert [r["queue"]["game_id"] for r in res["rows"]] == ["mine"]
+
+
+def test_only_a_pressed_row_wakes_the_worker():
+    assert '"source": "pressed"' in w._REMOTE_WATCH
 
 
 # ---- the spend log --------------------------------------------------------------------------
