@@ -227,6 +227,8 @@ def test_v2_a_wrong_answer_returns_the_right_move_and_saves_what_was_shown(monke
         "u1", session, routes.AttemptRequest(puzzle_id="x", user_move_san="a3", elapsed_s=12.5)))
     assert out["verdict"] == "MISSING"
     assert out["best_move_san"] == "e4" and out["best_move_uci"] == "e2e4"
+    assert out["concept_number"] == 1 and out["concepts_total"] == len(ds.CONCEPT_PRIORITY)
+    assert out["why_right"] is None, "e4 proves nothing on its own, so no reason is given"
     saved = db.diagnostic_sessions.docs[0]["attempts"][0]
     assert saved["fen_shown"] == START and saved["elapsed_s"] == 12.5
     assert saved["user_move_san"] == "a3" and saved["attempted_at"]
@@ -292,3 +294,26 @@ def test_the_summary_is_plain_and_never_names_a_worst_idea():
         assert text and not re.search(r"\d|weak|worst|gap", text), text
         assert all(len(x.split()) <= 12 for x in re.split(r"[.!?]", text)), text
     assert ds.read_session(runs[0])["summary"] == "Forks went well. Next, we'll work on pins."
+
+
+@pytest.mark.parametrize("fen, uci, said", [
+    ("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "a1a8", "Ra8# is checkmate."),
+    ("4k3/8/8/3n4/8/8/3R4/4K3 w - - 0 1", "d2d5", "Rxd5 wins the knight, and it can't be won back."),
+    # The same knight, guarded: taking it proves nothing, so nothing is said.
+    ("4k3/8/4p3/3n4/8/8/3R4/4K3 w - - 0 1", "d2d5", None),
+    # A quiet move: no proved fact, no reason.
+    (START, "e2e4", None),
+    # Not legal here: no reason rather than a wrong one.
+    (START, "e2e5", None),
+])
+def test_the_reason_under_the_right_move_is_only_what_is_proved(fen, uci, said):
+    assert ds.proved_reason(fen, uci) == said
+
+
+def test_a_capture_that_drops_something_elsewhere_is_not_called_a_win():
+    # Bxh7 takes a loose knight, but the bishop on d3 was blocking the rook
+    # on d8 from the queen on d1: Rxd1 Kxd1 wins more back than the knight.
+    fen = "3rk3/7n/8/8/8/3B4/8/3QK3 w - - 0 1"
+    assert ds.proved_reason(fen, "d3h7") is None
+    # With the queen off that file the same capture is a clean win.
+    assert ds.proved_reason("3rk3/7n/8/8/8/3B4/8/4K2Q w - - 0 1", "d3h7").startswith("Bxh7 wins the knight")

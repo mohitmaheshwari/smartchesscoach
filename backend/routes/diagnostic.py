@@ -77,6 +77,14 @@ class AttemptRequest(BaseModel):
 # ─────────────────────────────────────────────────────────────────────
 
 
+def _why_right(fen: Optional[str], uci: Optional[str]) -> Optional[str]:
+    """services.diagnostic_service.proved_reason, or None without a position."""
+    if not fen or not uci:
+        return None
+    from services.diagnostic_service import proved_reason
+    return proved_reason(fen, uci)
+
+
 def _side_to_move(fen: Any) -> Optional[str]:
     """Whose move it is, read off the position itself."""
     try:
@@ -302,6 +310,9 @@ async def _v2_start_session(user_id: str) -> Dict[str, Any]:
         "version": 2,
         "current_index": 1,
         "concepts_total": len(CONCEPT_PRIORITY),
+        # Which idea of concepts_total this position belongs to (1-based),
+        # for the page's progress through the ideas.
+        "concept_number": 1,
         "puzzle": _v2_puzzle_payload(first),
     }
 
@@ -431,6 +442,7 @@ async def start_diagnostic(
                 "version": 2,
                 "current_index": len(existing.get("attempts", [])) + 1,
                 "concepts_total": len(existing.get("concept_order", CONCEPT_PRIORITY)),
+                "concept_number": int(existing.get("concept_index", 0)) + 1,
                 "puzzle": _v2_puzzle_payload(
                     pool_doc,
                     fen=cur.get("fen_current"),
@@ -714,6 +726,8 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
             "best_move_san": graded["solution_san"],
         # For the arrow: the same move, from the stored solution line.
         "best_move_uci": solution_uci if graded["solution_san"] else None,
+        # The one line under the right move: only what a check proved.
+        "why_right": _why_right(fen_current, solution_uci) if graded["solution_san"] else None,
             "concept_progress": {
                 concept: prog_symbols(prog),
                 "tier_after": TIER_RATING.get(prog["tier_current"], 1200),
@@ -750,12 +764,16 @@ async def _v2_record_attempt(user_id: str, session: Dict[str, Any], req: Attempt
         "best_move_san": graded["solution_san"],
         # For the arrow: the same move, from the stored solution line.
         "best_move_uci": solution_uci if graded["solution_san"] else None,
+        # The one line under the right move: only what a check proved.
+        "why_right": _why_right(fen_current, solution_uci) if graded["solution_san"] else None,
         "concept_progress": {
             concept: prog_symbols(prog),
             "tier_after": TIER_RATING.get(prog["tier_current"], 1200),
         },
         "adaptive_triggered": adaptive,
         "current_index": len(session.get("attempts", [])) + 2,
+        "concepts_total": len(concept_order),
+        "concept_number": concept_index + 1,
         "puzzle": _v2_puzzle_payload(next_puzzle),
     }
 
@@ -865,6 +883,7 @@ async def record_attempt(
             "is_correct": is_correct,
             "best_move_san": graded.get("best_move_san"),
             "best_move_uci": puzzle.get("best_move_uci") if graded.get("best_move_san") else None,
+            "why_right": _why_right(puzzle.get("fen"), puzzle.get("best_move_uci")),
             "diagnosis": diagnosis,
         }
 
@@ -882,6 +901,7 @@ async def record_attempt(
         "is_correct": is_correct,
         "best_move_san": graded.get("best_move_san"),
         "best_move_uci": puzzle.get("best_move_uci") if graded.get("best_move_san") else None,
+        "why_right": _why_right(puzzle.get("fen"), puzzle.get("best_move_uci")),
         "current_index": attempts_so_far + 2,
         "total": len(puzzle_ids),
         "puzzle": _strip_puzzle_solution(next_puzzle) if next_puzzle else None,

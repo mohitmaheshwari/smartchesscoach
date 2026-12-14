@@ -1135,3 +1135,42 @@ def score_diagnostic_v2(session: Dict[str, Any]) -> Dict[str, Any]:
         "blunder_rate": blunder_rate,
         "total_attempted": len(attempts),
     }
+
+
+# ── the one line under the right move (the diagnostic page, after a miss) ──
+
+def proved_reason(fen: str, solution_uci: Optional[str]) -> Optional[str]:
+    """Why the right move works, in one line, only when a check proves it.
+
+    Checkmate is read off the board. A capture is said to win something only
+    when caption_facts.legal_exchange_gain proves the exchange on that square
+    comes out ahead AND nothing else is lost at once elsewhere
+    (_capture_is_refuted_elsewhere) -- the same checks the game review uses.
+    Anything else returns None, and the page shows the move with no reason.
+    Never written by an LLM.
+    """
+    from services.caption_facts import (
+        PIECE_VALUE_CP, _capture_is_refuted_elsewhere, legal_exchange_gain)
+    try:
+        board = _chess.Board(fen)
+        move = _chess.Move.from_uci(str(solution_uci or ""))
+        if move not in board.legal_moves:
+            return None
+        san = board.san(move)
+        after = board.copy(stack=False)
+        after.push(move)
+        if after.is_checkmate():
+            return f"{san} is checkmate."
+        if not board.is_capture(move):
+            return None
+        captured = (_chess.PAWN if board.is_en_passant(move)
+                    else board.piece_type_at(move.to_square))
+        worth = PIECE_VALUE_CP.get(captured, 0)
+        gain = legal_exchange_gain(board, move.to_square, board.turn, first_move=move)
+        if gain <= 0 or _capture_is_refuted_elsewhere(board, move, gain, not board.turn):
+            return None
+        if gain >= worth:
+            return f"{san} wins the {_PIECE_NAME.get(captured, 'piece')}, and it can't be won back."
+        return f"{san} comes out ahead in the trade."
+    except Exception:  # a reason we cannot prove is a reason we do not give
+        return None
