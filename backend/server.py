@@ -828,6 +828,10 @@ app.include_router(admin_lesson_evidence_routes.router, prefix="/api")
 from routes import academy as academy_routes  # noqa: E402
 academy_routes.set_db(db)
 app.include_router(academy_routes.router, prefix="/api")
+# First Steps for a signed-in student who is new to chess (/welcome). Shares
+# the academy's class sessions and grading; see routes/first_steps.py.
+from routes import first_steps as first_steps_routes  # noqa: E402
+app.include_router(first_steps_routes.router, prefix="/api")
 # The coach plan: costliest problem, the child's tap reflection, one rule.
 # docs/coach_assistant_plan_scope.md (signed 2026-11-09).
 from routes import academy_coach_plan as academy_plan_routes  # noqa: E402
@@ -862,6 +866,10 @@ app.include_router(home_routes.router, prefix="/api")
 from routes import home_two as home_two_routes  # noqa: E402
 home_two_routes.set_db(db)
 app.include_router(home_two_routes.router, prefix="/api")
+# Home 3: Home 1's day and plan with Home 2's conversation, page-2 gate only.
+from routes import home_three as home_three_routes  # noqa: E402
+home_three_routes.set_db(db)
+app.include_router(home_three_routes.router, prefix="/api")
 # Progress 2: the owner's second Progress, the coach's story of one student.
 from routes import progress_two as progress_two_routes  # noqa: E402
 progress_two_routes.set_db(db)

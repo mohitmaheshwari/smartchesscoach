@@ -10,7 +10,9 @@
 import fs from "fs";
 import path from "path";
 
-import { AUTH_TIMEOUT_MS, isServerUnreachable } from "./lib/authReachability";
+import {
+  AUTH_ATTEMPT_TIMEOUTS_MS, AUTH_TIMEOUT_MS, isServerUnreachable, readSession,
+} from "./lib/authReachability";
 
 describe("isServerUnreachable", () => {
   test("our own timeout, and a connection that never opened, are the server failing", () => {
@@ -38,12 +40,53 @@ describe("isServerUnreachable", () => {
   });
 });
 
+describe("readSession", () => {
+  const ok = (body) => ({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  const status = (n) => ({ ok: false, status: n, json: () => Promise.resolve({}) });
+  const html = () => ({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError("Unexpected token <")) });
+  const hang = (signal) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("aborted")));
+  });
+
+  test("one slow answer is tried again before anything is said (the 14 Dec false error)", async () => {
+    const calls = [];
+    const user = await readSession((signal) => {
+      calls.push(1);
+      return calls.length === 1 ? hang(signal) : Promise.resolve(ok({ user_id: "u1" }));
+    }, [20, 20]);
+    expect(user).toEqual({ signedIn: true, user: { user_id: "u1" } });
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a proxy page with a 200, then the real answer, is still signed in", async () => {
+    let n = 0;
+    const out = await readSession(() => Promise.resolve((n += 1) === 1 ? html() : ok({ user_id: "u1" })), [20, 20]);
+    expect(out.signedIn).toBe(true);
+  });
+
+  test("a 401 is a sign-out at once, with no second try", async () => {
+    let n = 0;
+    expect(await readSession(() => { n += 1; return Promise.resolve(status(401)); }, [20, 20]))
+      .toEqual({ signedIn: false });
+    expect(n).toBe(1);
+  });
+
+  test("only when every attempt fails is the server called unreachable", async () => {
+    await expect(readSession((signal) => hang(signal), [10, 10])).rejects.toMatchObject({ unreachable: true });
+    await expect(readSession(() => Promise.resolve(status(504)), [10, 10])).rejects.toMatchObject({ unreachable: true });
+  });
+
+  test("both attempts together still beat the observed 60s gateway timeout", () => {
+    expect(AUTH_ATTEMPT_TIMEOUTS_MS.reduce((a, b) => a + b, 0)).toBeLessThan(60000);
+  });
+});
+
 describe("ProtectedRoute wiring", () => {
   const app = fs.readFileSync(path.join(__dirname, "App.js"), "utf8");
 
-  test("the auth request is actually aborted on the timeout", () => {
-    expect(app).toMatch(/setTimeout\(\(\) => timeoutController\.abort\(\), AUTH_TIMEOUT_MS\)/);
-    expect(app).toMatch(/signal: timeoutController\.signal/);
+  test("the auth request goes through readSession, which aborts each attempt", () => {
+    expect(app).toMatch(/readSession\(\(signal\) => fetch\(`\$\{API\}\/auth\/me`/);
+    expect(app).toMatch(/\bsignal,\s/);
   });
 
   test("the slow onboarding check cannot hold the page either", () => {

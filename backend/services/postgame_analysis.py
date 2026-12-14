@@ -22,10 +22,25 @@ import logging
 from services.coach_memory import (
     get_or_create_memory,
     get_coaching_context,
+    student_facing_name,
     update_memory_after_game
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _habit_words(name: str) -> str:
+    """One name for a habit, in front of the student.
+
+    coach_memory holds the catalogue, including the rows already written
+    under a personality label. Everything the end screen prints goes
+    through here so a stored "Overconfidence in Winning Positions" reads
+    as what was measured instead.
+    """
+    try:
+        return student_facing_name(name)
+    except Exception:
+        return name
 
 
 class MistakeType(str, Enum):
@@ -104,9 +119,11 @@ class PostGameAnalysis:
     user_id: str
     game_result: str
     
-    # Performance
-    performance_rating: PerformanceRating
-    accuracy_percentage: float
+    # Performance. Both are None when the engine did not judge enough of
+    # the game to describe it: nothing is shown rather than a number that
+    # was really a count of moves nobody looked at.
+    performance_rating: Optional[PerformanceRating]
+    accuracy_percentage: Optional[float]
     
     # Mistakes
     mistakes: List[MistakeAnalysis]
@@ -140,6 +157,11 @@ class PostGameAnalysis:
     # Endgame detection
     endgame_type: Optional[str] = None  # e.g., "king_rook", "king_pawn"
     endgame_lesson_needed: Optional[str] = None  # e.g., "Rook Checkmate"
+
+    # How much of the game the engine actually judged. Every number above
+    # is a statement about judged_moves, not about student_moves.
+    judged_moves: int = 0
+    student_moves: int = 0
 
     # Curriculum brain prescription — THE one thing to work on next
     coach_prescription: Optional[str] = None  # e.g., "hanging_piece", "rook_checkmate"
@@ -185,8 +207,10 @@ async def analyze_postgame(
     mistakes = await _analyze_mistakes(move_history, evaluations, user_color)
     
     # ========== STEP 2: CALCULATE PERFORMANCE RATING ==========
+    judged_so_far, _played_so_far = judged_and_played(move_history, evaluations, user_color)
     perf_rating = _calculate_performance_rating(
-        mistakes, move_history, evaluations, user_rating, game_result
+        mistakes, move_history, evaluations, user_rating, game_result,
+        judged_moves=judged_so_far,
     )
     
     # ========== STEP 3: CHECK HABITS WITH MEMORY ==========
@@ -237,12 +261,15 @@ async def analyze_postgame(
     )
     
     # ========== STEP 8: CALCULATE ACCURACY ==========
-    # Count user moves correctly based on color
-    user_move_count = sum(
-        1 for i, m in enumerate(move_history)
-        if ((i % 2 == 0 and user_color == "white") or (i % 2 == 1 and user_color == "black"))
-    )
-    accuracy = _calculate_accuracy(mistakes, user_move_count)
+    # Over the moves the engine actually judged, and only when it judged
+    # enough of them to be describing the game the student played.
+    judged, user_move_count = judged_and_played(move_history, evaluations, user_color)
+    scored = _enough_to_score(judged, user_move_count)
+    accuracy = _calculate_accuracy(mistakes, judged) if scored else None
+    # The rating is a stronger claim than the percentage and needs more of
+    # the game behind it; either way it is the engine's work that is shown,
+    # or nothing is.
+    shown_rating = perf_rating if _enough_to_rate(judged) else None
     
     # Count mistakes
     blunders = len([m for m in mistakes if m.mistake_type == MistakeType.BLUNDER])
@@ -331,7 +358,9 @@ async def analyze_postgame(
         session_id=session_id,
         user_id=user_id,
         game_result=game_result,
-        performance_rating=perf_rating,
+        judged_moves=judged,
+        student_moves=user_move_count,
+        performance_rating=shown_rating,
         accuracy_percentage=accuracy,
         mistakes=mistakes,
         total_blunders=blunders,
@@ -370,15 +399,25 @@ async def analyze_postgame(
         (ev.get("evaluation", 0) or 0) > 150
         for ev in evaluations
     )
-    await _update_coach_memory_after_game(
-        db, user_id, game_result, accuracy, blunders, mistake_count,
-        habit_violations, habits_improved, move_history, perf_rating.estimated_rating,
-        coach_prescription=coach_prescription,
-        prescription_type=prescription_type,
-        mistake_types=mistake_types_list,
-        was_winning=was_winning_flag,
-    )
-    
+    # A game the engine barely judged teaches the coach nothing about this
+    # student, and writing its "100%" into memory is how an average
+    # accuracy stops meaning anything.
+    if scored:
+        await _update_coach_memory_after_game(
+            db, user_id, game_result, accuracy, blunders, mistake_count,
+            habit_violations, habits_improved, move_history, perf_rating.estimated_rating,
+            coach_prescription=coach_prescription,
+            prescription_type=prescription_type,
+            mistake_types=mistake_types_list,
+            was_winning=was_winning_flag,
+        )
+    else:
+        logger.info(
+            f"[postgame] session={session_id}: the engine judged {judged} of "
+            f"{user_move_count} student moves -- no accuracy, no rating, and "
+            f"nothing written to coach memory"
+        )
+
     return analysis
 
 
@@ -561,13 +600,16 @@ def _generate_memory_insights(
         
         if weakness_appeared and weakness_count >= 2:
             # This is a RECURRING pattern - the coach remembers!
+            # The stored name may be an old personality label; the catalogue
+            # decides what the student reads. See coach_memory.RENAMED_HABITS.
+            weakness_name = _habit_words(weakness_name)
             if weakness_count >= 5:
                 msg = f"I've seen '{weakness_name}' in {weakness_count} of your games now. This is your main habit to fix."
             elif weakness_count >= 3:
                 msg = f"'{weakness_name}' again - that's {weakness_count} times now. Let's focus on this."
             else:
                 msg = f"We've seen '{weakness_name}' before. Stay aware of this pattern."
-            
+
             insights.append(MemoryInsight(
                 insight_type="recurring_pattern",
                 message=msg,
@@ -581,8 +623,9 @@ def _generate_memory_insights(
         habit_name = habit.replace("_", " ")
         # Check if this was a known weakness
         was_known = any(w.get("name", "").lower() in habit_name.lower() for w in known_weaknesses)
-        
+
         if was_known:
+            habit_name = _habit_words(habit_name)
             msg = f"You avoided '{habit_name}' this game - that's real progress!"
             insights.append(MemoryInsight(
                 insight_type="improvement",
@@ -618,20 +661,23 @@ def _generate_memory_insights(
     for violation in habit_violations:
         habit_name = violation.habit_type.value.replace("_", " ")
         is_new = not any(w.get("name", "").lower() in habit_name.lower() for w in known_weaknesses)
-        
+
         if is_new and len(insights) < 4:
+            habit_name = _habit_words(habit_name)
             insights.append(MemoryInsight(
                 insight_type="first_time",
                 message=f"New pattern spotted: '{habit_name}'. I'll watch for this in future games.",
                 pattern_name=habit_name,
                 occurrence_count=1
             ))
-    
+
     # ===== GAMES TOGETHER MILESTONE =====
+    # Not "I'm starting to understand your style": the coach knows the moves
+    # it has seen, not the person. Say the thing it actually has.
     if games_together in [5, 10, 25, 50]:
         insights.append(MemoryInsight(
             insight_type="milestone",
-            message=f"This was game #{games_together} together! I'm starting to understand your style.",
+            message=f"This was game #{games_together} together. I have all of them to look back on.",
             occurrence_count=games_together
         ))
     
@@ -862,75 +908,155 @@ async def _check_habits_with_memory(
     return violations, improved, still_weak
 
 
+#: What the engine called the move, as the live loop stores it, mapped to
+#: what the end screen counts. routes/coach_play.py writes move_quality on
+#: every judged move; the end screen used to ignore it and re-derive a
+#: verdict from two eval numbers that are often not stored at all.
+_VERDICT = {
+    "blunder": MistakeType.BLUNDER,
+    "mistake": MistakeType.MISTAKE,
+    "inaccuracy": MistakeType.INACCURACY,
+}
+
+
+def _eval_lookups(evaluations: List[Dict]) -> Tuple[Dict, Dict]:
+    """The stored engine rows, by move index and by SAN."""
+    by_index, by_san = {}, {}
+    for ev in evaluations or []:
+        if not isinstance(ev, dict):
+            continue
+        if ev.get("move_index") is not None:
+            by_index[ev["move_index"]] = ev
+        if ev.get("move"):
+            by_san.setdefault(ev["move"], ev)
+    return by_index, by_san
+
+
+def _eval_row_for(index: int, move_san: str, by_index: Dict, by_san: Dict) -> Dict:
+    """The engine's row for one move of the student's.
+
+    By index first: that is the key routes/coach_play.py writes
+    (`evaluations.move_index`). The old lookup was by SAN alone, so a SAN
+    the student played twice -- Nf3 in the opening and Nf3 again on move
+    30 -- kept only the later row, and the earlier move took the later
+    move's verdict.
+    """
+    return by_index.get(index) or by_san.get(move_san) or {}
+
+
+def _is_user_move(index: int, move: Dict, user_color: str) -> bool:
+    """Whose move this was. The row says so when the live loop wrote it
+    (`by`); parity is the fallback for older sessions."""
+    who = move.get("by")
+    if who in ("player", "user"):
+        return True
+    if who in ("coach", "opponent", "engine"):
+        return False
+    is_white_move = (index % 2 == 0)
+    return (is_white_move and user_color == "white") or (not is_white_move and user_color == "black")
+
+
+def _verdict_of(row: Dict, move: Dict) -> Optional[Tuple[Optional[MistakeType], float, Optional[str]]]:
+    """(what the engine called it, what it cost in pawns, the better move),
+    or None when the engine never judged this move.
+
+    "Not judged" and "judged and fine" are different answers. The end
+    screen treated them as the same one, which is how a hung queen became
+    "0 Blunders, Accuracy 100%".
+    """
+    quality = row.get("move_quality") or move.get("evaluation")
+    cp_loss = row.get("cp_loss")
+    if cp_loss is None:
+        cp_loss = move.get("cp_loss")
+    best = row.get("best_move") or move.get("best_move")
+
+    if quality:
+        cost = (float(cp_loss) / 100.0) if cp_loss is not None else 0.0
+        return _VERDICT.get(str(quality).lower()), -abs(cost), best
+
+    if cp_loss is not None:
+        cost = float(cp_loss) / 100.0
+        kind = (MistakeType.BLUNDER if cost >= 2.0 else
+                MistakeType.MISTAKE if cost >= 1.0 else
+                MistakeType.INACCURACY if cost >= 0.3 else None)
+        return kind, -abs(cost), best
+
+    before, after = row.get("eval_before"), row.get("eval_after")
+    if before is None and after is None:
+        before, after = move.get("eval_before"), move.get("eval_after")
+    before, after = (before or 0), (after or 0)
+    if before == 0 and after == 0:
+        return None
+    change = after - before
+    kind = (MistakeType.BLUNDER if change < -2.0 else
+            MistakeType.MISTAKE if change < -1.0 else
+            MistakeType.INACCURACY if change < -0.3 else None)
+    return kind, change, best
+
+
+def judged_and_played(
+    move_history: List[Dict],
+    evaluations: List[Dict],
+    user_color: str,
+) -> Tuple[int, int]:
+    """(moves the engine judged, moves the student played).
+
+    Everything the end screen says about a game is a statement about the
+    first number, and it used to be printed as though it were about the
+    second.
+    """
+    by_index, by_san = _eval_lookups(evaluations)
+    judged = played = 0
+    for i, move in enumerate(move_history):
+        if not _is_user_move(i, move, user_color):
+            continue
+        played += 1
+        if _verdict_of(_eval_row_for(i, move.get("move", ""), by_index, by_san), move) is not None:
+            judged += 1
+    return judged, played
+
+
 async def _analyze_mistakes(
     move_history: List[Dict],
     evaluations: List[Dict],
     user_color: str
 ) -> List[MistakeAnalysis]:
-    """Analyze all mistakes in the game using stored evaluations."""
+    """Every mistake the engine found, from its verdict on each move. A
+    move the engine never judged is not a move that went well."""
     mistakes = []
-    
-    # Build evaluation lookup by actual move SAN
-    eval_by_move = {}
-    for ev in evaluations:
-        move_san = ev.get("move", "")
-        eval_by_move[move_san] = ev
-    
+
+    by_index, by_san = _eval_lookups(evaluations)
+
     # Check each move in history
     player_move_count = 0
     for i, move in enumerate(move_history):
         move_san = move.get("move", "")
-        
-        # Determine if this is user's move based on position in game and user color
-        # In a standard game: move 0 = White, move 1 = Black, move 2 = White, etc.
-        is_white_move = (i % 2 == 0)
-        is_user_move = (is_white_move and user_color == "white") or (not is_white_move and user_color == "black")
-        
-        if not is_user_move:
+
+        if not _is_user_move(i, move, user_color):
             continue
-        
+
         player_move_count += 1
-        
-        # Get evaluation data
-        eval_before = 0
-        eval_after = 0
-        best_move = None
-        
-        # First try direct lookup by move SAN
-        if move_san in eval_by_move:
-            ev = eval_by_move[move_san]
-            eval_before = ev.get("eval_before") or 0
-            eval_after = ev.get("eval_after") or 0
-            best_move = ev.get("best_move")
-        # Fallback to move_history eval data
-        elif move.get("eval_before") is not None:
-            eval_before = move.get("eval_before") or 0
-            eval_after = move.get("eval_after") or 0
-            best_move = move.get("best_move")
-        
-        if eval_before == 0 and eval_after == 0:
-            continue
-        
-        # Calculate eval change FROM USER'S PERSPECTIVE
-        # The stored evals are ALREADY from user's perspective (due to flip in coach_commentary)
-        # So for both colors: negative change = lost advantage
-        eval_change = eval_after - eval_before
-        
-        # Classify mistake (eval_change < 0 means user lost advantage)
-        if eval_change < -2.0:
-            mistake_type = MistakeType.BLUNDER
+
+        row = _eval_row_for(i, move_san, by_index, by_san)
+        verdict = _verdict_of(row, move)
+        if verdict is None:
+            continue                      # the engine never looked at it
+        mistake_type, eval_change, best_move = verdict
+        if mistake_type is None:
+            continue                      # it looked, and the move was fine
+
+        eval_before = row.get("eval_before") or move.get("eval_before") or 0
+        eval_after = row.get("eval_after") or move.get("eval_after") or 0
+
+        if mistake_type is MistakeType.BLUNDER:
             severity = "critical"
             explanation = f"Lost {abs(eval_change):.1f} pawns worth of advantage."
-        elif eval_change < -1.0:
-            mistake_type = MistakeType.MISTAKE
+        elif mistake_type is MistakeType.MISTAKE:
             severity = "moderate"
             explanation = f"Gave away {abs(eval_change):.1f} pawns of advantage."
-        elif eval_change < -0.3:
-            mistake_type = MistakeType.INACCURACY
+        else:
             severity = "minor"
             explanation = f"Small inaccuracy - lost {abs(eval_change):.1f} pawns."
-        else:
-            continue
 
         # === TACTICAL PATTERN DETECTION ===
         # Use mistake_classifier for precise pattern identification.
@@ -980,11 +1106,19 @@ def _calculate_performance_rating(
     move_history: List[Dict],
     evaluations: List[Dict],
     user_rating: int,
-    game_result: str
+    game_result: str,
+    judged_moves: int = 0,
 ) -> PerformanceRating:
-    """Calculate estimated performance rating."""
-    
-    user_moves = len([m for m in move_history if m.get("by") == "player"])
+    """Calculate estimated performance rating.
+
+    The error rate is per move the engine JUDGED. It used to be per move
+    where move_history said `by == "player"` -- a field the live loop does
+    not always write, so sessions without it fell to a denominator of 1,
+    and a game with no verdicts at all scored a flat +100 for having no
+    errors anyone had looked for.
+    """
+
+    user_moves = judged_moves or len([m for m in move_history if m.get("by") == "player"])
     if user_moves == 0:
         user_moves = 1
     
@@ -1020,8 +1154,10 @@ def _calculate_performance_rating(
         comparison = "at"
     
     factors = []
-    if blunders == 0:
-        factors.append("No blunders - excellent discipline!")
+    if blunders == 0 and judged_moves:
+        # Only after the engine has looked at the moves. "No blunders" off
+        # an unjudged game is a report on our own silence.
+        factors.append(f"No blunders in the {judged_moves} moves I checked.")
     elif blunders >= 3:
         factors.append(f"{blunders} blunders significantly impacted your score")
     
@@ -1191,11 +1327,52 @@ async def _suggest_opening(
                 })
                 
                 if not progress or progress.get("mastery_level") in ["unknown", "introduced"]:
-                    return f"Learn the {opening.name} - you played it but may not know the key ideas!"
+                    # NOT "you played it". detect_opening_from_moves reads the
+                    # move list and does not care whose moves they are, so a
+                    # tester playing White was told "Learn the Nimzowitsch
+                    # Defense - you played it" after the coach answered 1.e4
+                    # with 1...Nc6 (report_2026-12-14, item a).
+                    #
+                    # Whose opening it is cannot be told from what is stored:
+                    # OPENING_DATABASE has 47 of 79 entries with no defining
+                    # line at all, and several whose line runs well past the
+                    # move the opening is named for (King's Pawn Opening holds
+                    # ten plies of an Italian), so neither the line's length
+                    # nor its last move says which side chose it. Until
+                    # something records that, the sentence claims nobody.
+                    return (
+                        f"Learn the {opening.name} - this game went into it, "
+                        f"and the key ideas are worth knowing."
+                    )
     except Exception as e:
         logger.warning(f"Opening suggestion error: {e}")
     
     return None
+
+
+# How much of the game the engine must have judged before a number about
+# the game may be shown. CHOSEN, not measured: four judged moves is the
+# least that can carry a percentage, and four fifths of the game is the
+# least that can be called "the game". Both are easy to raise; what is not
+# negotiable is that an unjudged move never counts as a good one.
+LEAST_JUDGED_TO_SCORE = 4
+LEAST_SHARE_JUDGED = 0.8
+# A rating is a stronger claim than a percentage, so it needs more of the
+# game behind it. Ten is the same order as the "low confidence" cut the
+# rating already used (under 15 moves) and well above a resignation.
+LEAST_JUDGED_TO_RATE = 10
+
+
+def _enough_to_score(judged: int, played: int) -> bool:
+    """May the end screen print an accuracy at all?"""
+    if judged < LEAST_JUDGED_TO_SCORE or played <= 0:
+        return False
+    return (judged / played) >= LEAST_SHARE_JUDGED
+
+
+def _enough_to_rate(judged: int) -> bool:
+    """May the end screen print a performance rating at all?"""
+    return judged >= LEAST_JUDGED_TO_RATE
 
 
 def _calculate_accuracy(mistakes: List[MistakeAnalysis], total_moves: int) -> float:
@@ -1496,7 +1673,10 @@ async def _save_analysis(db, analysis: PostGameAnalysis):
         "session_id": analysis.session_id,
         "user_id": analysis.user_id,
         "game_result": analysis.game_result,
-        "performance_rating": asdict(analysis.performance_rating),
+        "performance_rating": (asdict(analysis.performance_rating)
+                               if analysis.performance_rating else None),
+        "judged_moves": analysis.judged_moves,
+        "student_moves": analysis.student_moves,
         "accuracy": analysis.accuracy_percentage,
         "blunders": analysis.total_blunders,
         "mistakes": analysis.total_mistakes,

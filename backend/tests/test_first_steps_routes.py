@@ -1,0 +1,101 @@
+"""First Steps for a signed-in student (routes/first_steps.py).
+
+Same classes, grading and session rows as an academy child's class link,
+keyed by the student's own user_id. Uses the academy tests' in-memory Mongo.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+
+import pytest
+from fastapi import HTTPException
+
+_BACKEND_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _BACKEND_ROOT not in sys.path:
+    sys.path.insert(0, _BACKEND_ROOT)
+
+from routes import academy as ac  # noqa: E402
+from routes import first_steps as routes  # noqa: E402
+from routes.auth import User  # noqa: E402
+from tests.test_academy_routes import _DB  # noqa: E402
+
+ME = User(user_id="user_new", email="new@example.com", name="New Student")
+OTHER = User(user_id="user_other", email="other@example.com", name="Other")
+
+ROOK = {
+    "rook-meet": [{"square": "d4"}],
+    "rook-lines": [{"square": s} for s in ("a4", "b4", "c4", "e4", "f4", "g4", "h4",
+                                           "d1", "d2", "d3", "d5", "d6", "d7", "d8")],
+    "rook-blocked": [{"square": "a7"}] + [{"square": s} for s in ("a2", "a3", "a4", "b1", "c1", "d1",
+                                                                   "e1", "f1", "g1")],
+    "rook-take": [{"square": "d5"}],
+    "rook-stars-1": [{"square": s} for s in ("a6", "f6", "f2")],
+    "rook-stars-2": [{"square": s} for s in ("b1", "b6", "b3", "d3", "d6", "h6")],
+    "rook-check": [{"square": s} for s in ("b3", "b4", "b1", "a2", "c2", "d2", "e2")],
+}
+
+
+@pytest.fixture
+def db():
+    database = _DB()
+    ac.set_db(database)
+    yield database
+    ac.set_db(None)
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def _answer(view, answer, user=ME):
+    return run(routes.first_steps_answer({"session_id": view["session_id"],
+                                          "item_id": view["current"]["id"], "answer": answer}, user=user))
+
+
+def test_a_new_student_starts_with_the_rook_and_the_board_judges_every_tap(db):
+    home = run(routes.first_steps_home(user=ME))
+    assert home["next"]["id"] == "rook" and home["open"] is None
+    view = run(routes.first_steps_start({}, user=ME))
+    assert view["class_id"] == "rook" and view["current"]["id"] == "rook-meet"
+    assert "expect" not in view["current"]              # the answer never goes to the page
+    wrong = _answer(view, {"square": "b2"})
+    assert wrong["result"]["outcome"] == "wrong" and wrong["result"]["kind"] == "wrong_piece"
+    right = _answer(view, {"square": "d4"})
+    assert right["result"]["outcome"] == "right"
+    row = db["academy_class_sessions"].rows[0]
+    assert row["user_id"] == ME.user_id and row["student_id"] is None and row["self_serve"] is True
+    # Starting again resumes the open lesson rather than opening a second one.
+    assert run(routes.first_steps_start({}, user=ME))["session_id"] == view["session_id"]
+
+
+def test_another_account_cannot_answer_in_my_lesson(db):
+    view = run(routes.first_steps_start({}, user=ME))
+    with pytest.raises(HTTPException) as e:
+        _answer(view, {"square": "d4"}, user=OTHER)
+    assert e.value.status_code == 409
+
+
+def test_passing_the_rook_leads_to_the_bishop_in_the_students_own_words(db):
+    view = run(routes.first_steps_start({}, user=ME))
+    sid = view["session_id"]
+    while view["current"] is not None:
+        for a in ROOK[view["current"]["id"]]:
+            _answer(view, a)
+        view = run(routes.first_steps_next({"session_id": sid}, user=ME))
+    summary = view["summary"]
+    assert summary["passed"] is True and summary["next"] == "The bishop"
+    assert summary["say"].startswith("You now know how the rook moves")
+    assert summary["rule"]
+    home = run(routes.first_steps_home(user=ME))
+    assert home["next"]["id"] == "bishop" and home["classes"][0]["passed"] is True
+    assert run(routes.first_steps_start({}, user=ME))["class_id"] == "bishop"
+
+
+def test_academy_sessions_are_not_mine(db):
+    db["academy_class_sessions"].rows.append({
+        "session_id": "cls_academy", "student_id": "stu_1", "user_id": ME.user_id,
+        "kind": "class", "class_id": "rook", "passed": True, "started_at": "2026-01-01",
+        "items": [], "index": 0, "item_state": {}})
+    assert run(routes.first_steps_home(user=ME))["next"]["id"] == "rook"

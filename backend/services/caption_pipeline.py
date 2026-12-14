@@ -2389,7 +2389,20 @@ def inject_coach_move_facts(
         # Defensive: stamp empties and bail.
         caption_facts["coach_attack_targets"] = []
         caption_facts["student_can_exploit"] = {}
+        caption_facts["student_nothing_is_attacked"] = False
         return
+
+    # Is the board really quiet for the student? A caption told them "Nothing
+    # of yours is attacked" out of a file that cannot see the position. Proved
+    # from the board only, no engine: measured p50 0.07 ms, p99 1.9 ms, max
+    # 18.4 ms over 2,400 positions. False whenever it is not proved.
+    try:
+        from services.quiet_board_proof import nothing_of_the_students_is_attacked
+        caption_facts["student_nothing_is_attacked"] = (
+            nothing_of_the_students_is_attacked(board_after, student_color)
+        )
+    except Exception:
+        caption_facts["student_nothing_is_attacked"] = False
 
     # Piece values for the "is this a REAL threat?" filter below.
     _PIECE_VAL = {
@@ -11262,9 +11275,30 @@ _STRENGTH_LINES = {
         "When they slipped, you took your chance with {move}.",
     "responded_to_threat":
         "You saw what they were threatening and answered with {move}.",
+    # Never "could not be taken": the detector only judges a square they CAN
+    # take on, so that sentence was false every time it was said (tester,
+    # 14 Dec: "You put your rook on c7 where it could not be taken", and
+    # White's rook took it). What is proved is that taking it costs them.
     "kept_piece_safe":
-        "You put your {piece} on {square} where it could not be taken.",
+        "You put your {piece} on {square}, where taking it would have cost them.",
 }
+
+
+def _safe_square_proof(observation: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The board, read again: the piece can be taken on its square and every
+    way of taking it loses them material. A move the engine merely did not
+    mind ("move_not_costly") is not keeping a piece safe: that includes a
+    piece simply left to be taken."""
+    from services.destination_safety_detector import derive_destination_safety_exact
+
+    proof = derive_destination_safety_exact({
+        "fen_before": observation.get("fen_before"),
+        "move_uci": observation.get("move_uci"),
+        "cp_loss": observation.get("cp_loss"),
+    })
+    if proof.get("outcome") == "handled" and proof.get("reason") == "exchange_is_safe":
+        return proof
+    return None
 
 
 def build_strength_note(kind: str,
@@ -11281,6 +11315,11 @@ def build_strength_note(kind: str,
         return {"text": "", "verified": False,
                 "violations": [{"check": "no_candidate", "detail": str(kind)}]}
     fact = observation.get("destination_safety_exact") or {}
+    if kind == "kept_piece_safe":
+        fact = _safe_square_proof(observation)
+        if fact is None:
+            return {"text": "", "verified": False,
+                    "violations": [{"check": "not_safe_on_board", "detail": str(kind)}]}
     try:
         candidate = template.format(
             move=played,

@@ -2053,13 +2053,18 @@ async def get_postgame_analysis(
         result = {
             "session_id": analysis.session_id,
             "game_result": analysis.game_result,
+            # Both are null when the engine did not judge enough of the
+            # game. The end screen shows nothing rather than a number built
+            # out of moves nobody looked at.
             "performance_rating": {
                 "estimated": analysis.performance_rating.estimated_rating,
                 "confidence": analysis.performance_rating.confidence,
                 "vs_actual": analysis.performance_rating.comparison_to_actual,
                 "factors": analysis.performance_rating.key_factors
-            },
+            } if analysis.performance_rating else None,
             "accuracy": analysis.accuracy_percentage,
+            "judged_moves": analysis.judged_moves,
+            "student_moves": analysis.student_moves,
             "mistakes": {
                 "blunders": analysis.total_blunders,
                 "mistakes": analysis.total_mistakes,
@@ -6652,17 +6657,46 @@ async def evaluate_pending_move(
                         _best_move_obj, _best_san,
                         cp_loss=cp_loss_val,
                     )
+                    # The badge on the board and the words under it are the
+                    # same grade. reported_quality is "good" here too (this
+                    # branch needs move_quality == "good" and a valid eval,
+                    # and only the invalid-eval branch parts them), so the
+                    # upgrade has to reach both or the student reads a tick
+                    # over a sentence calling the move a mistake.
                     if _critique.deviation_type in (
                         _DT.WALKED_INTO, _DT.TACTICAL_MISS,
                     ):
-                        move_quality = "mistake"
+                        move_quality = reported_quality = "mistake"
                     elif _critique.deviation_type in (
                         _DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE,
                     ):
-                        move_quality = "inaccuracy"
+                        move_quality = reported_quality = "inaccuracy"
                     # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
             except Exception as _e:
                 logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+
+        # ─── A MISSED MATE IN ONE IS NEVER "GOOD" ─────
+        # The tester was shown Qe6+ badged "Good" on a card that named Qh5#
+        # as the best move (report_2026-12-14, item 1). Mate scores make
+        # cp_loss unreliable in exactly these positions, so the badge is
+        # decided on the board instead: if a mate in one was there and the
+        # move played did not mate, it is not a good move, whatever the
+        # number said. check_mate_in_1 is the same is_checkmate() walk the
+        # verification layer already uses.
+        try:
+            from chess_verification_layer import quality_after_missed_mate
+            _was_called = (move_quality, reported_quality)
+            move_quality = quality_after_missed_mate(board_before, board_after, move_quality)
+            reported_quality = quality_after_missed_mate(
+                board_before, board_after, reported_quality)
+            if (move_quality, reported_quality) != _was_called:
+                logger.info(
+                    f"[FAST-EVAL] mate was on the board and the move played did "
+                    f"not mate; {_was_called} -> {(move_quality, reported_quality)}"
+                )
+        except Exception as _e:
+            logger.debug(f"[FAST-EVAL] missed-mate check skipped: {_e}")
+
         move_history = session_doc.get("move_history", [])
         move_number = len(move_history) // 2 + 1
         move_idx = len(move_history) - 1
@@ -8236,6 +8270,10 @@ async def start_play_with_coach(
     teaching_focus = request.get("teaching_focus", None)  # e.g. "tactics", "king_safety", "endgame_technique"
     training_focus_cognitive_gap = request.get("training_focus_cognitive_gap", None)  # Active training plan's cognitive gap
     geometry_focus_requested = request.get("geometry_focus", None)
+    # Opened from Home 2's "Play a game": the key of the lesson it just taught.
+    # Checked against Home 2's own list; the words never come from the browser.
+    from services.home_two_student import lesson_for
+    home_lesson = lesson_for(request.get("home_lesson"))
 
     # Validate user_color
     if user_color not in ["white", "black"]:
@@ -8343,6 +8381,8 @@ async def start_play_with_coach(
             experience_version=experience_version,
             pwc_v2_shadow_enabled=pwc_v2_shadow_enabled,
             pwc2=pwc2,
+            # A lesson is coaching: a pure game says nothing (Play Mode).
+            home_lesson=home_lesson if game_mode == "coach" else None,
         )
 
         # Practising an opening from one position (T1 section 7).
@@ -8588,6 +8628,11 @@ async def start_play_with_coach(
             if await _pilot_is_open_for(user.user_id):
                 from coach_play.session_coaching import session_objective
                 _objective = await session_objective(db, user.user_id)
+                if home_lesson and _objective.get("has_objective"):
+                    # The coach's first words are the Home 2 lesson, not a
+                    # second one (tester, 14 Dec).
+                    _objective = dict(
+                        _objective, opening_line=home_lesson["instruction_text"])
                 await db.coach_sessions.update_one(
                     {"session_id": session.session_id},
                     {"$set": {"session_objective": _objective}},
@@ -8773,6 +8818,9 @@ async def start_play_with_coach(
         visible_coaching_context = coaching_context_visible_in_mode(
             canonical_session_context, game_mode
         )
+        from coach_play.coach_game_session import show_home_lesson
+        visible_coaching_context = show_home_lesson(
+            visible_coaching_context, session.home_lesson)
         if visible_coaching_context is not None:
             canonical_primary = visible_coaching_context.get("primary_focus")
             if canonical_primary and canonical_primary.get("instruction_text"):
@@ -9010,6 +9058,24 @@ async def make_coach_play_move(
         # That made the frontend (which re-reads session.result on refresh)
         # fall back to "Draw" even after a user mate.
         game_over = board.is_game_over()
+        # `board` is one FEN plus one push, so its move stack is one deep and
+        # python-chess cannot see a repetition in it, whatever happened. Ask
+        # the session's own moves (report_2026-12-14, item e).
+        drawn_outright = None
+        if not game_over:
+            try:
+                from services.coach_game_board import (
+                    board_with_history, drawn_without_a_claim,
+                )
+                # move_history above is session_doc's own list and the move
+                # just played is already appended to it, so nothing to add.
+                drawn_outright = drawn_without_a_claim(
+                    board_with_history(session_doc)
+                )
+            except Exception as exc:
+                logger.debug("[COACH] repetition check skipped: %s", str(exc)[:120])
+            if drawn_outright:
+                game_over = True
         result = None
         if game_over:
             if board.is_checkmate():
@@ -9019,6 +9085,7 @@ async def make_coach_play_move(
                 or board.is_insufficient_material()
                 or board.is_seventyfive_moves()
                 or board.is_fivefold_repetition()
+                or drawn_outright
             ):
                 result = "draw"
 
@@ -9593,7 +9660,22 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
     after whoever just moved, and checkmate there means the side to move is
     mated. Callers tell us who that is via `user_is_mated`.
     """
-    if not board.is_game_over():
+    # A repetition is invisible to the board this is usually handed: it is
+    # rebuilt from one FEN each request, and python-chess answers every
+    # repetition question from the move stack. So the session's own moves are
+    # replayed to ask that one question. A tester repeated Rh7+ Kg8 Rg7+ Kh8
+    # five times and the game went on (report_2026-12-14, item e).
+    drawn_outright = None
+    try:
+        from services.coach_game_board import board_with_history, drawn_without_a_claim
+        if board.move_stack and len(board.move_stack) > 1:
+            drawn_outright = drawn_without_a_claim(board)
+        if drawn_outright is None and surface_session:
+            drawn_outright = drawn_without_a_claim(board_with_history(surface_session))
+    except Exception as exc:
+        logger.debug("[coach_play] repetition check skipped: %s", str(exc)[:120])
+
+    if not board.is_game_over() and not drawn_outright:
         return update
     # Every finished game says how it ended and how long it was
     # (docs/coaching_intelligence_scope.md, 1b). Plies are counted from the
@@ -9605,10 +9687,8 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
         update["termination_reason"] = "stalemate"
     elif board.is_insufficient_material():
         update["termination_reason"] = "insufficient_material"
-    elif board.is_seventyfive_moves():
-        update["termination_reason"] = "seventyfive_moves"
-    elif board.is_fivefold_repetition():
-        update["termination_reason"] = "fivefold_repetition"
+    elif drawn_outright:
+        update["termination_reason"] = drawn_outright
     if board.is_checkmate():
         update["status"] = "completed"
         # No silent default. A caller that does not say who was mated gets a
@@ -9622,7 +9702,10 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
                 "[coach_play] game over stamped without _user_is_mated; "
                 "result left unset rather than guessed"
             )
-    elif board.is_stalemate() or board.is_insufficient_material():
+    elif board.is_stalemate() or board.is_insufficient_material() or drawn_outright:
+        # Repetition and the move count used to set a termination_reason and
+        # leave the game active with no result -- the reason was stamped and
+        # the game went on anyway.
         update["status"] = "completed"
         update["result"] = "draw"
     update.pop("_user_is_mated", None)
@@ -10080,6 +10163,12 @@ async def _unified_coach_turn(
             -1,
         )
         decisions = session_doc.get("coaching_decisions") or []
+
+        # The unified decision first -- it is the one the student's card was
+        # written from. Failing that, ANY decision that graded this move,
+        # including the background fallback: the end screen counts the rows
+        # written here, so a move graded for the card and not written here
+        # reads as a move nobody looked at (report_2026-12-14, item c).
         evidence = next(
             (
                 item
@@ -10087,6 +10176,15 @@ async def _unified_coach_turn(
                 if item.get("source") == "pwc_unified_v1"
                 and item.get("move_index") == user_index
                 and item.get("eval_valid")
+            ),
+            None,
+        ) or next(
+            (
+                item
+                for item in reversed(decisions)
+                if item.get("move_index") == user_index
+                and item.get("eval_valid")
+                and item.get("move_quality")
             ),
             None,
         )
@@ -10483,14 +10581,22 @@ async def _process_move_and_respond_inner(
                     "eval_after": analysis.get("eval_after"),
                 }) or 0
 
-                if bg_cp_loss >= 300:
-                    bg_quality = "blunder"
-                elif bg_cp_loss >= 120:
-                    bg_quality = "mistake"
-                elif bg_cp_loss >= 60:
-                    bg_quality = "inaccuracy"
-                else:
-                    bg_quality = "good"
+                # ─── ONE GRADE ─────
+                # This block used to carry its own cp bands (300/120/60),
+                # rating-blind, while the live decision graded the same move
+                # by the student's rating band. That is how the tester's end
+                # screen read "3 Blunders, 0 Mistakes" over a game whose card
+                # had called 19.Qg8+ a mistake (report_2026-12-14, item c):
+                # two graders, one game.
+                #
+                # quality_for_loss and not _classify_move_quality: that one
+                # wants evals from White's side and flips them by user_color,
+                # while the evals in `analysis` are already from the student's
+                # side (that is what student_loss above reads), so a Black
+                # student's game would be flipped twice. Both go through the
+                # same bands.
+                from services.realtime_coaching_feedback import quality_for_loss
+                bg_quality = quality_for_loss(bg_cp_loss, int(user_rating or 1200))
 
                 bg_layer = "silent"
                 bg_text = None

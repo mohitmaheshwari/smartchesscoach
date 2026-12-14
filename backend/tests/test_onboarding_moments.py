@@ -111,3 +111,29 @@ def test_answers_given_elsewhere_do_not_advance_the_lesson():
 def test_it_ends_cleanly():
     assert choose_moment([], [], None, M) is None
     assert choose_moment(["unexplained"], [], None, M) is None
+
+
+def test_a_kind_far_from_their_level_gives_way_to_one_near_it():
+    # Someone who plays a bit (800) and missed the first one: the only "move"
+    # and "reply" positions are far above them, so another easy one comes.
+    assert choose_moment(["n1", "m1", "r1"], _done("incorrect"), 800, M) == "n1"
+
+
+def test_the_shipped_bank_keeps_a_beginner_near_their_level():
+    moments = load_moments()
+    ids, attempts = list(moments), []
+    for verdict in ("incorrect", "incorrect", "incorrect"):
+        chosen = choose_moment(ids, attempts, 800, moments)
+        assert moments[chosen]["rating"] <= 1000, (chosen, moments[chosen])
+        ids.remove(chosen)
+        attempts = attempts + _done(verdict)[-1:]
+        attempts[-1]["created_at"] = str(len(attempts))
+
+
+def test_motivation_picks_the_first_kind_only():
+    from services.onboarding_moments import LEAD_FOR_MOTIVATION
+    assert choose_moment(M, [], 1250, M, lead="reply") == "r1"
+    assert choose_moment(M, [], 1250, M, lead="move") == "m1"
+    # Then the usual rotation follows from there.
+    assert choose_moment(M, _done("skipped"), 1250, M, lead="move") == "r1"
+    assert set(LEAD_FOR_MOTIVATION.values()) <= set(MOMENT_ORDER)

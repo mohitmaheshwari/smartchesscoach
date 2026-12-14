@@ -242,6 +242,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
     && ADMIN_EMAILS.has((user?.email || '').trim().toLowerCase());
   const playTwo = usePageTwo("play_2", user?.user_id);
   const homeTwo = usePageTwo("home_2", user?.user_id);
+  const homeThree = usePageTwo("home_3", user?.user_id);
   const progressTwo = usePageTwo("progress_2", user?.user_id);
   const isActive = (href) => location.pathname === href ||
     (href === '/learn' && [
@@ -273,7 +274,7 @@ const Layout = ({ children, user, fullBleed = false }) => {
      Coach while you were reading Home 2 or Progress 2, which is the same
      mistake on two more pages. Today's pages are untouched by this: on /home
      or /progress the gold stays exactly as it is. */
-  const PAGES_TWO = ['/home-2', '/play-with-coach-2', '/progress-2'];
+  const PAGES_TWO = ['/home-2', '/home-3', '/play-with-coach-2', '/progress-2'];
   const onCoachTwo = location.pathname === '/play-with-coach-2';
   const onPageTwo = PAGES_TWO.includes(location.pathname);
 
@@ -393,6 +394,20 @@ const Layout = ({ children, user, fullBleed = false }) => {
                 >
                   <Home className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={2} />
                   {!sidebarCollapsed && <span>Home 2</span>}
+                </div>
+              </Link>
+            )}
+            {homeThree && (
+              <Link to="/home-3" aria-current={location.pathname === '/home-3' ? 'page' : undefined}>
+                <div
+                  className={`mt-2 w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] transition-all duration-200 ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'justify-start'
+                  } ${location.pathname === '/home-3' ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground hover:bg-white/5'}`}
+                  data-testid="nav-home-3"
+                  title={sidebarCollapsed ? "Home 3" : undefined}
+                >
+                  <Home className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={2} />
+                  {!sidebarCollapsed && <span>Home 3</span>}
                 </div>
               </Link>
             )}
@@ -617,6 +632,13 @@ const Layout = ({ children, user, fullBleed = false }) => {
                   <Link to="/home-2" onClick={() => setMobileMenuOpen(false)}>
                     <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-home-2">
                       <Home className="w-4 h-4" /> Home 2
+                    </Button>
+                  </Link>
+                )}
+                {homeThree && (
+                  <Link to="/home-3" onClick={() => setMobileMenuOpen(false)}>
+                    <Button variant="ghost" className="w-full justify-start gap-3" data-testid="mobile-nav-home-3">
+                      <Home className="w-4 h-4" /> Home 3
                     </Button>
                   </Link>
                 )}

@@ -293,17 +293,26 @@ def _is_free_capture(board: chess.Board, move: chess.Move) -> bool:
 
 def is_hanging(board: chess.Board, square: int) -> bool:
     """The other side attacks it and nobody protects it, or a cheaper piece
-    attacks it. Pawns count: a pawn given away is still given away."""
+    attacks it. Pawns count: a pawn given away is still given away.
+
+    Decided by legal captures on that square (caption_facts.legal_exchange_gain,
+    the check the game review uses), not by attacker values: VALUE is
+    redefined further down with the king worth 0, which let a king "win" a
+    protected piece, and an attacker that cannot legally take (pinned) still
+    counted."""
+    from services.caption_facts import legal_exchange_gain
+
     piece = board.piece_at(square)
     if piece is None or piece.piece_type == chess.KING:
         return False
-    attackers = board.attackers(not piece.color, square)
-    if not attackers:
+    if not board.attackers(not piece.color, square):
         return False
-    if not is_defended(board, square):
-        return True
-    cheapest = min(VALUE[board.piece_at(a).piece_type] for a in attackers)
-    return cheapest < VALUE[piece.piece_type]
+    work = board.copy(stack=False)
+    if work.turn == piece.color:
+        # "If it were their move": could they win it?
+        work.turn = not piece.color
+        work.ep_square = None
+    return legal_exchange_gain(work, square, work.turn) > 0
 
 
 def _anything_hanging(board: chess.Board, color: bool) -> bool:

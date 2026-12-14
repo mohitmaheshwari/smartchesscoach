@@ -1385,7 +1385,10 @@ STRENGTH_KINDS = (
     ("found_best_in_critical", {"found_best_in_critical": True}),
     ("punished_opponent_blunder", {"punished_opponent_blunder": True}),
     ("responded_to_threat", {"responded_to_threat": True}),
-    ("kept_piece_safe", {"destination_safety_exact.outcome": "handled"}),
+    # Only a square where taking costs them; "move_not_costly" also reads
+    # "handled" and includes a piece left to be taken (tester, 14 Dec).
+    ("kept_piece_safe", {"destination_safety_exact.outcome": "handled",
+                         "destination_safety_exact.reason": "exchange_is_safe"}),
 )
 
 STRENGTH_PROJECTION = {

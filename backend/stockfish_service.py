@@ -961,11 +961,19 @@ def _run_searches(jobs: List[tuple], workers: int, path: str) -> Dict[tuple, Any
     return table
 
 
-def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: str) -> Dict[tuple, Any]:
+def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: str,
+                        seed: Optional[Dict[tuple, Any]] = None) -> Dict[tuple, Any]:
     """Pass 1: every position of the game once. Pass 2: the extra searches the
     loop runs for the player's costly moves and big swings, judged from pass 1
     with the loop's own arithmetic. A superset is harmless (unused entries are
-    never read); a move pass 2 skipped simply asks the real engine."""
+    never read); a move pass 2 skipped simply asks the real engine.
+
+    `seed` is searches somebody already paid for -- the opening window read
+    first for a new student (services/first_moment.py). The same position at
+    the same depth has the same answer, so it is never searched twice. It is
+    filled in place, so after the call the caller's own dict holds everything
+    this run searched; nothing engine-shaped is ever put in the result, which
+    gets stored."""
     board = game.board()
     plies = []
     for node in game.mainline():
@@ -974,7 +982,9 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
         board.push(node.move)
         plies.append((before, board.fen(), node.move, is_white, board.is_checkmate()))
     positions = [game.board().fen()] + [after for _, after, _, _, _ in plies]
-    table = _run_searches([(f, depth, 1) for f in positions], workers, path)
+    table: Dict[tuple, Any] = seed if seed is not None else {}
+    table.update(_run_searches(
+        [j for j in ((f, depth, 1) for f in positions) if j not in table], workers, path))
 
     def white_eval(fen, best_convention):
         info = table.get((fen, depth, 1))
@@ -1010,7 +1020,11 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
 
 
 def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", depth: int = DEFAULT_DEPTH,
-                                prefetch_workers: Optional[int] = None) -> Dict[str, Any]:
+                                prefetch_workers: Optional[int] = None,
+                                seed_table: Optional[Dict[tuple, Any]] = None) -> Dict[str, Any]:
+    # seed_table: searches already paid for, filled in place with everything
+    # this run adds. Pass the same dict to a later run of the same game and no
+    # position is searched twice (services/first_moment.py).
     """
     Analyze a complete game using Stockfish.
     
@@ -1055,7 +1069,8 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
             if workers > 1:
                 _t0 = time.perf_counter()
                 engine = _PrefetchedEngine(
-                    engine, _prefetch_positions(game, depth, workers, ANALYSIS_STOCKFISH_PATH, user_color))
+                    engine, _prefetch_positions(game, depth, workers, ANALYSIS_STOCKFISH_PATH,
+                                                user_color, seed_table))
                 prefetch_seconds = time.perf_counter() - _t0
                 logger.info("[prefetch] %d searches in %.1fs with %d engines (%s)",
                             len(engine._table), prefetch_seconds, workers,

@@ -205,6 +205,36 @@ def test_v2_a_move_we_cannot_grade_moves_on(monkeypatch, counted):
     assert not ds.read_session(saved)["per_concept"], "an ungraded answer says nothing about him"
 
 
+def test_v2_a_wrong_answer_returns_the_right_move_and_saves_what_was_shown(monkeypatch, counted):
+    # The page draws an arrow for the right move after a miss: it comes from
+    # the stored solution line, never from the browser parsing words.
+    doc = {"puzzle_id": "x", "concept": "fork", "tier": "mid", "fen": START, "moves": ["e2e4"],
+           "grade_version": ds.DIAGNOSTIC_GRADE_VERSION, "multipv": [{"move_uci": "e2e4", "eval_cp": 30}]}
+    doc["step_grades"] = [{"step": 0, "fen": START, "solution_uci": "e2e4", "solution_eval_cp": 30,
+                           "grade_by_uci": {"e2e4": {"eval_after_cp": 30, "verdict": "UNDERSTOOD", "cp_loss": 0},
+                                            "a2a3": {"eval_after_cp": -40, "verdict": "MISSING", "cp_loss": 70}}}]
+    doc["grade_fingerprint"] = ds.diagnostic_grade_fingerprint(doc)
+    session = _v2(concept_order=list(ds.CONCEPT_PRIORITY), concept_progress={}, used_puzzle_ids=["x"],
+                  current={"puzzle_id": "x", "concept": "fork", "tier": "mid", "fen_current": START})
+    db = _DB(session)
+    db.diagnostic_pool = _One(doc)
+
+    async def another(concept, tier, used):
+        return {**doc, "puzzle_id": "y"}
+
+    monkeypatch.setattr(routes, "_v2_pick_puzzle", another)
+    out = _call(monkeypatch, db, routes._v2_record_attempt(
+        "u1", session, routes.AttemptRequest(puzzle_id="x", user_move_san="a3", elapsed_s=12.5)))
+    assert out["verdict"] == "MISSING"
+    assert out["best_move_san"] == "e4" and out["best_move_uci"] == "e2e4"
+    assert out["concept_number"] == 1 and out["concepts_total"] == len(ds.CONCEPT_PRIORITY)
+    assert out["why_right"] is None, "e4 proves nothing on its own, so no reason is given"
+    saved = db.diagnostic_sessions.docs[0]["attempts"][0]
+    assert saved["fen_shown"] == START and saved["elapsed_s"] == 12.5
+    assert saved["user_move_san"] == "a3" and saved["attempted_at"]
+    assert counted == [], "one miss is not a weakness"
+
+
 def test_v2_an_illegal_move_is_still_refused(monkeypatch):
     session = _v2(current={"puzzle_id": "x", "concept": "fork", "tier": "mid", "fen_current": START})
     db = _DB(session)
@@ -264,3 +294,30 @@ def test_the_summary_is_plain_and_never_names_a_worst_idea():
         assert text and not re.search(r"\d|weak|worst|gap", text), text
         assert all(len(x.split()) <= 12 for x in re.split(r"[.!?]", text)), text
     assert ds.read_session(runs[0])["summary"] == "Forks went well. Next, we'll work on pins."
+
+
+@pytest.mark.parametrize("fen, uci, said", [
+    ("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "a1a8", "Ra8# is checkmate."),
+    ("4k3/8/8/3n4/8/8/3R4/4K3 w - - 0 1", "d2d5", "Rxd5 wins the knight."),
+    # A free pawn is true but is rarely why a puzzle's move is right: nothing said.
+    ("4k3/8/8/3p4/8/8/3R4/4K3 w - - 0 1", "d2d5", None),
+    # Taken back, and taken again: still a rook up, and the line says only that.
+    ("8/6p1/7p/8/6P1/8/1kr1r2P/4RK2 w - - 0 1", "e1e2", "Rxe2 wins the rook."),
+    # The same knight, guarded: taking it proves nothing, so nothing is said.
+    ("4k3/8/4p3/3n4/8/8/3R4/4K3 w - - 0 1", "d2d5", None),
+    # A quiet move: no proved fact, no reason.
+    (START, "e2e4", None),
+    # Not legal here: no reason rather than a wrong one.
+    (START, "e2e5", None),
+])
+def test_the_reason_under_the_right_move_is_only_what_is_proved(fen, uci, said):
+    assert ds.proved_reason(fen, uci) == said
+
+
+def test_a_capture_that_drops_something_elsewhere_is_not_called_a_win():
+    # Bxh7 takes a loose knight, but the bishop on d3 was blocking the rook
+    # on d8 from the queen on d1: Rxd1 Kxd1 wins more back than the knight.
+    fen = "3rk3/7n/8/8/8/3B4/8/3QK3 w - - 0 1"
+    assert ds.proved_reason(fen, "d3h7") is None
+    # With the queen off that file the same capture is a clean win.
+    assert ds.proved_reason("3rk3/7n/8/8/8/3B4/8/4K2Q w - - 0 1", "d3h7").startswith("Bxh7 wins the knight")

@@ -354,8 +354,68 @@ def _lesson(one: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     return [shown] if shown else []
 
 
-def _then_a_game(lines: Sequence[str]) -> List[Dict[str, Any]]:
-    """The last thing the coach says, and the two places to go."""
+# Every lesson Home 2 can teach, under the short key its "Play a game" link
+# carries, and the name the game shows it under ("Today we're working on
+# ..."). The words are the constants above and in moment_reason, never a
+# copy: the game takes them from here (tester, 14 Dec: Home 2 taught one
+# thing and the game it opened worked on another).
+def _lesson_list() -> List[tuple]:
+    from services import moment_reason as mr
+
+    return [
+        ("piece", mr.PIECE_HABIT, "Keeping each piece safe where it lands"),
+        ("their_checks", mr.CHECK_HABIT, "The checks they get next"),
+        ("captures", mr.CAPTURE_HABIT, "The captures you have"),
+        ("your_checks", mr.OWN_CHECK_HABIT, "The checks you can give"),
+        ("threats", mr.THREAT_HABIT, "Moves that threaten something of theirs"),
+        ("mate", MATE_TEACH, "The checks they get next"),
+        ("back_rank", BACK_RANK_TEACH, "Giving your king a square to run to"),
+        ("general", GENERAL_TEACH, "What they can do to you next"),
+        ("missed_tactic", TEACH["missed_tactic"], "Moves that hit two things at once"),
+        ("king_safety", TEACH["king_safety"], "What is pointing at your king"),
+        ("opponent_threats", TEACH["opponent_threats"], "What their move is for"),
+        ("calculation_depth", TEACH["calculation_depth"], "Their best answer to your move"),
+        ("piece_activity", TEACH["piece_activity"], "Giving every piece a job"),
+        ("pawn_structure", TEACH["pawn_structure"], "Thinking before a pawn push"),
+        ("opening_knowledge", TEACH["opening_knowledge"], "Getting your pieces out first"),
+        ("endgame_technique", TEACH["endgame_technique"], "Using your king in the endgame"),
+    ]
+
+
+# The one lesson the destination-safety checker in the game watches for.
+PIECE_LESSON = "piece"
+
+
+def lesson_key(one: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The key of the lesson Home 2 teaches for this moment."""
+    words = habit(one)
+    for key, text, _ in _lesson_list():
+        if text == words:
+            return key
+    return None
+
+
+def lesson_for(key: Any) -> Optional[Dict[str, Any]]:
+    """The lesson behind a key from the link, or None for anything not on
+    the list: the browser sends the key, never the words."""
+    if not isinstance(key, str):
+        return None
+    for known, text, label in _lesson_list():
+        if known == key:
+            return {"key": known, "label": label, "instruction_text": text,
+                    "piece_safety": known == PIECE_LESSON}
+    return None
+
+
+def _play_href(one: Optional[Mapping[str, Any]]) -> str:
+    key = lesson_key(one)
+    return f"/play-with-coach-2?lesson={key}" if key else "/play-with-coach-2"
+
+
+def _then_a_game(lines: Sequence[str],
+                 one: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """The last thing the coach says, and the two places to go. "Play a game"
+    carries the lesson just taught, so the game works on the same thing."""
     return [
         {"id": "s1r", "kind": "say", "lines": [line for line in lines if line]},
         {"id": PLAY, "kind": "ask",
@@ -364,7 +424,7 @@ def _then_a_game(lines: Sequence[str]) -> List[Dict[str, Any]]:
          # And, once, where the rest of it is. Progress 2 is the whole
          # picture; this page is one moment out of one game (ad, 10 Dec).
          "choices": [
-             {"id": "play", "label": "Play a game", "href": "/play-with-coach-2"},
+             {"id": "play", "label": "Play a game", "href": _play_href(one)},
              {"id": "whole", "label": "See what I think of your chess",
               "href": "/progress-2"},
          ]},
@@ -386,7 +446,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
     if said:
         # His own words. Nothing is read into them, and nothing is asked back:
         # he has just told the coach what it wanted to know.
-        return [mine] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)])
+        return [mine] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)], one)
 
     if choice == "plan":
         # A plan is a thing to ask about, not to correct.
@@ -410,7 +470,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                      "input": "move", "move_prompt": PLAY_IT}]
         if shown:
             return [mine, {"id": "s1h", "kind": "say", "lines": [HEARD[choice]]},
-                    shown] + _then_a_game([habit(one)])
+                    shown] + _then_a_game([habit(one)], one)
 
     if choice == "missed" and them:
         # He did not see it, so it is shown rather than described: the arrow
@@ -422,7 +482,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
                  "last_move": them["last_move"],
                  "arrows": [[them["from"], them["to"], "red"]],
                  "note": f"Their {them['theirs']} on {them['from']} can take it.",
-                 "href": (one or {}).get("href") or None}] + _then_a_game([better(one), habit(one)])
+                 "href": (one or {}).get("href") or None}] + _then_a_game([better(one), habit(one)], one)
 
     if choice == "unsure" and them:
         # Not sure is a place to look, not a place to be told. One small
@@ -440,7 +500,7 @@ def reply_turns(one: Optional[Mapping[str, Any]], choice: str, said: str) -> Lis
 
     # No piece of his to point at: the better move and its line, when the
     # card proved one, then the habit.
-    return [mine] + _lesson(one) + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)])
+    return [mine] + _lesson(one) + _then_a_game([HEARD.get(choice, HEARD["unsure"]), habit(one)], one)
 
 
 def after_the_second_question(one: Optional[Mapping[str, Any]],
@@ -451,7 +511,7 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
         said = str(payload.get("said") or "").strip()
         if not said:
             return None
-        return [_you(AGAIN, said)] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)])
+        return [_you(AGAIN, said)] + _lesson(one) + _then_a_game([HEARD_TYPED, habit(one)], one)
 
     mate = (one or {}).get("mate") or None
     if turn_id in (BOARD, BOARD_ASK) and mate and mate.get("in_one"):
@@ -472,7 +532,7 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
                  f"Not that one. It is their {them['theirs']} on {them['from']}.")
         shown = taken_board(one, hit) if hit else None
         return ([_you(BOARD_ASK, san or played)] + ([shown] if shown else [])
-                + _then_a_game([found, better(one), habit(one)]))
+                + _then_a_game([found, better(one), habit(one)], one))
 
     return None
 
@@ -506,7 +566,61 @@ async def talk(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
     turns = turns_for(one)
     if not turns:
         return None
-    return {"id": conversation_id(one), "mine": True, "turns": turns}
+    cid = conversation_id(one)
+    # What he has already answered today, said back in order, so a reload
+    # carries on from his answer instead of asking again (tester, 14 Dec).
+    for payload in await _answers_so_far(db, user_id, cid):
+        turns.extend(_reply(one, payload))
+    return {"id": cid, "mine": True, "turns": turns}
+
+
+async def _answers_so_far(db: Any, user_id: str, cid: str) -> List[Dict[str, Any]]:
+    try:
+        rows = await db.reflection_sessions.find(
+            {"user_id": user_id, "surface": SURFACE, "conversation_id": cid},
+            {"_id": 0, "payload": 1, "created_at": 1},
+        ).sort("created_at", 1).to_list(length=10)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("home_two_student: answers unread (%s)", str(exc)[:160])
+        return []
+    return [r["payload"] for r in rows if isinstance(r.get("payload"), Mapping)]
+
+
+async def _remember(db: Any, user_id: str, one: Mapping[str, Any],
+                    cid: str, payload: Mapping[str, Any]) -> None:
+    """His answer, in the store every coaching answer already goes to
+    (`reflection_sessions`, the same kind and shape as progress_two.save_said),
+    keyed by the talk and the question so answering twice keeps one row."""
+    from datetime import datetime, timezone
+
+    from services.coaching_conversation_runtime import REFLECTION_KIND
+
+    turn_id = str(payload.get("turn_id") or "")
+    keep = {k: payload[k] for k in ("turn_id", "choice", "said", "move", "move_san")
+            if payload.get(k) not in (None, "")}
+    said = str(keep.get("said") or "")[:2000]
+    if said:
+        keep["said"] = said
+    mode = "typed" if said else ("board" if keep.get("move") else "tapped")
+    now = datetime.now(timezone.utc)
+    try:
+        await db.reflection_sessions.update_one(
+            {"reflection_id": f"{SURFACE}_{cid}_{turn_id}_{user_id}"},
+            {"$set": {"reflection_id": f"{SURFACE}_{cid}_{turn_id}_{user_id}",
+                      "reflection_kind": REFLECTION_KIND, "surface": SURFACE,
+                      "user_id": user_id, "conversation_id": cid, "payload": keep,
+                      "updated_at": now, "insight": turn_id,
+                      "answer": said or keep.get("move_san") or _label(str(keep.get("choice") or "")),
+                      "coaching": {"about": f"the move {((one.get('played') or {}).get('san'))}",
+                                   "position_fen": str(one.get("fen") or ""),
+                                   "input_mode": mode,
+                                   "student_option": said or str(keep.get("choice") or keep.get("move") or "")}},
+             "$setOnInsert": {"created_at": now}},
+            upsert=True,
+        )
+    except Exception as exc:                                   # noqa: BLE001
+        # Not remembering is not a reason to stop talking.
+        logger.warning("home_two_student: answer not kept (%s)", str(exc)[:160])
 
 
 async def _the_moment_again(db: Any, user_id: str, conversation: Any) -> Optional[Dict[str, Any]]:
@@ -535,12 +649,23 @@ async def answer(db: Any, user_id: str, payload: Mapping[str, Any]) -> Dict[str,
     if turn_id not in (ASK, AGAIN, BOARD_ASK):
         return {"turns": []}
     one = await _the_moment_again(db, user_id, payload.get("conversation_id"))
+    turns = _reply(one, {**payload, "turn_id": turn_id})
+    if turns and one:
+        await _remember(db, user_id, one, str(payload.get("conversation_id")),
+                        {**payload, "turn_id": turn_id})
+    return {"turns": turns}
+
+
+def _reply(one: Optional[Mapping[str, Any]], payload: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """What the coach says back to one answer. Pure, so a saved answer gets
+    the same reply after a reload as it got when it was given."""
+    turn_id = str(payload.get("turn_id") or "")
     if turn_id == ASK:
-        return {"turns": reply_turns(one, str(payload.get("choice") or ""),
-                                     str(payload.get("said") or "").strip())}
+        return reply_turns(one, str(payload.get("choice") or ""),
+                           str(payload.get("said") or "").strip())
     # The second step of the two replies that have one. Nothing to say to an
     # answer that did not arrive, so the talk waits rather than moving on.
-    return {"turns": after_the_second_question(one, turn_id, payload) or []}
+    return after_the_second_question(one, turn_id, payload) or []
 
 
 def _mate_answer(one: Mapping[str, Any], mate: Mapping[str, Any],
@@ -570,4 +695,4 @@ def _mate_answer(one: Mapping[str, Any], mate: Mapping[str, Any],
                  "orientation": "black" if one.get("orientation") == "black" else "white",
                  "last_move": [played[:2], played[2:4]]}
     return ([_you(BOARD_ASK, san or played)] + ([shown] if shown else [])
-            + _then_a_game([said, habit(one)]))
+            + _then_a_game([said, habit(one)], one))

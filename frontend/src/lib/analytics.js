@@ -145,6 +145,8 @@ export const ANALYTICS_EVENTS = Object.freeze({
   ONBOARDING_DISCOVERY_VIEWED: "onboarding_discovery_viewed",
   ONBOARDING_COACHING_INTERACTION_COMPLETED: "onboarding_coaching_interaction_completed",
   ONBOARDING_OBJECTIVE_OPENED: "onboarding_objective_opened",
+  ONBOARDING_LEVEL_CHOSEN: "onboarding_level_chosen",
+  ONBOARDING_FIRST_STEPS_CLASS_DONE: "onboarding_first_steps_class_done",
   DIAGNOSTIC_STARTED: "diagnostic_started",
   DIAGNOSTIC_RESUMED: "diagnostic_resumed",
   DIAGNOSTIC_FIRST_ANSWER: "diagnostic_first_answer",

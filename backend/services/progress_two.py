@@ -401,10 +401,54 @@ async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
 
     games, rows = await games_and_moves(db, user_id)
     found = moments_from(games, rows, most, topic, skip, order)
+    tell_apart(found, games)
     # The review card's proved reason for each move, so the lesson is about
     # what happened on this board and is the same on every page.
     await moment_reason.attach(db, found)
     return found
+
+
+_OUTCOME_WORDS = {"win": "your win", "loss": "your loss", "draw": "your draw"}
+
+
+def tell_apart(moments: Sequence[Dict[str, Any]],
+               games: Sequence[Mapping[str, Any]]) -> None:
+    """Moments from different games played on the same day all read "your
+    game on 12 November", and the student cannot tell which is which (tester,
+    14 Dec, #18). Say which game each one was, from the game record: the
+    result and the colour, and the opening if that is still not enough.
+    Moments from the same game keep the same words: they are the same game."""
+    from collections import defaultdict
+
+    from services.game_outcome import user_outcome
+
+    by_id = {str(g.get("game_id")): g for g in games}
+    games_on: Dict[str, set] = defaultdict(set)
+    for one in moments:
+        if one.get("when"):
+            games_on[one["when"]].add(one.get("game_id"))
+
+    def said(one: Mapping[str, Any], with_opening: bool) -> str:
+        game = by_id.get(str(one.get("game_id"))) or {}
+        words = _OUTCOME_WORDS.get(user_outcome(game), "your game")
+        side = str(game.get("user_color") or "").lower()
+        if side in ("white", "black"):
+            words += f" as {side.capitalize()}"
+        opening = game.get("opening")
+        if isinstance(opening, Mapping):
+            opening = opening.get("name")
+        if with_opening and isinstance(opening, str) and opening.strip():
+            words += f" in the {opening.split(':')[0].strip()}"
+        return f"{words} on {one['when']}"
+
+    for when, ids in games_on.items():
+        if len(ids) < 2:
+            continue
+        same_day = [one for one in moments if one.get("when") == when]
+        short = {one.get("game_id"): said(one, False) for one in same_day}
+        clash = len(set(short.values())) < len(ids)
+        for one in same_day:
+            one["words"] = said(one, True) if clash else short[one.get("game_id")]
 
 
 async def newest_moment(db: Any, user_id: str) -> Optional[Dict[str, Any]]:

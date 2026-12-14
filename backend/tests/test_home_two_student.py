@@ -77,7 +77,8 @@ def test_the_reply_teaches_a_habit_and_then_offers_a_game():
     turns = h2.reply_turns(_newest(), "missed", "")
     assert h2.TEACH["piece_safety"] in _coach_said(turns)
     where = {one["label"]: one["href"] for one in turns[-1]["choices"]}
-    assert where["Play a game"] == "/play-with-coach-2"
+    # The game it opens works on the lesson just taught.
+    assert where["Play a game"] == "/play-with-coach-2?lesson=piece"
     # Said once, and only here: this page is one moment, Progress 2 is the
     # whole picture.
     assert where["See what I think of your chess"] == "/progress-2"
@@ -183,7 +184,8 @@ def _kinds(turns):
 def _last_is_a_game(turns):
     play = turns[-1]
     return (play["kind"] == "ask"
-            and [one["href"] for one in play["choices"]][0] == "/play-with-coach-2")
+            and [one["href"] for one in play["choices"]][0].startswith(
+                "/play-with-coach-2"))
 
 
 def test_a_plan_is_asked_about_before_it_is_corrected():
@@ -462,3 +464,85 @@ def test_not_sure_about_the_mate_asks_him_to_find_it_and_judges_it_on_the_board(
 def test_a_move_with_no_mate_keeps_the_open_question():
     assert h2.turns_for(_newest())[2]["text"] == "When you played Nxe5, what were you looking at?"
     assert _newest()["mate"] is None
+
+
+# -- after a reload ----------------------------------------------------------
+class _Cursor:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def sort(self, *_a, **_k):
+        return self
+
+    async def to_list(self, length=None):
+        return list(self._rows)
+
+
+class _Reflections:
+    def __init__(self):
+        self.rows = {}
+
+    async def update_one(self, query, update, upsert=False):
+        row = self.rows.setdefault(query["reflection_id"], {})
+        if not row:
+            row.update(update.get("$setOnInsert") or {})
+        row.update(update["$set"])
+
+    def find(self, query, *_a, **_k):
+        rows = [r for r in self.rows.values()
+                if all(r.get(k) == v for k, v in query.items())]
+        return _Cursor(sorted(rows, key=lambda r: r["created_at"]))
+
+
+class _Db:
+    def __init__(self):
+        self.reflection_sessions = _Reflections()
+
+
+def test_after_a_reload_the_talk_carries_on_from_his_answer():
+    """Tester, 14 Dec: Home 2 asked the same question again after a reload,
+    as if he had never answered."""
+    db = _Db()
+
+    async def _one_moment(*_a, **_k):
+        return [_newest()]
+
+    was_read, was_newest = p2.read_moments, p2.newest_moment
+    p2.read_moments = _one_moment
+
+    async def _newest_moment(*_a, **_k):
+        return _newest()
+
+    p2.newest_moment = _newest_moment
+    try:
+        first = asyncio.run(h2.talk(db, "u1"))
+        assert not any(t["kind"] == "student" for t in first["turns"])
+        reply = asyncio.run(h2.answer(db, "u1", {
+            "conversation_id": first["id"], "turn_id": h2.ASK, "choice": "missed"}))
+        again = asyncio.run(h2.talk(db, "u1"))
+    finally:
+        p2.read_moments, p2.newest_moment = was_read, was_newest
+    assert again["id"] == first["id"]
+    assert again["turns"] == first["turns"] + reply["turns"]
+    assert [t["said"] for t in again["turns"] if t["kind"] == "student"] == ["I did not see it"]
+    kept = list(db.reflection_sessions.rows.values())
+    assert len(kept) == 1 and kept[0]["surface"] == "home_2"
+    assert kept[0]["coaching"]["input_mode"] == "tapped"
+
+
+def test_answering_the_same_question_twice_keeps_one_answer():
+    db = _Db()
+
+    async def _one_moment(*_a, **_k):
+        return [_newest()]
+
+    was = p2.read_moments
+    p2.read_moments = _one_moment
+    try:
+        cid = h2.conversation_id(_newest())
+        for _ in range(2):
+            asyncio.run(h2.answer(db, "u1", {"conversation_id": cid,
+                                              "turn_id": h2.ASK, "said": "I was attacking"}))
+    finally:
+        p2.read_moments = was
+    assert len(db.reflection_sessions.rows) == 1
