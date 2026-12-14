@@ -5424,98 +5424,6 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0825r-RF5eO",
-   "row_ids": [
-    "CG-08-25",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "4r1k1/1pq2ppp/4b3/1Q1p4/8/P3P3/5PPP/6K1 w - - 0 30",
-   "truth_source": "lichess_puzzles/RF5eO moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
-   "prompt": "Can you take one of their pieces for free here?",
-   "rating": 694,
-   "solution_uci": "b5e8"
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0825r-NxszJ",
-   "row_ids": [
-    "CG-08-25",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "8/p1p2p1k/2pp3p/4Pp2/7Q/1P6/P1P2qPK/5RR1 b - - 0 28",
-   "truth_source": "lichess_puzzles/NxszJ moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
-   "prompt": "Can you take one of their pieces for free here?",
-   "rating": 715,
-   "solution_uci": "f2h4"
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0825r-9WzQz",
-   "row_ids": [
-    "CG-08-25",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "r5k1/pp3pp1/b1p2Q1p/3p4/3P4/2N1r3/PPP2PPP/4R1K1 b - - 0 18",
-   "truth_source": "lichess_puzzles/9WzQz moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
-   "prompt": "Can you take one of their pieces for free here?",
-   "rating": 696,
-   "solution_uci": "e3e1"
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
-   "item_id": "p0825r-lnpGY",
-   "row_ids": [
-    "CG-08-25",
-    "CG-24-02"
-   ],
-   "task": "concept_discrimination",
-   "fen": "r1b1r1k1/2q2ppp/1pnp1b2/8/4Q3/4P1B1/PP2BPPP/R4RK1 w - - 0 17",
-   "truth_source": "lichess_puzzles/lnpGY moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
-   "prompt": "Can you take one of their pieces for free here?",
-   "rating": 608,
-   "solution_uci": "e4e8"
-  },
-  {
-   "control_kind": "real",
-   "accept": [
-    "yes"
-   ],
-   "required_classes": [],
-   "class_of_move": {},
-   "answer_is_none": false,
-   "max_taps": 1,
-   "imposed_time_s": null,
-   "note": "",
    "item_id": "p0825r-FtdGr",
    "row_ids": [
     "CG-08-25",
@@ -5539,17 +5447,17 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0825r-8Nz0T",
+   "item_id": "p0825r-N2Rtz",
    "row_ids": [
     "CG-08-25",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "5r1k/6pp/p7/4q3/1QBb4/8/5PPP/5RK1 w - - 1 30",
-   "truth_source": "lichess_puzzles/8Nz0T moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "fen": "r1bq1rk1/pp2bpp1/5n2/4N1B1/3PB3/6Pp/PP3P1P/R2Q1RK1 b - - 4 16",
+   "truth_source": "lichess_puzzles/N2Rtz moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
    "prompt": "Can you take one of their pieces for free here?",
-   "rating": 611,
-   "solution_uci": "b4f8"
+   "rating": 786,
+   "solution_uci": "f6e4"
   },
   {
    "control_kind": "real",
@@ -5562,17 +5470,86 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0825r-3GAI0",
+   "item_id": "p0825r-Z4V7M",
    "row_ids": [
     "CG-08-25",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "3r1rk1/pp2b2p/4Pp2/2P1nQ2/1P1p2qN/P5B1/5PP1/3R1K1R b - - 6 28",
-   "truth_source": "lichess_puzzles/3GAI0 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "fen": "1r4k1/5ppp/p7/1p6/2pPq3/P2n2QP/1P1R1PP1/6K1 w - - 0 28",
+   "truth_source": "lichess_puzzles/Z4V7M moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
    "prompt": "Can you take one of their pieces for free here?",
-   "rating": 809,
-   "solution_uci": "g4d1"
+   "rating": 792,
+   "solution_uci": "g3b8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-Ehp70",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/5k2/7P/1p1p4/pPbP4/K1P5/P3Q3/8 b - - 0 51",
+   "truth_source": "lichess_puzzles/Ehp70 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 735,
+   "solution_uci": "c4e2"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-3SxpK",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "4r2k/6pp/3q1p2/8/Q1n1p3/1p1b2PP/3P1P2/2B1R1K1 w - - 0 33",
+   "truth_source": "lichess_puzzles/3SxpK moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 606,
+   "solution_uci": "a4e8"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-L28vr",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "8/6k1/4K1p1/p1N3P1/P1P1n2P/8/8/8 b - - 0 45",
+   "truth_source": "lichess_puzzles/L28vr moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 706,
+   "solution_uci": "e4c5"
   },
   {
    "control_kind": "real",
@@ -5654,17 +5631,17 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0825r-2i5AB",
+   "item_id": "p0825r-40Qba",
    "row_ids": [
     "CG-08-25",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "5r1k/6pp/8/p7/P7/8/1q3R2/6K1 w - - 2 53",
-   "truth_source": "lichess_puzzles/2i5AB moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "fen": "8/8/p3K3/2P5/8/1P4p1/P4k2/4N3 b - - 0 63",
+   "truth_source": "lichess_puzzles/40Qba moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
    "prompt": "Can you take one of their pieces for free here?",
-   "rating": 978,
-   "solution_uci": "f2f8"
+   "rating": 917,
+   "solution_uci": "f2e1"
   },
   {
    "control_kind": "real",
@@ -5677,17 +5654,40 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0825r-40Qba",
+   "item_id": "p0825r-FoxHw",
    "row_ids": [
     "CG-08-25",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "8/8/p3K3/2P5/8/1P4p1/P4k2/4N3 b - - 0 63",
-   "truth_source": "lichess_puzzles/40Qba moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "fen": "8/4k1p1/4P1K1/5P2/8/2R5/1r6/2q5 w - - 0 45",
+   "truth_source": "lichess_puzzles/FoxHw moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
    "prompt": "Can you take one of their pieces for free here?",
-   "rating": 917,
-   "solution_uci": "f2e1"
+   "rating": 981,
+   "solution_uci": "c3c1"
+  },
+  {
+   "control_kind": "real",
+   "accept": [
+    "yes"
+   ],
+   "required_classes": [],
+   "class_of_move": {},
+   "answer_is_none": false,
+   "max_taps": 1,
+   "imposed_time_s": null,
+   "note": "",
+   "item_id": "p0825r-0jUM2",
+   "row_ids": [
+    "CG-08-25",
+    "CG-24-02"
+   ],
+   "task": "concept_discrimination",
+   "fen": "r1bqk2r/ppp2ppp/2np3n/3Bp1N1/Q3P3/2PP4/PP3bPP/RNB1K2R w KQkq - 0 9",
+   "truth_source": "lichess_puzzles/0jUM2 moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "prompt": "Can you take one of their pieces for free here?",
+   "rating": 879,
+   "solution_uci": "e1f2"
   },
   {
    "control_kind": "real",
@@ -5815,17 +5815,17 @@
    "max_taps": 1,
    "imposed_time_s": null,
    "note": "",
-   "item_id": "p0825r-WbQqk",
+   "item_id": "p0825r-S3gTk",
    "row_ids": [
     "CG-08-25",
     "CG-24-02"
    ],
    "task": "concept_discrimination",
-   "fen": "Nk1r4/pp1B3q/2p5/2b5/6nB/8/PQ2R1P1/1R5K b - - 3 31",
-   "truth_source": "lichess_puzzles/WbQqk moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
+   "fen": "6k1/5p2/4p1p1/2r1r1Q1/p1pR4/P6P/1P3PP1/4R1K1 b - - 0 44",
+   "truth_source": "lichess_puzzles/S3gTk moves[1] takes a knight or bigger and keeps its whole worth against every reply (position_reasons.free_piece_captures)",
    "prompt": "Can you take one of their pieces for free here?",
-   "rating": 1133,
-   "solution_uci": "h7h4"
+   "rating": 1071,
+   "solution_uci": "e5e1"
   },
   {
    "control_kind": "real",

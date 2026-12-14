@@ -164,6 +164,14 @@ def test_a_free_piece_must_survive_every_recapture():
     assert nothing_to_take(xray)
 
 
+def test_a_capture_that_mates_is_a_mate_not_a_free_piece():
+    # Qxd1 takes a loose rook and is checkmate: that is the mate-in-one lesson.
+    board = chess.Board("3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 1")
+    takes = chess.Move.from_uci("d8d1")
+    assert takes in mating_moves(board)
+    assert takes not in free_piece_captures(board)
+
+
 def test_a_no_never_hides_a_free_pawn():
     # Nothing but a loose pawn to take: that is something for free.
     assert not nothing_to_take(chess.Board("4k3/8/8/3p4/8/8/3R4/4K3 w - - 0 1"))
@@ -182,6 +190,7 @@ def test_the_shipped_notice_questions_are_of_three_kinds_and_proved_both_ways(ro
         if m["kind"] == "free":
             if yes:
                 assert chess.Move.from_uci(m["move"]) in free_piece_captures(board)
+                assert chess.Move.from_uci(m["move"]) not in mating_moves(board), item_id
             else:
                 assert nothing_to_take(board), item_id
 
