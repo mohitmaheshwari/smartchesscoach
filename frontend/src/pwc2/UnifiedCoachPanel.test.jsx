@@ -282,7 +282,8 @@ describe("UnifiedCoachPanel", () => {
     expect(idea.textContent).toContain("Today's idea: Find unprotected pieces.");
     expect(idea.textContent).toContain("A piece with no protector is loose.");
     expect(idea.textContent).toContain("On move 3 you played Ng5.");
-    expect(container.textContent).toContain("Good game.");
+    expect(container.textContent).toContain("Thanks for the game.");
+    expect(container.textContent).not.toContain("Good game.");
     // The move alone and the plan's label are not said as well.
     expect(container.textContent).not.toContain("cost you most");
     expect(container.textContent).not.toContain("Today’s work");
