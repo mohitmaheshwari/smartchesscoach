@@ -540,8 +540,11 @@ def choose_next(*, now: datetime,
         assigned = _last(events, ("practice_assigned",))
         if not assigned or key in closed:
             continue
-        at = _when(assigned.get("at"))
+        at = _when(assigned.get("at")) or now
         if any(e.get("type") == "practice_completed" and (_when(e.get("at")) or at) >= at for e in events):
+            continue
+        # Just offered in the talk itself: give it time before reminding.
+        if now - at < timedelta(days=PRACTICE_NUDGE_DAYS):
             continue
         nudged = [e for e in events if e.get("type") == "selected" and e.get("pick") == "practice_waiting"
                   and now - (_when(e.get("at")) or now) < timedelta(days=PRACTICE_NUDGE_DAYS)]
@@ -607,3 +610,302 @@ async def record(db, user_id: str, topic_key: str, event_type: str, surface: str
         update["$addToSet"] = add
     await db[COLLECTION].update_one({"user_id": user_id, "topic_key": topic_key}, update, upsert=True)
     return ev
+
+
+async def record_once(db, user_id: str, topic_key: str, event_type: str, surface: str, *,
+                      ref: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None,
+                      **fields: Any) -> Optional[Dict[str, Any]]:
+    """`record`, unless this topic already holds this event for this same
+    pointer: reloading a page must not present, discuss or advise twice."""
+    if not valid_topic(topic_key):
+        return None
+    if ref is not None:
+        doc = await db[COLLECTION].find_one(
+            {"user_id": user_id, "topic_key": topic_key},
+            {"_id": 0, "events": {"$slice": -100}})
+        for ev in (doc or {}).get("events") or []:
+            r = ev.get("ref") or {}
+            if ev.get("type") == event_type and r.get("kind") == ref.get("kind") \
+                    and r.get("id") == str(ref.get("id")):
+                return None
+    return await record(db, user_id, topic_key, event_type, surface, now=now, ref=ref, **fields)
+
+
+# --------------------------------------------------------------------------
+# Home 2 hooks: called by routes/home_two.py after the page has its answer.
+# They never raise: not remembering is not a reason to stop talking.
+# --------------------------------------------------------------------------
+_HOME = "home_2"
+_HOME_CHOICES = ("plan", "missed", "unsure")
+_HOME_TEACH_TURN = "s1r"     # home_two_student._then_a_game: the habit is said
+_HOME_PLAY_TURN = "s1p"      # "Shall we put it to work?" with the lesson's game
+_HOME_BOARD, _HOME_BOARD_ASK = "s1b", "s1bq"
+
+
+def home_move_of(conversation_id: Any) -> Optional[Tuple[str, Any]]:
+    """(game_id, ply) of a Home 2 talk about the student's own game. The id is
+    "mine:<game_id>:<ply>[:<day>]" (home_two_student.conversation_id)."""
+    bits = str(conversation_id or "").split(":")
+    if len(bits) < 3 or bits[0] != "mine" or not bits[1]:
+        return None
+    return bits[1], _int_or_str(bits[2])
+
+
+async def topic_for_move(db, user_id: str, game_id: str, ply: Any) -> Optional[str]:
+    """The topic this move is being talked about under: the one that selected
+    it, else the moment's own pattern (until Home 2 calls the read, the talk
+    picks its moment itself)."""
+    ref_id = f"{game_id}:{ply}"
+    doc = await db[COLLECTION].find_one(
+        {"user_id": user_id, "events": {"$elemMatch": {"type": "selected", "ref.id": ref_id}}},
+        {"_id": 0, "topic_key": 1})
+    if doc and doc.get("topic_key"):
+        return str(doc["topic_key"])
+    from services import progress_two
+
+    for one in await progress_two.read_moments(db, user_id, most=3, order="age"):
+        if str(one.get("game_id")) == str(game_id) and str(one.get("ply")) == str(ply):
+            key = "king_safety" if one.get("mate") else str(one.get("pattern") or "")
+            key = _SAME_AS.get(key, key)
+            return key if valid_topic(key) else None
+    return None
+
+
+async def _ensure_discovered(db, user_id: str, topic_key: str, surface: str,
+                             now: datetime, ref: Optional[Mapping[str, Any]] = None) -> None:
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "topic_key": topic_key},
+                                        {"_id": 0, "topic_key": 1})
+    if not doc:
+        await record(db, user_id, topic_key, "discovered", surface, now=now, ref=ref)
+
+
+async def home_presented(db, user_id: str, conversation: Optional[Mapping[str, Any]],
+                         now: Optional[datetime] = None) -> None:
+    try:
+        move = home_move_of((conversation or {}).get("id"))
+        if not move:
+            return
+        topic = await topic_for_move(db, user_id, *move)
+        if not topic:
+            return
+        now = now or datetime.now(timezone.utc)
+        ref = move_ref(*move)
+        await _ensure_discovered(db, user_id, topic, _HOME, now, ref)
+        await record_once(db, user_id, topic, "presented", _HOME, ref=ref, now=now)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: presented not kept (%s)", str(exc)[:160])
+
+
+async def home_answered(db, user_id: str, payload: Mapping[str, Any],
+                        turns: Sequence[Mapping[str, Any]],
+                        now: Optional[datetime] = None) -> None:
+    """What the answer endpoint actually did, as events:
+      responded           always, pointing at the reflection_sessions row
+      discussed           the coach replied
+      advice_given        the reply said the habit (turn s1r)
+      practice_assigned   the reply offered the lesson's game (turn s1p)
+    """
+    try:
+        cid = payload.get("conversation_id")
+        move = home_move_of(cid)
+        if not move or not turns:
+            return
+        topic = await topic_for_move(db, user_id, *move)
+        if not topic:
+            return
+        now = now or datetime.now(timezone.utc)
+        turn_id = str(payload.get("turn_id") or "")
+        if turn_id == _HOME_BOARD:
+            turn_id = _HOME_BOARD_ASK
+        choice = str(payload.get("choice") or "")
+        typed = bool(str(payload.get("said") or "").strip())
+        await _ensure_discovered(db, user_id, topic, _HOME, now, move_ref(*move))
+        # The same id home_two_student._remember keys the answer by.
+        await record(db, user_id, topic, "responded", _HOME, now=now,
+                     ref={"kind": "reflection", "id": f"{_HOME}_{cid}_{turn_id}_{user_id}"},
+                     answer=choice if (choice in _HOME_CHOICES and not typed) else None)
+        ref = move_ref(*move)
+        await record_once(db, user_id, topic, "discussed", _HOME, ref=ref, now=now)
+        ids = {str(t.get("id")) for t in turns}
+        if _HOME_TEACH_TURN in ids:
+            await record_once(db, user_id, topic, "advice_given", _HOME, ref=ref, now=now)
+        play = next((t for t in turns if str(t.get("id")) == _HOME_PLAY_TURN), None)
+        if play:
+            href = next((str(c.get("href") or "") for c in play.get("choices") or []
+                         if c.get("id") == "play"), "")
+            lesson = href.split("lesson=", 1)[1].split("&", 1)[0] if "lesson=" in href else ""
+            await record_once(db, user_id, topic, "practice_assigned", _HOME, now=now,
+                              ref={"kind": "lesson", "id": lesson or topic})
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: answer not kept (%s)", str(exc)[:160])
+
+
+# --------------------------------------------------------------------------
+# The read: what to talk about next, and why
+# --------------------------------------------------------------------------
+_GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
+                "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1}
+_CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
+                  "responded_to_threat": 1, "ignored_opponent_threat": 1,
+                  "destination_safety_exact.eligible": 1, "destination_safety_exact.outcome": 1,
+                  "tactic_opportunity": 1}
+
+
+def _last_visit(topics: Sequence[Mapping[str, Any]]) -> Optional[datetime]:
+    seen = [_when(e.get("at")) for d in topics for e in d.get("events") or []
+            if e.get("type") == "selected"]
+    seen = [s for s in seen if s]
+    return max(seen) if seen else None
+
+
+def split_for_watch(games: Sequence[Mapping[str, Any]], watch: Mapping[str, Any]
+                    ) -> Tuple[List[Mapping[str, Any]], List[Mapping[str, Any]], List[Mapping[str, Any]]]:
+    """(before the advice, since the advice, since and not yet checked)."""
+    since_at = _when(watch.get("since"))
+    checked = _when(watch.get("last_checked_game_at"))
+    before, since, unchecked = [], [], []
+    for g in games:
+        played = _when(g.get("played_at_utc") or g.get("played_at"))
+        if not since_at or not played or played <= since_at:
+            before.append(g)
+            continue
+        since.append(g)
+        if not checked or (_when(g.get("analyzed_at")) or played) > checked:
+            unchecked.append(g)
+    return before, since, unchecked
+
+
+async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
+                      games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]],
+                      now: datetime) -> Dict[str, Dict[str, Any]]:
+    """Check every watched topic against games it has not seen yet, write
+    what the games showed, and return the verdicts with new evidence."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for doc in topics:
+        key = str(doc.get("topic_key") or "")
+        if not on_watchlist(doc) or not chance_field_exists(key):
+            continue
+        before, since, unchecked = split_for_watch(games, doc.get("watch") or {})
+        if not unchecked:
+            continue
+        verdict = judge(chances(key, since, rows), chances(key, before, rows))
+        state = state_of(doc.get("events") or [])
+        ids = [str(g.get("game_id")) for g in unchecked]
+        for event_type in events_for_verdict(verdict, state):
+            await record(db, user_id, key, event_type, "watch", now=now, games=ids,
+                         counts={k: verdict[k] for k in ("chances", "handled", "missed", "games")})
+        newest = max((_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or now)
+                     for g in unchecked)
+        await db[COLLECTION].update_one({"user_id": user_id, "topic_key": key},
+                                        {"$set": {"watch.last_checked_game_at": newest}})
+        out[key] = verdict
+    return out
+
+
+def _method_for(doc: Optional[Mapping[str, Any]], verdict: Optional[Mapping[str, Any]]) -> str:
+    events = (doc or {}).get("events") or []
+    answered = _last(events, ("responded",))
+    return next_method(
+        answer=(answered or {}).get("answer"),
+        unassisted_correct=sum(1 for e in events if e.get("type") in ("shown_independently", "recalled")),
+        practice_missed=sum(1 for e in events if e.get("type") == "practised_with_help"),
+        game_missed=int((verdict or {}).get("missed") or 0),
+        line_wrong=False,
+        methods_given=[str(e.get("method")) for e in events
+                       if e.get("type") == "selected" and e.get("method")],
+    )
+
+
+async def next_conversation(db, user_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """GET /api/coach/next-conversation. Facts for the page to put into words;
+    never a finished sentence."""
+    from services.player_coach_file import dedupe_games
+    from services.standard_chess import without_variants
+
+    now = now or datetime.now(timezone.utc)
+    topics = await read_topics(db, user_id)
+    objective_key = None
+    try:
+        from services.coaching_objective import active_objective
+        objective_key = ((await active_objective(db, user_id)) or {}).get("topic_key")
+    except Exception as exc:                                   # noqa: BLE001
+        logger.debug("next_conversation: objective unread (%s)", exc)
+
+    found = await db.games.find({"user_id": user_id, "is_analyzed": True}, _GAME_FIELDS) \
+        .sort("analyzed_at", -1).limit(WATCH_GAMES + 8).to_list(None)
+    games = list(dedupe_games(without_variants(found)))[:WATCH_GAMES]
+    ids = [g["game_id"] for g in games]
+    rows = await db.move_observations.find(
+        {"user_id": user_id, "game_id": {"$in": ids}}, _CHANCE_FIELDS).to_list(None) if ids else []
+    pending = await db.analysis_queue.count_documents(
+        {"user_id": user_id, "status": {"$in": ["pending", "processing"]}})
+
+    last_visit = _last_visit(topics)
+    new = [g for g in games if not last_visit
+           or (_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or now) > last_visit]
+    new_ids = {str(g["game_id"]) for g in new}
+
+    verdicts = await watch_check(db, user_id, topics, games, rows, now)
+    if verdicts:
+        topics = await read_topics(db, user_id)
+
+    moments: List[Dict[str, Any]] = []
+    good: List[Dict[str, Any]] = []
+    if new_ids:
+        from services import progress_two
+        from services.objective_practice import recent_strengths
+        try:
+            moments = [m for m in await progress_two.read_moments(
+                db, user_id, most=6, topic=objective_key or "", order="topic")
+                if str(m.get("game_id")) in new_ids]
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("next_conversation: moments unread (%s)", str(exc)[:160])
+        try:
+            for s in await recent_strengths(db, user_id, limit=3):
+                src = s.get("source") or {}
+                if str(src.get("game_id")) in new_ids:
+                    good.append({"game_id": src.get("game_id"), "ply": None,
+                                 "move_number": src.get("move_number"),
+                                 "move_san": s.get("move_san"), "kind": s.get("kind")})
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("next_conversation: strengths unread (%s)", str(exc)[:160])
+
+    pick = choose_next(now=now, topics=topics, verdicts=verdicts, new_games=len(new),
+                       objective_key=objective_key, moments=moments, good_decisions=good)
+    key = pick.get("topic_key")
+    doc = next((d for d in topics if d.get("topic_key") == key), None)
+    method = _method_for(doc, verdicts.get(key)) if pick["pick"] == "follow_up_repeated" else None
+    moment = pick.get("moment") or {}
+    ref = move_ref(moment["game_id"], moment["ply"]) \
+        if moment.get("game_id") and moment.get("ply") is not None else None
+    if key and valid_topic(key):
+        if not doc:
+            await record(db, user_id, key, "discovered", "home", now=now, ref=ref)
+        recent = _last((doc or {}).get("events") or [], ("selected",))
+        same = recent and recent.get("pick") == pick["pick"] and \
+            (recent.get("ref") or {}).get("id") == (ref or {}).get("id") and \
+            now - (_when(recent.get("at")) or now) < timedelta(hours=12)
+        if not same:
+            await record(db, user_id, key, "selected", "home", now=now, ref=ref,
+                         pick=pick["pick"], method=method)
+        doc = next((d for d in await read_topics(db, user_id) if d.get("topic_key") == key), doc)
+    events = (doc or {}).get("events") or []
+    advice = _last(events, ("advice_given",))
+    v = verdicts.get(key) or {}
+    return {
+        "pick": pick["pick"],
+        "topic": ({"key": key, "state": state_of(events), "since": (doc or {}).get("created_at"),
+                   "watching": on_watchlist(doc), "concepts": (doc or {}).get("concepts") or []}
+                  if key else None),
+        "moment": pick.get("moment"),
+        "also": pick.get("also"),
+        "evidence": {"games_considered": [str(i) for i in ids], "new_games": len(new),
+                     "still_being_read": int(pending or 0),
+                     "chances": v.get("chances"), "handled": v.get("handled"),
+                     "missed": v.get("missed"), "verdict": v.get("verdict")},
+        "history": [{"type": e.get("type"), "at": e.get("at"), "surface": e.get("surface")}
+                    for e in events[-10:]],
+        "advice_before": (advice or {}).get("at"),
+        "method": method,
+        "objective": objective_key,
+    }

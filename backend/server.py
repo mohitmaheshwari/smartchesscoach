@@ -866,6 +866,10 @@ app.include_router(home_routes.router, prefix="/api")
 from routes import home_two as home_two_routes  # noqa: E402
 home_two_routes.set_db(db)
 app.include_router(home_two_routes.router, prefix="/api")
+# The coach's memory of the student: what to talk about next, and what happened.
+from routes import coach_relationship as coach_relationship_routes  # noqa: E402
+coach_relationship_routes.set_db(db)
+app.include_router(coach_relationship_routes.router, prefix="/api")
 # Progress 2: the owner's second Progress, the coach's story of one student.
 from routes import progress_two as progress_two_routes  # noqa: E402
 progress_two_routes.set_db(db)
