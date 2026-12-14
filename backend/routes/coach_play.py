@@ -8544,6 +8544,19 @@ async def start_play_with_coach(
                 {"$set": {"opening_practice": opening_practice}},
             )
 
+        # Started from today's Apply row (HOME_AND_MY_COACH scope, piece 6):
+        # the day plan ticks that row when this game ends, not when the row
+        # was opened (daily_plan.applied_games_ended). Checked against the
+        # student's own day plan; anything else is ignored.
+        from services.daily_plan import day_task_of
+        day_task = await day_task_of(db, user.user_id, request.get("day_task"))
+        if day_task:
+            session.day_task = day_task
+            await db.coach_sessions.update_one(
+                {"session_id": session.session_id},
+                {"$set": {"day_task": day_task}},
+            )
+
         if experience_version == UNIFIED_V1_EXPERIENCE:
             allowed_entry_sources = {
                 "direct", "opening", "focus", "trap", "geometry", "practice",

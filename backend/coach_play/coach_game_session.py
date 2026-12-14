@@ -236,6 +236,10 @@ class CoachGameSession:
     coaching_decisions: List[Dict] = field(default_factory=list)
     coaching_help_events: List[Dict] = field(default_factory=list)
     unified_journey: Dict = field(default_factory=dict)
+    # The Apply row this game was started from ({"id", "day"}; HOME_AND_MY_
+    # COACH piece 6). On the dataclass for the same reason: a resign replaces
+    # the whole document, and the day plan reads this after the game ends.
+    day_task: Dict = field(default_factory=dict)
     
     # Proactive Opening Teaching State
     opening_to_teach: Optional[str] = None  # Opening key to teach this game

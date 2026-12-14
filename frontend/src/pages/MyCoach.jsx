@@ -104,7 +104,7 @@ function Card({ task, onOpen }) {
   const go = () => {
     onOpen(task);
     if (task.action === "play_position" && task.position) {
-      playFrom(task.position, (url) => navigate(withFrom(url)));
+      playFrom(task.position, (url) => navigate(withFrom(url)), task.practice_url);
     } else if (task.url) {
       navigate(withFrom(task.url));
     }
@@ -182,7 +182,9 @@ export default function MyCoach({ user }) {
   const onOpen = (task) => {
     skipTalk();
     try { sessionStorage.setItem(AT_KEY, keyOf(task)); } catch { /* private mode */ }
-    if (!task?.id || task.anchor || task.action === "puzzles" || task.action === "games") return;
+    // Apply ticks when its game ends, not on opening (piece 6).
+    if (!task?.id || task.anchor || task.action === "puzzles" || task.action === "games"
+      || task.ticks === "game_end") return;
     post("/home-3/tick", { task_id: task.id });
   };
   const onSize = async (size) => {

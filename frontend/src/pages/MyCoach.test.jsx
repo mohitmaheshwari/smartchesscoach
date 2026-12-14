@@ -88,6 +88,19 @@ describe("the page", () => {
     expect(sessionStorage.getItem("my_coach_at")).toBe("n1");
   });
 
+  test("Apply opens the new Play with Coach with its row and is not ticked on opening", async () => {
+    const apply = { slot: "play", id: "play:coach", label: "Apply", title: "Play a game against your coach.",
+      action: "open", ticks: "game_end", lead: true,
+      url: "/play-with-coach-2?lesson=piece_safety&apply=play%3Acoach&day=2026-12-14" };
+    sessionStorage.setItem("my_coach_at", "play:coach");
+    global.fetch = jest.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
+      ...PAGE, today: { ...PAGE.today, activities: [...PAGE.today.activities, apply] } }) }));
+    await act(async () => { root.render(<MyCoach user={{}} />); });
+    await act(async () => { byId("my-coach-open").click(); });
+    expect(mockNavigate).toHaveBeenCalledWith(`${apply.url}&from=my-coach`);
+    expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
+  });
+
   test("coming back starts where the student left", async () => {
     sessionStorage.setItem("my_coach_at", "l1");
     await open();
