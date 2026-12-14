@@ -624,6 +624,9 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
                "tasks": build_tasks(file, week_done, history, day, game, priority, plan, due),
                "created_at": now}
         if plan is not None:
+            # CONTRACT: coach memory reads daily_plans {user_id, day}.look_backs_due
+            # directly (feat/coach-memory-followup, 14 Dec). Renaming this field
+            # or the `day` key breaks its look backs: tell that window first.
             doc["look_backs_due"] = plan.get("look_backs_due") or []
         if store:
             await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$setOnInsert": doc}, upsert=True)
