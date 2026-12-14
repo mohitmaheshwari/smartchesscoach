@@ -184,3 +184,19 @@ describe("badgesForCard", () => {
     expect(badgesForCard({ is_user_move: false }, [king])).toEqual([]);
   });
 });
+
+
+describe("badgeDetail", () => {
+  const { badgeDetail } = require("./moveBadge");
+  test("a card's own reason keeps its second half", () => {
+    expect(badgeDetail({ label: "Missed chance", subtype_short: "attack first" })).toBe("attack first");
+  });
+  test("analysis tags and clock times are not shown", () => {
+    expect(badgeDetail({ kind: "topic", label: "Tactic", subtype_short: "seq. miscalc", subtype_key: "tactical_seq_loss" })).toBe("");
+    expect(badgeDetail({ kind: "topic", label: "Tactic", subtype_short: "missed tactic", subtype_key: "missed_generic_tactic" })).toBe("");
+    expect(badgeDetail({ kind: "time", label: "Low on time", subtype_short: "4.0s", subtype_key: "time_pressure_blunder" })).toBe("");
+  });
+  test("nothing repeats the label", () => {
+    expect(badgeDetail({ label: "Endgame", subtype_short: "endgame" })).toBe("");
+  });
+});

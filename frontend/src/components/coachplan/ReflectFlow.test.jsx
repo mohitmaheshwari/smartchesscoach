@@ -43,10 +43,10 @@ describe("ReflectFlow — piece safety moment (Qf3)", () => {
     click(square("e4 white pawn"));
     click(square("f6 black knight"));
     click(button("Done"));
-    expect(text()).toContain("To guard your pawn on e4 and attack his knight on f6.");
+    expect(text()).toContain("To guard your pawn on e4 and attack their knight on f6.");
     // The e4 guard was really needed: its only guard was stuck in front of the king.
-    expect(text()).toContain("stuck in front of your king, on the line of his bishop on b4");
-    expect(text()).toContain("which of his pieces could take it?");
+    expect(text()).toContain("stuck in front of your king, on the line of their bishop on b4");
+    expect(text()).toContain("which of their pieces could take it?");
   });
 
   test("a tap taken back is not kept", () => {
@@ -66,12 +66,12 @@ describe("ReflectFlow — piece safety moment (Qf3)", () => {
     click(button("Done"));
     click(square("e5 black knight"));
     click(button("Done"));
-    expect(text()).toContain("Yes, his knight on e5. You saw it.");
+    expect(text()).toContain("Yes, their knight on e5. You saw it.");
     click(button("No, I didn't see it"));
     expect(text()).toContain("What happened next: Nxf3+.");
     click(button("Your turn"));
     click(square("e2")); // Qe2: safe, and the engine rates it
-    expect(text()).toContain("Safe. Nothing of his can reach e2.");
+    expect(text()).toContain("Safe. Nothing of theirs can reach e2.");
     expect(text()).toContain("The strongest move here was Bd2.");
     expect(text()).toContain("Your reflection");
     expect(text()).toContain("Your rule this week");
@@ -88,7 +88,7 @@ describe("ReflectFlow — piece safety moment (Qf3)", () => {
     render(<ReflectFlow moment={qf3Moment} warningSign={sign} rule={rule} />);
     click(button("Not sure"));
     click(button("Done"));
-    expect(text()).toContain("The piece that can take it is his knight on e5.");
+    expect(text()).toContain("The piece that can take it is their knight on e5.");
     expect(text()).toContain("Knights jump.");
   });
 });
@@ -110,13 +110,13 @@ describe("ReflectFlow — review mode, Qf3 as a coach would take it", () => {
     expect(text()).toContain("Before Qf3, what were you worried about?");
     expect(text()).not.toContain("What was Qf3 for?");
     click(square("e4 white pawn"));
-    expect(text()).toContain("Right. His knight on f6 was attacking it, and your knight on c3 couldn't help: his bishop on b4 pins it to your king.");
-    expect(text()).toContain("Qf3 guards it, and it also attacks his knight on f6. Good idea.");
-    expect(text()).toContain("which of his pieces could take it?");
+    expect(text()).toContain("Right. Their knight on f6 was attacking it, and your knight on c3 couldn't help: their bishop on b4 pins it to your king.");
+    expect(text()).toContain("Qf3 guards it, and it also attacks their knight on f6. Good idea.");
+    expect(text()).toContain("which of their pieces could take it?");
     click(square("e5 black knight"));
     click(button("Done"));
-    expect(text()).toContain("He didn't take it. He played O-O.");
-    expect(text()).toContain("Then you played Ne2, he played d5, and you played exd5. Your queen was still on f3.");
+    expect(text()).toContain("They didn't take it. They played O-O.");
+    expect(text()).toContain("Then you played Ne2, they played d5, and you played exd5. Your queen was still on f3.");
     expect(text()).toContain("Then you played Qg3, and it got away.");
     // the game already answered "did you see it?" — no question
     expect(text()).not.toContain("One honest question");
@@ -136,9 +136,9 @@ describe("ReflectFlow — review mode, Qf3 as a coach would take it", () => {
     const checkBetter = jest.fn(() => Promise.resolve({ best: { uci: "c1d2", san: "Bd2", words: "Bd2 breaks the pin, so your knight on c3 guards e4 again." } }));
     render(<ReflectFlow mode="review" moment={qf3StoryMoment} onSubmit={() => Promise.resolve({})} checkBetter={checkBetter} />);
     click(button("Nothing, I had a plan"));
-    expect(text()).toContain("Look at your pawn on e4. His knight on f6 was attacking it");
+    expect(text()).toContain("Look at your pawn on e4. Their knight on f6 was attacking it");
     click(button("Done"));
-    expect(text()).toContain("The piece that can take it is his knight on e5.");
+    expect(text()).toContain("The piece that can take it is their knight on e5.");
     expect(text()).toContain("It's a knight jump, and that's what we'll practise.");
     click(button("Show me"));
     await flush();
@@ -159,10 +159,10 @@ describe("ReflectFlow — review mode", () => {
     expect(text()).not.toContain("Invalid Date");
     expect(container.querySelector("textarea, input")).toBeNull();
     click(button("Not sure"));
-    expect(text()).toContain("After Ne2, which of his pieces could take your queen on f3?");
+    expect(text()).toContain("After Ne2, which of their pieces could take your queen on f3?");
     click(square("e5 black knight"));
     click(button("Done"));
-    expect(text()).toContain("Yes, his knight on e5. You saw it.");
+    expect(text()).toContain("Yes, their knight on e5. You saw it.");
     click(button("No, I didn't see it"));
     expect(text()).toContain("You found it just now when you looked for it.");
     // no practice step and no weekly card in review
@@ -193,7 +193,7 @@ describe("ReflectFlow — review mode", () => {
     click(button("Not sure"));
     expect(text()).toContain("There was a move here that wins something. Find it.");
     click(button("Show me"));
-    expect(text()).toContain("Here it is: Nxe5. It takes his knight on e5.");
+    expect(text()).toContain("Here it is: Nxe5. It takes their knight on e5.");
     expect(text()).toContain("did you see Nxe5?");
   });
 
