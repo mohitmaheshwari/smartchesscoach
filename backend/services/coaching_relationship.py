@@ -1007,8 +1007,10 @@ async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
 # --------------------------------------------------------------------------
 # The read: what to talk about next, and why
 # --------------------------------------------------------------------------
+# `opening`: without_variants reads the pgn or the opening label ("Racing
+# Kings - None"); with neither read, it let every game through.
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
-                "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1}
+                "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1, "opening": 1}
 _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
                   "fen_before": 1, "move_san": 1, "move_uci": 1,
                   "responded_to_threat": 1, "ignored_opponent_threat": 1,

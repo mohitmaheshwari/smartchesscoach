@@ -19,10 +19,13 @@ Pure functions take everything they need; the async functions read and write.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 COLLECTION = "daily_plans"
 SIZES = {"short": 2, "normal": 3, "long": 4}
@@ -549,12 +552,59 @@ async def _proofs(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: dat
             attempts[a["topic"]] = attempts.get(a["topic"], 0) + 1
     clocks: Dict[str, int] = {}
     if any(t.get("action") == "games" and not t.get("done_at") for t in tasks):
+        from services.standard_chess import is_variant_game
+
         async for g in db.games.find({"user_id": user_id, "played_at_utc": {"$gte": start, "$lt": end}},
-                                     {"_id": 0, "pgn": 1}):
+                                     {"_id": 0, "pgn": 1, "opening": 1}):
+            if is_variant_game(g):
+                continue                 # a Racing Kings game is not today's game
             c = clock_of(g.get("pgn"))
             if c:
                 clocks[c] = clocks.get(c, 0) + 1
     return attempts, clocks
+
+
+def task_game(task: Mapping[str, Any]) -> Optional[str]:
+    """The game a task opens, if it opens one."""
+    position = task.get("position") or {}
+    if position.get("source_game_id"):
+        return str(position["source_game_id"])
+    url = str(task.get("url") or "")
+    if url.startswith("/game/"):
+        return url[len("/game/"):].split("?", 1)[0].split("/", 1)[0] or None
+    return None
+
+
+async def _without_variant_tasks(db, user_id: str, doc: Dict[str, Any], file: Mapping[str, Any],
+                                 week_done: Mapping[str, Any], store: bool) -> Dict[str, Any]:
+    """A stored day keeps the tasks it was made with. One that opens a
+    variant game (checked again by services/standard_chess) is taken out; a
+    FIX is picked again from the file, which has no variant game in it
+    (routes/home.coach_file_for), and the day is stored with it so the tick
+    lands on the task shown (tester, 14 Dec: FIX opened a Racing Kings game)."""
+    from services.standard_chess import variant_ids
+
+    tasks = list(doc.get("tasks") or [])
+    try:
+        bad = await variant_ids(db, [task_game(t) for t in tasks])
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("daily plan: variant check failed (%s)", str(exc)[:120])
+        return doc
+    if not bad:
+        return doc
+    kept: List[Dict[str, Any]] = []
+    for t in tasks:
+        if task_game(t) not in bad:
+            kept.append(t)
+            continue
+        if t.get("slot") == "fix":
+            again = pick_fix(file, week_done)
+            if again and task_game(again) not in bad and all(k.get("id") != again["id"] for k in tasks):
+                kept.append({**again, "slot": "fix"})
+    doc = {**doc, "tasks": kept}
+    if store:
+        await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$set": {"tasks": kept}})
+    return doc
 
 
 PREP_COLLECTION = "teaching_game_prep"
@@ -565,10 +615,14 @@ _prep_tasks: set = set()  # keeps the background tasks referenced until they fin
 async def _his_games(db, user_id: str, with_pgn: bool = False) -> List[Dict[str, Any]]:
     from services import teaching_games as tg
 
+    from services.standard_chess import without_variants
+
     fields = {"_id": 0, "game_id": 1, "opening": 1, "user_color": 1, "is_analyzed": 1}
     if with_pgn:
         fields["pgn"] = 1
-    return await db.games.find({"user_id": user_id}, fields).sort("played_at_utc", -1).limit(tg.OPENINGS_READ).to_list(None)
+    # A variant's "opening" is not an opening to teach (standard_chess).
+    return without_variants(await db.games.find({"user_id": user_id}, fields)
+                            .sort("played_at_utc", -1).limit(tg.OPENINGS_READ).to_list(None))
 
 
 async def _idea_record(db, user_id: str, games: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -794,6 +848,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
                 task = asyncio.create_task(prepare_game(db, user_id, file.get("rating")))
                 _prep_tasks.add(task)
                 task.add_done_callback(_prep_tasks.discard)
+    doc = await _without_variant_tasks(db, user_id, doc, file, week_done, store)
     attempts, clocks = await _proofs(db, user_id, doc["tasks"], day, tz)
     classes = await _class_proofs(db, user_id, doc["tasks"], day, tz)
     if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes) and store:
