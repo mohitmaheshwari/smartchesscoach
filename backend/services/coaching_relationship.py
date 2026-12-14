@@ -110,7 +110,8 @@ STATE_EVENTS = frozenset((
 # A pointer to an existing record. Never the record.
 REF_KINDS = frozenset(("reflection", "pwc_session", "pwc_decision",
                        "diagnostic_attempt", "solve_attempt", "learning_session",
-                       "daily_task", "game_move", "lesson"))
+                       "daily_task", "game_move", "lesson",
+                       "academy_report", "academy_homework"))
 PICKS = ("follow_up_applied", "follow_up_repeated", "objective_moment",
          "new_concern", "good_decision", "teaching_moment", "unfinished",
          "practice_waiting", "look_back", "teach_new")
@@ -158,6 +159,12 @@ def move_ref(game_id: Any, ply: Any) -> Dict[str, str]:
 # --------------------------------------------------------------------------
 # Events
 # --------------------------------------------------------------------------
+# Counts an event may carry. chances/handled/missed/games: since the advice
+# (the verdict's). new_*: the independent chances in the games this check saw
+# for the first time, so a week can be told from its own games.
+_COUNT_KEYS = ("chances", "handled", "missed", "games", "new_chances", "new_handled", "new_missed")
+
+
 def make_event(event_type: str, at: datetime, surface: str, *,
                ref: Optional[Mapping[str, Any]] = None,
                assisted: Optional[bool] = None,
@@ -189,7 +196,7 @@ def make_event(event_type: str, at: datetime, surface: str, *,
         ev["games"] = [str(g) for g in list(games)[:WATCH_GAMES]]
     if counts:
         ev["counts"] = {k: int(v) for k, v in counts.items()
-                        if k in ("chances", "handled", "missed", "games") and isinstance(v, int)}
+                        if k in _COUNT_KEYS and isinstance(v, int)}
     if pick is not None:
         if pick not in PICKS:
             raise ValueError(f"bad pick: {pick!r}")
@@ -1018,6 +1025,21 @@ _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1
                   "tactic_opportunity": 1}
 
 
+async def _recent_games_and_rows(db, user_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """His last WATCH_GAMES analysed standard games, newest first, and their
+    chance rows: what the watch judges."""
+    from services.player_coach_file import dedupe_games
+    from services.standard_chess import without_variants
+
+    found = await db.games.find({"user_id": user_id, "is_analyzed": True}, _GAME_FIELDS) \
+        .sort("analyzed_at", -1).limit(WATCH_GAMES + 8).to_list(None)
+    games = list(dedupe_games(without_variants(found)))[:WATCH_GAMES]
+    ids = [g["game_id"] for g in games]
+    rows = await db.move_observations.find(
+        {"user_id": user_id, "game_id": {"$in": ids}}, _CHANCE_FIELDS).to_list(None) if ids else []
+    return games, rows
+
+
 def last_selection(topics: Sequence[Mapping[str, Any]]) -> Tuple[Optional[str], Optional[Mapping[str, Any]]]:
     """(topic_key, event) of the newest `selected` event across topics."""
     best: Tuple[Optional[str], Optional[Mapping[str, Any]]] = (None, None)
@@ -1073,9 +1095,13 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
             continue
         state = state_of(doc.get("events") or [])
         ids = [str(g.get("game_id")) for g in unchecked]
+        fresh = [c for c in chances(key, unchecked, rows) if c["independent"]]
+        counts = {k: verdict[k] for k in ("chances", "handled", "missed", "games")}
+        counts.update({"new_chances": len(fresh),
+                       "new_handled": sum(1 for c in fresh if c["outcome"] == "handled"),
+                       "new_missed": sum(1 for c in fresh if c["outcome"] == "missed")})
         for event_type in events_for_verdict(verdict, state):
-            await record(db, user_id, key, event_type, "watch", now=now, games=ids,
-                         counts={k: verdict[k] for k in ("chances", "handled", "missed", "games")})
+            await record(db, user_id, key, event_type, "watch", now=now, games=ids, counts=counts)
         newest = max((_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or now)
                      for g in unchecked)
         await db[COLLECTION].update_one({"user_id": user_id, "topic_key": key},
@@ -1156,9 +1182,6 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     answered or not, so the page can show the talk with its answers. A later
     visit never asks a discussed move again (choose_next).
     """
-    from services.player_coach_file import dedupe_games
-    from services.standard_chess import without_variants
-
     now = now or datetime.now(timezone.utc)
     topics = await read_topics(db, user_id)
     objective_key = None
@@ -1168,12 +1191,8 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     except Exception as exc:                                   # noqa: BLE001
         logger.debug("next_conversation: objective unread (%s)", exc)
 
-    found = await db.games.find({"user_id": user_id, "is_analyzed": True}, _GAME_FIELDS) \
-        .sort("analyzed_at", -1).limit(WATCH_GAMES + 8).to_list(None)
-    games = list(dedupe_games(without_variants(found)))[:WATCH_GAMES]
+    games, rows = await _recent_games_and_rows(db, user_id)
     ids = [g["game_id"] for g in games]
-    rows = await db.move_observations.find(
-        {"user_id": user_id, "game_id": {"$in": ids}}, _CHANCE_FIELDS).to_list(None) if ids else []
     pending = await db.analysis_queue.count_documents(
         {"user_id": user_id, "status": {"$in": ["pending", "processing"]}})
 
@@ -1306,9 +1325,35 @@ _SLOT_OF = {
     "practice_started": "practice", "practice_completed": "practice",
     "applied": "application", "applied_in_game": "application",
 }
-# What his games last showed for a watched topic, most urgent first.
-_EVIDENCE = ("repeated", "reopened", "applied", "improving")
-_EVIDENCE_ORDER = {"repeated": 0, "reopened": 0, None: 1, "applied": 2, "improving": 3}
+# What the last 7 days of games showed for a watched topic, most urgent first.
+_EVIDENCE_ORDER = {"repeated": 0, "mixed": 1, "no_chance": 2, None: 2, "applied": 3}
+
+
+def _this_week(events: Sequence[Mapping[str, Any]], now: datetime) -> Optional[Dict[str, int]]:
+    """The independent chances in the games first seen by the checks of the
+    last 7 days (one `reassessed` per check). None when no check ran this
+    week, which is "no games read", not "no chance"."""
+    checks = [e for e in events if e.get("type") == "reassessed"
+              and now - WEEK <= (_when(e.get("at")) or now - 2 * WEEK) <= now
+              and "new_chances" in (e.get("counts") or {})]
+    if not checks:
+        return None
+    return {k: sum(int(e["counts"].get(f"new_{k}") or 0) for e in checks)
+            for k in ("chances", "handled", "missed")}
+
+
+def _showed(week: Optional[Mapping[str, int]]) -> Optional[str]:
+    """no_chance / applied / repeated / mixed, from this week's own games.
+    Never "improving": that is a verdict over all games since the advice."""
+    if week is None:
+        return None
+    if not week["chances"]:
+        return "no_chance"
+    if not week["missed"]:
+        return "applied"
+    if not week["handled"]:
+        return "repeated"
+    return "mixed"
 
 
 def _weeks_since(start: Optional[datetime], now: datetime) -> int:
@@ -1350,11 +1395,13 @@ def week_carry(topics: Sequence[Mapping[str, Any]], now: datetime) -> Dict[str, 
         if not key.startswith("lesson:"):
             if not on_watchlist(doc):
                 continue
-            advice = _last(events, ("advice_given",))
-            since = _when((advice or {}).get("at")) or _when((doc.get("watch") or {}).get("since"))
-            evidence = _last(events, _EVIDENCE)
+            # Since the watch began (the first advice; a reopen starts it again),
+            # never the latest advice: a second report must not reset the weeks.
+            first = next((e for e in events if e.get("type") == "advice_given"), None)
+            since = _when((doc.get("watch") or {}).get("since")) or _when((first or {}).get("at"))
+            this_week = _this_week(events, now)
             fix.append({"key": key, "part": "fix", "since": since, "weeks": _weeks_since(since, now),
-                        "games_showed": (evidence or {}).get("type"),
+                        "games_showed": _showed(this_week), "this_week": this_week,
                         "postponed": state == "postponed"})
             continue
         if any(e.get("type") in KNOWS_EVENTS for e in events):
@@ -1365,7 +1412,7 @@ def week_carry(topics: Sequence[Mapping[str, Any]], now: datetime) -> Dict[str, 
             continue
         since = _when(steps[0].get("at"))
         learning.append({"key": key, "part": "new", "since": since, "weeks": _weeks_since(since, now),
-                         "games_showed": None, "postponed": state == "postponed"})
+                         "games_showed": None, "this_week": None, "postponed": state == "postponed"})
     floor = datetime.max.replace(tzinfo=timezone.utc)
     fix.sort(key=lambda t: (t["postponed"], _EVIDENCE_ORDER.get(t["games_showed"], 1),
                             t["since"] or floor, t["key"]))
@@ -1458,3 +1505,81 @@ def diagnostic_line_wrong(attempt: Mapping[str, Any]) -> bool:
     steps = list(attempt.get("step_verdicts") or [])
     return len(steps) >= 2 and steps[0] == "UNDERSTOOD" and \
         any(s in ("MISSING", "PARTIAL") for s in steps[1:])
+
+
+# --------------------------------------------------------------------------
+# The academy (routes/academy.py): the weekly parent report is the coach's
+# word on a habit, so the habit becomes a topic and the watch follows it.
+# Academy children never open Home, so the weekly build runs the watch.
+# --------------------------------------------------------------------------
+# The two board-checked habits (academy_service.read_move) and the topic whose
+# chance field counts the same thing. piece_left_attacked's watch counts only
+# threats their LAST move made (responded_to_threat), a subset of the habit.
+ACADEMY_TOPIC = {"piece_left_takeable": "piece_safety", "piece_left_attacked": "king_safety"}
+_ACADEMY = "academy"
+
+
+async def academy_report_sent(db, user_id: str, habit_id: Any, report_id: Any,
+                              now: Optional[datetime] = None) -> List[str]:
+    """A coach approved a report naming this habit: presented, and the advice
+    that starts the watch (`record` adds monitoring). Never raises."""
+    try:
+        key = ACADEMY_TOPIC.get(str(habit_id or ""))
+        if not key or not report_id:
+            return []
+        ref = {"kind": "academy_report", "id": str(report_id)}
+        written = []
+        for step in ("presented", "advice_given"):
+            if await record_once(db, user_id, key, step, _ACADEMY, ref=ref, now=now):
+                written.append(step)
+        return written
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: academy report not kept (%s)", str(exc)[:160])
+        return []
+
+
+def academy_homework_topic(homework: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The homework is the week's biggest slip from winning, not the reported
+    habit. It is practice on a topic only when the slip itself is one of the
+    habits, read with the academy's own board check on the slip position. The
+    slip fell from winning to not winning, so it is graded a mistake."""
+    if not homework or not homework.get("fen") or not homework.get("played_uci"):
+        return None
+    from services import academy_service as svc
+
+    event = svc.read_move({"fen_before": homework["fen"], "move_uci": homework["played_uci"],
+                           "execution_quality": "mistake"})
+    habit = svc.HABIT_OF_KIND.get((event or {}).get("kind"))
+    return ACADEMY_TOPIC.get(habit or "")
+
+
+async def academy_homework(db, user_id: str, homework: Optional[Mapping[str, Any]], attempt_id: Any,
+                           finished: bool, now: Optional[datetime] = None) -> Optional[str]:
+    """A homework try started (practice_started) or ended (practice_completed).
+    Returns the step written, or None. Never raises."""
+    try:
+        key = academy_homework_topic(homework)
+        if not key or not attempt_id:
+            return None
+        step = "practice_completed" if finished else "practice_started"
+        ev = await record_once(db, user_id, key, step, _ACADEMY,
+                               ref={"kind": "academy_homework", "id": str(attempt_id)}, now=now)
+        return step if ev else None
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: academy homework not kept (%s)", str(exc)[:160])
+        return None
+
+
+async def academy_watch(db, user_id: str, now: Optional[datetime] = None) -> Dict[str, Dict[str, Any]]:
+    """Run the existing watch for a child who never opens Home: the same
+    games, the same verdicts, written the same way. Never raises."""
+    try:
+        now = now or datetime.now(timezone.utc)
+        topics = await read_topics(db, user_id)
+        if not any(on_watchlist(d) for d in topics):
+            return {}
+        games, rows = await _recent_games_and_rows(db, user_id)
+        return await watch_check(db, user_id, topics, games, rows, now, write=True)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("coaching_relationship: academy watch not run (%s)", str(exc)[:160])
+        return {}

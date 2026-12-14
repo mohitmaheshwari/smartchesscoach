@@ -31,6 +31,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User, get_current_user
 from services import academy_service as svc
+from services import coaching_relationship as coach_memory
 from services.account_deletion import delete_user_rows
 from services import first_steps as fs
 
@@ -293,6 +294,10 @@ async def build_week(student: Dict[str, Any], start=None, with_plan: bool = True
     await db[svc.WEEKS].update_one({"student_id": student["student_id"],
                                     "week_start": start.isoformat()},
                                    {"$set": row}, upsert=True)
+    # A child never opens Home, where the watch usually runs: judge the habit a
+    # report named against the games read since. Never raises.
+    if student.get("child_user_id"):
+        await coach_memory.academy_watch(db, student["child_user_id"])
     return row
 
 
@@ -759,6 +764,10 @@ async def approve_report(student_id: str, payload: Dict[str, Any] = Body(default
               "payload": rendered, "coach_note": note, "approved_by": user.user_id,
               "approved_by_name": user.name, "approved_at": _now(), "opens": 0}
     await db[svc.REPORTS].insert_one(dict(report))
+    # The report is the coach's word on the habit: coach memory starts watching
+    # it. Never raises.
+    await coach_memory.academy_report_sent(db, student.get("child_user_id"),
+                                           (week.get("habit") or {}).get("id"), report["report_id"])
     return {"ok": True, "report_id": report["report_id"], "link": _links(student)["report"],
             "whatsapp": svc.whatsapp_link(student["parent_phone"],
                                           _report_message(student, student["academy"],
@@ -1041,6 +1050,8 @@ async def homework_start(token: str):
                "opponent_rating": int(homework.get("opponent_rating") or 1200),
                "moves": [], "status": "playing", "started_at": _now()}
     await db[svc.ATTEMPTS].insert_one(dict(attempt))
+    await coach_memory.academy_homework(db, student.get("child_user_id"), homework,
+                                        attempt["attempt_id"], finished=False)
     return _attempt_view(attempt)
 
 
@@ -1058,7 +1069,7 @@ async def _finish(attempt: Dict[str, Any], board: chess.Board) -> str:
 
 @router.post("/homework/{token}/move")
 async def homework_move(token: str, payload: Dict[str, Any] = Body(...)):
-    student, _, _ = await _homework_context(token)
+    student, homework, _ = await _homework_context(token)
     attempt = await db[svc.ATTEMPTS].find_one({"attempt_id": payload.get("attempt_id"),
                                                "student_id": student["student_id"]}, {"_id": 0})
     if not attempt or attempt["status"] != "playing":
@@ -1097,6 +1108,9 @@ async def homework_move(token: str, payload: Dict[str, Any] = Body(...)):
     if status != "playing":
         update["finished_at"] = _now()
     await db[svc.ATTEMPTS].update_one({"attempt_id": attempt["attempt_id"]}, {"$set": update})
+    if status != "playing":
+        await coach_memory.academy_homework(db, student.get("child_user_id"), homework,
+                                            attempt["attempt_id"], finished=True)
     return {**_attempt_view({**attempt, **update}), "reply": reply}
 
 
