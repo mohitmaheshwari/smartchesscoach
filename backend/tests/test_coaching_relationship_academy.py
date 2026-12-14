@@ -37,7 +37,7 @@ def _types(db, key="piece_safety"):
 
 
 def test_the_habits_map_to_the_topics_that_count_them():
-    assert cr.ACADEMY_TOPIC == {"piece_left_takeable": "piece_safety", "piece_left_attacked": "king_safety"}
+    assert cr.ACADEMY_TOPIC == {"piece_left_takeable": "piece_safety"}
     for key in cr.ACADEMY_TOPIC.values():
         assert cr.chance_field_exists(key)
 
@@ -52,6 +52,8 @@ def test_homework_is_practice_only_when_the_slip_is_the_habit():
 async def test_an_unknown_habit_or_no_report_writes_nothing():
     db = _DB()
     assert await cr.academy_report_sent(db, CHILD, "something_else", "rep_1") == []
+    # A piece left where it was attacked is not a king topic: nothing yet.
+    assert await cr.academy_report_sent(db, CHILD, "piece_left_attacked", "rep_1") == []
     assert await cr.academy_report_sent(db, CHILD, None, "rep_1") == []
     assert await cr.academy_report_sent(db, CHILD, "piece_left_takeable", None) == []
     assert await cr.academy_homework(db, CHILD, QUIET, "try_1", finished=True) is None

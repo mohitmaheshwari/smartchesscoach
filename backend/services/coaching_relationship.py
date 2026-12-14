@@ -1530,10 +1530,12 @@ def diagnostic_line_wrong(attempt: Mapping[str, Any]) -> bool:
 # word on a habit, so the habit becomes a topic and the watch follows it.
 # Academy children never open Home, so the weekly build runs the watch.
 # --------------------------------------------------------------------------
-# The two board-checked habits (academy_service.read_move) and the topic whose
-# chance field counts the same thing. piece_left_attacked's watch counts only
-# threats their LAST move made (responded_to_threat), a subset of the habit.
-ACADEMY_TOPIC = {"piece_left_takeable": "piece_safety", "piece_left_attacked": "king_safety"}
+# A board-checked habit (academy_service.read_move) and the topic whose chance
+# field counts the same thing: the moved piece's square is safe or not
+# (destination_safety_exact). piece_left_attacked writes nothing until a topic
+# counts the same thing; king_safety would be a false topic for a piece left
+# en prise (coordinator, 14 Dec).
+ACADEMY_TOPIC = {"piece_left_takeable": "piece_safety"}
 _ACADEMY = "academy"
 
 
