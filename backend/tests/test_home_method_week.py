@@ -157,10 +157,21 @@ class _Games:
         return _C()
 
 
+class _PlanWeeks:
+    """player_plan_weeks: the plan card's week row (one per week)."""
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+
+    async def find_one(self, query, *_a, **_k):
+        return next((r for r in self.rows if r.get("user_id") == query.get("user_id")
+                     and r.get("week_start") == query.get("week_start")), None)
+
+
 class _Db:
-    def __init__(self, topics, games=()):
+    def __init__(self, topics, games=(), plan_weeks=()):
         self.coaching_topics = _Topics(topics)
         self.games = _Games(list(games))
+        self.player_plan_weeks = _PlanWeeks(plan_weeks)
 
     def __getitem__(self, name):
         return getattr(self, name)

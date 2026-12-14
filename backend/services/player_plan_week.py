@@ -19,11 +19,28 @@ Verdicts, each from his own games, no invented thresholds:
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
+logger = logging.getLogger(__name__)
+
 COLLECTION = "player_plan_weeks"
 OPENING_MIN_REACHED = 2
+
+# The one habit step whose chances coach memory counts on the very same rows
+# (destination_safety_exact). Its verdict comes from coach memory's judge(),
+# so Home 3's week line and this card read one counter (§33, 14 Dec).
+PIECE_SAFETY_STEP = "habit:gap:piece_safety:destination_safety_exact"
+CHANCE_ROW_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
+                     "destination_safety_exact.eligible": 1, "destination_safety_exact.outcome": 1}
+# judge() verdict -> this card's status. "improving" (most chances kept, a
+# bigger share than before the step) and "resolved" are kept, as the old
+# rate test's "better" was. "applied" without enough chances to say
+# "improving" is too few to tell, like "no_chance": one clean week is not
+# proof. Repeated or mixed (and not improving) is "not yet".
+_JUDGE_STATUS = {"improving": "kept", "resolved": "kept", "repeated": "not_yet", "mixed": "not_yet",
+                 "applied": "no_chance", "no_chance": "no_chance"}
 
 VERDICT_WORDS = {
     "kept": "Last week's step: kept. On to the next one.",
@@ -112,10 +129,28 @@ def opening_verdict(step_key: str, games_in_week: Sequence[Mapping[str, Any]],
     return {"status": status, "measured": {"reached": reached, "slipped": slipped}}
 
 
+def piece_safety_verdict(games_since: Sequence[Mapping[str, Any]], games_before: Sequence[Mapping[str, Any]],
+                         chance_rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The piece-safety step judged by coach memory's own rule on its own
+    rows: chances since the step began, against the chances before it."""
+    from services import coaching_relationship as cr
+
+    v = cr.judge(cr.chances("piece_safety", games_since, chance_rows),
+                 cr.chances("piece_safety", games_before, chance_rows))
+    return {"status": _JUDGE_STATUS[v["verdict"]],
+            "measured": {"counter": "coach_memory", "verdict": v["verdict"], "games_since": len(games_since),
+                         **{k: v[k] for k in ("chances", "handled", "missed", "games")}}}
+
+
 def habit_verdict(step_key: str, started: Optional[datetime], baseline: Optional[Mapping[str, Any]],
-                  games_since: Sequence[Mapping[str, Any]], observations: Iterable[Mapping[str, Any]]) -> Dict[str, Any]:
+                  games_since: Sequence[Mapping[str, Any]], observations: Iterable[Mapping[str, Any]],
+                  chance_rows: Optional[Sequence[Mapping[str, Any]]] = None,
+                  games_before: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
     from services import coach_plan_service as cp
     from services.player_coach_habit import change_state
+
+    if step_key == PIECE_SAFETY_STEP and chance_rows is not None:
+        return piece_safety_verdict(games_since, games_before, chance_rows)
 
     qid = step_key.split(":", 1)[1]
     ids = {g["game_id"] for g in games_since}
@@ -175,25 +210,29 @@ def _games_in(games: Sequence[Mapping[str, Any]], start: datetime, end: datetime
 
 def _verdict_for(prev: Mapping[str, Any], games: Sequence[Mapping[str, Any]],
                  first_rows: Mapping[str, Sequence[Mapping[str, Any]]],
-                 observations: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+                 observations: Sequence[Mapping[str, Any]],
+                 chance_rows: Optional[Sequence[Mapping[str, Any]]] = None) -> Optional[Dict[str, Any]]:
     key = prev.get("step_key") or ""
     start, end = week_bounds(prev["week_start"])
     if key.startswith("opening:"):
         return opening_verdict(key, _games_in(games, start, end), first_rows)
     if key.startswith("habit:"):
         started = _when(prev.get("step_started")) or start
-        return habit_verdict(key, started, prev.get("baseline"), _games_in(games, started, end), observations)
+        before = _games_in(games, datetime.min.replace(tzinfo=timezone.utc), started)
+        return habit_verdict(key, started, prev.get("baseline"), _games_in(games, started, end), observations,
+                             chance_rows=chance_rows, games_before=before)
     return None
 
 
 def build_row(user_id: str, week_start: str, plan: Optional[Mapping[str, Any]], prev: Optional[Mapping[str, Any]],
               history: Sequence[Mapping[str, Any]], games: Sequence[Mapping[str, Any]],
               first_rows: Mapping[str, Sequence[Mapping[str, Any]]], observations: Sequence[Mapping[str, Any]],
-              habit_baseline: Optional[Mapping[str, Any]], now: datetime) -> Optional[Dict[str, Any]]:
+              habit_baseline: Optional[Mapping[str, Any]], now: datetime,
+              chance_rows: Optional[Sequence[Mapping[str, Any]]] = None) -> Optional[Dict[str, Any]]:
     steps = list((plan or {}).get("steps") or [])
     if not steps:
         return None
-    verdict = _verdict_for(prev, games, first_rows, observations) if prev else None
+    verdict = _verdict_for(prev, games, first_rows, observations, chance_rows) if prev else None
     kept = [h["step_key"] for h in history if (h.get("verdict_on_step") or {}).get("status") == "kept"]
     if verdict and verdict["status"] == "kept":
         kept.append(prev["step_key"])
@@ -217,7 +256,8 @@ def build_row(user_id: str, week_start: str, plan: Optional[Mapping[str, Any]], 
 
 def refreshed_verdict(row: Mapping[str, Any], prev: Optional[Mapping[str, Any]], games: Sequence[Mapping[str, Any]],
                       first_rows: Mapping[str, Sequence[Mapping[str, Any]]],
-                      observations: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+                      observations: Sequence[Mapping[str, Any]],
+                      chance_rows: Optional[Sequence[Mapping[str, Any]]] = None) -> Optional[Dict[str, Any]]:
     """A "too few games" verdict judged again once more of last week's games
     are analysed. 2026-11-16: Mohit's row was written at 08:43 UTC while
     analysis was paused, so four of his eight games counted and the card said
@@ -229,10 +269,45 @@ def refreshed_verdict(row: Mapping[str, Any], prev: Optional[Mapping[str, Any]],
         return None
     if prev.get("step_key") != row.get("step_key"):
         return None
-    new = _verdict_for(prev, games, first_rows, observations)
+    new = _verdict_for(prev, games, first_rows, observations, chance_rows)
     if new and new.get("status") == "not_yet":
         return new
     return None
+
+
+def _chance_query(user_id: str, prev: Optional[Mapping[str, Any]],
+                  games: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The read for the piece-safety step's chance rows, or None when last
+    week's step is not that step (then nothing is read)."""
+    if not prev or prev.get("step_key") != PIECE_SAFETY_STEP:
+        return None
+    ids = [g["game_id"] for g in games if g.get("is_analyzed") and g.get("game_id")]
+    if not ids:
+        return None
+    return {"user_id": user_id, "game_id": {"$in": ids}, "destination_safety_exact.eligible": True}
+
+
+async def _chance_rows(db, user_id: str, prev, games) -> Optional[List[Mapping[str, Any]]]:
+    """None (the old rate test) when the read is not needed or fails."""
+    query = _chance_query(user_id, prev, games)
+    if query is None:
+        return None
+    try:
+        return await db.move_observations.find(query, CHANCE_ROW_FIELDS).to_list(None)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("plan week: chance rows unread (%s)", str(exc)[:160])
+        return None
+
+
+def _chance_rows_sync(db, user_id: str, prev, games) -> Optional[List[Mapping[str, Any]]]:
+    query = _chance_query(user_id, prev, games)
+    if query is None:
+        return None
+    try:
+        return list(db.move_observations.find(query, CHANCE_ROW_FIELDS))
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("plan week: chance rows unread (%s)", str(exc)[:160])
+        return None
 
 
 async def ensure_week(db, user_id: str, week_start: str, plan, games, first_rows, observations,
@@ -243,7 +318,8 @@ async def ensure_week(db, user_id: str, week_start: str, plan, games, first_rows
         if (row.get("verdict") or {}).get("status") == "no_chance":
             prev = await db[COLLECTION].find_one({"user_id": user_id, "week_start": {"$lt": week_start}}, {"_id": 0},
                                                  sort=[("week_start", -1)])
-            new = refreshed_verdict(row, prev, games, first_rows, observations)
+            new = refreshed_verdict(row, prev, games, first_rows, observations,
+                                    await _chance_rows(db, user_id, prev, games))
             if new:
                 await db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start},
                                                 {"$set": {"verdict": new, "verdict_refreshed_at": now}})
@@ -254,7 +330,8 @@ async def ensure_week(db, user_id: str, week_start: str, plan, games, first_rows
     history = await db[COLLECTION].find({"user_id": user_id}, {"_id": 0, "step_key": 1, "verdict": 1,
                                                                "previous_step_key": 1}).to_list(200)
     history = [{"step_key": h.get("previous_step_key"), "verdict_on_step": h.get("verdict")} for h in history]
-    new = build_row(user_id, week_start, plan, prev, history, games, first_rows, observations, habit_baseline, now)
+    new = build_row(user_id, week_start, plan, prev, history, games, first_rows, observations, habit_baseline, now,
+                    chance_rows=await _chance_rows(db, user_id, prev, games))
     if not new:
         return None
     await db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start}, {"$setOnInsert": new}, upsert=True)
@@ -269,7 +346,8 @@ def ensure_week_sync(db, user_id: str, week_start: str, plan, games, first_rows,
         if (row.get("verdict") or {}).get("status") == "no_chance":
             prev = db[COLLECTION].find_one({"user_id": user_id, "week_start": {"$lt": week_start}}, {"_id": 0},
                                            sort=[("week_start", -1)])
-            new = refreshed_verdict(row, prev, games, first_rows, observations)
+            new = refreshed_verdict(row, prev, games, first_rows, observations,
+                                    _chance_rows_sync(db, user_id, prev, games))
             if new:
                 db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start},
                                           {"$set": {"verdict": new, "verdict_refreshed_at": now}})
@@ -279,7 +357,8 @@ def ensure_week_sync(db, user_id: str, week_start: str, plan, games, first_rows,
                                    sort=[("week_start", -1)])
     history = [{"step_key": h.get("previous_step_key"), "verdict_on_step": h.get("verdict")}
                for h in db[COLLECTION].find({"user_id": user_id}, {"_id": 0, "verdict": 1, "previous_step_key": 1})]
-    new = build_row(user_id, week_start, plan, prev, history, games, first_rows, observations, habit_baseline, now)
+    new = build_row(user_id, week_start, plan, prev, history, games, first_rows, observations, habit_baseline, now,
+                    chance_rows=_chance_rows_sync(db, user_id, prev, games))
     if not new:
         return None
     db[COLLECTION].update_one({"user_id": user_id, "week_start": week_start}, {"$setOnInsert": new}, upsert=True)
