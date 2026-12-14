@@ -51,6 +51,7 @@ PROJECTION = {"_id": 0, "fen_before": 1, "move_san": 1, "move_uci": 1, "game_id"
               "move_number": 1, "ply": 1, "execution_quality": 1, "cp_loss": 1}
 
 ASK = "g1q"
+FOLLOW = "g1q2"   # one follow-up when his words name nothing the board can check
 CHOICES = [
     {"id": "praise_quick", "label": "Yes, straight away"},
     {"id": "praise_looked", "label": "I had to look for it"},
@@ -239,12 +240,36 @@ def turns(one: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
     ]
 
 
-def reply(one: Optional[Mapping[str, Any]], choice: str, said: str) -> List[Dict[str, Any]]:
-    """The answer to how he found it, then the rule and a game on it."""
+def reply(one: Optional[Mapping[str, Any]], choice: str, said: str,
+          turn_id: str = ASK) -> List[Dict[str, Any]]:
+    """The answer to how he found it, then the rule and a game on it.
+
+    His own words are read on the board (services/said_on_board), as on
+    Home 2: before 14 Dec they got "Thank you. That tells me more than the
+    move does." whatever they said (the Qd4 bug). Words with nothing to
+    check get this talk's own question once more as choices, then are kept.
+    """
     from services import home_two_student as h
 
     if not one:
         return []
-    mine = h._you(ASK, said or next((c["label"] for c in CHOICES if c["id"] == choice), "") or "I am not sure")
-    heard = h.HEARD_TYPED if said else HEARD.get(choice, HEARD["unsure"])
+    mine = h._you(turn_id, said or next((c["label"] for c in CHOICES if c["id"] == choice), "") or "I am not sure")
+    if not said:
+        return [mine] + h._then_a_game([HEARD.get(choice, HEARD["unsure"]), one.get("habit") or ""], one)
+
+    from services.said_on_board import claim
+
+    c = claim(str(one.get("fen") or ""), str((one.get("played") or {}).get("uci") or ""), said)
+    code = c.get("code") or "unread"
+    mine["read"] = code
+    heard = h._said_line(code, c)
+    if code == "considered":
+        heard = f"So you were choosing between {c['said_move']} and {c['san']}."
+    elif code in ("missed", "unsure"):
+        heard = HEARD["unsure"]
+    if not heard:
+        if turn_id == ASK:
+            return [mine, {"id": FOLLOW, "kind": "ask", "text": h.FOLLOW_ASK,
+                           "input": "choice", "choices": [dict(c) for c in CHOICES]}]
+        heard = h.KEPT
     return [mine] + h._then_a_game([heard, one.get("habit") or ""], one)

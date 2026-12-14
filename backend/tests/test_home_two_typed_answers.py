@@ -180,3 +180,49 @@ def test_what_he_typed_reaches_coach_memory_as_its_reading():
         cr.record, cr.record_once, cr._ensure_discovered, cr.topic_for_move = was
     assert ("responded", "aim_mate") in recorded
     assert cr.answer_kind("aim_mate") == "intention"
+
+
+# --------------------------------------------------------------------------
+# Progress 2 asks the same question in one step: the reply is read too
+# --------------------------------------------------------------------------
+def test_progress_two_reads_what_he_typed_on_the_board():
+    one = qd4()
+    back = p2.words_back(one, "I was setting up mate on f2")
+    assert back["read"] == "aim_mate"
+    assert back["lines"][:2] == [
+        "You are right. If they did nothing, Qxf2# would be checkmate.",
+        "But it was their move first. Their knight on f3 could take your queen."]
+    assert h2.HEARD_TYPED not in back["lines"]
+    missed = p2.words_back(one, "I did not see the knight")
+    assert missed["lines"][0] == h2.HEARD["missed"]
+    assert missed["lines"][1] == "Their knight on f3 could take your queen."
+
+
+def test_progress_two_sends_the_move_with_its_question_and_saves_the_reading():
+    saved = {}
+
+    class Coll:
+        async def update_one(self, query, update, upsert=False):
+            saved.update(update["$set"])
+
+        async def find_one(self, query, projection=None):
+            return {"evidence_class": "x"}
+
+    class Db:
+        reflection_sessions = Coll()
+        users = Coll()
+
+    async def evidence(db, user_id):
+        return "unknown"
+
+    import services.coaching_conversation_runtime as rt
+    was = rt._evidence_class
+    rt._evidence_class = evidence
+    try:
+        out = asyncio.run(p2.save_said(Db(), "u1", "q1", "What were you looking at?",
+                                       "I was setting up mate on f2", one=qd4()))
+    finally:
+        rt._evidence_class = was
+    assert out["reply"][0].startswith("You are right.")
+    assert saved["coaching"]["read"] == "aim_mate"
+    assert saved["coaching"]["position_fen"] == FEN

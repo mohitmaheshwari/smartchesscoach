@@ -98,12 +98,12 @@ function Ask({ ask, todo, onSend }) {
     setState("sending");
     try {
       const back = await onSend(ask.id, said.trim());
-      /* What the coach says back comes with the question, because it is the
-         coach's own words about this student's moment and does not depend on
-         what he typed. A receipt from the server is the fallback, and before
-         this it was all there was: "Thank you — I have that now." to anything
-         at all (ad, 10 Dec). */
-      const lines = (ask.reply || []).filter(Boolean);
+      /* What the coach says back to what he typed, read on the board by the
+         server (progress_two.words_back). The words that came with the
+         question are the fallback for an older server, and a receipt after
+         that (ad, 10 Dec; Qd4 bug, 14 Dec). */
+      const read = ((back && back.reply) || []).filter(Boolean);
+      const lines = read.length ? read : (ask.reply || []).filter(Boolean);
       setReply(lines.length ? lines
         : [(back && back.thanks) || "Thank you — I have that now."]);
       setState("sent");
