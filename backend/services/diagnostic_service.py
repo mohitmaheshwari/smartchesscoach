@@ -1139,6 +1139,10 @@ def score_diagnostic_v2(session: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── the one line under the right move (the diagnostic page, after a miss) ──
 
+# The smallest proved material gain the reason line will name (a minor piece).
+MIN_PROVED_GAIN_CP = 300
+
+
 def proved_reason(fen: str, solution_uci: Optional[str]) -> Optional[str]:
     """Why the right move works, in one line, only when a check proves it.
 
@@ -1167,10 +1171,16 @@ def proved_reason(fen: str, solution_uci: Optional[str]) -> Optional[str]:
                     else board.piece_type_at(move.to_square))
         worth = PIECE_VALUE_CP.get(captured, 0)
         gain = legal_exchange_gain(board, move.to_square, board.turn, first_move=move)
-        if gain <= 0 or _capture_is_refuted_elsewhere(board, move, gain, not board.turn):
+        # Under a minor piece the capture is rarely why the move is right:
+        # graded on the first-lesson bank, every pawn grab (Rgxf4, Bxh2+,
+        # Qxf2+) sat on a +3..+4.6 engine score that came from what follows.
+        # True but not the reason is still not the reason, so say nothing.
+        if gain < MIN_PROVED_GAIN_CP:
+            return None
+        if _capture_is_refuted_elsewhere(board, move, gain, not board.turn):
             return None
         if gain >= worth:
-            return f"{san} wins the {_PIECE_NAME.get(captured, 'piece')}, and it can't be won back."
+            return f"{san} wins the {_PIECE_NAME.get(captured, 'piece')}."
         return f"{san} comes out ahead in the trade."
     except Exception:  # a reason we cannot prove is a reason we do not give
         return None

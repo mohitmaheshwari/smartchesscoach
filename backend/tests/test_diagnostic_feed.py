@@ -298,7 +298,11 @@ def test_the_summary_is_plain_and_never_names_a_worst_idea():
 
 @pytest.mark.parametrize("fen, uci, said", [
     ("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "a1a8", "Ra8# is checkmate."),
-    ("4k3/8/8/3n4/8/8/3R4/4K3 w - - 0 1", "d2d5", "Rxd5 wins the knight, and it can't be won back."),
+    ("4k3/8/8/3n4/8/8/3R4/4K3 w - - 0 1", "d2d5", "Rxd5 wins the knight."),
+    # A free pawn is true but is rarely why a puzzle's move is right: nothing said.
+    ("4k3/8/8/3p4/8/8/3R4/4K3 w - - 0 1", "d2d5", None),
+    # Taken back, and taken again: still a rook up, and the line says only that.
+    ("8/6p1/7p/8/6P1/8/1kr1r2P/4RK2 w - - 0 1", "e1e2", "Rxe2 wins the rook."),
     # The same knight, guarded: taking it proves nothing, so nothing is said.
     ("4k3/8/4p3/3n4/8/8/3R4/4K3 w - - 0 1", "d2d5", None),
     # A quiet move: no proved fact, no reason.
