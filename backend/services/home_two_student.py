@@ -308,6 +308,12 @@ def _shaped(one: Optional[Mapping[str, Any]], turn_id: str,
             and not any(t.get("id") == LESSON for t in out)):
         at = next((i for i, t in enumerate(out) if t.get("id") == "s1r"), len(out))
         out[at:at] = _lesson(one)
+        # The board now shows the better move and its line, so the words
+        # that stood in for it are not said a second time.
+        said = better(one)
+        if said:
+            out = [dict(t, lines=[x for x in t.get("lines") or [] if x != said])
+                   if t.get("id") == "s1r" else t for t in out]
     return out
 
 
@@ -544,6 +550,10 @@ def choices_for(one: Optional[Mapping[str, Any]]) -> List[Dict[str, str]]:
                     (one or {}).get("game_id"), (one or {}).get("ply"))
         return [dict(c) for c in CHOICES]
     plain = [{"id": a["id"], "label": a["label"]} for a in aims]
+    if plain and not mate and method_of(one) == "decision_talk":
+        # "What was your plan?" is answered with plans this move could have
+        # had, each true of the board (coach memory: decision_talk).
+        return plain[:3] + [dict(CHOICES[2])]
     out = plain[:1] + dangers[:1]
     for more in plain[1:2] + extra + dangers[1:]:
         if len(out) >= 3:

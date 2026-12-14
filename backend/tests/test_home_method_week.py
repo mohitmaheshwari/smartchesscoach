@@ -88,6 +88,8 @@ def test_play_out_the_line_always_plays_the_better_line_after_his_answer():
         lesson = [t for t in turns if t["id"] == h2.LESSON]
         assert len(lesson) == 1, choice
         assert lesson[0]["arrows"] == [["d2", "d3", "green"]]
+        # The board shows it; the coach does not say it again.
+        assert "d3 was better." not in _said(turns), choice
 
 
 def test_play_out_the_line_with_no_proved_line_explains_the_idea():
@@ -96,9 +98,13 @@ def test_play_out_the_line_with_no_proved_line_explains_the_idea():
     assert h2.METHOD_IDEA in [t["id"] for t in h2.turns_for(one)]
 
 
-def test_decision_talk_asks_about_his_plan():
+def test_decision_talk_asks_about_his_plan_and_offers_plans():
     ask = next(t for t in h2.turns_for(_one("decision_talk")) if t["id"] == h2.ASK)
     assert ask["text"] == "When you played Nxe5, what was your plan?"
+    assert [c["label"] for c in ask["choices"]] == ["I was taking their pawn", "I am not sure"]
+    # His tapped plan comes back in his words.
+    turns = _reply(_one("decision_talk"), "aim_take")
+    assert turns[0]["said"] == "I was taking their pawn"
 
 
 def test_training_game_says_how_often_and_ends_only_on_a_game():
