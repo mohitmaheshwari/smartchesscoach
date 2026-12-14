@@ -11,17 +11,25 @@
 import { useEffect, useRef, useState } from "react";
 import { woodClick } from "@/components/room/roomSound";
 
-function whitePieces(fen) {
+// square -> "w" or "b", for every piece on the board.
+function pieceColours(fen) {
   const out = {};
   String(fen || "").split(" ")[0].split("/").forEach((row, i) => {
     let file = 0;
     for (const ch of row) {
       if (/\d/.test(ch)) { file += Number(ch); continue; }
-      out[`${"abcdefgh"[file]}${8 - i}`] = ch === ch.toUpperCase();
+      out[`${"abcdefgh"[file]}${8 - i}`] = ch === ch.toUpperCase() ? "w" : "b";
       file += 1;
     }
   });
   return out;
+}
+
+// Whose pieces he moves: the side to move in a move item (a position from a
+// real game is often Black's: habit_positions), the child's side in a game.
+function ownColour(cur) {
+  if (cur.kind === "game") return cur.child === "b" ? "b" : "w";
+  return String(cur.fen || "").split(" ")[1] === "b" ? "b" : "w";
 }
 
 export default function useStepsLesson({ api, view, setView, onDone, speak = () => {} }) {
@@ -115,12 +123,13 @@ export default function useStepsLesson({ api, view, setView, onDone, speak = () 
   sendRef.current = send;
 
   const moves = cur && (cur.kind === "move_goal" || cur.kind === "game");
-  const white = cur ? whitePieces(cur.fen) : {};
+  const colours = cur ? pieceColours(cur.fen) : {};
+  const own = cur ? ownColour(cur) : "w";
 
   const onSquare = (sq) => {
     if (!cur || cur.finished) return;
     if (!moves) { send({ square: sq }, sq); return; }
-    if (white[sq] === true) { woodClick(); setPick(sq); return; }
+    if (colours[sq] === own) { woodClick(); setPick(sq); return; }
     if (pick) { const from = pick; setPick(null); send({ move: from + sq }, sq); return; }
     setSay(["", "Tap one of your pieces first."]);
   };
