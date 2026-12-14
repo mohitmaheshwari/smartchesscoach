@@ -579,8 +579,9 @@ def choose_next(*, now: datetime,
             if (p and enough_history and len(games_by_pattern.get(p, ())) >= NEW_CONCERN_MIN_GAMES
                     and not on_watchlist(by_key.get(p)) and p not in closed):
                 return out("new_concern", p, m, games=len(games_by_pattern[p]))
-        # 4. A good decision. `also` is the most instructive mistake of the new
-        # games, for a page that can only hold a talk about a mistake.
+        # 4. A good decision: the praise talk is about this move. `also` is the
+        # most instructive mistake of the new games, kept for a page that can
+        # only hold a talk about a mistake.
         for g in good_decisions or []:
             if fresh(g):
                 return out("good_decision", g.get("topic_key"), g, live[0] if live else None)
@@ -1190,9 +1191,10 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         gid, _, ply = ref_id.rpartition(":")
         doc = next((d for d in topics if d.get("topic_key") == sel_key), None)
         move = {"game_id": gid, "ply": _int_or_str(ply)} if gid else None
-        # The selection points at the move the page talks about; for these two
-        # picks that is `also`, as on the first load.
-        if sel["pick"] in ("good_decision", "follow_up_applied"):
+        # The selection points at the move the page talks about: for a follow-up
+        # that went well it is `also`, as on the first load; a good decision is
+        # itself the move (the praise talk, services/praise_talk).
+        if sel["pick"] == "follow_up_applied":
             moment, also = None, move
         else:
             moment, also = move, None
@@ -1203,7 +1205,7 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
     good: List[Dict[str, Any]] = []
     if new_ids:
         from services import progress_two
-        from services.objective_practice import recent_strengths
+        from services import praise_talk
         try:
             moments = [m for m in await progress_two.read_moments(
                 db, user_id, most=6, topic=objective_key or "", order="topic")
@@ -1211,12 +1213,11 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         except Exception as exc:                               # noqa: BLE001
             logger.warning("next_conversation: moments unread (%s)", str(exc)[:160])
         try:
-            for s in await recent_strengths(db, user_id, limit=3):
-                src = s.get("source") or {}
-                if str(src.get("game_id")) in new_ids:
-                    good.append({"game_id": src.get("game_id"), "ply": None,
-                                 "move_number": src.get("move_number"),
-                                 "move_san": s.get("move_san"), "kind": s.get("kind")})
+            # Good moves from the new games that the board can say why about and
+            # the engine agrees with, the objective's topic first. Each carries
+            # its ply and topic_key, so the praise talk can be about it.
+            good = await praise_talk.praise_moves(db, user_id, sorted(new_ids),
+                                                  objective_key=objective_key)
         except Exception as exc:                               # noqa: BLE001
             logger.warning("next_conversation: strengths unread (%s)", str(exc)[:160])
 
@@ -1234,8 +1235,9 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
         missed = int(v.get("missed") or 0) if v else sum(
             1 for c in chances(key, new, rows) if c["independent"] and c["outcome"] == "missed")
         method = _method_for(key, topics, missed)
-    # The move the page will talk about: for a good decision that is `also`.
-    talked = (pick.get("also") if pick["pick"] in ("good_decision", "follow_up_applied")
+    # The move the page will talk about: after a follow-up that went well it is
+    # `also`; a good decision is the move itself (the praise talk).
+    talked = (pick.get("also") if pick["pick"] == "follow_up_applied"
               and pick.get("also") else pick.get("moment")) or {}
     ref = move_ref(talked["game_id"], talked["ply"]) \
         if talked.get("game_id") and talked.get("ply") is not None else None
