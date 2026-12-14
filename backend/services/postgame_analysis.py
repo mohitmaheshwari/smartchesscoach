@@ -22,10 +22,25 @@ import logging
 from services.coach_memory import (
     get_or_create_memory,
     get_coaching_context,
+    student_facing_name,
     update_memory_after_game
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _habit_words(name: str) -> str:
+    """One name for a habit, in front of the student.
+
+    coach_memory holds the catalogue, including the rows already written
+    under a personality label. Everything the end screen prints goes
+    through here so a stored "Overconfidence in Winning Positions" reads
+    as what was measured instead.
+    """
+    try:
+        return student_facing_name(name)
+    except Exception:
+        return name
 
 
 class MistakeType(str, Enum):
@@ -585,13 +600,16 @@ def _generate_memory_insights(
         
         if weakness_appeared and weakness_count >= 2:
             # This is a RECURRING pattern - the coach remembers!
+            # The stored name may be an old personality label; the catalogue
+            # decides what the student reads. See coach_memory.RENAMED_HABITS.
+            weakness_name = _habit_words(weakness_name)
             if weakness_count >= 5:
                 msg = f"I've seen '{weakness_name}' in {weakness_count} of your games now. This is your main habit to fix."
             elif weakness_count >= 3:
                 msg = f"'{weakness_name}' again - that's {weakness_count} times now. Let's focus on this."
             else:
                 msg = f"We've seen '{weakness_name}' before. Stay aware of this pattern."
-            
+
             insights.append(MemoryInsight(
                 insight_type="recurring_pattern",
                 message=msg,
@@ -605,8 +623,9 @@ def _generate_memory_insights(
         habit_name = habit.replace("_", " ")
         # Check if this was a known weakness
         was_known = any(w.get("name", "").lower() in habit_name.lower() for w in known_weaknesses)
-        
+
         if was_known:
+            habit_name = _habit_words(habit_name)
             msg = f"You avoided '{habit_name}' this game - that's real progress!"
             insights.append(MemoryInsight(
                 insight_type="improvement",
@@ -642,20 +661,23 @@ def _generate_memory_insights(
     for violation in habit_violations:
         habit_name = violation.habit_type.value.replace("_", " ")
         is_new = not any(w.get("name", "").lower() in habit_name.lower() for w in known_weaknesses)
-        
+
         if is_new and len(insights) < 4:
+            habit_name = _habit_words(habit_name)
             insights.append(MemoryInsight(
                 insight_type="first_time",
                 message=f"New pattern spotted: '{habit_name}'. I'll watch for this in future games.",
                 pattern_name=habit_name,
                 occurrence_count=1
             ))
-    
+
     # ===== GAMES TOGETHER MILESTONE =====
+    # Not "I'm starting to understand your style": the coach knows the moves
+    # it has seen, not the person. Say the thing it actually has.
     if games_together in [5, 10, 25, 50]:
         insights.append(MemoryInsight(
             insight_type="milestone",
-            message=f"This was game #{games_together} together! I'm starting to understand your style.",
+            message=f"This was game #{games_together} together. I have all of them to look back on.",
             occurrence_count=games_together
         ))
     

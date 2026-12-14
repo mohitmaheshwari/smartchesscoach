@@ -269,18 +269,15 @@ def generate_active_advice(
         }
         drill_type = drill_map.get(ptype, "pattern_recognition")
 
-        # Human-readable labels for habit IDs (from HabitType enum)
+        # Human-readable labels for habit IDs. The names the student reads
+        # live in services/coach_memory.py and nowhere else -- this table
+        # used to carry its own copy, which is how "Overconfidence in
+        # winning positions" outlived its removal from the catalogue.
         habit_labels = {
-            "overconfidence": "Overconfidence in winning positions",
-            "early_queen": "Early queen development",
-            "one_move_blunder": "One-move blunders",
             "weak_endgame": "Endgame technique",
             "poor_piece_activity": "Piece activity",
-            "king_safety": "King safety",
-            "pawn_structure": "Pawn structure",
             "calculation_errors": "Calculation",
             "time_management": "Time management",
-            "impatience": "Rushing moves",
         }
 
         # Map prescription to actionable content
@@ -302,7 +299,11 @@ def generate_active_advice(
             action = {"type": "opening_lesson", "opening_key": opening_key, "label": f"Study {opening_name}"}
         elif ptype == "habit":
             # focus is a habit_id like "overconfidence" or "early_queen"
-            habit_label = habit_labels.get(focus, focus.replace("_", " ").title())
+            try:
+                from services.coach_memory import student_facing_name
+                habit_label = habit_labels.get(focus) or student_facing_name(focus)
+            except Exception:
+                habit_label = habit_labels.get(focus, focus.replace("_", " ").title())
             primary = reason if reason else f"Coach's focus: {habit_label}."
             action = {"type": "habit_drill", "habit": focus, "label": f"Work on {habit_label}"}
         elif focus in ("hanging_piece", "missed_fork", "missed_pin", "missed_skewer"):
