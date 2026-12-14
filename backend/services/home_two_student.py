@@ -834,6 +834,62 @@ def after_the_second_question(one: Optional[Mapping[str, Any]],
     return None
 
 
+def _lesson_of_topic(topic_key: Any) -> Optional[Dict[str, Any]]:
+    """The lesson a practice game carries for this topic, when there is one."""
+    key = PIECE_LESSON if topic_key == "piece_safety" else topic_key
+    return lesson_for(key)
+
+
+def day_talk(pick: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The coach's line on a day with no move to talk about: one sentence
+    naming today's step and one button to it. Built from the pick and today's
+    own steps, nothing else: the new idea's name is the NEW step's title, the
+    look back is the LOOK BACK step's, the waiting practice is its lesson.
+    None when today has no such step, rather than a line about nothing.
+    """
+    kind = pick.get("pick")
+    by_slot = {s.get("slot"): s for s in steps or [] if s.get("slot")}
+    seen = pick.get("evidence") or {}
+    line = label = href = None
+    reading = int(seen.get("still_being_read") or 0) > 0 and not int(seen.get("new_games") or 0)
+    if kind == "teach_new" and reading:
+        # Games in the queue and none read yet: say so, and claim nothing
+        # about them (coach memory's new-student case E).
+        step = by_slot.get("new") or {}
+        line = "I am still reading your games. I will tell you what I see once I have been through them."
+        if step.get("url"):
+            line += f" Until then, here is something new: {step['title']}."
+            label, href = "Start", step["url"]
+    elif kind == "teach_new" and by_slot.get("new", {}).get("url"):
+        step = by_slot["new"]
+        line, label, href = (f"Today I would like to show you something new: {step['title']}.",
+                             "Start", step["url"])
+    elif kind == "look_back" and by_slot.get("look_back", {}).get("url"):
+        step = by_slot["look_back"]
+        line, label, href = (f"Today, let us look back at {step['title']}, to check it has stuck.",
+                             "Look back", step["url"])
+    elif kind == "practice_waiting":
+        lesson = _lesson_of_topic(pick.get("topic_key"))
+        if lesson:
+            what = lesson["label"][:1].lower() + lesson["label"][1:]
+            line, label, href = (f"Your practice game on {what} is still waiting for you.",
+                                 "Play it", f"/play-with-coach-2?lesson={lesson['key']}")
+        elif by_slot.get("play", {}).get("url"):
+            line, label, href = ("Your practice game is still waiting for you.",
+                                 "Play it", by_slot["play"]["url"])
+    if not line:
+        return None
+    turns = [{"id": "d0", "kind": "say", "lines": [line]}]
+    if href:
+        turns.append({"id": "d1", "kind": "ask", "text": "", "input": "go",
+                      "choices": [{"id": "go", "label": label, "href": href}]})
+    return {"id": f"day:{kind}", "mine": False, "day": True, "pick": kind,
+            "topic_key": pick.get("topic_key"), "slot": next(
+                (s for s, k in (("new", "teach_new"), ("look_back", "look_back"),
+                                ("play", "practice_waiting")) if k == kind), None),
+            "turns": turns}
+
+
 def conversation_id(one: Mapping[str, Any]) -> str:
     """"mine:<game_id>:<ply>": one talk per move, whatever the day. The
     coach-memory read never picks a move already discussed, and "unfinished"
@@ -875,19 +931,26 @@ async def moment_at(db: Any, user_id: str, game_id: Any, ply: Any) -> Optional[D
     return None
 
 
-async def _picked(db: Any, user_id: str) -> tuple:
+# Picks whose talk is about the miss in `also`: their `moment` is a good move
+# (coach memory, 14 Dec), and praise talks are not built yet.
+TALK_ABOUT_ALSO = ("good_decision", "follow_up_applied")
+# Picks with no move at all: the talk names today's step instead (day_talk).
+DAY_PICKS = ("teach_new", "look_back", "practice_waiting")
+
+
+async def _picked(db: Any, user_id: str, write: bool = True) -> tuple:
     """The moment the coach-memory read chose, and the read itself.
 
     `next_conversation` returns facts: which move, never words. No moment
-    (look back, teach new, practice waiting) means no talk here: the day's
-    NEW and LOOK BACK carry those, and no moment is made up. A good decision
-    is not yet a talk this file can hold, so its miss (`also`) is used.
+    (look back, teach new, practice waiting) means no move talk: no moment is
+    made up, and `day_talk` names today's step instead. `write=False` when an
+    admin is viewing as the student: the read then records nothing.
     """
     from services import coaching_relationship as cr
 
-    nxt = await cr.next_conversation(db, user_id)
+    nxt = await cr.next_conversation(db, user_id, write=write)
     move = nxt.get("moment") or None
-    if nxt.get("pick") == "good_decision":
+    if nxt.get("pick") in TALK_ABOUT_ALSO:
         move = nxt.get("also") or None
     if not move:
         return None, nxt
@@ -898,14 +961,24 @@ async def _picked(db: Any, user_id: str) -> tuple:
     return None, nxt
 
 
-async def talk(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
-    """His own talk, or None when his games do not give one."""
+async def talk(db: Any, user_id: str, write: bool = True,
+               with_day: bool = False) -> Optional[Dict[str, Any]]:
+    """His own talk, or None when his games do not give one.
+
+    `with_day`: on a day with no move to talk about, return the pick itself
+    ({"day": True, "pick", "topic_key"}) so a page holding today's steps can
+    turn it into a talk with `day_talk`. Home 2 has no steps, so it keeps None.
+    """
     try:
-        one, nxt = await _picked(db, user_id)
+        one, nxt = await _picked(db, user_id, write=write)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("home_two_student: no moment for %s (%s)", user_id, str(exc)[:160])
         return None
     if not one:
+        if with_day and nxt.get("pick") in DAY_PICKS:
+            return {"day": True, "pick": nxt.get("pick"),
+                    "topic_key": (nxt.get("topic") or {}).get("key"),
+                    "evidence": nxt.get("evidence") or {}}
         return None
     turns = turns_for(one)
     if not turns:
@@ -916,9 +989,12 @@ async def talk(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
     for payload in await _answers_so_far(db, user_id, cid):
         turns.extend(_reply(one, payload))
     topic = (nxt.get("topic") or {}).get("key")
+    lesson = lesson_for(lesson_key(one))
     return {"id": cid, "mine": True, "turns": turns,
             # For the page's own events (seen, skipped): POST /coach/topic-event.
-            "topic_key": topic, "pick": nxt.get("pick")}
+            "topic_key": topic, "pick": nxt.get("pick"),
+            # What this talk teaches, in words, so a page can name one lesson.
+            "lesson": lesson["label"] if lesson else None}
 
 
 async def _answers_so_far(db: Any, user_id: str, cid: str) -> List[Dict[str, Any]]:

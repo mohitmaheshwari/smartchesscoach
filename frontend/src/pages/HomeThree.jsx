@@ -147,7 +147,12 @@ function Strip({ strip, askGoal, onGoal }) {
 }
 
 function Today({ today, onSize, onOpen }) {
-  const first = today.activities.find((a) => !a.done);
+  // One lesson on the page (tester, 14 Dec): the day's lead activities show;
+  // the others fold under "More for today". Older payloads have no `lead`.
+  const marked = today.activities.some((a) => "lead" in a);
+  const lead = marked ? today.activities.filter((a) => a.lead) : today.activities;
+  const more = marked ? today.activities.filter((a) => !a.lead) : [];
+  const first = lead.find((a) => !a.done) || more.find((a) => !a.done);
   const navigate = useNavigate();
   const start = () => {
     if (!first) return;
@@ -174,7 +179,7 @@ function Today({ today, onSize, onOpen }) {
       </div>
 
       <ol className="mt-5 divide-y divide-border/50">
-        {today.activities.map((a) => (
+        {lead.map((a) => (
           <li key={a.id || a.slot} className="flex items-start gap-3.5 py-4 first:pt-0 last:pb-0" data-testid={`home-three-${a.slot}`}>
             <Tick done={a.done} />
             <div className="min-w-0">
@@ -186,6 +191,26 @@ function Today({ today, onSize, onOpen }) {
           </li>
         ))}
       </ol>
+      {more.length > 0 && (
+        <details className="group mt-4 border-t border-border/60 pt-3" data-testid="home-three-more">
+          <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between text-note font-semibold text-muted-foreground">
+            More for today, if you have time
+            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <ol className="mt-2 divide-y divide-border/50">
+            {more.map((a) => (
+              <li key={a.id || a.slot} className="flex items-start gap-3.5 py-4" data-testid={`home-three-${a.slot}`}>
+                <Tick done={a.done} />
+                <div className="min-w-0">
+                  <p className="cg-eyebrow">{a.label}</p>
+                  <p className={`mt-1 font-heading text-body font-semibold leading-snug ${a.done ? "text-muted-foreground" : "text-foreground"}`}>{a.title}</p>
+                  <Go task={a} onOpen={onOpen} small />
+                </div>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
 
       {first && (
         <div className="mt-6 flex flex-wrap items-center gap-4 border-t border-border/60 pt-5">
@@ -206,13 +231,13 @@ function Today({ today, onSize, onOpen }) {
 /** Tells coach memory the talk was really looked at: once, when the board
  *  and the question are on screen (POST /coach/topic-event, type "seen"). The
  *  id is "mine:<game_id>:<ply>", and the move is everything after "mine:". */
-function useSeen(conversation) {
+function useSeen(conversation, view_as) {
   const ref = useRef(null);
   const sent = useRef("");
   useEffect(() => {
     const node = ref.current;
     const id = conversation?.id || "";
-    if (!node || !conversation?.topic_key || !id.startsWith("mine:") || sent.current === id) return undefined;
+    if (!node || view_as || !conversation?.topic_key || !id.startsWith("mine:") || sent.current === id) return undefined;
     if (typeof IntersectionObserver === "undefined") return undefined;
     const seen = new IntersectionObserver((entries) => {
       if (!entries.some((e) => e.isIntersecting) || sent.current === id) return;
@@ -225,17 +250,19 @@ function useSeen(conversation) {
     }, { threshold: 0.5 });
     seen.observe(node);
     return () => seen.disconnect();
-  }, [conversation]);
+  }, [conversation, view_as]);
   return ref;
 }
 
 /** Phone: the reference sections fold away under their names (section 42). */
-function Fold({ title, children, testid, startOpen }) {
+function Fold({ title, children, testid, startOpen, everywhere = false }) {
+  // `everywhere`: folded on desktop too, so its rules stay out of sight until
+  // asked for (one lesson per page).
   const ref = useRef(null);
   useEffect(() => { if (ref.current && startOpen) ref.current.open = true; }, [startOpen]);
   return (
-    <details ref={ref} className="group border-t border-border/60 py-4 lg:border-0 lg:py-0" data-testid={testid}>
-      <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between text-note font-semibold text-foreground lg:hidden">
+    <details ref={ref} className={`group border-t border-border/60 py-4 ${everywhere ? "" : "lg:border-0 lg:py-0"}`} data-testid={testid}>
+      <summary className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between text-note font-semibold text-foreground ${everywhere ? "" : "lg:hidden"}`}>
         {title}
         <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
@@ -282,7 +309,7 @@ export default function HomeThree({ user }) {
   };
 
   // Before any early return: hooks run in the same order every render.
-  const seenRef = useSeen(data?.conversation);
+  const seenRef = useSeen(data?.conversation, Boolean(data?.view_as));
 
   if (state === "hidden") {
     return (
@@ -368,7 +395,7 @@ export default function HomeThree({ user }) {
                   different habit from the week's step, so they stay off Home 3
                   until they follow that step. */}
               <div className="max-w-[52rem]">
-                <Fold title="This week" testid="home-three-week" startOpen={wide}>
+                <Fold title="This week's plan" testid="home-three-week" startOpen={false} everywhere>
                   <CoachPlanCard />
                 </Fold>
               </div>
