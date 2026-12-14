@@ -244,7 +244,20 @@ function Ask({ turn, answered, busy, onChoose, onSay }) {
 
   return (
     <div>
-      <p className="cg-editorial text-lead leading-relaxed text-foreground">{turn.text}</p>
+      {turn.text && <p className="cg-editorial text-lead leading-relaxed text-foreground">{turn.text}</p>}
+
+      {/* "go": buttons that only lead somewhere (a day with no move to talk
+          about names today's step), so there is no answer box under them. */}
+      {!answered && turn.input === "go" && (
+        <div className="mt-5 flex flex-wrap gap-2.5">
+          {(turn.choices || []).filter((c) => c.href).map((choice) => (
+            <Link key={choice.id} to={choice.href} data-testid="home-talk-go"
+              className="inline-flex min-h-[44px] items-center rounded-control border border-border px-5 py-2.5 text-note font-semibold text-foreground transition-colors hover:border-primary hover:text-primary">
+              {choice.label}
+            </Link>
+          ))}
+        </div>
+      )}
 
       {!answered && turn.input === "choice" && (
         <>

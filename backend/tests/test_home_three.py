@@ -140,3 +140,33 @@ def test_a_new_student_gets_the_way_into_learning_the_moves():
     # No games but knows the rules: the day stays, the way in sits under it.
     assert h3.learns_the_moves({}, {"no_games": True}) == "offer"
     assert h3.learns_the_moves({"self_assessed_level": "plays_regularly"}, {"no_games": False}) is None
+
+
+# -- one lesson on the page (tester, 14 Dec) ---------------------------------
+def _today():
+    return {"activities": [{"slot": s, "title": t} for s, t in
+                           (("fix", "Talk"), ("new", "Fork"), ("look_back", "Pins"), ("play", "Play"))],
+            "working_on": "leaving a piece where it can be taken"}
+
+
+def test_a_move_talk_leads_with_fix_and_its_game():
+    today = _today()
+    h3.lead_on_page(today, {"id": "mine:g1:7", "lesson": "Keeping each piece safe where it lands"})
+    assert [a["slot"] for a in today["activities"] if a["lead"]] == ["fix", "play"]
+    assert h3.lesson_of_the_day({"lesson": "Keeping each piece safe where it lands"}, today) == \
+        "keeping each piece safe where it lands"
+
+
+def test_a_day_talk_leads_with_the_step_it_names():
+    today = _today()
+    talk = {"day": True, "pick": "teach_new", "slot": "new"}
+    h3.lead_on_page(today, talk)
+    assert [a["slot"] for a in today["activities"] if a["lead"]] == ["new"]
+    assert h3.lesson_of_the_day(talk, today) == "fork"
+
+
+def test_with_no_talk_the_first_activity_leads():
+    today = _today()
+    h3.lead_on_page(today, None)
+    assert [a["slot"] for a in today["activities"] if a["lead"]] == ["fix"]
+    assert h3.lesson_of_the_day(None, today) == "leaving a piece where it can be taken"

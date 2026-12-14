@@ -161,11 +161,13 @@ def test_the_example_is_still_a_real_position_and_still_says_whose():
 
 
 # -- the talk's name -------------------------------------------------------
-def test_the_id_names_the_move_and_the_day():
-    one = _newest()
-    got = h2.conversation_id(one, today=date(2026, 12, 10))
-    assert got == "mine:g1:7:2026-12-10"
+def test_the_id_names_the_move_and_no_day():
+    # "mine:<game_id>:<ply>", which coaching_relationship.home_move_of parses.
+    got = h2.conversation_id(_newest())
+    assert got == "mine:g1:7"
     assert h2.is_mine(got) and not h2.is_mine("practice_a:2026-12-10")
+    from services.coaching_relationship import home_move_of
+    assert home_move_of(got) == ("g1", 7)
 
 
 def test_the_written_talks_are_untouched():
@@ -509,13 +511,13 @@ def test_after_a_reload_the_talk_carries_on_from_his_answer():
     async def _one_moment(*_a, **_k):
         return [_newest()]
 
-    was_read, was_newest = p2.read_moments, p2.newest_moment
-    p2.read_moments = _one_moment
+    from services import coaching_relationship as cr
 
-    async def _newest_moment(*_a, **_k):
-        return _newest()
+    async def _next(*_a, **_k):
+        return {"pick": "objective_moment", "moment": _newest(), "topic": {"key": "piece_safety"}}
 
-    p2.newest_moment = _newest_moment
+    was_read, was_next = p2.read_moments, cr.next_conversation
+    p2.read_moments, cr.next_conversation = _one_moment, _next
     try:
         first = asyncio.run(h2.talk(db, "u1"))
         assert not any(t["kind"] == "student" for t in first["turns"])
@@ -523,7 +525,7 @@ def test_after_a_reload_the_talk_carries_on_from_his_answer():
             "conversation_id": first["id"], "turn_id": h2.ASK, "choice": "missed"}))
         again = asyncio.run(h2.talk(db, "u1"))
     finally:
-        p2.read_moments, p2.newest_moment = was_read, was_newest
+        p2.read_moments, cr.next_conversation = was_read, was_next
     assert again["id"] == first["id"]
     assert again["turns"] == first["turns"] + reply["turns"]
     assert [t["said"] for t in again["turns"] if t["kind"] == "student"] == [h2._label("missed", _newest())]
@@ -548,3 +550,121 @@ def test_answering_the_same_question_twice_keeps_one_answer():
     finally:
         p2.read_moments = was
     assert len(db.reflection_sessions.rows) == 1
+
+
+# -- the moment comes from the coach-memory read (next_conversation) -------
+def _talk_with(nxt, moments=None):
+    from services import coaching_relationship as cr
+
+    async def _next(*_a, **_k):
+        return nxt
+
+    async def _read(*_a, **_k):
+        return list(moments or [])
+
+    was_read, was_next = p2.read_moments, cr.next_conversation
+    p2.read_moments, cr.next_conversation = _read, _next
+    try:
+        return asyncio.run(h2.talk(_Db(), "u1"))
+    finally:
+        p2.read_moments, cr.next_conversation = was_read, was_next
+
+
+def test_the_talk_is_about_the_move_the_read_picked():
+    got = _talk_with({"pick": "objective_moment", "moment": _newest(), "topic": {"key": "piece_safety"}})
+    assert got["id"] == "mine:g1:7"
+    assert got["topic_key"] == "piece_safety" and got["pick"] == "objective_moment"
+
+
+def test_an_unfinished_talk_is_found_again_by_its_move():
+    one = _newest()
+    got = _talk_with({"pick": "unfinished", "moment": {"game_id": "g1", "ply": 7}}, [one])
+    assert got["id"] == "mine:g1:7" and got["turns"][1]["fen"]
+
+
+def test_no_moment_means_no_talk_and_none_is_made_up():
+    for pick in ("look_back", "teach_new", "practice_waiting"):
+        assert _talk_with({"pick": pick, "moment": None}, [_newest()]) is None
+
+
+def test_a_good_decision_talks_about_the_miss_after_it():
+    got = _talk_with({"pick": "good_decision", "moment": {"game_id": "g9", "ply": None},
+                      "also": _newest()})
+    assert got["id"] == "mine:g1:7"
+
+
+# -- a day with no move to talk about names today's step (day_talk) --------
+STEPS = [
+    {"slot": "fix", "title": "Find the better move in one of your games.", "url": "/game/g1?move=24"},
+    {"slot": "new", "title": "Fork", "url": "/training/theme/theme-fork?count=6&from=today"},
+    {"slot": "look_back", "title": "Pins", "url": "/training/theme/theme-pin?from=today"},
+    {"slot": "play", "title": "Play a game against your coach.", "url": "/play-with-coach"},
+]
+
+
+def _said_and_button(talk):
+    line = talk["turns"][0]["lines"][0]
+    go = next((t for t in talk["turns"] if t.get("input") == "go"), None)
+    return line, (go["choices"][0] if go else None)
+
+
+def test_teach_new_names_the_new_idea_and_leads_to_it():
+    talk = h2.day_talk({"pick": "teach_new", "evidence": {"new_games": 3}}, STEPS)
+    line, button = _said_and_button(talk)
+    assert line == "Today I would like to show you something new: Fork."
+    assert button == {"id": "go", "label": "Start", "href": STEPS[1]["url"]}
+    assert talk["slot"] == "new" and not talk["mine"]
+
+
+def test_look_back_names_the_step():
+    line, button = _said_and_button(h2.day_talk({"pick": "look_back", "topic_key": "pin"}, STEPS))
+    assert line == "Today, let us look back at Pins, to check it has stuck."
+    assert button["href"] == STEPS[2]["url"]
+
+
+def test_waiting_practice_leads_to_its_lesson_game():
+    line, button = _said_and_button(h2.day_talk({"pick": "practice_waiting", "topic_key": "piece_safety"}, STEPS))
+    assert line == "Your practice game on keeping each piece safe where it lands is still waiting for you."
+    assert button["href"] == "/play-with-coach-2?lesson=piece"
+
+
+def test_games_still_being_read_claim_nothing_about_them():
+    talk = h2.day_talk({"pick": "teach_new", "evidence": {"still_being_read": 2, "new_games": 0}}, STEPS)
+    line, button = _said_and_button(talk)
+    assert line.startswith("I am still reading your games. I will tell you what I see")
+    assert "Fork" in line and button["href"] == STEPS[1]["url"]
+    alone = h2.day_talk({"pick": "teach_new", "evidence": {"still_being_read": 2}}, [])
+    assert _said_and_button(alone)[1] is None
+
+
+def test_no_step_means_no_line_about_nothing():
+    assert h2.day_talk({"pick": "teach_new", "evidence": {"new_games": 3}}, []) is None
+
+
+def test_a_page_with_steps_gets_the_pick_back_when_there_is_no_move():
+    got = _talk_with({"pick": "teach_new", "moment": {}, "topic": None,
+                      "evidence": {"new_games": 3}})
+    assert got is None                                   # Home 2: unchanged
+
+    from services import coaching_relationship as cr
+    seen = {}
+
+    async def _next(*_a, **k):
+        seen.update(k)
+        return {"pick": "teach_new", "moment": {}, "topic": None, "evidence": {"new_games": 3}}
+
+    was = cr.next_conversation
+    cr.next_conversation = _next
+    try:
+        day = asyncio.run(h2.talk(_Db(), "u1", write=False, with_day=True))
+    finally:
+        cr.next_conversation = was
+    assert day == {"day": True, "pick": "teach_new", "topic_key": None, "evidence": {"new_games": 3}}
+    assert seen.get("write") is False                    # view-as writes nothing
+
+
+def test_follow_up_applied_talks_about_the_miss():
+    got = _talk_with({"pick": "follow_up_applied",
+                      "moment": {"game_id": "g9", "ply": 3, "outcome": "handled"},
+                      "also": _newest()})
+    assert got["id"] == "mine:g1:7"
