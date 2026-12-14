@@ -91,10 +91,19 @@ class TestALossIsConfirmedDeeper:
         assert measured_loss(eng, chess.Board(RE1), BEST, PLAYED, 18) == 16
         assert eng.asked == [18]
 
-    def test_a_real_loss_stays_a_loss(self):
+    def test_a_loss_far_from_any_grade_line_keeps_its_first_answer(self):
+        # 276 is a "serious" loss at depth 18 and would be one at 22 too: the
+        # deeper look cannot change the card, so it is not paid for.
         from stockfish_service import CONFIRM_DEPTH, measured_loss
         eng = _Depths({18: (576, 300), CONFIRM_DEPTH: (590, 310)})
-        assert measured_loss(eng, chess.Board(RE1), BEST, PLAYED, 18) == 280
+        assert measured_loss(eng, chess.Board(RE1), BEST, PLAYED, 18) == 276
+        assert eng.asked == [18]
+
+    def test_a_loss_near_a_grade_line_is_looked_at_again(self):
+        from stockfish_service import CONFIRM_DEPTH, measured_loss
+        eng = _Depths({18: (576, 481), CONFIRM_DEPTH: (583, 503)})   # 95, near the 100 line
+        assert measured_loss(eng, chess.Board(RE1), BEST, PLAYED, 18) == 80
+        assert eng.asked == [18, CONFIRM_DEPTH]
 
     def test_no_deeper_answer_keeps_the_first_one(self):
         from stockfish_service import measured_loss
@@ -135,7 +144,11 @@ class TestWithTheEngine:
         finally:
             ss.ANALYSIS_STOCKFISH_PATH = old
         rows = out["moves"] + out["opponent_moves"]
-        assert rows and all(r["cp_loss_basis"] == "same_root" for r in rows)
+        # Every fault is measured in one search; a move left to the older
+        # arithmetic was under 30 on it, a "good" move either way.
+        assert rows and any(r["cp_loss"] >= 30 for r in rows)
+        assert all(r["cp_loss_basis"] == "same_root" for r in rows if r["cp_loss"] >= 30)
+        assert all(r["cp_loss"] < 30 for r in rows if r["cp_loss_basis"] is None)
 
 
 # The review: f0077c42, the student is Black. 9...Bd6 10.Re1 Be6.
@@ -250,8 +263,10 @@ class TestTheFirstWordsMeasureOnlyWhatTheyCanShow:
         assert [j[0] for j in pairs] == [fens[0]]          # 1.e4 only: 2.Nf3 lost 40, 1...e5 is Black's
         assert not [j for j in asked if j[1] == CONFIRM_DEPTH]
 
-    def test_the_full_read_still_scores_every_move_and_looks_deeper(self, monkeypatch):
+    def test_the_full_read_scores_every_possible_fault_and_looks_deeper_near_a_line(self, monkeypatch):
         from stockfish_service import CONFIRM_DEPTH
         fens, asked = self._jobs(monkeypatch, "all")
-        assert sorted(j[0] for j in asked if len(j) > 3 and j[1] == 18) == sorted(fens[:4])
-        assert sorted(j[0] for j in asked if j[1] == CONFIRM_DEPTH) == sorted(fens[:4])
+        # 1.e4 (150), 1...e5 (350) and 2.Nf3 (40); 2...Nc6 lost nothing on either number.
+        assert sorted(j[0] for j in asked if len(j) > 3 and j[1] == 18) == sorted(fens[:3])
+        # each side-by-side answer is 50, on the opponent's 50 line: all three looked at again
+        assert sorted(j[0] for j in asked if j[1] == CONFIRM_DEPTH) == sorted(fens[:3])

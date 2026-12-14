@@ -56,6 +56,25 @@ CONFIRM_FROM_CP = 30          # the "inaccuracy" bar (services/severity.py)
 # 2026-12-14 on 5 test games, 4 engines: scoring every move made the first words
 # take 92 s against 27 s.
 FIRST_WORDS_PAIR_FROM_CP = 100
+# The full read: only a move the older arithmetic could call a fault (30 and up,
+# by the two-search loss OR by the swing the review falls back on,
+# game_decryption_v5_service's derived_loss / opp_cp_loss) is scored side by
+# side. Below 30 on both the grade is "good" either way; on the test copy 28% of
+# the moves scored side by side were below 30 on both.
+SAME_ROOT_FROM_CP = 30
+# The depth-22 look runs only where the depth-18 answer sits within this many
+# points of a line that changes the grade. Far from a line, the deeper answer
+# cannot change what the card says. None: every loss from CONFIRM_FROM_CP up.
+CONFIRM_MARGIN_CP: Optional[int] = 10
+GRADE_LINES_CP = (30, 50, 100, 250, 400)   # services/severity.py, both sides
+
+
+def _near_a_line(loss: int) -> bool:
+    if loss < CONFIRM_FROM_CP - (CONFIRM_MARGIN_CP or 0):
+        return False
+    if CONFIRM_MARGIN_CP is None:
+        return True
+    return any(abs(loss - line) < CONFIRM_MARGIN_CP for line in GRADE_LINES_CP)
 
 # How much of the punishment line we KEEP. The search already produces ~15
 # plies at PUNISHMENT_DEPTH; get_principal_variation then slices the list, so
@@ -846,7 +865,7 @@ def measured_loss(engine, board: chess.Board, best: chess.Move, played: chess.Mo
     """
     white = board.turn == chess.WHITE
     loss = same_root_cp_loss(engine.played_vs_best(board, best, played, depth), white)
-    if confirm and loss is not None and loss >= CONFIRM_FROM_CP and depth < CONFIRM_DEPTH:
+    if confirm and loss is not None and _near_a_line(loss) and depth < CONFIRM_DEPTH:
         deeper = same_root_cp_loss(engine.played_vs_best(board, best, played, CONFIRM_DEPTH), white)
         if deeper is not None:
             loss = deeper
@@ -1104,21 +1123,22 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
         return sc.score()
 
     def two_search_loss(before, after, move, is_white):
-        """The loop's own first number for a move: best move's score minus the
-        score after the move. Pass 3 below replaces it where it is measured."""
+        """The older numbers for a move: the best move's score minus the score
+        after the move, or the swing from the position before (what the review
+        falls back on), whichever is larger. Pass 3 replaces them where measured."""
         info = table.get((before, depth, 1))
-        best_eval, cur = white_eval(before, True), white_eval(after, False)
-        if info is None or best_eval is None or cur is None or not info.get("pv"):
+        best_eval, cur, prev = white_eval(before, True), white_eval(after, False), white_eval(before, False)
+        if info is None or best_eval is None or cur is None or prev is None or not info.get("pv"):
             return 0
-        bm = best_eval if is_white else -best_eval
-        am = cur if is_white else -cur
-        return max(0, _clamp_eval(bm) - _clamp_eval(am))
+        sign = 1 if is_white else -1
+        return max(0, _clamp_eval(sign * best_eval) - _clamp_eval(sign * cur),
+                   _clamp_eval(sign * prev) - _clamp_eval(sign * cur))
 
     extra = []
     for before, after, move, is_white, mate in plies:
         info = table.get((before, depth, 1))
         if info and info.get("pv") and info["pv"][0] != move and not mate and (
-                same_root == "all"
+                (same_root == "all" and two_search_loss(before, after, move, is_white) >= SAME_ROOT_FROM_CP)
                 or ((user_color == "white") == is_white
                     and two_search_loss(before, after, move, is_white) >= FIRST_WORDS_PAIR_FROM_CP)):
             extra.append((before, depth, 2, (info["pv"][0].uci(), move.uci())))
@@ -1152,7 +1172,7 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
             loss = same_root_cp_loss(
                 _pair_scores(table[job], chess.Move.from_uci(best_uci), chess.Move.from_uci(played_uci)),
                 b.turn == chess.WHITE)
-            if loss is not None and loss >= CONFIRM_FROM_CP:
+            if loss is not None and _near_a_line(loss):
                 confirm.append((fen, CONFIRM_DEPTH, 2, (best_uci, played_uci)))
     table.update(_run_searches([j for j in confirm if j not in table], workers, path))
     return table
@@ -1278,7 +1298,10 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                     # moves side by side from the SAME position instead.
                     mover_is_user = (user_color == "white") == is_white_move
                     _measured = None
-                    if same_root == "all" or (mover_is_user and cp_loss >= FIRST_WORDS_PAIR_FROM_CP):
+                    _sign = 1 if is_white_move else -1
+                    _older = max(cp_loss, _clamp_eval(_sign * prev_eval) - _clamp_eval(_sign * current_eval))
+                    if ((same_root == "all" and _older >= SAME_ROOT_FROM_CP)
+                            or (mover_is_user and _older >= FIRST_WORDS_PAIR_FROM_CP)):
                         _measured = measured_loss(engine, board_before_move, best_move, move, depth,
                                                   confirm=same_root == "all")
                     if _measured is not None:
