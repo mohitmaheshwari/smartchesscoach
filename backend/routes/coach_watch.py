@@ -73,19 +73,45 @@ async def _speed() -> Dict[str, float]:
     return _speed_cache["speed"]
 
 
+def _ahead_query(q: Dict[str, Any]) -> Dict[str, Any]:
+    """Rows the worker takes before this one, in the worker's own order.
+
+    scripts/watch_session_worker.py claims running rows whose lease ran out,
+    then sorts by (not pressed, created_at): every pressed row before every
+    automatic one, each kind oldest first. The count used to compare pressed
+    rows by `pressed_at`, and for an automatic row it compared against a
+    `pressed_at` the row does not have, so it counted no pressed rows at all.
+    """
+    created = q.get("created_at") or ""
+    if q.get("source") == "pressed":
+        before = [{"status": "queued", "source": "pressed", "created_at": {"$lt": created}}]
+    else:
+        before = [{"status": "queued", "source": "pressed"},
+                  {"status": "queued", "source": {"$ne": "pressed"}, "created_at": {"$lt": created}}]
+    return {"$or": [{"status": "running"}, *before]}
+
+
+async def _press(game_id: str, now: str) -> None:
+    """A student waiting on this game puts it ahead of the automatic backlog.
+
+    Mohit 2026-12-14, on his own coach game: "About 187 minutes left. In the
+    queue." The worker queues every active student's latest games as
+    `source: "latest"` and builds them oldest first. A press on a game that was
+    already queued that way returned early, so the game stayed behind the whole
+    backlog, and the card counted that backlog honestly. A game somebody is
+    looking at goes first.
+    """
+    await db.watch_queue.update_one(
+        {"game_id": game_id, "status": "queued", "source": {"$ne": "pressed"}},
+        {"$set": {"source": "pressed", "pressed_at": now}})
+
+
 async def _progress(q: Dict[str, Any]) -> Dict[str, Any]:
     try:
         worker = await db.watch_worker.find_one({"_id": "pc"}, {"_id": 0})
         ahead = 0
         if q.get("status") == "queued":
-            # Rows the worker takes first: running ones, then pressed before ours (presses go first).
-            mine_pressed = q.get("source") == "pressed"
-            ahead = await db.watch_queue.count_documents({"$or": [
-                {"status": "running"},
-                {"status": "queued", "source": "pressed", "pressed_at": {"$lt": q.get("pressed_at") or ""}},
-                *([] if mine_pressed else [{"status": "queued", "source": {"$ne": "pressed"},
-                                            "created_at": {"$lt": q.get("created_at") or ""}}]),
-            ]})
+            ahead = await db.watch_queue.count_documents(_ahead_query(q))
         return progress.estimate(q, worker, await _speed(), ahead)
     except Exception:  # noqa: BLE001 - the card falls back to the plain "preparing" text
         logger.exception("watch progress for %s", q.get("game_id"))
@@ -283,6 +309,8 @@ async def get_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
     await _owned_game(game_id, user)
+    # The owner is looking at the waiting card: they are waiting now.
+    await _press(game_id, datetime.now(timezone.utc).isoformat())
     return await _state(game_id)
 
 
@@ -300,7 +328,10 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
             {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None,
                       "attempts": 0}})
         return await _state(game_id)
-    if current["state"] in ("ready", "no_moment", "no_lesson", "preparing", "unsupported"):
+    if current["state"] == "preparing":
+        await _press(game_id, now)
+        return await _state(game_id)
+    if current["state"] in ("ready", "no_moment", "no_lesson", "unsupported"):
         return current
     await db.watch_queue.update_one(
         {"game_id": game_id},
