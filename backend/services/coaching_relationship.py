@@ -75,8 +75,15 @@ PRACTICE_NUDGE_DAYS = 3
 # A pattern is a new concern only when it shows up in this many of the new
 # games: one slip is not a weakness (Mohit, 10 Dec).
 NEW_CONCERN_MIN_GAMES = 2
+# ... and only once the student has this many analysed games at all. For a
+# brand-new student two games can be bad form, not a pattern (Mohit, 10 Dec):
+# the same moment is offered as a teaching moment instead. STARTING PICK.
+NEW_CONCERN_MIN_HISTORY = 5
 # The same method is not given a third time without an applied chance.
 SAME_METHOD_LIMIT = 2
+# One visit: the same talk is returned on reloads until a new game is analysed
+# or this many hours pass, so an answered talk does not vanish on refresh.
+VISIT_HOURS = 12
 
 # --------------------------------------------------------------------------
 # Vocabulary
@@ -105,8 +112,8 @@ REF_KINDS = frozenset(("reflection", "pwc_session", "pwc_decision",
                        "diagnostic_attempt", "solve_attempt", "learning_session",
                        "daily_task", "game_move", "lesson"))
 PICKS = ("follow_up_applied", "follow_up_repeated", "objective_moment",
-         "new_concern", "good_decision", "unfinished", "practice_waiting",
-         "look_back", "teach_new")
+         "new_concern", "good_decision", "teaching_moment", "unfinished",
+         "practice_waiting", "look_back", "teach_new")
 METHODS = ("explain_idea", "own_game_positions", "play_out_the_line",
            "decision_talk", "training_game")
 VERDICTS = ("no_chance", "applied", "repeated", "mixed", "improving", "resolved")
@@ -321,6 +328,10 @@ def chances(topic_key: str, games: Sequence[Mapping[str, Any]],
         out.append((_when(game.get("played_at_utc") or game.get("played_at")), int(ply or 0), {
             "game_id": str(row.get("game_id")), "ply": ply, "outcome": outcome,
             "independent": independent_game(game),
+            # The stored board facts, so a page can draw the move without
+            # another read. Not a judgement: the outcome above is the field's.
+            "fen_before": row.get("fen_before"), "move_san": row.get("move_san"),
+            "move_uci": row.get("move_uci"),
         }))
     floor = datetime.min.replace(tzinfo=timezone.utc)
     out.sort(key=lambda t: (t[0] or floor, t[1]))
@@ -411,14 +422,29 @@ def knows_but_not_applying(unassisted_correct: int, game_missed: int) -> bool:
     return unassisted_correct >= 2 and game_missed >= 2
 
 
+# Home's answer codes, grouped by what they tell the coach. Board-built answers
+# (R85) name an intention (aim_*), a threat not noticed, or a move seen and
+# weighed. Agreed with the Home window 14 Dec.
+def answer_kind(answer: Optional[str]) -> Optional[str]:
+    code = str(answer or "")
+    if code == "plan" or code.startswith("aim_"):
+        return "intention"
+    if code in ("missed", "missed_threat"):
+        return "not_seen"
+    if code in ("saw", "considered"):
+        return "seen_and_weighed"
+    return None
+
+
 def next_method(*, answer: Optional[str], unassisted_correct: int, practice_missed: int,
                 game_missed: int, line_wrong: bool,
                 methods_given: Sequence[str]) -> str:
     """The next way to teach this topic (master §35, §53). Two students with
     the same mistake get different ACTIVITIES, not different words.
 
-      answered "I had a plan"           -> talk about the decision, then a game
-      played out a wrong line           -> play the line out on the board
+      an intention ("I had a plan", aim_*)  -> talk about the decision, then a game
+      saw it / considered it, or a wrong
+      line played out                   -> play the line out on the board
       knows it in puzzles, misses games -> own-game positions with no hint, then
                                            a training game; never more puzzles
       "I did not see it", or misses
@@ -427,9 +453,10 @@ def next_method(*, answer: Optional[str], unassisted_correct: int, practice_miss
     A method already given SAME_METHOD_LIMIT times with no applied chance moves
     one step on, so the same lesson is never given a third time.
     """
-    if line_wrong:
+    kind = answer_kind(answer)
+    if line_wrong or kind == "seen_and_weighed":
         choice = "play_out_the_line"
-    elif answer == "plan":
+    elif kind == "intention":
         choice = "decision_talk"
     elif knows_but_not_applying(unassisted_correct, game_missed):
         choice = "own_game_positions"
@@ -455,13 +482,19 @@ def choose_next(*, now: datetime,
                 new_games: int,
                 objective_key: Optional[str] = None,
                 moments: Sequence[Mapping[str, Any]] = (),
-                good_decisions: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+                good_decisions: Sequence[Mapping[str, Any]] = (),
+                analysed_games: Optional[int] = None,
+                look_back_due: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     """The rules of scope §3, in order. Pure.
 
     `verdicts`: the watchlist check per watched topic, over games new since its
     last check. `moments`: progress_two moments from the new analysed games
     (any game, not only the newest), each with game_id, ply and pattern.
     `good_decisions`: engine-checked good moves from the new games.
+    `analysed_games`: how many analysed games the student has (None = enough).
+    `look_back_due`: lesson topics the curriculum says are due for a look back.
+    A lesson topic is never looked back at from here unless it is in this set:
+    the curriculum owns that schedule, and no second one is kept here.
 
     Returns {"pick", "topic_key", "moment", "also", "reason"}. "teach_new"
     with no moment means: nothing new to discuss, offer today's NEW or LOOK
@@ -512,15 +545,26 @@ def choose_next(*, now: datetime,
                 games_by_pattern.setdefault(p, set()).add(str(m.get("game_id")))
         for m in live:
             p = _SAME_AS.get(str(m.get("pattern") or ""), str(m.get("pattern") or ""))
-            if (p and len(games_by_pattern.get(p, ())) >= NEW_CONCERN_MIN_GAMES
+            enough_history = analysed_games is None or analysed_games >= NEW_CONCERN_MIN_HISTORY
+            if (p and enough_history and len(games_by_pattern.get(p, ())) >= NEW_CONCERN_MIN_GAMES
                     and not on_watchlist(by_key.get(p)) and p not in closed):
                 return out("new_concern", p, m, games=len(games_by_pattern[p]))
-        # 4. A good decision.
+        # 4. A good decision. `also` is the most instructive mistake of the new
+        # games, for a page that can only hold a talk about a mistake.
         for g in good_decisions or []:
             if fresh(g):
-                return out("good_decision", g.get("topic_key"), g)
+                return out("good_decision", g.get("topic_key"), g, live[0] if live else None)
+        # 5. A moment worth teaching from the new games, even when it is the
+        # only one: one slip is not a weakness, but it is a lesson (Mohit,
+        # 10 Dec). Moments arrive most instructive first.
+        if live:
+            m = live[0]
+            p = "king_safety" if m.get("mate") else \
+                _SAME_AS.get(str(m.get("pattern") or ""), str(m.get("pattern") or ""))
+            if p:
+                return out("teaching_moment", p, m)
 
-    # 5. A talk shown and not answered, not postponed, recent.
+    # 6. A talk shown and not answered, not postponed, recent.
     for key, doc in by_key.items():
         events = doc.get("events") or []
         shown = _last(events, ("presented",))
@@ -534,7 +578,7 @@ def choose_next(*, now: datetime,
         if now - (_when(shown.get("at")) or now) <= timedelta(days=UNFINISHED_DAYS):
             gid, _, ply = str(shown["ref"].get("id") or "").rpartition(":")
             return out("unfinished", key, {"game_id": gid, "ply": _int_or_str(ply)})
-    # 6. Practice assigned and not done, offered at most every few days.
+    # 7. Practice assigned and not done, offered at most every few days.
     for key, doc in by_key.items():
         events = doc.get("events") or []
         assigned = _last(events, ("practice_assigned",))
@@ -550,8 +594,10 @@ def choose_next(*, now: datetime,
                   and now - (_when(e.get("at")) or now) < timedelta(days=PRACTICE_NUDGE_DAYS)]
         if not nudged:
             return out("practice_waiting", key, None, ref=assigned.get("ref"))
-    # 7. LOOK BACK on a watched topic, else something new to learn.
-    watched_now = sorted(k for k, d in by_key.items() if on_watchlist(d))
+    # 8. LOOK BACK on a watched topic, else something new to learn.
+    due = set(look_back_due or ())
+    watched_now = sorted(k for k, d in by_key.items() if on_watchlist(d)
+                         and (not str(k).startswith("lesson:") or k in due))
     if watched_now:
         return out("look_back", watched_now[0])
     return out("teach_new", None)
@@ -652,7 +698,9 @@ async def record_once(db, user_id: str, topic_key: str, event_type: str, surface
 # They never raise: not remembering is not a reason to stop talking.
 # --------------------------------------------------------------------------
 _HOME = "home_2"
-_HOME_CHOICES = ("plan", "missed", "unsure")
+# Any tapped answer's code (plan, missed, aim_take, missed_threat, saw, ...);
+# its meaning for the coach is answer_kind's. Typed words are never kept here.
+_ANSWER_CODE = re.compile(r"^[a-z_]{1,30}$")
 _HOME_TEACH_TURN = "s1r"     # home_two_student._then_a_game: the habit is said
 _HOME_PLAY_TURN = "s1p"      # "Shall we put it to work?" with the lesson's game
 _HOME_BOARD, _HOME_BOARD_ASK = "s1b", "s1bq"
@@ -739,7 +787,7 @@ async def home_answered(db, user_id: str, payload: Mapping[str, Any],
         # The same id home_two_student._remember keys the answer by.
         await record(db, user_id, topic, "responded", _HOME, now=now,
                      ref={"kind": "reflection", "id": f"{_HOME}_{cid}_{turn_id}_{user_id}"},
-                     answer=choice if (choice in _HOME_CHOICES and not typed) else None)
+                     answer=choice if (_ANSWER_CODE.match(choice) and not typed) else None)
         ref = move_ref(*move)
         await record_once(db, user_id, topic, "discussed", _HOME, ref=ref, now=now)
         ids = {str(t.get("id")) for t in turns}
@@ -829,16 +877,28 @@ async def pwc_completions(db, user_id: str, topics: Sequence[Mapping[str, Any]],
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1,
                 "played_at_utc": 1, "played_at": 1, "analyzed_at": 1, "variant": 1}
 _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
+                  "fen_before": 1, "move_san": 1, "move_uci": 1,
                   "responded_to_threat": 1, "ignored_opponent_threat": 1,
                   "destination_safety_exact.eligible": 1, "destination_safety_exact.outcome": 1,
                   "tactic_opportunity": 1}
 
 
-def _last_visit(topics: Sequence[Mapping[str, Any]]) -> Optional[datetime]:
-    seen = [_when(e.get("at")) for d in topics for e in d.get("events") or []
-            if e.get("type") == "selected"]
-    seen = [s for s in seen if s]
-    return max(seen) if seen else None
+def last_selection(topics: Sequence[Mapping[str, Any]]) -> Tuple[Optional[str], Optional[Mapping[str, Any]]]:
+    """(topic_key, event) of the newest `selected` event across topics."""
+    best: Tuple[Optional[str], Optional[Mapping[str, Any]]] = (None, None)
+    for d in topics:
+        for e in d.get("events") or []:
+            if e.get("type") == "selected" and _when(e.get("at")) and \
+                    (best[1] is None or _when(e["at"]) > _when(best[1]["at"])):
+                best = (str(d.get("topic_key")), e)
+    return best
+
+
+def same_visit(selected: Optional[Mapping[str, Any]], new_games: int, now: datetime) -> bool:
+    """A reload, not a new visit: no game analysed since the last pick, and
+    within VISIT_HOURS of it."""
+    at = _when((selected or {}).get("at"))
+    return bool(at) and new_games == 0 and now - at < timedelta(hours=VISIT_HOURS)
 
 
 def split_for_watch(games: Sequence[Mapping[str, Any]], watch: Mapping[str, Any]
@@ -860,9 +920,10 @@ def split_for_watch(games: Sequence[Mapping[str, Any]], watch: Mapping[str, Any]
 
 async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
                       games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]],
-                      now: datetime) -> Dict[str, Dict[str, Any]]:
+                      now: datetime, write: bool = True) -> Dict[str, Dict[str, Any]]:
     """Check every watched topic against games it has not seen yet, write
-    what the games showed, and return the verdicts with new evidence."""
+    what the games showed (unless `write` is False), and return the verdicts
+    with new evidence."""
     out: Dict[str, Dict[str, Any]] = {}
     for doc in topics:
         key = str(doc.get("topic_key") or "")
@@ -872,6 +933,9 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
         if not unchecked:
             continue
         verdict = judge(chances(key, since, rows), chances(key, before, rows))
+        out[key] = verdict
+        if not write:
+            continue
         state = state_of(doc.get("events") or [])
         ids = [str(g.get("game_id")) for g in unchecked]
         for event_type in events_for_verdict(verdict, state):
@@ -881,8 +945,47 @@ async def watch_check(db, user_id: str, topics: Sequence[Mapping[str, Any]],
                      for g in unchecked)
         await db[COLLECTION].update_one({"user_id": user_id, "topic_key": key},
                                         {"$set": {"watch.last_checked_game_at": newest}})
-        out[key] = verdict
     return out
+
+
+async def _due_or_none(db, user_id: str, now: datetime, tz_name: Optional[str],
+                       topics: Sequence[Mapping[str, Any]]) -> set:
+    try:
+        return await lesson_look_backs_due(db, user_id, now, tz_name, topics)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("next_conversation: look backs unread (%s)", str(exc)[:160])
+        return set()
+
+
+async def lesson_look_backs_due(db, user_id: str, now: datetime, tz_name: Optional[str],
+                                topics: Sequence[Mapping[str, Any]]) -> set:
+    """The lesson topics whose look back the curriculum says is due today.
+
+    One indexed read of the day card's own stored set (daily_plans
+    .look_backs_due, written by daily_plan.today(); curriculum window,
+    14 Dec). A day not made yet means nothing is due here: the curriculum's
+    fuller fallback is a heavier read than a Home load should pay, and no
+    second schedule is kept in this file. A lesson already practised today
+    (any learning step on its topic) is left out, because the stored set is
+    fixed when the day is made."""
+    from services import daily_plan as dp
+
+    tz = dp.zone(tz_name)
+    day = dp.local_day(now, tz)
+    doc = await db[dp.COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()},
+                                           {"_id": 0, "look_backs_due": 1})
+    stored = (doc or {}).get("look_backs_due")
+    due = {str(k) for k in stored if valid_topic(k) and str(k).startswith("lesson:")} \
+        if isinstance(stored, list) else set()
+    if not due:
+        return due
+    start, _ = dp.day_bounds_utc(day, tz)
+    for d in topics:
+        key = d.get("topic_key")
+        if key in due and any(e.get("type") in LEARNING_EVENTS and (_when(e.get("at")) or start) >= start
+                              for e in d.get("events") or []):
+            due.discard(key)
+    return due
 
 
 def _method_for(doc: Optional[Mapping[str, Any]], verdict: Optional[Mapping[str, Any]]) -> str:
@@ -899,9 +1002,19 @@ def _method_for(doc: Optional[Mapping[str, Any]], verdict: Optional[Mapping[str,
     )
 
 
-async def next_conversation(db, user_id: str, now: Optional[datetime] = None) -> Dict[str, Any]:
+async def next_conversation(db, user_id: str, now: Optional[datetime] = None,
+                            write: bool = True, tz_name: Optional[str] = None) -> Dict[str, Any]:
     """GET /api/coach/next-conversation. Facts for the page to put into words;
-    never a finished sentence."""
+    never a finished sentence.
+
+    `write=False` reads without writing anything: for an admin viewing a
+    student, whose look must not become the student's history.
+    `tz_name`: the browser's time zone, so "today" is the day card's today.
+
+    Within one visit (same_visit) the same pick comes back on every reload,
+    answered or not, so the page can show the talk with its answers. A later
+    visit never asks a discussed move again (choose_next).
+    """
     from services.player_coach_file import dedupe_games
     from services.standard_chess import without_variants
 
@@ -923,15 +1036,30 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None) ->
     pending = await db.analysis_queue.count_documents(
         {"user_id": user_id, "status": {"$in": ["pending", "processing"]}})
 
-    last_visit = _last_visit(topics)
+    sel_key, sel = last_selection(topics)
+    last_visit = _when((sel or {}).get("at"))
     new = [g for g in games if not last_visit
            or (_when(g.get("analyzed_at")) or _when(g.get("played_at_utc")) or now) > last_visit]
     new_ids = {str(g["game_id"]) for g in new}
 
-    finished = await pwc_completions(db, user_id, topics, now)
-    verdicts = await watch_check(db, user_id, topics, games, rows, now)
+    finished = await pwc_completions(db, user_id, topics, now) if write else False
+    verdicts = await watch_check(db, user_id, topics, games, rows, now, write=write)
     if verdicts or finished:
         topics = await read_topics(db, user_id)
+
+    if sel and same_visit(sel, len(new), now) and sel.get("pick") in PICKS:
+        ref_id = str((sel.get("ref") or {}).get("id") or "")
+        gid, _, ply = ref_id.rpartition(":")
+        doc = next((d for d in topics if d.get("topic_key") == sel_key), None)
+        move = {"game_id": gid, "ply": _int_or_str(ply)} if gid else None
+        # The selection points at the move the page talks about; for these two
+        # picks that is `also`, as on the first load.
+        if sel["pick"] in ("good_decision", "follow_up_applied"):
+            moment, also = None, move
+        else:
+            moment, also = move, None
+        return _payload(sel["pick"], sel_key, doc, verdicts, moment, also,
+                        sel.get("method"), objective_key, ids, new, pending, [], same_visit=True)
 
     moments: List[Dict[str, Any]] = []
     good: List[Dict[str, Any]] = []
@@ -955,36 +1083,50 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None) ->
             logger.warning("next_conversation: strengths unread (%s)", str(exc)[:160])
 
     pick = choose_next(now=now, topics=topics, verdicts=verdicts, new_games=len(new),
-                       objective_key=objective_key, moments=moments, good_decisions=good)
+                       objective_key=objective_key, moments=moments, good_decisions=good,
+                       analysed_games=len(games),
+                       look_back_due=await _due_or_none(db, user_id, now, tz_name, topics))
     key = pick.get("topic_key")
     doc = next((d for d in topics if d.get("topic_key") == key), None)
     method = _method_for(doc, verdicts.get(key)) if pick["pick"] == "follow_up_repeated" else None
-    moment = pick.get("moment") or {}
-    ref = move_ref(moment["game_id"], moment["ply"]) \
-        if moment.get("game_id") and moment.get("ply") is not None else None
-    if key and valid_topic(key):
+    # The move the page will talk about: for a good decision that is `also`.
+    talked = (pick.get("also") if pick["pick"] in ("good_decision", "follow_up_applied")
+              and pick.get("also") else pick.get("moment")) or {}
+    ref = move_ref(talked["game_id"], talked["ply"]) \
+        if talked.get("game_id") and talked.get("ply") is not None else None
+    if write and key and valid_topic(key):
         if not doc:
             await record(db, user_id, key, "discovered", "home", now=now, ref=ref)
         recent = _last((doc or {}).get("events") or [], ("selected",))
         same = recent and recent.get("pick") == pick["pick"] and \
             (recent.get("ref") or {}).get("id") == (ref or {}).get("id") and \
-            now - (_when(recent.get("at")) or now) < timedelta(hours=12)
+            now - (_when(recent.get("at")) or now) < timedelta(hours=VISIT_HOURS)
         if not same:
             await record(db, user_id, key, "selected", "home", now=now, ref=ref,
                          pick=pick["pick"], method=method)
         doc = next((d for d in await read_topics(db, user_id) if d.get("topic_key") == key), doc)
+    return _payload(pick["pick"], key, doc, verdicts, pick.get("moment"), pick.get("also"),
+                    method, objective_key, ids, new, pending, moments)
+
+
+def _payload(pick: str, key: Optional[str], doc: Optional[Mapping[str, Any]],
+             verdicts: Mapping[str, Mapping[str, Any]], moment: Any, also: Any,
+             method: Optional[str], objective_key: Optional[str], ids: Sequence[Any],
+             new: Sequence[Mapping[str, Any]], pending: int, moments: Sequence[Any],
+             same_visit: bool = False) -> Dict[str, Any]:
     events = (doc or {}).get("events") or []
     advice = _last(events, ("advice_given",))
-    v = verdicts.get(key) or {}
+    v = verdicts.get(key or "") or {}
     return {
-        "pick": pick["pick"],
+        "pick": pick,
         "topic": ({"key": key, "state": state_of(events), "since": (doc or {}).get("created_at"),
                    "watching": on_watchlist(doc), "concepts": (doc or {}).get("concepts") or []}
                   if key else None),
-        "moment": pick.get("moment"),
-        "also": pick.get("also"),
+        "moment": moment,
+        "also": also,
         "evidence": {"games_considered": [str(i) for i in ids], "new_games": len(new),
-                     "still_being_read": int(pending or 0),
+                     "independent_new_games": sum(1 for g in new if independent_game(g)),
+                     "moments_found": len(moments), "still_being_read": int(pending or 0),
                      "chances": v.get("chances"), "handled": v.get("handled"),
                      "missed": v.get("missed"), "verdict": v.get("verdict")},
         "history": [{"type": e.get("type"), "at": e.get("at"), "surface": e.get("surface")}
@@ -992,4 +1134,5 @@ async def next_conversation(db, user_id: str, now: Optional[datetime] = None) ->
         "advice_before": (advice or {}).get("at"),
         "method": method,
         "objective": objective_key,
+        "same_visit": same_visit,
     }

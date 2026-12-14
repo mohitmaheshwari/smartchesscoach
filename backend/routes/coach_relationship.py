@@ -28,8 +28,8 @@ def set_db(database):
 
 
 @router.get("/next-conversation")
-async def get_next_conversation(user: User = Depends(get_current_user)):
-    return await cr.next_conversation(db, user.user_id)
+async def get_next_conversation(tz: str = "", user: User = Depends(get_current_user)):
+    return await cr.next_conversation(db, user.user_id, tz_name=tz or None)
 
 
 @router.post("/topic-event")
