@@ -972,7 +972,8 @@ def build_file(
 _GAME_FIELDS = {"_id": 0, "game_id": 1, "played_at_utc": 1, "result": 1, "user_color": 1,
                 "is_analyzed": 1, "user_rating": 1, "user_rating_at_time": 1, "opening": 1,
                 "white_rating": 1, "black_rating": 1, "pgn": 1, "platform": 1,
-                "platform_game_id": 1, "url": 1, "termination": 1, "game_outcome": 1}
+                "platform_game_id": 1, "url": 1, "termination": 1, "game_outcome": 1,
+                "rated": 1}
 
 # What the student is officially working on (services/focus_bridge.py owns it).
 FOCUS_COLLECTION = "user_active_focus"

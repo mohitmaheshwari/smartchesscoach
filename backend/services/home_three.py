@@ -313,6 +313,47 @@ _A_WEEK = timedelta(days=7)
 CAME_BACK_MIN_CHANCES = 2
 
 
+# The plan card's last-week verdict (player_plan_week) that the week line
+# must not contradict on the same topic, by what the week line would say
+# (coordinator, 14 Dec: never "came back" next to "kept"). "Not enough games
+# to tell yet" next to "going better" reads as a contradiction too.
+PLAN_CLASH = {"applied": frozenset({"not_yet", "no_chance"}), "repeated": frozenset({"kept"})}
+
+
+def _game_topic(key: Any) -> Optional[str]:
+    """A coach-memory game topic in its counted name (fork -> missed_tactic,
+    opponent_threats -> king_safety); None for a lesson topic."""
+    from services.coaching_relationship import _SAME_AS
+
+    key = str(key or "")
+    if not key or key.startswith("lesson:"):
+        return None
+    return _SAME_AS.get(key, key)
+
+
+def plan_step_topic(step_key: Any) -> Optional[str]:
+    """habit:gap:<topic>:<subtype> -> the coach-memory topic; None for
+    openings and knowledge steps."""
+    parts = str(step_key or "").split(":")
+    if len(parts) >= 3 and parts[0] == "habit" and parts[1] == "gap":
+        return _game_topic(parts[2])
+    return None
+
+
+async def _plan_last_week(db, user_id: str, now: datetime) -> tuple:
+    """(topic, status) of the verdict the plan card shows this week, read
+    from the week's row (player_plan_week), or (None, None)."""
+    from services.player_coach_file import week_start
+    from services.player_plan_week import COLLECTION
+
+    row = await db[COLLECTION].find_one({"user_id": user_id, "week_start": week_start(now)},
+                                        {"_id": 0, "previous_step_key": 1, "verdict": 1})
+    verdict = (row or {}).get("verdict") or {}
+    if not verdict or verdict.get("replaced"):
+        return None, None
+    return plan_step_topic(row.get("previous_step_key")), verdict.get("status")
+
+
 def carry_title(key: Any) -> Optional[str]:
     """A carried topic's name: game topics by coaching_objective, lessons by
     the curriculum map. None for a key with no name (then no line)."""
@@ -367,7 +408,10 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
                   coaching caused it.
       came back   "{Title} came back in your games this week." -- every
                   chance this week was missed, at least two, same game rule
-      still on    "Still with us from last week: {title}." -- two weeks or more
+      still on    "Still with us from last week: {title}." -- two weeks or more,
+                  and also when "better" or "came back" would point the other
+                  way from the plan card's last-week verdict on the same
+                  topic (PLAN_CLASH): one page never says both
     Only coach memory's `this_week` counts: its older `games_showed` came
     from the watch verdict, which counts every chance since the advice, so it
     said "applied" in a week of misses (coach-memory window, 14 Dec). No
@@ -389,9 +433,18 @@ async def week_line(db, user_id: str, now: Optional[datetime] = None) -> Optiona
         if shown in enough and int(week_now.get("chances") or 0) >= enough[shown]:
             doc = next((t for t in topics if t.get("topic_key") == item["key"]), {})
             if await _this_weeks_games_after_last_talk(db, user_id, doc.get("events") or [], now):
-                if shown == "applied":
-                    return f"{title} is going better in your games this week."
-                return f"{title} came back in your games this week."
+                try:
+                    plan_topic, plan_status = await _plan_last_week(db, user_id, now)
+                    clash = plan_topic == _game_topic(item["key"]) and plan_status in PLAN_CLASH[shown]
+                except Exception as exc:                       # noqa: BLE001
+                    # The card's verdict unread: say nothing either way
+                    # rather than risk the opposite of it.
+                    logger.warning("home_three: plan week unread (%s)", str(exc)[:160])
+                    clash = True
+                if not clash:
+                    if shown == "applied":
+                        return f"{title} is going better in your games this week."
+                    return f"{title} came back in your games this week."
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("home_three: week unread (%s)", str(exc)[:160])
         return None
