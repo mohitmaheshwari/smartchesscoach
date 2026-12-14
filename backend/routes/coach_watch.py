@@ -47,9 +47,8 @@ def set_db(database):
 async def _enabled(user: User) -> bool:
     """Watch is open to every signed-in student (Mohit, 2026-12-09: no per-user gates).
 
-    Was: only users with feature_flags.watch_with_coach.enabled. What each student costs is
-    bounded in the worker instead: automatic builds only for students active in the last
-    week, under a daily dollar cap; a game the student presses is always built."""
+    Was: only users with feature_flags.watch_with_coach.enabled. Since 2026-12-14 the
+    worker builds only games a student presses (no automatic builds), which bounds the cost."""
     return user is not None
 
 
@@ -73,37 +72,59 @@ async def _speed() -> Dict[str, float]:
     return _speed_cache["speed"]
 
 
+# Mohit 2026-12-14: "games should be moved in watch only when user asks for it".
+# The worker builds only rows a student pressed. Rows it queued by itself before
+# that day (source "latest") are never built, so they must not show as "preparing"
+# or count as games ahead; one already running when the change went live is still
+# shown until its lease runs out.
+
+
+def _waiting(q: Dict[str, Any] | None) -> bool:
+    """Is this queue row going to be built: asked for, or being built right now."""
+    q = q or {}
+    status = q.get("status")
+    if q.get("source") == "pressed":
+        return status in ("queued", "running")
+    if status == "running":
+        return (q.get("lease_until") or "") > datetime.now(timezone.utc).isoformat()
+    return False
+
+
+def _pressed_order(q: Dict[str, Any]) -> str:
+    return q.get("pressed_at") or q.get("created_at") or ""
+
+
 def _ahead_query(q: Dict[str, Any]) -> Dict[str, Any]:
     """Rows the worker takes before this one, in the worker's own order.
 
-    scripts/watch_session_worker.py claims running rows whose lease ran out,
-    then sorts by (not pressed, created_at): every pressed row before every
-    automatic one, each kind oldest first. The count used to compare pressed
-    rows by `pressed_at`, and for an automatic row it compared against a
-    `pressed_at` the row does not have, so it counted no pressed rows at all.
+    scripts/watch_session_worker.py claims only pressed rows, earliest press
+    first; a running row is ahead of everything waiting.
     """
-    created = q.get("created_at") or ""
-    if q.get("source") == "pressed":
-        before = [{"status": "queued", "source": "pressed", "created_at": {"$lt": created}}]
-    else:
-        before = [{"status": "queued", "source": "pressed"},
-                  {"status": "queued", "source": {"$ne": "pressed"}, "created_at": {"$lt": created}}]
-    return {"$or": [{"status": "running"}, *before]}
+    now = datetime.now(timezone.utc).isoformat()
+    return {"$or": [{"status": "running", "source": "pressed"},
+                    {"status": "running", "lease_until": {"$gt": now}},
+                    {"status": "queued", "source": "pressed", "pressed_at": {"$lt": _pressed_order(q)}}]}
 
 
-async def _press(game_id: str, now: str) -> None:
-    """A student waiting on this game puts it ahead of the automatic backlog.
+async def _busy() -> int:
+    """Games being built or asked for: what a new press would wait behind."""
+    now = datetime.now(timezone.utc).isoformat()
+    return await db.watch_queue.count_documents(
+        {"$or": [{"status": {"$in": ["queued", "running"]}, "source": "pressed"},
+                 {"status": "running", "lease_until": {"$gt": now}}]})
 
-    Mohit 2026-12-14, on his own coach game: "About 187 minutes left. In the
-    queue." The worker queues every active student's latest games as
-    `source: "latest"` and builds them oldest first. A press on a game that was
-    already queued that way returned early, so the game stayed behind the whole
-    backlog, and the card counted that backlog honestly. A game somebody is
-    looking at goes first.
-    """
-    await db.watch_queue.update_one(
-        {"game_id": game_id, "status": "queued", "source": {"$ne": "pressed"}},
-        {"$set": {"source": "pressed", "pressed_at": now}})
+
+async def _press(game_id: str, now: str) -> bool:
+    """A row the worker queued by itself becomes the student's own when they press.
+
+    Was (2026-12-14 morning): opening the page also did this. Opening is not
+    asking; only the press counts."""
+    res = await db.watch_queue.update_one(
+        {"game_id": game_id, "source": {"$ne": "pressed"},
+         # an automatic build that died half-way (its lease ran out) is taken too
+         "$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now}}]},
+        {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None}})
+    return bool(getattr(res, "modified_count", 0))
 
 
 async def _progress(q: Dict[str, Any]) -> Dict[str, Any]:
@@ -127,13 +148,14 @@ async def _state(game_id: str) -> Dict[str, Any]:
     doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0})
     q = await db.watch_queue.find_one({"game_id": game_id}, {"_id": 0})
     status = (q or {}).get("status")
+    waiting = _waiting(q)
     # An old session being remade: show the progress, not the old session.
-    if doc and not (_stale(doc) and status in ("queued", "running")):
+    if doc and not (_stale(doc) and waiting):
         session = public_session(doc)
         # A game whose stops all had to be left out did have moments: never "no mistakes".
         state = "ready" if session["stops"] else ("no_lesson" if doc.get("stops") else "no_moment")
         return {"state": state, "session": session, "old_rules": _stale(doc)}
-    if status in ("queued", "running"):
+    if waiting:
         return {"state": "preparing", "progress": await _progress(q)}
     if status == "failed":
         return {"state": "failed"}
@@ -198,7 +220,7 @@ async def watch_games(user: User = Depends(get_current_user)):
     queue = {d["game_id"]: d async for d in db.watch_queue.find({"game_id": {"$in": ids}}, {"_id": 0})}
     worker = await db.watch_worker.find_one({"_id": "pc"}, {"_id": 0})
     speed = await _speed()
-    busy = await db.watch_queue.count_documents({"status": {"$in": ["queued", "running"]}})
+    busy = await _busy()
     out = []
     for g in games:
         gid, doc, q = g["game_id"], sessions.get(g["game_id"]), queue.get(g["game_id"]) or {}
@@ -207,7 +229,7 @@ async def watch_games(user: User = Depends(get_current_user)):
                "opponent": g.get("opponent_name") or g.get("opponent"), "opponent_rating": g.get("opponent_rating"),
                "result": _result_for(g), "played_at": g.get("played_at_utc") or g.get("date_played"),
                "time_control": g.get("time_control"), "opening": g.get("opening_name")}
-        if status in ("queued", "running") and (not doc or _stale(doc)):
+        if _waiting(q) and (not doc or _stale(doc)):
             row.update(state="preparing", progress=await _progress(q))
         elif doc:
             n, had = shown[gid], int((doc.get("counts") or {}).get("stops") or 0)
@@ -309,8 +331,6 @@ async def get_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
     await _owned_game(game_id, user)
-    # The owner is looking at the waiting card: they are waiting now.
-    await _press(game_id, datetime.now(timezone.utc).isoformat())
     return await _state(game_id)
 
 
@@ -319,8 +339,11 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
     game = await _owned_game(game_id, user)
-    current = await _state(game_id)
     now = datetime.now(timezone.utc).isoformat()
+    # A row the worker queued by itself before 2026-12-14: the press makes it the student's.
+    if await _press(game_id, now):
+        return await _state(game_id)
+    current = await _state(game_id)
     if current.get("old_rules"):
         # Made under older stop rules: a press remakes it (the old one shows until the new one lands).
         await db.watch_queue.update_one(
@@ -329,8 +352,7 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
                       "attempts": 0}})
         return await _state(game_id)
     if current["state"] == "preparing":
-        await _press(game_id, now)
-        return await _state(game_id)
+        return current
     if current["state"] in ("ready", "no_moment", "no_lesson", "unsupported"):
         return current
     await db.watch_queue.update_one(

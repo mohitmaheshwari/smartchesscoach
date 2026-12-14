@@ -9,18 +9,19 @@ why_queue_worker.py: prod is reached only over ssh + docker exec; the engine,
 Maia-2 and the model run here. Scheduled by Windows Task Scheduler.
 
 One pass:
-  1. on prod: queue the latest LATEST_N analysed games of every student active in the
-     last ACTIVE_DAYS that have no session and no queue row yet, while today's
-     automatic builds cost less than DAILY_CAP_USD (a pressed game is never capped);
-  2. claim up to --limit queued rows (a lease, so two passes never build the
-     same game), newest press first;
-  3. for each: read what the coach already understands about that player (his
+  1. claim up to --limit games a student asked for (a lease, so two passes never
+     build the same game), earliest press first. Nothing is queued by the worker:
+     Mohit 2026-12-14, "games should be moved in watch only when user asks for it".
+     Was: every student active in the last week had their latest 5 games queued as
+     source "latest", under a daily dollar cap. Rows left from that are never built;
+     the student sees the normal button on them;
+  2. for each: read what the coach already understands about that player (his
      player_coach_files habit, once per game), then build the session
      (services.watch_session.build_session) with the local Stockfish and local
      Maia-2. The writer (gpt-6-luna since 2026-12-09) is called through the prod
      container, whose OPENAI_API_KEY never leaves prod; the checker is headless
      Claude;
-  4. write watch_sessions (one row per game), mark the queue row done, and add the
+  3. write watch_sessions (one row per game), mark the queue row done, and add the
      game's cost to today's row in watch_spend (automatic and pressed apart).
 A build failure releases the row as failed with the error; it is not retried
 automatically (a person re-queues it). Trouble that is not the game's fault (a busy
@@ -36,8 +37,6 @@ Env (all optional):
   MAIA2_MODEL_PATH       local rapid_model.pt (default: backend/maia2_models/rapid_model.pt)
   CLAUDE_BIN             claude
   WATCH_LOG_DIR          where the log and the lock live
-  WATCH_DAILY_CAP_USD    automatic builds stop for the day past this (default 40; 0 = no cap)
-  WATCH_ACTIVE_DAYS      a student is queued automatically if active this recently (default 7)
 """
 from __future__ import annotations
 
@@ -73,13 +72,6 @@ MAIA_PATH = os.environ.get("MAIA2_MODEL_PATH") or str(BACKEND / "maia2_models" /
 LOG_DIR = Path(os.environ.get("WATCH_LOG_DIR") or (Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
                                                     / "ChessGuru" / "watch_session"))
 PENDING_DIR = LOG_DIR / "pending"
-LATEST_N = 5
-# 2026-12-09, Watch open to every student (Mohit: no per-user gates; the coordinator set the
-# bounds). Automatic builds are for students active in the last week, and stop for the day
-# once they have cost DAILY_CAP_USD (about $0.23-0.62 a game measured 2026-12-09, so roughly
-# 65-170 games). A game a student presses is always built and never counts against the cap.
-DAILY_CAP_USD = float(os.environ.get("WATCH_DAILY_CAP_USD") or 40)
-ACTIVE_DAYS = int(os.environ.get("WATCH_ACTIVE_DAYS") or 7)
 LEASE_MINUTES = 60
 EVERY_S = int(os.environ.get("WATCH_EVERY_S") or 300)   # the Task Scheduler interval, for the waiting card's estimate
 MODEL_TRIES = 4
@@ -89,7 +81,7 @@ MODEL_TRIES = 4
 # second, a game runs on ENGINES engines and its stops are written at the same time.
 ENGINES = int(os.environ.get("WATCH_ENGINES") or 8)
 POLL_S = 1                 # how often the watcher looks at the queue on prod (what the waiting card is told)
-LATEST_EVERY_S = 60        # how often --loop queues the latest games of flagged users
+LATEST_EVERY_S = 60        # how often --loop claims without being woken (a lease that ran out)
 LOCK_STALE_S = 120         # the lock is touched every 15 s; older than this, its process is gone
 WATCHER_LIFE_S = 3600      # the remote watcher ends itself after an hour; the worker starts a new one
 
@@ -184,45 +176,22 @@ def emit(obj): print("RESULT_JSON:" + json.dumps(obj, default=str))
 _REMOTE_CLAIM = _REMOTE_PRELUDE + r'''
 limit = int(PAYLOAD.get("limit") or 2)
 gid = PAYLOAD.get("game_id")
-cap = float(PAYLOAD.get("daily_cap_usd") or 0)
-today = datetime.now(timezone.utc).date().isoformat()
-spent = float((db.watch_spend.find_one({"_id": today}, {"_id": 0, "latest_usd": 1}) or {}).get("latest_usd") or 0)
-auto_open = cap <= 0 or spent < cap
 db.watch_queue.create_index("game_id", unique=True)
 db.watch_sessions.create_index("game_id", unique=True)
 # The waiting card reads this to say whether anyone is building games right now.
 db.watch_worker.update_one({"_id": "pc"}, {"$set": {"last_pass_at": now(), "every_s": int(PAYLOAD["every_s"])}},
                            upsert=True)
-queued_latest = 0
-active = []
-if not gid and auto_open:
-    # 1. the latest analysed games of each student active in the last week (the worker's list)
-    active = list(PAYLOAD.get("active_ids") or [])
-    for uid in active:
-        for g in db.games.find({"user_id": uid, "is_analyzed": True}, {"_id": 0, "game_id": 1}
-                               ).sort("imported_at", -1).limit(int(PAYLOAD["latest_n"])):
-            if db.watch_sessions.find_one({"game_id": g["game_id"]}, {"_id": 1}):
-                continue
-            res = db.watch_queue.update_one({"game_id": g["game_id"]},
-                                            {"$setOnInsert": {"game_id": g["game_id"], "user_id": uid,
-                                                              "status": "queued", "source": "latest",
-                                                              "attempts": 0, "created_at": now()}},
-                                            upsert=True)
-            queued_latest += 1 if res.upserted_id else 0
-# 2. claim: a pressed game first, then oldest first
+# Claim only games a student asked for, earliest press first (routes/coach_watch.py
+# counts the games ahead in the same order). A row queued automatically before
+# 2026-12-14 is left alone: the student sees the button and a press makes it theirs.
 lease = (datetime.now(timezone.utc) + timedelta(minutes=int(PAYLOAD["lease_minutes"]))).isoformat()
-q = {"game_id": gid} if gid else {"$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now()}}]}
-if not gid and not auto_open:
-    q = {"$and": [q, {"source": {"$ne": "latest"}}]}   # past today's cap: pressed games only
 if gid:
-    cands = list(db.watch_queue.find(q, {"_id": 0}).limit(1))
+    cands = list(db.watch_queue.find({"game_id": gid}, {"_id": 0}).limit(1))
 else:
-    # Pressed rows are read on their own: with every student queued, they must never sit
-    # beyond the first rows read behind a backlog of automatic ones.
-    cands = list(db.watch_queue.find({"$and": [q, {"source": "pressed"}]}, {"_id": 0}).limit(50))
-    cands += list(db.watch_queue.find({"$and": [q, {"source": {"$ne": "pressed"}}]}, {"_id": 0}
-                                      ).sort("created_at", 1).limit(200))
-cands.sort(key=lambda r: (r.get("source") != "pressed", r.get("created_at") or ""))
+    q = {"source": "pressed",
+         "$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now()}}]}
+    cands = list(db.watch_queue.find(q, {"_id": 0}).limit(200))
+    cands.sort(key=lambda r: (r.get("status") != "running", r.get("pressed_at") or r.get("created_at") or ""))
 rows = []
 for row in cands[:limit] if not gid else cands[:1]:
     res = db.watch_queue.update_one({"game_id": row["game_id"], "status": row.get("status")},
@@ -234,21 +203,7 @@ for row in cands[:limit] if not gid else cands[:1]:
     game = db.games.find_one({"game_id": row["game_id"]},
                              {"_id": 0, "game_id": 1, "user_id": 1, "pgn": 1, "user_color": 1})
     rows.append({"queue": row, "game": game})
-emit({"rows": rows, "queued_latest": queued_latest, "active": len(active), "spent_today": round(spent, 2),
-      "auto_open": auto_open})
-'''
-
-# Students active in the last ACTIVE_DAYS: a game of theirs imported, or a login. Dates are
-# stored both as ISO text and as datetimes across the codebase, so both are compared (Mongo
-# compares a string only with a string). Run once an hour, not on every pass: it reads games.
-_REMOTE_ACTIVE = _REMOTE_PRELUDE + r'''
-since = datetime.now(timezone.utc) - timedelta(days=int(PAYLOAD["active_days"]))
-iso = since.isoformat()
-ids = set(db.games.distinct("user_id", {"$or": [{"imported_at": {"$gte": iso}}, {"imported_at": {"$gte": since}}]}))
-for u in db.users.find({"$or": [{"last_login": {"$gte": iso}}, {"last_login": {"$gte": since}}]},
-                       {"_id": 0, "user_id": 1}):
-    ids.add(u.get("user_id"))
-emit({"ids": sorted(i for i in ids if i)})
+emit({"rows": rows})
 '''
 
 _REMOTE_FETCH = _REMOTE_PRELUDE + r'''
@@ -349,7 +304,8 @@ db = MongoClient(os.environ["MONGO_URL"])[os.environ.get("DB_NAME", "chess_coach
 def now(): return datetime.now(timezone.utc).isoformat()
 t0 = time.time(); beat = 0.0
 while time.time() - t0 < %(life)d:
-    q = {"$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now()}}]}
+    # Only a game somebody asked for wakes the worker (an old automatic row would wake it every second).
+    q = {"source": "pressed", "$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now()}}]}
     if db.watch_queue.find_one(q, {"_id": 1}):
         print("WAKE", flush=True)
     if time.time() - beat >= 20:
@@ -822,32 +778,12 @@ def _heartbeat(lock: Path, stop: threading.Event) -> None:
             pass
 
 
-ACTIVE_EVERY_S = 3600
-_active: Dict[str, Any] = {"at": 0.0, "ids": []}
-
-
-def active_students() -> List[str]:
-    """Students active in the last ACTIVE_DAYS, read from prod at most once an hour.
-    A failed read keeps the last list (empty at start: then only pressed games are built)."""
-    if time.time() - _active["at"] > ACTIVE_EVERY_S:
-        try:
-            ids = remote(_REMOTE_ACTIVE, {"active_days": ACTIVE_DAYS}).get("ids") or []
-            _active.update(at=time.time(), ids=ids)
-            log.info("%d student(s) active in the last %d days", len(ids), ACTIVE_DAYS)
-        except Exception:  # noqa: BLE001 - a slow ssh call; pressed games still go through
-            log.exception("reading the active students failed; keeping the last list")
-    return _active["ids"]
-
-
 def claim(limit: int, game_id: Optional[str], every_s: int) -> List[Dict[str, Any]]:
-    claimed = remote(_REMOTE_CLAIM, {"limit": limit, "game_id": game_id, "daily_cap_usd": DAILY_CAP_USD,
-                                     "active_ids": [] if game_id else active_students(), "latest_n": LATEST_N,
+    claimed = remote(_REMOTE_CLAIM, {"limit": limit, "game_id": game_id,
                                      "lease_minutes": LEASE_MINUTES, "every_s": every_s})
     rows = claimed.get("rows") or []
-    if rows or claimed.get("queued_latest"):
-        log.info("queued %s latest game(s) of %s active student(s); claimed %d; automatic builds today $%.2f of $%.0f%s",
-                 claimed.get("queued_latest"), claimed.get("active"), len(rows), claimed.get("spent_today") or 0,
-                 DAILY_CAP_USD, "" if claimed.get("auto_open", True) else " (capped: pressed games only)")
+    if rows:
+        log.info("claimed %d game(s) a student asked for", len(rows))
     return rows
 
 
