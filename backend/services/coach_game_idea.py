@@ -261,18 +261,20 @@ def step_toward(idea_id: str, ideas: Mapping[str, Any], standings: Mapping[str, 
 
 
 def choose(session_doc: Mapping[str, Any], standings: Mapping[str, Any], ready: Iterable[str],
-           ideas: Optional[Mapping[str, Any]] = None, first_steps: bool = False) -> Dict[str, Any]:
+           ideas: Optional[Mapping[str, Any]] = None, level: Optional[int] = None,
+           first_steps: bool = False) -> Dict[str, Any]:
     """{"case": "new" | "good" | "next", ...}. `standings`: curriculum_map
     standings; `ready`: idea ids he is ready for (curriculum_map.ready_ideas,
     with the game's habits in focus). "new" teaches the proven idea, or the
     first step toward it he is ready for ("toward" names the proven one).
     "next" carries no idea: the caller supplies the curriculum's next NEW;
     "seen" says the game did prove something, so the ending must not say
-    nothing came up. `first_steps`: he told us he is new to chess
-    (curriculum_map.first_steps_student); without it a good move is never
-    praised as a First Steps habit with a link to its class."""
+    nothing came up. `level`, `first_steps`: a good move is praised as a
+    First Steps idea, with a link to its class, only while that class is
+    offered to him (curriculum_map.offered: a habit up to its ceiling)."""
+    from services import curriculum_map as cm
+
     if ideas is None:
-        from services import curriculum_map as cm
         ideas = cm.curriculum_map()
     ready = set(ready)
     slip = None
@@ -287,7 +289,8 @@ def choose(session_doc: Mapping[str, Any], standings: Mapping[str, Any], ready: 
             toward = m["idea"] if step != m["idea"] else None
             return {"case": "new", **m, "idea": step, "toward": toward, "slip": None}
     good = good_move(session_doc)
-    if good and idea_words(good["idea"]) and (first_steps or not good["idea"].startswith("steps:")):
+    if good and idea_words(good["idea"]) and good["idea"] in ideas \
+            and cm.offered(ideas[good["idea"]], level, first_steps):
         return {"case": "good", **good, "slip": slip}
     return {"case": "next", "slip": slip, "seen": bool(moments)}
 
@@ -371,7 +374,7 @@ async def for_session(db, user_id: str, session_doc: Mapping[str, Any]) -> Optio
         moments = proven_moments(session_doc)
         habits = {m["idea"] for m in moments if m["idea"].startswith("steps:")}
         ready = {i.id for i in cm.ready_ideas(ideas, standings, level, focus=habits, first_steps=first_steps)}
-        choice = choose(session_doc, standings, ready, ideas, first_steps)
+        choice = choose(session_doc, standings, ready, ideas, level, first_steps)
         next_task = await dp.next_new_task(db, user_id) if choice["case"] == "next" else None
         return ending(choice, standings, next_task)
     except Exception:                                        # noqa: BLE001 - the ending must still show

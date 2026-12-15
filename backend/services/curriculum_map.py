@@ -344,11 +344,26 @@ NEW_TO_CHESS_ANSWER = "learning_moves"
 
 
 def first_steps_student(said: Optional[str]) -> bool:
-    """First Steps (the rules classes and the thinking habits) is for a
-    student who told us he is new to chess, and nobody else. A rated player
-    who never said so is not offered a class: not as NEW, practice or LOOK
-    BACK, and never as a step he must do before something else."""
+    """He told us at /welcome he is new to chess: the how-the-pieces-move
+    classes are his (offered)."""
     return said == NEW_TO_CHESS_ANSWER
+
+
+def offered(idea: Idea, rating: Optional[int], first_steps: bool = False) -> bool:
+    """Whether an idea may reach him at all, on every path: NEW, continue,
+    practice, LOOK BACK and the end of a coach game. First Steps:
+      a rules class (how the pieces move) only for a student who told us he
+      is new to chess (first_steps_student);
+      a thinking habit only up to its ceiling (BASICS_HABITS_HIGH), whatever
+      his objective, a watched topic or a coach game is about.
+    Every other idea: yes (its own window decides when it is NEW).
+    `rating`: the level he is taught at (daily_plan.level_of); None = not
+    known, the ceiling is not checked."""
+    if idea.family != "basics":
+        return True
+    if idea.kind == "rules":
+        return first_steps
+    return rating is None or rating <= idea.high
 
 
 async def said_at_welcome(db, user_id: str) -> Optional[str]:
@@ -372,11 +387,10 @@ def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int,
     """Far below his level and nothing says otherwise: counted as known for
     prerequisites only (never shown to him as something he has done).
 
-    First Steps: not his (first_steps_student) -> every class is presumed,
-    so none is offered and none holds anything up. His: the rules classes
-    are presumed known once he has a rating; a habit is presumed above
-    BASICS_HABITS_HIGH unless his own coaching is about it."""
-    if idea.family == "basics" and not (first_steps or new_to_chess):
+    First Steps: a class that is not offered to him (offered) is presumed,
+    so it is never shown and never holds a ladder idea up. Otherwise the
+    rules classes are presumed known once he has a rating."""
+    if idea.family == "basics" and not offered(idea, rating, first_steps or new_to_chess):
         return True
     if standing and standing.state in IN_PROGRESS:
         return False
@@ -385,7 +399,7 @@ def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int,
     if idea.family == "basics":
         if idea.kind == "rules":
             return not new_to_chess
-        return idea.id not in set(focus) and idea.high < rating
+        return False
     return idea.high < rating
 
 
@@ -402,7 +416,8 @@ def _in_window(idea: Idea, rating: int, focus: Iterable[str] = ()) -> bool:
     if idea.family == "tactic":
         return rating - FLOOR_BELOW <= idea.low <= rating + CEILING_ABOVE
     if idea.family == "basics":
-        return idea.kind == "rules" or idea.id in set(focus) or idea.low <= rating <= idea.high
+        # A habit in focus is still bound by its ceiling (offered).
+        return idea.kind == "rules" or idea.low <= rating <= idea.high
     return idea.low <= rating <= idea.high
 
 
@@ -412,9 +427,9 @@ def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding]
                 first_steps: bool = False) -> List[Idea]:
     """Not yet established, prerequisites in place, at his level, teachable.
     `new_to_chess`: he told us so and has no rating. `first_steps`: he told
-    us so (first_steps_student); without it, or new_to_chess, no First Steps
-    class is ready. `focus`: the habits his objective or a watched topic is
-    about (habits_in_focus)."""
+    us so (first_steps_student); without it, or new_to_chess, no rules class
+    is ready. `focus`: the habits his objective or a watched topic is about
+    (habits_in_focus), for the reason only: never past a habit's ceiling."""
     skip, focus = set(skip), set(focus)
     out = []
     for idea in ideas.values():
@@ -473,8 +488,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
     `skip`: ideas not to offer today (a skill-tree lesson already opened: those
     lessons record no completion of their own, so they would repeat forever).
     `new_to_chess`, `focus`, `first_steps`: see ready_ideas (a First Steps
-    class he started or passed is not continued or practised either when
-    First Steps is not his). `objective`: the objective's
+    class he started or passed is continued or practised only while it is
+    offered to him). `objective`: the objective's
     name in his words, for the "focus" reason. `practice_offered`: habit
     ideas whose practice an earlier day's plan already offered (once only:
     skipping it never holds up the next class)."""
@@ -482,13 +497,11 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
     missed_set = set(missed)
     focus = frozenset(focus)
     for family in family_order:
-        if family == "basics" and not (first_steps or new_to_chess):
-            continue
-        picked = _continue(ideas, standings, rating, family)
+        picked = _continue(ideas, standings, rating, family, first_steps or new_to_chess)
         if picked:
             return picked
         if family == "basics":
-            picked = _practice(ideas, standings, now, set(practice_offered))
+            picked = _practice(ideas, standings, now, set(practice_offered), rating, first_steps or new_to_chess)
             if picked:
                 return picked
         ready = ready_ideas(ideas, standings, rating, family, skip, new_to_chess, focus, first_steps)
@@ -530,11 +543,12 @@ def _reason(idea: Idea, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaS
 
 
 def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
-              family: str) -> Optional[Dict[str, Any]]:
+              family: str, first_steps: bool = False) -> Optional[Dict[str, Any]]:
     """Stay with an idea he has started and not yet done alone. Stuck for
     STALL_DAYS: step back to a prerequisite he lacks, else change the method."""
     started = [(st.last_practised, ideas[i]) for i, st in standings.items()
                if i in ideas and ideas[i].family == family and ideas[i].teachable
+               and offered(ideas[i], rating, first_steps)
                and st.state in IN_PROGRESS and st.last_practised is not None]
     if not started:
         return None
@@ -551,7 +565,8 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
 
 
 def _practice(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
-              offered: set) -> Optional[Dict[str, Any]]:
+              offered_before: set, rating: Optional[int] = None,
+              first_steps: bool = False) -> Optional[Dict[str, Any]]:
     """The thinking habit he passed most recently, on an earlier day within
     PRACTICE_DAYS, never practised and never offered: three positions from
     real games before the next class (habit_positions.PRACTICE_COUNT)."""
@@ -560,7 +575,8 @@ def _practice(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
     today = now.date()
     due = [(st.established_at, ideas[i]) for i, st in standings.items()
            if i in ideas and ideas[i].family == "basics" and st.established_at is not None
-           and not st.practised and i not in offered
+           and offered(ideas[i], rating, first_steps)
+           and not st.practised and i not in offered_before
            and 1 <= (today - st.established_at.date()).days <= PRACTICE_DAYS
            and hp.has_positions(i.split(":", 1)[1])]
     if not due:
@@ -616,16 +632,16 @@ def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional
     return max(planned, done[-1] + timedelta(days=LOOK_BACK_DAYS[n] - LOOK_BACK_DAYS[n - 1]))
 
 
-def _looked_back(idea: Optional[Idea], first_steps: bool) -> bool:
-    """A curriculum idea with a look back of its own; a First Steps class only
-    for a First Steps student (first_steps_student)."""
+def _looked_back(idea: Optional[Idea], rating: Optional[int], first_steps: bool) -> bool:
+    """A curriculum idea with a look back of its own, while it is offered to
+    him (offered)."""
     return bool(idea and idea.family in LOOKED_BACK and idea.lookable
-                and (first_steps or idea.family != "basics"))
+                and offered(idea, rating, first_steps))
 
 
 def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
                   looks: Mapping[str, Sequence[date]], today: date,
-                  first_steps: bool = False) -> Optional[Dict[str, Any]]:
+                  rating: Optional[int] = None, first_steps: bool = False) -> Optional[Dict[str, Any]]:
     """The idea to look back at today, or None. `looks`: idea id -> days its
     earlier look backs were done. An idea that slipped on a fresh position
     comes back first; then the most overdue of the 3- and 10-day checks.
@@ -636,7 +652,7 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
     due = []
     for iid, st in standings.items():
         idea = ideas.get(iid)
-        if not _looked_back(idea, first_steps):
+        if not _looked_back(idea, rating, first_steps):
             continue
         done = looks.get(iid) or ()
         if done and max(done) == today:
@@ -657,12 +673,12 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
 
 def all_due_topics(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
                    looks: Mapping[str, Sequence[date]], today: date,
-                   first_steps: bool = False) -> List[str]:
+                   rating: Optional[int] = None, first_steps: bool = False) -> List[str]:
     """Every "lesson:..." topic whose look back is owed today, by
     look_back_due_date (the day card shows one of them a day)."""
     out = []
     for iid, st in standings.items():
-        if not _looked_back(ideas.get(iid), first_steps):
+        if not _looked_back(ideas.get(iid), rating, first_steps):
             continue
         done = looks.get(iid) or ()
         if done and max(done) == today:
@@ -694,7 +710,8 @@ async def lesson_look_backs_due(db, user_id: str, tz_name: Optional[str] = None)
     history = await db[dp.COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
                                            {"_id": 0, "day": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
     first_steps = first_steps_student(await said_at_welcome(db, user_id))
-    return set(all_due_topics(curriculum_map(), standings, dp.look_back_days(history), day, first_steps))
+    level = await dp.student_level(db, user_id)
+    return set(all_due_topics(curriculum_map(), standings, dp.look_back_days(history), day, level, first_steps))
 
 
 async def lesson_look_back_due(db, user_id: str, topic_key: str) -> Optional[date]:
@@ -706,8 +723,9 @@ async def lesson_look_back_due(db, user_id: str, topic_key: str) -> Optional[dat
     idea_id = str(topic_key or "")[len("lesson:"):] if str(topic_key or "").startswith("lesson:") else ""
     if idea_id not in curriculum_map():
         return None
-    if curriculum_map()[idea_id].family == "basics" \
-            and not first_steps_student(await said_at_welcome(db, user_id)):
+    if curriculum_map()[idea_id].family == "basics" and not offered(
+            curriculum_map()[idea_id], await dp.student_level(db, user_id),
+            first_steps_student(await said_at_welcome(db, user_id))):
         return None
     rec = await dp._idea_record(db, user_id, await dp._his_games(db, user_id))
     standings = await load_standings(db, user_id, rec)

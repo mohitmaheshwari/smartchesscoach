@@ -133,14 +133,7 @@ def test_demo_49_a_student_with_no_games_gets_a_new_idea_and_an_honest_reason():
     assert due == {}
     tasks = dp.build_tasks(file(1000), {}, [], TODAY, plan=plan, due=due)
     new = next(t for t in tasks if t["slot"] == "new")
-    # He never said he is new to chess: no First Steps class, the ladder's idea.
-    assert plan["basics"] is None and new["id"] != "steps:captures"
-    assert "learn-the-moves" not in str(new.get("url"))
-    # Said "I'm new" at /welcome: below the habits' ceiling, First Steps'
-    # first habit comes before the ladder.
-    plan, due = day_plan(_DB(users=_Coll([{"user_id": "u1", "self_assessed_level": "learning_moves"}])), 1000)
-    tasks = dp.build_tasks(file(1000), {}, [], TODAY, plan=plan, due=due)
-    new = next(t for t in tasks if t["slot"] == "new")
+    # Below the habits' ceiling, First Steps' first habit comes before the ladder.
     assert plan["basics"]["id"] == "steps:captures"
     assert new["id"] == "steps:captures" and new["url"] == "/learn-the-moves?class=captures"
     assert new["text"] == "Before every move, look at everything you can take."
@@ -444,46 +437,36 @@ def test_a_new_student_with_no_games_gets_the_rook_class():
     assert new["text"] == "The rook goes in straight lines until something is in the way."
 
 
-def test_a_rated_player_whose_coaching_is_about_a_habit_gets_no_first_steps_class(monkeypatch):
-    """chessguru.ai/learn-the-moves?class=captures on a rated player's Home
-    (15 Dec): his objective or a watched topic folded into a First Steps
-    habit, and the habit took the day's NEW. Nothing of First Steps now."""
+def test_a_1300_whose_objective_is_a_habit_gets_no_first_steps_class(monkeypatch):
+    """chessguru.ai/learn-the-moves?class=captures on the Home of a player
+    above the habits' ceiling (15 Dec): his objective folded into a habit,
+    and a habit in focus skipped the ceiling. The ladder's idea now."""
     import services.coaching_objective as co
 
-    for topic in ("missed_tactic", "piece_safety", "king_safety", "opening_knowledge"):
+    for topic in ("piece_safety", "missed_tactic", "king_safety", "opening_knowledge"):
         async def objective(db, uid, topic=topic):
             return {"topic_key": topic}
         monkeypatch.setattr(co, "active_objective", objective)
-        for said in (None, "know_rules", "plays_regularly", "experienced"):
-            plan, due = day_plan(_DB(users=_users(said)), 1300)
-            new = dp.pick_new(1300, {}, set(), list(dp.NEW_KINDS), None, (), plan)
-            assert plan["basics"] is None and not str(new["id"]).startswith("steps:")
-            assert "learn-the-moves" not in str(new.get("url")) and due == {}
-            assert not any(t.startswith("lesson:steps:") for t in plan["look_backs_due"])
-    # A class he once passed is not looked back at, nor practised.
-    plan, due = day_plan(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed(3)), 1300)
+        plan, due = day_plan(_DB(), 1300)
+        new = dp.pick_new(1300, {}, set(), list(dp.NEW_KINDS), None, (), plan)
+        assert plan["basics"] is None and not str(new["id"]).startswith("steps:")
+        assert "learn-the-moves" not in str(new.get("url"))
+    # A habit class he once passed is not practised or looked back at either.
+    plan, due = day_plan(_DB(academy_class_sessions=_captures_passed(3)), 1300)
     assert plan["basics"] is None and due == {} and plan["look_backs_due"] == []
-
-
-def test_a_1300_whose_objective_is_piece_safety_gets_pieces_with_no_protector(monkeypatch):
-    """Only when he told us he is new to chess."""
-    import services.coaching_objective as co
-
-    async def objective(db, uid):
+    # Up to the ceiling his objective's habit leads, its reason in his words.
+    async def safety(db, uid):
         return {"topic_key": "piece_safety"}
-    monkeypatch.setattr(co, "active_objective", objective)
-    plan, _ = day_plan(_DB(users=_users("learning_moves")), 1300)
-    new = dp.pick_new(1300, {}, set(), list(dp.NEW_KINDS), None, (), plan)
-    assert new["id"] == "steps:loose_pieces" and new["title"] == "Find unprotected pieces"
-    assert new["text"] == ("This is part of what we are working on: keeping your pieces safe. "
-                           "A piece with no protector is loose. Keep yours protected and hunt theirs.")
-    # Without that objective a 1300 gets no First Steps class at all.
-    monkeypatch.setattr(co, "active_objective", lambda db, uid: asyncio.sleep(0, result=None))
-    assert day_plan(_DB(users=_users("learning_moves")), 1300)[0]["basics"] is None
+    monkeypatch.setattr(co, "active_objective", safety)
+    passed = _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": c, "passed": True,
+                     "started_at": at(9) - timedelta(minutes=9), "finished_at": at(9), "item_state": {},
+                     "practised": True} for c in ("captures", "threats")])
+    plan, _ = day_plan(_DB(academy_class_sessions=passed), 1100)
+    assert plan["basics"]["id"] == "steps:loose_pieces"
 
 
 def test_a_class_task_ticks_on_a_finished_session_and_its_look_back_on_a_recall():
-    plan, _ = day_plan(_DB(users=_users("learning_moves")), 600)
+    plan, _ = day_plan(_DB(), 600)
     task = dict(dp.curriculum_basics_task(plan["basics"]))
     look = dict(dp.basics_look_back({"id": "steps:captures", "reason_code": "recall", "first_practised": at(3)}, TODAY))
     assert look["url"] == "/learn-the-moves?class=captures&recall=1" and "not seen" not in look["text"]
@@ -541,7 +524,7 @@ def _captures_passed(days_ago=1):
 def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class():
     from services import habit_positions as hp
 
-    plan, tasks = _day(_DB(users=_users("learning_moves"), academy_class_sessions=_captures_passed()), 600)
+    plan, tasks = _day(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed()), 600)
     new = next(t for t in tasks if t["slot"] == "new")
     assert new["id"] == "practice:steps:captures" and new["practice"] is True
     assert new["text"] == "You passed it yesterday. Three positions from real games, near your level."
@@ -553,7 +536,7 @@ def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class(
     assert all(400 <= rated[i] <= 700 for i in items)
     # Offered yesterday and skipped: the next class, never held up.
     offered = [{"day": "2026-12-13", "tasks": [dict(new, done_at=None)]}]
-    plan, _ = day_plan(_DB(users=_users("learning_moves"), academy_class_sessions=_captures_passed(2)), 600, offered)
+    plan, _ = day_plan(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed(2)), 600, offered)
     assert plan["basics"]["id"] == "steps:threats" and not plan["basics"].get("practice")
 
 
