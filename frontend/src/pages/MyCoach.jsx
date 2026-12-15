@@ -11,6 +11,11 @@
  * surface name. Answers go to /home-2/talk/answer, ticks to /home-3/tick and
  * the day's size to /home-3/size: one store each, nothing copied.
  *
+ * Where the student is (piece 4) is kept on the server, on today's plan:
+ * `session: {activity, step, done[]}`, read with the page and written to
+ * POST /my-coach/session. A refresh, a second device or "Back to My Coach"
+ * opens the same step, and `done` is a set, so nothing is counted twice.
+ *
  * A new route beside /home; /home is not touched. Behind the page-2 gate:
  * the server answers 404 outside it.
  */
@@ -27,8 +32,8 @@ import "@/styles/coach-palette.css";
 
 const SIZE_WORDS = { short: "Short", normal: "Normal", long: "Long" };
 const WIDE = "(min-width: 1024px)";
-// Where the student was, so "Back to My Coach" returns to the same step.
-const AT_KEY = "my_coach_at";
+// Rows done by opening them: daily_plan.tick accepts only these.
+const TICK_ON_OPEN = ["open", "play_position"];
 
 function timeZone() {
   try {
@@ -84,14 +89,14 @@ function useWide() {
   return wide;
 }
 
-function Progress({ steps, at, onPick }) {
+function Progress({ steps, at, onPick, isDone }) {
   return (
     <ol className="mt-4 flex items-center gap-2" aria-label="Today's steps" data-testid="my-coach-progress">
       {steps.map((s, i) => (
         <li key={keyOf(s) || i}>
           <button type="button" onClick={() => onPick(i)} aria-current={i === at ? "step" : undefined}
-            aria-label={`${i + 1}. ${s.label || ""}${s.done ? ", done" : ""}`}
-            className={`block h-2 rounded-full transition-all ${i === at ? "w-8 bg-primary" : s.done ? "w-4 bg-emerald-500/70" : "w-4 bg-muted-foreground/25 hover:bg-muted-foreground/40"}`} />
+            aria-label={`${i + 1}. ${s.label || ""}${isDone(s) ? ", done" : ""}`}
+            className={`block h-2 rounded-full transition-all ${i === at ? "w-8 bg-primary" : isDone(s) ? "w-4 bg-emerald-500/70" : "w-4 bg-muted-foreground/25 hover:bg-muted-foreground/40"}`} />
         </li>
       ))}
     </ol>
@@ -115,7 +120,7 @@ function Card({ task, onOpen }) {
       <p className="font-heading text-title font-semibold leading-snug text-foreground">{task.title}</p>
       {task.text && <p className="mt-3 text-body text-muted-foreground">{task.text}</p>}
       {task.done && (
-        <p className="mt-4 inline-flex items-center gap-2 text-note text-emerald-700 dark:text-emerald-400">
+        <p className="mt-4 flex items-center gap-2 text-note text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Done today
         </p>
       )}
@@ -156,36 +161,66 @@ export default function MyCoach({ user }) {
   const today = data?.today;
   const steps = useMemo(() => stepsOf(today), [today]);
   const talk = data?.conversation;
+  const [session, setSession] = useState(null);
+  useEffect(() => { setSession(data?.session || null); }, [data]);
+  const finished = useMemo(() => new Set(session?.done || []), [session]);
+  const isDone = useCallback((s) => Boolean(s?.done) || finished.has(keyOf(s)), [finished]);
+
+  // A talk answered before this visit comes back with the answer in it.
+  const [talked, setTalked] = useState(false);
+  useEffect(() => {
+    setTalked((talk?.turns || []).some((t) => t.kind === "student"));
+  }, [talk]);
 
   // Where to start: where the student left off, else the first step not done.
   useEffect(() => {
     if (!steps.length) return;
     setAt((now) => {
       if (now !== null && now < steps.length) return now;
-      let saved = "";
-      try { saved = sessionStorage.getItem(AT_KEY) || ""; } catch { /* private mode */ }
-      const back = steps.findIndex((s) => keyOf(s) === saved);
+      // From the server's answer itself: the session state is set a render later.
+      const saved = data?.session || {};
+      const back = steps.findIndex((s) => keyOf(s) === saved.activity);
       if (back >= 0) return back;
-      const open = steps.findIndex((s) => !s.done);
+      const before = new Set(saved.done || []);
+      const open = steps.findIndex((s) => !s.done && !before.has(keyOf(s)));
       return open >= 0 ? open : 0;
     });
-  }, [steps]);
+  }, [steps, data]);
 
-  const go = (i) => {
+  /* Tell the server where the student is. Saying it twice changes nothing,
+     so a lost answer is simply sent again next time. View-as stores nothing. */
+  const remember = useCallback(async (activity, done) => {
+    if (data?.view_as || !activity) return;
+    try {
+      const res = await fetch(`${API}/my-coach/session`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activity, ...(done ? { done } : {}), tz: timeZone() }),
+      });
+      if (res.ok) setSession((await res.json()).session || null);
+    } catch { /* the step still changes on screen */ }
+  }, [data]);
+
+  const go = (i, done) => {
     setAt(i);
-    try { sessionStorage.setItem(AT_KEY, keyOf(steps[i])); } catch { /* private mode */ }
+    remember(keyOf(steps[i]), done);
     window.scrollTo({ top: 0 });
   };
 
   const [seenRef, onFirstTouch, skipTalk] = useTalkMemory(talk, Boolean(data?.view_as), "my_coach");
+  const touched = () => { setTalked(true); onFirstTouch(); };
 
   const onOpen = (task) => {
     skipTalk();
-    try { sessionStorage.setItem(AT_KEY, keyOf(task)); } catch { /* private mode */ }
-    // Apply ticks when its game ends, not on opening (piece 6).
-    if (!task?.id || task.anchor || task.action === "puzzles" || task.action === "games"
-      || task.ticks === "game_end") return;
-    post("/home-3/tick", { task_id: task.id });
+    // The same rule as the server's tick (daily_plan.tick): a class, puzzles
+    // and games are done from their own proof, Apply when its game ends
+    // (piece 6) and "Find the better move" from the guess ("attempt"). For
+    // those only where he is gets saved.
+    const ticks = Boolean(task?.id) && !task.anchor && TICK_ON_OPEN.includes(task.action)
+      && task.ticks !== "game_end" && task.ticks !== "attempt";
+    remember(keyOf(task), ticks ? keyOf(task) : undefined);
+    if (ticks) post("/home-3/tick", { task_id: task.id });
   };
   const onSize = async (size) => {
     if (size === today?.size) return;
@@ -221,7 +256,7 @@ export default function MyCoach({ user }) {
                   <span className="ml-2 font-normal text-muted-foreground">{at + 1} of {steps.length}</span>
                 </p>
               )}
-              {steps.length > 1 && <Progress steps={steps} at={at} onPick={go} />}
+              {steps.length > 1 && <Progress steps={steps} at={at} onPick={(i) => go(i)} isDone={isDone} />}
             </div>
             {today?.sizes?.length > 0 && (
               <div className="flex items-center gap-1 text-meta text-muted-foreground" data-testid="my-coach-size">
@@ -263,11 +298,13 @@ export default function MyCoach({ user }) {
                   )}
                   <div ref={seenRef} className="cg-coach-surface">
                     <HomeConversation talk={talk} answerPath="/home-2/talk/answer" surface="my_coach"
-                      boardHost={wide ? host : null} onFirstTouch={onFirstTouch} onDone={() => {}} />
+                      boardHost={wide ? host : null} onFirstTouch={touched} onDone={() => {}} />
                   </div>
                 </div>
               )}
-              {step && !onTalk && <div className="max-w-[44rem]"><Card task={step} onOpen={onOpen} /></div>}
+              {step && !onTalk && (
+                <div className="max-w-[44rem]"><Card task={{ ...step, done: isDone(step) }} onOpen={onOpen} /></div>
+              )}
 
               <nav className="mt-10 flex items-center justify-between gap-4 border-t border-border/60 pt-5" aria-label="Steps">
                 {at > 0 ? (
@@ -277,13 +314,18 @@ export default function MyCoach({ user }) {
                   </button>
                 ) : <span />}
                 {!last ? (
-                  <button type="button" onClick={() => { if (onTalk) skipTalk(); go(at + 1); }} data-testid="my-coach-next"
+                  <button type="button" data-testid="my-coach-next"
+                    onClick={() => {
+                      if (onTalk) skipTalk();
+                      // The talk is finished once he has answered in it.
+                      go(at + 1, onTalk && talked ? keyOf(step) : undefined);
+                    }}
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-control border border-border px-5 text-note font-semibold text-foreground transition-colors hover:border-primary hover:text-primary">
                     Next activity <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 ) : (
                   <span className="text-note text-muted-foreground" data-testid="my-coach-last">
-                    {steps.every((s) => s.done) ? "Done for today." : "That is everything for today."}
+                    {steps.every(isDone) ? "Done for today." : "That is everything for today."}
                   </span>
                 )}
               </nav>

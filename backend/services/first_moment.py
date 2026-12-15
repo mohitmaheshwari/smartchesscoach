@@ -1,61 +1,32 @@
-"""One proved moment from a new student's first game, before the rest is read.
+"""One proved moment from a new student's first game, said the instant the
+engine has read it.
 
-A student who has just connected their games sits watching a page that says
-"this can take a few minutes" (components/firstLesson/ReadingScene.jsx). On the
-live site today that wait is 15.6s for a 30-ply game and 46.9s for a 134-ply
-one, and about three quarters of it is the engine reading every position of the
-game (measured 2026-12-14, four fresh accounts).
+A student who has just connected sits watching a page while the game is
+analysed (components/firstLesson/ReadingScene.jsx). The page says true things
+from its first paint -- how many games arrived, which one is first, that it is
+waiting its turn -- but the coach has nothing to say until the engine has read
+the moves.
 
-Nearly all of that is spent on moves nobody is waiting for. The moment the
-coach opens on is almost always in the opening: so read the opening window
-FIRST, at the same depth, with the same function, and if one moment can be
-proved there, say it while the rest of the game is still being read.
+The engine pass IS the wait. Everything the worker does after it -- cognitive
+gaps, the story, the tags, the caption version -- took 3.7 to 7.4 seconds on
+the five first games measured on prod on 2026-12-14, with the student watching
+through all of it. So the moment is published the moment the engine returns,
+and the rest of the pipeline takes as long as it needs.
 
-Nothing here is cheaper than the full pass. Same engine, same depth, same
-cp_loss arithmetic, same `first_discovery.find_moment` -- the only difference
-is that it looks at the first moves before the last ones. So there is nothing
-for the full pass to contradict, and `first_discovery.load_moment` keeps the
-moment this found rather than re-ranking it when the rest arrives.
+This used to read the first 24 plies, then the first 48, ahead of the full
+pass, and say whatever it could prove there. Measured on 2026-12-14 over 16 of
+a real student's own games, the moment was inside the first 24 plies in 2 of
+them and inside 48 in 9; and on a game where the opening proved nothing, the
+extra pass cost 44% more engine time than one pass over the whole game (four
+alternating runs, same PGN, four engines both ways). It was paying most of the
+analysis to answer two games in sixteen, so it is gone.
 """
 from __future__ import annotations
 
-import io
 import logging
 from typing import Any, Dict, List, Mapping, Optional
 
-import chess
-import chess.pgn
-
 logger = logging.getLogger(__name__)
-
-# How far into the game to look, in plies, and in this order. 24 plies is move
-# twelve: past the book and into the first real decisions. A game with nothing
-# provable in its first 48 plies simply waits for the full pass, as it does
-# today -- the windows are bounded on purpose, because an unbounded search here
-# would read the whole game twice.
-WINDOWS = (24, 48)
-
-
-def truncate(pgn: str, plies: int) -> Optional[str]:
-    """The first `plies` plies as a game of their own, with no result claimed."""
-    try:
-        game = chess.pgn.read_game(io.StringIO(str(pgn or "")))
-    except Exception:                                      # noqa: BLE001
-        return None
-    if game is None:
-        return None
-    moves = list(game.mainline_moves())[:plies]
-    if not moves:
-        return None
-    out = chess.pgn.Game()
-    for key, value in game.headers.items():
-        out.headers[key] = value
-    # It did not end here, and a Result would say it did.
-    out.headers["Result"] = "*"
-    node: Any = out
-    for move in moves:
-        node = node.add_main_variation(move)
-    return str(out)
 
 
 def observations(moves: List[Mapping[str, Any]], user_color: str) -> List[Dict[str, Any]]:
@@ -72,74 +43,32 @@ def observations(moves: List[Mapping[str, Any]], user_color: str) -> List[Dict[s
             for m in moves or () if m.get("fen_before")]
 
 
-def read_opening(game: Mapping[str, Any], depth: int,
-                 windows=WINDOWS) -> Dict[str, Any]:
-    """The first moment provable in the opening of this game, with the searches
-    it paid for.
+def publish_from_moves(db, game: Mapping[str, Any],
+                       moves: List[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Say the moment the instant the engine has read the game.
 
-    Returns {"moment": first_discovery's own internal moment or None, "table":
-    the engine's searches}. The moment comes from first_discovery so the words
-    and the board come from the one place that owns them; the table goes to the
-    full read, which then never searches an opening position twice."""
+    The engine pass is the wait. Everything the worker does after it --
+    cognitive gaps, the story, the tags, the caption version -- took 3.7 to
+    7.4 seconds on the five first games measured on prod on 2026-12-14, and
+    the student is watching the page through all of it. `moves` already holds
+    every field find_moment reads, so the moment can be said here and the rest
+    can take as long as it needs.
+
+    Returns the page's copy, or None when this game has nothing provable.
+    """
     from services import first_discovery as fd
-    from stockfish_service import analyze_game_with_stockfish
 
     user_color = str(game.get("user_color") or "white").lower()
-    table: Dict[tuple, Any] = {}
-    total = plies_in(game.get("pgn"))
-    if not total:
-        return {"moment": None, "table": table}
-    for plies in windows:
-        part = truncate(game.get("pgn"), plies)
-        if not part:
-            break
-        # `table` is filled in place: after this it holds every position this
-        # window searched, and the full read is given the same dict.
-        # same_root="first_words": only the student's own moves that could be
-        # this moment are scored side by side with the best move; the full read
-        # scores the rest (stockfish_service.FIRST_WORDS_PAIR_FROM_CP).
-        result = analyze_game_with_stockfish(part, user_color=user_color, depth=depth,
-                                             seed_table=table, same_root="first_words")
-        if not result or not result.get("success"):
-            logger.info("[first-moment] %s: engine said no at %d plies",
-                        game.get("game_id"), plies)
-            break
-        moves = result.get("moves") or []
-        found = fd.find_moment({**game, "pgn": part},
-                               observations(moves, user_color), moves)
-        if found:
-            return {"moment": found, "table": table}
-        # That window already held the whole game. Reading it again at a wider
-        # one would search the same positions and find the same nothing.
-        if plies >= total:
-            break
-    return {"moment": None, "table": table}
-
-
-def plies_in(pgn: Any) -> int:
-    try:
-        game = chess.pgn.read_game(io.StringIO(str(pgn or "")))
-    except Exception:                                      # noqa: BLE001
-        return 0
-    return len(list(game.mainline_moves())) if game else 0
-
-
-def publish(db, game: Mapping[str, Any], depth: int) -> Dict[str, Any]:
-    """Write the moment onto the game, where the waiting page can read it.
-
-    On the game document and not in a store of its own: it belongs to this one
-    game, it is replaced by nothing, and the page already asks about this game.
-    Returns {"moment": what the page will show or None, "table": the searches
-    to hand the full read}."""
-    from services import first_discovery as fd
-
-    read = read_opening(game, depth)
-    found = read["moment"]
+    # find_moment takes the observations and the engine rows. Both are the
+    # student's own moves: analyze_game_with_stockfish returns those as
+    # "moves" and keeps the opponent's in a list of their own.
+    rows = list(moves or ())
+    found = fd.find_moment(game, observations(rows, user_color), rows)
     if not found:
-        return {"moment": None, "table": read["table"]}
+        return None
     public = fd.public_moment(game["game_id"], found)
     db.games.update_one(
         {"game_id": game["game_id"], "user_id": game["user_id"]},
         {"$set": {"first_moment": public, "first_moment_ply": int(found["ply"])}},
     )
-    return {"moment": public, "table": read["table"]}
+    return public

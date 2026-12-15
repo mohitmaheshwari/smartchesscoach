@@ -100,6 +100,19 @@ describe("what the coach says when he has answered", () => {
       .toBe("Noted.");
   });
 
+  test("after a reload his answer and the reply are still there, with no empty box", async () => {
+    const kept = { ...story(["Thank you."]) };
+    kept.ask = { ...kept.ask, answered: { said: "I was forking their queen and rook",
+      reply: ["Your knight on f7 attacks their queen on d8, but not their rook."] } };
+    const send = jest.fn();
+    await act(async () => { root.render(<Story story={kept} onAnswer={send} />); });
+    expect(host.querySelector("#progress-two-answer")).toBeNull();
+    expect(host.textContent).toContain("I was forking their queen and rook");
+    expect(host.querySelector('[data-testid="progress-two-reply"]').textContent)
+      .toBe("Your knight on f7 attacks their queen on d8, but not their rook.");
+    expect(send).not.toHaveBeenCalled();
+  });
+
   test("a send that fails says so and keeps his words", async () => {
     await answer(["Thank you."], async () => { throw new Error("no"); });
     expect(host.textContent).toContain("didn’t send");

@@ -814,7 +814,40 @@ async def story(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
                                skip=[key_of(one) for one in elsewhere])
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: moments unavailable (%s)", str(exc)[:160])
-    return compose(page, evidence, moments, elsewhere)
+    out = compose(page, evidence, moments, elsewhere)
+    if out:
+        try:
+            await keep_answer(db, user_id, out)
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("progress_two: answer unread (%s)", str(exc)[:160])
+    return out
+
+
+THANKS = "Thank you — I have that now."
+
+
+async def keep_answer(db: Any, user_id: str, out: Dict[str, Any]) -> None:
+    """What he already typed to this question, and the coach's reply to it,
+    so a reload shows them instead of an empty box (tester report 14 Dec,
+    item 3; Home 2 keeps its answers since R76). Read from the same row
+    save_said wrote; the reply is read on the board again, as when he sent
+    it. An answer about another position is not this question's."""
+    ask = out.get("ask") or {}
+    if not ask.get("id"):
+        return
+    doc = await db.reflection_sessions.find_one(
+        {"reflection_id": f"{SURFACE}_typed_{ask['id']}_{user_id}", "user_id": user_id},
+        {"_id": 0, "answer": 1, "coaching.position_fen": 1})
+    said = str((doc or {}).get("answer") or "").strip()
+    if not said:
+        return
+    one = (out.get("moments") or {}).get(out.get("show")) or {}
+    fen = str(((doc or {}).get("coaching") or {}).get("position_fen") or "")
+    if fen and fen != str(one.get("fen") or ""):
+        return
+    back = words_back(one, said) if one and ask.get("game_id") else None
+    lines = (back or {}).get("lines") or [x for x in ask.get("reply") or [] if x] or [THANKS]
+    ask["answered"] = {"said": said, "reply": lines}
 
 
 async def save_said(db: Any, user_id: str, question_id: str,

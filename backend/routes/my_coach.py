@@ -6,9 +6,9 @@ own surface name, so coach memory says where a talk was presented. Answers
 go through Home 2's endpoint and ticks through Home 3's: one store each.
 /home is not touched.
 """
-from typing import Optional
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User
 from routes.page_two import require_page_two
@@ -29,6 +29,33 @@ def set_db(database):
 @router.get("")
 async def get_page(request: Request, tz: Optional[str] = None,
                    user: User = Depends(require_page_two)):
-    viewing_as = bool(getattr(getattr(request, "state", None), "view_as", None))
-    return await home_three.page(db, {"user_id": user.user_id}, tz,
-                                 store=not viewing_as, surface=SURFACE)
+    from services import daily_plan as dp
+
+    viewing_as = _viewing_as(request)
+    out = await home_three.page(db, {"user_id": user.user_id}, tz,
+                                store=not viewing_as, surface=SURFACE)
+    # Where the student left today's session (scope piece 4): a refresh, a
+    # second device or "Back to My Coach" opens the same step.
+    day = (out.get("today") or {}).get("day")
+    out["session"] = await dp.session_of(db, user.user_id, day) if day else None
+    return out
+
+
+@router.post("/session")
+async def post_session(request: Request, body: Dict[str, Any] = Body(...),
+                       user: User = Depends(require_page_two)):
+    """The step the student is on, and a step they finished. Saying the same
+    thing twice changes nothing, so a retry is always safe."""
+    from services import daily_plan as dp
+
+    if _viewing_as(request):
+        raise HTTPException(403, "View-as is read-only.")
+    session = await dp.set_session(db, user.user_id, str(body.get("activity") or ""), body.get("tz"),
+                                   step=body.get("step") or None, done=body.get("done") or None)
+    if session is None:
+        raise HTTPException(400, "Unknown step.")
+    return {"session": session}
+
+
+def _viewing_as(request: Request) -> bool:
+    return bool(getattr(getattr(request, "state", None), "view_as", None))

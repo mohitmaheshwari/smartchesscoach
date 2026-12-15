@@ -1,4 +1,4 @@
-"""The opening is read first, and what it proves is said straight away.
+"""The moment is said the instant the engine has read the game.
 
 The fixture is a real game from the live site (14 Dec 2026, two Lichess bots):
 the student is Black, plays 10...Nb4 leaving the knight on e4, and White takes
@@ -37,25 +37,6 @@ def _fen_before(pgn: str, ply: int) -> str:
     raise AssertionError("no such ply")
 
 
-def _engine(rows, calls=None, seeds=None):
-    """Stands in for the engine: the rows it would have returned, and a search
-    table of the positions it looked at."""
-    def run(pgn, user_color="white", depth=18, seed_table=None, **kw):
-        plies = _plies(pgn)
-        fens = {_fen_before(pgn, i) for i in range(len(plies))}
-        if calls is not None:
-            calls.append(len(plies))
-        if seeds is not None:
-            seeds.append(dict(seed_table or {}))
-        # The real one fills this in place, and returns nothing engine-shaped.
-        if seed_table is not None:
-            for fen in fens:
-                seed_table[(fen, depth, 1)] = "searched"
-        return {"success": True,
-                "moves": [r for r in rows if r["fen_before"] in fens]}
-    return run
-
-
 def _row(pgn, ply, cp_loss, before=0, after=None):
     """One costly move of the student's. The evals are white-relative, as the
     engine stores them, so a Black student's blunder moves them UP."""
@@ -65,165 +46,82 @@ def _row(pgn, ply, cp_loss, before=0, after=None):
             "best_move": ""}
 
 
-class Truncate(unittest.TestCase):
-    def test_it_keeps_the_first_plies_and_claims_no_result(self):
-        part = fm.truncate(PGN, 24)
-        self.assertEqual(len(_plies(part)), 24)
-        self.assertEqual(_plies(part), _plies(PGN)[:24])
-        self.assertIn('[Result "*"]', part)
-
-    def test_a_window_past_the_end_is_the_whole_game(self):
-        self.assertEqual(len(_plies(fm.truncate(PGN, 500))), len(_plies(PGN)))
-
-    def test_nothing_to_truncate_is_nothing(self):
-        self.assertIsNone(fm.truncate("", 24))
-        self.assertIsNone(fm.truncate(PGN, 0))
-
-
 class Observations(unittest.TestCase):
-    def test_the_rows_carry_the_students_colour(self):
+    def test_it_keeps_only_what_find_moment_reads(self):
         rows = fm.observations([{"fen_before": "x", "cp_loss": 300,
-                                 "eval_before": 10, "eval_after": -290}], "black")
+                                 "eval_before": 10, "eval_after": 310,
+                                 "move": "Nb4", "best_move": "Nf6"}], "black")
         self.assertEqual(rows, [{"fen_before": "x", "cp_loss": 300,
-                                 "eval_before": 10, "eval_after": -290,
+                                 "eval_before": 10, "eval_after": 310,
                                  "color": "black"}])
 
-    def test_a_move_with_no_position_is_left_out(self):
+    def test_a_row_with_no_position_is_dropped(self):
         self.assertEqual(fm.observations([{"cp_loss": 300}], "white"), [])
 
 
-class ReadOpening(unittest.TestCase):
-    def test_it_finds_the_moment_the_full_read_finds(self):
-        rows = [_row(PGN, BLUNDER_PLY, 300)]
-        import stockfish_service
-        keep = stockfish_service.analyze_game_with_stockfish
-        stockfish_service.analyze_game_with_stockfish = _engine(rows)
-        try:
-            found = fm.read_opening(GAME, depth=18)["moment"]
-        finally:
-            stockfish_service.analyze_game_with_stockfish = keep
-        self.assertIsNotNone(found, "10...Nb4 is inside the first window")
-        self.assertEqual(found["ply"], BLUNDER_PLY)
-        self.assertEqual(found["kind"], "taken")
-        self.assertEqual(found["before"].san(found["move"]), "Nb4")
+class _Games:
+    def __init__(self):
+        self.written = None
 
-    def test_it_is_the_same_moment_the_whole_game_gives(self):
-        # The full read, over the same one costly move, must land on the same
-        # ply -- otherwise the early words and the review would disagree.
-        rows = [_row(PGN, BLUNDER_PLY, 300)]
-        whole = fd.find_moment(GAME, fm.observations(rows, "black"), rows)
-        self.assertIsNotNone(whole)
-        self.assertEqual(whole["ply"], BLUNDER_PLY)
-
-    def test_a_quiet_opening_asks_for_the_wider_window_once(self):
-        late = len(_plies(PGN)) - 2        # past every window
-        calls = []
-        import stockfish_service
-        keep = stockfish_service.analyze_game_with_stockfish
-        stockfish_service.analyze_game_with_stockfish = _engine([_row(PGN, late, 300)], calls)
-        try:
-            found = fm.read_opening(GAME, depth=18)["moment"]
-        finally:
-            stockfish_service.analyze_game_with_stockfish = keep
-        self.assertIsNone(found, "nothing provable in the opening stays unsaid")
-        self.assertEqual(calls, [24, 48], "both windows, and never the whole game")
-
-    def test_a_short_game_is_not_read_twice(self):
-        short = fm.truncate(PGN, 20)
-        calls = []
-        import stockfish_service
-        keep = stockfish_service.analyze_game_with_stockfish
-        stockfish_service.analyze_game_with_stockfish = _engine([], calls)
-        try:
-            fm.read_opening({**GAME, "pgn": short}, depth=18)
-        finally:
-            stockfish_service.analyze_game_with_stockfish = keep
-        self.assertEqual(calls, [20], "the first window already held the game")
+    def update_one(self, where, change):
+        self.written = {"where": where, "set": change["$set"]}
 
 
-class PaysForEachPositionOnce(unittest.TestCase):
-    """The opening read is only worth having if the full read does not repeat
-    it. A student whose opening holds nothing provable would otherwise wait
-    longer than they do today, which would be a worse page, not a faster one.
-    """
-
-    def test_the_wider_window_is_given_what_the_first_one_searched(self):
-        late = len(_plies(PGN)) - 2
-        seeds, calls = [], []
-        import stockfish_service
-        keep = stockfish_service.analyze_game_with_stockfish
-        stockfish_service.analyze_game_with_stockfish = _engine(
-            [_row(PGN, late, 300)], calls, seeds)
-        try:
-            read = fm.read_opening(GAME, depth=18)
-        finally:
-            stockfish_service.analyze_game_with_stockfish = keep
-        self.assertEqual(calls, [24, 48])
-        self.assertEqual(seeds[0], {}, "the first window has nothing to inherit")
-        first_window = {_fen_before(PGN, i) for i in range(24)}
-        inherited = {fen for (fen, _, _) in seeds[1]}
-        self.assertTrue(first_window <= inherited,
-                        "the second window re-searched the first one's positions")
-        self.assertTrue(read["table"], "the searches are handed on, not thrown away")
-
-    def test_a_game_with_nothing_to_say_still_hands_its_searches_on(self):
-        class _Db:
-            class games:
-                @staticmethod
-                def update_one(*a, **k):
-                    raise AssertionError("wrote with nothing to say")
-
-        import stockfish_service
-        keep = stockfish_service.analyze_game_with_stockfish
-        stockfish_service.analyze_game_with_stockfish = _engine([])
-        try:
-            out = fm.publish(_Db(), GAME, depth=18)
-        finally:
-            stockfish_service.analyze_game_with_stockfish = keep
-        self.assertIsNone(out["moment"])
-        self.assertTrue(out["table"], "the full read must not pay for these again")
+class _Db:
+    def __init__(self):
+        self.games = _Games()
 
 
-class Publish(unittest.TestCase):
+class SaidAsSoonAsTheEngineIsDone(unittest.TestCase):
+    """publish_from_moves is handed the rows the engine just returned. It asks
+    the engine for nothing, which is the whole point: the student has already
+    waited for the engine once."""
+
     def test_it_writes_the_moment_and_its_ply_onto_the_game(self):
-        written = {}
-
-        class _Games:
-            def update_one(self, where, change):
-                written.update({"where": where, "set": change["$set"]})
-
-        class _Db:
-            games = _Games()
-
-        rows = [_row(PGN, BLUNDER_PLY, 300)]
-        import stockfish_service
-        keep = stockfish_service.analyze_game_with_stockfish
-        stockfish_service.analyze_game_with_stockfish = _engine(rows)
-        try:
-            public = fm.publish(_Db(), GAME, depth=18)["moment"]
-        finally:
-            stockfish_service.analyze_game_with_stockfish = keep
-
-        self.assertEqual(written["set"]["first_moment_ply"], BLUNDER_PLY)
-        self.assertEqual(written["set"]["first_moment"], public)
+        db = _Db()
+        public = fm.publish_from_moves(db, GAME, [_row(PGN, BLUNDER_PLY, 300)])
+        self.assertEqual(db.games.written["set"]["first_moment_ply"], BLUNDER_PLY)
+        self.assertEqual(db.games.written["set"]["first_moment"], public)
+        self.assertEqual(db.games.written["where"]["game_id"], "game_fixture")
+        self.assertEqual(db.games.written["where"]["user_id"], "user_fixture")
         self.assertEqual(public["san"], "Nb4")
         self.assertEqual(public["you_are"], "black")
         self.assertNotIn("answer", public, "the answer is never sent to the page")
 
-    def test_nothing_proved_writes_nothing(self):
-        class _Db:
-            class games:
-                @staticmethod
-                def update_one(*a, **k):
-                    raise AssertionError("wrote with nothing to say")
+    def test_nothing_provable_writes_nothing(self):
+        db = _Db()
+        self.assertIsNone(fm.publish_from_moves(db, GAME, []))
+        self.assertIsNone(db.games.written)
 
+    def test_a_move_too_cheap_to_teach_writes_nothing(self):
+        db = _Db()
+        self.assertIsNone(fm.publish_from_moves(db, GAME, [_row(PGN, BLUNDER_PLY, 10)]))
+        self.assertIsNone(db.games.written)
+
+    def test_it_never_asks_the_engine(self):
+        """It runs inside the worker, right after the engine pass. A second
+        search here would put the wait back that this removed."""
         import stockfish_service
         keep = stockfish_service.analyze_game_with_stockfish
-        stockfish_service.analyze_game_with_stockfish = _engine([])
+
+        def _no(*a, **k):
+            raise AssertionError("asked the engine again")
+
+        stockfish_service.analyze_game_with_stockfish = _no
         try:
-            self.assertIsNone(fm.publish(_Db(), GAME, depth=18)["moment"])
+            self.assertIsNotNone(
+                fm.publish_from_moves(_Db(), GAME, [_row(PGN, BLUNDER_PLY, 300)]))
         finally:
             stockfish_service.analyze_game_with_stockfish = keep
+
+    def test_it_says_what_the_review_will_open_on(self):
+        """Two screens, one moment. find_moment over the same rows is what the
+        finished review uses, so these must not disagree."""
+        rows = [_row(PGN, BLUNDER_PLY, 300)]
+        public = fm.publish_from_moves(_Db(), GAME, rows)
+        direct = fd.find_moment(GAME, fm.observations(rows, "black"), rows)
+        self.assertEqual(public["san"], direct["before"].san(direct["move"]))
+        self.assertEqual(public["move_number"], direct["before"].fullmove_number)
 
 
 class _Analyses:

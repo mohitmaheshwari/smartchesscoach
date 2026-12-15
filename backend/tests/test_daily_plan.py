@@ -93,8 +93,12 @@ def test_proofs_tick_puzzles_games_and_plan_work():
     new = next(t for t in tasks if t["slot"] == "new")
     changed = dp.apply_proofs(tasks, {new["topic"]: dp.THEME_PUZZLES - 1}, {"5+3": 1}, {}, NOW)
     assert not changed
+    # Opening the game (the week's "find" record) is not finding the move:
+    # the fix row waits for a guess on the board (test_find_first.py).
     week = {"done": {"habit:piece_safety:x": {"find": ["g1:12"]}}}
     assert dp.apply_proofs(tasks, {new["topic"]: dp.THEME_PUZZLES}, {"5+3": 2}, week, NOW)
+    assert [t["slot"] for t in tasks if not t.get("done_at")] == ["fix"]
+    assert dp.apply_proofs(tasks, {}, {}, week, NOW, found_today={"g1_m12"})
     assert all(t.get("done_at") for t in tasks)
 
 

@@ -88,9 +88,12 @@ function Next({ todo }) {
 }
 
 function Ask({ ask, todo, onSend }) {
-  const [said, setSaid] = useState("");
-  const [state, setState] = useState("open");          // open | sending | sent | failed
-  const [reply, setReply] = useState([]);
+  /* What he already typed here, with the coach's reply, comes back with the
+     story (progress_two.keep_answer), so a reload does not forget it. */
+  const kept = ask.answered && ask.answered.said ? ask.answered : null;
+  const [said, setSaid] = useState(kept ? kept.said : "");
+  const [state, setState] = useState(kept ? "sent" : "open");   // open | sending | sent | failed
+  const [reply, setReply] = useState(kept ? (kept.reply || []).filter(Boolean) : []);
 
   const send = async (e) => {
     e.preventDefault();

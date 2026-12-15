@@ -519,9 +519,10 @@ def _class_section(name: str, classes: Mapping[str, Any]) -> Dict[str, Any]:
             "boards": []}
 
 
-# The habit coach memory carries for a child, and the words for it. Only
-# piece_left_takeable reaches coach memory (coaching_relationship.ACADEMY_TOPIC).
-CARRY_HABIT_WORDS = {"piece_safety": "not moving a piece where it can be taken"}
+# The habits coach memory carries for a child (coaching_relationship.
+# ACADEMY_TOPIC), and the words for each (coordinator-approved 14 and 15 Dec).
+CARRY_HABIT_WORDS = {"piece_safety": "not moving a piece where it can be taken",
+                     "opponent_threats": "not leaving a piece where it is attacked"}
 
 
 def carry_section(name: str, item: Optional[Mapping[str, Any]],
@@ -604,7 +605,7 @@ def render_report(week: Mapping[str, Any], *, child_name: str, batch_name: str =
                   carry: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The parent's page, as words and boards. No digit anywhere.
 
-    `carry` is the child's piece_safety item from coach memory's week
+    `carry` is the child's carried habit from coach memory's week
     (coaching_relationship.week_carry); see carry_section."""
     name = (child_name or "Your child").strip()
     games = week.get("games") or {}

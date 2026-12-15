@@ -150,7 +150,7 @@ def stubs(monkeypatch):
     return state
 
 
-def _types(db, key="king_safety"):
+def _types(db, key="opponent_threats"):
     doc = next(d for d in db["coaching_topics"].docs if d["topic_key"] == key)
     return [e["type"] for e in doc["events"]]
 
@@ -267,7 +267,7 @@ async def test_the_whole_loop(stubs):
 @pytest.mark.asyncio
 async def test_coach_games_alone_are_no_chance(stubs):
     db = _DB()
-    await cr.record(db, UID, "king_safety", "advice_given", "home_2", now=T0)
+    await cr.record(db, UID, "opponent_threats", "advice_given", "home_2", now=T0)
     db["games"].docs += [_game("c1", T0 + timedelta(days=1), platform="coach"),
                          _game("c2", T0 + timedelta(days=2), platform="chessguru")]
     db["move_observations"].docs += [_threat("c1", 10, True), _threat("c2", 12, True)]
@@ -291,7 +291,7 @@ async def test_page_cannot_write_server_events(monkeypatch):
 
     for bad in ("applied", "resolved", "presented", "practice_completed"):
         with pytest.raises(HTTPException):
-            await route.post_topic_event({"topic_key": "king_safety", "type": bad}, _U())
+            await route.post_topic_event({"topic_key": "opponent_threats", "type": bad}, _U())
     with pytest.raises(HTTPException):
         await route.post_topic_event({"topic_key": {"$ne": 1}, "type": "seen"}, _U())
     ok = await route.post_topic_event({"topic_key": "lesson:theme:fork", "type": "shown_independently",
@@ -369,7 +369,7 @@ async def test_an_answered_talk_survives_a_reload(stubs):
 @pytest.mark.asyncio
 async def test_view_as_writes_nothing(stubs):
     db = _DB()
-    await cr.record(db, UID, "king_safety", "advice_given", "home_2", now=T0)
+    await cr.record(db, UID, "opponent_threats", "advice_given", "home_2", now=T0)
     db["games"].docs += [_game("g1", T0 + timedelta(days=1)), _game("g2", T0 + timedelta(days=2))]
     db["move_observations"].docs += [_threat("g1", 10, True), _threat("g2", 12, False)]
     db["coach_sessions"].docs.append({"session_id": "s1", "user_id": UID, "status": "completed", "result": "win"})
@@ -411,9 +411,9 @@ async def test_lesson_look_back_only_when_the_day_card_says_due(stubs):
 @pytest.mark.asyncio
 async def test_a_game_topic_look_back_needs_no_day_card(stubs):
     db = _DB()
-    await cr.record(db, UID, "king_safety", "advice_given", "home_2", now=T0)
+    await cr.record(db, UID, "opponent_threats", "advice_given", "home_2", now=T0)
     out = await cr.next_conversation(db, UID, now=T0 + timedelta(days=1))
-    assert out["pick"] == "look_back" and out["topic"]["key"] == "king_safety"
+    assert out["pick"] == "look_back" and out["topic"]["key"] == "opponent_threats"
 
 
 @pytest.mark.asyncio

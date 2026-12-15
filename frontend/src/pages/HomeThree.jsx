@@ -277,8 +277,10 @@ export default function HomeThree({ user }) {
   const onOpen = (task) => {
     // A day's step opened while the coach's question is still unanswered.
     skipTalk();
-    // Apply ticks when its game ends, not on opening (piece 6).
-    if (!task?.id || task.action === "puzzles" || task.action === "games" || task.ticks === "game_end") return;
+    // Apply ticks when its game ends, not on opening (piece 6); "Find the
+    // better move" ticks from his guess (ticks: "attempt").
+    if (!task?.id || task.action === "puzzles" || task.action === "games"
+        || task.ticks === "game_end" || task.ticks === "attempt") return;
     post("/home-3/tick", { task_id: task.id });
   };
 
