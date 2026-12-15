@@ -53,12 +53,33 @@ REPLACED_WORDS = "Last week's step is no longer in your plan, so this week has a
 # (habit_verdict, min_games): "no chance" there means too few games, and
 # saying "your games did not give it enough chances" was untrue (2026-11-16).
 HABIT_TOO_FEW_WORDS = "Not enough games since this step began to tell yet. Same step this week."
+# A habit step whose chances no stored field counts (king_safety today: the
+# threat fields count any attacked piece, so they are "their threats"). Its
+# old test was fewer mistake-labelled games, which is absence, never progress.
+# Never "kept"; the step stays (coordinator-approved words, 15 Dec).
+CANNOT_COUNT_WORDS = "Your games cannot show this one yet, so we keep this step."
+
+
+def cannot_count(step_key: Any) -> bool:
+    """A plan habit step (coach_plan_service.PROBLEMS, "gap:<topic>:...")
+    whose topic coach memory has no chance field for."""
+    from services import coach_plan_service as cp
+    from services import coaching_relationship as cr
+
+    key = str(step_key or "")
+    parts = key.split(":")
+    if len(parts) < 4 or parts[0] != "habit" or parts[1] != "gap" or key[len("habit:"):] not in cp.PROBLEMS:
+        return False
+    return not cr.chance_field_exists(cr.counted_topic(parts[2]))
 
 
 def verdict_words(week_row: Mapping[str, Any]) -> str:
     v = week_row["verdict"]
     if v.get("replaced"):
         return REPLACED_WORDS
+    if cannot_count(week_row.get("previous_step_key")):
+        # Also for a row stored before this rule with "kept" in it.
+        return CANNOT_COUNT_WORDS
     if v["status"] == "no_chance" and str(week_row.get("previous_step_key") or "").startswith("habit:"):
         return HABIT_TOO_FEW_WORDS
     return VERDICT_WORDS[v["status"]]
@@ -151,6 +172,8 @@ def habit_verdict(step_key: str, started: Optional[datetime], baseline: Optional
 
     if step_key == PIECE_SAFETY_STEP and chance_rows is not None:
         return piece_safety_verdict(games_since, games_before, chance_rows)
+    if cannot_count(step_key):
+        return {"status": "no_chance", "cannot_count": True, "measured": {"games_since": len(games_since)}}
 
     qid = step_key.split(":", 1)[1]
     ids = {g["game_id"] for g in games_since}
@@ -197,7 +220,9 @@ def apply_week(plan: Optional[Dict[str, Any]], week_row: Mapping[str, Any]) -> O
     plan = dict(plan)
     plan["steps"] = ([week_step] + steps)[:len(plan["steps"]) or 1]
     v = week_row.get("verdict")
-    plan["last_week"] = ({"status": v["status"], "words": verdict_words(week_row)} if v else None)
+    status = "no_chance" if v and not v.get("replaced") and cannot_count(week_row.get("previous_step_key")) \
+        else (v or {}).get("status")
+    plan["last_week"] = ({"status": status, "words": verdict_words(week_row)} if v else None)
     return plan
 
 
