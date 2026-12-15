@@ -1037,9 +1037,14 @@ def derive_observations_for_game(
     BEFORE user's move N.
     """
     derived_at = derived_at or datetime.now(timezone.utc)
-    moves = [m for m in (stockfish_analysis.get("move_evaluations") or [])
-             if is_users_move(m, user_color)]
-    opp_moves = stockfish_analysis.get("opponent_move_evaluations") or []
+    all_rows = stockfish_analysis.get("move_evaluations") or []
+    moves = [m for m in all_rows if is_users_move(m, user_color)]
+    # Play-with-Coach analyses keep BOTH sides in move_evaluations and have no
+    # opponent_move_evaluations. Reading the opponent only from that list left
+    # every coach game with no opponent_previous, so threat and punish flags
+    # were all false: unmeasured, read as failure (Milestone 1, 1A defect 4).
+    opp_moves = (stockfish_analysis.get("opponent_move_evaluations")
+                 or [m for m in all_rows if not is_users_move(m, user_color)])
 
     # v9: parse PGN clocks once per game
     clocks: List[Optional[float]] = []
