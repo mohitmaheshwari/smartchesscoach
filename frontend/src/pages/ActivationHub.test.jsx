@@ -190,6 +190,21 @@ describe("the first lesson", () => {
       expect(el("scene-reading")).not.toBeNull();
     });
 
+    test("the wait is not timed while there is no game yet", async () => {
+      // The resume scene renders the same waiting page with no game. Nothing
+      // is being read, so neither end of the button wait may be recorded.
+      halfConnected();
+      server["/journey/first-aha"] = { game_id: null };
+      // If the page ever asked about a game it does not have, this is the
+      // answer it would get. Nothing may ask, so nothing may be timed.
+      server["/games/null/analysis-status"] = { status: "analyzed" };
+      await open();
+      expect(calls("/games/null/analysis-status")).toHaveLength(0);
+      const names = mockTrack.mock.calls.map(([e]) => e);
+      expect(names).not.toContain("onboarding_first_game_offered");
+      expect(names).not.toContain("onboarding_first_game_opened");
+    });
+
     test("the pick counts in the funnel, the same as a first-time connect", async () => {
       halfConnected();
       await open();
