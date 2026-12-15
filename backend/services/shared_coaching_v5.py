@@ -664,6 +664,44 @@ def detect_fork_in_pv(board: chess.Board, pv: List[str], user_color: bool) -> Op
 
 # ─── OPENING BOOK MOVE CHECK ──────────────────────────────────────
 
+def book_rule_applies(session_doc) -> bool:
+    """Whether a game's moves may be called book at all.
+
+    book_grade counts plies from the position's own move number, and it no
+    longer checks the phase. A game started from one position out of the
+    student's own games ("Play from here": practice_mode) is not in book even
+    when that position's move number is low, so the rule is off there.
+    Opening practice also starts from a position with practice_mode on, but
+    it IS a book line, so it keeps the rule (`opening_practice` is stored only
+    on those games).
+    """
+    session_doc = session_doc or {}
+    return not (session_doc.get("practice_mode")
+                and not session_doc.get("opening_practice"))
+
+
+def book_grade(board_before: chess.Board, move: chess.Move, cp_loss, grade: str) -> str:
+    """The one book-move rule: a known opening move is "good", not an
+    inaccuracy, a mistake or a blunder. _is_book_opening_move only says yes
+    up to 120 lost, and at 1800 a 100-120 loss is already a "blunder" band
+    (rating_resolver), so blunder is covered too. Called where the card's grade is decided
+    (unified_pwc_coaching_2.evaluate_unified_pending) and again for the badge
+    here, so the card, the badge and the end screen give a book move one
+    grade. Returns `grade` unchanged when the rule does not apply.
+    """
+    if grade not in ("inaccuracy", "mistake", "blunder"):
+        return grade
+    try:
+        move_san = board_before.san(move)
+    except Exception:
+        return grade
+    move_index = (board_before.fullmove_number - 1) * 2 + (
+        0 if board_before.turn == chess.WHITE else 1)
+    if _is_book_opening_move(board_before, move_san, move_index, int(cp_loss or 0)):
+        return "good"
+    return grade
+
+
 def _is_book_opening_move(board: chess.Board, move_san: str, move_index: int, cp_loss: int) -> bool:
     """Check if a move is a known opening book move that shouldn't be flagged."""
     if move_index > 12 or cp_loss > 120:
@@ -889,6 +927,11 @@ def _central_narrative_for_move(
         return "", None, None
 
 
+# The grades quality_for_loss can give. A card grade outside this set ("unknown"
+# when the card's search did not run) is ignored, and the loss is graded here.
+CARD_GRADES = frozenset({"excellent", "good", "inaccuracy", "mistake", "blunder"})
+
+
 async def generate_move_coaching(
     board_before: chess.Board,
     move: chess.Move,
@@ -920,6 +963,8 @@ async def generate_move_coaching(
     player_identity: Optional[Dict[str, Any]] = None,
     session_focus: Optional[Dict[str, Any]] = None,
     session_conductor_threads_pulled: Optional[set] = None,
+    card_grade: Optional[str] = None,
+    book_allowed: bool = True,
 ) -> V5Coaching:
     """
     Generate V5 coaching for a move.
@@ -960,12 +1005,22 @@ async def generate_move_coaching(
         # size -- the old ladder called anything under 30 good, negatives
         # included.
         severity = quality_for_loss(max(0, cp_loss or 0), int(user_rating or 1200))
+        # The grade the student's card was given for this move, when the
+        # caller has it. It is the same quality_for_loss, read by the card's
+        # own search, with that search's floor and mate rule on top, and it is
+        # the grade the end screen repeats (move_history.evaluation). Taking
+        # it here means the board, the card and the end screen say one thing.
+        if card_grade in CARD_GRADES:
+            severity = card_grade
 
-    # Override: known opening book moves should not be flagged
-    if is_user_move and severity in ("inaccuracy", "mistake") and phase == "opening":
-        move_index = (board_before.fullmove_number - 1) * 2 + (0 if board_before.turn == chess.WHITE else 1)
-        if _is_book_opening_move(board_before, move_san, move_index, cp_loss):
-            severity = "good"
+    # Known opening book moves are "good". The rule runs where the card's
+    # grade is made (book_grade, in evaluate_unified_pending), so a card grade
+    # arrives here already decided and is never changed. Only a move with no
+    # card grade -- /evaluate-pending timed out and its row is not stored yet
+    # -- is graded here, with the same function, so it cannot disagree with
+    # the row the end screen will read.
+    if is_user_move and book_allowed and card_grade not in CARD_GRADES:
+        severity = book_grade(board_before, move, max(0, cp_loss or 0), severity)
 
     # ─── CENTRAL-LAYER NARRATIVE (single source) ───
     # Computed once here; the user-move narrative branches below prefer it
@@ -1118,9 +1173,13 @@ async def generate_move_coaching(
                             best_move=best_move_san,
                             suppress=False,
                         )
+                    # Quiet words, but the badge still shows the grade:
+                    # "silent" drew no badge at all, so a blunder the policy
+                    # kept quiet about looked unmarked (game f5eace04, 9.Bxh7
+                    # cost 571 and showed nothing).
                     return V5Coaching(
                         narrative="",
-                        severity="silent",
+                        severity=severity,
                         is_user_move=True,
                         best_move=best_move_san,
                         suppress=True,
@@ -1146,20 +1205,17 @@ async def generate_move_coaching(
                         # Build a V5Coaching from the rendered critique. Keep
                         # candidate moves / PV from the legacy pipeline off this
                         # path — the teaching voice doesn't restate SAN.
-                        # Severity maps from deviation type for frontend styling.
-                        _severity_map = {
-                            _DT.BEST_MOVE: "good",
-                            _DT.ON_PLAN_NUDGE: "good",
-                            _DT.DIRECTIONLESS: "good",
-                            _DT.RIGHT_IDEA_WRONG_SQUARE: "inaccuracy",
-                            _DT.PRINCIPLE_MISS: "inaccuracy",
-                            _DT.TACTICAL_MISS: "mistake",
-                            _DT.WALKED_INTO: "mistake",
-                        }
-                        _sev = _severity_map.get(_critique.deviation_type, "inaccuracy")
+                        # The critique picks the words, never the badge. The
+                        # badge is the loss graded for the student's rating
+                        # (`severity` above). A map from deviation type put
+                        # "good" on a 600-point blunder the critique called
+                        # directionless, and "mistake" on a blunder it called
+                        # walked-into, so the board and the end screen
+                        # disagreed (game f5eace04: 5.Nd5 cost 305 and showed
+                        # "Mistake").
                         return V5Coaching(
                             narrative=(_central_caption or rendered["narrative"]),
-                            severity=_sev,
+                            severity=severity,
                             socratic_question=rendered.get("question"),
                             socratic_hint=rendered.get("hint"),
                             fundamental_violated=rendered.get("teaching_focus_key"),

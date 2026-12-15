@@ -214,7 +214,10 @@ def test_the_selector_is_wired_into_the_unified_turn():
     from routes import coach_play
 
     source = inspect.getsource(coach_play._unified_coach_turn)
-    assert "decision_grades_played_move" in source
+    selector = inspect.getsource(coach_play.card_grade_row)
+    assert "card_grade_row(" in source
+    assert "decision_grades_played_move" in selector
     assert 'move_history[user_index].get("uci")' in source
     # The two old index-only comparisons are gone from the selector.
     assert 'item.get("move_index") == user_index' not in source
+    assert 'item.get("move_index") == move_index' not in selector
