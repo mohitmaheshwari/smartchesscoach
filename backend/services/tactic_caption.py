@@ -131,7 +131,7 @@ def what_the_capture_costs(fen_before: str, played_san: str,
     start = f"{played[0]} lets {reply[0]} take your {mine} on {chess.square_name(reply[1])}."
     later = any(i % 2 == 0 and t[2] and t[2] != chess.PAWN
                 for i, t in enumerate(takes) if i)
-    if played[1] == reply[1]:              # "Nxe5 lets Nxe5 take" says nothing
+    if played[2] and played[1] == reply[1]:              # "Nxe5 lets Nxe5 take" says nothing
         start = f"After {played[0]}, they take your {mine} on {chess.square_name(reply[1])}."
     if played[2] and played[1] == reply[1] and (
             _WORTH[played[2]] >= _WORTH[reply[2]] or not later):
