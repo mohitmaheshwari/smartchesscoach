@@ -50,6 +50,7 @@ import RateMovePanel from "@/components/coach/RateMovePanel";
 import "@/styles/pwc-theme.css";
 import "./pwc-room.css";
 import { applyOf } from "./applyRow";
+import { badgeFromCardGrade } from "@/lib/unifiedBadge";
 
 // KILL-SWITCHES (2026-06-11): the "withhold the reveal after /move applied it" approach LEAKS — the
 // coach move shows on the board + in the COACH PLAYED sidebar while the panel still asks you to predict
@@ -709,6 +710,8 @@ const CoachPlay = ({ user }) => {
   const moveVerdictKey = (c) =>
     c && c.move_san ? `${c.fen_before || ""}|${c.move_san}` : null;
 
+  // The move whose card grade may still be painted (see handleUserMove).
+  const unifiedBadgeMoveRef = useRef(null);
   const applyV5Coaching = useCallback((next) => {
     if (!next) {
       pinnedVerdictRef.current = { key: null, severity: null };
@@ -4320,42 +4323,48 @@ const CoachPlay = ({ user }) => {
     };
 
     console.log("[V2-FLOW] User move:", moveData.san, "— calling handleUserMove (evaluate-pending)");
-    const { autoCommitted, moveQuality } = await handleFlowUserMove(
+    const { autoCommitted, moveQuality, lateMoveQuality } = await handleFlowUserMove(
       moveData,
       (san, ts) => executeMoveForSession(session?.session_id, san, ts),
       timeSpent
     );
     console.log("[V2-FLOW] handleUserMove result: autoCommitted=", autoCommitted, "moveQuality=", moveQuality);
 
-    // The board label no longer comes from evaluate-pending.
+    // On a UNIFIED game the board badge is the card's own grade, painted here
+    // from evaluate-pending's moveQuality.
     //
-    // It used to be painted here, immediately, so the player saw a verdict
-    // without waiting. But evaluate-pending is fast_eval -- a nodes-limited
-    // search around depth 8 -- and the label it produced was then overwritten
-    // by the real evaluation. Measured over 25 games / 761 user moves,
-    // depth 8 and depth 14 disagree on 20.5% of moves, and on 67 of them the
-    // shallow search called a move a fault that the deep search called good.
-    // One was Rd4: cp_loss 129 ("mistake") at depth 8, cp_loss 0 -- a perfect
-    // move -- at depth 14.
+    // This block used to refuse to paint it. On 2026-09-24 the evaluate-
+    // pending grade was a shallow, nodes-limited search, a deeper one later
+    // overwrote it, and Mohit saw "inaccuracy first and then after 2 seconds
+    // ... good". That reason is gone for unified games: since Releases 135
+    // and 141 this grade comes from one search, it is stored on the
+    // coaching_decisions row, and the end screen repeats it. Nothing later
+    // overwrites it, so painting it now cannot flicker.
     //
-    // Reported by Mohit 2026-09-24: "it showed inaccuracy first and then after
-    // 2 seconds showed as good, best in the position, this is so unpremium."
+    // It is also the only badge a unified game gets: unified games never call
+    // /v5/interactive-feedback after a normal move (see the awaiting_coach
+    // branch), so without this the board showed no grade at all
+    // (tester, after Release 141).
     //
-    // Pinning the FIRST verdict would have pinned the least reliable one. So
-    // the shallow search keeps its real job -- deciding whether to interrupt
-    // before the move is committed -- and stops painting a word on the board.
-    // The label now arrives from the real evaluation, about two seconds later,
-    // and does not change afterwards.
-    //
-    // The same instinct is already in the comment this replaces: "unknown" was
-    // dropped here because a move we never evaluated got a tick painted on it,
-    // and "no verdict is better than a wrong one". This extends that from the
-    // unevaluated case to the under-evaluated one.
-    if (moveQuality && moveQuality !== "unknown") {
-      console.log(
-        "[V2-BOARD] evaluate-pending said", moveQuality,
-        "- not painting it; waiting for the real evaluation"
-      );
+    // When the 3-second wait timed out, the grade arrives later
+    // (lateMoveQuality); it is painted only if this is still the last move.
+    // Legacy games keep their badge from /v5/interactive-feedback.
+    if (unifiedExperience && gameMode !== "play") {
+      unifiedBadgeMoveRef.current = moveData.fenBefore;
+      const paintCardGrade = (grade) => {
+        const severity = badgeFromCardGrade(grade);
+        if (!severity || unifiedBadgeMoveRef.current !== moveData.fenBefore) return;
+        applyV5Coaching({
+          severity,
+          move_san: moveData.san,
+          fen_before: moveData.fenBefore,
+        });
+      };
+      if (moveQuality) {
+        paintCardGrade(moveQuality);
+      } else if (lateMoveQuality) {
+        lateMoveQuality.then(paintCardGrade).catch(() => {});
+      }
     }
 
     if (autoCommitted) {
@@ -4384,6 +4393,7 @@ const CoachPlay = ({ user }) => {
     selectedOpening,
     gameMode,
     unifiedExperience,
+    applyV5Coaching,
     CLIENT_EVAL_ENABLED,
     sfEvalMove,
     handleTeachingMove,

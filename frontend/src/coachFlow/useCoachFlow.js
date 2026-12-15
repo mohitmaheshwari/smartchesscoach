@@ -215,7 +215,12 @@ export default function useCoachFlow({
         setInteractionState(INTERACTION_STATES.COACH_TURN);
         setPendingMove(null);
         setClockState(CLOCK_STATES.DISABLED);
-        return { autoCommitted: true };
+        // The card's grade, when the evaluation lands after the commit: a
+        // unified game paints its board badge from it.
+        const lateMoveQuality = evalPromise
+          .then((late) => late?.moveEvaluation?.moveQuality || null)
+          .catch(() => null);
+        return { autoCommitted: true, lateMoveQuality };
       }
 
       // Eval failed
