@@ -43,6 +43,19 @@ START = "rnbqkbnr/pppppppp/8/8/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 1 3"
 # disagrees with the shallow one" without running Stockfish.
 
 
+class _PovScore:
+    """What ``score.pov(colour)`` hands back: centipawns for that side."""
+
+    def __init__(self, cp):
+        self._cp = cp
+
+    def is_mate(self):
+        return False
+
+    def score(self, mate_score=None):
+        return self._cp
+
+
 class _Score:
     def __init__(self, pawns):
         self._pawns = pawns
@@ -56,21 +69,62 @@ class _Score:
     def score(self):
         return int(round(self._pawns * 100))
 
+    def pov(self, colour):
+        cp = int(round(self._pawns * 100))
+        return _PovScore(cp if colour == chess.WHITE else -cp)
+
 
 class _FakeEngine:
-    """Answers from a script keyed by (board FEN, nodes)."""
+    """Answers from a script keyed by (board FEN, nodes).
 
-    def __init__(self, script):
+    A multipv search with root_moves is the gap search (_gap_between): it asks
+    one search to score two named moves so the card can tell whether the move
+    it wants to name is really better. The fake answers it by putting
+    ``gap_cp`` between the two roots, from the MOVER's side, so by default the
+    named move clearly beats the played one and the card keeps its name. A
+    test that cares about the gap passes its own ``gap_cp``.
+    """
+
+    def __init__(self, script, gap_cp=300):
         self.script = script
+        self.gap_cp = gap_cp
+        # `calls` holds the SCORING searches, the ones whose number reaches the
+        # card. The gap search is a third search of the same position for a
+        # different question, so it is counted apart -- otherwise every test
+        # that checks "the before-position was searched once" reads the gap
+        # search as a double payment.
         self.calls = []
+        self.gap_calls = []
 
-    def analyse(self, board, limit):
-        nodes = limit.nodes
-        self.calls.append((board.fen(), nodes))
+    def _scripted(self, board, nodes):
         key = (board.fen(), nodes)
         if key not in self.script:
             key = board.fen()
-        pawns, pv_san = self.script[key]
+        return self.script[key]
+
+    def analyse(self, board, limit, **kwargs):
+        # SimpleEngine.analyse takes `game`, and every search behind a card now
+        # passes a fresh one so the engine starts from an empty table (see
+        # fast_eval_service._fresh_search). A double that refuses the kwarg
+        # raises, the caller swallows it, and the card goes silent -- which
+        # looked like a scoring bug until the signature was read.
+        assert kwargs.get("game") is not None, "the search must ask for a reset"
+
+        nodes = limit.nodes
+        pawns, pv_san = self._scripted(board, nodes)
+
+        roots = kwargs.get("root_moves")
+        if kwargs.get("multipv") and roots:
+            # One info per root, best first, gap_cp apart from the mover's side.
+            self.gap_calls.append((board.fen(), nodes))
+            sign = 1 if board.turn == chess.WHITE else -1
+            out = []
+            for i, move in enumerate(roots):
+                cp = pawns * 100 - sign * i * self.gap_cp
+                out.append({"score": _Score(cp / 100.0), "pv": [move]})
+            return out
+
+        self.calls.append((board.fen(), nodes))
         probe, pv = board.copy(stack=False), []
         for san in pv_san:
             move = probe.parse_san(san)
@@ -590,6 +644,9 @@ def test_pwc2_pass_b_takes_score_line_and_move_from_one_search(engine_script):
     deep_before = [c for c in engine.calls
                    if c == (START, fast_eval_lines.PASS_B_NODES)]
     assert len(deep_before) == 1
+    # The gap search is the third one, and it also searches the position
+    # before -- one search, both roots, so the two numbers can be subtracted.
+    assert engine.gap_calls == [(START, fast_eval_lines.PASS_B_NODES)]
 
 
 def test_pwc2_pass_b_can_discover_the_move_was_best_after_all(engine_script):

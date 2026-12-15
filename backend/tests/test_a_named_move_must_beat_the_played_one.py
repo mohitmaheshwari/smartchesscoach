@@ -74,7 +74,12 @@ class _RootAwareEngine:
         self.fail = fail
         self.root_calls = []
 
-    def analyse(self, board, limit, multipv=None, root_moves=None):
+    def analyse(self, board, limit, multipv=None, root_moves=None, **kwargs):
+        # See fast_eval_service._fresh_search: the gap search asks the engine
+        # to start from an empty table, so the same position cannot get two
+        # different answers depending on who borrowed the engine before.
+        assert kwargs.get("game") is not None, "the gap search must ask for a reset"
+
         if root_moves is None:
             return {"score": _Score(self.plain_cp), "pv": []}
         self.root_calls.append([m.uci() for m in root_moves])
