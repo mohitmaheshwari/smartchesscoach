@@ -139,5 +139,75 @@ def test_a_check_that_is_not_the_front_piece_is_not_this_case():
             "the king takes the other path")
 
 
+# ─── THROUGH THE TWO REAL CALLERS ────────────────────────────────
+#
+# R136 routes services/move_critique._skewer_that_wins through this same
+# prover, from both frames. Which frame a caller is in decides whether the
+# checking branch may fire at all, so both are pinned here.
+
+# White to move. Rb1-a1 gives check down the a-file and skewers the king on
+# a5 to the rook on a8 behind it; Rb2 is a quiet alternative that wins nothing.
+MISSED_BEFORE = "r7/8/8/k7/8/8/7K/1R6 w - - 0 1"
+
+# The tester's Bxh7 again, this time through move_critique: rook h8, bishop
+# h7 in front, pawn h2 far behind. A walked-into frame.
+WALKED_BEFORE = (
+    "r1bqkbnr/pp1p2pp/4pp2/4P3/1p1P4/3B1N2/PPP2PPP/R1BQK2R w - - 0 20")
+
+
+def test_the_critique_names_a_checking_skewer_the_student_missed():
+    """The missed-opportunity frame, end to end through classify_move."""
+    from services.move_critique import classify_move
+
+    board = chess.Board(MISSED_BEFORE)
+    assert board.is_valid()
+    played = board.parse_san("Rb2")
+    best = board.parse_san("Ra1+")
+
+    after_best = board.copy()
+    after_best.push(best)
+    assert after_best.is_check(), "the premise: the best move gives check"
+    assert after_best.turn != board.turn, (
+        "the missed frame puts the side being skewered to move, which is the "
+        "only frame the checking branch may fire in")
+
+    critique = classify_move(board, played, "Rb2", best, "Ra1+", cp_loss=400)
+    assert critique.tactical_pattern_missed == "skewer opportunity"
+    assert "Best had: skewer opportunity" in critique.notes
+
+
+def test_the_walked_into_caller_cannot_reach_the_checking_branch():
+    """The other frame, on the case that started all of this.
+
+    _played_walked_into_something passes `not board_before.turn` as the
+    attacker, and the board it hands over is the one after the student's move
+    -- so the attacker is always the side to move there, and the checking
+    branch is out of reach whatever the position. The ordinary proof runs, and
+    on Bxh7 it still refuses: the answer is Rxh7, and the pawn behind is worth
+    nothing.
+    """
+    from services.move_critique import _skewer_that_wins
+    from services.position_facts import extract_facts
+
+    board = chess.Board(WALKED_BEFORE)
+    assert board.is_valid()
+    played = board.parse_san("Bxh7")
+    best = board.parse_san("Ng5")
+    attacker = not board.turn          # exactly what that caller passes
+
+    after = board.copy()
+    after.push(played)
+    assert after.turn == attacker, (
+        "the walked-into frame always has the attacker to move, so "
+        "`board_after.turn != opponent` is false and the shortcut is unreachable")
+
+    played_facts = extract_facts(board, played, "Bxh7")
+    best_facts = extract_facts(board, best, "Ng5")
+    assert len(played_facts.skewers_on_us) > len(best_facts.skewers_on_us), (
+        "the shape really is there, or this test proves nothing")
+    assert _skewer_that_wins(board, played, played_facts.skewers_on_us,
+                             best_facts.skewers_on_us, attacker) is False
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
