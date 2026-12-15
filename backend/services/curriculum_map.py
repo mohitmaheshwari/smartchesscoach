@@ -349,21 +349,181 @@ def first_steps_student(said: Optional[str]) -> bool:
     return said == NEW_TO_CHESS_ANSWER
 
 
-def offered(idea: Idea, rating: Optional[int], first_steps: bool = False) -> bool:
+def offered(idea: Idea, rating: Optional[int], first_steps: bool = False,
+            needs: Optional[Iterable[str]] = None) -> bool:
     """Whether an idea may reach him at all, on every path: NEW, continue,
     practice, LOOK BACK and the end of a coach game. First Steps:
       a rules class (how the pieces move) only for a student who told us he
       is new to chess (first_steps_student);
-      a thinking habit only up to its ceiling (BASICS_HABITS_HIGH), whatever
-      his objective, a watched topic or a coach game is about.
+      a thinking habit: for that student, up to its ceiling (BASICS_HABITS_HIGH),
+      the beginner path he chose; for everyone else only when his own evidence
+      says he needs it (`needs`, from habit_status), at any rating.
     Every other idea: yes (its own window decides when it is NEW).
     `rating`: the level he is taught at (daily_plan.level_of); None = not
-    known, the ceiling is not checked."""
+    known, the ceiling is not checked. `needs` None: a caller that has not
+    read the evidence keeps the ceiling rule."""
     if idea.family != "basics":
         return True
     if idea.kind == "rules":
         return first_steps
-    return rating is None or rating <= idea.high
+    if first_steps or needs is None:
+        return rating is None or rating <= idea.high
+    return idea.id in set(needs)
+
+
+# --------------------------------------------------------------------------
+# Which habits his own evidence says he needs (Mohit, 15 Dec: "if that's not
+# your weakness, it should not do that, i want you to be very adaptive")
+# --------------------------------------------------------------------------
+# Games: only his last HABIT_RECENT_GAMES analysed games on his own (not
+# with the coach), so a miss from months ago does not decide today. Chances
+# are counted, never misses alone: a habit is needed when he missed more of
+# its chances than he handled, and with fewer than HABIT_MIN_CHANCES chances
+# the games cannot tell yet (the watchlist's rule: absence is not
+# improvement). Both numbers are STARTING PICKS, not measured.
+HABIT_RECENT_GAMES = 10
+HABIT_MIN_CHANCES = 3
+# Habit -> the chance it is counted by. Two are coach memory's own topics,
+# read by its one reader (coaching_relationship.chance_outcome):
+#   loose_pieces  piece_safety = destination_safety_exact, Plan grade
+#                 (detector_quality.py, gap:piece_safety:destination_safety_exact)
+#   threats       opponent_threats = responded_to / ignored_opponent_threat,
+#                 board-proved, NOT graded
+# captures is the free capture alone (tactic_opportunity.free_material,
+# Shadow grade: gap:missed_tactic:free_material), not coach memory's
+# missed_tactic, which also counts forks, skewers and mates: missing a fork
+# is not missing a capture.
+HABIT_CHANCE_TOPIC = {
+    "steps:captures": "free_material",
+    "steps:loose_pieces": "piece_safety",
+    "steps:threats": "opponent_threats",
+}
+# "Checks, captures, threats" puts the three together: needed when one is.
+HABIT_ROUTINE = "steps:before_you_move"
+# Diagnostic idea (diagnostic_reader.IDEAS) -> the habit it is evidence for.
+DIAGNOSTIC_HABIT = {
+    "threat_response": "steps:threats",
+    "piece_safety": "steps:loose_pieces",
+    "opening": "steps:opening_basics",
+}
+# What the evidence says, per habit. Only NEEDS and STARTED are offered;
+# NO_EVIDENCE (no read game and no diagnostic answer) and KEEPS (his
+# evidence shows he does it) are kept apart, though neither is taught.
+HABIT_NEEDS, HABIT_STARTED = "needs", "started"
+HABIT_KEEPS, HABIT_CANNOT_TELL, HABIT_NO_EVIDENCE = "keeps", "cannot_tell", "no_evidence"
+HABIT_OFFERED = (HABIT_NEEDS, HABIT_STARTED)
+
+
+def free_capture_outcome(row: Mapping[str, Any]) -> Optional[str]:
+    """"handled" / "missed" / None for the free capture alone, read like
+    coaching_relationship._tactic_outcome reads every motif: eligible = the
+    chance existed, fires = the move played did not take it."""
+    opp = row.get("tactic_opportunity") or {}
+    fact = opp.get("free_material") if isinstance(opp, Mapping) else None
+    if not isinstance(fact, Mapping) or not fact.get("eligible"):
+        return None
+    return "missed" if fact.get("fires") else "handled"
+
+
+def habit_chances(games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
+                  ) -> Dict[str, Dict[str, int]]:
+    """habit -> {"handled": n, "missed": n}: chances on his own moves in
+    these games, games on his own only (coaching_relationship.independent_game)."""
+    from services.coaching_relationship import chance_outcome, independent_game
+
+    by_id = {str(g.get("game_id")): g for g in games or []}
+    out = {h: {"handled": 0, "missed": 0} for h in HABIT_CHANCE_TOPIC}
+    for row in rows or []:
+        game = by_id.get(str(row.get("game_id")))
+        if not game or not independent_game(game):
+            continue
+        colour = game.get("user_color")
+        if row.get("color") and colour and row.get("color") != colour:
+            continue
+        for habit, topic in HABIT_CHANCE_TOPIC.items():
+            outcome = free_capture_outcome(row) if topic == "free_material" else chance_outcome(topic, row)
+            if outcome in ("handled", "missed"):
+                out[habit][outcome] += 1
+    return out
+
+
+def _games_say(counts: Optional[Mapping[str, int]], games_read: int) -> Optional[str]:
+    if not games_read or counts is None:
+        return None
+    missed, handled = counts.get("missed", 0), counts.get("handled", 0)
+    if missed + handled < HABIT_MIN_CHANCES:
+        return HABIT_CANNOT_TELL
+    return HABIT_NEEDS if missed > handled else HABIT_KEEPS
+
+
+def _diagnostic_says(reading: Mapping[str, Any], habit: str) -> Optional[str]:
+    for idea in reading.get("ideas") or ():
+        if DIAGNOSTIC_HABIT.get(idea.get("key")) != habit:
+            continue
+        if idea.get("weakness"):
+            return HABIT_NEEDS
+        if idea.get("showed") == "alone" and idea.get("sure"):
+            return HABIT_KEEPS
+    return None
+
+
+def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
+                 chances: Mapping[str, Mapping[str, int]], games_read: int,
+                 focus: Iterable[str] = (), diagnostic: Optional[Mapping[str, Any]] = None
+                 ) -> Dict[str, str]:
+    """habit id -> what his own evidence says (HABIT_*), for a student not on
+    the beginner path. In order:
+      started   a class he began and has not passed stays until he passes it
+      then his games (recent chances) and the diagnostic, whichever leads:
+      the diagnostic while fewer than diagnostic_reader.GAMES_LEAD_AT games
+      are read, the games after. The other only fills in when the first
+      cannot tell.
+      no_evidence  no read game and no diagnostic answer.
+    `focus` (his objective and watched topics) is NOT evidence here: the
+    topics fold forks and pins into "captures" (HABIT_FOR_TOPIC), which is how
+    a player above the old ceiling got the captures class (15 Dec). It only
+    words the reason (next_new)."""
+    diagnostic = diagnostic or {}
+    answered = bool(diagnostic.get("answered"))
+    diag_leads = bool(diagnostic.get("leads"))
+    out: Dict[str, str] = {}
+    habits = [i for i in ideas.values() if i.family == "basics" and i.kind == "habit"]
+    for idea in habits:
+        if idea.id == HABIT_ROUTINE:
+            continue
+        st = standings.get(idea.id)
+        if st and st.state in IN_PROGRESS and not st.established:
+            out[idea.id] = HABIT_STARTED
+            continue
+        games = _games_say(chances.get(idea.id), games_read)
+        diag = _diagnostic_says(diagnostic, idea.id)
+        first, second = (diag, games) if diag_leads else (games, diag)
+        said = first if first not in (None, HABIT_CANNOT_TELL) else (second or first)
+        if said:
+            out[idea.id] = said
+        elif not games_read and not answered:
+            out[idea.id] = HABIT_NO_EVIDENCE
+        else:
+            out[idea.id] = HABIT_CANNOT_TELL
+    if HABIT_ROUTINE in ideas:
+        st = standings.get(HABIT_ROUTINE)
+        parts = [out.get(h) for h in HABIT_CHANCE_TOPIC]
+        if st and st.state in IN_PROGRESS and not st.established:
+            out[HABIT_ROUTINE] = HABIT_STARTED
+        elif any(p == HABIT_NEEDS for p in parts):
+            out[HABIT_ROUTINE] = HABIT_NEEDS
+        elif all(p == HABIT_KEEPS for p in parts):
+            out[HABIT_ROUTINE] = HABIT_KEEPS
+        elif all(p == HABIT_NO_EVIDENCE for p in parts):
+            out[HABIT_ROUTINE] = HABIT_NO_EVIDENCE
+        else:
+            out[HABIT_ROUTINE] = HABIT_CANNOT_TELL
+    return out
+
+
+def needed_habits(status: Mapping[str, str]) -> frozenset:
+    """The habits that may be offered to him (offered's `needs`)."""
+    return frozenset(h for h, s in status.items() if s in HABIT_OFFERED)
 
 
 async def said_at_welcome(db, user_id: str) -> Optional[str]:
@@ -383,19 +543,22 @@ def new_to_chess(rating: Optional[int], said: Optional[str]) -> bool:
 # --------------------------------------------------------------------------
 def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int,
               new_to_chess: bool = False, focus: Iterable[str] = (),
-              first_steps: bool = False) -> bool:
+              first_steps: bool = False, needs: Optional[Iterable[str]] = None,
+              missed: Iterable[str] = ()) -> bool:
     """Far below his level and nothing says otherwise: counted as known for
     prerequisites only (never shown to him as something he has done).
 
     First Steps: a class that is not offered to him (offered) is presumed,
     so it is never shown and never holds a ladder idea up. Otherwise the
     rules classes are presumed known once he has a rating."""
-    if idea.family == "basics" and not offered(idea, rating, first_steps or new_to_chess):
+    if idea.family == "basics" and not offered(idea, rating, first_steps or new_to_chess, needs):
         return True
     if standing and standing.state in IN_PROGRESS:
         return False
     if idea.family == "tactic":
-        return idea.high < rating - FLOOR_BELOW
+        # Far below his rating is known, unless his games show he misses it
+        # (`missed`: idea_knowledge.to_teach). Evidence beats the rating.
+        return idea.high < rating - FLOOR_BELOW and idea.id not in set(missed)
     if idea.family == "basics":
         if idea.kind == "rules":
             return not new_to_chess
@@ -404,43 +567,62 @@ def _presumed(idea: Idea, standing: Optional[IdeaStanding], rating: int,
 
 
 def _met(pid: str, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
-         new_to_chess: bool = False, focus: Iterable[str] = (), first_steps: bool = False) -> bool:
+         new_to_chess: bool = False, focus: Iterable[str] = (), first_steps: bool = False,
+         needs: Optional[Iterable[str]] = None, missed: Iterable[str] = ()) -> bool:
     st = standings.get(pid)
     if st and st.established:
         return True
     idea = ideas.get(pid)
-    return idea is not None and _presumed(idea, st, rating, new_to_chess, focus, first_steps)
+    return idea is not None and _presumed(idea, st, rating, new_to_chess, focus, first_steps, needs, missed)
 
 
-def _in_window(idea: Idea, rating: int, focus: Iterable[str] = ()) -> bool:
+def _in_window(idea: Idea, rating: int, focus: Iterable[str] = (), needs: Optional[Iterable[str]] = None,
+               missed: Iterable[str] = (), first_steps: bool = False) -> bool:
     if idea.family == "tactic":
+        if idea.id in set(missed):
+            # A missed idea below his window is still his (no lower bound).
+            return idea.low <= rating + CEILING_ABOVE
         return rating - FLOOR_BELOW <= idea.low <= rating + CEILING_ABOVE
     if idea.family == "basics":
+        if idea.kind == "rules":
+            return True
+        if needs is not None and not first_steps:
+            # Off the beginner path a habit is his when his evidence says so,
+            # at any rating (offered).
+            return idea.id in set(needs)
         # A habit in focus is still bound by its ceiling (offered).
-        return idea.kind == "rules" or idea.low <= rating <= idea.high
+        return idea.low <= rating <= idea.high
     return idea.low <= rating <= idea.high
 
 
 def ready_ideas(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
                 family: Optional[str] = None, skip: Iterable[str] = (),
                 new_to_chess: bool = False, focus: Iterable[str] = (),
-                first_steps: bool = False) -> List[Idea]:
+                first_steps: bool = False, needs: Optional[Iterable[str]] = None,
+                missed: Iterable[str] = ()) -> List[Idea]:
     """Not yet established, prerequisites in place, at his level, teachable.
     `new_to_chess`: he told us so and has no rating. `first_steps`: he told
     us so (first_steps_student); without it, or new_to_chess, no rules class
     is ready. `focus`: the habits his objective or a watched topic is about
-    (habits_in_focus), for the reason only: never past a habit's ceiling."""
+    (habits_in_focus), for the reason only: never past a habit's ceiling.
+    `needs`: the habits his evidence says he needs (needed_habits), or None
+    for the ceiling rule. `missed`: idea ids his games show him missing; a
+    missed tactic is never presumed known, however far below his rating."""
     skip, focus = set(skip), set(focus)
+    needs = None if needs is None else frozenset(needs)
+    missed = frozenset(missed)
     out = []
     for idea in ideas.values():
         if (family and idea.family != family) or idea.id in skip:
             continue
         st = standings.get(idea.id)
-        if not idea.teachable or (st and st.established) or not _in_window(idea, rating, focus):
+        if not idea.teachable or (st and st.established) or \
+                not _in_window(idea, rating, focus, needs, missed, first_steps or new_to_chess):
             continue
-        if _presumed(idea, st, rating, new_to_chess, focus, first_steps):
+        if _presumed(idea, st, rating, new_to_chess, focus, first_steps, needs, missed):
             continue
-        if all(_met(p, ideas, standings, rating, new_to_chess, focus, first_steps) for p in idea.after):
+        if all(_met(p, ideas, standings, rating, new_to_chess, focus, first_steps, needs, missed)
+               for p in idea.after):
             out.append(idea)
     return out
 
@@ -479,7 +661,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
              practice_offered: Iterable[str] = (),
              from_game: Iterable[str] = (),
              today: Optional[date] = None,
-             first_steps: bool = False) -> Optional[Dict[str, Any]]:
+             first_steps: bool = False,
+             needs: Optional[Iterable[str]] = None) -> Optional[Dict[str, Any]]:
     """The next new idea for this player, and why. None only when the map has
     nothing at all for him.
 
@@ -494,20 +677,24 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
     name in his words, for the "focus" reason. `practice_offered`: habit
     ideas whose practice an earlier day's plan already offered (once only:
     skipping it never holds up the next class). `today`: the plan's own day,
-    for counting days (the student's local day, not the server's)."""
+    for counting days (the student's local day, not the server's). `needs`:
+    the habits his evidence says he needs (needed_habits); None keeps the
+    ceiling rule. `missed` also stops a tactic far below him being presumed
+    known (ready_ideas)."""
     opening_ideas = opening_ideas or {}
     missed_set = set(missed)
     focus = frozenset(focus)
     for family in family_order:
-        picked = _continue(ideas, standings, rating, family, first_steps or new_to_chess)
+        picked = _continue(ideas, standings, rating, family, first_steps or new_to_chess, needs)
         if picked:
             return picked
         if family == "basics":
             picked = _practice(ideas, standings, now, set(practice_offered), today, rating,
-                               first_steps or new_to_chess)
+                               first_steps or new_to_chess, needs)
             if picked:
                 return picked
-        ready = ready_ideas(ideas, standings, rating, family, skip, new_to_chess, focus, first_steps)
+        ready = ready_ideas(ideas, standings, rating, family, skip, new_to_chess, focus, first_steps,
+                            needs, missed_set)
         if not ready:
             continue
         ranked = sorted((_reason(i, ideas, standings, now, opening_ideas, missed_set, focus, objective,
@@ -546,12 +733,13 @@ def _reason(idea: Idea, ideas: Mapping[str, Idea], standings: Mapping[str, IdeaS
 
 
 def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], rating: int,
-              family: str, first_steps: bool = False) -> Optional[Dict[str, Any]]:
+              family: str, first_steps: bool = False,
+              needs: Optional[Iterable[str]] = None) -> Optional[Dict[str, Any]]:
     """Stay with an idea he has started and not yet done alone. Stuck for
     STALL_DAYS: step back to a prerequisite he lacks, else change the method."""
     started = [(st.last_practised, ideas[i]) for i, st in standings.items()
                if i in ideas and ideas[i].family == family and ideas[i].teachable
-               and offered(ideas[i], rating, first_steps)
+               and offered(ideas[i], rating, first_steps, needs)
                and st.state in IN_PROGRESS and st.last_practised is not None]
     if not started:
         return None
@@ -569,7 +757,7 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
 
 def _practice(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
               offered_before: set, today: Optional[date] = None, rating: Optional[int] = None,
-              first_steps: bool = False) -> Optional[Dict[str, Any]]:
+              first_steps: bool = False, needs: Optional[Iterable[str]] = None) -> Optional[Dict[str, Any]]:
     """The thinking habit he passed most recently, on an earlier day within
     PRACTICE_DAYS, never practised and never offered: three positions from
     real games before the next class (habit_positions.PRACTICE_COUNT)."""
@@ -581,7 +769,7 @@ def _practice(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
     today = today or now.date()
     due = [(st.established_at, ideas[i]) for i, st in standings.items()
            if i in ideas and ideas[i].family == "basics" and st.established_at is not None
-           and offered(ideas[i], rating, first_steps)
+           and offered(ideas[i], rating, first_steps, needs)
            and not st.practised and i not in offered_before
            and 1 <= (today - st.established_at.date()).days <= PRACTICE_DAYS
            and hp.has_positions(i.split(":", 1)[1])]
@@ -638,16 +826,18 @@ def look_back_due_date(standing: IdeaStanding, done: Sequence[date]) -> Optional
     return max(planned, done[-1] + timedelta(days=LOOK_BACK_DAYS[n] - LOOK_BACK_DAYS[n - 1]))
 
 
-def _looked_back(idea: Optional[Idea], rating: Optional[int], first_steps: bool) -> bool:
+def _looked_back(idea: Optional[Idea], rating: Optional[int], first_steps: bool,
+                 needs: Optional[Iterable[str]] = None) -> bool:
     """A curriculum idea with a look back of its own, while it is offered to
     him (offered)."""
     return bool(idea and idea.family in LOOKED_BACK and idea.lookable
-                and offered(idea, rating, first_steps))
+                and offered(idea, rating, first_steps, needs))
 
 
 def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
                   looks: Mapping[str, Sequence[date]], today: date,
-                  rating: Optional[int] = None, first_steps: bool = False) -> Optional[Dict[str, Any]]:
+                  rating: Optional[int] = None, first_steps: bool = False,
+                  needs: Optional[Iterable[str]] = None) -> Optional[Dict[str, Any]]:
     """The idea to look back at today, or None. `looks`: idea id -> days its
     earlier look backs were done. An idea that slipped on a fresh position
     comes back first; then the most overdue of the 3- and 10-day checks.
@@ -658,7 +848,7 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
     due = []
     for iid, st in standings.items():
         idea = ideas.get(iid)
-        if not _looked_back(idea, rating, first_steps):
+        if not _looked_back(idea, rating, first_steps, needs):
             continue
         done = looks.get(iid) or ()
         if done and max(done) == today:
@@ -679,12 +869,13 @@ def due_look_back(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStandin
 
 def all_due_topics(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
                    looks: Mapping[str, Sequence[date]], today: date,
-                   rating: Optional[int] = None, first_steps: bool = False) -> List[str]:
+                   rating: Optional[int] = None, first_steps: bool = False,
+                   needs: Optional[Iterable[str]] = None) -> List[str]:
     """Every "lesson:..." topic whose look back is owed today, by
     look_back_due_date (the day card shows one of them a day)."""
     out = []
     for iid, st in standings.items():
-        if not _looked_back(ideas.get(iid), rating, first_steps):
+        if not _looked_back(ideas.get(iid), rating, first_steps, needs):
             continue
         done = looks.get(iid) or ()
         if done and max(done) == today:
@@ -717,7 +908,11 @@ async def lesson_look_backs_due(db, user_id: str, tz_name: Optional[str] = None)
                                            {"_id": 0, "day": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
     first_steps = first_steps_student(await said_at_welcome(db, user_id))
     level = await dp.student_level(db, user_id)
-    return set(all_due_topics(curriculum_map(), standings, dp.look_back_days(history), day, level, first_steps))
+    # Off the beginner path a habit is looked back at only while his own
+    # evidence says he needs it, as on the day card.
+    needs = None if first_steps else (await dp.habit_needs(db, user_id, standings))[0]
+    return set(all_due_topics(curriculum_map(), standings, dp.look_back_days(history), day, level, first_steps,
+                              needs))
 
 
 async def lesson_look_back_due(db, user_id: str, topic_key: str) -> Optional[date]:
@@ -729,15 +924,16 @@ async def lesson_look_back_due(db, user_id: str, topic_key: str) -> Optional[dat
     idea_id = str(topic_key or "")[len("lesson:"):] if str(topic_key or "").startswith("lesson:") else ""
     if idea_id not in curriculum_map():
         return None
-    if curriculum_map()[idea_id].family == "basics" and not offered(
-            curriculum_map()[idea_id], await dp.student_level(db, user_id),
-            first_steps_student(await said_at_welcome(db, user_id))):
-        return None
+    first_steps = first_steps_student(await said_at_welcome(db, user_id))
     rec = await dp._idea_record(db, user_id, await dp._his_games(db, user_id))
     standings = await load_standings(db, user_id, rec)
     st = standings.get(idea_id)
     if st is None:
         return None
+    if curriculum_map()[idea_id].family == "basics":
+        needs = None if first_steps else (await dp.habit_needs(db, user_id, standings))[0]
+        if not offered(curriculum_map()[idea_id], await dp.student_level(db, user_id), first_steps, needs):
+            return None
     history = await db[dp.COLLECTION].find({"user_id": user_id}, {"_id": 0, "day": 1, "tasks": 1}) \
         .sort("day", -1).limit(60).to_list(None)
     return look_back_due_date(st, dp.look_back_days(history).get(idea_id) or ())
