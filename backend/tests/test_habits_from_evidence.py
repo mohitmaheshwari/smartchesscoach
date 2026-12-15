@@ -133,6 +133,20 @@ def test_a_missed_fork_is_not_a_missed_capture():
     assert cm.habit_chances(games, rows)["steps:captures"] == counts(0, 0)
 
 
+def test_a_skipped_free_capture_is_a_miss_only_when_it_cost_something():
+    games = [{"game_id": "g1", "platform": "lichess", "user_color": "white"}]
+    skip = {"game_id": "g1", "color": "white",
+            "tactic_opportunity": {"free_material": {"eligible": True, "fires": True}}}
+    rows = [
+        {**skip, "execution_quality": "mistake", "cp_loss": 200},   # cost a lot: missed
+        {**skip, "execution_quality": "good", "cp_loss": 20},       # did as well: handled
+        {**skip, "cp_loss": 0},                                     # no engine grade: cannot tell
+        {"game_id": "g1", "color": "white", "execution_quality": "best", "cp_loss": 0,
+         "tactic_opportunity": {"free_material": {"eligible": True, "fires": False}}},  # took it
+    ]
+    assert cm.habit_chances(games, rows)["steps:captures"] == counts(1, 2)
+
+
 def test_loose_pieces_count_only_moves_that_had_the_chance():
     rows = [{"game_id": "g1", "color": "white", "destination_safety_exact": {"eligible": False, "outcome": "miss"}},
             {"game_id": "g1", "color": "white", "destination_safety_exact": {"eligible": True, "outcome": "miss"}}]
