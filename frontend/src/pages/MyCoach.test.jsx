@@ -17,7 +17,7 @@ jest.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
 }), { virtual: true });
 
-import MyCoach, { stepsOf, withFrom } from "./MyCoach";
+import MyCoach, { stepsOf, tabWord, withFrom } from "./MyCoach";
 
 const PAGE = {
   conversation: { id: "talk-1", turns: [] },
@@ -37,9 +37,16 @@ test("the url gets the way back, after any query", () => {
   expect(withFrom("/a#b")).toBe("/a?from=my-coach#b");
 });
 
-test("lead steps come first", () => {
-  const today = { activities: [{ id: "a", lead: false }, { id: "b", lead: true }] };
-  expect(stepsOf(today).map((s) => s.id)).toEqual(["b", "a"]);
+test("the tabs use the brief's names", () => {
+  expect(["reflect", "fix", "new", "look_back", "play"].map((slot) => tabWord({ slot })))
+    .toEqual(["Reflect", "Practice", "Learn", "Look back", "Apply"]);
+  expect(tabWord({ slot: "fix", anchor: "coach-message", label: "Reflect and fix" })).toBe("Reflect");
+});
+
+test("steps follow the day's order, Apply last", () => {
+  const today = { activities: [{ id: "a", slot: "play", lead: true }, { id: "b", slot: "new", lead: false },
+                               { id: "t", slot: "fix", anchor: "coach-message" }, { id: "l", slot: "look_back" }] };
+  expect(stepsOf(today).map((s) => s.id)).toEqual(["t", "b", "l", "a"]);
 });
 
 describe("the page", () => {
@@ -77,6 +84,16 @@ describe("the page", () => {
     expect(talk.getAttribute("data-surface")).toBe("my_coach");
     expect(talk.getAttribute("data-path")).toBe("/home-2/talk/answer");
     expect(byId("my-coach-reflect").className).not.toContain("hidden");
+    // The picture: named tabs, the count, and no lesson line when none is sent.
+    expect(byId("my-coach-tab-fix").textContent).toBe("Reflect");
+    expect(byId("my-coach-tab-new").textContent).toBe("Learn");
+    expect(byId("my-coach-count").textContent).toBe("1 of 3");
+    expect(byId("my-coach-lesson")).toBeNull();
+  });
+
+  test("the header names today's lesson", async () => {
+    await open(200, { ...PAGE, strip: { working_on: "leaving a piece where it can be taken" } });
+    expect(byId("my-coach-lesson").textContent).toBe("Today’s lesson · Leaving a piece where it can be taken");
   });
 
   test("next shows the step's card, and Open goes there with the way back and a tick", async () => {

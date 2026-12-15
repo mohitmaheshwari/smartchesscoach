@@ -65,12 +65,19 @@ export function withFrom(url) {
   return hash !== undefined ? `${joined}#${hash}` : joined;
 }
 
-/** Today's steps in order: the lead activities, then the rest. */
+/* The day's order (brief, section 5): reflect, then the new idea and the
+   practice, a look back, and Apply last, because Apply uses what came
+   before. The talk is Reflect whatever slot it sits in. */
+const DAY_ORDER = ["reflect", "new", "fix", "look_back", "play"];
+
+/** Today's steps in the day's order; rows of one slot keep the server's order. */
 export function stepsOf(today) {
   const all = today?.activities || [];
-  const marked = all.some((a) => "lead" in a);
-  if (!marked) return all;
-  return [...all.filter((a) => a.lead), ...all.filter((a) => !a.lead)];
+  const rank = (a) => {
+    const i = DAY_ORDER.indexOf(a.anchor ? "reflect" : a.slot);
+    return i < 0 ? DAY_ORDER.length : i;
+  };
+  return all.map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(([a]) => a);
 }
 
 const keyOf = (a) => a?.id || a?.slot || "";
@@ -89,17 +96,76 @@ function useWide() {
   return wide;
 }
 
-function Progress({ steps, at, onPick, isDone }) {
+/* The day's activities by the names the brief gives them (section 46),
+   from the row's slot: the server's labels stay what Home 3 shows. */
+const TAB_WORDS = { reflect: "Reflect", fix: "Practice", new: "Learn", look_back: "Look back", play: "Apply" };
+// The talk is always Reflect, whatever slot it sits in ("Reflect and fix").
+export const tabWord = (s) => (s?.anchor ? "Reflect" : TAB_WORDS[s?.slot] || s?.label || "");
+
+/** Mohit's picture (ref_my_coach_desktop.png): the coach, today's lesson and
+    where we are; one bar segment and one named tab per activity. */
+function SessionHeader({ steps, at, lesson, onPick, isDone, today, onSize }) {
+  const step = at !== null ? steps[at] : null;
   return (
-    <ol className="mt-4 flex items-center gap-2" aria-label="Today's steps" data-testid="my-coach-progress">
-      {steps.map((s, i) => (
-        <li key={keyOf(s) || i}>
-          <button type="button" onClick={() => onPick(i)} aria-current={i === at ? "step" : undefined}
-            aria-label={`${i + 1}. ${s.label || ""}${isDone(s) ? ", done" : ""}`}
-            className={`block h-2 rounded-full transition-all ${i === at ? "w-8 bg-primary" : isDone(s) ? "w-4 bg-emerald-500/70" : "w-4 bg-muted-foreground/25 hover:bg-muted-foreground/40"}`} />
-        </li>
-      ))}
-    </ol>
+    <header data-testid="my-coach-header">
+      <div className="flex items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-muted">
+          <img src="/chessguru-logo.svg" alt="" className="h-6 w-6" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="font-heading text-title font-semibold leading-tight text-foreground">My Coach</h1>
+          {lesson && (
+            <p className="mt-0.5 text-note text-muted-foreground" data-testid="my-coach-lesson">
+              Today{"’"}s lesson {"·"} {lesson.charAt(0).toUpperCase() + lesson.slice(1)}
+            </p>
+          )}
+        </div>
+        {step && (
+          <p className="shrink-0 pt-1 text-note text-muted-foreground" data-testid="my-coach-count">
+            {at + 1} of {steps.length}
+          </p>
+        )}
+      </div>
+      {/* For a screen reader, and for the proof scripts: where we are. */}
+      {step && (
+        <p className="sr-only" aria-live="polite" data-testid="my-coach-step-label">
+          {tabWord(step)} {at + 1} of {steps.length}
+        </p>
+      )}
+
+      {steps.length > 1 && (
+        <ol className="mt-4 flex gap-1.5" aria-hidden="true" data-testid="my-coach-progress">
+          {steps.map((s, i) => (
+            <li key={keyOf(s) || i}
+              className={`h-1 flex-1 rounded-full ${i === at || isDone(s) ? "bg-primary" : "bg-border"}`} />
+          ))}
+        </ol>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <nav aria-label="Today's activities" className="-mx-1 flex flex-wrap gap-1">
+          {steps.map((s, i) => (
+            <button key={keyOf(s) || i} type="button" onClick={() => onPick(i)}
+              aria-current={i === at ? "step" : undefined} data-testid={`my-coach-tab-${s.slot}`}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-note transition-colors ${
+                i === at ? "bg-muted font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground"}`}>
+              {isDone(s) && i !== at && <CheckCircle2 className="h-3.5 w-3.5 text-primary" aria-label="done" />}
+              {tabWord(s)}
+            </button>
+          ))}
+        </nav>
+        {today?.sizes?.length > 0 && (
+          <div className="flex items-center gap-1 text-meta text-muted-foreground" data-testid="my-coach-size">
+            {today.sizes.map((z) => (
+              <button key={z} type="button" onClick={() => onSize(z)} aria-pressed={z === today.size}
+                className={`min-h-[32px] rounded-full px-2.5 ${z === today.size ? "font-semibold text-foreground underline underline-offset-4" : "hover:text-foreground"}`}>
+                {SIZE_WORDS[z] || z}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </header>
   );
 }
 
@@ -116,7 +182,8 @@ function Card({ task, onOpen }) {
   };
   const canOpen = (task.action === "play_position" && task.position) || (task.url && task.action !== "games");
   return (
-    <section className="rounded-panel border border-border/70 bg-card p-6 shadow-e2 md:p-8" data-testid={`my-coach-card-${task.slot}`}>
+    // Flat inside the session card: the brief asks for no nested cards.
+    <section className="py-1" data-testid={`my-coach-card-${task.slot}`}>
       <p className="font-heading text-title font-semibold leading-snug text-foreground">{task.title}</p>
       {task.text && <p className="mt-3 text-body text-muted-foreground">{task.text}</p>}
       {task.done && (
@@ -246,29 +313,14 @@ export default function MyCoach({ user }) {
   return (
     <Layout user={user}>
       <div className="cg-page experience-page" data-testid="my-coach">
-        <div className="mx-auto max-w-[76rem]">
-          <header className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="cg-eyebrow">My Coach</p>
-              {step && (
-                <p className="mt-1 font-heading text-lead font-semibold text-foreground" data-testid="my-coach-step-label">
-                  {onTalk ? "Reflect" : step.label}
-                  <span className="ml-2 font-normal text-muted-foreground">{at + 1} of {steps.length}</span>
-                </p>
-              )}
-              {steps.length > 1 && <Progress steps={steps} at={at} onPick={(i) => go(i)} isDone={isDone} />}
-            </div>
-            {today?.sizes?.length > 0 && (
-              <div className="flex items-center gap-1 text-meta text-muted-foreground" data-testid="my-coach-size">
-                {today.sizes.map((s) => (
-                  <button key={s} type="button" onClick={() => onSize(s)} aria-pressed={s === today.size}
-                    className={`min-h-[36px] rounded-full px-3 ${s === today.size ? "bg-muted font-semibold text-foreground" : "hover:text-foreground"}`}>
-                    {SIZE_WORDS[s] || s}
-                  </button>
-                ))}
-              </div>
-            )}
-          </header>
+        <div className="mx-auto max-w-[76rem] rounded-[16px] border border-border/80 bg-card p-5 shadow-e1 md:p-6">
+          {state === "ready" && steps.length > 0 && (
+            <SessionHeader steps={steps} at={at} lesson={data?.strip?.working_on} onPick={(i) => go(i)}
+              isDone={isDone} today={today} onSize={onSize} />
+          )}
+          {!(state === "ready" && steps.length > 0) && (
+            <h1 className="font-heading text-title font-semibold text-foreground">My Coach</h1>
+          )}
 
           {state === "loading" && <p className="mt-10 text-body text-muted-foreground">Getting your coach{"…"}</p>}
           {state === "failed" && (
@@ -286,7 +338,7 @@ export default function MyCoach({ user }) {
           )}
 
           {state === "ready" && steps.length > 0 && (
-            <div className="mt-8">
+            <div className="mt-6 border-t border-border/60 pt-6">
               {/* The talk stays mounted while other steps show, so going back
                   to it keeps what was said, and the coach memory hears "seen"
                   only once it is really on screen. */}
@@ -306,13 +358,11 @@ export default function MyCoach({ user }) {
                 <div className="max-w-[44rem]"><Card task={{ ...step, done: isDone(step) }} onOpen={onOpen} /></div>
               )}
 
-              <nav className="mt-10 flex items-center justify-between gap-4 border-t border-border/60 pt-5" aria-label="Steps">
-                {at > 0 ? (
-                  <button type="button" onClick={() => go(at - 1)} data-testid="my-coach-previous"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-control px-3 text-note font-medium text-muted-foreground hover:text-foreground">
-                    <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous
-                  </button>
-                ) : <span />}
+              <nav className="mt-8 flex items-center justify-between gap-4" aria-label="Steps">
+                <button type="button" onClick={() => go(at - 1)} disabled={!(at > 0)} data-testid="my-coach-previous"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border px-4 text-note font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50 disabled:hover:text-muted-foreground">
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous
+                </button>
                 {!last ? (
                   <button type="button" data-testid="my-coach-next"
                     onClick={() => {
@@ -320,7 +370,7 @@ export default function MyCoach({ user }) {
                       // The talk is finished once he has answered in it.
                       go(at + 1, onTalk && talked ? keyOf(step) : undefined);
                     }}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-control border border-border px-5 text-note font-semibold text-foreground transition-colors hover:border-primary hover:text-primary">
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-foreground px-5 text-note font-semibold text-background transition-opacity hover:opacity-90">
                     Next activity <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 ) : (
