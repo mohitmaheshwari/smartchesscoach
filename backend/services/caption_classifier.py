@@ -127,8 +127,10 @@ def _classify_tier(variant_key: str, file_name: str) -> str:
     mid_pairs = {
         ("R_PROMOTED_basic_mistake.json", "with_winning_position"),
         ("R_PROMOTED_basic_mistake.json", "with_losing_position"),
+        ("R_PROMOTED_basic_mistake.json", "with_losing_position_mistake"),
         ("R12_blunder.json", "user_winning_position"),
         ("R12_blunder.json", "user_losing_position"),
+        ("R12_blunder.json", "user_losing_position_mistake"),
     }
     if (file_name, variant_key) in mid_pairs:
         return "MID"

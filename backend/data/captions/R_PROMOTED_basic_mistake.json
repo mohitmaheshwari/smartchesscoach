@@ -140,6 +140,17 @@
       "when": {
         "user_is_losing": true,
         "walked_into_mate": "absent",
+        "severity_practical": "mistake",
+        "cp_loss": {
+          "lt": 250
+        }
+      },
+      "variant": "with_losing_position_mistake"
+    },
+    {
+      "when": {
+        "user_is_losing": true,
+        "walked_into_mate": "absent",
         "cp_loss": {
           "lt": 250
         }
@@ -168,6 +179,7 @@
     "with_blocked_pawn": "{move_san} {severity_phrase} — it blocks your {blocked_pawn_file}-pawn from advancing to {blocked_pawn_square}. {best_move} was better.",
     "with_curriculum_deviation": "{move_san} {severity_phrase}. {curriculum_deviation_clause}",
     "with_winning_position": "{move_san} keeps you winning, but it was not the best move. {best_move} would have made things harder for your opponent.",
-    "with_losing_position": "{move_san} doesn't change much here. {best_move} would have made things harder for your opponent."
+    "with_losing_position": "{move_san} doesn't change much here. {best_move} would have made things harder for your opponent.",
+    "with_losing_position_mistake": "{move_san} was a mistake, though you were already losing. {best_move} would have made things harder for your opponent."
   }
 }

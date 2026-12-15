@@ -7889,6 +7889,11 @@ def describe_line_steps(fen_before, first_san, line, max_steps=8, mover_is_user=
             text = f"{word} takes back on {square}."
         elif is_capture and victim is not None:
             text = f"{word} takes the {chess.piece_name(victim.piece_type)} on {square}."
+            # The reason, when the board proves one (tester R141: "Bishop
+            # takes the rook on f7." said what, never why).
+            if (victim.piece_type != chess.PAWN and not after.is_check()
+                    and not any(m.to_square == move.to_square for m in after.legal_moves)):
+                text = text[:-1] + ", and nothing can take it back."
         elif is_capture:
             text = f"{word} takes on {square}."
         elif after.is_check():

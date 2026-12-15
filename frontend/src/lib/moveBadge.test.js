@@ -200,3 +200,23 @@ describe("badgeDetail", () => {
     expect(badgeDetail({ label: "Endgame", subtype_short: "endgame" })).toBe("");
   });
 });
+
+describe("the move list shows the card's grade (tester, R141)", () => {
+  const { moveListTier } = require("./moveBadge");
+  test("20.hxg4: graded mistake, practical good -> no mark, like the Good badge", () => {
+    const m = { is_user_move: true, move_san: "hxg4", severity: "mistake",
+      severity_canonical: "mistake", severity_practical: "good",
+      narrative: "hxg4 keeps you winning, but it was not the best move. Bf7+ was better." };
+    expect(resolveBadgeTier(m)).toBe("good");
+    expect(moveListTier(m)).toBe(null);
+  });
+  test("21.b4: the caption's word is inaccuracy -> ?! not ?", () => {
+    const m = { is_user_move: true, move_san: "b4", severity: "mistake",
+      severity_practical: "inaccuracy", caption_severity_word: "inaccuracy",
+      narrative: "You played b4; Qe2 was the stronger move here." };
+    expect(moveListTier(m)).toBe("inaccuracy");
+  });
+  test("a serious move still reads as a mistake", () => {
+    expect(moveListTier({ is_user_move: true, move_san: "Qd2", severity: "serious" })).toBe("mistake");
+  });
+});

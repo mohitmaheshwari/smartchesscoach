@@ -12,7 +12,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import { ownStepSentence } from "../lib/ownStep";
-import { badgeDetail, badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
+import { badgeDetail, badgesForCard, moveListTier, resolveBadgeTier } from "../lib/moveBadge";
 import { thoughtReasons } from "../lib/thoughtReasons";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
@@ -3560,21 +3560,22 @@ const MoveListV5 = ({ decryptionData, currentMoveIndex, onMoveClick, follow = fa
   const moveClass = (m, idx) => {
     if (currentMoveIndex === idx) return 'bg-emerald-500/30 text-gray-900 dark:text-zinc-100 ring-1 ring-emerald-500/50';
     
-    const severity = m.severity || 'good';
-    if (severity === 'blunder') return 'text-red-400 bg-red-500/10 hover:bg-red-500/20';
-    if (severity === 'mistake' || severity === 'serious') return 'text-red-400 hover:bg-red-500/10';
-    if (severity === 'inaccuracy') return 'text-orange-400 hover:bg-orange-500/10';
-    if (m.is_best_move) return 'text-emerald-400 hover:bg-emerald-500/10';
+    // The card's own badge grade, so list and card never disagree.
+    const tier = moveListTier(m);
+    if (tier === 'blunder') return 'text-red-400 bg-red-500/10 hover:bg-red-500/20';
+    if (tier === 'mistake') return 'text-red-400 hover:bg-red-500/10';
+    if (tier === 'inaccuracy') return 'text-orange-400 hover:bg-orange-500/10';
+    if (tier === 'best') return 'text-emerald-400 hover:bg-emerald-500/10';
     if (!m.is_user_move) return 'text-gray-500 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-white/10';
     return 'text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-white/10';
   };
   
   const indicator = (m) => {
-    const severity = m.severity || 'good';
-    if (severity === 'blunder') return <span className="text-red-400 ml-0.5">??</span>;
-    if (severity === 'mistake' || severity === 'serious') return <span className="text-red-400 ml-0.5">?</span>;
-    if (severity === 'inaccuracy') return <span className="text-orange-400 ml-0.5">?!</span>;
-    if (m.is_best_move) return <span className="text-emerald-400 ml-0.5">!</span>;
+    const tier = moveListTier(m);
+    if (tier === 'blunder') return <span className="text-red-400 ml-0.5">??</span>;
+    if (tier === 'mistake') return <span className="text-red-400 ml-0.5">?</span>;
+    if (tier === 'inaccuracy') return <span className="text-orange-400 ml-0.5">?!</span>;
+    if (tier === 'best') return <span className="text-emerald-400 ml-0.5">!</span>;
     return null;
   };
 
