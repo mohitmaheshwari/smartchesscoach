@@ -1262,6 +1262,42 @@ async def submit_coach_feedback(
 
 
 
+COACH_MOVING_TEXT = "Your coach is still choosing a move. One moment."
+
+
+async def _coach_is_moving_answer(session_doc: Dict[str, Any], move: str):
+    """The answer to a student move sent while the coach still owes its reply.
+
+    Tester, 2026-12-14, game 40f8b01f: a deploy killed the reply to 6.c3. The page
+    gave up waiting after a minute and said "Your turn", and every move after that
+    hit a board where Black was to move: IllegalMoveError, a 500, the move "ignored"
+    -- and nothing restarted the coach, because only GET /state did that. Now the
+    move routes restart it too and say the coach is moving (409, `coach_moving`), so
+    the page goes back to waiting instead of the game dying. The student's move
+    that the coach owes a reply to is already stored and is the one answered.
+
+    None when the coach owes nothing: the move goes on as before.
+    """
+    from fastapi.responses import JSONResponse
+    from services import coach_turn_recovery as recovery
+
+    reason = recovery.coach_owes_a_move(session_doc)
+    if not reason or reason.startswith("not resumable"):
+        return None
+    await _resume_the_coachs_turn_if_owed(session_doc)
+    history = session_doc.get("move_history") or []
+    last = history[-1] if history else {}
+    return JSONResponse(status_code=409, content={
+        "detail": COACH_MOVING_TEXT,
+        "coach_moving": True,
+        "awaiting_coach": True,
+        # A resend of the move already stored is not lost: it is the move the
+        # coach is answering.
+        "user_move_recorded": (last or {}).get("move") == move,
+        "current_fen": session_doc.get("current_fen"),
+    })
+
+
 async def _resume_the_coachs_turn_if_owed(session_doc: Dict[str, Any]) -> bool:
     """Re-queue the coach's reply when a restart lost the task that owed it.
 
@@ -2820,6 +2856,9 @@ async def confirm_risky_move(
         raise HTTPException(status_code=404, detail="Session not found")
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
+    coach_moving = await _coach_is_moving_answer(session_doc, move)
+    if coach_moving is not None:
+        return coach_moving
 
     time_spent = request.get("time_spent", 0)
     try:
@@ -9084,6 +9123,9 @@ async def make_coach_play_move(
         raise HTTPException(status_code=404, detail="Session not found")
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
+    coach_moving = await _coach_is_moving_answer(session_doc, move)
+    if coach_moving is not None:
+        return coach_moving
 
     # Store context - ensure FEN is never null
     fen_before = session_doc.get("current_fen")
