@@ -1073,9 +1073,51 @@ async def tick(db, user_id: str, task_id: str, tz_name: Optional[str], now: Opti
     if task.get("step_key") and task.get("plan_action"):
         await pcf.record_activity(db, user_id, task["step_key"], task["plan_action"], task.get("ref") or "", now=now)
     if not task.get("done_at"):
-        await db[COLLECTION].update_one({"user_id": user_id, "day": day, "tasks.id": task_id},
-                                        {"$set": {"tasks.$.done_at": now}})
+        # Only a task not yet done is matched, so a retry or a second tab
+        # cannot move the time it was first done.
+        await db[COLLECTION].update_one(
+            {"user_id": user_id, "day": day,
+             "tasks": {"$elemMatch": {"id": task_id, "done_at": None}}},
+            {"$set": {"tasks.$.done_at": now}})
     return True
+
+
+SESSION_TALK = "talk"          # home_three.activities: the conversation's row
+
+
+async def set_session(db, user_id: str, activity: str, tz_name: Optional[str],
+                      step: Optional[str] = None, done: Optional[str] = None,
+                      now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Where the student is in today's session (My Coach, scope piece 4).
+
+    On the day plan's own document, so there is no new store:
+    `session: {activity, step, done[], at}`. `done` is a set: the same step
+    finished twice is in it once. Only today's task ids and the talk are
+    accepted. None when there is no plan for today or the id is not in it."""
+    now = now or datetime.now(timezone.utc)
+    day = local_day(now, zone(tz_name)).isoformat()
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day}, {"_id": 0, "tasks.id": 1})
+    if not doc:
+        return None
+    known = {t.get("id") for t in doc.get("tasks") or [] if t.get("id")} | {SESSION_TALK}
+    if activity not in known or (done and done not in known):
+        return None
+    update: Dict[str, Any] = {"$set": {"session.activity": activity, "session.at": now}}
+    if step:
+        update["$set"]["session.step"] = str(step)[:60]
+    else:
+        update["$unset"] = {"session.step": ""}
+    if done:
+        update["$addToSet"] = {"session.done": done}
+    await db[COLLECTION].update_one({"user_id": user_id, "day": day}, update)
+    return await session_of(db, user_id, day)
+
+
+async def session_of(db, user_id: str, day: str) -> Dict[str, Any]:
+    """Today's session as the page reads it: one indexed read."""
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day}, {"_id": 0, "session": 1})
+    s = (doc or {}).get("session") or {}
+    return {"activity": s.get("activity"), "step": s.get("step"), "done": list(s.get("done") or [])}
 
 
 async def set_size(db, user_id: str, size: str, tz_name: Optional[str], now: Optional[datetime] = None) -> bool:

@@ -57,9 +57,12 @@ describe("the page", () => {
   });
   afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-  const open = async (status = 200) => {
+  const open = async (status = 200, page = PAGE) => {
     global.fetch = jest.fn((url, opts) => Promise.resolve({
-      ok: status === 200, status, json: () => Promise.resolve(PAGE),
+      ok: status === 200, status,
+      json: () => Promise.resolve(url === "/api/my-coach/session"
+        ? { session: { activity: JSON.parse(opts.body).activity, done: [JSON.parse(opts.body).done].filter(Boolean) } }
+        : page),
     }));
     await act(async () => { root.render(<MyCoach user={{}} />); });
   };
@@ -85,14 +88,41 @@ describe("the page", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/learn/x?from=my-coach");
     const tick = global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick");
     expect(JSON.parse(tick[1].body).task_id).toBe("n1");
-    expect(sessionStorage.getItem("my_coach_at")).toBe("n1");
+    // Where he is goes to the server: first the step, then the step done.
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said[0]).toMatchObject({ activity: "n1" });
+    expect(said[0].done).toBeUndefined();
+    expect(said[1]).toMatchObject({ activity: "n1", done: "n1" });
   });
 
-  test("coming back starts where the student left", async () => {
-    sessionStorage.setItem("my_coach_at", "l1");
-    await open();
+  test("coming back starts where the server says the student left", async () => {
+    await open(200, { ...PAGE, session: { activity: "l1", done: ["talk", "n1"] } });
     expect(byId("my-coach-step-label").textContent).toContain("3 of 3");
     expect(byId("my-coach-last")).toBeTruthy();
+  });
+
+  test("with no session, the first step not done", async () => {
+    await open(200, { ...PAGE, session: { activity: null, done: ["talk"] } });
+    expect(byId("my-coach-step-label").textContent).toContain("2 of 3");
+  });
+
+  test("leaving the talk unanswered does not mark it done", async () => {
+    await open();
+    await act(async () => { byId("my-coach-next").click(); });
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said).toEqual([expect.objectContaining({ activity: "n1" })]);
+    expect(said[0].done).toBeUndefined();
+  });
+
+  test("leaving a talk he answered marks it done", async () => {
+    const answered = { ...PAGE, conversation: { id: "talk-1", turns: [{ id: "s1q:you", kind: "student", said: "x" }] } };
+    await open(200, answered);
+    await act(async () => { byId("my-coach-next").click(); });
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said[0]).toMatchObject({ activity: "n1", done: "talk" });
   });
 
   test("outside the gate it says there is nothing here", async () => {

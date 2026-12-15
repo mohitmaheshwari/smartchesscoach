@@ -8,6 +8,11 @@ import { API } from "@/App";
 import { isOpeningPractice, OPENING_PRACTICE_LEDE } from "@/lib/openingPractice";
 import { readCoachAccess } from "@/lib/coachPlayAccess";
 
+/** Opened from a My Coach step (?from=my-coach). */
+const fromMyCoach = () => typeof window !== "undefined"
+  && new URLSearchParams(window.location.search).get("from") === "my-coach";
+
+
 
 const ModeChoice = ({
   active,
@@ -137,15 +142,19 @@ const UnifiedCoachPlaySetup = ({
   return (
     <Layout user={user}>
       <main className="cg-page max-w-3xl" data-testid="unified-coach-play-setup">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate("/")}
-          className="mb-6 rounded-full"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to Home
-        </Button>
+        {/* Opened from a My Coach step: the layout's "Back to My Coach" is the
+            one way back, so this second back link is not drawn. */}
+        {!fromMyCoach() && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate("/")}
+            className="mb-6 rounded-full"
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Back to Home
+          </Button>
+        )}
 
         <section className="cg-hero mb-7">
           <p className="cg-eyebrow">Today with your coach</p>
