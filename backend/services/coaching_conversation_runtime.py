@@ -136,18 +136,18 @@ async def build_student_context(db: Any, user_id: str) -> StudentContext:
     # itself settles that, not only the shape of the form the answer came from:
     # every answer typed while building this feature was typed as the dev user,
     # and each one would otherwise be filed as something a student told us.
-    try:                       # lazy: a service must not import a route module
-        from routes.auth import DEV_USER_ID as _dev_user_id
-    except Exception:          # noqa: BLE001
-        _dev_user_id = "dev_user_local"
-    not_a_real_student = user_id == _dev_user_id
+    # The one test, shared with everything else that has to ask
+    # (services/real_student.py). This read also carries player_motivation,
+    # so asking costs no extra round trip.
+    from services.real_student import ACCOUNT_FLAG_FIELDS, account_is_not_a_real_student
+    not_a_real_student = account_is_not_a_real_student(None, user_id)
     wants = ""
     try:
         account = await db.users.find_one(
             {"user_id": user_id},
-            {"_id": 0, "is_demo": 1, "analytics_excluded": 1, "player_motivation": 1})
+            {**ACCOUNT_FLAG_FIELDS, "player_motivation": 1})
         wants = WANTS_IN_HIS_WORDS.get(str((account or {}).get("player_motivation") or ""), "")
-        if account and (account.get("is_demo") or account.get("analytics_excluded")):
+        if account_is_not_a_real_student(account, user_id):
             not_a_real_student = True
     except Exception as exc:                               # noqa: BLE001
         logger.debug("account flags unavailable: %s", exc)
