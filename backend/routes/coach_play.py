@@ -4196,6 +4196,15 @@ async def get_interactive_coaching(
             if _card and _card.get("cp_loss") is not None:
                 cp_loss = max(0, int(round(float(_card["cp_loss"]))))
                 card_grade = _card.get("move_quality")
+            else:
+                # /evaluate-pending timed out on the client (it auto-commits
+                # after 3s) and its row is not stored yet, so the badge is
+                # graded from the two scores above. Logged so the rate is
+                # measured, not guessed.
+                logger.info(
+                    f"[badge] no card grade for session {session_id[:8]} "
+                    f"move {_user_index}; graded from the score difference"
+                )
 
             # Persist the evaluated move facts immediately. Geometry reuses this
             # record during the later coach-phase call even if optional caption

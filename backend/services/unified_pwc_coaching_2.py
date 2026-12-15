@@ -978,6 +978,14 @@ async def evaluate_unified_pending(
         str(session_doc.get("user_color") or "white"),
         int(user_rating or session_doc.get("user_rating") or 1200),
     ) if eval_valid else "unknown"
+    if eval_valid:
+        # A known opening move is "good" everywhere: this grade is the one
+        # the end screen repeats and the board badge reads (card_grade_row),
+        # so the book rule is applied here, once, with the same function the
+        # badge uses.
+        from services.shared_coaching_v5 import book_grade
+
+        quality = book_grade(board, move, eval_result.get("cp_loss"), quality)
 
     # Two different things used to share this exit. Keeping a clean move quiet
     # is deliberate -- it is quieter and it keeps the live path inside its

@@ -176,3 +176,67 @@ def test_no_second_grader_raises_the_badge():
     from routes import coach_play
 
     assert not hasattr(coach_play, "quality_after_deviation_critique")
+
+
+# ── A book move has one grade: "good" ────────────────────────────────────
+
+@pytest.mark.parametrize("cp", [60, 110])
+@pytest.mark.parametrize("module_name", [
+    "services.unified_pwc_coaching",      # /play-with-coach
+    "services.unified_pwc_coaching_2",    # /play-with-coach-2
+])
+def test_a_book_move_is_good_on_the_card_the_badge_and_the_end_screen(
+    monkeypatch, module_name, cp,
+):
+    """1.e4 losing 60 or 110 is a mistake or a blunder by the 1800 band.
+    It is a book move, so the grade the card's grader stores is "good", the
+    badge reads that stored grade, and the end screen counts nothing. The
+    rule runs once, where the grade is made; nothing changes it later."""
+    import importlib
+    from routes.coach_play import card_grade_row
+    from services import fast_eval_lines
+    from services.postgame_analysis import _verdict_of
+
+    grader = importlib.import_module(module_name)
+    monkeypatch.setattr(fast_eval_lines, "fast_eval", lambda *a, **k: {
+        "depth": 12, "eval_before": 0.3, "eval_after": 0.3 - cp / 100,
+        "cp_loss": cp, "best_move": "d4", "engine_top_move": "d4",
+    })
+    start = chess.Board()
+    session = {"game_mode": "coach", "user_color": "white",
+               "coaching_decisions": [], "move_history": [],
+               "current_fen": start.fen()}
+    answer = asyncio.run(grader.evaluate_unified_pending(
+        session_doc=session, fen_before=start.fen(), uci="e2e4",
+        user_rating=1800,
+    ))
+    evidence = answer["_engineEvidence"]
+    # The row /evaluate-pending pushes (coach_play.py, move_key index:uci).
+    row = {"move_index": 0, "move_key": "0:e2e4", "source": "pwc_unified_v1",
+           "eval_valid": True, "move_quality": evidence["move_quality"],
+           "cp_loss": evidence["cp_loss"]}
+    picked = card_grade_row({"coaching_decisions": [row]}, 0, "e2e4")
+    badge = _badge(chess.Board(), "e4", "d4", picked["cp_loss"], 1800,
+                   card_grade=picked["move_quality"], phase="opening")
+    end_screen = _verdict_of({"move_quality": picked["move_quality"],
+                              "cp_loss": picked["cp_loss"]},
+                             {"evaluation": picked["move_quality"]}, 1800)
+    assert (picked["move_quality"], badge, end_screen[0]) == ("good", "good", None)
+
+
+@pytest.mark.parametrize("cp, grade", [(60, "mistake"), (110, "blunder")])
+def test_the_book_rule_leaves_a_move_that_is_not_book_alone(cp, grade):
+    from services.shared_coaching_v5 import book_grade
+
+    start = chess.Board()
+    assert quality_for_loss(cp, 1800) == grade
+    assert book_grade(start, chess.Move.from_uci("e2e4"), cp, grade) == "good"
+    assert book_grade(start, chess.Move.from_uci("a2a4"), cp, grade) == grade
+
+
+def test_a_card_grade_is_never_changed_after_it_is_made(critique_says):
+    """The card graded this move "mistake" (say no book rule reached it);
+    the badge must say "mistake" too, not a second opinion."""
+    critique_says(DeviationType.DIRECTIONLESS)
+    assert _badge(chess.Board(), "e4", "d4", 110, 1800,
+                  card_grade="mistake", phase="opening") == "mistake"

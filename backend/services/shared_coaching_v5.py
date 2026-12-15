@@ -664,6 +664,28 @@ def detect_fork_in_pv(board: chess.Board, pv: List[str], user_color: bool) -> Op
 
 # ─── OPENING BOOK MOVE CHECK ──────────────────────────────────────
 
+def book_grade(board_before: chess.Board, move: chess.Move, cp_loss, grade: str) -> str:
+    """The one book-move rule: a known opening move is "good", not an
+    inaccuracy, a mistake or a blunder. _is_book_opening_move only says yes
+    up to 120 lost, and at 1800 a 100-120 loss is already a "blunder" band
+    (rating_resolver), so blunder is covered too. Called where the card's grade is decided
+    (unified_pwc_coaching_2.evaluate_unified_pending) and again for the badge
+    here, so the card, the badge and the end screen give a book move one
+    grade. Returns `grade` unchanged when the rule does not apply.
+    """
+    if grade not in ("inaccuracy", "mistake", "blunder"):
+        return grade
+    try:
+        move_san = board_before.san(move)
+    except Exception:
+        return grade
+    move_index = (board_before.fullmove_number - 1) * 2 + (
+        0 if board_before.turn == chess.WHITE else 1)
+    if _is_book_opening_move(board_before, move_san, move_index, int(cp_loss or 0)):
+        return "good"
+    return grade
+
+
 def _is_book_opening_move(board: chess.Board, move_san: str, move_index: int, cp_loss: int) -> bool:
     """Check if a move is a known opening book move that shouldn't be flagged."""
     if move_index > 12 or cp_loss > 120:
@@ -974,11 +996,14 @@ async def generate_move_coaching(
         if card_grade in CARD_GRADES:
             severity = card_grade
 
-    # Override: known opening book moves should not be flagged
-    if is_user_move and severity in ("inaccuracy", "mistake") and phase == "opening":
-        move_index = (board_before.fullmove_number - 1) * 2 + (0 if board_before.turn == chess.WHITE else 1)
-        if _is_book_opening_move(board_before, move_san, move_index, cp_loss):
-            severity = "good"
+    # Known opening book moves are "good". The rule runs where the card's
+    # grade is made (book_grade, in evaluate_unified_pending), so a card grade
+    # arrives here already decided and is never changed. Only a move with no
+    # card grade -- /evaluate-pending timed out and its row is not stored yet
+    # -- is graded here, with the same function, so it cannot disagree with
+    # the row the end screen will read.
+    if is_user_move and card_grade not in CARD_GRADES:
+        severity = book_grade(board_before, move, max(0, cp_loss or 0), severity)
 
     # ─── CENTRAL-LAYER NARRATIVE (single source) ───
     # Computed once here; the user-move narrative branches below prefer it
