@@ -101,6 +101,18 @@ describe("the page", () => {
     expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
   });
 
+  test("Find the better move opens find-first and is not ticked on opening", async () => {
+    const find = { slot: "fix", id: "fix:find:g1:12", label: "Fix", title: "Find the better move in one of your games.",
+      action: "open", ticks: "attempt", lead: true, url: "/game/g1?move=12&find=1" };
+    sessionStorage.setItem("my_coach_at", "fix:find:g1:12");
+    global.fetch = jest.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
+      ...PAGE, today: { ...PAGE.today, activities: [...PAGE.today.activities, find] } }) }));
+    await act(async () => { root.render(<MyCoach user={{}} />); });
+    await act(async () => { byId("my-coach-open").click(); });
+    expect(mockNavigate.mock.calls.some(([u]) => String(u).startsWith(find.url))).toBe(true);
+    expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
+  });
+
   test("coming back starts where the student left", async () => {
     sessionStorage.setItem("my_coach_at", "l1");
     await open();
