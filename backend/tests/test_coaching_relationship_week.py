@@ -28,17 +28,17 @@ def topic(key, events, watch=False):
 
 
 def test_an_unresolved_fix_carries_over_and_counts_its_weeks():
-    t = [topic("king_safety", [ev("presented", 16), ev("advice_given", 16), ev("monitoring", 16),
+    t = [topic("opponent_threats", [ev("presented", 16), ev("advice_given", 16), ev("monitoring", 16),
                                check(2, 2, 0, 2), ev("repeated", 2)], watch=True)]
     out = cr.week_carry(t, NOW)
-    assert [c["key"] for c in out["carry"]] == ["king_safety"]
+    assert [c["key"] for c in out["carry"]] == ["opponent_threats"]
     c = out["carry"][0]
     assert c["part"] == "fix" and c["weeks"] == 3 and c["games_showed"] == "repeated"
     assert c["this_week"] == {"chances": 2, "handled": 0, "missed": 2}
 
 
 def test_resolved_and_dismissed_do_not_carry():
-    t = [topic("king_safety", [ev("advice_given", 20), ev("resolved", 1)], watch=True),
+    t = [topic("opponent_threats", [ev("advice_given", 20), ev("resolved", 1)], watch=True),
          topic("piece_safety", [ev("advice_given", 9), ev("dismissed", 3)], watch=True),
          topic("missed_tactic", [ev("presented", 2)])]          # never advised: not a priority
     assert cr.week_carry(t, NOW)["carry"] == []
@@ -46,20 +46,20 @@ def test_resolved_and_dismissed_do_not_carry():
 
 def test_repeated_before_applied_and_postponed_last():
     t = [topic("piece_safety", [ev("advice_given", 30), check(1, 3, 3, 0)], watch=True),
-         topic("king_safety", [ev("advice_given", 10), check(1, 2, 0, 2)], watch=True),
+         topic("opponent_threats", [ev("advice_given", 10), check(1, 2, 0, 2)], watch=True),
          topic("missed_tactic", [ev("advice_given", 40), ev("postponed", 1)], watch=True)]
     assert [c["key"] for c in cr.week_carry(t, NOW)["carry"]] == \
-        ["king_safety", "piece_safety", "missed_tactic"]
+        ["opponent_threats", "piece_safety", "missed_tactic"]
 
 
 def test_lessons_begun_carry_after_the_fixes_until_done_alone_or_gone_quiet():
     t = [topic("lesson:theme:fork", [ev("introduced", 12), ev("practised_with_help", 4)]),
          topic("lesson:theme:pin", [ev("introduced", 5), ev("shown_independently", 2)]),
          topic("lesson:theme:skewer", [ev("introduced", 60), ev("practised_with_help", 45)]),
-         topic("king_safety", [ev("advice_given", 3)], watch=True)]
+         topic("opponent_threats", [ev("advice_given", 3)], watch=True)]
     out = cr.week_carry(t, NOW)
     assert [(c["key"], c["part"]) for c in out["carry"]] == \
-        [("king_safety", "fix"), ("lesson:theme:fork", "new")]
+        [("opponent_threats", "fix"), ("lesson:theme:fork", "new")]
     assert out["carry"][1]["weeks"] == 2
 
 
@@ -71,30 +71,30 @@ def test_a_manageable_number_and_the_rest_counted():
 
 
 def test_the_balance_of_the_last_seven_days():
-    t = [topic("king_safety", [ev("advice_given", 3), ev("applied", 1)], watch=True),
+    t = [topic("opponent_threats", [ev("advice_given", 3), ev("applied", 1)], watch=True),
          topic("lesson:theme:fork", [ev("introduced", 2), ev("practised_with_help", 2),
                                      ev("practised_with_help", 1)]),
          topic("lesson:theme:pin", [ev("recalled", 9)])]            # older than a week
     out = cr.week_carry(t, NOW)
-    assert out["balance"] == {"fix": ["king_safety"], "new": ["lesson:theme:fork"], "retention": [],
-                              "practice": ["lesson:theme:fork"], "application": ["king_safety"]}
+    assert out["balance"] == {"fix": ["opponent_threats"], "new": ["lesson:theme:fork"], "retention": [],
+                              "practice": ["lesson:theme:fork"], "application": ["opponent_threats"]}
     assert out["missing"] == ["retention"]
 
 
 def test_monday_changes_nothing():
-    t = [topic("king_safety", [ev("advice_given", 6), ev("repeated", 1)], watch=True)]
+    t = [topic("opponent_threats", [ev("advice_given", 6), ev("repeated", 1)], watch=True)]
     sunday = cr.week_carry(t, NOW - timedelta(hours=10))["carry"]
     monday = cr.week_carry(t, NOW)["carry"]
-    assert [c["key"] for c in sunday] == [c["key"] for c in monday] == ["king_safety"]
+    assert [c["key"] for c in sunday] == [c["key"] for c in monday] == ["opponent_threats"]
 
 
 @pytest.mark.asyncio
 async def test_the_read_writes_nothing():
     db = _DB()
-    db["coaching_topics"].docs.append(topic("king_safety", [ev("advice_given", 6)], watch=True))
+    db["coaching_topics"].docs.append(topic("opponent_threats", [ev("advice_given", 6)], watch=True))
     before = [dict(d) for d in db["coaching_topics"].docs]
     out = await cr.week(db, UID, now=NOW)
-    assert out["carry"][0]["key"] == "king_safety"
+    assert out["carry"][0]["key"] == "opponent_threats"
     assert db["coaching_topics"].docs == before
 
 
@@ -119,3 +119,17 @@ def test_no_check_this_week_is_not_no_chance():
     assert c["this_week"] is None and c["games_showed"] is None
     t = [topic("piece_safety", [ev("advice_given", 20), check(2, 0, 0, 0)], watch=True)]
     assert cr.week_carry(t, NOW)["carry"][0]["games_showed"] == "no_chance"
+
+
+def test_a_topic_that_cannot_be_counted_says_so_never_nought_of_nought():
+    from services import coaching_objective as co
+
+    t = [topic("king_safety", [ev("advice_given", 10), check(1, 0, 0, 0)], watch=True),
+         topic("opponent_threats", [ev("advice_given", 10), check(1, 2, 1, 1)], watch=True)]
+    by_key = {c["key"]: c for c in cr.week_carry(t, NOW)["carry"]}
+    assert by_key["king_safety"]["countable"] is False
+    assert by_key["king_safety"]["this_week"] is None and by_key["king_safety"]["games_showed"] is None
+    assert by_key["opponent_threats"]["countable"] is True
+    assert by_key["opponent_threats"]["this_week"] == {"chances": 2, "handled": 1, "missed": 1}
+    assert co.objective_title("opponent_threats") == "Answering their threats"
+    assert co.objective_title("king_safety") == "Answering threats to your king"

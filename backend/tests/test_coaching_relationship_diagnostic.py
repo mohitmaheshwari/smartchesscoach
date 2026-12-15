@@ -49,7 +49,7 @@ def test_concepts_without_a_topic_write_nothing():
     for concept in ("calculation", "opening", "endgame", "winning_technique", ""):
         assert cr.diagnostic_topic(concept) is None
     assert cr.diagnostic_topic("fork") == "lesson:theme:fork"
-    assert cr.diagnostic_topic("threat_response") == "king_safety"
+    assert cr.diagnostic_topic("threat_response") == "opponent_threats"
     assert cr.diagnostic_topic("mate_patterns", ["mateIn1", "backRankMate"]) == "lesson:theme:back_rank_mate"
     assert cr.diagnostic_topic("mate_patterns", ["mateIn1"]) == "lesson:theme:mate_in_one"
     assert cr.diagnostic_topic("mate_patterns", ["exposedKing"]) is None
@@ -123,7 +123,7 @@ def test_a_game_topic_reads_the_lessons_that_teach_it():
     assert not cr.knows_idea("piece_safety", topics)
     assert not cr.knows_idea("missed_tactic", [{"topic_key": "lesson:theme:pin",
                                                 "events": [{"type": "shown_independently"}]}])
-    assert cr.knows_idea("king_safety", [{"topic_key": "king_safety", "events": [{"type": "recalled"}]}])
+    assert cr.knows_idea("opponent_threats", [{"topic_key": "opponent_threats", "events": [{"type": "recalled"}]}])
 
 
 def _missed_fork(gid, ply):

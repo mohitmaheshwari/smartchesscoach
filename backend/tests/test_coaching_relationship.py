@@ -73,9 +73,15 @@ def test_topic_keys():
 # ------------------------------------------------------------------ chances
 
 def test_chance_fields_per_topic():
-    assert cr.chance_outcome("king_safety", _threat("g", 1, True)) == "handled"
+    assert cr.chance_outcome("opponent_threats", _threat("g", 1, True)) == "handled"
     assert cr.chance_outcome("opponent_threats", _threat("g", 1, False)) == "missed"
-    assert cr.chance_outcome("king_safety", _quiet("g", 1)) is None
+    assert cr.chance_outcome("opponent_threats", _quiet("g", 1)) is None
+    # Their threats are any newly attacked piece, not the king: king_safety
+    # counts nothing until a king-only field exists (coordinator, 15 Dec).
+    assert cr.chance_outcome("king_safety", _threat("g", 1, True)) is None
+    assert cr.chance_outcome("king_safety", _threat("g", 1, False)) is None
+    assert not cr.chance_field_exists("king_safety")
+    assert cr.chance_field_exists("opponent_threats")
     row = {"destination_safety_exact": {"eligible": True, "outcome": "miss"}}
     assert cr.chance_outcome("piece_safety", row) == "missed"
     assert cr.chance_outcome("piece_safety", {"destination_safety_exact": {"eligible": False}}) is None
@@ -91,7 +97,7 @@ def test_chance_fields_per_topic():
 def test_only_the_students_own_moves_count():
     games = [_game("g1", 1, colour="white")]
     rows = [_threat("g1", 10, False, colour="black"), _threat("g1", 11, True)]
-    found = cr.chances("king_safety", games, rows)
+    found = cr.chances("opponent_threats", games, rows)
     assert [c["ply"] for c in found] == [11]
 
 
@@ -100,7 +106,7 @@ def test_only_the_students_own_moves_count():
 def test_no_chances_is_never_improvement_however_many_games():
     games = [_game(f"g{i}", i) for i in range(9)]
     rows = [_quiet(f"g{i}", 5) for i in range(9)]
-    v = cr.judge(cr.chances("king_safety", games, rows))
+    v = cr.judge(cr.chances("opponent_threats", games, rows))
     assert v["verdict"] == "no_chance"
     assert cr.events_for_verdict(v, "monitoring") == ["reassessed"]
 
@@ -109,7 +115,7 @@ def test_coach_game_is_never_applied():
     """Coordinator, 14 Dec: applied must be a rated game handled independently."""
     games = [_game("c1", 1, platform="coach"), _game("c2", 2, platform="chessguru")]
     rows = [_threat("c1", 7, True), _threat("c2", 9, True)]
-    v = cr.judge(cr.chances("king_safety", games, rows))
+    v = cr.judge(cr.chances("opponent_threats", games, rows))
     assert v["verdict"] == "no_chance" and v["latest_applied"] is None
     assert "applied" not in cr.events_for_verdict(v, "monitoring")
 
@@ -118,43 +124,43 @@ def test_unrated_game_is_never_applied_but_missing_flag_is_kept():
     games = [_game("u1", 1, rated=False), {**_game("cc", 2), "rated": None}]
     del games[1]["rated"]
     rows = [_threat("u1", 7, True), _threat("cc", 9, True)]
-    v = cr.judge(cr.chances("king_safety", games, rows))
+    v = cr.judge(cr.chances("opponent_threats", games, rows))
     assert v["handled"] == 1 and v["latest_applied"]["game_id"] == "cc"
 
 
 def test_applied_repeated_mixed():
     games = [_game("g1", 1), _game("g2", 2)]
-    assert cr.judge(cr.chances("king_safety", games, [_threat("g1", 5, True)]))["verdict"] == "applied"
-    assert cr.judge(cr.chances("king_safety", games, [_threat("g1", 5, False)]))["verdict"] == "repeated"
-    v = cr.judge(cr.chances("king_safety", games, [_threat("g1", 5, True), _threat("g2", 8, False)]))
+    assert cr.judge(cr.chances("opponent_threats", games, [_threat("g1", 5, True)]))["verdict"] == "applied"
+    assert cr.judge(cr.chances("opponent_threats", games, [_threat("g1", 5, False)]))["verdict"] == "repeated"
+    v = cr.judge(cr.chances("opponent_threats", games, [_threat("g1", 5, True), _threat("g2", 8, False)]))
     assert v["verdict"] == "mixed"
     assert v["latest_applied"]["game_id"] == "g1" and v["latest_missed"]["game_id"] == "g2"
 
 
 def test_improving_needs_a_before_to_compare_with():
     games = [_game("g1", 5), _game("g2", 6)]
-    since = cr.chances("king_safety", games, [_threat("g1", 5, True), _threat("g1", 9, True),
+    since = cr.chances("opponent_threats", games, [_threat("g1", 5, True), _threat("g1", 9, True),
                                               _threat("g2", 4, False)])
     assert cr.judge(since)["verdict"] == "mixed"
     old = [_game("o1", 1)]
-    before = cr.chances("king_safety", old, [_threat("o1", 3, False), _threat("o1", 6, False)])
+    before = cr.chances("opponent_threats", old, [_threat("o1", 3, False), _threat("o1", 6, False)])
     assert cr.judge(since, before)["verdict"] == "improving"
 
 
 def test_improving_needs_more_than_one_game():
     games = [_game("g1", 5)]
-    since = cr.chances("king_safety", games, [_threat("g1", i, True) for i in (3, 5, 7)])
-    before = cr.chances("king_safety", [_game("o1", 1)], [_threat("o1", 3, False)])
+    since = cr.chances("opponent_threats", games, [_threat("g1", i, True) for i in (3, 5, 7)])
+    before = cr.chances("opponent_threats", [_game("o1", 1)], [_threat("o1", 3, False)])
     assert cr.judge(since, before)["verdict"] == "applied"
 
 
 def test_resolved_and_reopened():
     games = [_game(f"g{i}", i) for i in range(3)]
     rows = [_threat(f"g{i}", p, True) for i in range(3) for p in (3, 9)]
-    v = cr.judge(cr.chances("king_safety", games, rows))
+    v = cr.judge(cr.chances("opponent_threats", games, rows))
     assert v["verdict"] == "resolved" and "resolved" in cr.events_for_verdict(v, "monitoring")
     # A late miss stops it resolving.
-    v2 = cr.judge(cr.chances("king_safety", games + [_game("g9", 9)], rows + [_threat("g9", 2, False)]))
+    v2 = cr.judge(cr.chances("opponent_threats", games + [_game("g9", 9)], rows + [_threat("g9", 2, False)]))
     assert v2["verdict"] != "resolved"
     assert "reopened" in cr.events_for_verdict(v2, "resolved")
 
@@ -203,9 +209,9 @@ def _watched(key):
 
 
 def test_good_news_first_then_the_miss():
-    v = cr.judge(cr.chances("king_safety", [_game("g1", 1), _game("g2", 2)],
+    v = cr.judge(cr.chances("opponent_threats", [_game("g1", 1), _game("g2", 2)],
                             [_threat("g1", 5, True), _threat("g2", 8, False)]))
-    pick = cr.choose_next(now=NOW, topics=[_watched("king_safety")], verdicts={"king_safety": v},
+    pick = cr.choose_next(now=NOW, topics=[_watched("opponent_threats")], verdicts={"opponent_threats": v},
                           new_games=2)
     assert pick["pick"] == "follow_up_applied"
     assert pick["moment"]["game_id"] == "g1" and pick["also"]["game_id"] == "g2"
@@ -269,7 +275,7 @@ def test_practice_waiting_is_offered_at_most_every_few_days():
 
 
 def test_without_new_games_nothing_is_invented():
-    pick = cr.choose_next(now=NOW, topics=[_watched("king_safety")], verdicts={}, new_games=0)
+    pick = cr.choose_next(now=NOW, topics=[_watched("opponent_threats")], verdicts={}, new_games=0)
     assert pick["pick"] == "look_back" and pick["moment"] is None
     assert cr.choose_next(now=NOW, topics=[], verdicts={}, new_games=0)["pick"] == "teach_new"
 
@@ -315,21 +321,21 @@ class _FakeDB(dict):
 @pytest.mark.asyncio
 async def test_record_links_never_copies_and_advice_starts_the_watch():
     db = _FakeDB()
-    await cr.record(db, "u1", "king_safety", "responded", "home_2", now=NOW,
+    await cr.record(db, "u1", "opponent_threats", "responded", "home_2", now=NOW,
                     ref={"kind": "reflection", "id": "home_2_x_s1q_u1"}, answer="missed")
-    await cr.record(db, "u1", "king_safety", "discussed", "home_2", now=NOW,
+    await cr.record(db, "u1", "opponent_threats", "discussed", "home_2", now=NOW,
                     ref={"kind": "reflection", "id": "home_2_x_s1q_u1"})
-    doc = db[cr.COLLECTION].docs[("u1", "king_safety")]
+    doc = db[cr.COLLECTION].docs[("u1", "opponent_threats")]
     assert doc["links"] == [{"kind": "reflection", "id": "home_2_x_s1q_u1"}]
     assert not cr.on_watchlist(doc)
-    await cr.record(db, "u1", "king_safety", "advice_given", "home_2", now=NOW)
-    doc = db[cr.COLLECTION].docs[("u1", "king_safety")]
+    await cr.record(db, "u1", "opponent_threats", "advice_given", "home_2", now=NOW)
+    doc = db[cr.COLLECTION].docs[("u1", "opponent_threats")]
     assert cr.on_watchlist(doc) and doc["state"] == "monitoring"
     assert [e["type"] for e in doc["events"]][-2:] == ["advice_given", "monitoring"]
     # A second piece of advice does not restart the watch.
     later = NOW + timedelta(days=2)
-    await cr.record(db, "u1", "king_safety", "advice_given", "home_2", now=later)
-    assert db[cr.COLLECTION].docs[("u1", "king_safety")]["watch"]["since"] == NOW
+    await cr.record(db, "u1", "opponent_threats", "advice_given", "home_2", now=later)
+    assert db[cr.COLLECTION].docs[("u1", "opponent_threats")]["watch"]["since"] == NOW
 
 
 @pytest.mark.asyncio
@@ -342,11 +348,11 @@ async def test_record_refuses_bad_topic_without_writing():
 @pytest.mark.asyncio
 async def test_resolved_topic_leaves_the_watchlist():
     db = _FakeDB()
-    await cr.record(db, "u1", "king_safety", "advice_given", "home_2", now=NOW)
-    await cr.record(db, "u1", "king_safety", "resolved", "watch", now=NOW + timedelta(days=9))
-    assert not cr.on_watchlist(db[cr.COLLECTION].docs[("u1", "king_safety")])
-    await cr.record(db, "u1", "king_safety", "reopened", "watch", now=NOW + timedelta(days=20))
-    assert cr.on_watchlist(db[cr.COLLECTION].docs[("u1", "king_safety")])
+    await cr.record(db, "u1", "opponent_threats", "advice_given", "home_2", now=NOW)
+    await cr.record(db, "u1", "opponent_threats", "resolved", "watch", now=NOW + timedelta(days=9))
+    assert not cr.on_watchlist(db[cr.COLLECTION].docs[("u1", "opponent_threats")])
+    await cr.record(db, "u1", "opponent_threats", "reopened", "watch", now=NOW + timedelta(days=20))
+    assert cr.on_watchlist(db[cr.COLLECTION].docs[("u1", "opponent_threats")])
 
 
 @pytest.mark.asyncio
@@ -369,8 +375,8 @@ async def test_two_first_writes_at_once_keep_both_events():
         return await real(query, update, upsert=upsert)
 
     coll.update_one = racing
-    await cr.record(db, "u1", "king_safety", "discussed", "home_2", now=NOW)
-    doc = coll.docs[("u1", "king_safety")]
+    await cr.record(db, "u1", "opponent_threats", "discussed", "home_2", now=NOW)
+    doc = coll.docs[("u1", "opponent_threats")]
     assert [e["type"] for e in doc["events"]] == ["seen", "discussed"]
 
 
@@ -412,7 +418,7 @@ def test_chances_carry_the_board_facts():
     games = [_game("g1", 1)]
     row = {**_threat("g1", 11, True), "fen_before": "8/8/8/8/8/8/8/K6k w - - 0 1",
            "move_san": "Kb1", "move_uci": "a1b1"}
-    c = cr.chances("king_safety", games, [row])[0]
+    c = cr.chances("opponent_threats", games, [row])[0]
     assert c["fen_before"].startswith("8/8") and c["move_san"] == "Kb1" and c["move_uci"] == "a1b1"
 
 
