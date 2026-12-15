@@ -102,6 +102,38 @@ export default function ActivationHub({ startAt = "welcome" }) {
     return next;
   }), [me]);
 
+  // Their name is linked and we do not know which game we were reading. That
+  // happens when the connect was interrupted before it could save where they
+  // were. Choose the first game and go straight on with the reading, because
+  // the one thing we must not do is ask for a username they already gave.
+  useEffect(() => {
+    if (lesson?.scene !== "resume") return undefined;
+    let gone = false;
+    (async () => {
+      let first = null;
+      try {
+        first = await callApi("/journey/first-aha", {});
+      } catch {
+        first = null;
+      }
+      if (gone) return;
+      // No game to open: now the form is the honest thing to show, because
+      // there is nothing of theirs to read.
+      if (!first?.game_id) {
+        update({ scene: "connect" });
+        return;
+      }
+      // The same funnel step the ordinary connect records, so a student who
+      // came back is not missing from the count.
+      track(ANALYTICS_EVENTS.FUNNEL_FIRST_AHA, { was_loss: first.was_loss });
+      update({
+        scene: "reading", gameId: first.game_id, wasLoss: first.was_loss,
+        readingSince: Date.now(),
+      });
+    })();
+    return () => { gone = true; };
+  }, [lesson?.scene, update]);
+
   // Kept on the account each time they move on, so that a closed page or
   // another device costs a student nothing they have already told us. Only
   // then: opening /onboarding for a look must not lose a game being read.
@@ -307,6 +339,18 @@ export default function ActivationHub({ startAt = "welcome" }) {
           onNoAccount={() => update({ scene: "start" })}
           onSkip={startAt === "connect" ? undefined : skip}
           onBack={startAt === "connect" ? () => navigate(-1) : () => update({ scene: "why" })}
+        />
+      );
+
+    case "resume":
+      // The same waiting page, while the first game is being chosen. One
+      // second of it, and never the connect form.
+      return (
+        <ReadingScene
+          gameId={null}
+          wasLoss={null}
+          onSkip={skip}
+          onHome={() => finish("/home", "home")}
         />
       );
 

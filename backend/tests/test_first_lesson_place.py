@@ -79,8 +79,12 @@ def test_leaving_the_lesson_ends_it_for_good(account):
                         "finished_at": db.users.doc["onboarding_completed_at"]}
 
 
+OLD = "2026-11-01T10:00:00+00:00"      # made before the lesson saved a place
+NEW = "2026-12-12T10:00:00+00:00"      # made after it
+
+
 @pytest.mark.parametrize("fields", [
-    {"read": 5},                                             # before this existed
+    {"read": 5, "created_at": OLD},                          # before this existed
     {"read": 5, "first_lesson": {"scene": "why"}},           # no game chosen
     {"read": 5, "first_lesson": {"scene": "reading"}},
     {"read": 5, "coached": 1, "first_lesson": READING},      # gone on to play
@@ -100,3 +104,54 @@ def test_saving_a_place_does_not_finish_the_lesson(account):
 def test_only_a_real_scene_is_kept():
     with pytest.raises(ValidationError):
         settings.FirstLessonPlace(scene="anything")
+
+
+# An account made after we started saving a place, with games and no place at
+# all, was half-connected: the name went in and the browser closed before the
+# first game was picked. It used to count as activated and go to /home.
+
+def test_an_interrupted_new_account_is_brought_back(account):
+    account(read=9, created_at=NEW)
+    assert status() == {"needs_onboarding": True, "reason": "lesson_never_started"}
+
+
+def test_an_old_account_with_games_is_left_alone(account):
+    account(read=9, created_at=OLD)
+    assert status() == {"needs_onboarding": False}
+
+
+def test_a_new_account_that_skipped_the_welcome_is_left_alone(account):
+    db = account(read=0, created_at=NEW)
+    save()                                  # closing or skipping saves this way
+    assert db.users.doc["onboarding_completed"] is True
+    db.game_analyses.n = 9                  # their games land afterwards
+    assert status()["needs_onboarding"] is False
+
+
+def test_a_new_account_that_finished_the_lesson_is_left_alone(account):
+    db = account(read=9, created_at=NEW, first_lesson=READING)
+    save()                                  # finishing saves the same way
+    assert status()["needs_onboarding"] is False
+    assert db.users.doc["onboarding_completed"] is True
+
+
+def test_a_name_that_was_never_linked_is_not_called_interrupted(account):
+    # No name, no games: the ordinary brand-new student, who gets the connect
+    # form on purpose. The reason must stay the one the page already knows.
+    db = account(read=9, created_at=NEW)
+    db.users.doc.pop("chess_com_username")
+    assert status() == {"needs_onboarding": False}
+
+
+@pytest.mark.parametrize("made", [None, "", "not a date", 12345])
+def test_an_unreadable_sign_up_date_never_pulls_anyone_back(account, made):
+    account(read=9, created_at=made)
+    assert status() == {"needs_onboarding": False}
+
+
+def test_a_real_datetime_sign_up_date_is_read_too(account):
+    from datetime import datetime, timezone
+    account(read=9, created_at=datetime(2026, 12, 12, tzinfo=timezone.utc))
+    assert status()["reason"] == "lesson_never_started"
+    account(read=9, created_at=datetime(2026, 12, 12))        # no zone stored
+    assert status()["reason"] == "lesson_never_started"

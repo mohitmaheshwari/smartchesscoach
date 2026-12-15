@@ -115,9 +115,12 @@ export function openingScene({ startAt, needsOnboarding, finishedAt, saved, hasA
   // Finished since, on another device.
   if (needsOnboarding === false && Date.parse(finishedAt) > (saved?.at || 0)) return null;
   if (needsOnboarding === false) return aboutAGame && saved.gameId ? saved.scene : null;
-  if (aboutAGame && !saved.gameId) return "connect";
+  // A name is already linked, and nothing says which game we were on. Asking
+  // for the username again is the one thing we must not do: they gave it, and
+  // their games are already here. Pick the first game and carry on reading.
+  if (aboutAGame && !saved.gameId) return "resume";
   if (saved?.scene) return saved.scene;
-  return hasAccount ? "connect" : "meet";
+  return hasAccount ? "resume" : "meet";
 }
 
 // ── what the queue says, in the only words the page may use ─────────────
