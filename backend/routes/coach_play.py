@@ -2565,7 +2565,8 @@ async def coach_chat_message(
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")
     return {"success": True, "response": answer["text"],
-            "source": answer["source"], "subject": answer["subject"]}
+            "source": answer["source"], "subject": answer["subject"],
+            "link": answer.get("link")}
 
 
 async def _append_move_atomically(

@@ -241,6 +241,17 @@ class CoachGameSession:
     # the whole document, and the day plan reads this after the game ends.
     day_task: Dict = field(default_factory=dict)
     
+    # What this game is a practice OF: {"fen", "user_color", "lesson_key",
+    # "objective_key"} from opening_practice_play.session_fields, or empty when
+    # the game is not one. On the dataclass for the same reason as day_task
+    # above, and it was not: a $set wrote it (routes/coach_play.py), from_dict
+    # filtered it out as unknown, and _save_session's replace_one then erased
+    # it -- so every /coach/play/end, resign or normal, wiped the field and
+    # /coach/play/opening-practice/card went silent on a game that WAS one.
+    # Proved by the round trip, not read off the code: see
+    # tests/test_a_finished_game_remembers_it_was_a_practice.py
+    opening_practice: Dict = field(default_factory=dict)
+
     # Proactive Opening Teaching State
     opening_to_teach: Optional[str] = None  # Opening key to teach this game
     opening_teaching_moves: List[str] = field(default_factory=list)  # Moves to guide player through

@@ -1101,6 +1101,21 @@ def _why_he_loses(why: Mapping[str, Any], how: str) -> str:
         + _to_him(cause["what"]), _to_him(cause["detail"]), how) if p)
 
 
+def game_link(student: StudentContext) -> Optional[str]:
+    """The review of the game this answer brings in, at its move; else None.
+
+    "Can you show me one game where that happened?" got "I can't show you
+    which game" (report_2026-12-14, item 10): the chat had the game's words
+    but not the game."""
+    read = student.game_read or {}
+    shown = read.get("own_game") or (read.get("losses") or {}).get("cause") or {}
+    game_id = shown.get("game_id")
+    if not game_id:
+        return None
+    move = shown.get("move")
+    return f"/game/{game_id}" + (f"?move={move}" if move else "")
+
+
 def plain_answer(*, student: StudentContext, subject: Subject,
                  facts: Optional[MomentFacts], read: Optional[BoardRead],
                  question: str = "") -> str:
@@ -1139,13 +1154,15 @@ def plain_answer(*, student: StudentContext, subject: Subject,
     if not parts and why:
         parts.append(f"I've looked at the {why['lost']} games you lost out of the last "
                      f"{why['window']} I read, and no one thing keeps deciding them.")
-    elif not parts and not (about and HIS_WORK_RX.search(question)):
+    first_fix = bool((student.game_read or {}).get("why_from_his_objective"))
+    if not parts and not (about and (HIS_WORK_RX.search(question) or first_fix)):
         parts.append("I can't be sure about that one, so I won't guess."
                      + ("" if subject.kind == "none" else
                         " Ask me about a move and I'll check it."))
     if about:
         parts.append(" ".join(p for p in (
-            f"Right now we're working on {about.rstrip('.')}.", how,
+            (f"From your games, the thing I'd fix first is {about.rstrip('.')}."
+             if first_fix else f"Right now we're working on {about.rstrip('.')}."), how,
             _to_him(((student.game_read or {}).get("own_game") or {}).get("detail") or "")
         ) if p))
     elif student.game_read and HIS_WORK_RX.search(question):
@@ -1369,4 +1386,4 @@ async def answer_student(
                 subject.kind, attempts, [v["check"] for v in held], timing)
     return {"text": text, "source": source, "subject": subject.kind,
             "attempts": attempts, "held": [v["check"] for v in held],
-            "timing": timing}
+            "timing": timing, "link": game_link(who)}
