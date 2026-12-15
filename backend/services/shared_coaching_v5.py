@@ -889,6 +889,11 @@ def _central_narrative_for_move(
         return "", None, None
 
 
+# The grades quality_for_loss can give. A card grade outside this set ("unknown"
+# when the card's search did not run) is ignored, and the loss is graded here.
+CARD_GRADES = frozenset({"excellent", "good", "inaccuracy", "mistake", "blunder"})
+
+
 async def generate_move_coaching(
     board_before: chess.Board,
     move: chess.Move,
@@ -920,6 +925,7 @@ async def generate_move_coaching(
     player_identity: Optional[Dict[str, Any]] = None,
     session_focus: Optional[Dict[str, Any]] = None,
     session_conductor_threads_pulled: Optional[set] = None,
+    card_grade: Optional[str] = None,
 ) -> V5Coaching:
     """
     Generate V5 coaching for a move.
@@ -960,6 +966,13 @@ async def generate_move_coaching(
         # size -- the old ladder called anything under 30 good, negatives
         # included.
         severity = quality_for_loss(max(0, cp_loss or 0), int(user_rating or 1200))
+        # The grade the student's card was given for this move, when the
+        # caller has it. It is the same quality_for_loss, read by the card's
+        # own search, with that search's floor and mate rule on top, and it is
+        # the grade the end screen repeats (move_history.evaluation). Taking
+        # it here means the board, the card and the end screen say one thing.
+        if card_grade in CARD_GRADES:
+            severity = card_grade
 
     # Override: known opening book moves should not be flagged
     if is_user_move and severity in ("inaccuracy", "mistake") and phase == "opening":
@@ -1118,9 +1131,13 @@ async def generate_move_coaching(
                             best_move=best_move_san,
                             suppress=False,
                         )
+                    # Quiet words, but the badge still shows the grade:
+                    # "silent" drew no badge at all, so a blunder the policy
+                    # kept quiet about looked unmarked (game f5eace04, 9.Bxh7
+                    # cost 571 and showed nothing).
                     return V5Coaching(
                         narrative="",
-                        severity="silent",
+                        severity=severity,
                         is_user_move=True,
                         best_move=best_move_san,
                         suppress=True,
@@ -1146,20 +1163,17 @@ async def generate_move_coaching(
                         # Build a V5Coaching from the rendered critique. Keep
                         # candidate moves / PV from the legacy pipeline off this
                         # path — the teaching voice doesn't restate SAN.
-                        # Severity maps from deviation type for frontend styling.
-                        _severity_map = {
-                            _DT.BEST_MOVE: "good",
-                            _DT.ON_PLAN_NUDGE: "good",
-                            _DT.DIRECTIONLESS: "good",
-                            _DT.RIGHT_IDEA_WRONG_SQUARE: "inaccuracy",
-                            _DT.PRINCIPLE_MISS: "inaccuracy",
-                            _DT.TACTICAL_MISS: "mistake",
-                            _DT.WALKED_INTO: "mistake",
-                        }
-                        _sev = _severity_map.get(_critique.deviation_type, "inaccuracy")
+                        # The critique picks the words, never the badge. The
+                        # badge is the loss graded for the student's rating
+                        # (`severity` above). A map from deviation type put
+                        # "good" on a 600-point blunder the critique called
+                        # directionless, and "mistake" on a blunder it called
+                        # walked-into, so the board and the end screen
+                        # disagreed (game f5eace04: 5.Nd5 cost 305 and showed
+                        # "Mistake").
                         return V5Coaching(
                             narrative=(_central_caption or rendered["narrative"]),
-                            severity=_sev,
+                            severity=severity,
                             socratic_question=rendered.get("question"),
                             socratic_hint=rendered.get("hint"),
                             fundamental_violated=rendered.get("teaching_focus_key"),

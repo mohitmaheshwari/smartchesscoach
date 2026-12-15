@@ -467,47 +467,43 @@ def coaching_rating_of(session_doc) -> int:
     return 1200
 
 
-def quality_after_deviation_critique(board_before, move, eval_result, cp_loss_val, move_quality):
-    """Upgrade a cheap-but-off-plan move from "good" to what it really is.
+def card_grade_row(session_doc, move_index: int, played_uci: str):
+    """The `coaching_decisions` row the student's card was graded from.
 
-    fast_eval grades purely by cp_loss. The /v5/interactive-feedback critique
-    pipeline grades by DEVIATION TYPE, so a small-cp move that is off plan
-    (a3 when the position needs development) comes back "good" from one and
-    "inaccuracy" from the other, and the student watches the badge flicker.
-    Run the critique here and take the worse answer.
+    The unified decision first -- it is the one the card was written from.
+    Failing that, ANY decision that graded this move with a valid search,
+    including the background fallback. Rows hold White's view of the score;
+    the grade (`move_quality`) and the loss (`cp_loss`) are the student's.
+    None when no search graded this move.
 
-    It reads `engine_top_move`, never `best_move`. This exists precisely for
-    the move that cost the student nothing, and `best_move` is blank for such
-    a move -- so reading it would switch the critique off for the only moves
-    it is for. Returns the quality to show, unchanged when nothing fires.
+    One reader for the end screen (via `_unified_coach_turn`, which copies the
+    row onto `move_history`) and for the board badge
+    (/v5/interactive-feedback), so the two cannot pick different rows.
     """
-    if move_quality != "good":
-        return move_quality
-    best_san = eval_result.get("engine_top_move") or eval_result.get("best_move")
-    if not best_san:
-        return move_quality
-    try:
-        from services.move_critique import classify_move as _cm_classify, DeviationType as _DT
+    decisions = (session_doc or {}).get("coaching_decisions") or []
 
-        try:
-            best_move_obj = board_before.parse_san(best_san)
-        except Exception:
-            return move_quality
-        if best_move_obj == move:
-            return move_quality
-        critique = _cm_classify(
-            board_before, move, board_before.san(move),
-            best_move_obj, best_san,
-            cp_loss=cp_loss_val,
-        )
-        if critique.deviation_type in (_DT.WALKED_INTO, _DT.TACTICAL_MISS):
-            return "mistake"
-        if critique.deviation_type in (_DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE):
-            return "inaccuracy"
-        # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
-    except Exception as _e:
-        logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
-    return move_quality
+    def _is_this_move(item) -> bool:
+        return decision_grades_played_move(item, move_index, played_uci)
+
+    return next(
+        (
+            item
+            for item in reversed(decisions)
+            if item.get("source") == "pwc_unified_v1"
+            and _is_this_move(item)
+            and item.get("eval_valid")
+        ),
+        None,
+    ) or next(
+        (
+            item
+            for item in reversed(decisions)
+            if _is_this_move(item)
+            and item.get("eval_valid")
+            and item.get("move_quality")
+        ),
+        None,
+    )
 
 
 # ==================== MODELS ====================
@@ -4183,6 +4179,24 @@ async def get_interactive_coaching(
             else:
                 cp_loss = max(0, int((eval_after - eval_before) * 100))
 
+            # The loss and grade the student's CARD was given, when a search
+            # graded this move in /evaluate-pending. The difference of two
+            # scores above is a second number for the same move; the badge
+            # must be the card's grade, which is what the end screen repeats.
+            card_grade = None
+            _user_index = next(
+                (i for i in range(len(move_history) - 1, -1, -1)
+                 if move_history[i] is last_user_move),
+                -1,
+            )
+            _card = card_grade_row(
+                session_doc, _user_index,
+                str(last_user_move.get("uci") or "").lower(),
+            )
+            if _card and _card.get("cp_loss") is not None:
+                cp_loss = max(0, int(round(float(_card["cp_loss"]))))
+                card_grade = _card.get("move_quality")
+
             # Persist the evaluated move facts immediately. Geometry reuses this
             # record during the later coach-phase call even if optional caption
             # enrichments fail, so it never needs a second engine verdict.
@@ -4638,6 +4652,7 @@ async def get_interactive_coaching(
                 pv_after_played=pv_after_played,
                 pv_after_best=pv_after_best,
                 cp_loss=cp_loss,
+                card_grade=card_grade,
                 phase=phase_str,
                 is_user_move=True,
                 context=CoachingContext.LIVE_AFTER_USER,
@@ -6853,19 +6868,6 @@ async def evaluate_pending_move(
                 if move_quality != "unknown":
                     logger.info(f"[FAST-EVAL] Downgraded {eval_result.get('move_quality')} to good (eval invalid)")
                 move_quality = "good"  # internal only — see reported_quality
-
-        # ─── UNIFY WITH CRITIQUE TAXONOMY ─────
-        # The badge on the board and the words under it are the same grade.
-        # reported_quality is "good" here too (this needs move_quality ==
-        # "good" and a valid eval, and only the invalid-eval branch parts
-        # them), so the upgrade has to reach both or the student reads a tick
-        # over a sentence calling the move a mistake.
-        if eval_is_valid:
-            _upgraded = quality_after_deviation_critique(
-                board_before, move, eval_result, cp_loss_val, move_quality,
-            )
-            if _upgraded != move_quality:
-                move_quality = reported_quality = _upgraded
 
         # ─── A MISSED MATE IN ONE IS NEVER "GOOD" ─────
         # The tester was shown Qe6+ badged "Good" on a card that named Qh5#
@@ -10430,38 +10432,15 @@ async def _unified_coach_turn(
             ),
             -1,
         )
-        decisions = session_doc.get("coaching_decisions") or []
         played_uci = ""
         if 0 <= user_index < len(move_history):
             played_uci = str(move_history[user_index].get("uci") or "").lower()
 
-        def _is_this_move(item) -> bool:
-            return decision_grades_played_move(item, user_index, played_uci)
-
-        # The unified decision first -- it is the one the student's card was
-        # written from. Failing that, ANY decision that graded this move,
-        # including the background fallback: the end screen counts the rows
-        # written here, so a move graded for the card and not written here
-        # reads as a move nobody looked at (report_2026-12-14, item c).
-        evidence = next(
-            (
-                item
-                for item in reversed(decisions)
-                if item.get("source") == "pwc_unified_v1"
-                and _is_this_move(item)
-                and item.get("eval_valid")
-            ),
-            None,
-        ) or next(
-            (
-                item
-                for item in reversed(decisions)
-                if _is_this_move(item)
-                and item.get("eval_valid")
-                and item.get("move_quality")
-            ),
-            None,
-        )
+        # ANY decision that graded this move counts, including the background
+        # fallback: the end screen counts the rows written here, so a move
+        # graded for the card and not written here reads as a move nobody
+        # looked at (report_2026-12-14, item c).
+        evidence = card_grade_row(session_doc, user_index, played_uci)
         if user_index >= 0 and evidence:
             from services.unified_pwc_coaching import engine_evidence_for_player
 

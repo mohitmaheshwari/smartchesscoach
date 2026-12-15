@@ -56,7 +56,10 @@ def test_pending_route_consumes_private_engine_evidence_before_responding():
 
 def test_unified_turn_reuses_persisted_eval_and_pedagogical_opponent():
     source = _function_source("_unified_coach_turn")
-    assert 'item.get("source") == "pwc_unified_v1"' in source
+    # The persisted eval is picked by card_grade_row, which the board badge
+    # reads too, so the two cannot pick different rows.
+    assert "card_grade_row(" in source
+    assert 'item.get("source") == "pwc_unified_v1"' in _function_source("card_grade_row")
     assert "PedagogicalOpponent" in source
     assert "get_quick_analysis" not in source
     assert "coach_messages" not in source
