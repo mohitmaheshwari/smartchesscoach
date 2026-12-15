@@ -828,7 +828,7 @@ _HABIT_ROW_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color"
                      "fen_before": 1, "move_san": 1, "move_uci": 1,
                      "responded_to_threat": 1, "ignored_opponent_threat": 1,
                      "destination_safety_exact.eligible": 1, "destination_safety_exact.outcome": 1,
-                     "tactic_opportunity": 1}
+                     "tactic_opportunity": 1, "execution_quality": 1, "cp_loss": 1}
 
 
 async def habit_evidence(db, user_id: str

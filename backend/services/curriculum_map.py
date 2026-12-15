@@ -386,13 +386,16 @@ def offered(idea: Idea, rating: Optional[int], first_steps: bool = False,
 # Shadow-grade count is not shown to the plan at all. 10 is the measured
 # window of both calibrated axes below (PEER_RATES window_games).
 HABIT_RECENT_GAMES = 10
-# Habit -> the chance it is counted by. Two are coach memory's own topics,
-# read by its one reader (coaching_relationship.chance_outcome):
+# Habit -> the chance it is counted by: coach memory's own topics, read by
+# its one reader (coaching_relationship.chance_outcome):
 #   loose_pieces  piece_safety = destination_safety_exact, Plan grade
 #   threats       opponent_threats = responded_to / ignored_opponent_threat
-# captures is the free capture alone (tactic_opportunity.free_material), not
+# captures is the free capture alone (chance_outcome "free_material"), not
 # coach memory's missed_tactic, which also counts forks, skewers and mates:
-# missing a fork is not missing a capture.
+# missing a fork is not missing a capture. A skipped free capture is a miss
+# only when the engine graded the move and it cost more than half a pawn (one
+# rule, in coaching_relationship._tactic_outcome); the stored `coachable` flag
+# is not used: it reads False on every one of a real student's chances.
 HABIT_CHANCE_TOPIC = {
     "steps:captures": "free_material",
     "steps:loose_pieces": "piece_safety",
@@ -423,24 +426,6 @@ HABIT_KEEPS, HABIT_CANNOT_TELL, HABIT_NO_EVIDENCE = "keeps", "cannot_tell", "no_
 HABIT_OFFERED = (HABIT_NEEDS, HABIT_STARTED)
 
 
-def free_capture_outcome(row: Mapping[str, Any]) -> Optional[str]:
-    """"handled" / "missed" / None for the free capture alone: eligible = the
-    chance existed, fires = the move played did not take it.
-
-    NOT used to decide anything while free_material is Shadow grade
-    (games_may_decide). The stored `coachable` flag is not used: it reads
-    False on every one of a real student's chances, even a 639cp blunder
-    (coach memory, 15 Dec). When coach memory's cost rule lands
-    (chessguru_tasks/COACH_MEMORY/scope_tactic_miss_costs.md), this becomes
-    coaching_relationship.chance_outcome("free_material", row): one rule in
-    one place."""
-    opp = row.get("tactic_opportunity") or {}
-    fact = opp.get("free_material") if isinstance(opp, Mapping) else None
-    if not isinstance(fact, Mapping) or not fact.get("eligible"):
-        return None
-    return "missed" if fact.get("fires") else "handled"
-
-
 def habit_chances(games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]
                   ) -> Dict[str, Dict[str, int]]:
     """habit -> {"handled": n, "missed": n}: chances on his own moves in
@@ -457,7 +442,7 @@ def habit_chances(games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str
         if row.get("color") and colour and row.get("color") != colour:
             continue
         for habit, topic in HABIT_CHANCE_TOPIC.items():
-            outcome = free_capture_outcome(row) if topic == "free_material" else chance_outcome(topic, row)
+            outcome = chance_outcome(topic, row)
             if outcome in ("handled", "missed"):
                 out[habit][outcome] += 1
     return out
