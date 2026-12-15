@@ -4183,6 +4183,10 @@ async def get_interactive_coaching(
             # graded this move in /evaluate-pending. The difference of two
             # scores above is a second number for the same move; the badge
             # must be the card's grade, which is what the end screen repeats.
+            from services.shared_coaching_v5 import (
+                book_rule_applies as _book_rule_applies,
+            )
+
             card_grade = None
             _user_index = next(
                 (i for i in range(len(move_history) - 1, -1, -1)
@@ -4662,6 +4666,7 @@ async def get_interactive_coaching(
                 pv_after_best=pv_after_best,
                 cp_loss=cp_loss,
                 card_grade=card_grade,
+                book_allowed=_book_rule_applies(session_doc),
                 phase=phase_str,
                 is_user_move=True,
                 context=CoachingContext.LIVE_AFTER_USER,

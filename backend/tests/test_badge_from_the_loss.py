@@ -40,14 +40,15 @@ def _before(ply_index):
     return board
 
 
-def _badge(board, san, best_san, cp, rating, *, card_grade=None, phase="middlegame"):
+def _badge(board, san, best_san, cp, rating, *, card_grade=None, phase="middlegame",
+           book_allowed=True):
     move = board.parse_san(san)
     coaching = asyncio.run(generate_move_coaching(
         board_before=board, move=move, best_move_san=best_san,
         pv_after_played=[], pv_after_best=[], cp_loss=cp,
         phase=phase, is_user_move=True,
         context=CoachingContext.LIVE_AFTER_USER, user_color="white",
-        user_rating=rating, card_grade=card_grade,
+        user_rating=rating, card_grade=card_grade, book_allowed=book_allowed,
     ))
     return coaching.severity
 
@@ -180,6 +181,19 @@ def test_no_second_grader_raises_the_badge():
 
 # ── A book move has one grade: "good" ────────────────────────────────────
 
+def _engine_says(monkeypatch, cp, best):
+    """Stub the card grader's search on BOTH pages: /play-with-coach reads
+    fast_eval_service.fast_eval, /play-with-coach-2 fast_eval_lines.fast_eval.
+    Stubbing only one lets the other run the real engine and pass by luck."""
+    from services import fast_eval_lines, fast_eval_service
+
+    def fake(*a, **k):
+        return {"depth": 12, "eval_before": 0.3, "eval_after": 0.3 - cp / 100,
+                "cp_loss": cp, "best_move": best, "engine_top_move": best}
+    monkeypatch.setattr(fast_eval_lines, "fast_eval", fake)
+    monkeypatch.setattr(fast_eval_service, "fast_eval", fake)
+
+
 @pytest.mark.parametrize("cp", [60, 110])
 @pytest.mark.parametrize("module_name", [
     "services.unified_pwc_coaching",      # /play-with-coach
@@ -194,14 +208,10 @@ def test_a_book_move_is_good_on_the_card_the_badge_and_the_end_screen(
     rule runs once, where the grade is made; nothing changes it later."""
     import importlib
     from routes.coach_play import card_grade_row
-    from services import fast_eval_lines
     from services.postgame_analysis import _verdict_of
 
     grader = importlib.import_module(module_name)
-    monkeypatch.setattr(fast_eval_lines, "fast_eval", lambda *a, **k: {
-        "depth": 12, "eval_before": 0.3, "eval_after": 0.3 - cp / 100,
-        "cp_loss": cp, "best_move": "d4", "engine_top_move": "d4",
-    })
+    _engine_says(monkeypatch, cp, "d4")
     start = chess.Board()
     session = {"game_mode": "coach", "user_color": "white",
                "coaching_decisions": [], "move_history": [],
@@ -240,3 +250,57 @@ def test_a_card_grade_is_never_changed_after_it_is_made(critique_says):
     critique_says(DeviationType.DIRECTIONLESS)
     assert _badge(chess.Board(), "e4", "d4", 110, 1800,
                   card_grade="mistake", phase="opening") == "mistake"
+
+
+# ── No book exemption in a game started from the student's own position ──
+
+# A middlegame position saved with its move counters reset ("0 1"), so the
+# ply count alone would read it as move one, where Nf3 is a book move.
+RESET_MIDDLEGAME = "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP4/PPP2PPP/R1BQK1NR w KQ - 0 1"
+
+
+def _stored_grade(monkeypatch, module_name, fen, uci, cp, session_extra):
+    import importlib
+
+    grader = importlib.import_module(module_name)
+    _engine_says(monkeypatch, cp, "h3")
+    # The words are not under test; keep the slow caption step out of it.
+    monkeypatch.setattr(grader, "build_verified_caption",
+                        lambda **k: {"verified": False, "text": ""},
+                        raising=False)
+    session = {"game_mode": "coach", "user_color": "white",
+               "coaching_decisions": [], "move_history": [],
+               "current_fen": fen, **session_extra}
+    answer = asyncio.run(grader.evaluate_unified_pending(
+        session_doc=session, fen_before=fen, uci=uci, user_rating=1800,
+    ))
+    return answer["_engineEvidence"]["move_quality"]
+
+
+@pytest.mark.parametrize("module_name", [
+    "services.unified_pwc_coaching", "services.unified_pwc_coaching_2",
+])
+def test_a_position_from_the_students_game_is_never_called_book(
+    monkeypatch, module_name,
+):
+    own_position = {"practice_mode": True, "starting_fen": RESET_MIDDLEGAME}
+    assert quality_for_loss(100, 1800) == "mistake"
+    assert _stored_grade(monkeypatch, module_name, RESET_MIDDLEGAME,
+                         "g1f3", 100, own_position) == "mistake"
+    # The badge's fallback (no card grade yet) follows the same rule.
+    from routes.coach_play import card_grade_row  # noqa: F401  (route loads)
+    from services.shared_coaching_v5 import book_rule_applies
+    assert _badge(chess.Board(RESET_MIDDLEGAME), "Nf3", "h3", 100, 1800,
+                  phase="opening", book_allowed=book_rule_applies(own_position),
+                  ) == "mistake"
+
+
+@pytest.mark.parametrize("module_name", [
+    "services.unified_pwc_coaching", "services.unified_pwc_coaching_2",
+])
+def test_opening_practice_keeps_the_book_rule(monkeypatch, module_name):
+    start = chess.Board().fen()
+    opening_practice = {"practice_mode": True, "starting_fen": start,
+                        "opening_practice": {"opening_key": "italian"}}
+    assert _stored_grade(monkeypatch, module_name, start, "e2e4", 100,
+                         opening_practice) == "good"

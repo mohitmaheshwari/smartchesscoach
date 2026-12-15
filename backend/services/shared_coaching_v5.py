@@ -664,6 +664,22 @@ def detect_fork_in_pv(board: chess.Board, pv: List[str], user_color: bool) -> Op
 
 # ─── OPENING BOOK MOVE CHECK ──────────────────────────────────────
 
+def book_rule_applies(session_doc) -> bool:
+    """Whether a game's moves may be called book at all.
+
+    book_grade counts plies from the position's own move number, and it no
+    longer checks the phase. A game started from one position out of the
+    student's own games ("Play from here": practice_mode) is not in book even
+    when that position's move number is low, so the rule is off there.
+    Opening practice also starts from a position with practice_mode on, but
+    it IS a book line, so it keeps the rule (`opening_practice` is stored only
+    on those games).
+    """
+    session_doc = session_doc or {}
+    return not (session_doc.get("practice_mode")
+                and not session_doc.get("opening_practice"))
+
+
 def book_grade(board_before: chess.Board, move: chess.Move, cp_loss, grade: str) -> str:
     """The one book-move rule: a known opening move is "good", not an
     inaccuracy, a mistake or a blunder. _is_book_opening_move only says yes
@@ -948,6 +964,7 @@ async def generate_move_coaching(
     session_focus: Optional[Dict[str, Any]] = None,
     session_conductor_threads_pulled: Optional[set] = None,
     card_grade: Optional[str] = None,
+    book_allowed: bool = True,
 ) -> V5Coaching:
     """
     Generate V5 coaching for a move.
@@ -1002,7 +1019,7 @@ async def generate_move_coaching(
     # card grade -- /evaluate-pending timed out and its row is not stored yet
     # -- is graded here, with the same function, so it cannot disagree with
     # the row the end screen will read.
-    if is_user_move and card_grade not in CARD_GRADES:
+    if is_user_move and book_allowed and card_grade not in CARD_GRADES:
         severity = book_grade(board_before, move, max(0, cp_loss or 0), severity)
 
     # ─── CENTRAL-LAYER NARRATIVE (single source) ───
