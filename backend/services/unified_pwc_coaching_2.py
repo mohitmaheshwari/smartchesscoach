@@ -496,6 +496,27 @@ def _unified_history(
     ]
 
 
+# How bad the move was, in the three words the client styles a moment by.
+# Both pages used to send the literal "medium" on every decision, so a 252cp
+# blunder and a 60cp slip arrived wearing the same word: a constant that
+# looked like data. The engine already graded the move; this is that grade.
+_SEVERITY_FOR_QUALITY = {
+    "blunder": "high",
+    "mistake": "medium",
+    "inaccuracy": "low",
+}
+
+
+def severity_for_quality(quality: Any) -> str:
+    """The engine's grade of the move, said as a severity.
+
+    Anything else -- "unknown" when no search finished, "good", "excellent" --
+    has no grade to report, and "medium" is what the client already falls back
+    to when the field is missing.
+    """
+    return _SEVERITY_FOR_QUALITY.get(str(quality or ""), "medium")
+
+
 def select_unified_decision(
     *,
     game_mode: str,
@@ -1088,7 +1109,7 @@ async def evaluate_unified_pending(
         "source": UNIFIED_DECISION_SOURCE,
         "layer": layer,
         "category": decision.get("category"),
-        "severity": "medium",
+        "severity": severity_for_quality(decision.get("move_quality") or quality),
         "text": decision.get("text"),
         "instruction": decision.get("instruction"),
         "question": None,

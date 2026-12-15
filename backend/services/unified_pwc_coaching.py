@@ -14,6 +14,16 @@ from typing import Any, Dict, Mapping, Optional, Sequence
 import chess
 
 from services.focus_bridge import student_view_of_context
+# The words the board itself proves, and the engine's grade said as a
+# severity. One source for both Play with Coach pages: this page imports
+# them, it does not keep a copy. Their long-term home is the one decision
+# function both pages are to share; until that exists they live beside the
+# page they were written for.
+from services.unified_pwc_coaching_2 import (
+    plain_words,
+    real_reason_words,
+    severity_for_quality,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +146,8 @@ def select_unified_decision(
     user_color: str,
     user_rating: int,
     coaching_context: Mapping[str, Any] | None,
+    reason: Mapping[str, Any] | None = None,
+    plain: Mapping[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Choose at most one visible action for one pending move."""
     silent = {
@@ -147,7 +159,7 @@ def select_unified_decision(
         "concept_key": None,
         "focus_match": False,
     }
-    if game_mode != "coach" or not eval_valid or not caption.get("verified"):
+    if game_mode != "coach" or not eval_valid:
         return silent
 
     from services.realtime_coaching_feedback import _classify_move_quality
@@ -168,21 +180,44 @@ def select_unified_decision(
         for item in unified_history[-NONCRITICAL_WINDOW:]
     )
 
-    teachable = bool(caption.get("has_teaching_content"))
+    if quality not in {"inaccuracy", "mistake", "blunder"}:
+        return {**silent, "move_quality": quality}
+
+    # A caption only speaks when the shared verifier proved its sentence and
+    # that sentence teaches something. Until R145 an unproved caption ended
+    # the decision here, which is how a 252cp blunder reached the student as
+    # silence: nothing else was allowed to speak for it.
+    caption_speaks = bool(
+        caption.get("verified") and caption.get("has_teaching_content")
+    )
     if (
         quality == "blunder"
-        and teachable
+        and caption_speaks
         and critical_count < MAX_CRITICAL_PER_SESSION
     ):
         layer = "critical_interrupt"
     elif (
-        quality in {"inaccuracy", "mistake", "blunder"}
-        and teachable
+        caption_speaks
         and recent_noncritical < MAX_NONCRITICAL_PER_WINDOW
     ):
         layer = "advisory"
     else:
-        return {**silent, "move_quality": quality}
+        # A real mistake is spoken about whenever the board shows anything.
+        # The words are the game review's own, proved on this position
+        # (real_reason_words, else plain_words) -- never invented here. A
+        # small slip keeps the cap: that one is small talk.
+        board_words = reason if quality == "inaccuracy" else (reason or plain)
+        if not board_words:
+            return {**silent, "move_quality": quality}
+        return {
+            **silent,
+            "layer": "advisory",
+            "text": board_words["words"],
+            "category": caption.get("category"),
+            "move_quality": quality,
+            "proof": {"caption_verified": True, "board_verified": True,
+                      "rule_name": f"reason_{board_words['kind']}"},
+        }
 
     primary = (coaching_context or {}).get("primary_focus") or {}
     category = caption.get("category")
@@ -647,7 +682,15 @@ async def evaluate_unified_pending(
             move_history=session_doc.get("move_history") or [],
         ),
     )
+    reason = plain = None
+    try:
+        reason = real_reason_words(fen_before, uci, eval_result)
+        plain = plain_words(fen_before, uci, eval_result)
+    except Exception as error:
+        logger.warning("[unified] no reason for this move: %s", str(error)[:160])
     decision = select_unified_decision(
+        reason=reason,
+        plain=plain,
         game_mode=str(session_doc.get("game_mode") or "coach"),
         eval_result=eval_result,
         eval_valid=eval_valid,
@@ -681,7 +724,7 @@ async def evaluate_unified_pending(
         "source": UNIFIED_DECISION_SOURCE,
         "layer": layer,
         "category": decision.get("category"),
-        "severity": "high" if requires_hold else "medium",
+        "severity": severity_for_quality(decision.get("move_quality") or quality),
         "text": decision.get("text"),
         "instruction": decision.get("instruction"),
         "question": None,
