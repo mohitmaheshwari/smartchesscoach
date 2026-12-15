@@ -37,6 +37,13 @@ async def extract_puzzles_from_coach_session(
 
     Returns list of created puzzle dicts.
     """
+    # This pool is shown to other players, so an account that is not a real
+    # student puts nothing into it (services/real_student.py).
+    from services.real_student import feeds_the_shared_pools
+    if not await feeds_the_shared_pools(db, user_id):
+        logger.info("[coach-puzzles] %s: not a real student, nothing shared", user_id)
+        return []
+
     session = await db.coach_sessions.find_one(
         {"session_id": session_id},
         {"_id": 0, "move_history": 1, "user_color": 1, "user_rating": 1,
