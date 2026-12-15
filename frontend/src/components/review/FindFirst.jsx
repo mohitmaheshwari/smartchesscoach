@@ -31,8 +31,13 @@ export function guessUci(moveData) {
   return `${moveData.from}${moveData.to}${promo ? promo[1].toLowerCase() : ""}`;
 }
 
+const bare = (san) => String(san || "").replace(/[+#!?]+$/, "");
+
 /** What the coach says after the guess. Never ends at "wrong". */
 export function resultLine(result) {
+  if (result?.kind !== "right" && result?.played && bare(result.san) === bare(result.played)) {
+    return "That is the move you played. Here is the better move, and why.";
+  }
   if (result?.kind === "right") {
     return !result.best || result.best === result.san
       ? `Yes. ${result.san} is the better move. Here is why.`
@@ -40,6 +45,24 @@ export function resultLine(result) {
   }
   if (result?.kind === "wrong") return `Not ${result.san}. Here is the better move, and why.`;
   return "I could not check a guess on this move. Here is the better move, and why.";
+}
+
+/* On a phone the card with the reason sits below the board: once the review
+   has drawn it, bring it into view. It loads after the guess, so wait for it
+   (a few seconds at most). */
+export const REASON_CARD = '[data-testid="move-coaching-card-v5"]';
+
+export function scrollToReason(doc = document, every = 200, most = 40) {
+  let tries = 0;
+  const timer = setInterval(() => {
+    const card = doc.querySelector(REASON_CARD);
+    tries += 1;
+    if (card || tries >= most) {
+      clearInterval(timer);
+      if (card && card.scrollIntoView) card.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, every);
+  return () => clearInterval(timer);
 }
 
 export function FindResult({ result }) {
@@ -79,9 +102,10 @@ export default function FindFirst({ gameId, analysis, moveNumber, userColor, onG
       rotate();
       if (!res.ok) throw new Error(`grader ${res.status}`);
       const out = await res.json();
-      onGuessed({ kind: out.is_correct ? "right" : "wrong", san, best: out.best_move_san || null });
+      onGuessed({ kind: out.is_correct ? "right" : "wrong", san, best: out.best_move_san || null,
+                  played: moment.played });
     } catch {
-      onGuessed({ kind: "unchecked", san });
+      onGuessed({ kind: "unchecked", san, played: moment.played });
     }
   };
 

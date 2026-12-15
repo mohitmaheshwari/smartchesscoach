@@ -76,7 +76,7 @@ import CoachMovePanel from "@/components/coach/CoachMovePanel";
 import CanonicalReviewFocus from "@/components/experience/CanonicalReviewFocus";
 import focusAgreesWith from "@/lib/focusAgreesWith";
 import WatchWithCoach from "@/components/review/WatchWithCoach";
-import FindFirst, { FindResult, findMoment } from "@/components/review/FindFirst";
+import FindFirst, { FindResult, findMoment, scrollToReason } from "@/components/review/FindFirst";
 import useIsPhone from "@/hooks/useIsPhone";
 import usePageTwo from "@/pwc2/usePageTwo";
 import useRememberedChoice from "@/hooks/useRememberedChoice";
@@ -402,6 +402,8 @@ const LabV2 = ({ user }) => {
   // Without find=1 the page opens exactly as before.
   const askedToFind = searchParams.get("find") === "1" && !!initialMoveParam;
   const [findGuess, setFindGuess] = useState(null);
+  // After the guess, a phone scrolls to the card that gives the reason.
+  useEffect(() => (findGuess && isPhone ? scrollToReason() : undefined), [findGuess, isPhone]);
   const [positionObject, setPositionObject] = useState(() => fenToPositionObject(START_FEN));
   const [boardOrientation, setBoardOrientation] = useState("white");
   const [lastMoveSquares, setLastMoveSquares] = useState({});
