@@ -1,9 +1,12 @@
 import LichessBoard from "@/components/LichessBoard";
 
-/** The one moment the coach has already proved, while the rest is still being
- *  read (backend/services/first_moment.py). It says which move, and shows the
- *  position after it. It asks nothing: the question belongs to the next scene,
- *  once the whole game has been read, and it is asked about this same move.
+/** The one moment the coach has already proved, said the instant the engine
+ *  has read the game (backend/services/first_moment.py publishes it there).
+ *  It says which move, and shows the position after it. What is still running
+ *  then is the writing up -- the captions and the rest of the review -- so the
+ *  note under the board says that, not "still reading".
+ *  It asks nothing: the question belongs to the next scene, once the whole
+ *  review is ready, and it is asked about this same move.
  */
 export default function FirstMoment({ item }) {
   if (!item?.played?.fen) return null;
@@ -27,7 +30,7 @@ export default function FirstMoment({ item }) {
           edgeCoordinates
         />
       </div>
-      <p className="fl-note">I’m still reading the rest of this game.</p>
+      <p className="fl-note">I’m writing up the rest of this game.</p>
     </div>
   );
 }

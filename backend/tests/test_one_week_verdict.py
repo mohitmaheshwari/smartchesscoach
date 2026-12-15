@@ -261,7 +261,8 @@ def test_the_king_and_tactic_steps_guard_their_own_topics():
     assert h3.plan_step_topic("opening:white:e4") is None
     assert h3.plan_step_topic("knowledge:development") is None
     line, card = _week_line("repeated", KING_STEP, "kept", topic="king_safety")
-    assert card == KEPT and (line is None or "came back" not in line)
+    # The king step can never say "kept" (cannot count, 15 Dec).
+    assert card == ppw.CANNOT_COUNT_WORDS and (line is None or "came back" not in line)
     line, card = _week_line("applied", FORK_STEP, "not_yet", topic="fork")
     assert card == NOT_YET and (line is None or "going better" not in line)
 
@@ -288,8 +289,9 @@ def test_came_back_never_sits_next_to_kept_on_any_topic():
     """Week line about piece safety, card about another step: every pair."""
     weeks2 = dict(ALL_MISSED, weeks=2)
     for step in (KING_STEP, FORK_STEP, "opening:white:e4", "knowledge:development", STEP):
+        shown = ppw.CANNOT_COUNT_WORDS if step == KING_STEP else KEPT    # the king step is never "kept"
         line, card = _week_line("repeated", step, "kept")
-        assert card == KEPT and line is None, step
+        assert card == shown and line is None, step
         was = ALL_MISSED.copy()
         ALL_MISSED.update(weeks2)
         try:
@@ -297,6 +299,6 @@ def test_came_back_never_sits_next_to_kept_on_any_topic():
         finally:
             ALL_MISSED.clear()
             ALL_MISSED.update(was)
-        assert (line, card) == ("Still with us from last week: keeping your pieces safe.", KEPT), step
+        assert (line, card) == ("Still with us from last week: keeping your pieces safe.", shown), step
     # "Going better" next to another topic's "not yet" is two topics, left as is.
     assert "going better" in _week_line("applied", "opening:white:e4", "not_yet")[0]
