@@ -128,6 +128,20 @@ def _turning_move(rows: Sequence[Mapping[str, Any]], color: str) -> Optional[int
     return last if (rows[last].get("cp_loss") or 0) >= DECIDING_CP else None
 
 
+def deciding_move(evals: Sequence[Mapping[str, Any]], color: str) -> Optional[Mapping[str, Any]]:
+    """His move after which he never stood level again, or None.
+
+    `evals` is a game's stored move_evaluations, both sides; only his own
+    moves count. The one answer every line about a game's turning point
+    reads: the Games list said "let it slip on move 22" (the biggest single
+    drop, 22.Nd2, after which the opponent missed the win), "Winning until
+    move 25" (the first move he stood below -1.5) and opened the review on
+    move 25, for a game lost by 24.Nxf1 (report, 15 Dec)."""
+    rows = [e for e in evals or () if not e.get("is_opponent_move")]
+    i = _turning_move(rows, color or "white")
+    return rows[i] if i is not None else None
+
+
 def _ran_out_of_time(game: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> bool:
     """He lost on the clock in a game he was not losing."""
     if not lost_on_time(game) or not rows:
