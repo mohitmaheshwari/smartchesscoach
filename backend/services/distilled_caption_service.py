@@ -836,6 +836,49 @@ def _trap_caption(inp):
 A_PIECE_AHEAD = 150
 
 
+def _they_get_it_back(inp, after) -> str:
+    """Why the piece the student just took is not free, or "" when it is."""
+    from services.caption_facts import legal_exchange_gain
+    from services.line_balance import CANNOT_TELL, LOST, lost_or_not, taken_for_nothing
+    verdict, _ = lost_or_not(inp.fen_before, [inp.played_san, *(inp.pv_after_played or [])], 0)
+    if verdict == LOST or (verdict == CANNOT_TELL
+                           and taken_for_nothing(inp.fen_before, [inp.played_san])):
+        return ""
+    squares = {m.to_square for m in after.legal_moves if after.is_capture(m)}
+    gain, square = max(((legal_exchange_gain(after, sq, after.turn), sq) for sq in squares),
+                       default=(0, None))
+    if gain >= 200 and after.piece_at(square):
+        return (f"But they can take your {P[after.piece_type_at(square)]} on "
+                f"{chess.square_name(square)} next.")
+    return "But they win something back for it." if verdict != CANNOT_TELL else ""
+
+
+def _we_get_it_back(inp) -> str:
+    """Why the piece just taken from the student is not simply lost, or ""."""
+    from services.line_balance import NOT_LOST, lost_or_not
+    fen, line = getattr(inp, "prev_user_line", None) or (None, [])
+    history = list(getattr(inp, "move_history_san", []) or [])
+    if not fen or not line:
+        return ""
+    before = chess.Board(fen)
+    ours = before.parse_san(line[0])
+    took = before.piece_type_at(ours.to_square)
+    # A piece the student was only taking back was paid for already.
+    earlier = history[-2] if len(history) > 1 else ""
+    if "x" in earlier and earlier.rstrip("+#").endswith(chess.square_name(ours.to_square)):
+        took = None
+    if took and took != chess.PAWN:
+        mine = chess.Board(inp.fen_before)
+        lost = mine.piece_type_at(mine.parse_san(inp.played_san).to_square)
+        theirs = P[took]
+        if abs(VAL[took] - VAL[lost]) <= 50:
+            return f"You took their {theirs} first, so it is an even trade."
+        return f"You took their {theirs} first, so it is your {P[lost]} for their {theirs}."
+    if len(line) > 1 and line[1] == inp.played_san and lost_or_not(fen, line, 1)[0] == NOT_LOST:
+        return "But you can win a piece in return. Look for it."
+    return ""
+
+
 def _facts_caption(inp):
     """Why-Now Coach Layer (proof slice): consume the CANONICAL verified facts from
     caption_facts (single-source — do NOT recompute) to produce a POSITION-SPECIFIC
@@ -894,6 +937,9 @@ def _facts_caption(inp):
             return (f"{san} takes back. Their {cap} comes off the board.{rest}", "facts:recapture")
         if not takers:
             free = "can take back" if guarded else "guards it"
+            but = _they_get_it_back(inp, after) if cap != "pawn" else ""
+            if but:
+                return (f"{san} takes the {cap}, and it cannot be taken back. {but}", "facts:capture_free")
             return (f"{san} wins the {cap} for nothing — nothing of theirs {free}. When an enemy piece sits with no defender, take it.", "facts:capture_free")
         if gain >= A_PIECE_AHEAD:
             return (f"{san} takes the {cap}. T{dn[1:]} can take back, but you still come out ahead.", "facts:capture_ahead")
@@ -911,6 +957,9 @@ def _facts_caption(inp):
                 + " Before you take, look at what can take back.")
         return (f"{san} takes back. Your {cap} comes off the board.{rest}", "facts:opp_recapture")
     if not takers:
+        but = _we_get_it_back(inp) if cap != "pawn" else ""
+        if but:
+            return (f"{san} takes your {cap}. {but}", "facts:opp_capture_free")
         return (f"{san} takes your {cap} and nothing takes back. Before each move, check that your pieces are guarded.", "facts:opp_capture_free")
     if gain >= A_PIECE_AHEAD:
         return (f"{san} takes your {cap}. Y{dn[1:]} can take back, but they still come out ahead.", "facts:opp_capture_ahead")
