@@ -280,7 +280,8 @@ def _int_or_str(v: Any) -> Any:
 _TACTIC_MOTIFS = ("mate_in_one", "free_material", "fork", "skewer")
 
 
-def chance_outcome(topic_key: str, row: Mapping[str, Any]) -> Optional[str]:
+def chance_outcome(topic_key: str, row: Mapping[str, Any],
+                   later: Optional[Mapping[str, Any]] = None) -> Optional[str]:
     """"handled", "missed", or None when this move gave no chance for the
     topic. Read off stored, board-proved fields only:
 
@@ -293,7 +294,12 @@ def chance_outcome(topic_key: str, row: Mapping[str, Any]) -> Optional[str]:
                               (coordinator, 15 Dec)
       missed_tactic           tactic_opportunity: a proved mate in one, free piece,
                               fork or skewer existed; taken or not
-      fork / skewer           the same, that motif only
+      fork / skewer /         the same, that motif only
+      free_material
+
+    A tactic chance skipped is "missed" only when skipping it cost something
+    (see `_tactic_outcome`). `later` is the student's next move in the same
+    game, which says whether a skipped mate in one still left a forced mate.
 
     Any other topic has no chance field and returns None: the watchlist then
     says it cannot count chances for it, which is never read as improvement.
@@ -301,7 +307,9 @@ def chance_outcome(topic_key: str, row: Mapping[str, Any]) -> Optional[str]:
     key = str(topic_key or "")
     if key in ("fork", "missed_fork", "skewer"):
         motif = "skewer" if key == "skewer" else "fork"
-        return _tactic_outcome(row, (motif,))
+        return _tactic_outcome(row, (motif,), later)
+    if key == "free_material":
+        return _tactic_outcome(row, ("free_material",), later)
     key = counted_topic(key)
     if key == "piece_safety":
         fact = row.get("destination_safety_exact") or {}
@@ -316,21 +324,64 @@ def chance_outcome(topic_key: str, row: Mapping[str, Any]) -> Optional[str]:
             return "handled"
         return None
     if key == "missed_tactic":
-        return _tactic_outcome(row, _TACTIC_MOTIFS)
+        return _tactic_outcome(row, _TACTIC_MOTIFS, later)
     return None
 
 
-def _tactic_outcome(row: Mapping[str, Any], motifs: Sequence[str]) -> Optional[str]:
+# Stored evals put a mate at about 10,000 (services/line_board.MATE_SCORE);
+# anything this far out is a forced mate, not a material count.
+MATE_EVAL = 9000
+
+
+def _tactic_outcome(row: Mapping[str, Any], motifs: Sequence[str],
+                    later: Optional[Mapping[str, Any]] = None) -> Optional[str]:
+    """`fires` means the board proved a chance and the move played was not one
+    of the proved winners. That alone is not a miss: on Mohit's own games
+    (15 Dec) 11 of the 13 cheapest "misses" took the same piece another way,
+    won more, or were already mating (COACH_MEMORY/scope_tactic_miss_costs.md).
+
+    So a skipped chance is "missed" only when it cost something:
+      - a mate in one: only if the move gave up the forced mate, read from the
+        stored mate score of the student's next move (`later`); cannot tell
+        without it
+      - anything else: only if the engine graded the move and it lost more
+        than FOUND_WITHIN_CP (half a pawn, the same line Play with Coach uses
+        to name a better move); a skip that cost less did as well as the chance
+    No engine grade means cannot tell (None), never "handled": a missing
+    cp_loss is stored as 0."""
     opp = row.get("tactic_opportunity") or {}
     if not isinstance(opp, Mapping):
         return None
-    eligible = [opp.get(m) for m in motifs
-                if isinstance(opp.get(m), Mapping) and opp[m].get("eligible")]
+    eligible = {m: opp[m] for m in motifs
+                if isinstance(opp.get(m), Mapping) and opp[m].get("eligible")}
     if not eligible:
         return None
-    # `fires` = the chance existed and the move played was not one of the
-    # proved winners. Any motif taken counts as handled.
-    return "missed" if all(v.get("fires") for v in eligible) else "handled"
+    if not all(v.get("fires") for v in eligible.values()):
+        return "handled"
+    if "mate_in_one" in eligible:
+        kept = _kept_forced_mate(row, later)
+        return None if kept is None else "handled" if kept else "missed"
+    if not (row.get("execution_quality") or row.get("evaluation")):
+        return None
+    try:
+        cost = float(row.get("cp_loss"))
+    except (TypeError, ValueError):
+        return None
+    return "missed" if cost > FOUND_WITHIN_CP else "handled"
+
+
+def _kept_forced_mate(row: Mapping[str, Any], later: Optional[Mapping[str, Any]]) -> Optional[bool]:
+    """After skipping a mate in one, did the student still have a forced mate?
+    Read from `eval_before` of his next move, which is white-relative (the
+    after-move eval is not: its frame flips at the mate sentinel)."""
+    colour = str(row.get("color") or "").lower()
+    if not later or colour not in ("white", "black"):
+        return None
+    try:
+        value = float(later.get("eval_before"))
+    except (TypeError, ValueError):
+        return None
+    return value >= MATE_EVAL if colour == "white" else value <= -MATE_EVAL
 
 
 def chance_field_exists(topic_key: str) -> bool:
@@ -353,7 +404,7 @@ def chances(topic_key: str, games: Sequence[Mapping[str, Any]],
     """Every chance for the topic in these games, oldest first. Only the
     student's own moves count; each carries whether its game was independent."""
     by_id = {str(g.get("game_id")): g for g in games or []}
-    out: List[Tuple[Any, int, Dict[str, Any]]] = []
+    own: Dict[str, List[Mapping[str, Any]]] = {}
     for row in rows or []:
         game = by_id.get(str(row.get("game_id")))
         if not game:
@@ -361,21 +412,41 @@ def chances(topic_key: str, games: Sequence[Mapping[str, Any]],
         colour = game.get("user_color")
         if row.get("color") and colour and row.get("color") != colour:
             continue
-        outcome = chance_outcome(topic_key, row)
-        if not outcome:
-            continue
-        ply = row.get("ply") if row.get("ply") is not None else row.get("move_number")
-        out.append((_when(game.get("played_at_utc") or game.get("played_at")), int(ply or 0), {
-            "game_id": str(row.get("game_id")), "ply": ply, "outcome": outcome,
-            "independent": independent_game(game),
-            # The stored board facts, so a page can draw the move without
-            # another read. Not a judgement: the outcome above is the field's.
-            "fen_before": row.get("fen_before"), "move_san": row.get("move_san"),
-            "move_uci": row.get("move_uci"),
-        }))
+        own.setdefault(str(row.get("game_id")), []).append(row)
+    out: List[Tuple[Any, int, Dict[str, Any]]] = []
+    for gid, game_rows in own.items():
+        game = by_id[gid]
+        game_rows.sort(key=_ply_of)
+        for i, row in enumerate(game_rows):
+            later = game_rows[i + 1] if i + 1 < len(game_rows) else None
+            outcome = chance_outcome(topic_key, row, later)
+            if not outcome:
+                continue
+            _add_chance(out, game, row, outcome)
     floor = datetime.min.replace(tzinfo=timezone.utc)
     out.sort(key=lambda t: (t[0] or floor, t[1]))
     return [c for _, _, c in out]
+
+
+def _ply_of(row: Mapping[str, Any]) -> int:
+    ply = row.get("ply") if row.get("ply") is not None else row.get("move_number")
+    try:
+        return int(ply or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _add_chance(out: List[Tuple[Any, int, Dict[str, Any]]], game: Mapping[str, Any],
+                row: Mapping[str, Any], outcome: str) -> None:
+    ply = row.get("ply") if row.get("ply") is not None else row.get("move_number")
+    out.append((_when(game.get("played_at_utc") or game.get("played_at")), int(ply or 0), {
+        "game_id": str(row.get("game_id")), "ply": ply, "outcome": outcome,
+        "independent": independent_game(game),
+        # The stored board facts, so a page can draw the move without
+        # another read. Not a judgement: the outcome above is the field's.
+        "fen_before": row.get("fen_before"), "move_san": row.get("move_san"),
+        "move_uci": row.get("move_uci"),
+    }))
 
 
 def _when(value: Any) -> Optional[datetime]:
@@ -1054,7 +1125,10 @@ _CHANCE_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1
                   "fen_before": 1, "move_san": 1, "move_uci": 1,
                   "responded_to_threat": 1, "ignored_opponent_threat": 1,
                   "destination_safety_exact.eligible": 1, "destination_safety_exact.outcome": 1,
-                  "tactic_opportunity": 1}
+                  "tactic_opportunity": 1,
+                  # what a skipped tactic cost: the engine grade, its loss,
+                  # and (for a skipped mate) the next move's mate score
+                  "execution_quality": 1, "cp_loss": 1, "eval_before": 1}
 
 
 async def _recent_games_and_rows(db, user_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
