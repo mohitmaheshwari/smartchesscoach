@@ -139,12 +139,12 @@ def test_demo_49_a_student_with_no_games_gets_a_new_idea_and_an_honest_reason():
     assert new["id"] == "theme:mate_in_one"
     task = dp.curriculum_theme_task(plan["tactic"], 1000)
     assert task["topic"] == "theme-mate_in_one" and task["text"].startswith("A good next idea at your level.")
-    # His games show he misses free captures: the captures class first.
-    plan, _ = day_plan(_DB(**_evidence(captures=(3, 0))), 1000)
+    # His games show he leaves pieces where they are lost (6 of 20, at or
+    # above Mohit's 25% bar): that habit's class.
+    plan, _ = day_plan(_DB(**_evidence(loose=(6, 14))), 1000)
     new = dp.pick_new(1000, {}, set(), list(dp.NEW_KINDS), None, (), plan)
-    assert plan["basics"]["id"] == "steps:captures"
-    assert new["id"] == "steps:captures" and new["url"] == "/learn-the-moves?class=captures"
-    assert new["text"] == "Before every move, look at everything you can take."
+    assert plan["basics"]["id"] == "steps:loose_pieces"
+    assert new["id"] == "steps:loose_pieces" and new["url"] == "/learn-the-moves?class=loose_pieces"
     assert "mistake" not in new["text"].lower() and "your level" not in new["text"]
 
 
@@ -495,13 +495,12 @@ def test_an_objective_alone_is_not_evidence_for_a_habit_class(monkeypatch):
                      "practised": True} for c in ("captures", "threats")])
     plan, _ = day_plan(_DB(academy_class_sessions=passed), 1100)
     assert plan["basics"] is None                     # the objective alone: no class
-    plan, _ = day_plan(_DB(academy_class_sessions=passed, **_evidence(loose=(3, 1))), 1300)
+    plan, _ = day_plan(_DB(academy_class_sessions=passed, **_evidence(loose=(6, 14))), 1300)
     assert plan["basics"]["id"] == "steps:loose_pieces"
 
 
 def test_a_class_task_ticks_on_a_finished_session_and_its_look_back_on_a_recall():
-    plan, _ = day_plan(_DB(**_evidence(captures=(3, 0))), 600)
-    task = dict(dp.curriculum_basics_task(plan["basics"]))
+    task = dict(dp.curriculum_basics_task({"id": "steps:captures", "reason_text": ""}))
     look = dict(dp.basics_look_back({"id": "steps:captures", "reason_code": "recall", "first_practised": at(3)}, TODAY))
     assert look["url"] == "/learn-the-moves?class=captures&recall=1" and "not seen" not in look["text"]
     # A look back done today ticks the look back, not the class.
@@ -558,8 +557,8 @@ def _captures_passed(days_ago=1):
 def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class():
     from services import habit_positions as hp
 
-    needs_both = _evidence(captures=(3, 0), threats=(3, 0))
-    plan, tasks = _day(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed(), **needs_both), 600)
+    # The beginner path he chose ("I'm new"): its habits come in order, as before.
+    plan, tasks = _day(_DB(users=_users("learning_moves"), academy_class_sessions=_captures_passed()), 600)
     new = next(t for t in tasks if t["slot"] == "new")
     assert new["id"] == "practice:steps:captures" and new["practice"] is True
     assert new["text"] == "You passed it yesterday. Three positions from real games, near your level."
@@ -571,7 +570,7 @@ def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class(
     assert all(400 <= rated[i] <= 700 for i in items)
     # Offered yesterday and skipped: the next class, never held up.
     offered = [{"day": "2026-12-13", "tasks": [dict(new, done_at=None)]}]
-    plan, _ = day_plan(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed(2), **needs_both),
+    plan, _ = day_plan(_DB(users=_users("learning_moves"), academy_class_sessions=_captures_passed(2)),
                        600, offered)
     assert plan["basics"]["id"] == "steps:threats" and not plan["basics"].get("practice")
 

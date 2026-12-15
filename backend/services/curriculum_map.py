@@ -376,27 +376,36 @@ def offered(idea: Idea, rating: Optional[int], first_steps: bool = False,
 # your weakness, it should not do that, i want you to be very adaptive")
 # --------------------------------------------------------------------------
 # Games: only his last HABIT_RECENT_GAMES analysed games on his own (not
-# with the coach), so a miss from months ago does not decide today. Chances
-# are counted, never misses alone: a habit is needed when he missed more of
-# its chances than he handled, and with fewer than HABIT_MIN_CHANCES chances
-# the games cannot tell yet (the watchlist's rule: absence is not
-# improvement). Both numbers are STARTING PICKS, not measured.
+# with the coach), so a miss from months ago does not decide today. The
+# verdict is not a number picked here: it is the calibrated drill rule the
+# coach file already uses (player_behaviour_reading.needs_drill: Mohit's own
+# 25% bar, or measurably worse than players at his rating band, on a
+# measured peer rate, with at least MIN_CHANCES chances). Fewer chances:
+# the games cannot tell yet. And only evidence the detector-quality gate lets
+# reach a plan may decide (detector_quality.can_influence(..., "plan")): a
+# Shadow-grade count is not shown to the plan at all. 10 is the measured
+# window of both calibrated axes below (PEER_RATES window_games).
 HABIT_RECENT_GAMES = 10
-HABIT_MIN_CHANCES = 3
 # Habit -> the chance it is counted by. Two are coach memory's own topics,
 # read by its one reader (coaching_relationship.chance_outcome):
 #   loose_pieces  piece_safety = destination_safety_exact, Plan grade
-#                 (detector_quality.py, gap:piece_safety:destination_safety_exact)
-#   threats       opponent_threats = responded_to / ignored_opponent_threat,
-#                 board-proved, NOT graded
-# captures is the free capture alone (tactic_opportunity.free_material,
-# Shadow grade: gap:missed_tactic:free_material), not coach memory's
-# missed_tactic, which also counts forks, skewers and mates: missing a fork
-# is not missing a capture.
+#   threats       opponent_threats = responded_to / ignored_opponent_threat
+# captures is the free capture alone (tactic_opportunity.free_material), not
+# coach memory's missed_tactic, which also counts forks, skewers and mates:
+# missing a fork is not missing a capture.
 HABIT_CHANCE_TOPIC = {
     "steps:captures": "free_material",
     "steps:loose_pieces": "piece_safety",
     "steps:threats": "opponent_threats",
+}
+# Habit -> the quality id its rate is calibrated and graded under
+# (player_behaviour_reading.PEER_RATES, detector_quality). Today only
+# loose_pieces is Plan grade; threats and captures are Shadow, so their games
+# do not decide (the diagnostic, or a class he started, still can).
+HABIT_QUALITY_ID = {
+    "steps:captures": "gap:missed_tactic:free_material",
+    "steps:loose_pieces": "gap:piece_safety:destination_safety_exact",
+    "steps:threats": "axis:threat_answered",
 }
 # "Checks, captures, threats" puts the three together: needed when one is.
 HABIT_ROUTINE = "steps:before_you_move"
@@ -415,9 +424,16 @@ HABIT_OFFERED = (HABIT_NEEDS, HABIT_STARTED)
 
 
 def free_capture_outcome(row: Mapping[str, Any]) -> Optional[str]:
-    """"handled" / "missed" / None for the free capture alone, read like
-    coaching_relationship._tactic_outcome reads every motif: eligible = the
-    chance existed, fires = the move played did not take it."""
+    """"handled" / "missed" / None for the free capture alone: eligible = the
+    chance existed, fires = the move played did not take it.
+
+    NOT used to decide anything while free_material is Shadow grade
+    (games_may_decide). The stored `coachable` flag is not used: it reads
+    False on every one of a real student's chances, even a 639cp blunder
+    (coach memory, 15 Dec). When coach memory's cost rule lands
+    (chessguru_tasks/COACH_MEMORY/scope_tactic_miss_costs.md), this becomes
+    coaching_relationship.chance_outcome("free_material", row): one rule in
+    one place."""
     opp = row.get("tactic_opportunity") or {}
     fact = opp.get("free_material") if isinstance(opp, Mapping) else None
     if not isinstance(fact, Mapping) or not fact.get("eligible"):
@@ -447,13 +463,28 @@ def habit_chances(games: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str
     return out
 
 
-def _games_say(counts: Optional[Mapping[str, int]], games_read: int) -> Optional[str]:
-    if not games_read or counts is None:
+def games_may_decide(habit: str) -> bool:
+    """Whether his games may decide this habit: its count must be Plan grade."""
+    from services import detector_quality as dq
+
+    key = HABIT_QUALITY_ID.get(habit)
+    return bool(key) and dq.can_influence(key, "plan")
+
+
+def _games_say(habit: str, counts: Optional[Mapping[str, int]], games_read: int,
+               band: Optional[str]) -> Optional[str]:
+    """needs / keeps / cannot_tell from his games, or None when they may not
+    decide this habit. needs = the calibrated drill rule fires; keeps = enough
+    chances and it does not (in line with his level, or better)."""
+    from services import player_behaviour_reading as pbr
+
+    if not games_read or counts is None or not games_may_decide(habit):
         return None
     missed, handled = counts.get("missed", 0), counts.get("handled", 0)
-    if missed + handled < HABIT_MIN_CHANCES:
+    chances = missed + handled
+    if chances < pbr.MIN_CHANCES:
         return HABIT_CANNOT_TELL
-    return HABIT_NEEDS if missed > handled else HABIT_KEEPS
+    return HABIT_NEEDS if pbr.needs_drill(HABIT_QUALITY_ID[habit], missed, chances, band) else HABIT_KEEPS
 
 
 def _diagnostic_says(reading: Mapping[str, Any], habit: str) -> Optional[str]:
@@ -469,12 +500,13 @@ def _diagnostic_says(reading: Mapping[str, Any], habit: str) -> Optional[str]:
 
 def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding],
                  chances: Mapping[str, Mapping[str, int]], games_read: int,
-                 focus: Iterable[str] = (), diagnostic: Optional[Mapping[str, Any]] = None
-                 ) -> Dict[str, str]:
+                 focus: Iterable[str] = (), diagnostic: Optional[Mapping[str, Any]] = None,
+                 band: Optional[str] = None) -> Dict[str, str]:
     """habit id -> what his own evidence says (HABIT_*), for a student not on
     the beginner path. In order:
       started   a class he began and has not passed stays until he passes it
-      then his games (recent chances) and the diagnostic, whichever leads:
+      then his games (recent chances, the calibrated drill rule, only where
+      the count is Plan grade) and the diagnostic, whichever leads:
       the diagnostic while fewer than diagnostic_reader.GAMES_LEAD_AT games
       are read, the games after. The other only fills in when the first
       cannot tell.
@@ -495,7 +527,7 @@ def habit_status(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding
         if st and st.state in IN_PROGRESS and not st.established:
             out[idea.id] = HABIT_STARTED
             continue
-        games = _games_say(chances.get(idea.id), games_read)
+        games = _games_say(idea.id, chances.get(idea.id), games_read, band)
         diag = _diagnostic_says(diagnostic, idea.id)
         first, second = (diag, games) if diag_leads else (games, diag)
         said = first if first not in (None, HABIT_CANNOT_TELL) else (second or first)

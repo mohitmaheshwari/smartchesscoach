@@ -823,7 +823,7 @@ async def _beginner_inputs(db, user_id: str) -> Tuple[Optional[str], frozenset, 
 # Habits from his own evidence (curriculum_map.habit_status). The fields
 # coaching_relationship.chances reads, and the game fields its filters need.
 _HABIT_GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1, "opening": 1,
-                      "variant": 1, "played_at_utc": 1, "played_at": 1}
+                      "variant": 1, "played_at_utc": 1, "played_at": 1, "user_rating": 1}
 _HABIT_ROW_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
                      "fen_before": 1, "move_san": 1, "move_uci": 1,
                      "responded_to_threat": 1, "ignored_opponent_threat": 1,
@@ -831,8 +831,9 @@ _HABIT_ROW_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color"
                      "tactic_opportunity": 1}
 
 
-async def habit_evidence(db, user_id: str) -> Tuple[int, Dict[str, Dict[str, int]], Dict[str, Any]]:
-    """(games read, chances per habit, diagnostic reading): his last
+async def habit_evidence(db, user_id: str
+                         ) -> Tuple[int, Dict[str, Dict[str, int]], Dict[str, Any], Optional[str]]:
+    """(games read, chances per habit, diagnostic reading, rating band): his last
     curriculum_map.HABIT_RECENT_GAMES analysed standard games on his own, and
     his diagnostic answers. Indexed reads by user_id; never raises (no
     evidence read is no evidence, never a weakness)."""
@@ -841,7 +842,7 @@ async def habit_evidence(db, user_id: str) -> Tuple[int, Dict[str, Dict[str, int
     from services.player_coach_file import dedupe_games
     from services.standard_chess import without_variants
 
-    games_read, chances, reading = 0, {}, {}
+    games_read, chances, reading, band = 0, {}, {}, None
     try:
         found = await db.games.find({"user_id": user_id, "is_analyzed": True}, _HABIT_GAME_FIELDS) \
             .sort("played_at_utc", -1).limit(cm.HABIT_RECENT_GAMES + 8).to_list(None)
@@ -850,6 +851,11 @@ async def habit_evidence(db, user_id: str) -> Tuple[int, Dict[str, Dict[str, int
         rows = await db.move_observations.find({"user_id": user_id, "game_id": {"$in": ids}},
                                                _HABIT_ROW_FIELDS).to_list(None) if ids else []
         games_read, chances = len(games), cm.habit_chances(games, rows)
+        # His band from the same games, as the coach file reads it (the
+        # median rating; None = pooled peer rate, never a guessed band).
+        from services.player_coach_plan import rating_band_of
+
+        band = rating_band_of(games)
     except Exception:                                          # noqa: BLE001
         logger.exception("habit evidence: games unread for %s", user_id)
     try:
@@ -858,7 +864,7 @@ async def habit_evidence(db, user_id: str) -> Tuple[int, Dict[str, Dict[str, int
         reading = await load_diagnostic_reading(db, user_id, analyzed_games=games_read)
     except Exception:                                          # noqa: BLE001
         logger.exception("habit evidence: diagnostic unread for %s", user_id)
-    return games_read, chances, reading
+    return games_read, chances, reading, band
 
 
 async def habit_needs(db, user_id: str, standings: Mapping[str, Any], focus: Iterable[str] = ()
@@ -866,8 +872,8 @@ async def habit_needs(db, user_id: str, standings: Mapping[str, Any], focus: Ite
     """(habits he may be offered, what the evidence says per habit)."""
     from services import curriculum_map as cm
 
-    games_read, chances, reading = await habit_evidence(db, user_id)
-    status = cm.habit_status(cm.curriculum_map(), standings, chances, games_read, focus, reading)
+    games_read, chances, reading, band = await habit_evidence(db, user_id)
+    status = cm.habit_status(cm.curriculum_map(), standings, chances, games_read, focus, reading, band)
     return cm.needed_habits(status), status
 
 

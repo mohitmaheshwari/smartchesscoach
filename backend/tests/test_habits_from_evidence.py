@@ -16,8 +16,8 @@ HABITS = ("steps:captures", "steps:threats", "steps:loose_pieces", "steps:before
           "steps:opening_basics")
 
 
-def status(chances=None, games_read=0, diagnostic=None, standings=None):
-    return cm.habit_status(IDEAS, standings or {}, chances or {}, games_read, (), diagnostic)
+def status(chances=None, games_read=0, diagnostic=None, standings=None, band=None):
+    return cm.habit_status(IDEAS, standings or {}, chances or {}, games_read, (), diagnostic, band)
 
 
 def counts(missed, handled):
@@ -28,21 +28,52 @@ def counts(missed, handled):
 # The proof: same rating, different games, different plans
 # ---------------------------------------------------------------------------
 def test_two_students_at_the_same_rating_get_different_plans_because_their_games_differ():
-    # A leaves pieces where they are lost and passes up free captures.
-    a, _ = day_plan(_DB(**_evidence(captures=(3, 0), loose=(3, 0))), 1000)
-    # B takes the free captures and keeps his pieces safe.
-    b, _ = day_plan(_DB(**_evidence(captures=(0, 3), loose=(0, 3), threats=(0, 3))), 1000)
-    assert a["basics"]["id"] == "steps:captures"
+    # A leaves a piece where it is lost on 6 of his 20 chances (30%).
+    a, _ = day_plan(_DB(**_evidence(loose=(6, 14))), 1000)
+    # B on 1 of 25: in line with players at his level.
+    b, _ = day_plan(_DB(**_evidence(loose=(1, 24))), 1000)
+    assert a["basics"]["id"] == "steps:loose_pieces"
     assert b["basics"] is None
     new_b = dp.pick_new(1000, {}, set(), list(dp.NEW_KINDS), None, (), b)
     assert not str(new_b["id"]).startswith("steps:")
 
 
 def test_a_player_rated_above_the_old_ceiling_gets_the_habit_his_games_ask_for():
-    plan, _ = day_plan(_DB(**_evidence(loose=(4, 1))), 1500)
-    # The chain: captures and threats are presumed (his games do not ask for
-    # them), so loose pieces is ready at once.
+    plan, _ = day_plan(_DB(**_evidence(loose=(6, 14))), 1500)
+    # captures and threats are not asked for, so they are presumed and loose
+    # pieces is ready at once.
     assert plan["basics"]["id"] == "steps:loose_pieces"
+
+
+# ---------------------------------------------------------------------------
+# The verdict is the calibrated drill rule, not a number picked here
+# ---------------------------------------------------------------------------
+def test_needs_is_the_coach_files_own_drill_rule():
+    from services import player_behaviour_reading as pbr
+
+    key = cm.HABIT_QUALITY_ID["steps:loose_pieces"]
+    for missed, handled, band in ((6, 14, None), (5, 15, "beginner_low"), (3, 37, "intermediate"),
+                                  (2, 38, "intermediate"), (1, 24, None)):
+        out = status({"steps:loose_pieces": counts(missed, handled)}, games_read=10, band=band)
+        owed = bool(pbr.needs_drill(key, missed, missed + handled, band))
+        assert (out["steps:loose_pieces"] == cm.HABIT_NEEDS) == owed
+
+
+def test_the_same_rate_is_ordinary_for_a_beginner_and_a_need_at_intermediate():
+    # 3 of 30 (10%): under the beginner band's 14.4%, far over intermediate's 2.7%.
+    low = status({"steps:loose_pieces": counts(3, 27)}, games_read=10, band="beginner_low")
+    mid = status({"steps:loose_pieces": counts(3, 27)}, games_read=10, band="intermediate")
+    assert low["steps:loose_pieces"] == cm.HABIT_KEEPS
+    assert mid["steps:loose_pieces"] == cm.HABIT_NEEDS
+
+
+def test_a_shadow_grade_count_never_decides_a_habit():
+    # Captures and threats are counted, but their detectors are Shadow grade
+    # (detector_quality): his games say nothing about them to the plan.
+    assert not cm.games_may_decide("steps:captures") and not cm.games_may_decide("steps:threats")
+    assert cm.games_may_decide("steps:loose_pieces")
+    out = status({"steps:captures": counts(15, 5), "steps:threats": counts(15, 5)}, games_read=10)
+    assert out["steps:captures"] == out["steps:threats"] == cm.HABIT_CANNOT_TELL
 
 
 # ---------------------------------------------------------------------------
@@ -55,54 +86,49 @@ def test_no_read_game_and_no_diagnostic_is_no_evidence():
 
 
 def test_games_with_chances_handled_mean_he_keeps_the_habit():
-    out = status({"steps:captures": counts(0, 4), "steps:loose_pieces": counts(1, 3),
-                  "steps:threats": counts(0, 3)}, games_read=10)
-    assert out["steps:captures"] == out["steps:loose_pieces"] == out["steps:threats"] == cm.HABIT_KEEPS
-    assert out["steps:before_you_move"] == cm.HABIT_KEEPS
+    out = status({"steps:loose_pieces": counts(0, 30)}, games_read=10)
+    assert out["steps:loose_pieces"] == cm.HABIT_KEEPS
     assert cm.needed_habits(out) == frozenset()
 
 
 def test_too_few_chances_cannot_tell_which_is_neither_a_need_nor_keeping_it():
-    out = status({"steps:captures": counts(2, 0)}, games_read=10)
-    assert out["steps:captures"] == cm.HABIT_CANNOT_TELL      # two misses, two chances: not yet
-    assert out["steps:opening_basics"] == cm.HABIT_CANNOT_TELL  # games cannot show openings
+    out = status({"steps:loose_pieces": counts(5, 5)}, games_read=10)
+    assert out["steps:loose_pieces"] == cm.HABIT_CANNOT_TELL     # 10 chances, under MIN_CHANCES
+    assert out["steps:opening_basics"] == cm.HABIT_CANNOT_TELL   # games cannot show openings
 
 
-def test_more_chances_missed_than_handled_is_a_need():
-    out = status({"steps:captures": counts(3, 2), "steps:threats": counts(2, 2)}, games_read=10)
-    assert out["steps:captures"] == cm.HABIT_NEEDS
-    assert out["steps:threats"] == cm.HABIT_KEEPS              # missed must beat handled
-    assert out["steps:before_you_move"] == cm.HABIT_NEEDS      # one of the three is enough
+def test_the_routine_follows_a_need():
+    out = status({"steps:loose_pieces": counts(6, 14)}, games_read=10)
+    assert out["steps:loose_pieces"] == out["steps:before_you_move"] == cm.HABIT_NEEDS
 
 
 # ---------------------------------------------------------------------------
 # The window and whose moves count
 # ---------------------------------------------------------------------------
 def test_only_the_last_ten_games_count():
-    ev = _evidence(captures=(0, 3), games=12)
-    # Three misses, all in the two oldest games (e10, e11).
+    ev = _evidence(loose=(0, 20), games=12)
+    # Six misses, all in the two oldest games (e10, e11).
     rows = ev["move_observations"].rows + [
-        {"user_id": "u1", "game_id": g, "ply": 90 + i, "color": "white",
-         "tactic_opportunity": {"free_material": {"eligible": True, "fires": True}}}
-        for i, g in enumerate(("e10", "e11", "e11"))]
-    games, chances, _ = dp_run(dp.habit_evidence(_DB(games=ev["games"], move_observations=_Coll(rows)), "u1"))
+        {"user_id": "u1", "game_id": ("e10", "e11")[i % 2], "ply": 90 + i, "color": "white",
+         "destination_safety_exact": {"eligible": True, "outcome": "miss"}} for i in range(6)]
+    games, chances, _, _ = dp_run(dp.habit_evidence(_DB(games=ev["games"], move_observations=_Coll(rows)), "u1"))
     assert games == cm.HABIT_RECENT_GAMES == 10
-    assert chances["steps:captures"] == counts(0, 3)
+    assert chances["steps:loose_pieces"]["missed"] == 0
 
 
 def test_games_with_the_coach_and_the_opponents_moves_do_not_count():
     games = [{"game_id": "c1", "platform": "coach", "user_color": "white"},
              {"game_id": "g1", "platform": "lichess", "user_color": "white"}]
-    miss = {"tactic_opportunity": {"free_material": {"eligible": True, "fires": True}}}
+    miss = {"destination_safety_exact": {"eligible": True, "outcome": "miss"}}
     rows = [{"game_id": "c1", "color": "white", **miss},
             {"game_id": "g1", "color": "black", **miss},
             {"game_id": "g1", "color": "white", **miss}]
-    assert cm.habit_chances(games, rows)["steps:captures"] == counts(1, 0)
+    assert cm.habit_chances(games, rows)["steps:loose_pieces"] == counts(1, 0)
 
 
 def test_a_missed_fork_is_not_a_missed_capture():
     rows = [{"game_id": "g1", "color": "white",
-             "tactic_opportunity": {"fork": {"eligible": True, "fires": True}}}]
+             "tactic_opportunity": {"fork": {"eligible": True, "fires": True, "coachable": True}}}]
     games = [{"game_id": "g1", "platform": "lichess", "user_color": "white"}]
     assert cm.habit_chances(games, rows)["steps:captures"] == counts(0, 0)
 
@@ -131,7 +157,7 @@ def test_with_no_games_the_diagnostic_decides():
 
 
 def test_the_diagnostic_leads_until_ten_games_then_the_games_do():
-    games_keep = {"steps:loose_pieces": counts(0, 3)}
+    games_keep = {"steps:loose_pieces": counts(0, 25)}
     early = status(games_keep, games_read=4, diagnostic=reading(True, piece_safety="weak"))
     assert early["steps:loose_pieces"] == cm.HABIT_NEEDS
     later = status(games_keep, games_read=10, diagnostic=reading(False, piece_safety="weak"))
