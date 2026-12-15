@@ -363,16 +363,12 @@ async def get_game_analysis_status(game_id: str, user: User = Depends(get_curren
     
     game = await db.games.find_one(
         {"game_id": game_id, **user_scope_filter(user)},
-        {"_id": 0, "is_analyzed": 1, "analysis_status": 1, "first_moment": 1}
+        {"_id": 0, "is_analyzed": 1, "analysis_status": 1}
     )
     
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
 
-    # A moment the express worker proved from the opening while the rest of the
-    # game is still being read (services/first_moment.py). The page that is
-    # waiting shows it; it is the same moment the finished review opens on.
-    early = {"first_moment": game["first_moment"]} if game.get("first_moment") else {}
     
     # Check queue for progress info
     queue_item = await db.analysis_queue.find_one(
@@ -385,7 +381,6 @@ async def get_game_analysis_status(game_id: str, user: User = Depends(get_curren
     
     if queue_item:
         return {
-            **early,
             "status": queue_item.get("status", "unknown"),
             "queued_at": queue_item.get("queued_at") or queue_item.get("created_at"),
             "started_at": queue_item.get("started_at"),

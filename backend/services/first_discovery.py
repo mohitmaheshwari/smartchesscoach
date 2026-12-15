@@ -124,13 +124,9 @@ def _parse(board: chess.Board, text: str) -> Optional[chess.Move]:
 
 
 def find_moment(game: Mapping[str, Any], observations: Sequence[Mapping[str, Any]],
-                evaluations: Sequence[Mapping[str, Any]],
-                at_ply: Optional[int] = None) -> Optional[Dict[str, Any]]:
+                evaluations: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     """The moment worth showing: the first one that changed the game, or else
-    the first one at all. Board only; safe to run on a request in a thread.
-
-    `at_ply` asks for the moment at one ply instead of the best one, for a
-    moment the student has already been told about."""
+    the first one at all. Board only; safe to run on a request in a thread."""
     from services.game_story import _decisive
 
     try:
@@ -155,8 +151,6 @@ def find_moment(game: Mapping[str, Any], observations: Sequence[Mapping[str, Any
                                    "decisive": _decisive(seen)})
         board.push(move)
 
-    if at_ply is not None:
-        candidates = [c for c in candidates if c["ply"] == at_ply]
     for c in sorted(candidates, key=lambda x: (not x["decisive"], x["ply"])):
         found = _moment(c["before"], c["move"], c["reply"], _parse(c["before"], c["best"]))
         if found:
@@ -319,20 +313,11 @@ async def load_moment(db: Any, game: Mapping[str, Any]) -> Optional[Dict[str, An
         {"_id": 0, "fen_before": 1, "cp_loss": 1, "eval_before": 1,
          "eval_after": 1, "color": 1}).to_list(length=400)
     evaluations = (analysis.get("stockfish_analysis") or {}).get("move_evaluations") or []
-    found = await asyncio.to_thread(find_moment, game, observations, evaluations)
-    # The express worker may already have proved a moment from the opening and
-    # said it to the student while the rest was being read
-    # (services/first_moment.py). Once words are on the screen about one move,
-    # asking about a different one is the coach changing the subject. So when
-    # the full read ranks another candidate above it, keep the one they were
-    # told about -- it was proved by the same function at the same depth.
-    told = game.get("first_moment_ply")
-    if told is not None and found is not None and int(told) != int(found["ply"]):
-        kept = await asyncio.to_thread(
-            find_moment, game, observations, evaluations, int(told))
-        if kept is not None:
-            return kept
-    return found
+    # The whole read picks, with nothing pinned. A moment proved at engine end
+    # used to be kept even when the full read ranked another above it, because
+    # the waiting page had already said it; the page says nothing now, so
+    # holding the coach to the earlier pick could only make the review worse.
+    return await asyncio.to_thread(find_moment, game, observations, evaluations)
 
 
 async def praise_for(db: Any, game: Mapping[str, Any]) -> Optional[str]:
