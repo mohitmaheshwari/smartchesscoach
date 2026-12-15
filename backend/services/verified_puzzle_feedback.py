@@ -226,12 +226,17 @@ def _specific_context(
             detector_fact.get("winning_reply_uci"),
         )
         best_effect = _move_effect(board, focus_uci)
+        original = _legal_move(board, original_uci)
+        # "Even when a move gives check" was said after ...Qe5, which gives
+        # none (report_2026-12-14, item 7). Only a checking move earns it.
+        gave_check = original is not None and board.gives_check(original)
         return (
             f"The original move {original_san} put the {piece} on {square}, "
             f"where {reply_san} could take it. {best_effect} It avoids "
             f"putting the {piece} on that unsafe square.",
-            "Even when a move gives check, look at the square where your piece "
-            "lands and calculate every way the opponent can capture it.",
+            ("Even when a move gives check, look" if gave_check else "Before you move, look")
+            + " at the square where your piece lands and calculate every way "
+            "the opponent can capture it.",
         )
     if concept == "piece_safety.trapped_piece":
         piece, square = fact.get("piece"), fact.get("square")
@@ -524,8 +529,12 @@ def build_verified_puzzle_retry_feedback(
     played_uci: str,
     *,
     primary_uci: Optional[str] = None,
+    answer_is_better: bool = True,
 ) -> Dict[str, str]:
     """Coach one unsuccessful try without leaking the frozen answer.
+
+    `answer_is_better` is False when no engine measured the two moves: then
+    nothing here may say a stronger move exists.
 
     A concept drill has two independent truths: whether the learner found the
     stored continuation, and whether their move repeated the named mistake.
@@ -558,8 +567,10 @@ def build_verified_puzzle_retry_feedback(
         elif concept_result == "pass":
             why = (
                 f"{played_san} keeps your {piece} safe on {destination}, so your "
-                "piece-safety check was sound. There is still a stronger move "
-                "in this position."
+                "piece-safety check was sound. "
+                + ("There is still a stronger move in this position."
+                   if answer_is_better else
+                   "This position is built around a different move.")
             )
         elif concept_result == "fail":
             why = (

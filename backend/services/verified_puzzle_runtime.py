@@ -22,7 +22,38 @@ from services.verified_puzzle_feedback import (
 )
 
 
-GRADER_VERSION = "verified_puzzle_runtime.v1"
+GRADER_VERSION = "verified_puzzle_runtime.v2"
+
+
+def _as_good_as_the_answer(board: chess.Board, answer_uci: str, played_uci: str) -> Optional[bool]:
+    """Does one search score the played move within MIN_NAMING_GAP_CP of the answer?
+
+    True: as good. False: the answer really is better. None: nobody checked.
+
+    The stored answer is the analysis's single best move, so a move the engine
+    likes just as much was marked wrong: ...Qd7 was Stockfish's top move and
+    the drill said "There is still a stronger move" (report_2026-12-14, item
+    7). Same rule and the same search as the Play with Coach card (R129): both
+    moves scored as roots of ONE search, a gap under half a pawn is no gap.
+
+    None (no engine free, or it could not answer) never grades a move right:
+    the stored answer still decides, but the retry words must not claim a
+    stronger move that nobody measured.
+    """
+    try:
+        from services.engine_pool import warm_engine_scope
+        from services.fast_eval_service import (
+            MIN_NAMING_GAP_CP, PASS_B_NODES, _gap_between,
+        )
+        with warm_engine_scope(full_strength=True) as engine:
+            # A pooled engine keeps whatever its last borrower searched. On the
+            # tester's position the same call gave 16, 14, then 71 with a warm
+            # hash, and 16 five times out of five after clearing it.
+            engine.configure({"Clear Hash": None})
+            gap = _gap_between(engine, board, answer_uci, played_uci, PASS_B_NODES)
+    except Exception:  # noqa: BLE001 - no engine means nobody checked
+        return None
+    return None if gap is None else gap < MIN_NAMING_GAP_CP
 
 
 _PRIVATE_PUZZLE_FIELDS = frozenset({
@@ -328,7 +359,10 @@ async def resolve_verified_puzzle(
 
 
 def grade_resolved_puzzle(puzzle: Mapping[str, Any], played_uci: str) -> Dict:
-    """Grade from the frozen accepted answer set; never call an engine."""
+    """Grade from the frozen accepted answer set.
+
+    A move outside it gets one engine search against the stored answer
+    (_as_good_as_the_answer); it can only ever turn a miss into a solve."""
     verdict = puzzle.get("verified_admission") or {}
     if not stored_verdict_is_structurally_current(puzzle):
         return {"quality": "invalid", "feedback": "This puzzle needs verification."}
@@ -347,6 +381,10 @@ def grade_resolved_puzzle(puzzle: Mapping[str, Any], played_uci: str) -> Dict:
     if not primary and accepted:
         primary = sorted(accepted)[0]
     correct = played.uci() in accepted
+    engine_says = None
+    if not correct and primary:
+        engine_says = _as_good_as_the_answer(board, primary, played.uci())
+        correct = engine_says is True
     is_best = correct and played.uci() == primary
     is_acceptable = correct and not is_best
     played_san = board.san(played)
@@ -364,6 +402,7 @@ def grade_resolved_puzzle(puzzle: Mapping[str, Any], played_uci: str) -> Dict:
             puzzle,
             played.uci(),
             primary_uci=primary,
+            answer_is_better=engine_says is False,
         )
     )
     admission_status = verdict.get("status")
