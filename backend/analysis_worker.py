@@ -1361,31 +1361,6 @@ def _process_job(db, job):
         
         logger.info(f"[VALIDATION] Passed for {game_id}: {total_moves} moves, {accuracy}% accuracy, {blunders} blunders")
 
-        # A new student is watching this page. The engine has now read every
-        # move, so the moment exists -- and everything below is enrichment
-        # nobody is waiting on, which cost 3.7 to 7.4 seconds on the five
-        # first games measured on prod on 2026-12-14. Say it here.
-        #
-        # This replaces reading the first 24 and then 48 plies ahead of the
-        # game. Measured on 2026-12-14 over 16 of a real student's games, the
-        # moment was inside the first 24 plies in 2 of them, and reading the
-        # opening first cost 44% more on a game where it proved nothing.
-        from services.first_game import FIRST_GAME_PRIORITY
-        early_moment = None
-        words_at = 0.0
-        if (job.get("priority") or 0) >= FIRST_GAME_PRIORITY:
-            try:
-                from services.first_moment import publish_from_moves
-                early_moment = publish_from_moves(db, game, move_evaluations)
-                words_at = time.time() - job_started
-                logger.info("[first-moment] %s: %s at %.1fs",
-                            game_id,
-                            "said" if early_moment else "nothing provable in this game",
-                            words_at)
-            except Exception as _fm_err:
-                # The student waits for the finished page, as before.
-                logger.warning(f"[first-moment] {game_id}: {_fm_err}")
-        
         # =========================================================================
         # PHASE 2: BEHAVIORAL INTERPRETATION (NEW)
         # Run AFTER Stockfish to identify coaching-relevant patterns
@@ -2305,10 +2280,11 @@ def _process_job(db, job):
             db.game_analyses.update_one(
                 {"game_id": game_id, "user_id": user_id},
                 {"$set": {"analysis_timings": {
-                    # When the student's first words appeared, and whether
-                    # this game had anything provable to say at all.
-                    "words_at_seconds": round(words_at, 2),
-                    "words_said": bool(early_moment),
+                    # to_ready_seconds is the one that matters to a student:
+                    # the page may say "I've read your first game" from here.
+                    # It replaces words_at_seconds, which timed a card on the
+                    # waiting page that was dropped; rows written before this
+                    # keep that field and it is not written again.
                     "engine_seconds": round(elapsed, 2),
                     "after_engine_seconds": round(_to_ready - elapsed, 2),
                     "to_ready_seconds": round(_to_ready, 2),
