@@ -80,7 +80,7 @@ def test_the_first_tick_only_matches_a_task_not_yet_done():
 
 
 def test_the_session_keeps_done_as_a_set():
-    coll = Coll(plan([{"id": "n1"}, {"id": "p1"}], {"activity": "p1", "done": ["talk", "n1"]}))
+    coll = Coll(plan([{"id": "n1", "action": "open"}, {"id": "p1"}], {"activity": "p1", "done": ["talk", "n1"]}))
     out = run(dp.set_session(Db({dp.COLLECTION: coll}), "u", "p1", "UTC", done="n1", now=NOW))
     query, update = coll.updates[0]
     assert query == {"user_id": "u", "day": DAY}
@@ -115,6 +115,15 @@ def test_apply_is_not_done_by_saying_so():
     # Being on it is fine, and a row that ticks on opening still can be done.
     assert run(dp.set_session(db, "u", "play:coach", "UTC", now=NOW)) is not None
     assert run(dp.set_session(db, "u", "trap", "UTC", done="trap", now=NOW)) is not None
+
+
+def test_a_class_is_not_done_by_opening_it():
+    coll = Coll(plan([{"id": "steps:captures", "slot": "new", "action": "class"},
+                      {"id": "pz", "slot": "fix", "action": "puzzles"}]))
+    db = Db({dp.COLLECTION: coll})
+    assert run(dp.set_session(db, "u", "steps:captures", "UTC", done="steps:captures", now=NOW)) is None
+    assert run(dp.set_session(db, "u", "pz", "UTC", done="pz", now=NOW)) is None
+    assert run(dp.set_session(db, "u", "steps:captures", "UTC", now=NOW)) is not None
 
 
 def test_no_plan_today_means_no_session():
@@ -166,3 +175,11 @@ def test_view_as_cannot_move_the_session():
     with pytest.raises(HTTPException) as err:
         run(my_coach.post_session(req, {"activity": "n1"}, user=types.SimpleNamespace(user_id="u1")))
     assert err.value.status_code == 403
+
+
+def test_a_plan_made_before_sessions_reads_as_an_empty_session():
+    # Every plan stored before piece 4 has no `session` field.
+    old = Coll(plan([{"id": "n1"}]))
+    assert "session" not in old.doc
+    out = run(dp.session_of(Db({dp.COLLECTION: old}), "u", DAY))
+    assert out == {"activity": None, "step": None, "done": []}

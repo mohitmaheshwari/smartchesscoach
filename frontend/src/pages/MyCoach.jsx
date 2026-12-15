@@ -32,6 +32,8 @@ import "@/styles/coach-palette.css";
 
 const SIZE_WORDS = { short: "Short", normal: "Normal", long: "Long" };
 const WIDE = "(min-width: 1024px)";
+// Rows done by opening them: daily_plan.tick accepts only these.
+const TICK_ON_OPEN = ["open", "play_position"];
 
 function timeZone() {
   try {
@@ -214,7 +216,9 @@ export default function MyCoach({ user }) {
     // Opening is doing, for a step that is done by opening it. Puzzles and
     // games are done from their proof, and Apply when its game ends
     // (piece 6), so for those only where he is gets saved.
-    const ticks = task?.id && !task.anchor && task.action !== "puzzles" && task.action !== "games"
+    // The same rule as the server's tick (daily_plan.tick): a class, puzzles
+    // and games are done from their own proof.
+    const ticks = Boolean(task?.id) && !task.anchor && TICK_ON_OPEN.includes(task.action)
       && task.ticks !== "game_end";
     remember(keyOf(task), ticks ? keyOf(task) : undefined);
     if (ticks) post("/home-3/tick", { task_id: task.id });

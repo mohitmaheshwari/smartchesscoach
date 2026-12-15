@@ -1152,9 +1152,13 @@ async def set_session(db, user_id: str, activity: str, tz_name: Optional[str],
     known = set(tasks) | {SESSION_TALK}
     if activity not in known or (done and done not in known):
         return None
-    if done and _done_when_game_ends(tasks.get(done) or {}):
-        # Apply is done when its game ends (piece 6), never by saying so.
-        return None
+    if done and done != SESSION_TALK:
+        row = tasks.get(done) or {}
+        # Only what `tick` itself accepts is done by opening; a class, puzzles
+        # and games are done from their proof, and Apply when its game ends
+        # (piece 6). None of those is done by saying so.
+        if row.get("action") not in ("open", "play_position") or _done_when_game_ends(row):
+            return None
     update: Dict[str, Any] = {"$set": {"session.activity": activity, "session.at": now}}
     if step:
         update["$set"]["session.step"] = str(step)[:60]
