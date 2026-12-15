@@ -142,6 +142,13 @@ export const ANALYTICS_EVENTS = Object.freeze({
   ONBOARDING_INTRO_COMPLETED: "onboarding_intro_completed",
   ONBOARDING_INTRO_SKIPPED: "onboarding_intro_skipped",
   ONBOARDING_RETURN_VISIT: "onboarding_return_visit",
+  // The two ends of the wait on "Show me what you found". Neither end was
+  // recorded, so how long a student sits in front of that button had to be
+  // reconstructed from two collections and was never better than six
+  // seconds. Both carry waited_ms by the student's own clock, so the two
+  // numbers are differences on one clock and there is no skew to argue over.
+  ONBOARDING_FIRST_GAME_OFFERED: "onboarding_first_game_offered",
+  ONBOARDING_FIRST_GAME_OPENED: "onboarding_first_game_opened",
   ONBOARDING_DISCOVERY_VIEWED: "onboarding_discovery_viewed",
   ONBOARDING_COACHING_INTERACTION_COMPLETED: "onboarding_coaching_interaction_completed",
   ONBOARDING_OBJECTIVE_OPENED: "onboarding_objective_opened",
@@ -382,6 +389,9 @@ const ANALYTICS_ALLOWED_PROP_KEYS = new Set([
   "type",
   "version",
   "was_loss",
+  // Milliseconds, by the student's own clock, between two moments in one
+  // sitting. Never a wall-clock time and never anything of theirs.
+  "waited_ms",
 ]);
 
 const safeAnalyticsValue = (value) => {

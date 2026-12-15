@@ -797,6 +797,51 @@ describe("the first lesson", () => {
 
   // ── nothing is shown about one move before the whole game is read ───
 
+  // ── both ends of the wait on the button ──────────────────────
+
+  const said = (name) => mockTrack.mock.calls.filter(([e]) => e === name);
+
+  test("the button appearing and the button being pressed are both recorded", async () => {
+    await toConnect();
+    await connect();
+    expect(said("onboarding_first_game_offered")).toHaveLength(0);
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await wake();
+    const [[, offered]] = said("onboarding_first_game_offered");
+    expect(offered.state).toBe("waited");
+    expect(typeof offered.waited_ms).toBe("number");
+    expect(offered.waited_ms).toBeGreaterThanOrEqual(0);
+
+    expect(said("onboarding_first_game_opened")).toHaveLength(0);
+    await click("open-first-game");
+    const [[, opened]] = said("onboarding_first_game_opened");
+    expect(typeof opened.waited_ms).toBe("number");
+    expect(opened.waited_ms).toBeGreaterThanOrEqual(0);
+    expect(el("scene-discovery")).not.toBeNull();     // still opens the game
+  });
+
+  test("a student who sat through the read is told apart from one who did not", async () => {
+    await toConnect();
+    await connect();                                   // first reply: pending
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await wake();
+    expect(said("onboarding_first_game_offered")[0][1].state).toBe("waited");
+
+    mockTrack.mockReset();
+    server["/onboarding/status"] = { needs_onboarding: false };
+    await reopen(<ActivationHub />);                    // comes back to a read game
+    expect(said("onboarding_first_game_offered")[0][1].state).toBe("already_read");
+  });
+
+  test("nothing is said while the game is still being read", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing" };
+    await wake();
+    expect(said("onboarding_first_game_offered")).toHaveLength(0);
+    expect(said("onboarding_first_game_opened")).toHaveLength(0);
+  });
+
   test("a moment the server still sends is not put on the waiting page", async () => {
     // The card lived here until it was dropped: its window had narrowed to
     // about four seconds and no student was seen reaching it. The review
