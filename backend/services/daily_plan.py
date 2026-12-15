@@ -930,7 +930,10 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         said, focus, objective = await _beginner_inputs(db, user_id)
         # "I'm new" also means the rules classes are not presumed known.
         level = level_of(rating, said)
-        new_to_chess = not rating and said == "learning_moves"
+        new_to_chess = cm.new_to_chess(rating, said)
+        # How the pieces move: only for a student who told us he is new to
+        # chess. A habit: up to its ceiling (curriculum_map.offered).
+        first_steps = cm.first_steps_student(said)
         now = now or datetime.now(timezone.utc)
         opening_ideas = {}
         if game and isinstance(game.get("idea"), Mapping) and game.get("opening"):
@@ -941,7 +944,8 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         from_game: List[str] = []
         try:
             habits = frozenset(focus) | {i for i in ideas if i.startswith("steps:")}
-            ready = [i.id for i in cm.ready_ideas(ideas, standings, level, focus=habits)]
+            ready = [i.id for i in cm.ready_ideas(ideas, standings, level, focus=habits,
+                                                  first_steps=first_steps)]
             game_idea = await last_coach_game_idea(db, user_id, standings, ready, now)
             if game_idea:
                 from_game = [game_idea]
@@ -962,7 +966,8 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         offered = practice_offered(history)
         plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                      new_to_chess=new_to_chess, focus=focus, objective=objective,
-                                     practice_offered=offered, from_game=from_game, today=today_)
+                                     practice_offered=offered, from_game=from_game, today=today_,
+                                     first_steps=first_steps)
         if plan["basics"] and plan["basics"].get("practice"):
             from services import habit_positions as hp
 
@@ -974,16 +979,18 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                 # Every position already seen: no practice, the next class.
                 plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                              new_to_chess=new_to_chess, focus=focus, objective=objective,
-                                             practice_offered=offered | {plan["basics"]["id"]}, today=today_)
+                                             practice_offered=offered | {plan["basics"]["id"]}, today=today_,
+                                             first_steps=first_steps)
         looks = look_back_days(history)
-        due = cm.due_look_back(ideas, standings, looks, today_) or {}
+        due = cm.due_look_back(ideas, standings, looks, today_, rating=level, first_steps=first_steps) or {}
         if str(due.get("id") or "").startswith("steps:"):
             practising = (plan.get("basics") or {}).get("items") or []
             due = {**due, **await _habit_position(db, user_id, due["id"].split(":", 1)[1], level, today_,
                                                   practising)}
         # Every lesson topic owed a look back today, for coach memory's
         # next_conversation (curriculum_map.lesson_look_backs_due).
-        plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_)
+        plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_, rating=level,
+                                                   first_steps=first_steps)
         plan["stage"] = await _stage(db, user_id, new_to_chess, standings)
         return plan, due
     except Exception:

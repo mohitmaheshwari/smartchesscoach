@@ -437,20 +437,32 @@ def test_a_new_student_with_no_games_gets_the_rook_class():
     assert new["text"] == "The rook goes in straight lines until something is in the way."
 
 
-def test_a_1300_whose_objective_is_piece_safety_gets_pieces_with_no_protector(monkeypatch):
+def test_a_1300_whose_objective_is_a_habit_gets_no_first_steps_class(monkeypatch):
+    """chessguru.ai/learn-the-moves?class=captures on the Home of a player
+    above the habits' ceiling (15 Dec): his objective folded into a habit,
+    and a habit in focus skipped the ceiling. The ladder's idea now."""
     import services.coaching_objective as co
 
-    async def objective(db, uid):
+    for topic in ("piece_safety", "missed_tactic", "king_safety", "opening_knowledge"):
+        async def objective(db, uid, topic=topic):
+            return {"topic_key": topic}
+        monkeypatch.setattr(co, "active_objective", objective)
+        plan, due = day_plan(_DB(), 1300)
+        new = dp.pick_new(1300, {}, set(), list(dp.NEW_KINDS), None, (), plan)
+        assert plan["basics"] is None and not str(new["id"]).startswith("steps:")
+        assert "learn-the-moves" not in str(new.get("url"))
+    # A habit class he once passed is not practised or looked back at either.
+    plan, due = day_plan(_DB(academy_class_sessions=_captures_passed(3)), 1300)
+    assert plan["basics"] is None and due == {} and plan["look_backs_due"] == []
+    # Up to the ceiling his objective's habit leads, its reason in his words.
+    async def safety(db, uid):
         return {"topic_key": "piece_safety"}
-    monkeypatch.setattr(co, "active_objective", objective)
-    plan, _ = day_plan(_DB(), 1300)
-    new = dp.pick_new(1300, {}, set(), list(dp.NEW_KINDS), None, (), plan)
-    assert new["id"] == "steps:loose_pieces" and new["title"] == "Find unprotected pieces"
-    assert new["text"] == ("This is part of what we are working on: keeping your pieces safe. "
-                           "A piece with no protector is loose. Keep yours protected and hunt theirs.")
-    # Without that objective a 1300 gets no First Steps class at all.
-    monkeypatch.setattr(co, "active_objective", lambda db, uid: asyncio.sleep(0, result=None))
-    assert day_plan(_DB(), 1300)[0]["basics"] is None
+    monkeypatch.setattr(co, "active_objective", safety)
+    passed = _Coll([{"user_id": "u1", "self_serve": True, "kind": "class", "class_id": c, "passed": True,
+                     "started_at": at(9) - timedelta(minutes=9), "finished_at": at(9), "item_state": {},
+                     "practised": True} for c in ("captures", "threats")])
+    plan, _ = day_plan(_DB(academy_class_sessions=passed), 1100)
+    assert plan["basics"]["id"] == "steps:loose_pieces"
 
 
 def test_a_class_task_ticks_on_a_finished_session_and_its_look_back_on_a_recall():

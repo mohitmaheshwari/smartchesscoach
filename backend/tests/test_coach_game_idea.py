@@ -212,6 +212,23 @@ def test_only_a_recent_finished_game_is_read():
     assert asyncio.run(dp.last_coach_game_idea(db(NOW - timedelta(days=3)), "u1", {}, ready, NOW)) is None
 
 
+def test_above_the_habits_ceiling_a_coach_game_teaches_no_first_steps_class():
+    """chessguru.ai/learn-the-moves?class=captures (15 Dec): a free piece
+    taken, or one he could have taken, made the capture habit the idea for a
+    player above its ceiling. Above it the game ends on the next idea."""
+    m = cm.curriculum_map()
+    took = game(["e4", "Nf6", "Nc3", "Ng4", "Qxg4"])
+    assert cgi.choose(took, {}, set(), m, 1300)["case"] == "next"
+    assert cgi.choose(took, {}, set(), m, 1100)["case"] == "good"
+    out = cgi.ending(cgi.choose(took, {}, set(), m, 1300), {}, NEXT)
+    assert out["action"]["href"] == NEXT["url"]
+    loose = game(["e4", "e5", "Nf3", "Nc6", "Ng5"], {4: (0.3, -2.8, "Bc4")})
+    ready = {i.id for i in cm.ready_ideas(m, {}, 1300, focus={"steps:loose_pieces"})}
+    assert not any(i.startswith("steps:") for i in ready)
+    assert cgi.choose(loose, {}, ready, m, 1300)["case"] == "next"
+    assert cgi.game_idea_for_tomorrow(loose, {}, ready) is None
+
+
 def test_the_end_screen_carries_the_idea_and_its_button():
     from services.unified_pwc_coaching_2 import build_unified_postgame_summary
 
