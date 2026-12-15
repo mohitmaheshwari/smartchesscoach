@@ -208,6 +208,49 @@ async def send_test_email(user: User = Depends(get_current_user)):
 
 # ==================== ONBOARDING ====================
 
+# The commit that first saved where a student was in the first lesson
+# (4a3f9ebdc, 2026-12-10 04:26 +0530). Before it nothing wrote `first_lesson`,
+# so a missing one says nothing at all about an older account, and those keep
+# the old rule. After it, a missing one means the lesson never got going.
+FIRST_LESSON_SAVED_FROM = datetime(2026, 12, 9, 22, 56, 33, tzinfo=timezone.utc)
+
+
+def _made_at(user_doc: dict):
+    """When the account was made, as an aware datetime, or None if unreadable."""
+    raw = (user_doc or {}).get("created_at")
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo else raw.replace(tzinfo=timezone.utc)
+    if isinstance(raw, str):
+        try:
+            made = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+    return None
+
+
+def lesson_was_never_started(user_doc: dict) -> bool:
+    """Games, a linked name, and no lesson -- on an account new enough that a
+    missing lesson can only mean the connect was interrupted.
+
+    A student who skipped or finished never reaches this: `onboarding_completed`
+    is set by POST /settings/profile for both (see below), and the caller
+    returns on it before asking this.
+
+    False whenever we cannot be sure: no linked name, an unreadable or missing
+    created_at, or an account older than the day the lesson began saving. Being
+    wrong here drags somebody back into an onboarding they already left.
+    """
+    if (user_doc or {}).get("first_lesson"):
+        return False
+    linked = any((user_doc or {}).get(f) for f in
+                 ("chess_com_username", "chesscom_username", "lichess_username"))
+    if not linked:
+        return False
+    made = _made_at(user_doc)
+    return bool(made and made >= FIRST_LESSON_SAVED_FROM)
+
+
 @router.get("/onboarding/status")
 async def get_onboarding_status(user: User = Depends(get_current_user)):
     """
@@ -227,7 +270,7 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
         {"user_id": user.user_id},
         {"_id": 0, "chess_com_username": 1, "chesscom_username": 1, "lichess_username": 1, "onboarding_completed": 1,
          "onboarding_completed_at": 1, "first_lesson": 1, "player_motivation": 1,
-         "self_assessed_level": 1}
+         "self_assessed_level": 1, "created_at": 1}
     )
 
     if not user_doc:
@@ -266,6 +309,14 @@ async def get_onboarding_status(user: User = Depends(get_current_user)):
     # Check if user has analyzed (imported) games
     game_count = await db.game_analyses.count_documents({"user_id": user.user_id})
     if game_count > 0:
+        # ...but an analysed game is not a lesson. A student whose connect was
+        # interrupted before it could save where they were has games and no
+        # lesson, and used to be counted as activated and sent to /home --
+        # dropped out of the first lesson without ever seeing their first game
+        # read. If their account is younger than the day we started saving
+        # that place, the missing lesson means exactly that.
+        if lesson_was_never_started(user_doc):
+            return {"needs_onboarding": True, "reason": "lesson_never_started", **here}
         return {"needs_onboarding": False}
 
     # Check if user has linked accounts (support both field names)

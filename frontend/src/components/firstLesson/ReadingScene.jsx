@@ -38,6 +38,8 @@ export default function ReadingScene({ gameId, wasLoss, found, note, since, onOp
   const began = useRef(since || Date.now());
 
   useEffect(() => {
+    // "resume" renders this scene while the first game is still being chosen.
+    if (!gameId) return undefined;
     if (ready) return undefined;
     let current = null;
     let timer;
