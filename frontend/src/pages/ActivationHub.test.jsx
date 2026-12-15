@@ -804,7 +804,7 @@ describe("the first lesson", () => {
     fen: "after-nb4", side_to_move: "white", context_move: "c6b4",
   };
 
-  test("a moment proved from the opening is said while the rest is still being read", async () => {
+  test("a moment proved before the review is ready says so without claiming to be still reading", async () => {
     await toConnect();
     await connect();
     server["/games/game_123/analysis-status"] = { status: "processing", first_moment: EARLY };
@@ -812,7 +812,10 @@ describe("the first lesson", () => {
     expect(el("reading-first-moment")).not.toBeNull();
     expect(text()).toContain("Nb4");
     expect(text()).toContain("move 10");
-    expect(text()).toContain("I’m still reading the rest of this game.");
+    // The engine has read every move by the time this is said (R131), so the
+    // note must not claim it is still reading.
+    expect(text()).toContain("I’m writing up the rest of this game.");
+    expect(text()).not.toContain("still reading the rest");
     const board = el("reading-first-moment").querySelector('[data-testid="board"]');
     expect(board.getAttribute("data-fen")).toBe("after-nb4");
     expect(board.getAttribute("data-side")).toBe("black");
