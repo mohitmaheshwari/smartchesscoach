@@ -16,7 +16,6 @@ notation except the played move, the better move and the reader's own answer.
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import chess
