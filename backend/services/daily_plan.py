@@ -820,6 +820,63 @@ async def _beginner_inputs(db, user_id: str) -> Tuple[Optional[str], frozenset, 
     return said, cm.habits_in_focus(objective_key, watched), objective
 
 
+# Habits from his own evidence (curriculum_map.habit_status). The fields
+# coaching_relationship.chances reads, and the game fields its filters need.
+_HABIT_GAME_FIELDS = {"_id": 0, "game_id": 1, "platform": 1, "rated": 1, "user_color": 1, "opening": 1,
+                      "variant": 1, "played_at_utc": 1, "played_at": 1, "user_rating": 1}
+_HABIT_ROW_FIELDS = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
+                     "fen_before": 1, "move_san": 1, "move_uci": 1,
+                     "responded_to_threat": 1, "ignored_opponent_threat": 1,
+                     "destination_safety_exact.eligible": 1, "destination_safety_exact.outcome": 1,
+                     "tactic_opportunity": 1}
+
+
+async def habit_evidence(db, user_id: str
+                         ) -> Tuple[int, Dict[str, Dict[str, int]], Dict[str, Any], Optional[str]]:
+    """(games read, chances per habit, diagnostic reading, rating band): his last
+    curriculum_map.HABIT_RECENT_GAMES analysed standard games on his own, and
+    his diagnostic answers. Indexed reads by user_id; never raises (no
+    evidence read is no evidence, never a weakness)."""
+    from services import curriculum_map as cm
+    from services.coaching_relationship import independent_game
+    from services.player_coach_file import dedupe_games
+    from services.standard_chess import without_variants
+
+    games_read, chances, reading, band = 0, {}, {}, None
+    try:
+        found = await db.games.find({"user_id": user_id, "is_analyzed": True}, _HABIT_GAME_FIELDS) \
+            .sort("played_at_utc", -1).limit(cm.HABIT_RECENT_GAMES + 8).to_list(None)
+        games = [g for g in dedupe_games(without_variants(found)) if independent_game(g)][:cm.HABIT_RECENT_GAMES]
+        ids = [g["game_id"] for g in games]
+        rows = await db.move_observations.find({"user_id": user_id, "game_id": {"$in": ids}},
+                                               _HABIT_ROW_FIELDS).to_list(None) if ids else []
+        games_read, chances = len(games), cm.habit_chances(games, rows)
+        # His band from the same games, as the coach file reads it (the
+        # median rating; None = pooled peer rate, never a guessed band).
+        from services.player_coach_plan import rating_band_of
+
+        band = rating_band_of(games)
+    except Exception:                                          # noqa: BLE001
+        logger.exception("habit evidence: games unread for %s", user_id)
+    try:
+        from services.diagnostic_reader import load_diagnostic_reading
+
+        reading = await load_diagnostic_reading(db, user_id, analyzed_games=games_read)
+    except Exception:                                          # noqa: BLE001
+        logger.exception("habit evidence: diagnostic unread for %s", user_id)
+    return games_read, chances, reading, band
+
+
+async def habit_needs(db, user_id: str, standings: Mapping[str, Any], focus: Iterable[str] = ()
+                      ) -> Tuple[frozenset, Dict[str, str]]:
+    """(habits he may be offered, what the evidence says per habit)."""
+    from services import curriculum_map as cm
+
+    games_read, chances, reading, band = await habit_evidence(db, user_id)
+    status = cm.habit_status(cm.curriculum_map(), standings, chances, games_read, focus, reading, band)
+    return cm.needed_habits(status), status
+
+
 # The rules classes end with checkmate (data/first_steps_classes.json).
 LAST_RULES_CLASS = "steps:checkmate"
 
@@ -863,7 +920,7 @@ COACH_GAME_DAYS = 2
 
 
 async def last_coach_game_idea(db, user_id: str, standings: Mapping[str, Any], ready: Sequence[str],
-                               now: datetime) -> Optional[str]:
+                               now: datetime, ready_for=None) -> Optional[str]:
     """The idea his last finished /play-with-coach-2 game ended on as new
     (services/coach_game_idea.py), if that game ended in the last
     COACH_GAME_DAYS. Worked out again from the game itself: nothing stored."""
@@ -877,6 +934,11 @@ async def last_coach_game_idea(db, user_id: str, standings: Mapping[str, Any], r
     ended = _aware_time((doc or {}).get("ended_at"))
     if not doc or ended is None or now - ended > timedelta(days=COACH_GAME_DAYS):
         return None
+    if ready_for is not None:
+        # `ready_for(habits the game proved)`: what he is ready for, with
+        # the game's own proven habits counted as evidence.
+        proven = frozenset(m["idea"] for m in cgi.proven_moments(doc) if m["idea"].startswith("steps:"))
+        ready = ready_for(proven)
     return cgi.game_idea_for_tomorrow(doc, standings, ready)
 
 
@@ -933,8 +995,12 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         level = level_of(rating, said)
         new_to_chess = cm.new_to_chess(rating, said)
         # How the pieces move: only for a student who told us he is new to
-        # chess. A habit: up to its ceiling (curriculum_map.offered).
+        # chess. A habit: for him up to its ceiling; for everyone else only
+        # when his own evidence says he needs it (curriculum_map.habit_status).
         first_steps = cm.first_steps_student(said)
+        needs = None
+        if not (first_steps or new_to_chess):
+            needs, _ = await habit_needs(db, user_id, standings, focus)
         now = now or datetime.now(timezone.utc)
         opening_ideas = {}
         if game and isinstance(game.get("idea"), Mapping) and game.get("opening"):
@@ -945,13 +1011,21 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         from_game: List[str] = []
         try:
             habits = frozenset(focus) | {i for i in ideas if i.startswith("steps:")}
-            ready = [i.id for i in cm.ready_ideas(ideas, standings, level, focus=habits,
-                                                  first_steps=first_steps)]
-            game_idea = await last_coach_game_idea(db, user_id, standings, ready, now)
+
+            def ready_for(proven: frozenset) -> List[str]:
+                # A habit the game itself proved he missed is evidence too.
+                return [i.id for i in cm.ready_ideas(
+                    ideas, standings, level, focus=habits, first_steps=first_steps,
+                    needs=None if needs is None else needs | proven,
+                    missed=[f"theme:{k}" for k in priority])]
+
+            game_idea = await last_coach_game_idea(db, user_id, standings, (), now, ready_for=ready_for)
             if game_idea:
                 from_game = [game_idea]
                 if game_idea.startswith("steps:"):
                     focus = frozenset(focus) | {game_idea}
+                    if needs is not None:
+                        needs = needs | {game_idea}
         except Exception:
             import logging
 
@@ -960,15 +1034,15 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
             "level": level,
             "tactic": cm.next_new(ideas, standings, level, now=now, family_order=("tactic",),
                                   opening_ideas=opening_ideas, missed=[f"theme:{k}" for k in priority],
-                                  from_game=from_game),
+                                  from_game=from_game, needs=needs),
             "knowledge": cm.next_new(ideas, standings, level, now=now, family_order=("knowledge",),
-                                     skip=done_lessons, from_game=from_game),
+                                     skip=done_lessons, from_game=from_game, needs=needs),
         }
         offered = practice_offered(history)
         plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                      new_to_chess=new_to_chess, focus=focus, objective=objective,
                                      practice_offered=offered, from_game=from_game, today=today_,
-                                     first_steps=first_steps)
+                                     first_steps=first_steps, needs=needs)
         if plan["basics"] and plan["basics"].get("practice"):
             from services import habit_positions as hp
 
@@ -981,9 +1055,10 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                 plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                              new_to_chess=new_to_chess, focus=focus, objective=objective,
                                              practice_offered=offered | {plan["basics"]["id"]}, today=today_,
-                                             first_steps=first_steps)
+                                             first_steps=first_steps, needs=needs)
         looks = look_back_days(history)
-        due = cm.due_look_back(ideas, standings, looks, today_, rating=level, first_steps=first_steps) or {}
+        due = cm.due_look_back(ideas, standings, looks, today_, rating=level, first_steps=first_steps,
+                               needs=needs) or {}
         if str(due.get("id") or "").startswith("steps:"):
             practising = (plan.get("basics") or {}).get("items") or []
             due = {**due, **await _habit_position(db, user_id, due["id"].split(":", 1)[1], level, today_,
@@ -991,7 +1066,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         # Every lesson topic owed a look back today, for coach memory's
         # next_conversation (curriculum_map.lesson_look_backs_due).
         plan["look_backs_due"] = cm.all_due_topics(ideas, standings, looks, today_, rating=level,
-                                                   first_steps=first_steps)
+                                                   first_steps=first_steps, needs=needs)
         plan["stage"] = await _stage(db, user_id, new_to_chess, standings)
         return plan, due
     except Exception:

@@ -56,7 +56,7 @@ class _Cursor:
         self.rows = self.rows[:n]
         return self
 
-    async def to_list(self, n=None):
+    async def to_list(self, n=None, length=None):
         return [dict(r) for r in self.rows]
 
     def __aiter__(self):
@@ -133,14 +133,19 @@ def test_demo_49_a_student_with_no_games_gets_a_new_idea_and_an_honest_reason():
     assert due == {}
     tasks = dp.build_tasks(file(1000), {}, [], TODAY, plan=plan, due=due)
     new = next(t for t in tasks if t["slot"] == "new")
-    # Below the habits' ceiling, First Steps' first habit comes before the ladder.
-    assert plan["basics"]["id"] == "steps:captures"
-    assert new["id"] == "steps:captures" and new["url"] == "/learn-the-moves?class=captures"
-    assert new["text"] == "Before every move, look at everything you can take."
-    assert "mistake" not in new["text"].lower() and "your level" not in new["text"]
-    # Once the habits are passed (or above them), the ladder's idea as before.
+    # No game read and no diagnostic: nothing says he needs a habit, so no
+    # habit class, at any rating (Mohit, 15 Dec). The ladder's idea.
+    assert plan["basics"] is None
+    assert new["id"] == "theme:mate_in_one"
     task = dp.curriculum_theme_task(plan["tactic"], 1000)
     assert task["topic"] == "theme-mate_in_one" and task["text"].startswith("A good next idea at your level.")
+    # His games show he leaves pieces where they are lost (6 of 20, at or
+    # above Mohit's 25% bar): that habit's class.
+    plan, _ = day_plan(_DB(**_evidence(loose=(6, 14))), 1000)
+    new = dp.pick_new(1000, {}, set(), list(dp.NEW_KINDS), None, (), plan)
+    assert plan["basics"]["id"] == "steps:loose_pieces"
+    assert new["id"] == "steps:loose_pieces" and new["url"] == "/learn-the-moves?class=loose_pieces"
+    assert "mistake" not in new["text"].lower() and "your level" not in new["text"]
 
 
 # --------------------------------------------------------------------------
@@ -429,6 +434,33 @@ def _users(level):
     return _Coll([{"user_id": "u1", "self_assessed_level": level}])
 
 
+def _evidence(captures=(0, 0), loose=(0, 0), threats=(0, 0), games=3):
+    """{games, move_observations} for u1: his own recent games, and per
+    habit (missed, handled) chances on his moves (curriculum_map.habit_chances)."""
+    gs = [{"user_id": "u1", "game_id": f"e{i}", "is_analyzed": True, "platform": "lichess",
+           "user_color": "white", "played_at_utc": at(i + 1)} for i in range(games)]
+    rows, n = [], 0
+
+    def add(**fact):
+        nonlocal n
+        rows.append({"user_id": "u1", "game_id": f"e{n % max(games, 1)}", "ply": n, "color": "white", **fact})
+        n += 1
+
+    for _ in range(captures[0]):
+        add(tactic_opportunity={"free_material": {"eligible": True, "fires": True}})
+    for _ in range(captures[1]):
+        add(tactic_opportunity={"free_material": {"eligible": True, "fires": False}})
+    for _ in range(loose[0]):
+        add(destination_safety_exact={"eligible": True, "outcome": "miss"})
+    for _ in range(loose[1]):
+        add(destination_safety_exact={"eligible": True, "outcome": "handled"})
+    for _ in range(threats[0]):
+        add(ignored_opponent_threat=True)
+    for _ in range(threats[1]):
+        add(responded_to_threat=True)
+    return {"games": _Coll(gs), "move_observations": _Coll(rows)}
+
+
 def test_a_new_student_with_no_games_gets_the_rook_class():
     plan, _ = day_plan(_DB(users=_users("learning_moves")), None)
     new = dp.pick_new(None, {}, set(), list(dp.NEW_KINDS), None, (), plan)
@@ -437,7 +469,7 @@ def test_a_new_student_with_no_games_gets_the_rook_class():
     assert new["text"] == "The rook goes in straight lines until something is in the way."
 
 
-def test_a_1300_whose_objective_is_a_habit_gets_no_first_steps_class(monkeypatch):
+def test_an_objective_alone_is_not_evidence_for_a_habit_class(monkeypatch):
     """chessguru.ai/learn-the-moves?class=captures on the Home of a player
     above the habits' ceiling (15 Dec): his objective folded into a habit,
     and a habit in focus skipped the ceiling. The ladder's idea now."""
@@ -454,7 +486,7 @@ def test_a_1300_whose_objective_is_a_habit_gets_no_first_steps_class(monkeypatch
     # A habit class he once passed is not practised or looked back at either.
     plan, due = day_plan(_DB(academy_class_sessions=_captures_passed(3)), 1300)
     assert plan["basics"] is None and due == {} and plan["look_backs_due"] == []
-    # Up to the ceiling his objective's habit leads, its reason in his words.
+    # With his games showing loose pieces, that habit leads.
     async def safety(db, uid):
         return {"topic_key": "piece_safety"}
     monkeypatch.setattr(co, "active_objective", safety)
@@ -462,12 +494,13 @@ def test_a_1300_whose_objective_is_a_habit_gets_no_first_steps_class(monkeypatch
                      "started_at": at(9) - timedelta(minutes=9), "finished_at": at(9), "item_state": {},
                      "practised": True} for c in ("captures", "threats")])
     plan, _ = day_plan(_DB(academy_class_sessions=passed), 1100)
+    assert plan["basics"] is None                     # the objective alone: no class
+    plan, _ = day_plan(_DB(academy_class_sessions=passed, **_evidence(loose=(6, 14))), 1300)
     assert plan["basics"]["id"] == "steps:loose_pieces"
 
 
 def test_a_class_task_ticks_on_a_finished_session_and_its_look_back_on_a_recall():
-    plan, _ = day_plan(_DB(), 600)
-    task = dict(dp.curriculum_basics_task(plan["basics"]))
+    task = dict(dp.curriculum_basics_task({"id": "steps:captures", "reason_text": ""}))
     look = dict(dp.basics_look_back({"id": "steps:captures", "reason_code": "recall", "first_practised": at(3)}, TODAY))
     assert look["url"] == "/learn-the-moves?class=captures&recall=1" and "not seen" not in look["text"]
     # A look back done today ticks the look back, not the class.
@@ -524,7 +557,8 @@ def _captures_passed(days_ago=1):
 def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class():
     from services import habit_positions as hp
 
-    plan, tasks = _day(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed()), 600)
+    # The beginner path he chose ("I'm new"): its habits come in order, as before.
+    plan, tasks = _day(_DB(users=_users("learning_moves"), academy_class_sessions=_captures_passed()), 600)
     new = next(t for t in tasks if t["slot"] == "new")
     assert new["id"] == "practice:steps:captures" and new["practice"] is True
     assert new["text"] == "You passed it yesterday. Three positions from real games, near your level."
@@ -536,7 +570,8 @@ def test_the_day_after_captures_new_is_three_real_positions_then_the_next_class(
     assert all(400 <= rated[i] <= 700 for i in items)
     # Offered yesterday and skipped: the next class, never held up.
     offered = [{"day": "2026-12-13", "tasks": [dict(new, done_at=None)]}]
-    plan, _ = day_plan(_DB(users=_users("know_rules"), academy_class_sessions=_captures_passed(2)), 600, offered)
+    plan, _ = day_plan(_DB(users=_users("learning_moves"), academy_class_sessions=_captures_passed(2)),
+                       600, offered)
     assert plan["basics"]["id"] == "steps:threats" and not plan["basics"].get("practice")
 
 

@@ -127,7 +127,10 @@ def test_a_game_topic_reads_the_lessons_that_teach_it():
 
 
 def _missed_fork(gid, ply):
+    # A miss costs something: a skipped fork with no engine grade is "cannot
+    # tell" (scope_tactic_miss_costs.md, 15 Dec).
     return {"user_id": UID, "game_id": gid, "ply": ply, "color": "white",
+            "execution_quality": "mistake", "cp_loss": 180,
             "tactic_opportunity": {"fork": {"eligible": True, "fires": True}}}
 
 
