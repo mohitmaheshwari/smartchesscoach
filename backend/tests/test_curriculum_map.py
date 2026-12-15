@@ -208,11 +208,14 @@ def test_build_map_reads_bare_and_skill_prerequisites():
 from services import curriculum_map as _cm  # noqa: E402
 
 
-def _basics(rating, standings=None, **kw):
+def _basics(rating, standings=None, first_steps=True, **kw):
+    """A First Steps student (he said "I'm new" at /welcome) unless
+    first_steps=False."""
     from datetime import datetime, timezone
 
     return _cm.next_new(_cm.curriculum_map(), standings or {}, rating,
-                        now=datetime(2026, 12, 14, 12, tzinfo=timezone.utc), family_order=("basics",), **kw)
+                        now=datetime(2026, 12, 14, 12, tzinfo=timezone.utc), family_order=("basics",),
+                        first_steps=first_steps, **kw)
 
 
 def _class(cid, passed, days_ago, kind="class", clean=True):
@@ -224,10 +227,36 @@ def _class(cid, passed, days_ago, kind="class", clean=True):
 
 
 def test_new_to_chess_starts_at_the_rook_and_a_rated_beginner_at_the_habits():
-    assert _basics(500, new_to_chess=True)["id"] == "steps:rook"
+    assert _basics(500, new_to_chess=True, first_steps=False)["id"] == "steps:rook"
     six = _basics(600)
     assert six["id"] == "steps:captures" and six["reason_code"] == "level" and six["reason_text"] == ""
     assert _basics(400)["id"] == "steps:captures"
+
+
+def test_first_steps_is_only_for_a_student_who_said_he_is_new():
+    assert _cm.first_steps_student("learning_moves")
+    assert not any(_cm.first_steps_student(s) for s in ("know_rules", "plays_regularly", "experienced", None, ""))
+    assert _cm.new_to_chess(None, "learning_moves") and not _cm.new_to_chess(640, "learning_moves")
+    assert not _cm.new_to_chess(None, "know_rules")
+    # A rated player who never said so: no class at any rating, whatever his
+    # coaching is about (chessguru.ai/learn-the-moves?class=captures, 15 Dec).
+    for rating in (400, 600, 1100, 1300, 1800):
+        assert _basics(rating, first_steps=False) is None
+        for topic in ("piece_safety", "missed_tactic", "king_safety", "opening_knowledge"):
+            assert _basics(rating, first_steps=False, focus=_cm.habits_in_focus(topic), objective="X") is None
+    # Nor one he started, nor the practice of one he passed.
+    started = {"steps:captures": _cm.standing_from_sessions([_class("captures", False, 1)])}
+    passed = {"steps:captures": _cm.standing_from_sessions([_class("captures", True, 1)])}
+    assert _basics(1300, started, first_steps=False) is None and _basics(1300, passed, first_steps=False) is None
+    # And a habit never stands in front of a ladder idea: "hanging piece" comes
+    # after "pieces with no protector" on the map.
+    ideas = _cm.curriculum_map()
+    focus = _cm.habits_in_focus("piece_safety")
+    assert "steps:loose_pieces" in ideas["theme:hanging_piece"].after
+    ready = {i.id for i in _cm.ready_ideas(ideas, {}, 1300, focus=focus)}
+    assert not any(i.startswith("steps:") for i in ready)
+    assert _cm._met("steps:loose_pieces", ideas, {}, 1300, focus=focus)
+    assert not _cm._met("steps:loose_pieces", ideas, {}, 1300, focus=focus, first_steps=True)
 
 
 def test_habits_are_presumed_above_their_ceiling_unless_his_coaching_is_about_one():
@@ -258,8 +287,13 @@ def test_class_standing_look_back_and_coach_memory_steps():
 
     st = _cm.standing_from_sessions([_class("captures", True, 4)])
     assert st.state == StudentState.CAN_DO_ALONE
-    due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": st}, {}, date(2026, 12, 14))
+    due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": st}, {}, date(2026, 12, 14), True)
     assert due["id"] == "steps:captures" and due["reason_code"] == "recall"
+    assert _cm.all_due_topics(_cm.curriculum_map(), {"steps:captures": st}, {}, date(2026, 12, 14), True) \
+        == ["lesson:steps:captures"]
+    # Not a First Steps student: the class he once passed is never looked back at.
+    assert _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": st}, {}, date(2026, 12, 14)) is None
+    assert _cm.all_due_topics(_cm.curriculum_map(), {"steps:captures": st}, {}, date(2026, 12, 14)) == []
     # Right first time 3+ days after the pass: reliable. Wrong: it slipped.
     ok = _cm.standing_from_sessions([_class("captures", True, 4), _class("captures", True, 0, "recall")])
     assert ok.state == StudentState.RELIABLE
@@ -271,7 +305,7 @@ def test_class_standing_look_back_and_coach_memory_steps():
     assert _cm.class_steps([_class("captures", True, 4)], _class("captures", True, 0, "recall")) == ["recalled"]
     # checkmate has no recall item: never owed a look back.
     cm_st = {"steps:checkmate": _cm.standing_from_sessions([_class("checkmate", True, 4)])}
-    assert _cm.due_look_back(_cm.curriculum_map(), cm_st, {}, date(2026, 12, 14)) is None
+    assert _cm.due_look_back(_cm.curriculum_map(), cm_st, {}, date(2026, 12, 14), True) is None
 
 
 # --------------------------------------------------------------------------
@@ -315,7 +349,7 @@ def test_a_practice_is_help_not_recall_and_two_misses_bring_the_look_back_first(
     assert clean.state == StudentState.CAN_DO_ALONE and not clean.needs_reinforcement and not clean.recalled
     slipped = _cm.standing_from_sessions([_class("captures", True, 2), _practice("captures", 1, 2)])
     assert slipped.needs_reinforcement
-    due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": slipped}, {}, date(2026, 12, 14))
+    due = _cm.due_look_back(_cm.curriculum_map(), {"steps:captures": slipped}, {}, date(2026, 12, 14), True)
     assert due["id"] == "steps:captures" and due["reason_code"] == "slipped"
     # A look back right first time afterwards clears it.
     back = _cm.standing_from_sessions([_class("captures", True, 4), _practice("captures", 3, 3),

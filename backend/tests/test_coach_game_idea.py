@@ -130,7 +130,7 @@ def test_an_idea_not_yet_ready_is_taught_from_its_first_step():
     first step he is ready for, with the same proof."""
     doc = game(["e4", "e5", "Nf3", "Nc6", "Ng5"], {4: (0.3, -2.8, "Bc4")})
     m = cm.curriculum_map()
-    ready = {i.id for i in cm.ready_ideas(m, {}, 1000, focus={"steps:loose_pieces"})}
+    ready = {i.id for i in cm.ready_ideas(m, {}, 1000, focus={"steps:loose_pieces"}, first_steps=True)}
     assert "steps:loose_pieces" not in ready and "steps:captures" in ready
     out = cgi.ending(cgi.choose(doc, {}, ready, m), {})
     assert out["case"] == "new" and out["idea"] == "steps:captures"
@@ -138,13 +138,13 @@ def test_an_idea_not_yet_ready_is_taught_from_its_first_step():
     assert out["proof"] == "On move 3 you played Ng5. After it, I could take your knight on g5."
     # Once captures is his, the next step on the road is threats.
     with_captures = {"steps:captures": ALONE}
-    ready = {i.id for i in cm.ready_ideas(m, with_captures, 1000, focus={"steps:loose_pieces"})}
+    ready = {i.id for i in cm.ready_ideas(m, with_captures, 1000, focus={"steps:loose_pieces"}, first_steps=True)}
     assert cgi.step_toward("steps:loose_pieces", m, with_captures, ready) == "steps:threats"
 
 
 def test_a_free_piece_he_took_is_the_capture_habit():
     doc = game(["e4", "Nf6", "Nc3", "Ng4", "Qxg4"])
-    out = cgi.ending(cgi.choose(doc, {}, set()), {})
+    out = cgi.ending(cgi.choose(doc, {}, set(), first_steps=True), {})
     assert out["case"] == "good" and out["idea"] == "steps:captures"
     assert out["proof"] == "On move 3, Qxg4 took my knight on g4. It had no protector. That is the habit."
     assert out["principle"] == "Before every move, look at everything you can take."
@@ -212,11 +212,27 @@ def test_only_a_recent_finished_game_is_read():
     assert asyncio.run(dp.last_coach_game_idea(db(NOW - timedelta(days=3)), "u1", {}, ready, NOW)) is None
 
 
+def test_a_rated_player_who_never_said_he_is_new_gets_no_first_steps_class():
+    """chessguru.ai/learn-the-moves?class=captures reached a rated player
+    (15 Dec). The same two games end on the curriculum's next idea instead."""
+    m = cm.curriculum_map()
+    loose = game(["e4", "e5", "Nf3", "Nc6", "Ng5"], {4: (0.3, -2.8, "Bc4")})
+    ready = {i.id for i in cm.ready_ideas(m, {}, 1000, focus={"steps:loose_pieces"})}
+    assert not any(i.startswith("steps:") for i in ready)
+    choice = cgi.choose(loose, {}, ready, m)
+    assert choice["case"] == "next" and choice["seen"]
+    assert cgi.game_idea_for_tomorrow(loose, {}, ready) is None
+    took = cgi.choose(game(["e4", "Nf6", "Nc3", "Ng4", "Qxg4"]), {}, set())
+    assert took["case"] == "next"
+    out = cgi.ending(took, {}, NEXT)
+    assert out["action"]["href"] == NEXT["url"] and "learn-the-moves" not in out["action"]["href"]
+
+
 def test_the_end_screen_carries_the_idea_and_its_button():
     from services.unified_pwc_coaching_2 import build_unified_postgame_summary
 
     doc = game(["e4", "Nf6", "Nc3", "Ng4", "Qxg4"])
-    idea = cgi.ending(cgi.choose(doc, {}, set()), {})
+    idea = cgi.ending(cgi.choose(doc, {}, set(), first_steps=True), {})
     out = build_unified_postgame_summary(session_doc=doc, idea=idea)
     assert out["idea"]["headline"] == "Today's idea: Spot every capture."
     assert out["next_action"] == {"label": "Learn it now", "href": "/learn-the-moves?class=captures"}

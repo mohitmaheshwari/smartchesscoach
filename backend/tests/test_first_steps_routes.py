@@ -219,7 +219,8 @@ def test_sessions_the_route_writes_count_on_the_map_and_tick_the_day(db, stored)
     run(ac.db["academy_class_sessions"].insert_one(passed))
     st = cm.standing_from_sessions([passed])
     assert st.established and st.established_at is not None
-    pick = cm.next_new(cm.curriculum_map(), {"steps:captures": st}, 800, now=now, family_order=("basics",))
+    pick = cm.next_new(cm.curriculum_map(), {"steps:captures": st}, 800, now=now, family_order=("basics",),
+                       first_steps=True)
     assert pick["practice"] is True and pick["reason_text"] == "You passed it yesterday."
     # The practice, done through the route, ticks today's practice task.
     view = run(routes.first_steps_start({"class_id": "captures", "practice": True}, user=ME))
