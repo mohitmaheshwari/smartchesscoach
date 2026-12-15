@@ -447,7 +447,8 @@ def _evidence(captures=(0, 0), loose=(0, 0), threats=(0, 0), games=3):
         n += 1
 
     for _ in range(captures[0]):
-        add(tactic_opportunity={"free_material": {"eligible": True, "fires": True}})
+        add(tactic_opportunity={"free_material": {"eligible": True, "fires": True}},
+            execution_quality="mistake", cp_loss=200)
     for _ in range(captures[1]):
         add(tactic_opportunity={"free_material": {"eligible": True, "fires": False}})
     for _ in range(loose[0]):
