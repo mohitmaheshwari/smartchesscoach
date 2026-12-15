@@ -139,6 +139,79 @@ describe("the first lesson", () => {
   const toConnect = async () => { await toMoments(); await click("moment-enough"); };
   const connect = async () => { type("chesscom-input", "ExamplePlayer"); await click("connect-submit"); };
 
+  // ── a connect that was interrupted ────────────────────────────────────
+
+  describe("a student whose name is already linked", () => {
+    const halfConnected = () => {
+      server["/auth/me"] = { user_id: "u1", chess_com_username: "ExamplePlayer" };
+      server["/onboarding/status"] = { needs_onboarding: true, reason: "lesson_never_started" };
+    };
+
+    test("never sees the connect form again, and resumes the reading", async () => {
+      halfConnected();
+      await open();
+      expect(el("scene-connect")).toBeNull();
+      expect(el("scene-reading")).not.toBeNull();
+      expect(calls("/journey/first-aha")).toHaveLength(1);
+      expect(text()).not.toContain("Chess.com");
+    });
+
+    test("asks for the name only when there is no game of theirs to read", async () => {
+      halfConnected();
+      server["/journey/first-aha"] = { game_id: null };
+      await open();
+      expect(el("scene-connect")).not.toBeNull();
+    });
+
+    test("a failed pick still never dead-ends on a blank page", async () => {
+      halfConnected();
+      delete server["/journey/first-aha"];          // 500
+      await open();
+      expect(el("scene-connect")).not.toBeNull();
+    });
+
+    test("re-submitting the same name resumes instead of starting over", async () => {
+      halfConnected();
+      server["/journey/first-aha"] = { game_id: null };
+      await open();
+      server["/journey/first-aha"] = { game_id: "game_123", was_loss: true };
+      await connect();
+      expect(el("scene-reading")).not.toBeNull();
+    });
+
+    test("a different name still works", async () => {
+      halfConnected();
+      server["/journey/first-aha"] = { game_id: null };
+      await open();
+      server["/journey/first-aha"] = { game_id: "game_123", was_loss: true };
+      type("lichess-input", "SomebodyElse");
+      await click("connect-submit");
+      expect(bodies("/settings/link-account")[0]).toEqual({ platform: "lichess", username: "somebodyelse" });   // lichess names are lowercase
+      expect(el("scene-reading")).not.toBeNull();
+    });
+
+    test("the wait is not timed while there is no game yet", async () => {
+      // The resume scene renders the same waiting page with no game. Nothing
+      // is being read, so neither end of the button wait may be recorded.
+      halfConnected();
+      server["/journey/first-aha"] = { game_id: null };
+      // If the page ever asked about a game it does not have, this is the
+      // answer it would get. Nothing may ask, so nothing may be timed.
+      server["/games/null/analysis-status"] = { status: "analyzed" };
+      await open();
+      expect(calls("/games/null/analysis-status")).toHaveLength(0);
+      const names = mockTrack.mock.calls.map(([e]) => e);
+      expect(names).not.toContain("onboarding_first_game_offered");
+      expect(names).not.toContain("onboarding_first_game_opened");
+    });
+
+    test("the pick counts in the funnel, the same as a first-time connect", async () => {
+      halfConnected();
+      await open();
+      expect(mockTrack.mock.calls.map(([name]) => name)).toContain("funnel_first_aha");
+    });
+  });
+
   // ── the order ─────────────────────────────────────────────────────────
 
   test("opens on the coach, and does not ask for an account there", async () => {
