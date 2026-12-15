@@ -31,6 +31,11 @@ import {
   Sparkles,
 } from "lucide-react";
 
+/** Opened from a My Coach step (?from=my-coach). */
+const fromMyCoach = () => typeof window !== "undefined"
+  && new URLSearchParams(window.location.search).get("from") === "my-coach";
+
+
 /* ── Opening Suggestions sub-component ── */
 const OpeningSuggestions = ({ selectedColor, selectedOpening, onSelectOpening }) => {
   const [data, setData] = useState(null);
@@ -219,15 +224,19 @@ const CoachPlaySetup = ({
         <div className="mb-6">
           <CurriculumStateStrip user={user} surface="play_with_coach" />
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate("/")}
-          className="mb-6 rounded-full"
-        >
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Home
-        </Button>
+        {/* Opened from a My Coach step: the layout's "Back to My Coach" is the
+            one way back, so this second back link is not drawn. */}
+        {!fromMyCoach() && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate("/")}
+            className="mb-6 rounded-full"
+          >
+            <ArrowLeft className="w-4 h-4 mr-2" />
+            Back to Home
+          </Button>
+        )}
 
         {/* The coach's own suggestion, when it has one.
             This is the join between what the coach understands and what the

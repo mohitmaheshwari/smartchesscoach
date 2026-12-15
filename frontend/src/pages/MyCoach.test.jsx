@@ -25,7 +25,7 @@ const PAGE = {
     state: "ready", size: "normal", sizes: ["short", "normal", "long"],
     activities: [
       { slot: "fix", id: "talk", label: "Fix", title: "Talk through a move from your last game.", anchor: "coach-message", lead: true },
-      { slot: "new", id: "n1", label: "New", title: "A new idea", url: "/learn/x", lead: true },
+      { slot: "new", id: "n1", label: "New", title: "A new idea", url: "/learn/x", action: "open", lead: true },
       { slot: "look_back", id: "l1", label: "Look back", title: "An old idea", url: "/learn/y?z=1", lead: false },
     ],
   },
@@ -57,9 +57,12 @@ describe("the page", () => {
   });
   afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-  const open = async (status = 200) => {
+  const open = async (status = 200, page = PAGE) => {
     global.fetch = jest.fn((url, opts) => Promise.resolve({
-      ok: status === 200, status, json: () => Promise.resolve(PAGE),
+      ok: status === 200, status,
+      json: () => Promise.resolve(url === "/api/my-coach/session"
+        ? { session: { activity: JSON.parse(opts.body).activity, done: [JSON.parse(opts.body).done].filter(Boolean) } }
+        : page),
     }));
     await act(async () => { root.render(<MyCoach user={{}} />); });
   };
@@ -85,39 +88,95 @@ describe("the page", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/learn/x?from=my-coach");
     const tick = global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick");
     expect(JSON.parse(tick[1].body).task_id).toBe("n1");
-    expect(sessionStorage.getItem("my_coach_at")).toBe("n1");
+    // Where he is goes to the server: first the step, then the step done.
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said[0]).toMatchObject({ activity: "n1" });
+    expect(said[0].done).toBeUndefined();
+    expect(said[1]).toMatchObject({ activity: "n1", done: "n1" });
   });
 
   test("Apply opens the new Play with Coach with its row and is not ticked on opening", async () => {
     const apply = { slot: "play", id: "play:coach", label: "Apply", title: "Play a game against your coach.",
       action: "open", ticks: "game_end", lead: true,
       url: "/play-with-coach-2?lesson=piece_safety&apply=play%3Acoach&day=2026-12-14" };
-    sessionStorage.setItem("my_coach_at", "play:coach");
-    global.fetch = jest.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
-      ...PAGE, today: { ...PAGE.today, activities: [...PAGE.today.activities, apply] } }) }));
-    await act(async () => { root.render(<MyCoach user={{}} />); });
+    await open(200, { ...PAGE, session: { activity: "play:coach", done: [] },
+      today: { ...PAGE.today, activities: [...PAGE.today.activities, apply] } });
     await act(async () => { byId("my-coach-open").click(); });
     expect(mockNavigate).toHaveBeenCalledWith(`${apply.url}&from=my-coach`);
     expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
+    // Where he is is saved, but Apply is not "done" until its game ends.
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said).toEqual([expect.objectContaining({ activity: "play:coach" })]);
+    expect(said[0].done).toBeUndefined();
+  });
+
+  test("a class is not done by opening it", async () => {
+    const cls = { slot: "new", id: "steps:captures", label: "New", title: "Spot every capture",
+      url: "/learn-the-moves?class=captures", action: "class", lead: true };
+    await open(200, { ...PAGE, session: { activity: "steps:captures", done: [] },
+      today: { ...PAGE.today, activities: [PAGE.today.activities[0], cls] } });
+    await act(async () => { byId("my-coach-open").click(); });
+    expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said[0].done).toBeUndefined();
   });
 
   test("Find the better move opens find-first and is not ticked on opening", async () => {
     const find = { slot: "fix", id: "fix:find:g1:12", label: "Fix", title: "Find the better move in one of your games.",
       action: "open", ticks: "attempt", lead: true, url: "/game/g1?move=12&find=1" };
-    sessionStorage.setItem("my_coach_at", "fix:find:g1:12");
-    global.fetch = jest.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
-      ...PAGE, today: { ...PAGE.today, activities: [...PAGE.today.activities, find] } }) }));
-    await act(async () => { root.render(<MyCoach user={{}} />); });
+    await open(200, { ...PAGE, session: { activity: "fix:find:g1:12", done: [] },
+      today: { ...PAGE.today, activities: [...PAGE.today.activities, find] } });
     await act(async () => { byId("my-coach-open").click(); });
     expect(mockNavigate.mock.calls.some(([u]) => String(u).startsWith(find.url))).toBe(true);
     expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said[0].done).toBeUndefined();
   });
 
-  test("coming back starts where the student left", async () => {
-    sessionStorage.setItem("my_coach_at", "l1");
-    await open();
+  test("coming back starts where the server says the student left", async () => {
+    await open(200, { ...PAGE, session: { activity: "l1", done: ["talk", "n1"] } });
     expect(byId("my-coach-step-label").textContent).toContain("3 of 3");
     expect(byId("my-coach-last")).toBeTruthy();
+  });
+
+  test("a plan from before sessions opens on its first open step", async () => {
+    const old = { ...PAGE, session: { activity: null, step: null, done: [] },
+      today: { ...PAGE.today, activities: PAGE.today.activities.map((a) => (a.id === "talk" ? { ...a, done: true } : a)) } };
+    await open(200, old);
+    expect(byId("my-coach-step-label").textContent).toContain("2 of 3");
+    // And an answer with no session key at all is the same, not an error.
+    act(() => root.unmount());
+    root = createRoot(host);
+    const { session, ...none } = old;
+    await open(200, none);
+    expect(byId("my-coach-step-label").textContent).toContain("2 of 3");
+  });
+
+  test("with no session, the first step not done", async () => {
+    await open(200, { ...PAGE, session: { activity: null, done: ["talk"] } });
+    expect(byId("my-coach-step-label").textContent).toContain("2 of 3");
+  });
+
+  test("leaving the talk unanswered does not mark it done", async () => {
+    await open();
+    await act(async () => { byId("my-coach-next").click(); });
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said).toEqual([expect.objectContaining({ activity: "n1" })]);
+    expect(said[0].done).toBeUndefined();
+  });
+
+  test("leaving a talk he answered marks it done", async () => {
+    const answered = { ...PAGE, conversation: { id: "talk-1", turns: [{ id: "s1q:you", kind: "student", said: "x" }] } };
+    await open(200, answered);
+    await act(async () => { byId("my-coach-next").click(); });
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said[0]).toMatchObject({ activity: "n1", done: "talk" });
   });
 
   test("outside the gate it says there is nothing here", async () => {

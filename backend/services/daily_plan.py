@@ -917,7 +917,7 @@ async def next_new_task(db, user_id: str, now: Optional[datetime] = None) -> Opt
 
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
-                     game: Optional[Mapping[str, Any]] = None
+                     game: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None
                      ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """The curriculum's NEW picks and look back (services/curriculum_map.py,
     chessguru_tasks/CURRICULUM/scope.md). (None, None) if it cannot be read,
@@ -931,7 +931,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         # "I'm new" also means the rules classes are not presumed known.
         level = level_of(rating, said)
         new_to_chess = not rating and said == "learning_moves"
-        now = datetime.now(timezone.utc)
+        now = now or datetime.now(timezone.utc)
         opening_ideas = {}
         if game and isinstance(game.get("idea"), Mapping) and game.get("opening"):
             # next_game only looks in the openings his own games reach.
@@ -962,7 +962,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         offered = practice_offered(history)
         plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                      new_to_chess=new_to_chess, focus=focus, objective=objective,
-                                     practice_offered=offered, from_game=from_game)
+                                     practice_offered=offered, from_game=from_game, today=today_)
         if plan["basics"] and plan["basics"].get("practice"):
             from services import habit_positions as hp
 
@@ -974,7 +974,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                 # Every position already seen: no practice, the next class.
                 plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                              new_to_chess=new_to_chess, focus=focus, objective=objective,
-                                             practice_offered=offered | {plan["basics"]["id"]})
+                                             practice_offered=offered | {plan["basics"]["id"]}, today=today_)
         looks = look_back_days(history)
         due = cm.due_look_back(ideas, standings, looks, today_) or {}
         if str(due.get("id") or "").startswith("steps:"):
@@ -1106,7 +1106,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
         history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
                                             {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
         priority, game, rec = await _knowledge_and_game(db, user_id, file, history)
-        plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game)
+        plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
         doc = {"user_id": user_id, "day": day.isoformat(), "tz": str(getattr(tz, "key", DEFAULT_TZ)),
                "size": (history[0].get("size") if history else None) or DEFAULT_SIZE,
                "tasks": build_tasks(file, week_done, history, day, game, priority, plan, due),
@@ -1182,9 +1182,73 @@ async def tick(db, user_id: str, task_id: str, tz_name: Optional[str], now: Opti
     if task.get("step_key") and task.get("plan_action"):
         await pcf.record_activity(db, user_id, task["step_key"], task["plan_action"], task.get("ref") or "", now=now)
     if not task.get("done_at"):
-        await db[COLLECTION].update_one({"user_id": user_id, "day": day, "tasks.id": task_id},
-                                        {"$set": {"tasks.$.done_at": now}})
+        # Only a task not yet done is matched, so a retry or a second tab
+        # cannot move the time it was first done.
+        await db[COLLECTION].update_one(
+            {"user_id": user_id, "day": day,
+             "tasks": {"$elemMatch": {"id": task_id, "done_at": None}}},
+            {"$set": {"tasks.$.done_at": now}})
     return True
+
+
+SESSION_TALK = "talk"          # home_three.activities: the conversation's row
+
+
+async def set_session(db, user_id: str, activity: str, tz_name: Optional[str],
+                      step: Optional[str] = None, done: Optional[str] = None,
+                      now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
+    """Where the student is in today's session (My Coach, scope piece 4).
+
+    On the day plan's own document, so there is no new store:
+    `session: {activity, step, done[], at}`. `done` is a set: the same step
+    finished twice is in it once. Only today's task ids and the talk are
+    accepted. None when there is no plan for today or the id is not in it."""
+    now = now or datetime.now(timezone.utc)
+    day = local_day(now, zone(tz_name)).isoformat()
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day},
+                                        {"_id": 0, "tasks.id": 1, "tasks.slot": 1, "tasks.action": 1,
+                                         "tasks.position": 1, "tasks.plan_action": 1, "tasks.ref": 1,
+                                         "tasks.url": 1})
+    if not doc:
+        return None
+    tasks = {t.get("id"): t for t in doc.get("tasks") or [] if t.get("id")}
+    known = set(tasks) | {SESSION_TALK}
+    if activity not in known or (done and done not in known):
+        return None
+    if done and done != SESSION_TALK:
+        row = tasks.get(done) or {}
+        # Only what `tick` itself accepts is done by opening; a class, puzzles
+        # and games are done from their proof, Apply when its game ends
+        # (piece 6) and "Find the better move" from the guess (FIND_FIRST).
+        # None of those is done by saying so.
+        if row.get("action") not in ("open", "play_position") or _done_when_game_ends(row) \
+                or find_puzzle_id(row):
+            return None
+    update: Dict[str, Any] = {"$set": {"session.activity": activity, "session.at": now}}
+    if step:
+        update["$set"]["session.step"] = str(step)[:60]
+    else:
+        update["$unset"] = {"session.step": ""}
+    if done:
+        update["$addToSet"] = {"session.done": done}
+    await db[COLLECTION].update_one({"user_id": user_id, "day": day}, update)
+    return await session_of(db, user_id, day)
+
+
+def _done_when_game_ends(task: Mapping[str, Any]) -> bool:
+    """The Apply rows home_three.apply_row marks `ticks: "game_end"`: the coach
+    game, and the position from his games. Keep the two in step."""
+    if task.get("slot") != "play":
+        return False
+    return (task.get("action") == "play_position" and bool(task.get("position"))) \
+        or (task.get("id") == "play:coach" and task.get("action") == "open")
+
+
+async def session_of(db, user_id: str, day: str) -> Dict[str, Any]:
+    """Today's session as the page reads it: one indexed read."""
+    doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day}, {"_id": 0, "session": 1})
+    s = (doc or {}).get("session") or {}
+    return {"activity": s.get("activity"), "step": s.get("step"), "done": list(s.get("done") or [])}
 
 
 async def set_size(db, user_id: str, size: str, tz_name: Optional[str], now: Optional[datetime] = None) -> bool:
