@@ -239,14 +239,16 @@ async def day(db, user_id: str, tz: Optional[str], file: Mapping[str, Any],
         {"_id": 0, "day": 1, "tasks.slot": 1, "tasks.done_at": 1},
     ).sort("day", -1).limit(14).to_list(None)
     keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count",
-            "clock", "label", "anchor", "then", "step_key", "ref")
+            "clock", "label", "anchor", "then", "step_key", "ref", "ticks")
     shown = []
     for t in activities(tasks, chosen, history, has_talk, file, talk_topic):
+        # A fix:find row opens the review find-first and ticks from the guess.
+        t = dp.served(t)
         row = {k: t.get(k) for k in keep if t.get(k) is not None}
         row["done"] = bool(t.get("done_at"))
         if isinstance(row.get("then"), list):
             row["then"] = [{k: x.get(k) for k in keep if x.get(k) is not None}
-                           | {"done": bool(x.get("done_at"))} for x in row["then"]]
+                           | {"done": bool(x.get("done_at"))} for x in map(dp.served, row["then"])]
         shown.append(apply_row(row, plan["day"], talk_topic, file))
     return {"state": "ready", "day": plan["day"], "size": chosen, "sizes": list(dp.SIZES),
             "activities": shown,

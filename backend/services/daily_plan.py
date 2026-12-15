@@ -554,16 +554,53 @@ def clock_of(pgn: Any) -> Optional[str]:
     return clock_name(int(m.group(1)), int(m.group(2))) if m else None
 
 
+# "Find the better move in one of your games" is done by a guess on the
+# board, never by opening the game (tester report 14 Dec, item 1; decided by
+# the coordinator: option A). The row opens the review with `find=1`, which
+# asks for the move before showing it; the guess is graded by
+# /lab/evaluate-move and stored in puzzle_attempts as "<game>_m<move>". That
+# row, today, is the only proof: not the open, not a plan-card click.
+FIND_FIRST = "attempt"
+
+
+def find_puzzle_id(task: Mapping[str, Any]) -> Optional[str]:
+    """The puzzle id a fix:find row's guess is stored under, or None when
+    the row is not one or names no move."""
+    if task.get("slot") != "fix" or task.get("plan_action") != "find":
+        return None
+    game_id, _, move = str(task.get("ref") or "").rpartition(":")
+    url = str(task.get("url") or "")
+    if not game_id or not move.isdigit() or "move=" not in url:
+        return None
+    return f"{game_id}_m{move}"
+
+
+def served(task: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A task as the pages get it. A fix:find row opens the review in
+    find-first mode and says it ticks from the guess, so no page ticks it on
+    opening. Done at serve time, so rows stored before this change get it too."""
+    if not find_puzzle_id(task):
+        return task
+    url = str(task["url"])
+    if "find=1" not in url:
+        url += ("&" if "?" in url else "?") + "find=1"
+    return {**task, "url": url, "ticks": FIND_FIRST}
+
+
 def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, int],
                  clocks_today: Mapping[str, int], week_done: Mapping[str, Any], now: datetime,
                  classes_today: Optional[Mapping[Tuple[str, str], int]] = None,
-                 games_ended: Optional[Iterable[str]] = None) -> bool:
+                 games_ended: Optional[Iterable[str]] = None,
+                 found_today: Optional[Iterable[str]] = None) -> bool:
     """Ticks tasks whose proof now exists. Returns True when anything changed.
     `classes_today`: (class id, "class", "recall" or "practice") -> First Steps sessions
     of it finished today; a class task is done when one is, passed or not.
     `games_ended`: Apply task ids whose game, started from that row, has ended
-    (applied_games_ended). Opening the row is not doing it."""
+    (applied_games_ended). Opening the row is not doing it.
+    `found_today`: puzzle ids he guessed on today (find_attempts). A fix:find
+    row is done by one of those and by nothing else."""
     ended = set(games_ended or ())
+    found = set(found_today or ())
     done = (week_done or {}).get("done") or {}
     changed = False
     for t in tasks:
@@ -577,6 +614,8 @@ def apply_proofs(tasks: List[Dict[str, Any]], attempts_by_topic: Mapping[str, in
         elif t.get("action") == "class":
             kind = "practice" if t.get("practice") else ("recall" if t.get("recall") else "class")
             ok = (classes_today or {}).get((t.get("class_id"), kind), 0) > 0
+        elif find_puzzle_id(t):
+            ok = find_puzzle_id(t) in found
         elif t.get("slot") == "fix" and t.get("step_key"):
             ok = t.get("ref") in ((done.get(t["step_key"]) or {}).get(t.get("plan_action")) or [])
         elif t.get("slot") == "play" and t.get("id") in ended:
@@ -643,6 +682,19 @@ async def _proofs(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: dat
             if c:
                 clocks[c] = clocks.get(c, 0) + 1
     return attempts, clocks
+
+
+async def find_attempts(db, user_id: str, tasks: Sequence[Mapping[str, Any]], day: date, tz) -> set:
+    """The fix:find puzzle ids he made a guess on today, right or wrong.
+    One indexed read (puzzle_attempts user_id + puzzle_id)."""
+    ids = [find_puzzle_id(t) for t in tasks if find_puzzle_id(t) and not t.get("done_at")]
+    if not ids:
+        return set()
+    start, end = day_bounds_utc(day, tz)
+    rows = await db.puzzle_attempts.find(
+        {"user_id": user_id, "puzzle_id": {"$in": ids}, "at": {"$gte": start, "$lt": end}},
+        {"_id": 0, "puzzle_id": 1}).to_list(None)
+    return {r["puzzle_id"] for r in rows if r.get("puzzle_id")}
 
 
 def task_game(task: Mapping[str, Any]) -> Optional[str]:
@@ -865,7 +917,7 @@ async def next_new_task(db, user_id: str, now: Optional[datetime] = None) -> Opt
 
 async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[Mapping[str, Any]],
                      today_: date, rec: Mapping[str, Any], priority: Sequence[str],
-                     game: Optional[Mapping[str, Any]] = None
+                     game: Optional[Mapping[str, Any]] = None, now: Optional[datetime] = None
                      ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """The curriculum's NEW picks and look back (services/curriculum_map.py,
     chessguru_tasks/CURRICULUM/scope.md). (None, None) if it cannot be read,
@@ -879,7 +931,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         # "I'm new" also means the rules classes are not presumed known.
         level = level_of(rating, said)
         new_to_chess = not rating and said == "learning_moves"
-        now = datetime.now(timezone.utc)
+        now = now or datetime.now(timezone.utc)
         opening_ideas = {}
         if game and isinstance(game.get("idea"), Mapping) and game.get("opening"):
             # next_game only looks in the openings his own games reach.
@@ -910,7 +962,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
         offered = practice_offered(history)
         plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                      new_to_chess=new_to_chess, focus=focus, objective=objective,
-                                     practice_offered=offered, from_game=from_game)
+                                     practice_offered=offered, from_game=from_game, today=today_)
         if plan["basics"] and plan["basics"].get("practice"):
             from services import habit_positions as hp
 
@@ -922,7 +974,7 @@ async def curriculum(db, user_id: str, rating: Optional[int], history: Sequence[
                 # Every position already seen: no practice, the next class.
                 plan["basics"] = cm.next_new(ideas, standings, level, now=now, family_order=("basics",),
                                              new_to_chess=new_to_chess, focus=focus, objective=objective,
-                                             practice_offered=offered | {plan["basics"]["id"]})
+                                             practice_offered=offered | {plan["basics"]["id"]}, today=today_)
         looks = look_back_days(history)
         due = cm.due_look_back(ideas, standings, looks, today_) or {}
         if str(due.get("id") or "").startswith("steps:"):
@@ -1054,7 +1106,7 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
         history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
                                             {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
         priority, game, rec = await _knowledge_and_game(db, user_id, file, history)
-        plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game)
+        plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
         doc = {"user_id": user_id, "day": day.isoformat(), "tz": str(getattr(tz, "key", DEFAULT_TZ)),
                "size": (history[0].get("size") if history else None) or DEFAULT_SIZE,
                "tasks": build_tasks(file, week_done, history, day, game, priority, plan, due),
@@ -1080,8 +1132,14 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
     attempts, clocks = await _proofs(db, user_id, doc["tasks"], day, tz)
     classes = await _class_proofs(db, user_id, doc["tasks"], day, tz)
     ended = await applied_games_ended(db, user_id, doc["day"], doc["tasks"])
-    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended) and store:
+    found = await find_attempts(db, user_id, doc["tasks"], day, tz)
+    waiting = [t for t in doc["tasks"] if find_puzzle_id(t) and not t.get("done_at")]
+    if apply_proofs(doc["tasks"], attempts, clocks, week_done, now, classes, ended, found) and store:
         await db[COLLECTION].update_one({"user_id": user_id, "day": doc["day"]}, {"$set": {"tasks": doc["tasks"]}})
+        # A guess made, so the plan's work moves on (pick_fix reads it).
+        for t in waiting:
+            if t.get("done_at") and t.get("step_key"):
+                await pcf.record_activity(db, user_id, t["step_key"], "find", t.get("ref") or "", now=now)
     week = await db[COLLECTION].find({"user_id": user_id, "day": {"$in": [d.isoformat() for d in week_days(day)]}},
                                      {"_id": 0, "day": 1, "size": 1, "tasks": 1}).to_list(None)
     by_day = {w["day"]: w for w in week}
@@ -1090,8 +1148,10 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
 
 
 def payload(doc: Mapping[str, Any], week: Sequence[Tuple[date, str]], day: date) -> Dict[str, Any]:
-    keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count", "clock", "reason_code")
-    tasks = [{**{k: t.get(k) for k in keep if t.get(k) is not None}, "done": bool(t.get("done_at"))} for t in shown(doc)]
+    keep = ("id", "slot", "kind", "action", "title", "text", "url", "position", "count", "clock", "reason_code",
+            "ticks")
+    tasks = [{**{k: t.get(k) for k in keep if t.get(k) is not None}, "done": bool(t.get("done_at"))}
+             for t in map(served, shown(doc))]
     return {
         "state": "ready",
         "day": doc["day"],
@@ -1117,6 +1177,8 @@ async def tick(db, user_id: str, task_id: str, tz_name: Optional[str], now: Opti
     task = next((t for t in (doc or {}).get("tasks") or [] if t.get("id") == task_id), None)
     if not task or task.get("action") not in ("open", "play_position"):
         return False
+    if find_puzzle_id(task):
+        return False                     # done by a guess on the board (FIND_FIRST)
     if task.get("step_key") and task.get("plan_action"):
         await pcf.record_activity(db, user_id, task["step_key"], task["plan_action"], task.get("ref") or "", now=now)
     if not task.get("done_at"):
@@ -1145,7 +1207,8 @@ async def set_session(db, user_id: str, activity: str, tz_name: Optional[str],
     day = local_day(now, zone(tz_name)).isoformat()
     doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day},
                                         {"_id": 0, "tasks.id": 1, "tasks.slot": 1, "tasks.action": 1,
-                                         "tasks.position": 1})
+                                         "tasks.position": 1, "tasks.plan_action": 1, "tasks.ref": 1,
+                                         "tasks.url": 1})
     if not doc:
         return None
     tasks = {t.get("id"): t for t in doc.get("tasks") or [] if t.get("id")}
@@ -1155,9 +1218,11 @@ async def set_session(db, user_id: str, activity: str, tz_name: Optional[str],
     if done and done != SESSION_TALK:
         row = tasks.get(done) or {}
         # Only what `tick` itself accepts is done by opening; a class, puzzles
-        # and games are done from their proof, and Apply when its game ends
-        # (piece 6). None of those is done by saying so.
-        if row.get("action") not in ("open", "play_position") or _done_when_game_ends(row):
+        # and games are done from their proof, Apply when its game ends
+        # (piece 6) and "Find the better move" from the guess (FIND_FIRST).
+        # None of those is done by saying so.
+        if row.get("action") not in ("open", "play_position") or _done_when_game_ends(row) \
+                or find_puzzle_id(row):
             return None
     update: Dict[str, Any] = {"$set": {"session.activity": activity, "session.at": now}}
     if step:

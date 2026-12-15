@@ -126,6 +126,16 @@ def test_a_class_is_not_done_by_opening_it():
     assert run(dp.set_session(db, "u", "steps:captures", "UTC", now=NOW)) is not None
 
 
+def test_find_the_better_move_is_done_by_the_guess_not_by_saying_so():
+    find = {"id": "fix:find:g1:12", "slot": "fix", "action": "open", "plan_action": "find",
+            "ref": "g1:12", "url": "/game/g1?move=12"}
+    coll = Coll(plan([find]))
+    db = Db({dp.COLLECTION: coll})
+    assert dp.find_puzzle_id(find)
+    assert run(dp.set_session(db, "u", find["id"], "UTC", done=find["id"], now=NOW)) is None
+    assert run(dp.set_session(db, "u", find["id"], "UTC", now=NOW)) is not None
+
+
 def test_no_plan_today_means_no_session():
     assert run(dp.set_session(Db({dp.COLLECTION: Coll(None)}), "u", "talk", "UTC", now=NOW)) is None
 

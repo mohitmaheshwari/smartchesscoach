@@ -124,6 +124,19 @@ describe("the page", () => {
     expect(said[0].done).toBeUndefined();
   });
 
+  test("Find the better move opens find-first and is not ticked on opening", async () => {
+    const find = { slot: "fix", id: "fix:find:g1:12", label: "Fix", title: "Find the better move in one of your games.",
+      action: "open", ticks: "attempt", lead: true, url: "/game/g1?move=12&find=1" };
+    await open(200, { ...PAGE, session: { activity: "fix:find:g1:12", done: [] },
+      today: { ...PAGE.today, activities: [...PAGE.today.activities, find] } });
+    await act(async () => { byId("my-coach-open").click(); });
+    expect(mockNavigate.mock.calls.some(([u]) => String(u).startsWith(find.url))).toBe(true);
+    expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said[0].done).toBeUndefined();
+  });
+
   test("coming back starts where the server says the student left", async () => {
     await open(200, { ...PAGE, session: { activity: "l1", done: ["talk", "n1"] } });
     expect(byId("my-coach-step-label").textContent).toContain("3 of 3");

@@ -213,13 +213,12 @@ export default function MyCoach({ user }) {
 
   const onOpen = (task) => {
     skipTalk();
-    // Opening is doing, for a step that is done by opening it. Puzzles and
-    // games are done from their proof, and Apply when its game ends
-    // (piece 6), so for those only where he is gets saved.
     // The same rule as the server's tick (daily_plan.tick): a class, puzzles
-    // and games are done from their own proof.
+    // and games are done from their own proof, Apply when its game ends
+    // (piece 6) and "Find the better move" from the guess ("attempt"). For
+    // those only where he is gets saved.
     const ticks = Boolean(task?.id) && !task.anchor && TICK_ON_OPEN.includes(task.action)
-      && task.ticks !== "game_end";
+      && task.ticks !== "game_end" && task.ticks !== "attempt";
     remember(keyOf(task), ticks ? keyOf(task) : undefined);
     if (ticks) post("/home-3/tick", { task_id: task.id });
   };
