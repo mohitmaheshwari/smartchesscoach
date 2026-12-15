@@ -19,18 +19,23 @@ anybody's real game.
 
 A real student is the default
 -----------------------------
-`feeds_the_shared_pools` says no ONLY when it is sure. A missing document, a
-missing flag, or a database error all mean yes, because a real student losing
-their own puzzles to a failed lookup is far worse than a test account slipping
-one in.
+`account_is_not_a_real_student` says no ONLY when it is sure. A missing
+document and a missing flag both mean "a real student", because a test account
+slipping one position in is a smaller harm than a real student losing their own
+puzzles to a blank field.
+
+A failed read is the one case where that flips. Each caller reads `users` once
+for `managed_by_academy` as well, and if that read raises, the caller's own
+try/except leaves the positions unpublished. That is deliberate and it is what
+the two older extractors have always done: publishing an academy child's
+position because the database blinked would break what the consent page
+promises their parent, and a missed extraction can be run again
+(`backfill_training.py`).
 """
 from __future__ import annotations
 
-import logging
 import os
 from typing import Any, Mapping, Optional
-
-logger = logging.getLogger(__name__)
 
 # The projection a caller needs to answer this from a document it is already
 # reading. Keeps a second database round trip off the conversation path.
@@ -58,22 +63,3 @@ def account_is_not_a_real_student(account: Optional[Mapping[str, Any]],
     if not account:
         return False
     return bool(account.get("is_demo") or account.get("analytics_excluded"))
-
-
-async def feeds_the_shared_pools(db, user_id: str) -> bool:
-    """May this account's games go into the pools other students are served?
-
-    True unless we are sure the account is not a real student. Never raises.
-    """
-    if not user_id:
-        return True
-    if user_id == dev_user_id():
-        return False
-    try:
-        account = await db.users.find_one({"user_id": user_id}, ACCOUNT_FLAG_FIELDS)
-    except Exception as exc:                               # noqa: BLE001
-        # Behave exactly as before this module existed.
-        logger.warning("real_student: account flags unavailable for %s (%s)",
-                       user_id, str(exc)[:120])
-        return True
-    return not account_is_not_a_real_student(account, user_id)

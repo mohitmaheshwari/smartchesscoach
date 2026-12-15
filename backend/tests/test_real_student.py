@@ -22,7 +22,6 @@ from services.real_student import (  # noqa: E402
     ACCOUNT_FLAG_FIELDS,
     account_is_not_a_real_student,
     dev_user_id,
-    feeds_the_shared_pools,
 )
 
 REAL = "user_a_real_student"
@@ -102,29 +101,45 @@ class TestWhoIsNotARealStudent:
         assert ACCOUNT_FLAG_FIELDS["analytics_excluded"] == 1
 
 
-# ---- the asking version ----------------------------------------------------
+# ---- one read answers both questions ---------------------------------------
 
-class TestFeedsTheSharedPools:
-    def test_a_marked_account_does_not(self):
-        assert _run(feeds_the_shared_pools(_Db({"analytics_excluded": True}), REAL)) is False
+# (what to call, the collection it reads NEXT if the gate lets it through).
+# Asserting that the next read never happens is the only assertion with power
+# here: a stub whose session or analysis is empty returns [] anyway, so "it
+# returned []" would pass with no gate at all. That mistake was made and caught
+# while writing these -- removing the academy guard left all tests green.
+EXTRACTORS = (
+    ("puzzle_extraction_service.extract_puzzles_from_game", "game_analyses"),
+    ("community_training_service.extract_training_positions", "game_analyses"),
+    ("coach_puzzle_extractor.extract_puzzles_from_coach_session", "coach_sessions"),
+)
 
-    def test_a_demo_account_does_not(self):
-        assert _run(feeds_the_shared_pools(_Db({"is_demo": True}), REAL)) is False
 
-    def test_an_ordinary_account_does(self):
-        assert _run(feeds_the_shared_pools(_Db({}), REAL)) is True
+def _call(dotted, db):
+    import importlib
+    module, func = dotted.split(".")
+    return _run(getattr(importlib.import_module(f"services.{module}"), func)(db, "x", REAL))
 
-    def test_an_unknown_account_does(self):
-        assert _run(feeds_the_shared_pools(_Db(None), REAL)) is True
 
-    def test_a_database_error_leaves_a_real_student_alone(self):
-        # Rule: a real student must never lose their puzzles to a failed lookup.
-        assert _run(feeds_the_shared_pools(_Db(raises=True), REAL)) is True
+class TestEachExtractorAsksOnce:
+    """The account is read once, for the academy guard and the flags together."""
 
-    def test_the_dev_user_is_not_even_looked_up(self):
-        db = _Db({})
-        assert _run(feeds_the_shared_pools(db, dev_user_id())) is False
-        assert db.users.reads == 0
+    @pytest.mark.parametrize("dotted,_next", EXTRACTORS)
+    def test_one_round_trip(self, dotted, _next):
+        db = _Db({"analytics_excluded": True})
+        _call(dotted, db)
+        assert db.users.reads == 1
+
+    @pytest.mark.parametrize("dotted,_next", EXTRACTORS)
+    def test_a_failed_read_publishes_nothing(self, dotted, _next):
+        # Privacy wins over a puzzle here: publishing an academy child's
+        # position because the database blinked breaks the consent page, and a
+        # missed extraction can be run again (backfill_training.py).
+        db = _Db(raises=True)
+        with pytest.raises(RuntimeError):
+            _call(dotted, db)
+        assert db.community_puzzles.writes == []
+        assert db.community_training_positions.writes == []
 
 
 # ---- the three ways a position reaches a pool ------------------------------
@@ -179,6 +194,20 @@ class TestARealStudentIsLetThrough:
         db = _Db({"managed_by_academy": "academy_1"})
         assert _run(extract_puzzles_from_game(db, "game_1", REAL)) == []
         assert db.game_analyses.reads == 0
+
+    @pytest.mark.parametrize("dotted,next_read", EXTRACTORS)
+    def test_an_academy_child_is_kept_out_of_every_pool(self, dotted, next_read):
+        # The coach-session extractor had no such guard until 2026-12-15, so a
+        # child's session could reach a pool the consent page says it will not.
+        db = _Db({"managed_by_academy": "academy_1"})
+        assert _call(dotted, db) == []
+        assert getattr(db, next_read).reads == 0, "the guard let the child through"
+
+    @pytest.mark.parametrize("dotted,next_read", EXTRACTORS)
+    def test_a_marked_account_never_gets_past_the_gate(self, dotted, next_read):
+        db = _Db({"analytics_excluded": True})
+        assert _call(dotted, db) == []
+        assert getattr(db, next_read).reads == 0, "the gate let a test account through"
 
 
 class TestTheMarkedAccountKeepsItsOwnWork:

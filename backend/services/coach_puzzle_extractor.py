@@ -37,10 +37,19 @@ async def extract_puzzles_from_coach_session(
 
     Returns list of created puzzle dicts.
     """
-    # This pool is shown to other players, so an account that is not a real
-    # student puts nothing into it (services/real_student.py).
-    from services.real_student import feeds_the_shared_pools
-    if not await feeds_the_shared_pools(db, user_id):
+    # This pool is shown to other players, and it stores the source's first
+    # name. The consent page tells a parent we do not show their child to
+    # other people, so an academy child's session never enters it -- the same
+    # guard extract_puzzles_from_game and extract_training_positions have had,
+    # which this extractor was missing. An account that is not a real student
+    # stays out too (services/real_student.py). One read answers both.
+    from services.real_student import ACCOUNT_FLAG_FIELDS, account_is_not_a_real_student
+    owner = await db.users.find_one(
+        {"user_id": user_id},
+        {"managed_by_academy": 1, **ACCOUNT_FLAG_FIELDS})
+    if (owner or {}).get("managed_by_academy"):
+        return []
+    if account_is_not_a_real_student(owner, user_id):
         logger.info("[coach-puzzles] %s: not a real student, nothing shared", user_id)
         return []
 
