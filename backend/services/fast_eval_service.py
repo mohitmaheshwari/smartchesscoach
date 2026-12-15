@@ -427,10 +427,38 @@ def _white_pawns(info: Dict) -> float:
     return cp / 100.0 if cp is not None else 0.0
 
 
+def _fresh_search() -> dict:
+    """Kwargs that make the next analyse start from an empty table.
+
+    Engines come from a shared pool, so the one that grades this move has
+    usually just searched a DIFFERENT position for another student, and
+    Stockfish keeps that work in its transposition table. The next search
+    then starts from someone else's hash and returns a different number.
+
+    Measured on one position at PASS_B_NODES, the table dirtied by another
+    position before each call: the gap came back 12, 6, 5, 10, 12 and -1
+    centipawns. One run put the "better" move BELOW the played one. With the
+    table cleared: 12 six times out of six. smartchesscoach-86 saw 16, 14 and
+    then 71 on the tester's Qd5 vs Qd7, where 71 crosses MIN_NAMING_GAP_CP --
+    so the same position could name a move on one request and stay quiet on
+    the next, purely by who held the engine before.
+
+    A fresh ``game`` object makes python-chess send ucinewgame and wait for
+    isready. That is the portable UCI reset; Stockfish's "Clear Hash" button
+    is equally stable (spread 0 both ways) but engine-specific, and measured
+    slower -- 336ms against 314ms, with 293ms for no reset at all.
+
+    One grade must not depend on who used the engine before, so every search
+    behind a card takes this, not only the gap.
+    """
+    return {"game": object()}
+
+
 def _quick_eval(engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int) -> float:
     """Get eval in centipawns/100 (from White's perspective)."""
     try:
-        return _white_pawns(engine.analyse(board, chess.engine.Limit(nodes=nodes)))
+        return _white_pawns(engine.analyse(
+            board, chess.engine.Limit(nodes=nodes), **_fresh_search()))
     except Exception:
         return 0.0
 
@@ -447,7 +475,8 @@ def _search_before(
     failed, so a caller can tell "no answer" from "zero".
     """
     try:
-        info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
+        info = engine.analyse(
+            board, chess.engine.Limit(nodes=nodes), **_fresh_search())
     except Exception:
         return None, "", ""
     pv = info.get("pv") or []
@@ -511,7 +540,7 @@ def _gap_between(
     try:
         infos = engine.analyse(
             board_before, chess.engine.Limit(nodes=nodes),
-            multipv=2, root_moves=roots,
+            multipv=2, root_moves=roots, **_fresh_search(),
         )
     except Exception:
         return None

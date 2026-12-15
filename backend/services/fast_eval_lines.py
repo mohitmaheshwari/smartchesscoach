@@ -18,6 +18,7 @@ from services.fast_eval_service import (
     PASS_B_NODES,
     _build_result,
     _compute_cp_loss,
+    _fresh_search,
     _gap_between,
     _get_engine,
     _release_engine,
@@ -214,7 +215,8 @@ def _quick_eval_and_line(
 ) -> Tuple[float, List[str]]:
     """Eval in centipawns/100 (White's perspective), and the line behind it."""
     try:
-        info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
+        info = engine.analyse(
+            board, chess.engine.Limit(nodes=nodes), **_fresh_search())
         return _white_pawns(info), _line_san(board, info.get("pv") or [])
     except Exception:
         return 0.0, []
@@ -235,7 +237,8 @@ def _search_before(
     string the student reads is never the thing we compare.
     """
     try:
-        info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
+        info = engine.analyse(
+            board, chess.engine.Limit(nodes=nodes), **_fresh_search())
     except Exception:
         return None, [], ""
     pv = info.get("pv") or []
