@@ -58,8 +58,8 @@ function describe(g) {
   switch (g.state) {
     case "ready":
       if (g.old_rules) {
-        return { line: "Made with the old rules", sub: newIn(g.predicted?.eta_seconds),
-                 button: "Remake and watch", icon: RefreshCw, primary: true, offline };
+        return { line: "I can prepare this game better now", sub: newIn(g.predicted?.eta_seconds),
+                 button: "Prepare again", icon: RefreshCw, primary: true, offline };
       }
       return { line: g.stops === 1 ? "1 moment to watch" : `${g.stops} moments to watch`,
                button: "Watch", icon: Play, primary: true };
@@ -67,8 +67,8 @@ function describe(g) {
       return { line: "Your coach can't show this lesson properly", button: null };
     case "no_moment":
       if (g.old_rules) {
-        return { line: "Made with the old rules", sub: newIn(g.predicted?.eta_seconds),
-                 button: "Remake and watch", icon: RefreshCw, primary: true, offline };
+        return { line: "I can prepare this game better now", sub: newIn(g.predicted?.eta_seconds),
+                 button: "Prepare again", icon: RefreshCw, primary: true, offline };
       }
       return { line: "No mistakes to stop for", button: "Watch", icon: Play, primary: false };
     case "preparing":

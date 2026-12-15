@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import FindFirst, { FindResult, findMoment, guessUci, resultLine } from "./FindFirst";
+import FindFirst, { FindResult, findMoment, guessUci, resultLine, scrollToReason } from "./FindFirst";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 jest.mock("@/App", () => ({ API: "/api" }));
@@ -55,7 +55,7 @@ test("the board asks first, then his guess goes to the verified grader", async (
   expect(body.puzzle_id).toBe("g1_m2");
   expect(body.user_move).toBe("g1f3");
   expect(body.submission_id).toBeTruthy();
-  expect(onGuessed).toHaveBeenCalledWith({ kind: "wrong", san: "Nf3", best: "Nf3" });
+  expect(onGuessed).toHaveBeenCalledWith({ kind: "wrong", san: "Nf3", best: "Nf3", played: "Qh5" });
 });
 
 test("a grader that cannot check it still leads on, unticked", async () => {
@@ -65,7 +65,34 @@ test("a grader that cannot check it still leads on, unticked", async () => {
     root.render(<FindFirst gameId="g1" analysis={ANALYSIS} moveNumber="2" userColor="white" onGuessed={onGuessed} />);
   });
   await act(async () => { byId("fake-board").click(); });
-  expect(onGuessed).toHaveBeenCalledWith({ kind: "unchecked", san: "Nf3" });
+  expect(onGuessed).toHaveBeenCalledWith({ kind: "unchecked", san: "Nf3", played: "Qh5" });
+});
+
+test("guessing the move he played is said as that, not as a plain no", () => {
+  const line = "That is the move you played. Here is the better move, and why.";
+  expect(resultLine({ kind: "wrong", san: "Nxe5", played: "Nxe5" })).toBe(line);
+  expect(resultLine({ kind: "unchecked", san: "Qh5+", played: "Qh5" })).toBe(line);
+  expect(resultLine({ kind: "wrong", san: "Nc3", played: "Nxe5" })).toBe("Not Nc3. Here is the better move, and why.");
+});
+
+test("on a phone the reason card is brought into view once it is drawn", () => {
+  jest.useFakeTimers();
+  try {
+    const card = document.createElement("div");
+    card.setAttribute("data-testid", "move-coaching-card-v5");
+    card.scrollIntoView = jest.fn();
+    scrollToReason(document, 200, 40);
+    jest.advanceTimersByTime(600);
+    expect(card.scrollIntoView).not.toHaveBeenCalled();     // not drawn yet
+    document.body.appendChild(card);
+    jest.advanceTimersByTime(200);
+    expect(card.scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    jest.advanceTimersByTime(2000);
+    expect(card.scrollIntoView).toHaveBeenCalledTimes(1);
+    card.remove();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("the result line is shown above the review", async () => {

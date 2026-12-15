@@ -2310,6 +2310,15 @@ def inject_coach_move_facts(
     else:
         caption_facts["coach_castling_side"] = None
 
+    # FORCED ESCAPE — the coach was in check, so it did not CHOOSE this move;
+    # the rules did. Calling that "improving the piece's position" or
+    # "developing the knight" is praise for something nobody decided. Both
+    # halves are proved from the board, no engine: R99's Bd7 and R100's Nd8
+    # each had exactly three legal replies (report_2026-12-14). Counted with
+    # python-chess, never by eye.
+    caption_facts["coach_was_in_check"] = board_before.is_check()
+    caption_facts["coach_reply_count"] = board_before.legal_moves.count()
+
     # RETREAT detection — a developed piece fleeing a square the student attacks is a
     # RETREAT, not "development". Without this, a bishop chased home (Bg4 -> Bc8 after
     # h3) reads as "developing to an active diagonal" — the OPPOSITE of the truth, and

@@ -706,12 +706,24 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
         "next": {
             # "that" is the thing to do differently, so without one the
             # sentence points at nothing (ad, 10 Dec).
-            "text": (f"Next time, {what_to_do}. The place to practise that is a game."
+            "text": (f"Next time, {_as_clause(what_to_do)} The place to practise that is a game."
                      if what_to_do else "Shall we play a game?"),
             "href": "/play-with-coach-2",
             "label": "Play a game",
         },
     }
+
+
+def _as_clause(sentence: str) -> str:
+    """A whole sentence, ready to follow "Next time, ".
+
+    what_to_do is written as its own sentence ("After choosing your move, ask:
+    can they take the piece I just moved?"), and pasted in whole it read
+    "Next time, After choosing ... moved?." (report_2026-12-14, item 17)."""
+    text = " ".join(str(sentence or "").split())
+    if text[:1].isupper() and not text.startswith(("I ", "I'")):
+        text = text[0].lower() + text[1:]
+    return text if text[-1:] in ".?!" else text + "."
 
 
 # --------------------------------------------------------------------------

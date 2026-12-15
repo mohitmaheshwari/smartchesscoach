@@ -26,6 +26,7 @@ import chess
 
 # Active Recall Integration (pedagogical Q&A enrichment)
 from services.active_recall_integration import enrich_coaching_with_active_recall
+from services.coach_memory import student_facing_name
 
 logger = logging.getLogger(__name__)
 
@@ -2287,8 +2288,10 @@ async def get_postgame_analysis(
                     }
                     for v in analysis.habit_violations
                 ],
-                "improved": analysis.habits_improved,
-                "still_weak": analysis.habits_still_weak
+                # Names, not our ids: the end screen printed "overconfidence"
+                # (report_2026-12-14). One naming rule, in coach_memory.
+                "improved": [n for n in map(student_facing_name, analysis.habits_improved or []) if n],
+                "still_weak": [n for n in map(student_facing_name, analysis.habits_still_weak or []) if n],
             },
             # MEMORY INSIGHTS - This is what makes the coach feel human
             "memory": {
@@ -9936,11 +9939,38 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
     return update
 
 
-async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, move_history: list) -> bool:
+async def _apply_coach_move(
+    db,
+    session_id: str,
+    fen: str,
+    coach_move_san: str,
+    move_history: list,
+    teaching_context: Optional[dict] = None,
+) -> bool:
     """
     ONE function to apply a coach move. ALL paths use this.
     Sets: current_fen, move_history, coach_move_pending, last_coach_move, status.
     Returns True if successful.
+
+    ``teaching_context`` is why the coach chose THIS move, from
+    ``PedagogicalOpponent.get_teaching_context()``. It is optional because not
+    every caller has one: a scripted opening reply and a finishing move are
+    picked without the selector, so they get None.
+
+    Pass it ONLY for the move it actually describes. ``last_teaching_context``
+    keeps whatever the previous call left in it, so handing it over after a
+    scripted or finishing move would attach a chess claim about a different
+    move -- the same class of bug the stale-intent guard in
+    coach_opponent.py already fixes inside the selector.
+
+    Why this parameter exists: Play with Coach 2 goes through
+    ``_unified_coach_turn``, which never read the context, so every unified
+    coach move reached the caption layer with no intent at all. The card then
+    fell through to a weaker true sentence -- "Bd7 attacks your queen on c6,
+    and it has no defender" instead of "the coach left one of its pieces
+    loose, look for the capture" -- even though the engine search for the
+    student's best reply had already run and been thrown away
+    (report_2026-12-14 items R99 and R100).
     """
     import chess as _chess
     try:
@@ -9966,6 +9996,25 @@ async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, 
             "fen_after": fen_after,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        # Same keys, same spellings, as the legacy writer further down this
+        # file. get_interactive_coaching reads the move_history ENTRY (not the
+        # last_coach_move summary field), so one shape has to serve both paths
+        # or the card quality depends on which pipeline played the move.
+        if teaching_context:
+            entry.update({
+                "teaching_goal": teaching_context.get("teaching_goal"),
+                "is_best_move": teaching_context.get("is_best_move", True),
+                "teaching_intent": teaching_context.get("teaching_goal"),
+                "intent_reason": teaching_context.get("intent_reason"),
+                "why_instructive": teaching_context.get("why_instructive"),
+                "v2": teaching_context.get("v2", False),
+                # What the student should actually do about this move, from one
+                # search at the time it was played. Absent means nobody
+                # searched -- never "go ahead".
+                "student_best_reply": teaching_context.get("student_best_reply"),
+                "student_best_reply_uci": teaching_context.get(
+                    "student_best_reply_uci"),
+            })
 
         update = {
             "coach_move_pending": False,
@@ -10498,8 +10547,15 @@ async def _unified_coach_turn(
             from services.finish_the_game import finishing_move
 
             coach_move_san = await _asyncio.to_thread(finishing_move, fen_after_user)
+        # Only the selector knows WHY the move was chosen. A scripted opening
+        # reply and a finishing move are picked without it, and
+        # last_teaching_context still holds the PREVIOUS move's reasons, so
+        # those two must carry no context at all rather than a stale one.
+        teaching_context = None
         if not coach_move_san:
             coach_move_san = await opponent.get_move(fen_after_user)
+            if coach_move_san:
+                teaching_context = opponent.get_teaching_context() or None
         if not coach_move_san:
             raise RuntimeError("opponent returned no legal reply")
 
@@ -10516,6 +10572,7 @@ async def _unified_coach_turn(
             fen_after_user,
             coach_move_san,
             fresh.get("move_history") or [],
+            teaching_context=teaching_context,
         )
         if not landed:
             return

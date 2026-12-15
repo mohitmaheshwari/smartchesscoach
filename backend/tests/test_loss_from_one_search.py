@@ -194,26 +194,14 @@ class TestTheReviewGradesFromOneSearch:
         assert card["severity_canonical"] in ("mistake", "opp_mistake")
 
 
-# ---- the first words a new student waits for (2026-12-14) ---------------------------------
-# Scoring every move side by side made the first words take 92 s against 27 s on
-# 5 test games. The first words only ever show the student's own moves that lost
-# first_discovery.MIN_LOSS_CP or more, so only those are scored there, at the
-# analysis depth; the full read does the rest.
+# ---- which moves the read scores side by side -------------------------------------------
+# Every move that the older arithmetic could call a fault is scored beside the
+# best move from the same position, and looked at again at CONFIRM_DEPTH when
+# the answer lands near a grade line.
 
-class TestTheFirstWordsMeasureOnlyWhatTheyCanShow:
-    def test_the_bar_is_the_first_moments_own(self):
-        from services.first_discovery import MIN_LOSS_CP
-        from stockfish_service import FIRST_WORDS_PAIR_FROM_CP
-        assert FIRST_WORDS_PAIR_FROM_CP == MIN_LOSS_CP
-
-    def test_no_deeper_look_when_told_not_to(self):
-        from stockfish_service import measured_loss
-        eng = _Depths({18: (576, 530)})
-        assert measured_loss(eng, chess.Board(RE1), BEST, PLAYED, 18, confirm=False) == 46
-        assert eng.asked == [18]
-
+class TestWhichMovesTheReadScoresSideBySide:
     @staticmethod
-    def _jobs(monkeypatch, same_root):
+    def _jobs(monkeypatch):
         """Run the prefetch on 1.e4 e5 2.Nf3 Nc6 with made-up searches; return every job asked.
 
         White-POV scores of each position's own search: the student (White)
@@ -253,19 +241,12 @@ class TestTheFirstWordsMeasureOnlyWhatTheyCanShow:
             return out
 
         monkeypatch.setattr(sf, "_run_searches", fake)
-        sf._prefetch_positions(game, 18, 1, "unused", "white", None, same_root)
+        sf._prefetch_positions(game, 18, 1, "unused", "white")
         return fens, asked
-
-    def test_first_words_score_only_the_students_costly_moves_and_never_deeper(self, monkeypatch):
-        from stockfish_service import CONFIRM_DEPTH
-        fens, asked = self._jobs(monkeypatch, "first_words")
-        pairs = [j for j in asked if len(j) > 3]
-        assert [j[0] for j in pairs] == [fens[0]]          # 1.e4 only: 2.Nf3 lost 40, 1...e5 is Black's
-        assert not [j for j in asked if j[1] == CONFIRM_DEPTH]
 
     def test_the_full_read_scores_every_possible_fault_and_looks_deeper_near_a_line(self, monkeypatch):
         from stockfish_service import CONFIRM_DEPTH
-        fens, asked = self._jobs(monkeypatch, "all")
+        fens, asked = self._jobs(monkeypatch)
         # 1.e4 (150), 1...e5 (350) and 2.Nf3 (40); 2...Nc6 lost nothing on either number.
         assert sorted(j[0] for j in asked if len(j) > 3 and j[1] == 18) == sorted(fens[:3])
         # each side-by-side answer is 50, on the opponent's 50 line: all three looked at again

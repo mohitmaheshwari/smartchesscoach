@@ -24,7 +24,9 @@
     "is_capture": "Coach's move was a capture",
     "phase": "opening / middlegame / endgame",
     "student_nothing_is_attacked": "Proved from the board by services/quiet_board_proof.py: no piece of the student's stands on a square the coach attacks, the coach has no capture that wins a pawn or more, and no check and no knight or queen fork. False whenever it is not proved. Only the variants gated on it may say so.",
-    "coach_best_reply_takes_the_loose_piece": "Proved by ONE search from the position after the coach's move, run when the move was played (TeachingMoveSelectorV2.student_best_reply, depth 10, full strength): the student's best reply is a capture of the square the static exchange count calls free. The square, not the move -- the card never says which piece takes. False when the search did not run or chose a move that is not a capture of that square. Only the variants that tell a student to go and take something may gate on it."
+    "coach_best_reply_takes_the_loose_piece": "Proved by ONE search from the position after the coach's move, run when the move was played (TeachingMoveSelectorV2.student_best_reply, depth 10, full strength): the student's best reply is a capture of the square the static exchange count calls free. The square, not the move -- the card never says which piece takes. False when the search did not run or chose a move that is not a capture of that square. Only the variants that tell a student to go and take something may gate on it.",
+    "coach_was_in_check": "True when the coach was in check before this move, so the reply was forced by the rules, not chosen. Proved from the board.",
+    "coach_reply_count": "How many legal moves the coach had. Counted with python-chess."
   },
   "requires": [
     "played_san"
@@ -131,6 +133,12 @@
         "coach_intent": "threat_awareness"
       },
       "variant": "coach_threat_general"
+    },
+    {
+      "when": {
+        "coach_was_in_check": true
+      },
+      "variant": "coach_forced_out_of_check"
     },
     {
       "when": {
@@ -334,6 +342,12 @@
       "plan": "Strong players make small improvements between bigger plans — every move should make some piece better.",
       "teaching_point": "Not every move needs to be a tactical strike — quiet positioning compounds into a winning position.",
       "hint_for_user": "Nothing of yours is attacked. So which of your pieces is placed worst, and where would it rather be?"
+    },
+    "coach_forced_out_of_check": {
+      "explanation": "{played_san} — the coach had to answer the check.",
+      "plan": "",
+      "teaching_point": "A move out of check is not a plan. The side in check plays what the rules allow, so read it as time you won, not as a threat.",
+      "hint_for_user": "You gave the check, so the move is yours again. What does it open up?"
     }
   }
 }
