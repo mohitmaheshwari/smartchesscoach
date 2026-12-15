@@ -1301,34 +1301,6 @@ def _process_job(db, job):
             {"$set": {"analysis_status": "processing", "analysis_error": None}}
         )
         
-        # A new student is watching this one. Read the opening first and say
-        # the moment it proves, so the words arrive while the rest of the game
-        # is still being read (services/first_moment.py). Same engine, same
-        # depth: nothing said here is cheaper than what follows, and the full
-        # pass keeps this moment rather than choosing another.
-        from services.first_game import FIRST_GAME_PRIORITY
-        early_seconds = 0.0
-        early_moment = None
-        seed_table = None
-        if (job.get("priority") or 0) >= FIRST_GAME_PRIORITY:
-            try:
-                from services.first_moment import publish as _publish_first
-                _t_fm = time.time()
-                _early = _publish_first(db, game, STOCKFISH_DEPTH)
-                early_moment = _early["moment"]
-                # Every opening position it searched, handed to the full read
-                # below, which then pays for each position exactly once.
-                seed_table = _early["table"] or None
-                early_seconds = time.time() - _t_fm
-                logger.info("[first-moment] %s: %s in %.1fs (%d searches kept)",
-                            game_id,
-                            "found" if early_moment else "nothing provable in the opening",
-                            early_seconds, len(_early["table"] or ()))
-                update_job_heartbeat(db, game_id)
-            except Exception as _fm_err:
-                # The student waits the ordinary wait. Nothing else changes.
-                logger.warning(f"[first-moment] {game_id}: {_fm_err}")
-
         # Run Stockfish analysis (this is the slow part!)
         logger.info(f"[STOCKFISH] Starting analysis for {game_id} (depth={STOCKFISH_DEPTH})...")
         start_time = time.time()
@@ -1338,7 +1310,6 @@ def _process_job(db, job):
                 pgn,
                 user_color=user_color,
                 depth=STOCKFISH_DEPTH,
-                seed_table=seed_table,
             )
         except Exception as sf_error:
             logger.error(f"[STOCKFISH ERROR] {game_id}: {sf_error}")
@@ -1389,6 +1360,31 @@ def _process_job(db, job):
             return False
         
         logger.info(f"[VALIDATION] Passed for {game_id}: {total_moves} moves, {accuracy}% accuracy, {blunders} blunders")
+
+        # A new student is watching this page. The engine has now read every
+        # move, so the moment exists -- and everything below is enrichment
+        # nobody is waiting on, which cost 3.7 to 7.4 seconds on the five
+        # first games measured on prod on 2026-12-14. Say it here.
+        #
+        # This replaces reading the first 24 and then 48 plies ahead of the
+        # game. Measured on 2026-12-14 over 16 of a real student's games, the
+        # moment was inside the first 24 plies in 2 of them, and reading the
+        # opening first cost 44% more on a game where it proved nothing.
+        from services.first_game import FIRST_GAME_PRIORITY
+        early_moment = None
+        words_at = 0.0
+        if (job.get("priority") or 0) >= FIRST_GAME_PRIORITY:
+            try:
+                from services.first_moment import publish_from_moves
+                early_moment = publish_from_moves(db, game, move_evaluations)
+                words_at = time.time() - job_started
+                logger.info("[first-moment] %s: %s at %.1fs",
+                            game_id,
+                            "said" if early_moment else "nothing provable in this game",
+                            words_at)
+            except Exception as _fm_err:
+                # The student waits for the finished page, as before.
+                logger.warning(f"[first-moment] {game_id}: {_fm_err}")
         
         # =========================================================================
         # PHASE 2: BEHAVIORAL INTERPRETATION (NEW)
@@ -2309,12 +2305,12 @@ def _process_job(db, job):
             db.game_analyses.update_one(
                 {"game_id": game_id, "user_id": user_id},
                 {"$set": {"analysis_timings": {
-                    # What the opening read cost, and whether it had anything
-                    # to say: that is when the student's first words appeared.
-                    "opening_seconds": round(early_seconds, 2),
-                    "opening_said_something": bool(early_moment),
+                    # When the student's first words appeared, and whether
+                    # this game had anything provable to say at all.
+                    "words_at_seconds": round(words_at, 2),
+                    "words_said": bool(early_moment),
                     "engine_seconds": round(elapsed, 2),
-                    "after_engine_seconds": round(_to_ready - elapsed - early_seconds, 2),
+                    "after_engine_seconds": round(_to_ready - elapsed, 2),
                     "to_ready_seconds": round(_to_ready, 2),
                     "priority": job.get("priority") or 0,
                 }}},

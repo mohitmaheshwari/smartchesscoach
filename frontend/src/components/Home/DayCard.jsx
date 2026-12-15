@@ -117,7 +117,9 @@ export default function DayCard({ flush = false, onStage }) {
   const onOpen = (task) => {
     track(ANALYTICS_EVENTS.DAY_TASK_OPENED, { content_kind: task.slot, type: task.kind, action_kind: task.action });
     // Ticked by proof, not by opening (a First Steps class: a finished session).
-    if (task.action === "puzzles" || task.action === "games" || task.action === "class") return;
+    // "Find the better move": a guess on the board (ticks: "attempt").
+    if (task.action === "puzzles" || task.action === "games" || task.action === "class"
+        || task.ticks === "attempt") return;
     setData((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, done: true } : t)) }));
     post("/daily-plan/tick", { task_id: task.id }).then((ok) => {
       if (!ok) setData((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, done: false } : t)) }));

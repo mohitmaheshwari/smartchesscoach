@@ -1801,7 +1801,11 @@ async def week_activity(db, user_id: str, now: Optional[datetime] = None) -> Dic
         d = done.setdefault(r["step_key"], {"learn": False, "find": [], "play": []})
         if r["action"] == "learn":
             d["learn"] = True
-        else:
+        elif r.get("ref") not in d[r["action"]]:
+            # The index on this store is not unique, so two taps at the same
+            # moment can leave two rows for one ref; the plan card ticks a step
+            # when the count of refs reaches the count of positions, so a
+            # repeat must not count twice.
             d[r["action"]].append(r.get("ref"))
     return {"week_start": ws, "done": done}
 

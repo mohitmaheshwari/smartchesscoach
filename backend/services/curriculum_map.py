@@ -478,6 +478,7 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
              objective: Optional[str] = None,
              practice_offered: Iterable[str] = (),
              from_game: Iterable[str] = (),
+             today: Optional[date] = None,
              first_steps: bool = False) -> Optional[Dict[str, Any]]:
     """The next new idea for this player, and why. None only when the map has
     nothing at all for him.
@@ -492,7 +493,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
     offered to him). `objective`: the objective's
     name in his words, for the "focus" reason. `practice_offered`: habit
     ideas whose practice an earlier day's plan already offered (once only:
-    skipping it never holds up the next class)."""
+    skipping it never holds up the next class). `today`: the plan's own day,
+    for counting days (the student's local day, not the server's)."""
     opening_ideas = opening_ideas or {}
     missed_set = set(missed)
     focus = frozenset(focus)
@@ -501,7 +503,8 @@ def next_new(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], r
         if picked:
             return picked
         if family == "basics":
-            picked = _practice(ideas, standings, now, set(practice_offered), rating, first_steps or new_to_chess)
+            picked = _practice(ideas, standings, now, set(practice_offered), today, rating,
+                               first_steps or new_to_chess)
             if picked:
                 return picked
         ready = ready_ideas(ideas, standings, rating, family, skip, new_to_chess, focus, first_steps)
@@ -565,14 +568,17 @@ def _continue(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], 
 
 
 def _practice(ideas: Mapping[str, Idea], standings: Mapping[str, IdeaStanding], now: datetime,
-              offered_before: set, rating: Optional[int] = None,
+              offered_before: set, today: Optional[date] = None, rating: Optional[int] = None,
               first_steps: bool = False) -> Optional[Dict[str, Any]]:
     """The thinking habit he passed most recently, on an earlier day within
     PRACTICE_DAYS, never practised and never offered: three positions from
     real games before the next class (habit_positions.PRACTICE_COUNT)."""
     from services import habit_positions as hp
 
-    today = now.date()
+    # Days are counted from the plan's own day when there is one: the server
+    # clock's date is another day for a student far from UTC, and for a plan
+    # built for a set day (tests on 14 Dec failed from the 15th).
+    today = today or now.date()
     due = [(st.established_at, ideas[i]) for i, st in standings.items()
            if i in ideas and ideas[i].family == "basics" and st.established_at is not None
            and offered(ideas[i], rating, first_steps)

@@ -584,16 +584,22 @@ async def batch_view(batch_id: str, user: User = Depends(get_current_user)):
             "week_start": start, "summary": summary, "topic": svc.class_topic(weeks), "rows": rows}
 
 
-async def _carry_for(student: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """The child's piece_safety item from coach memory's week, for the
-    report's "Week by week" section, or None. Reads only; never raises: a
-    report goes out without the section rather than not at all."""
+async def _carry_for(student: Mapping[str, Any],
+                     week_row: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The child's carried habit from coach memory's week, for the report's
+    "Week by week" section, or None: the topic of this week's habit when it
+    is carried, else the first carried habit the report has words for
+    (academy_service.CARRY_HABIT_WORDS). Reads only; never raises: a report
+    goes out without the section rather than not at all."""
     try:
         child = student.get("child_user_id")
         if not child:
             return None
         week = await coach_memory.week(db, child)
-        return next((c for c in week.get("carry") or [] if c.get("key") == "piece_safety"), None)
+        carried = [c for c in week.get("carry") or [] if c.get("key") in svc.CARRY_HABIT_WORDS]
+        habit = ((week_row or {}).get("habit") or {}).get("id")
+        wanted = coach_memory.ACADEMY_TOPIC.get(habit)
+        return next((c for c in carried if c.get("key") == wanted), carried[0] if carried else None)
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("academy: coach memory week unread (%s)", str(exc)[:160])
         return None
@@ -614,7 +620,7 @@ async def student_view(student_id: str, user: User = Depends(get_current_user)):
                                     batch_name=(batch or {}).get("name", ""),
                                     coach_name=(batch or {}).get("coach_name", ""),
                                     better_moves=week.get("better_moves"),
-                                    carry=await _carry_for(student))
+                                    carry=await _carry_for(student, week))
         preview["blocked"] = svc.report_blocked(week)
     academy = student["academy"]
     await _class_token(student)
@@ -776,7 +782,7 @@ async def approve_report(student_id: str, payload: Dict[str, Any] = Body(default
                                  batch_name=batch.get("name", ""),
                                  coach_name=batch.get("coach_name", ""), coach_note=note,
                                  better_moves=week.get("better_moves"),
-                                 carry=await _carry_for(student))
+                                 carry=await _carry_for(student, week))
     report = {"report_id": svc.new_id("rep"), "student_id": student_id, "week_start": start,
               "payload": rendered, "coach_note": note, "approved_by": user.user_id,
               "approved_by_name": user.name, "approved_at": _now(), "opens": 0}

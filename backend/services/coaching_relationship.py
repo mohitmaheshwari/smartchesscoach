@@ -123,8 +123,22 @@ VERDICTS = ("no_chance", "applied", "repeated", "mixed", "improving", "resolved"
 # (progress_two.same_topic, coaching_objective.OBJECTIVE_TITLES). Lesson topics
 # are "lesson:<curriculum id>", agreed with the curriculum window 14 Dec.
 _TOPIC_RX = re.compile(r"^(?:[a-z0-9_]{1,60}|lesson:[a-z0-9_:\-]{1,120})$")
+# Topics that are the same idea when matching or ordering (same_topic): the
+# moments, the objective, the curriculum habits and Home's talk read this.
 _SAME_AS = {"fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_tactic",
             "missed_fork": "missed_tactic", "opponent_threats": "king_safety"}
+# The topic a chance is COUNTED and STORED under. Their threats stay their
+# own topic: the threat fields count any newly attacked piece, so filing them
+# under king_safety named the king for a piece left en prise (coordinator,
+# 15 Dec). Matching keeps _SAME_AS so the other pages do not change.
+_COUNTED_AS = {"fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_tactic",
+               "missed_fork": "missed_tactic"}
+
+
+def counted_topic(key: Any) -> str:
+    """The topic key a pattern is counted and stored under."""
+    key = str(key or "")
+    return _COUNTED_AS.get(key, key)
 _NOT_INDEPENDENT_PLATFORMS = ("coach", "chessguru")
 
 # Where a game topic's knowledge evidence lives: its own learning events, plus
@@ -271,8 +285,12 @@ def chance_outcome(topic_key: str, row: Mapping[str, Any]) -> Optional[str]:
     topic. Read off stored, board-proved fields only:
 
       piece_safety            destination_safety_exact: eligible, outcome handled/miss
-      king_safety / threats   responded_to_threat / ignored_opponent_threat (their
-                              last move created a threat; the move answered it or not)
+      opponent_threats        responded_to_threat / ignored_opponent_threat (their
+                              last move newly attacked one of our pieces: a stronger
+                              piece, an undefended one, or two at once; the move
+                              answered it or not). Not king threats: king_safety has
+                              no chance field until a king-only one exists
+                              (coordinator, 15 Dec)
       missed_tactic           tactic_opportunity: a proved mate in one, free piece,
                               fork or skewer existed; taken or not
       fork / skewer           the same, that motif only
@@ -284,14 +302,14 @@ def chance_outcome(topic_key: str, row: Mapping[str, Any]) -> Optional[str]:
     if key in ("fork", "missed_fork", "skewer"):
         motif = "skewer" if key == "skewer" else "fork"
         return _tactic_outcome(row, (motif,))
-    key = _SAME_AS.get(key, key)
+    key = counted_topic(key)
     if key == "piece_safety":
         fact = row.get("destination_safety_exact") or {}
         if not isinstance(fact, Mapping) or not fact.get("eligible"):
             return None
         outcome = fact.get("outcome")
         return "handled" if outcome == "handled" else "missed" if outcome == "miss" else None
-    if key == "king_safety":
+    if key == "opponent_threats":
         if row.get("ignored_opponent_threat"):
             return "missed"
         if row.get("responded_to_threat"):
@@ -318,7 +336,7 @@ def _tactic_outcome(row: Mapping[str, Any], motifs: Sequence[str]) -> Optional[s
 def chance_field_exists(topic_key: str) -> bool:
     key = str(topic_key or "")
     return key in ("fork", "missed_fork", "skewer") or \
-        _SAME_AS.get(key, key) in ("piece_safety", "king_safety", "missed_tactic")
+        counted_topic(key) in ("piece_safety", "opponent_threats", "missed_tactic")
 
 
 def independent_game(game: Mapping[str, Any]) -> bool:
@@ -446,7 +464,7 @@ def knows_but_not_applying(knows: bool, game_missed: int) -> bool:
 
 def lessons_for(topic_key: Any) -> Tuple[str, ...]:
     key = str(topic_key or "")
-    return _LESSONS_FOR.get(key) or _LESSONS_FOR.get(_SAME_AS.get(key, key)) or ()
+    return _LESSONS_FOR.get(key) or _LESSONS_FOR.get(counted_topic(key)) or ()
 
 
 def knows_idea(topic_key: Any, topics: Iterable[Mapping[str, Any]]) -> bool:
@@ -577,11 +595,11 @@ def choose_next(*, now: datetime,
         # already watched and not dismissed by the student.
         games_by_pattern: Dict[str, set] = {}
         for m in live:
-            p = _SAME_AS.get(str(m.get("pattern") or ""), str(m.get("pattern") or ""))
+            p = counted_topic(m.get("pattern"))
             if p:
                 games_by_pattern.setdefault(p, set()).add(str(m.get("game_id")))
         for m in live:
-            p = _SAME_AS.get(str(m.get("pattern") or ""), str(m.get("pattern") or ""))
+            p = counted_topic(m.get("pattern"))
             enough_history = analysed_games is None or analysed_games >= NEW_CONCERN_MIN_HISTORY
             if (p and enough_history and len(games_by_pattern.get(p, ())) >= NEW_CONCERN_MIN_GAMES
                     and not on_watchlist(by_key.get(p)) and p not in closed):
@@ -598,7 +616,7 @@ def choose_next(*, now: datetime,
         if live:
             m = live[0]
             p = "king_safety" if m.get("mate") else \
-                _SAME_AS.get(str(m.get("pattern") or ""), str(m.get("pattern") or ""))
+                counted_topic(m.get("pattern"))
             if p:
                 return out("teaching_moment", p, m)
 
@@ -779,7 +797,7 @@ async def topic_for_move(db, user_id: str, game_id: str, ply: Any) -> Optional[s
                                                with_coach_games=True):
         if str(one.get("game_id")) == str(game_id) and str(one.get("ply")) == str(ply):
             key = "king_safety" if one.get("mate") else str(one.get("pattern") or "")
-            key = _SAME_AS.get(key, key)
+            key = counted_topic(key)
             return key if valid_topic(key) else None
     return None
 
@@ -880,7 +898,7 @@ _DIAGNOSTIC_TOPIC = {
     "skewer": "lesson:theme:skewer",
     "discovered_attack": "lesson:theme:discovered_attack",
     "piece_safety": "piece_safety",
-    "threat_response": "king_safety",
+    "threat_response": "opponent_threats",
 }
 # mate_patterns covers several lessons: the puzzle's own mate theme says which.
 # A named pattern first, then the mate's length. The pool draws mate_patterns
@@ -1477,9 +1495,14 @@ def week_carry(topics: Sequence[Mapping[str, Any]], now: datetime) -> Dict[str, 
             first = next((e for e in events if e.get("type") == "advice_given"), None)
             since = _when((doc.get("watch") or {}).get("since")) or _when((first or {}).get("at"))
             this_week = _this_week(events, now)
+            # A topic with no chance field says it cannot count (countable
+            # False, no this_week), never "no chance" or nought of nought.
+            countable = chance_field_exists(key)
+            if not countable:
+                this_week = None
             fix.append({"key": key, "part": "fix", "since": since, "weeks": _weeks_since(since, now),
                         "games_showed": _showed(this_week), "this_week": this_week,
-                        "postponed": state == "postponed"})
+                        "postponed": state == "postponed", "countable": countable})
             continue
         if any(e.get("type") in KNOWS_EVENTS for e in events):
             continue                      # done alone: retention is the curriculum's look-back
@@ -1489,7 +1512,8 @@ def week_carry(topics: Sequence[Mapping[str, Any]], now: datetime) -> Dict[str, 
             continue
         since = _when(steps[0].get("at"))
         learning.append({"key": key, "part": "new", "since": since, "weeks": _weeks_since(since, now),
-                         "games_showed": None, "this_week": None, "postponed": state == "postponed"})
+                         "games_showed": None, "this_week": None, "postponed": state == "postponed",
+                         "countable": False})
     floor = datetime.max.replace(tzinfo=timezone.utc)
     fix.sort(key=lambda t: (t["postponed"], _EVIDENCE_ORDER.get(t["games_showed"], 1),
                             t["since"] or floor, t["key"]))
@@ -1609,10 +1633,11 @@ def diagnostic_line_wrong(attempt: Mapping[str, Any]) -> bool:
 # --------------------------------------------------------------------------
 # A board-checked habit (academy_service.read_move) and the topic whose chance
 # field counts the same thing: the moved piece's square is safe or not
-# (destination_safety_exact). piece_left_attacked writes nothing until a topic
-# counts the same thing; king_safety would be a false topic for a piece left
-# en prise (coordinator, 14 Dec).
-ACADEMY_TOPIC = {"piece_left_takeable": "piece_safety"}
+# (destination_safety_exact). A piece left where it is attacked goes to
+# opponent_threats, whose chances are their move attacking one of our pieces
+# (coordinator, 15 Dec); never king_safety, which would name the king for a
+# piece left en prise (14 Dec).
+ACADEMY_TOPIC = {"piece_left_takeable": "piece_safety", "piece_left_attacked": "opponent_threats"}
 _ACADEMY = "academy"
 
 
