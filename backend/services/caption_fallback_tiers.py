@@ -40,6 +40,37 @@ def _poss(facts: Dict[str, Any]) -> str:
     return "your" if facts.get("mover_is_user") else "their"
 
 
+_WORTH = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9}
+
+
+def _trade_named(facts: Dict[str, Any], opp: str) -> str:
+    """"it lets Nxe6 trade their knight for your bishop" when the stored line
+    takes straight back on the same square with nothing lost, else ""."""
+    import chess
+    line = list(facts.get("pv_after_played") or [])
+    try:
+        board = chess.Board(facts.get("fen_before"))
+        board.push_san(str(facts.get("played_san")))
+        if len(line) < 2 or line[0] != opp:
+            return ""
+        reply = board.parse_san(opp)
+        mine = board.piece_type_at(reply.to_square)
+        theirs = board.piece_type_at(reply.from_square)
+        board.push(reply)
+        back = board.parse_san(str(line[1]))
+        if back.to_square != reply.to_square or not mine or not theirs:
+            return ""
+    except (ValueError, TypeError):
+        return ""
+    if _WORTH.get(mine) != _WORTH.get(theirs):
+        return ""
+    name = chess.piece_name
+    if mine == theirs:
+        return f"it lets {opp} trade {name(mine)}s"
+    rep, own = ("their", "your") if facts.get("mover_is_user", True) else ("your", "their")
+    return f"it lets {opp} trade {rep} {name(theirs)} for {own} {name(mine)}"
+
+
 def _develops(facts: Dict[str, Any]) -> bool:
     """A minor piece leaving its home rank = development (true from from_square)."""
     if facts.get("moving_piece_type") not in ("knight", "bishop"):
@@ -182,6 +213,14 @@ def tier23_caption(facts: Dict[str, Any], flagged_mistake: bool = False) -> Tupl
                 # check that costs nothing: losing a piece is the concrete
                 # thing, a check is only forcing.
                 if opp and cap_pt:
+                    # Taken straight back for a piece of the same worth, it is
+                    # a trade, and "taking your bishop" reads as a bishop lost
+                    # (tester R141, e173738a 6...Be6: the next card said
+                    # "an even trade").
+                    _traded = _trade_named(facts, opp)
+                    if _traded:
+                        return (f"{_who} played {played} — {_traded}.{_better}",
+                                "R_TIER_mistake_floor_consequence")
                     return (f"{_who} played {played} — it runs into {opp}, taking "
                             f"{_whose} {cap_pt}.{_better}",
                             "R_TIER_mistake_floor_consequence")

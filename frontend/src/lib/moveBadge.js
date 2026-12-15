@@ -94,6 +94,19 @@ export function resolveBadgeTier(move) {
   return BADGE_TIERS.has(severity) ? severity : null;
 }
 
+/**
+ * The mark beside a move in the move list: the same grade the card's badge
+ * shows, so the list never says "?" over a card badged Good (tester, R141:
+ * 8d8b53b1 20.hxg4 read "?" in the list and Good on the card).
+ */
+export const LIST_MARKS = { blunder: "??", mistake: "?", inaccuracy: "?!" };
+
+export function moveListTier(move) {
+  const tier = resolveBadgeTier(move);
+  if (tier && LIST_MARKS[tier]) return tier;
+  return move?.is_best_move ? "best" : null;
+}
+
 /** The tags a review card may show. A tag that names a reason has to be the
  *  reason the note gives (the server says which: services/card_reason.py), and
  *  the tags are the student's own, so the opponent's card carries none. */

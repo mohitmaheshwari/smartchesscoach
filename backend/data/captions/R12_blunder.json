@@ -1133,6 +1133,20 @@
         "walked_into_mate": "absent",
         "why_clause": "absent",
         "best_move_san_differs": true,
+        "severity_practical": "mistake",
+        "cp_loss": {
+          "lt": 250
+        }
+      },
+      "variant": "user_losing_position_mistake"
+    },
+    {
+      "when": {
+        "mover_is_user": true,
+        "user_is_losing": true,
+        "walked_into_mate": "absent",
+        "why_clause": "absent",
+        "best_move_san_differs": true,
         "cp_loss": {
           "lt": 250
         }
@@ -1209,6 +1223,7 @@
     "user_with_best_with_lead_only": "{played_san} {severity_phrase} — {lost_defender_lead_clause}. {best_move_san} was better.",
     "user_winning_position": "{played_san} keeps you winning, but it was not the best move. {best_move_san} would have made things harder for your opponent.",
     "user_losing_position": "{played_san} doesn't change much here. {best_move_san} would have made things harder for your opponent.",
+    "user_losing_position_mistake": "{played_san} was a mistake, though you were already losing. {best_move_san} would have made things harder for your opponent.",
     "user_smaller_win": "{played_san} {severity_phrase}. {best_move_san} was better — {smaller_win_best_target_square} has no defender, so you win a free {smaller_win_best_target_piece}. {played_san} wins a {played_smaller_win_captured_piece} too, but {opp_reply_san} takes a pawn back.",
     "user_no_best": "{played_san} {severity_phrase}.",
     "user_no_best_with_why": "{played_san} {severity_phrase}. {why_clause}",
