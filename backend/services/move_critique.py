@@ -80,7 +80,35 @@ _CASTLE_CATEGORIES = {
 }
 
 
-def _played_walked_into_something(played: PositionFacts, best: PositionFacts) -> Optional[str]:
+def _skewer_that_wins(board_before: Optional[chess.Board], move: Optional[chess.Move],
+                      found: List[Dict], others: List[Dict],
+                      attacker: chess.Color) -> bool:
+    """A skewer may decide the critique only when playing the line wins
+    something: mistake_classifier._skewer_worth_naming (the one prover) on the
+    skewers in `found` that `others` (the other move's) does not have. No board,
+    no proof, no skewer."""
+    if board_before is None or move is None:
+        return False
+    seen = {(s.get("attacker_square"), (s.get("front_piece") or {}).get("square"),
+             (s.get("behind_piece") or {}).get("square")) for s in others}
+    fresh = [s for s in found
+             if (s.get("attacker_square"), (s.get("front_piece") or {}).get("square"),
+                 (s.get("behind_piece") or {}).get("square")) not in seen]
+    if not fresh:
+        return False
+    try:
+        from mistake_classifier import _skewer_worth_naming
+
+        after = board_before.copy()
+        after.push(move)
+        return _skewer_worth_naming(after, fresh, attacker, not attacker) is not None
+    except Exception:
+        return False
+
+
+def _played_walked_into_something(played: PositionFacts, best: PositionFacts,
+                                  board_before: Optional[chess.Board] = None,
+                                  played_move: Optional[chess.Move] = None) -> Optional[str]:
     """Did the played move create a concrete problem the best move avoided?
 
     Compares post-move facts. The hanging/forks lists in PositionFacts refer to
@@ -94,7 +122,9 @@ def _played_walked_into_something(played: PositionFacts, best: PositionFacts) ->
         return "opponent fork"
     if len(played.pins_against_us) > len(best.pins_against_us):
         return "opponent pin"
-    if len(played.skewers_on_us) > len(best.skewers_on_us):
+    if len(played.skewers_on_us) > len(best.skewers_on_us) and board_before is not None \
+            and _skewer_that_wins(board_before, played_move, played.skewers_on_us, best.skewers_on_us,
+                                  not board_before.turn):
         return "opponent skewer"
     # Did the played move let the opponent attack something new and undefended?
     new_undefended = [t for t in played.new_threats if t.defender_count == 0 and t.is_new]
@@ -105,7 +135,9 @@ def _played_walked_into_something(played: PositionFacts, best: PositionFacts) ->
     return None
 
 
-def _best_had_tactic_played_missed(played: PositionFacts, best: PositionFacts) -> Optional[str]:
+def _best_had_tactic_played_missed(played: PositionFacts, best: PositionFacts,
+                                   board_before: Optional[chess.Board] = None,
+                                   best_move: Optional[chess.Move] = None) -> Optional[str]:
     """Did the best move execute a concrete tactic the played move didn't?"""
     # Forks WE create
     if len(best.forks_by_us) > len(played.forks_by_us):
@@ -117,7 +149,9 @@ def _best_had_tactic_played_missed(played: PositionFacts, best: PositionFacts) -
     if len(best.pins_against_them) > len(played.pins_against_them):
         return "pin opportunity"
     # Skewers against them
-    if len(best.skewers_on_them) > len(played.skewers_on_them):
+    if len(best.skewers_on_them) > len(played.skewers_on_them) and board_before is not None \
+            and _skewer_that_wins(board_before, best_move, best.skewers_on_them, played.skewers_on_them,
+                                  board_before.turn):
         return "skewer opportunity"
     # Capturing their hanging piece
     if len(played.hanging_theirs) > len(best.hanging_theirs):
@@ -329,7 +363,7 @@ def classify_move(
         )
 
     # Priority 1: WALKED_INTO — played move created a problem best avoided
-    walked_into = _played_walked_into_something(played_facts, best_facts)
+    walked_into = _played_walked_into_something(played_facts, best_facts, board_before, played_move)
     if walked_into:
         return MoveCritique(
             deviation_type=DeviationType.WALKED_INTO,
@@ -344,7 +378,7 @@ def classify_move(
         )
 
     # Priority 2: TACTICAL_MISS — best had a concrete winning tactic
-    tactic = _best_had_tactic_played_missed(played_facts, best_facts)
+    tactic = _best_had_tactic_played_missed(played_facts, best_facts, board_before, best_move)
     if tactic:
         return MoveCritique(
             deviation_type=DeviationType.TACTICAL_MISS,
