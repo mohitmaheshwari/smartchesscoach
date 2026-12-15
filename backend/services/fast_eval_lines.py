@@ -18,6 +18,7 @@ from services.fast_eval_service import (
     PASS_B_NODES,
     _build_result,
     _compute_cp_loss,
+    _gap_between,
     _get_engine,
     _release_engine,
     _timeout_result,
@@ -140,6 +141,17 @@ def fast_eval(
                 best_move_san = deep_line[0]
             deep_pass_ran = True
 
+        # ─── THE GAP ─────
+        # Same rule as fast_eval_service: the named move and the played move
+        # scored as roots of ONE search, and under MIN_NAMING_GAP_CP the card
+        # names nothing and grades the move good. See MIN_NAMING_GAP_CP there
+        # for the measurement on 14.Be3, where the engine's first choice flips
+        # at every budget up to a million nodes.
+        gap_cp = None
+        if deep_pass_ran and best_move_uci and best_move_uci != uci_move:
+            gap_cp = _gap_between(engine, board_before, best_move_uci,
+                                  uci_move, PASS_B_NODES)
+
         elapsed = (time.monotonic() - start) * 1000
         return _with_lines(
             _build_result(eval_before, eval_after, best_move_san, side_to_move,
@@ -148,7 +160,8 @@ def fast_eval(
                           elapsed,
                           played_is_best=(best_move_uci == uci_move),
                           user_rating=user_rating,
-                          deep_pass_ran=deep_pass_ran),
+                          deep_pass_ran=deep_pass_ran,
+                          gap_cp=gap_cp),
             line_played, line_best)
 
     except chess.engine.EngineTerminatedError:
