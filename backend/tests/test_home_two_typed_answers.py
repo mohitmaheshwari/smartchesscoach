@@ -226,3 +226,48 @@ def test_progress_two_sends_the_move_with_its_question_and_saves_the_reading():
     assert out["reply"][0].startswith("You are right.")
     assert saved["coaching"]["read"] == "aim_mate"
     assert saved["coaching"]["position_fen"] == FEN
+
+
+# --------------------------------------------------------------------------
+# Progress 2 keeps his answer after a reload (tester report 14 Dec, item 3)
+# --------------------------------------------------------------------------
+def _kept(doc):
+    class Coll:
+        def __init__(self):
+            self.queries = []
+
+        async def find_one(self, query, projection=None):
+            self.queries.append(query)
+            return doc
+
+    class Db:
+        reflection_sessions = Coll()
+
+    return Db()
+
+
+def _story():
+    one = qd4()
+    return {"show": one["id"], "moments": {one["id"]: one},
+            "ask": {"id": f"progress_2_{one['id']}_Qd4", "question": "What were you looking at?",
+                    "reply": ["The habit."], "game_id": "gq", "ply": 10}}
+
+
+def test_progress_two_keeps_his_answer_and_reads_it_again_on_reload():
+    out = _story()
+    db = _kept({"answer": "I was setting up mate on f2", "coaching": {"position_fen": FEN}})
+    asyncio.run(p2.keep_answer(db, "u1", out))
+    assert db.reflection_sessions.queries == [
+        {"reflection_id": f"progress_2_typed_{out['ask']['id']}_u1", "user_id": "u1"}]
+    kept = out["ask"]["answered"]
+    assert kept["said"] == "I was setting up mate on f2"
+    assert kept["reply"] == p2.words_back(qd4(), "I was setting up mate on f2")["lines"]
+
+
+def test_progress_two_shows_no_answer_from_another_position_or_none_at_all():
+    out = _story()
+    asyncio.run(p2.keep_answer(_kept({"answer": "x", "coaching": {"position_fen": "8/8/8/8/8/8/8/K6k w - - 0 1"}}),
+                               "u1", out))
+    assert "answered" not in out["ask"]
+    asyncio.run(p2.keep_answer(_kept(None), "u1", out))
+    assert "answered" not in out["ask"]
