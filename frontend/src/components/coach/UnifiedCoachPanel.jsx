@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
+import { takeawayStory } from "@/lib/postgameTakeaway";
 
 
 const UnifiedCoachPanel = ({
@@ -16,6 +17,7 @@ const UnifiedCoachPanel = ({
   gameOver,
   gameResult,
   summary,
+  summaryLoading = false,
   canExplainLastMove,
   helpAnswer,
   helpLoading,
@@ -36,12 +38,21 @@ const UnifiedCoachPanel = ({
 
   if (gameOver) {
     const unifiedSummary = summary?.unified_summary;
-    const story = unifiedSummary?.story
-      || verdict?.message
-      || summary?.coach_summary
-      || (gameResult === "win"
-        ? "You finished the game. I’m checking what changed in your thinking."
-        : "The game is over. I’m checking the moment that will help most next time.");
+    // "I'm checking..." is a promise that something is happening, so it may
+    // only be shown while something IS. It used to be the fallback for "no
+    // story at all", and on a resigned game nothing ever fetched one, so the
+    // line stayed on screen for as long as the student was willing to look at
+    // it -- over four and a half minutes in the tester's own words. When the
+    // fetch has finished and still brought no story, say that plainly and
+    // point at the review, which has the moves either way.
+    const waiting = gameResult === "win"
+      ? "You finished the game. I’m checking what changed in your thinking."
+      : "The game is over. I’m checking the moment that will help most next time.";
+    const nothingYet =
+      "I could not put a takeaway together for this game. The moves are saved, "
+      + "so we can look at them together.";
+    const story = takeawayStory(summary)
+      || (summaryLoading ? waiting : nothingYet);
     const detail = unifiedSummary?.detail
       || verdict?.detail
       || summary?.instruction_verdict?.message

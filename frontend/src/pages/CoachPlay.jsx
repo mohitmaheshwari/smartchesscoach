@@ -39,6 +39,7 @@ import ActiveCoachingCard from "@/components/coach/ActiveCoachingCard";
 import ActiveCoachStrip from "@/components/coach/ActiveCoachStrip";
 import OpeningPracticeCard from "@/components/coach/OpeningPracticeCard";
 import { openingPracticeFromSearch } from "@/lib/openingPractice";
+import { hasTakeaway } from "@/lib/postgameTakeaway";
 import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
 import PredictMovePanel from "@/components/coach/PredictMovePanel";
@@ -307,6 +308,14 @@ const CoachPlay = ({ user }) => {
   const [gameOver, setGameOver] = useState(false);
   const [gameResult, setGameResult] = useState(null);
   const [summary, setSummary] = useState(null);
+  // True only while the postgame story is actually being fetched. The end
+  // screen's "I'm checking..." line may be shown then and only then; it used
+  // to be the panel's fallback for "no story", so it sat there for ever while
+  // nothing was being checked.
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  // The session whose postgame story has already been asked for, so one
+  // session asks once however many times the effect re-runs.
+  const postgameFetchedForRef = useRef(null);
   const [cprResult, setCprResult] = useState(null);
   const [playerIdentity, setPlayerIdentity] = useState(null);
 
@@ -1079,10 +1088,26 @@ const CoachPlay = ({ user }) => {
   }, [chatMessages]);
 
   // Fetch post-game reflection when game ends
+  //
+  // The guard asks whether the student has a TAKEAWAY, not whether `summary`
+  // is set. Resigning sets `summary` from the end-session response, which is
+  // _generate_session_summary -- move counts and timings, no story, no
+  // verdict, no coach_summary. With `!summary` as the guard, that thin object
+  // switched this fetch off for good, the panel fell through to its "I'm
+  // checking what changed in your thinking" line, and nothing was checking
+  // anything: the tester watched it for over four and a half minutes
+  // (report, games 73a29558 and 5ab467f2). /postgame builds the story
+  // synchronously from the session document -- build_unified_postgame_summary
+  // always returns a story -- so one call is all it ever needed.
   useEffect(() => {
     const sessionId = session?.session_id;
-    if (gameOver && sessionId && !summary) {
+    if (gameOver && sessionId && !hasTakeaway(summary)
+        && postgameFetchedForRef.current !== sessionId) {
+      // Once per session, whatever comes back. A story the server cannot
+      // build must not become a fetch loop.
+      postgameFetchedForRef.current = sessionId;
       const controller = new AbortController();
+      setSummaryLoading(true);
       (async () => {
         try {
           const res = await fetch(`${API}/coach/play/postgame/${sessionId}`, {
@@ -1095,6 +1120,8 @@ const CoachPlay = ({ user }) => {
           }
         } catch (e) {
           if (e.name !== "AbortError") console.error("Postgame fetch failed:", e);
+        } finally {
+          if (!controller.signal.aborted) setSummaryLoading(false);
         }
       })();
       return () => controller.abort();
@@ -4259,6 +4286,8 @@ const CoachPlay = ({ user }) => {
     setGameOver(false);
     setGameResult(null);
     setSummary(null);
+    setSummaryLoading(false);
+    postgameFetchedForRef.current = null;
     setCprResult(null);
     setPlayerIdentity(null);
     setCurrentFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
@@ -4705,6 +4734,7 @@ const CoachPlay = ({ user }) => {
             gameOver={gameOver}
             gameResult={gameResult}
             summary={summary}
+            summaryLoading={summaryLoading}
             canExplainLastMove={Boolean(
               session?.move_history?.some((entry) => entry?.by === "coach")
             )}
