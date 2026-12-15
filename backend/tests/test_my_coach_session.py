@@ -103,6 +103,20 @@ def test_an_id_not_in_today_is_refused():
     assert coll.updates == []
 
 
+def test_apply_is_not_done_by_saying_so():
+    tasks = [{"id": "play:coach", "slot": "play", "action": "open"},
+             {"id": "pp", "slot": "play", "action": "play_position", "position": {"fen": "x"}},
+             {"id": "trap", "slot": "play", "action": "open"}]
+    coll = Coll(plan(tasks))
+    db = Db({dp.COLLECTION: coll})
+    assert run(dp.set_session(db, "u", "play:coach", "UTC", done="play:coach", now=NOW)) is None
+    assert run(dp.set_session(db, "u", "pp", "UTC", done="pp", now=NOW)) is None
+    assert coll.updates == []
+    # Being on it is fine, and a row that ticks on opening still can be done.
+    assert run(dp.set_session(db, "u", "play:coach", "UTC", now=NOW)) is not None
+    assert run(dp.set_session(db, "u", "trap", "UTC", done="trap", now=NOW)) is not None
+
+
 def test_no_plan_today_means_no_session():
     assert run(dp.set_session(Db({dp.COLLECTION: Coll(None)}), "u", "talk", "UTC", now=NOW)) is None
 

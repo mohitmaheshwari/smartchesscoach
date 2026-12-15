@@ -953,6 +953,7 @@ _TRUE_WORDS = {
     "aim_attack": "Yes. Your {piece} on {on} does attack {square}.",
     "aim_take": "Yes. If they did nothing: {words}",
     "aim_defend": "Yes. Your {piece} on {on} does protect {square}.",
+    "aim_fork": "{words}",
 }
 _FALSE_WORDS = {
     "aim_attack_not": "Your {piece} on {on} does not reach {square} from there.",
@@ -960,6 +961,7 @@ _FALSE_WORDS = {
     "aim_defend_not": "Your {piece} on {on} does not protect {square}.",
     "aim_check_not": "From there you had no new check next move.",
     "aim_move_not": "{said_move} is not possible there.",
+    "aim_fork_not": "{words}",
 }
 
 

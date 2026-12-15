@@ -41,6 +41,40 @@ DEEP_DEPTH = 22     # For critical positions
 # one that taught the wrong thing. It runs only on mistakes and turning points,
 # a handful per game, so the extra depth is affordable.
 PUNISHMENT_DEPTH = 18
+# A move that looks like it lost something at the analysis depth is looked at
+# again, deeper, before it is called a mistake. Measured on the test copy's
+# opponent "mistake" cards (2026-12-14): one search scores the same pair of
+# moves 13, 46, 49 and 27 points apart at depths 16-22 in a +5 position, so a
+# single depth-18 number cannot tell a 30-point inaccuracy from noise. The
+# tester's check of galsanje 23...Nxf1 was depth 22.
+CONFIRM_DEPTH = 22
+CONFIRM_FROM_CP = 30          # the "inaccuracy" bar (services/severity.py)
+# The first words a new student waits for (services/first_moment.py) look only at
+# the student's own moves that lost at least first_discovery.MIN_LOSS_CP, and prove
+# each one on the board. So in that read only those moves are scored side by side,
+# at the analysis depth, and the depth-22 look waits for the full read. Measured
+# 2026-12-14 on 5 test games, 4 engines: scoring every move made the first words
+# take 92 s against 27 s.
+FIRST_WORDS_PAIR_FROM_CP = 100
+# The full read: only a move the older arithmetic could call a fault (30 and up,
+# by the two-search loss OR by the swing the review falls back on,
+# game_decryption_v5_service's derived_loss / opp_cp_loss) is scored side by
+# side. Below 30 on both the grade is "good" either way; on the test copy 28% of
+# the moves scored side by side were below 30 on both.
+SAME_ROOT_FROM_CP = 30
+# The depth-22 look runs only where the depth-18 answer sits within this many
+# points of a line that changes the grade. Far from a line, the deeper answer
+# cannot change what the card says. None: every loss from CONFIRM_FROM_CP up.
+CONFIRM_MARGIN_CP: Optional[int] = 10
+GRADE_LINES_CP = (30, 50, 100, 250, 400)   # services/severity.py, both sides
+
+
+def _near_a_line(loss: int) -> bool:
+    if loss < CONFIRM_FROM_CP - (CONFIRM_MARGIN_CP or 0):
+        return False
+    if CONFIRM_MARGIN_CP is None:
+        return True
+    return any(abs(loss - line) < CONFIRM_MARGIN_CP for line in GRADE_LINES_CP)
 
 # How much of the punishment line we KEEP. The search already produces ~15
 # plies at PUNISHMENT_DEPTH; get_principal_variation then slices the list, so
@@ -157,6 +191,14 @@ class MoveEvaluation:
     # should have played + the punishment line). This flag lets
     # user-stats computation exclude opponent records.
     is_opponent_move: bool = False
+    # How cp_loss was measured. "same_root": the played move and the best
+    # move were scored side by side in ONE search of the position before the
+    # move (played_vs_best). None: the older way, the best move's score from
+    # one search minus the score of a second, separate search of the
+    # position after the move -- two trees, so the engine's own move could
+    # come out 30-60 points "worse" from search noise alone (galsanje
+    # 23...Nxf1, Stockfish's top move, shipped as "a small mistake").
+    cp_loss_basis: Optional[str] = None
 
 @dataclass
 class GameAnalysis:
@@ -374,6 +416,24 @@ class StockfishEngine:
             logger.error(f"Failed to get PV: {e}")
             return []
     
+    def played_vs_best(self, board: chess.Board, best: chess.Move, played: chess.Move,
+                       depth: int = DEFAULT_DEPTH) -> Optional[Tuple[int, int]]:
+        """Score the best move and the played move in ONE search of `board`.
+
+        Returns (best_cp, played_cp), White's point of view, mates as
+        10000 - 10*|mate| like evaluate_position. None when the engine does
+        not answer for both moves.
+        """
+        if not self.engine:
+            raise RuntimeError("Engine not started")
+        try:
+            infos = self.engine.analyse(board, chess.engine.Limit(depth=depth),
+                                        multipv=2, root_moves=[best, played])
+        except Exception as exc:
+            logger.debug("[played_vs_best] %s failed: %r", board.fen(), exc)
+            return None
+        return _pair_scores(infos, best, played)
+
     def get_top_replies(
         self,
         board: chess.Board,
@@ -767,6 +827,83 @@ def calculate_accuracy(cp_losses: List[int], classifications: List[str] = None) 
     return round(min(100, max(0, accuracy)), 1)
 
 
+def _pair_scores(infos, best: chess.Move, played: chess.Move) -> Optional[Tuple[int, int]]:
+    """(best_cp, played_cp) White-POV from a root_moves=[best, played] search."""
+    if isinstance(infos, dict):
+        infos = [infos]
+    found = {}
+    for info in infos or []:
+        pv = info.get("pv") or []
+        sc = info.get("score")
+        if not pv or sc is None:
+            continue
+        w = sc.white()
+        found[pv[0]] = _mate_cp(w.mate()) if w.is_mate() else w.score()
+    if best not in found or played not in found:
+        return None
+    return found[best], found[played]
+
+
+def same_root_cp_loss(pair: Optional[Tuple[int, int]], is_white_move: bool) -> Optional[int]:
+    """The played move's loss against the best move, both scored in one search."""
+    if pair is None:
+        return None
+    best_cp, played_cp = pair
+    if not is_white_move:
+        best_cp, played_cp = -best_cp, -played_cp
+    return max(0, _clamp_eval(best_cp) - _clamp_eval(played_cp))
+
+
+def measured_loss(engine, board: chess.Board, best: chess.Move, played: chess.Move,
+                  depth: int, confirm: bool = True,
+                  seen: Optional[Dict[str, Any]] = None) -> Optional[int]:
+    """The played move's loss against the best move, read from ONE search.
+
+    Both moves are scored side by side from `board`, the position before the
+    move. A loss at or over the inaccuracy bar is looked at again at
+    CONFIRM_DEPTH and the deeper answer stands. None when the engine does not
+    answer, and the caller keeps its own number. `seen`, when given, gets the
+    scores the answer came from under "pair": (best_cp, played_cp), White's
+    side, mates as _mate_cp.
+    """
+    white = board.turn == chess.WHITE
+    pair = engine.played_vs_best(board, best, played, depth)
+    loss = same_root_cp_loss(pair, white)
+    if confirm and loss is not None and _near_a_line(loss) and depth < CONFIRM_DEPTH:
+        deeper_pair = engine.played_vs_best(board, best, played, CONFIRM_DEPTH)
+        deeper = same_root_cp_loss(deeper_pair, white)
+        if deeper is not None:
+            loss, pair = deeper, deeper_pair
+    if seen is not None and loss is not None:
+        seen["pair"] = pair
+    return loss
+
+
+# A score at or beyond this is a mate (_mate_cp writes 10000 - 10 * moves).
+PAIR_MATE_CP = 9000
+
+
+def mate_the_pair_saw(pair: Optional[Tuple[int, int]], mover_is_white: bool) -> Optional[int]:
+    """A forced mate against the mover that the side-by-side search found
+    after the PLAYED move and not after the best one: the mate, White-relative
+    and signed like mate_info (negative = Black mates). None otherwise.
+
+    Mate is found at some depths and not at others (5a26ab68 17.Be3, mate in
+    8: one depth-18 search of the position after the move saw it, another did
+    not, and the card read "inaccuracy"). When the search that scored the two
+    moves side by side sees it, the row says so, and the review's own
+    walked-into-mate rule grades it (services/severity.classify_severity).
+    """
+    if pair is None:
+        return None
+    best_cp, played_cp = pair
+    sign = 1 if mover_is_white else -1
+    if sign * played_cp > -PAIR_MATE_CP or sign * best_cp <= -PAIR_MATE_CP:
+        return None
+    moves = max(1, (10000 - abs(int(played_cp))) // 10)
+    return moves if played_cp > 0 else -moves
+
+
 def _mate_cp(mate_in: int) -> int:
     cp_value = 10000 - abs(mate_in) * 10
     return -cp_value if mate_in < 0 else cp_value
@@ -839,6 +976,16 @@ class _PrefetchedEngine:
         if score.is_mate():
             return pv[0], 10000 if score.mate() > 0 else -10000, score.mate()
         return pv[0], score.score(), None
+
+    def played_vs_best(self, board: chess.Board, best: chess.Move, played: chess.Move,
+                       depth: int = DEFAULT_DEPTH):
+        key = (board.fen(), depth, 2, (best.uci(), played.uci()))
+        infos = self._table.get(key)
+        if infos is None:
+            self.misses += 1
+            return self._engine.played_vs_best(board, best, played, depth)
+        self.hits += 1
+        return _pair_scores(infos, best, played)
 
     def get_principal_variation(self, board: chess.Board, depth: int = DEFAULT_DEPTH, pv_length: int = 5):
         info = self._get(board, depth)
@@ -935,10 +1082,21 @@ def _run_searches(jobs: List[tuple], workers: int, path: str) -> Dict[tuple, Any
         eng = StockfishEngine(path=path)
         try:
             eng.start()
-            for fen, d, mpv in chunk:
+            for job in chunk:
+                fen, d, mpv = job[:3]
                 try:
                     board = chess.Board(fen)
-                    if mpv == 1:
+                    if len(job) > 3:
+                        # (fen, depth, 2, (best_uci, played_uci)): both moves
+                        # scored in one search -- see played_vs_best.
+                        roots = [chess.Move.from_uci(u) for u in job[3]]
+                        infos = eng.engine.analyse(board, chess.engine.Limit(depth=d),
+                                                   multipv=len(roots), root_moves=roots)
+                        if isinstance(infos, dict):
+                            infos = [infos]
+                        out[job] = [{"score": i.get("score"), "pv": list(i.get("pv") or [])}
+                                    for i in infos]
+                    elif mpv == 1:
                         info = eng.engine.analyse(board, chess.engine.Limit(depth=d))
                         if "score" in info:
                             out[(fen, d, 1)] = {"score": info["score"], "pv": list(info.get("pv") or [])}
@@ -962,7 +1120,8 @@ def _run_searches(jobs: List[tuple], workers: int, path: str) -> Dict[tuple, Any
 
 
 def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: str,
-                        seed: Optional[Dict[tuple, Any]] = None) -> Dict[tuple, Any]:
+                        seed: Optional[Dict[tuple, Any]] = None,
+                        same_root: str = "all") -> Dict[tuple, Any]:
     """Pass 1: every position of the game once. Pass 2: the extra searches the
     loop runs for the player's costly moves and big swings, judged from pass 1
     with the loop's own arithmetic. A superset is harmless (unused entries are
@@ -995,8 +1154,26 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
             return (10000 if sc.mate() > 0 else -10000) if best_convention else _mate_cp(sc.mate())
         return sc.score()
 
+    def two_search_loss(before, after, move, is_white):
+        """The older numbers for a move: the best move's score minus the score
+        after the move, or the swing from the position before (what the review
+        falls back on), whichever is larger. Pass 3 replaces them where measured."""
+        info = table.get((before, depth, 1))
+        best_eval, cur, prev = white_eval(before, True), white_eval(after, False), white_eval(before, False)
+        if info is None or best_eval is None or cur is None or prev is None or not info.get("pv"):
+            return 0
+        sign = 1 if is_white else -1
+        return max(0, _clamp_eval(sign * best_eval) - _clamp_eval(sign * cur),
+                   _clamp_eval(sign * prev) - _clamp_eval(sign * cur))
+
     extra = []
     for before, after, move, is_white, mate in plies:
+        info = table.get((before, depth, 1))
+        if info and info.get("pv") and info["pv"][0] != move and not mate and (
+                (same_root == "all" and two_search_loss(before, after, move, is_white) >= SAME_ROOT_FROM_CP)
+                or ((user_color == "white") == is_white
+                    and two_search_loss(before, after, move, is_white) >= FIRST_WORDS_PAIR_FROM_CP)):
+            extra.append((before, depth, 2, (info["pv"][0].uci(), move.uci())))
         if (user_color == "white") != is_white:
             continue
         info = table.get((before, depth, 1))
@@ -1016,15 +1193,34 @@ def _prefetch_positions(game, depth: int, workers: int, path: str, user_color: s
                 extra.append((bb.fen(), PUNISHMENT_DEPTH, 1))
             extra += [(before, PUNISHMENT_DEPTH, 3), (after, PUNISHMENT_DEPTH, 3), (after, PUNISHMENT_DEPTH, 1)]
     table.update(_run_searches([j for j in extra if j not in table], workers, path))
+
+    confirm = []
+    if depth < CONFIRM_DEPTH and same_root == "all":
+        for job in extra:
+            if len(job) < 4 or job not in table:
+                continue
+            fen, _d, _m, (best_uci, played_uci) = job
+            b = chess.Board(fen)
+            loss = same_root_cp_loss(
+                _pair_scores(table[job], chess.Move.from_uci(best_uci), chess.Move.from_uci(played_uci)),
+                b.turn == chess.WHITE)
+            if loss is not None and _near_a_line(loss):
+                confirm.append((fen, CONFIRM_DEPTH, 2, (best_uci, played_uci)))
+    table.update(_run_searches([j for j in confirm if j not in table], workers, path))
     return table
 
 
 def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", depth: int = DEFAULT_DEPTH,
                                 prefetch_workers: Optional[int] = None,
-                                seed_table: Optional[Dict[tuple, Any]] = None) -> Dict[str, Any]:
+                                seed_table: Optional[Dict[tuple, Any]] = None,
+                                same_root: str = "all") -> Dict[str, Any]:
     # seed_table: searches already paid for, filled in place with everything
     # this run adds. Pass the same dict to a later run of the same game and no
     # position is searched twice (services/first_moment.py).
+    # same_root: "all" scores every non-best move side by side with the best
+    # move (and looks again at depth 22 from the inaccuracy bar). "first_words":
+    # only the player's own moves the first words can show
+    # (FIRST_WORDS_PAIR_FROM_CP and up), at this depth only.
     """
     Analyze a complete game using Stockfish.
     
@@ -1070,7 +1266,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                 _t0 = time.perf_counter()
                 engine = _PrefetchedEngine(
                     engine, _prefetch_positions(game, depth, workers, ANALYSIS_STOCKFISH_PATH,
-                                                user_color, seed_table))
+                                                user_color, seed_table, same_root))
                 prefetch_seconds = time.perf_counter() - _t0
                 logger.info("[prefetch] %d searches in %.1fs with %d engines (%s)",
                             len(engine._table), prefetch_seconds, workers,
@@ -1096,6 +1292,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                 
                 # Make the actual move
                 move_san = board.san(move)
+                board_before_move = board.copy(stack=False)
                 board.push(move)
                 
                 # Check if the game is over (checkmate, stalemate, etc.)
@@ -1110,6 +1307,11 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                 # sees any change on any existing card.
                 current_eval, current_mate, eval_line_played = (
                     engine.evaluate_position_with_line(board, depth))
+                # The next move starts from what this search saw. A mate
+                # written onto THIS row from the side-by-side search below is
+                # not carried on: the opponent is never marked for "missing"
+                # a mate their own search did not see.
+                next_from = (current_eval, current_mate)
                 
                 # Centipawn loss, measured against the BEST move and with both
                 # evaluations clamped first. best_eval was previously computed
@@ -1118,13 +1320,35 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                 best_for_mover = best_eval if is_white_move else -best_eval
                 after_for_mover = current_eval if is_white_move else -current_eval
 
+                cp_loss_basis = None
                 if move == best_move or is_checkmate:
                     cp_loss = 0
+                    cp_loss_basis = "same_root"   # exact: nothing better to compare
                 else:
                     cp_loss = max(
                         0,
                         _clamp_eval(best_for_mover) - _clamp_eval(after_for_mover),
                     )
+                    # The two numbers above come from two different searches
+                    # (the position before, the position after), so their
+                    # difference carries both searches' noise. Score the two
+                    # moves side by side from the SAME position instead.
+                    mover_is_user = (user_color == "white") == is_white_move
+                    _measured = None
+                    _sign = 1 if is_white_move else -1
+                    _older = max(cp_loss, _clamp_eval(_sign * prev_eval) - _clamp_eval(_sign * current_eval))
+                    _seen: Dict[str, Any] = {}
+                    if ((same_root == "all" and _older >= SAME_ROOT_FROM_CP)
+                            or (mover_is_user and _older >= FIRST_WORDS_PAIR_FROM_CP)):
+                        _measured = measured_loss(engine, board_before_move, best_move, move, depth,
+                                                  confirm=same_root == "all", seen=_seen)
+                    if _measured is not None:
+                        cp_loss, cp_loss_basis = _measured, "same_root"
+                    # A mate after the played move that the search of the
+                    # position after it missed, and the best move avoids.
+                    _pair_mate = mate_the_pair_saw(_seen.get("pair"), is_white_move)
+                    if _pair_mate is not None and _sign * current_eval > -PAIR_MATE_CP:
+                        current_eval, current_mate = _mate_cp(_pair_mate), _pair_mate
 
                 if cp_loss > 0:
                     if is_white_move:
@@ -1325,6 +1549,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                         eval_before=prev_eval,
                         eval_after=current_eval,
                         cp_loss=cp_loss,
+                        cp_loss_basis=cp_loss_basis,
                         classification=classification,
                         best_move_san=best_move_san if best_move != move else move_san,
                         best_move_uci=best_move.uci() if best_move != move else move.uci(),
@@ -1412,6 +1637,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                             eval_before=prev_eval,
                             eval_after=current_eval,
                             cp_loss=cp_loss,
+                            cp_loss_basis=cp_loss_basis,
                             classification=classification,
                             best_move_san=best_move_san if best_move != move else move_san,
                             best_move_uci=best_move.uci() if best_move != move else move.uci(),
@@ -1440,8 +1666,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                         ))
 
                 # Update previous evaluation for next iteration
-                prev_eval = current_eval
-                prev_mate = current_mate
+                prev_eval, prev_mate = next_from
         
         # Calculate accuracies using CAPS2-style scoring
         accuracy_white = calculate_accuracy(white_cp_losses, white_classifications)
@@ -1470,6 +1695,7 @@ def analyze_game_with_stockfish(pgn_string: str, user_color: str = "white", dept
                 "fen_after": m.fen_after,
                 "evaluation": m.classification,
                 "cp_loss": m.cp_loss,
+                "cp_loss_basis": m.cp_loss_basis,
                 "eval_before": m.eval_before,
                 "eval_after": m.eval_after,
                 "eval_swing": m.eval_swing,

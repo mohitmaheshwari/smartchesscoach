@@ -86,7 +86,7 @@ function Go({ task, onOpen, small = false }) {
   }
   if (task.action === "play_position" && task.position) {
     return (
-      <button type="button" className={cls} onClick={() => { onOpen(task); playFrom(task.position, navigate); }}>
+      <button type="button" className={cls} onClick={() => { onOpen(task); playFrom(task.position, navigate, task.practice_url); }}>
         Play it
       </button>
     );
@@ -162,7 +162,7 @@ function Today({ today, onSize, onOpen }) {
       return;
     }
     onOpen(first);
-    if (first.action === "play_position" && first.position) playFrom(first.position, navigate);
+    if (first.action === "play_position" && first.position) playFrom(first.position, navigate, first.practice_url);
     else if (first.url) navigate(first.url);
   };
   return (
@@ -277,7 +277,8 @@ export default function HomeThree({ user }) {
   const onOpen = (task) => {
     // A day's step opened while the coach's question is still unanswered.
     skipTalk();
-    if (!task?.id || task.action === "puzzles" || task.action === "games") return;
+    // Apply ticks when its game ends, not on opening (piece 6).
+    if (!task?.id || task.action === "puzzles" || task.action === "games" || task.ticks === "game_end") return;
     post("/home-3/tick", { task_id: task.id });
   };
 

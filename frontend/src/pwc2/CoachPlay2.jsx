@@ -49,6 +49,7 @@ import PredictMovePanel from "@/components/coach/PredictMovePanel";
 import RateMovePanel from "@/components/coach/RateMovePanel";
 import "@/styles/pwc-theme.css";
 import "./pwc-room.css";
+import { applyOf } from "./applyRow";
 
 // KILL-SWITCHES (2026-06-11): the "withhold the reveal after /move applied it" approach LEAKS — the
 // coach move shows on the board + in the COACH PLAYED sidebar while the panel still asks you to predict
@@ -110,6 +111,11 @@ const CoachPlay = ({ user }) => {
   // From Home 2's "Play a game": the key of the lesson it just taught. The
   // server checks it against Home 2's list and supplies the words.
   const homeLessonFromUrl = searchParams.get("lesson");
+  // From today's Apply row (HOME_AND_MY_COACH piece 6): the row and its day.
+  // The server checks them against the day plan and ticks the row when this
+  // game ends. `from=my-coach` keeps the way back through the game.
+  const applyFromUrl = applyOf(searchParams);
+  const fromMyCoach = searchParams.get("from") === "my-coach";
   // Deep-link from the Lab "Practice the <trap>" CTA — auto-launch that trap lesson.
   const trapFromUrl = searchParams.get("trap");
   // Deep-link from "Play from here" on Learn/Home — replay one position out of
@@ -2052,6 +2058,9 @@ const CoachPlay = ({ user }) => {
       if (homeLessonFromUrl) {
         requestBody.home_lesson = homeLessonFromUrl;
       }
+      if (applyFromUrl) {
+        requestBody.day_task = applyFromUrl;
+      }
       
       // If in practice mode, use custom starting position
       if (practiceMode && practicePosition?.fen) {
@@ -2150,7 +2159,7 @@ const CoachPlay = ({ user }) => {
 
       // Add gameMode to URL so we can verify it without asking
       console.log("[CoachPlay] URL update: gameMode=", effectiveGameMode, "sessionId=", data.session?.session_id);
-      const newUrl = `/play-with-coach-2?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}`;
+      const newUrl = `/play-with-coach-2?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}${fromMyCoach ? '&from=my-coach' : ''}`;
       console.log("[CoachPlay] Setting URL to:", newUrl);
       window.history.replaceState({ gameMode: effectiveGameMode, sessionId: data.session?.session_id }, '', newUrl);
 
@@ -3062,6 +3071,10 @@ const CoachPlay = ({ user }) => {
       // Read body once to avoid "body stream already read" errors
       const data = await response.json();
       if (!ownsSession()) return false;
+      if (data.coach_moving) {
+        waitForTheCoachAgain(sessionId, data);
+        return false;
+      }
       if (!response.ok) {
         toast.error(data.detail || "Invalid move");
         return false;
@@ -3234,6 +3247,22 @@ const CoachPlay = ({ user }) => {
   }, []);
   
   // Poll for coach's move and messages
+  // The coach still owes its reply to the last move: a deploy can kill the task
+  // that makes it (tester, 2026-12-14, game 40f8b01f). The server has restarted
+  // it and answered `coach_moving`; the move just tried was NOT played. Go back
+  // to waiting instead of handing the student a board where nothing they play
+  // counts.
+  const waitForTheCoachAgain = (sessionId, data) => {
+    if (data.current_fen) setCurrentFen(data.current_fen);
+    setIsPlayerTurn(false);
+    setIsCoachThinking(false);
+    setLoadingFeedback(false);
+    setCoachThinking(true);
+    setThinkingMessage(THINKING_MESSAGES[Math.floor(Math.random() * THINKING_MESSAGES.length)]);
+    toast.info(data.detail || "Your coach is still choosing a move. One moment.");
+    pollForCoachResponse(sessionId);
+  };
+
   const pollForCoachResponse = (expectedSessionId) => {
     if (!expectedSessionId || currentSessionIdRef.current !== expectedSessionId) return;
     invalidateCoachResponsePoll();
@@ -3257,6 +3286,10 @@ const CoachPlay = ({ user }) => {
     const maxAttempts = 48;
     let attempts = 0;
     let inFlight = false;
+    // After the first minute: one look every 2 s, and a fresh check of whether the
+    // coach still owes the move every 21 looks.
+    const SLOW_POLL_FROM = 27;
+    let toldStillWaiting = false;
     const ownsPoll = () => (
       !controller.signal.aborted &&
       generation === coachResponsePollGenerationRef.current &&
@@ -3288,8 +3321,9 @@ const CoachPlay = ({ user }) => {
             signal: controller.signal,
           });
           if (!ownsPoll()) return;
+          let lastData = null;
           if (lastCheck.ok) {
-            const lastData = await lastCheck.json();
+            lastData = await lastCheck.json();
             if (!ownsPoll()) return;
             if (lastData.game_over || lastData.session?.status === "completed") {
               setGameOver(true);
@@ -3315,6 +3349,21 @@ const CoachPlay = ({ user }) => {
             }
           }
           if (!ownsPoll()) return;
+          // Never hand the board back while the coach still owes its reply:
+          // every move would land on the coach's turn and be refused. Reading
+          // /state is also what restarts a reply a deploy killed. Keep waiting.
+          const coachStillOwes = lastCheck.ok
+            ? Boolean(lastData?.session?.coach_move_pending) && lastData?.is_player_turn !== true
+            : lastCheck.status >= 500;
+          if (coachStillOwes) {
+            if (!toldStillWaiting) {
+              toldStillWaiting = true;
+              toast.info("Your coach is taking longer than usual. Still waiting for the reply.");
+            }
+            attempts = SLOW_POLL_FROM;
+            scheduleNext(poll);
+            return;
+          }
           setCoachThinking(false);
           setIsCoachThinking(false);
           setLoadingFeedback(false);
@@ -3651,6 +3700,10 @@ const CoachPlay = ({ user }) => {
 
       const data = await confirmResponse.json();
       if (!ownsSession()) return;
+      if (data.coach_moving) {
+        waitForTheCoachAgain(sessionId, data);
+        return;
+      }
       
       if (!confirmResponse.ok) {
         toast.error(data.detail || "Move failed");
@@ -3768,6 +3821,10 @@ const CoachPlay = ({ user }) => {
       });
       const data = await response.json();
       if (!ownsSession()) return false;
+      if (data.coach_moving) {
+        waitForTheCoachAgain(sessionId, data);
+        return false;
+      }
       if (!response.ok || data.success === false) {
         toast.error(data.detail || data.message || "Move failed. Try another move.");
         setCurrentFen(flowPendingMove?.fenBefore || currentFen);

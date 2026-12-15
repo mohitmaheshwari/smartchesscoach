@@ -988,6 +988,7 @@ _OPENING_MAX_MOVE_MID_PIECES = 15   # if piece_count >= 24
 # universally reusable. Renderers consume the booleans, not the threshold.
 EVAL_WINNING_THRESHOLD_CP = 200    # user_is_winning when user_eval_after >= +200cp
 EVAL_LOSING_THRESHOLD_CP = -200    # user_is_losing  when user_eval_after <= -200cp
+WALKED_INTO_MATE_CP = 3000         # an eval this far down is a mate (services/severity.MATE_SENTINEL_CP)
 
 # Exchange loss threshold — for is_exchange_losing flag (Phase 2).
 # A move whose SEE loses more than this counts as a material-losing
@@ -12567,6 +12568,16 @@ def extract_facts(
         and user_eval_before <= EVAL_LOSING_THRESHOLD_CP
         and user_eval_after <= EVAL_LOSING_THRESHOLD_CP
     )
+    # The move let a forced mate in that was not there before. A card on it
+    # must never say "doesn't change much here", however lost the game was
+    # (88fa1cf8 44.Ra4, mate in 13: the card read exactly that). The same
+    # walked-into-mate test grades the move (services/severity.py).
+    walked_into_mate = (
+        user_eval_before is not None
+        and user_eval_after is not None
+        and user_eval_after <= -WALKED_INTO_MATE_CP
+        and user_eval_before > -WALKED_INTO_MATE_CP
+    )
 
     # ── Move-history facts ─────────────────────────────────────────────
     move_index = len(move_history_san)  # 0-based ply index of the played move
@@ -12775,6 +12786,7 @@ def extract_facts(
         # GAME-STATE FLAGS (purely eval-derived)
         "user_is_winning": user_is_winning,
         "user_is_losing": user_is_losing,
+        "walked_into_mate": walked_into_mate,
 
         # SESSION CONTEXT (not chess truth — caller-supplied). Optional;
         # rules with perspective-specific voicing read this to flip "you"

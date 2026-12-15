@@ -378,6 +378,17 @@ def fast_eval(
                 best_move_uci, best_move_san = deep_uci, deep_san
             deep_pass_ran = True
 
+        # ─── THE GAP ─────
+        # One search scoring the named move and the played move as roots, so
+        # the two numbers can honestly be subtracted. Under MIN_NAMING_GAP_CP
+        # the card says nothing and grades the move good -- the search cannot
+        # tell those two moves apart, so there is no better move to name. See
+        # MIN_NAMING_GAP_CP for the measurement.
+        gap_cp = None
+        if deep_pass_ran and best_move_uci and best_move_uci != uci_move:
+            gap_cp = _gap_between(engine, board_before, best_move_uci,
+                                  uci_move, PASS_B_NODES)
+
         elapsed = (time.monotonic() - start) * 1000
         return _build_result(eval_before, eval_after, best_move_san, side_to_move,
                              10 if deep_pass_ran else 8,
@@ -385,7 +396,8 @@ def fast_eval(
                              elapsed,
                              played_is_best=(best_move_uci == uci_move),
                              user_rating=user_rating,
-                             deep_pass_ran=deep_pass_ran)
+                             deep_pass_ran=deep_pass_ran,
+                             gap_cp=gap_cp)
 
     except chess.engine.EngineTerminatedError:
         logger.warning("Fast eval: engine crashed, discarding it")
@@ -444,6 +456,88 @@ def _search_before(
     return _white_pawns(info), pv[0].uci(), board.san(pv[0])
 
 
+# Below this, the card names no better move and grades the move good.
+#
+# Measured on 14.Be3, the tester's own quiet move, the SAME unchanged position,
+# multipv=5, three runs at each budget, root moves compared inside ONE search:
+#
+#   80,000 nodes    top = Rb1, Rb1, Rb1      Be3 outside the top 5 twice
+#   150,000 nodes   top = Rg3, Be3, Rg3      Be3 +0cp, -8cp, -23cp
+#   400,000 nodes   top = Rb1, Rg3, Rb1      Be3 -5cp, -16cp, -16cp
+#   1,000,000       top = Rb1, Rb1, Rb1      Be3 outside the top 5 twice
+#
+# The engine's own first choice flips at EVERY budget, a million nodes
+# included, and the top three candidates sit 10-40cp apart. So a "better move"
+# inside that spread is not a finding, it is the search disagreeing with
+# itself: on that position the card named Rb1, which a 1,000,000-node
+# multipv search scores 11cp off the top against Be3's 8cp -- worse than the
+# move the student actually played.
+#
+# 50 is the coordinator's number (2026-12-14), above the 40cp spread measured
+# here. It is deliberately ONE number for every band, and it floors every band:
+# the measured first non-good loss is 31cp at 600-800, 21 at 1000-1200, 11 at
+# 1400-1600 and 6 at 1800+, so all nine bands get quieter, not just the strong
+# ones. See report_2026-12-14 and
+# memory/project_pass_a_cannot_name_a_best_move.md.
+MIN_NAMING_GAP_CP = 50
+
+
+def _gap_between(
+    engine: chess.engine.SimpleEngine,
+    board_before: chess.Board,
+    best_uci: str,
+    played_uci: str,
+    nodes: int,
+) -> Optional[int]:
+    """How much better is `best_uci` than `played_uci`, in ONE search?
+
+    Both moves are scored as roots of the SAME search, which is the only frame
+    in which the two numbers can be subtracted. cp_loss compares a search of
+    the position BEFORE with a search of the position AFTER -- a ply deeper and
+    from the other side -- and that frame inflates (see
+    memory/project_eval_after_frame_is_inconsistent.md).
+
+    Returns None when the engine could not answer, which a caller must read as
+    "nobody knows", never as "the gap is small".
+    """
+    try:
+        roots = [chess.Move.from_uci(best_uci), chess.Move.from_uci(played_uci)]
+    except Exception:
+        return None
+    if roots[0] == roots[1]:
+        return 0
+    if any(m not in board_before.legal_moves for m in roots):
+        return None
+    try:
+        infos = engine.analyse(
+            board_before, chess.engine.Limit(nodes=nodes),
+            multipv=2, root_moves=roots,
+        )
+    except Exception:
+        return None
+    if not isinstance(infos, list):
+        infos = [infos]
+
+    scored = {}
+    for info in infos:
+        pv = info.get("pv") or []
+        if not pv:
+            continue
+        # The score is read from the MOVER's side, so a gap is positive when
+        # the first move really is the better one, for Black as for White.
+        score = info.get("score")
+        if score is None:
+            continue
+        pov = score.pov(board_before.turn)
+        scored[pv[0].uci()] = pov.score(mate_score=10000)
+
+    if best_uci not in scored or played_uci not in scored:
+        return None
+    if scored[best_uci] is None or scored[played_uci] is None:
+        return None
+    return int(scored[best_uci] - scored[played_uci])
+
+
 def _compute_cp_loss(eval_before: float, eval_after: float, side_to_move: chess.Color) -> int:
     """Compute centipawn loss from side-to-move's perspective. Always positive."""
     if side_to_move == chess.WHITE:
@@ -456,7 +550,7 @@ def _build_result(
     eval_before: float, eval_after: float, best_move: str,
     side_to_move: chess.Color, depth: int, nodes: int, elapsed_ms: float,
     played_is_best: bool = False, user_rating: int = 1200,
-    deep_pass_ran: bool = False,
+    deep_pass_ran: bool = False, gap_cp: Optional[int] = None,
 ) -> Dict:
     if played_is_best:
         # The search that produced eval_before chose this very move, so
@@ -474,6 +568,26 @@ def _build_result(
     # and it graded an 800 and an 1900 alike.
     quality = (quality_for_loss(cp_loss, user_rating) if depth > 0
                else UNKNOWN_QUALITY)
+
+    # ─── THE GAP DECIDES BOTH, OR NEITHER ─────
+    # `gap_cp` is the named move and the played move scored as roots of ONE
+    # search (_gap_between). Under MIN_NAMING_GAP_CP the search cannot tell the
+    # two moves apart, so there is nothing to name AND nothing to mark down:
+    # the grade goes to "good" as well, because "Inaccuracy" with no reason
+    # beside it is the worst of both. One quantity, one answer.
+    #
+    # It only ever makes a card QUIETER. A gap at or above the floor changes
+    # nothing, and gap_cp None -- the engine could not answer -- changes
+    # nothing either, because "nobody knows" must never read as "it was fine".
+    gap_closed_the_card = (
+        gap_cp is not None
+        and gap_cp < MIN_NAMING_GAP_CP
+        and quality not in ("excellent", "good", UNKNOWN_QUALITY)
+    )
+    if gap_closed_the_card:
+        quality = "good"
+        cp_loss = max(0, gap_cp)
+
     return {
         "eval_before": round(eval_before, 2),
         "eval_after": round(eval_after, 2),
@@ -507,6 +621,10 @@ def _build_result(
         "depth": depth,
         "nodes": nodes,
         "elapsed_ms": round(elapsed_ms, 1),
+        # The one-search gap between the named move and the played move, or
+        # None when it was not asked for or could not be answered. Reported so
+        # a quiet card can be explained without re-running the search.
+        "gap_cp": gap_cp,
     }
 
 

@@ -107,7 +107,7 @@ function Card({ task, onOpen }) {
   const go = () => {
     onOpen(task);
     if (task.action === "play_position" && task.position) {
-      playFrom(task.position, (url) => navigate(withFrom(url)));
+      playFrom(task.position, (url) => navigate(withFrom(url)), task.practice_url);
     } else if (task.url) {
       navigate(withFrom(task.url));
     }
@@ -211,9 +211,11 @@ export default function MyCoach({ user }) {
 
   const onOpen = (task) => {
     skipTalk();
-    const ticks = task?.id && !task.anchor && task.action !== "puzzles" && task.action !== "games";
-    // Opening is doing, for a step that is done by opening it; puzzles and
-    // games are done from their proof, so only where he is gets saved.
+    // Opening is doing, for a step that is done by opening it. Puzzles and
+    // games are done from their proof, and Apply when its game ends
+    // (piece 6), so for those only where he is gets saved.
+    const ticks = task?.id && !task.anchor && task.action !== "puzzles" && task.action !== "games"
+      && task.ticks !== "game_end";
     remember(keyOf(task), ticks ? keyOf(task) : undefined);
     if (ticks) post("/home-3/tick", { task_id: task.id });
   };

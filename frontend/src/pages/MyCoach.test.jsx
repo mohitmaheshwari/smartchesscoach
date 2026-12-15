@@ -96,6 +96,22 @@ describe("the page", () => {
     expect(said[1]).toMatchObject({ activity: "n1", done: "n1" });
   });
 
+  test("Apply opens the new Play with Coach with its row and is not ticked on opening", async () => {
+    const apply = { slot: "play", id: "play:coach", label: "Apply", title: "Play a game against your coach.",
+      action: "open", ticks: "game_end", lead: true,
+      url: "/play-with-coach-2?lesson=piece_safety&apply=play%3Acoach&day=2026-12-14" };
+    await open(200, { ...PAGE, session: { activity: "play:coach", done: [] },
+      today: { ...PAGE.today, activities: [...PAGE.today.activities, apply] } });
+    await act(async () => { byId("my-coach-open").click(); });
+    expect(mockNavigate).toHaveBeenCalledWith(`${apply.url}&from=my-coach`);
+    expect(global.fetch.mock.calls.find(([u]) => u === "/api/home-3/tick")).toBeUndefined();
+    // Where he is is saved, but Apply is not "done" until its game ends.
+    const said = global.fetch.mock.calls.filter(([u]) => u === "/api/my-coach/session")
+      .map(([, o]) => JSON.parse(o.body));
+    expect(said).toEqual([expect.objectContaining({ activity: "play:coach" })]);
+    expect(said[0].done).toBeUndefined();
+  });
+
   test("coming back starts where the server says the student left", async () => {
     await open(200, { ...PAGE, session: { activity: "l1", done: ["talk", "n1"] } });
     expect(byId("my-coach-step-label").textContent).toContain("3 of 3");

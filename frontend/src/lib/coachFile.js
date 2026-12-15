@@ -56,7 +56,7 @@ export function useCoachFile(path = "/coach-file", enabled = true) {
  * them the board still opens; the move just is not graded against anything,
  * which is the right outcome for a position the student picked themselves.
  */
-export function playFrom(position, navigate) {
+export function playFrom(position, navigate, target = "/play-with-coach?mode=practice") {
   if (!position?.fen) return;
   try {
     sessionStorage.setItem(
@@ -76,5 +76,7 @@ export function playFrom(position, navigate) {
   } catch {
     /* private mode: the game still starts, from the normal position */
   }
-  navigate("/play-with-coach?mode=practice");
+  // `target`: My Coach and Home 3 open the new Play with Coach, marked with
+  // the Apply row it came from (HOME_AND_MY_COACH piece 6); Home 1 does not.
+  navigate(target || "/play-with-coach?mode=practice");
 }

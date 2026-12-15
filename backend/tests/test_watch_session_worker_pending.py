@@ -56,3 +56,21 @@ def test_next_pass_sends_pending_and_removes_it(pending_dir, monkeypatch):
 def test_send_pending_with_no_dir_is_a_no_op(pending_dir, monkeypatch):
     monkeypatch.setattr(w, "remote", lambda *a: pytest.fail("nothing to send"))
     w.send_pending()
+
+
+def test_a_file_that_is_not_a_session_is_logged_once_and_never_sent(pending_dir, monkeypatch, caplog):
+    """2026-12-14: pending/done.json held only counts/cost/seconds and failed with
+    KeyError 'game_id' on every pass, 10,942 times. It is kept, not deleted."""
+    pending_dir.mkdir(parents=True)
+    bad = pending_dir / "done.json"
+    bad.write_text(json.dumps({"counts": {}, "cost_usd": 0.1, "seconds": {}}), encoding="utf-8")
+    good = _write_session(pending_dir, "g3")
+    sent = []
+    monkeypatch.setattr(w, "remote", lambda script, payload: sent.append(payload["session"]["game_id"]) or {"ok": True})
+    monkeypatch.setattr(w, "_not_a_session", set())
+    with caplog.at_level(logging.WARNING, logger="watch_session_worker"):
+        w.send_pending()
+        w.send_pending()
+    assert sent == ["g3"] and not good.exists()
+    assert bad.exists()
+    assert caplog.text.count("is not a Watch session") == 1

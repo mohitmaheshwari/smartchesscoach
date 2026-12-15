@@ -76,42 +76,84 @@ def test_only_a_sensible_goal_is_stored():
 # -- the day by size (sections 9 and 10) --------------------------------------
 def test_short_is_the_talk_and_one_more():
     acts = h3.activities(TASKS, "short", [], True, FILE)
-    assert _slots(acts) == ["fix", "new"]                 # tied: New first
+    assert _slots(acts) == ["reflect", "new"]             # tied: New first
     assert acts[0]["kind"] == "talk" and "then" not in acts[0]
 
 
 def test_short_picks_whichever_was_done_less_recently():
     history = [{"day": "2026-12-13", "tasks": [{"slot": "new", "done_at": 1}]},
                {"day": "2026-12-10", "tasks": [{"slot": "play", "done_at": 1}]}]
-    assert _slots(h3.activities(TASKS, "short", history, True, FILE)) == ["fix", "play"]
+    assert _slots(h3.activities(TASKS, "short", history, True, FILE)) == ["reflect", "play"]
 
 
-def test_normal_adds_the_practice_new_and_look_back():
+def test_normal_beside_another_topic_takes_the_look_back_due_today():
     acts = h3.activities(TASKS, "normal", [], True, FILE)
-    assert _slots(acts) == ["fix", "new", "look_back"]
-    # One Fix item: the conversation, with nothing nested under it.
-    assert [a for a in acts if a["slot"] == "fix"] == [acts[0]] and "then" not in acts[0]
+    assert _slots(acts) == ["reflect", "fix", "look_back"]
+    assert acts[1]["id"] == FIX["id"] and "then" not in acts[0]
+
+
+def test_normal_beside_another_topic_with_no_look_back_due_takes_new():
+    acts = h3.activities([FIX, NEW, PLAY], "normal", [], True, FILE)
+    assert _slots(acts) == ["reflect", "fix", "new"]
+
+
+def test_normal_with_nothing_beside_the_talk_looks_back():
+    acts = h3.activities([NEW, LOOK, PLAY], "normal", [], True, FILE)
+    assert _slots(acts) == ["reflect", "new", "look_back"]
 
 
 def test_normal_without_a_look_back_applies_instead():
-    acts = h3.activities([FIX, NEW, PLAY], "normal", [], True, FILE)
-    assert _slots(acts) == ["fix", "new", "play"]
+    acts = h3.activities([NEW, PLAY], "normal", [], True, FILE)
+    assert _slots(acts) == ["reflect", "new", "play"]
 
 
-def test_long_has_all_four_and_goes_deeper():
+def test_long_has_all_five_and_goes_deeper():
     acts = h3.activities(TASKS, "long", [], True, FILE)
-    assert _slots(acts) == ["fix", "new", "look_back", "play"]
+    assert _slots(acts) == ["reflect", "fix", "new", "look_back", "play"]
     deeper = acts[-1]
     assert deeper["action"] == "play_position" and deeper["position"]["source_game_id"] == "g2"
     assert deeper["id"] == PLAY["id"]                     # ticking it marks Apply done
-    assert [a["label"] for a in acts] == ["Fix", "New", "Look back", "Apply"]
+    assert [a["label"] for a in acts] == ["Reflect", "Fix", "New", "Look back", "Apply"]
+
+
+# -- REFLECT and FIX on one topic are one row (scope piece 2) ----------------
+SAFE_FIX = {**FIX, "step_key": "habit:gap:piece_safety:destination_safety_exact"}
+
+
+def test_same_topic_is_one_row_and_the_practice_is_not_listed_again():
+    for size in ("short", "normal", "long"):
+        acts = h3.activities([SAFE_FIX, NEW, LOOK, PLAY], size, [], True, FILE, talk_topic="piece_safety")
+        assert acts[0]["slot"] == "reflect" and acts[0]["label"] == "Reflect and fix"
+        assert SAFE_FIX["id"] not in [a.get("id") for a in acts]
+    normal = h3.activities([SAFE_FIX, NEW, LOOK, PLAY], "normal", [], True, FILE, talk_topic="piece_safety")
+    assert _slots(normal) == ["reflect", "new", "look_back"]
+
+
+def test_topics_match_in_their_counted_names():
+    fork_fix = {**FIX, "step_key": "habit:gap:missed_tactic:fork"}
+    assert h3.same_topic("fork", fork_fix)                # fork is counted as missed_tactic
+    assert not h3.same_topic("king_safety", fork_fix)
+    assert not h3.same_topic(None, fork_fix)
+    assert not h3.same_topic("piece_safety", {**FIX, "step_key": "opening:italian"})
+    assert not h3.same_topic("lesson:fork", fork_fix)
+
+
+def test_short_with_another_topic_keeps_two_items():
+    acts = h3.activities(TASKS, "short", [], True, FILE, talk_topic="king_safety")
+    assert _slots(acts) == ["reflect", "new"]
 
 
 def test_long_uses_the_practice_position_when_the_practice_is_not_shown():
     only = {"plan": {"steps": [{"this_week": True, "key": "habit:x", "work": {"play": [
         {"ref": FIX["ref"], "fen": "8/8/8/8/8/8/8/K6k w - - 0 1", "user_color": "white", "source_game_id": "g1"}]}}]}}
+    # The practice shown beside a talk on another topic: not the same position twice.
     with_talk = h3.activities(TASKS, "long", [], True, only)
-    assert with_talk[-1]["action"] == "play_position"
+    assert with_talk[1]["id"] == FIX["id"] and with_talk[-1].get("action") != "play_position"
+    # Behind a talk on its own topic the practice is not shown: Apply plays it.
+    on_topic = {"plan": {"steps": [{**only["plan"]["steps"][0], "key": "habit:gap:piece_safety:x"}]}}
+    merged = h3.activities([{**FIX, "step_key": "habit:gap:piece_safety:x"}, NEW, LOOK, PLAY], "long", [],
+                           True, on_topic, talk_topic="piece_safety")
+    assert merged[-1]["action"] == "play_position"
     without_talk = h3.activities(TASKS, "long", [], False, only)
     assert without_talk[0]["id"] == FIX["id"] and without_talk[-1]["id"] == PLAY["id"]
     assert without_talk[-1].get("action") != "play_position"   # not the same position twice
@@ -145,14 +187,14 @@ def test_a_new_student_gets_the_way_into_learning_the_moves():
 # -- one lesson on the page (tester, 14 Dec) ---------------------------------
 def _today():
     return {"activities": [{"slot": s, "title": t} for s, t in
-                           (("fix", "Talk"), ("new", "Fork"), ("look_back", "Pins"), ("play", "Play"))],
+                           (("reflect", "Talk"), ("new", "Fork"), ("look_back", "Pins"), ("play", "Play"))],
             "working_on": "leaving a piece where it can be taken"}
 
 
-def test_a_move_talk_leads_with_fix_and_its_game():
+def test_a_move_talk_leads_with_reflect_and_its_game():
     today = _today()
     h3.lead_on_page(today, {"id": "mine:g1:7", "lesson": "Keeping each piece safe where it lands"})
-    assert [a["slot"] for a in today["activities"] if a["lead"]] == ["fix", "play"]
+    assert [a["slot"] for a in today["activities"] if a["lead"]] == ["reflect", "play"]
     assert h3.lesson_of_the_day({"lesson": "Keeping each piece safe where it lands"}, today) == \
         "keeping each piece safe where it lands"
 
@@ -170,5 +212,5 @@ def test_a_day_talk_leads_with_the_step_it_names():
 def test_with_no_talk_the_first_activity_leads():
     today = _today()
     h3.lead_on_page(today, None)
-    assert [a["slot"] for a in today["activities"] if a["lead"]] == ["fix"]
+    assert [a["slot"] for a in today["activities"] if a["lead"]] == ["reflect"]
     assert h3.lesson_of_the_day(None, today) == "leaving a piece where it can be taken"

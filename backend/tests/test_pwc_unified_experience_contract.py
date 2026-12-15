@@ -139,9 +139,11 @@ def test_session_round_trip_pins_v2_shadow_without_changing_experience():
 
 def test_docker_services_receive_unified_rollout_flags():
     repo_root = Path(__file__).resolve().parents[2]
+    # Open to every student (Mohit, 14 Dec 2026): plain values, so the
+    # server's .env cannot keep it admin-only. The shadow stays fail-closed.
     expected = {
-        "PWC_UNIFIED_EXPERIENCE_V1_ENABLED=${PWC_UNIFIED_EXPERIENCE_V1_ENABLED:-false}",
-        "PWC_UNIFIED_EXPERIENCE_V1_ROLES=${PWC_UNIFIED_EXPERIENCE_V1_ROLES:-admin,super_admin}",
+        "PWC_UNIFIED_EXPERIENCE_V1_ENABLED=true",
+        "PWC_UNIFIED_EXPERIENCE_V1_ROLES=all",
         "PWC_V2_SHADOW_ENABLED=${PWC_V2_SHADOW_ENABLED:-false}",
         "PWC_V2_SHADOW_ROLES=${PWC_V2_SHADOW_ROLES:-admin,super_admin}",
     }
