@@ -1124,7 +1124,6 @@ async def generate_move_coaching(
     # If policy says silent, short-circuit with a suppressed response. Otherwise
     # fall through to existing branches — they still handle brilliant / tactical
     # / principle moves. Phase 6 will rewrite those to consume the critique.
-    _critique_decision = None
     try:
         if is_user_move and best_move_san:
             from services.move_critique import classify_move as _classify_move
@@ -1151,7 +1150,6 @@ async def generate_move_coaching(
                     active_patterns=active_patterns or [],
                 )
                 _decision = _decide_policy(_critique, _student)
-                _critique_decision = (_critique, _decision)
                 if not _decision.should_speak:
                     # EVERY-MOVE-TEACHES (PWC_EVERY_MOVE_TEACHES, default off).
                     # The policy gate wants silence, but the central library
@@ -1227,7 +1225,7 @@ async def generate_move_coaching(
                         )
     except Exception:
         # If the pipeline fails, fall through to legacy branches — never block coaching.
-        _critique_decision = None
+        pass
 
     # ─── BRILLIANT USER MOVE ───
     # Check if the move data contains brilliant/sacrifice flags
