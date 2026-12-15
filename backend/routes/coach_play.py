@@ -26,6 +26,7 @@ import chess
 
 # Active Recall Integration (pedagogical Q&A enrichment)
 from services.active_recall_integration import enrich_coaching_with_active_recall
+from services.coach_memory import student_facing_name
 
 logger = logging.getLogger(__name__)
 
@@ -2287,8 +2288,10 @@ async def get_postgame_analysis(
                     }
                     for v in analysis.habit_violations
                 ],
-                "improved": analysis.habits_improved,
-                "still_weak": analysis.habits_still_weak
+                # Names, not our ids: the end screen printed "overconfidence"
+                # (report_2026-12-14). One naming rule, in coach_memory.
+                "improved": [n for n in map(student_facing_name, analysis.habits_improved or []) if n],
+                "still_weak": [n for n in map(student_facing_name, analysis.habits_still_weak or []) if n],
             },
             # MEMORY INSIGHTS - This is what makes the coach feel human
             "memory": {

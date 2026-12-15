@@ -183,17 +183,13 @@ const MistakeBreakdown = ({ mistakes }) => {
 /**
  * Habit Progress Component
  */
-const HabitProgress = ({ habits }) => {
+export const HabitProgress = ({ habits }) => {
   const { violations, improved, still_weak } = habits;
   
-  const habitLabels = {
-    early_queen: "Early queen moves",
-    one_move_blunder: "One-move blunders",
-    impatience: "Rushing moves",
-    time_management: "Time management",
-    calculation_errors: "Calculation errors"
-  };
-  
+  // The server sends each habit's name (coach_memory.student_facing_name).
+  // A row that still reads like one of our ids is not shown at all.
+  const shown = (improved || []).filter((h) => h && !/_/.test(h) && /[A-Z]/.test(h[0]));
+
   return (
     <div className="space-y-3">
       <h4 className="text-sm font-medium flex items-center gap-2">
@@ -201,14 +197,14 @@ const HabitProgress = ({ habits }) => {
         Habit Check
       </h4>
       
-      {improved?.length > 0 && (
+      {shown.length > 0 && (
         <div className="p-3 rounded-lg bg-green-500/10 border border-green-500/20">
           <p className="text-xs font-medium text-green-400 mb-1">Improvements!</p>
           <ul className="text-xs text-muted-foreground">
-            {improved.map((h, i) => (
+            {shown.map((h, i) => (
               <li key={i} className="flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-green-400" />
-                {habitLabels[h] || h} - avoided this game!
+                {h} - avoided this game!
               </li>
             ))}
           </ul>
@@ -229,7 +225,7 @@ const HabitProgress = ({ habits }) => {
         </div>
       )}
       
-      {!improved?.length && !violations?.length && (
+      {!shown.length && !violations?.length && (
         <p className="text-xs text-muted-foreground">No habit data for this game yet.</p>
       )}
     </div>
