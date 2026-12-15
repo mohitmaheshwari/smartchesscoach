@@ -1,0 +1,114 @@
+/**
+ * "Find the better move" asks first, then shows (USER_TEST report 14 Dec,
+ * item 1; option A, decided by the coordinator).
+ *
+ * The daily plan's fix:find row opens /game/<id>?move=N&find=1. Only that
+ * `find=1` brings this panel: a plain /game/<id> opens exactly as before.
+ * The board is the position before his move N. His guess goes to the same
+ * verified grader the review used (/lab/evaluate-move, stored in
+ * puzzle_attempts as "<game>_m<N>"), and that stored attempt is what ticks
+ * the row (services/daily_plan.find_attempts). Right or wrong, the review
+ * then opens at move N, where its card shows the better move and its
+ * checked reason.
+ */
+import { useMemo, useState } from "react";
+import LichessBoard from "@/components/LichessBoard";
+import { API } from "@/App";
+import usePuzzleSubmissionIdentity from "@/hooks/usePuzzleSubmissionIdentity";
+
+/** His own move N in the stored analysis: {fen, played}, or null. */
+export function findMoment(analysis, moveNumber) {
+  const evals = analysis?.stockfish_analysis?.move_evaluations || [];
+  const n = Number(moveNumber);
+  const row = evals.find((e) => Number(e?.move_number) === n && !e?.is_opponent_move);
+  if (!row?.fen_before) return null;
+  return { fen: row.fen_before, played: row.move || row.move_san || "" };
+}
+
+/** UCI for the grader, with the piece a pawn became ("e7e8q"). */
+export function guessUci(moveData) {
+  const promo = /=([QRBN])/.exec(moveData?.san || "");
+  return `${moveData.from}${moveData.to}${promo ? promo[1].toLowerCase() : ""}`;
+}
+
+/** What the coach says after the guess. Never ends at "wrong". */
+export function resultLine(result) {
+  if (result?.kind === "right") {
+    return !result.best || result.best === result.san
+      ? `Yes. ${result.san} is the better move. Here is why.`
+      : `Yes. ${result.san} works too. Here is the move I checked, and why.`;
+  }
+  if (result?.kind === "wrong") return `Not ${result.san}. Here is the better move, and why.`;
+  return "I could not check a guess on this move. Here is the better move, and why.";
+}
+
+export function FindResult({ result }) {
+  const tone = result?.kind === "right" ? "border-emerald-600/40" : "border-border";
+  return (
+    <div className="px-5 pt-4 pb-2" data-testid="find-first-result" data-kind={result?.kind || "unchecked"}>
+      <p className={`max-w-[780px] rounded-card border ${tone} bg-card px-4 py-3 text-body text-foreground`}>
+        {resultLine(result)}
+      </p>
+    </div>
+  );
+}
+
+export default function FindFirst({ gameId, analysis, moveNumber, userColor, onGuessed }) {
+  const moment = useMemo(() => findMoment(analysis, moveNumber), [analysis, moveNumber]);
+  const [checking, setChecking] = useState(false);
+  const [submissionId, rotate] = usePuzzleSubmissionIdentity(moment ? `${gameId}_m${moveNumber}` : null);
+
+  if (!moment) return null;
+  const color = userColor === "black" ? "black" : "white";
+
+  const guess = async (moveData) => {
+    if (checking) return;
+    setChecking(true);
+    const san = moveData?.san || `${moveData.from}-${moveData.to}`;
+    try {
+      const res = await fetch(`${API}/lab/evaluate-move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          puzzle_id: `${gameId}_m${moveNumber}`,
+          user_move: guessUci(moveData),
+          submission_id: submissionId,
+        }),
+      });
+      rotate();
+      if (!res.ok) throw new Error(`grader ${res.status}`);
+      const out = await res.json();
+      onGuessed({ kind: out.is_correct ? "right" : "wrong", san, best: out.best_move_san || null });
+    } catch {
+      onGuessed({ kind: "unchecked", san });
+    }
+  };
+
+  return (
+    <section className="px-5 py-5" data-testid="find-first">
+      <div className="mx-auto flex max-w-[560px] flex-col gap-3">
+        <p className="cg-eyebrow !mb-0">Find the better move</p>
+        <p className="text-lead font-serif leading-snug text-foreground">
+          Your game, move {moveNumber}. You played {moment.played}.
+        </p>
+        <p className="text-body text-muted-foreground">
+          Find a better move on the board before you see the answer.
+        </p>
+        <div className="aspect-square w-full max-w-[480px] self-center" data-testid="find-first-board">
+          <LichessBoard
+            fen={moment.fen}
+            orientation={color}
+            interactive={!checking}
+            viewOnly={checking}
+            movableColor={color}
+            onMove={guess}
+          />
+        </div>
+        {checking && (
+          <p className="text-note text-muted-foreground" data-testid="find-first-checking">Checking your move…</p>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,74 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import FindFirst, { FindResult, findMoment, guessUci, resultLine } from "./FindFirst";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+jest.mock("@/App", () => ({ API: "/api" }));
+jest.mock("@/components/LichessBoard", () => function FakeBoard({ fen, onMove, interactive }) {
+  return (
+    <button type="button" data-testid="fake-board" data-fen={fen} data-interactive={String(!!interactive)}
+            onClick={() => onMove({ from: "g1", to: "f3", san: "Nf3" })}>board</button>
+  );
+});
+
+const FEN = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+const ANALYSIS = { stockfish_analysis: { move_evaluations: [
+  { move_number: 2, is_opponent_move: true, fen_before: "x", move: "Nc6" },
+  { move_number: 2, fen_before: FEN, move: "Qh5" },
+] } };
+
+let host; let root;
+beforeEach(() => { host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
+afterEach(() => { act(() => root.unmount()); host.remove(); delete global.fetch; });
+const byId = (id) => host.querySelector(`[data-testid="${id}"]`);
+
+test("the moment is his own move, from the stored analysis", () => {
+  expect(findMoment(ANALYSIS, "2")).toEqual({ fen: FEN, played: "Qh5" });
+  expect(findMoment(ANALYSIS, "9")).toBeNull();
+  expect(findMoment(null, "2")).toBeNull();
+});
+
+test("a promotion is sent with its piece", () => {
+  expect(guessUci({ from: "e7", to: "e8", san: "e8=Q+" })).toBe("e7e8q");
+  expect(guessUci({ from: "g1", to: "f3", san: "Nf3" })).toBe("g1f3");
+});
+
+test("no reply ends at wrong: every one leads to the better move", () => {
+  expect(resultLine({ kind: "wrong", san: "Qh5" })).toBe("Not Qh5. Here is the better move, and why.");
+  expect(resultLine({ kind: "right", san: "Nf3", best: "Nf3" })).toBe("Yes. Nf3 is the better move. Here is why.");
+  expect(resultLine({ kind: "right", san: "Nc3", best: "Nf3" })).toContain("works too");
+  expect(resultLine({ kind: "unchecked", san: "Nf3" })).toContain("Here is the better move");
+});
+
+test("the board asks first, then his guess goes to the verified grader", async () => {
+  const onGuessed = jest.fn();
+  global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ is_correct: false, best_move_san: "Nf3" }) }));
+  await act(async () => {
+    root.render(<FindFirst gameId="g1" analysis={ANALYSIS} moveNumber="2" userColor="white" onGuessed={onGuessed} />);
+  });
+  expect(byId("find-first").textContent).toContain("You played Qh5");
+  expect(byId("fake-board").dataset.fen).toBe(FEN);
+  await act(async () => { byId("fake-board").click(); });
+  const [url, init] = global.fetch.mock.calls[0];
+  expect(url).toBe("/api/lab/evaluate-move");
+  const body = JSON.parse(init.body);
+  expect(body.puzzle_id).toBe("g1_m2");
+  expect(body.user_move).toBe("g1f3");
+  expect(body.submission_id).toBeTruthy();
+  expect(onGuessed).toHaveBeenCalledWith({ kind: "wrong", san: "Nf3", best: "Nf3" });
+});
+
+test("a grader that cannot check it still leads on, unticked", async () => {
+  const onGuessed = jest.fn();
+  global.fetch = jest.fn(() => Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) }));
+  await act(async () => {
+    root.render(<FindFirst gameId="g1" analysis={ANALYSIS} moveNumber="2" userColor="white" onGuessed={onGuessed} />);
+  });
+  await act(async () => { byId("fake-board").click(); });
+  expect(onGuessed).toHaveBeenCalledWith({ kind: "unchecked", san: "Nf3" });
+});
+
+test("the result line is shown above the review", async () => {
+  await act(async () => { root.render(<FindResult result={{ kind: "wrong", san: "Qh5" }} />); });
+  expect(byId("find-first-result").dataset.kind).toBe("wrong");
+});

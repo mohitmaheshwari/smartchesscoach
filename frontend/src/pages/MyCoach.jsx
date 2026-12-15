@@ -182,9 +182,10 @@ export default function MyCoach({ user }) {
   const onOpen = (task) => {
     skipTalk();
     try { sessionStorage.setItem(AT_KEY, keyOf(task)); } catch { /* private mode */ }
-    // Apply ticks when its game ends, not on opening (piece 6).
+    // Apply ticks when its game ends, not on opening (piece 6); "Find the
+    // better move" ticks from his guess (ticks: "attempt").
     if (!task?.id || task.anchor || task.action === "puzzles" || task.action === "games"
-      || task.ticks === "game_end") return;
+      || task.ticks === "game_end" || task.ticks === "attempt") return;
     post("/home-3/tick", { task_id: task.id });
   };
   const onSize = async (size) => {
