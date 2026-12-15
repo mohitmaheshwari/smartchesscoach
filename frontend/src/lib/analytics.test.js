@@ -260,3 +260,38 @@ describe("Acquisition-readiness analytics context", () => {
     );
   });
 });
+
+describe("the wait on Show me what you found", () => {
+  beforeEach(() => {
+    installPostHogMock();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete window.posthog;
+  });
+
+  test("both ends of the wait are real event ids", () => {
+    expect(ANALYTICS_EVENTS.ONBOARDING_FIRST_GAME_OFFERED).toBe("onboarding_first_game_offered");
+    expect(ANALYTICS_EVENTS.ONBOARDING_FIRST_GAME_OPENED).toBe("onboarding_first_game_opened");
+  });
+
+  test("waited_ms survives the prop filter, which drops anything unlisted", () => {
+    track(ANALYTICS_EVENTS.ONBOARDING_FIRST_GAME_OPENED, { waited_ms: 4200, nope: 1 });
+    expect(window.posthog.capture).toHaveBeenCalledWith(
+      "onboarding_first_game_opened",
+      expect.objectContaining({ waited_ms: 4200 }),
+    );
+    const [, sent] = window.posthog.capture.mock.calls[0];
+    expect(sent).not.toHaveProperty("nope");
+  });
+
+  test("the number is a plain number, never a date or a string", () => {
+    track(ANALYTICS_EVENTS.ONBOARDING_FIRST_GAME_OFFERED, {
+      waited_ms: new Date(), state: "waited",
+    });
+    const [, sent] = window.posthog.capture.mock.calls[0];
+    expect(sent).not.toHaveProperty("waited_ms");
+    expect(sent.state).toBe("waited");
+  });
+});
