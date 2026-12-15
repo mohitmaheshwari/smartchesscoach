@@ -205,11 +205,24 @@ def test_the_claim_matches_what_was_measured():
 # ---- the async path, with fakes ----
 
 class _Games:
+    """`game` is one game or a list, newest first."""
     def __init__(self, game):
-        self._game = game
+        self._games = game if isinstance(game, list) else ([game] if game else [])
 
     async def find_one(self, _q, _p=None, sort=None):
-        return self._game
+        return self._games[0] if self._games else None
+
+    def find(self, _q, _p=None):
+        return self
+
+    def sort(self, *_a, **_k):
+        return self
+
+    def limit(self, _n):
+        return self
+
+    async def to_list(self, _length=None):
+        return list(self._games)
 
 
 class _Cache:
@@ -241,7 +254,8 @@ GAME = {
 
 
 def _run(db):
-    return asyncio.get_event_loop().run_until_complete(last_game_card(db, "u1"))
+    # asyncio.run: a test file run before this one may have closed the loop.
+    return asyncio.run(last_game_card(db, "u1"))
 
 
 def test_a_cached_review_is_not_recomputed():
@@ -268,6 +282,15 @@ def test_the_measured_block_is_present_for_review_but_separate_from_the_copy():
     card = _run(_Db(GAME, _Cache(stored=_review(44, 79))))
     assert set(card["measured"]) >= {"his_mean_cp", "their_mean_cp", "depth"}
     assert "his_mean_cp" not in card["headline"]
+
+
+def test_a_racing_kings_game_newest_is_skipped_for_the_last_standard_game():
+    # Tester, 14 Dec: a Racing Kings game was coached as chess on Home 3.
+    racing = {**GAME, "game_id": "rk", "opening": "Racing Kings - None",
+              "pgn": '[Variant "Racing Kings"]\n\n1. Be3 *', "played_at_utc": "2026-10-17"}
+    card = _run(_Db([racing, GAME], _Cache(stored=_review(37, 74))))
+    assert card["game_id"] == "g1"
+    assert _run(_Db([racing], _Cache(stored=_review(37, 74)))) is None
 
 
 def test_the_blunder_threshold_is_named_not_scattered():

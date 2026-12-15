@@ -47,9 +47,9 @@ import CoachTimelinePanel from "@/components/coach/CoachTimelinePanel";
 import CommentaryPanel from "@/components/coach/CommentaryPanel";
 import PredictMovePanel from "@/components/coach/PredictMovePanel";
 import RateMovePanel from "@/components/coach/RateMovePanel";
-import SessionReflectionCard from "@/components/coach/SessionReflectionCard";
 import "@/styles/pwc-theme.css";
 import "./pwc-room.css";
+import { applyOf } from "./applyRow";
 
 // KILL-SWITCHES (2026-06-11): the "withhold the reveal after /move applied it" approach LEAKS — the
 // coach move shows on the board + in the COACH PLAYED sidebar while the panel still asks you to predict
@@ -108,6 +108,14 @@ const CoachPlay = ({ user }) => {
   const openingFromUrl = searchParams.get("opening");
   const focusFromUrl = searchParams.get("focus");
   const geometryFocusFromUrl = searchParams.get("geometry_focus");
+  // From Home 2's "Play a game": the key of the lesson it just taught. The
+  // server checks it against Home 2's list and supplies the words.
+  const homeLessonFromUrl = searchParams.get("lesson");
+  // From today's Apply row (HOME_AND_MY_COACH piece 6): the row and its day.
+  // The server checks them against the day plan and ticks the row when this
+  // game ends. `from=my-coach` keeps the way back through the game.
+  const applyFromUrl = applyOf(searchParams);
+  const fromMyCoach = searchParams.get("from") === "my-coach";
   // Deep-link from the Lab "Practice the <trap>" CTA — auto-launch that trap lesson.
   const trapFromUrl = searchParams.get("trap");
   // Deep-link from "Play from here" on Learn/Home — replay one position out of
@@ -337,11 +345,6 @@ const CoachPlay = ({ user }) => {
   const [summary, setSummary] = useState(null);
   const [cprResult, setCprResult] = useState(null);
   const [playerIdentity, setPlayerIdentity] = useState(null);
-  const [sessionReflection, setSessionReflection] = useState(null);
-
-  useLayoutEffect(() => {
-    setSessionReflection(null);
-  }, [session?.session_id]);
 
   // ─── Resync on tab becoming visible again ────────────────────────────
   // Long-running tabs can have their poll timers throttled or their SSE
@@ -1476,31 +1479,6 @@ const CoachPlay = ({ user }) => {
     practiceWarnedRef.current = false;
   }, []);
 
-  // Compute session reflection when game ends (Phase 1, 2026-07-09)
-  useEffect(() => {
-    const sessionId = session?.session_id;
-    if (unifiedExperience || !gameOver || !gameResult || !sessionId) return;
-
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const response = await fetch(`${API}/coach/play/session-reflection/${sessionId}`, {
-          credentials: "include",
-          signal: controller.signal,
-        });
-
-        if (response.ok && !controller.signal.aborted) {
-          const data = await response.json();
-          if (!controller.signal.aborted) setSessionReflection(data.reflection);
-        }
-      } catch (e) {
-        if (e.name !== "AbortError") console.warn("Failed to compute session reflection:", e);
-        // Reflection is nice-to-have, don't break the game
-      }
-    })();
-    return () => controller.abort();
-  }, [gameOver, gameResult, session?.session_id, unifiedExperience]);
-
   // Keyboard arrow navigation — browse through move history
   const [browseIndex, setBrowseIndex] = useState(-1); // -1 = live position
   
@@ -1556,8 +1534,32 @@ const CoachPlay = ({ user }) => {
   }, [session?.move_history?.length, inlineOpening, inlineTrap, setInlineOpening, setInlineTrap]);
 
   const checkActiveSession = async (signal) => {
-    const discoveryRequest = sessionLifecycleRequestRef.current;
+    // Reassigned after a named-session attempt below: resumeSession bumps the
+    // lifecycle counter, and the guards further down compare against it.
+    let discoveryRequest = sessionLifecycleRequestRef.current;
     try {
+      // When the URL names a game, open THAT game — without going through the
+      // discovery list at all. /coach/play/active returns at most the five
+      // newest active sessions (routes/coach_play.py:647-652), and 68 of the
+      // 86 people who have ever played have abandoned active games, so a named
+      // game can sit outside those five. The named game was then "not found"
+      // and the student got the setup screen: on 2026-12-14 a reload with
+      // ?session= during a mid-game freeze threw the game away.
+      //
+      // requireActive keeps the expired-link behaviour: if the game is over or
+      // no longer active, this falls through to the list below.
+      if (
+        sessionFromUrl
+        && !openingFromUrl && !trapFromUrl && !practiceFromUrl && !lessonFromUrl
+      ) {
+        const opened = await resumeSessionRef.current?.(sessionFromUrl, {
+          announce: true, requireActive: true,
+        });
+        if (signal?.aborted) return;
+        if (opened) return;
+        discoveryRequest = sessionLifecycleRequestRef.current;
+      }
+
       const response = await fetch(`${API}/coach/play/active?pwc2=true`, {
         credentials: "include",
         signal,
@@ -1597,11 +1599,12 @@ const CoachPlay = ({ user }) => {
           // A named game that is no longer active means the link has expired.
           // Show the setup screen: dropping the student into some other game
           // is the failure this guard exists to prevent, not a fallback.
-          const namedSession = sessionFromUrl
-            ? data.active_sessions.find((s) => s.session_id === sessionFromUrl)
-            : null;
-          if (sessionFromUrl && !namedSession) return;
-          const activeSession = namedSession || data.active_sessions[0];
+          // A URL that named a game has already had its one chance above, by
+          // id. Reaching here means that game is over or gone, so the list is
+          // not a second chance at it: dropping the student into some other
+          // game is the failure this guard exists to prevent.
+          if (sessionFromUrl) return;
+          const activeSession = data.active_sessions[0];
           // The one genuine resume: the student arrived and an older game
           // was waiting. Every other caller of this is a silent resync.
           await resumeSessionRef.current?.(activeSession.session_id,
@@ -1619,7 +1622,7 @@ const CoachPlay = ({ user }) => {
   // pop "Resumed your game!" too, so a game started seconds earlier announced
   // itself as resumed the first time the tab was re-focused. Default off: a
   // resync is invisible by definition.
-  const resumeSession = async (sessionId, { announce = false } = {}) => {
+  const resumeSession = async (sessionId, { announce = false, requireActive = false } = {}) => {
     sessionLifecycleRequestRef.current += 1;
     const lifecycleRequest = sessionLifecycleRequestRef.current;
     resumeRequestRef.current += 1;
@@ -1633,10 +1636,17 @@ const CoachPlay = ({ user }) => {
       const response = await fetch(`${API}/coach/play/state/${sessionId}`, {
         credentials: "include"
       });
-      if (!ownsRequest()) return;
+      if (!ownsRequest()) return false;
       if (response.ok) {
         const data = await response.json();
-        if (!ownsRequest()) return;
+        if (!ownsRequest()) return false;
+        // `requireActive` is for a game named in the URL: open it only if it
+        // is still a game. An expired link shows the setup screen, which is
+        // what the caller does when this returns false.
+        if (requireActive) {
+          const status = (data.session?.status || "active").toLowerCase();
+          if (status !== "active" || data.game_over) return false;
+        }
         const resumedUnified = data.session?.experience_version === "unified_v1";
         const resumedGameMode = data.session?.game_mode || "coach";
         setSession(data.session);
@@ -1673,13 +1683,22 @@ const CoachPlay = ({ user }) => {
           setEvaluation(data.evaluation);
         }
         
+        // The coach's move, named. The poll that normally arrives with the
+        // reply sets this; a reload never goes through the poll, so without
+        // it the panel said "COACH PLAYED ?" over a real move (tester,
+        // R92/R93 retest, game c29cb389). Same field the poll reads.
+        const resumedCoachMove = data.session.last_coach_move;
+        if (resumedCoachMove?.san || resumedCoachMove?.move) {
+          setLastCoachMoveSan(resumedCoachMove.san || resumedCoachMove.move);
+        }
+
         // Highlight last move
         if (data.session.move_history?.length > 0) {
           const lastMoveData = data.session.move_history[data.session.move_history.length - 1];
           if (lastMoveData.uci) {
             setLastMove([lastMoveData.uci.slice(0, 2), lastMoveData.uci.slice(2, 4)]);
           }
-          
+
           // Legacy sessions recover their legacy message surface. Unified
           // sessions restore the one-panel state directly from the session
           // contract and must never poll the old message pipeline.
@@ -1728,8 +1747,9 @@ const CoachPlay = ({ user }) => {
         else if (!resumedUnified && data.opening_teaching && !data.game_over) {
           const ot = data.opening_teaching;
           const openingKey = ot.opening_key;
-          const openingName = ot.opening_name || (openingKey ? openingKey.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : null);
-          
+          // The server's name, or none — see the other call of this below.
+          const openingName = ot.opening_name || null;
+
           // Set trap suggestion if available
           if (ot.suggested_trap) {
             setInlineTrap({
@@ -1766,9 +1786,12 @@ const CoachPlay = ({ user }) => {
             body: JSON.stringify({ session_id: sessionId, event: "resumed" }),
           }).catch(() => {});
         }
+        return true;
       }
+      return false;
     } catch (error) {
       if (ownsRequest()) console.error("Error resuming session:", error);
+      return false;
     }
   };
 
@@ -2032,6 +2055,12 @@ const CoachPlay = ({ user }) => {
       if (geometryFocusFromUrl) {
         requestBody.geometry_focus = geometryFocusFromUrl;
       }
+      if (homeLessonFromUrl) {
+        requestBody.home_lesson = homeLessonFromUrl;
+      }
+      if (applyFromUrl) {
+        requestBody.day_task = applyFromUrl;
+      }
       
       // If in practice mode, use custom starting position
       if (practiceMode && practicePosition?.fen) {
@@ -2130,7 +2159,7 @@ const CoachPlay = ({ user }) => {
 
       // Add gameMode to URL so we can verify it without asking
       console.log("[CoachPlay] URL update: gameMode=", effectiveGameMode, "sessionId=", data.session?.session_id);
-      const newUrl = `/play-with-coach-2?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}`;
+      const newUrl = `/play-with-coach-2?mode=${effectiveGameMode}&session=${data.session?.session_id || 'unknown'}${fromMyCoach ? '&from=my-coach' : ''}`;
       console.log("[CoachPlay] Setting URL to:", newUrl);
       window.history.replaceState({ gameMode: effectiveGameMode, sessionId: data.session?.session_id }, '', newUrl);
 
@@ -2216,8 +2245,11 @@ const CoachPlay = ({ user }) => {
             if (moveCount >= 2 && stateData.opening_teaching) {
               const ot = stateData.opening_teaching;
               const openingKey = ot.opening_key;
-              const openingName = ot.opening_name || (openingKey ? openingKey.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : null);
-              
+              // The server's name, or none. Title-casing the key produced
+              // "Italian Game Black" on the screen of a student playing
+              // White (report_2026-12-14); a key is not a name.
+              const openingName = ot.opening_name || null;
+
               // Set trap suggestion if available (prioritize trap over opening)
               if (ot.suggested_trap) {
                 setInlineTrap({
@@ -3039,6 +3071,10 @@ const CoachPlay = ({ user }) => {
       // Read body once to avoid "body stream already read" errors
       const data = await response.json();
       if (!ownsSession()) return false;
+      if (data.coach_moving) {
+        waitForTheCoachAgain(sessionId, data);
+        return false;
+      }
       if (!response.ok) {
         toast.error(data.detail || "Invalid move");
         return false;
@@ -3211,6 +3247,22 @@ const CoachPlay = ({ user }) => {
   }, []);
   
   // Poll for coach's move and messages
+  // The coach still owes its reply to the last move: a deploy can kill the task
+  // that makes it (tester, 2026-12-14, game 40f8b01f). The server has restarted
+  // it and answered `coach_moving`; the move just tried was NOT played. Go back
+  // to waiting instead of handing the student a board where nothing they play
+  // counts.
+  const waitForTheCoachAgain = (sessionId, data) => {
+    if (data.current_fen) setCurrentFen(data.current_fen);
+    setIsPlayerTurn(false);
+    setIsCoachThinking(false);
+    setLoadingFeedback(false);
+    setCoachThinking(true);
+    setThinkingMessage(THINKING_MESSAGES[Math.floor(Math.random() * THINKING_MESSAGES.length)]);
+    toast.info(data.detail || "Your coach is still choosing a move. One moment.");
+    pollForCoachResponse(sessionId);
+  };
+
   const pollForCoachResponse = (expectedSessionId) => {
     if (!expectedSessionId || currentSessionIdRef.current !== expectedSessionId) return;
     invalidateCoachResponsePoll();
@@ -3234,6 +3286,10 @@ const CoachPlay = ({ user }) => {
     const maxAttempts = 48;
     let attempts = 0;
     let inFlight = false;
+    // After the first minute: one look every 2 s, and a fresh check of whether the
+    // coach still owes the move every 21 looks.
+    const SLOW_POLL_FROM = 27;
+    let toldStillWaiting = false;
     const ownsPoll = () => (
       !controller.signal.aborted &&
       generation === coachResponsePollGenerationRef.current &&
@@ -3265,8 +3321,9 @@ const CoachPlay = ({ user }) => {
             signal: controller.signal,
           });
           if (!ownsPoll()) return;
+          let lastData = null;
           if (lastCheck.ok) {
-            const lastData = await lastCheck.json();
+            lastData = await lastCheck.json();
             if (!ownsPoll()) return;
             if (lastData.game_over || lastData.session?.status === "completed") {
               setGameOver(true);
@@ -3292,6 +3349,21 @@ const CoachPlay = ({ user }) => {
             }
           }
           if (!ownsPoll()) return;
+          // Never hand the board back while the coach still owes its reply:
+          // every move would land on the coach's turn and be refused. Reading
+          // /state is also what restarts a reply a deploy killed. Keep waiting.
+          const coachStillOwes = lastCheck.ok
+            ? Boolean(lastData?.session?.coach_move_pending) && lastData?.is_player_turn !== true
+            : lastCheck.status >= 500;
+          if (coachStillOwes) {
+            if (!toldStillWaiting) {
+              toldStillWaiting = true;
+              toast.info("Your coach is taking longer than usual. Still waiting for the reply.");
+            }
+            attempts = SLOW_POLL_FROM;
+            scheduleNext(poll);
+            return;
+          }
           setCoachThinking(false);
           setIsCoachThinking(false);
           setLoadingFeedback(false);
@@ -3628,6 +3700,10 @@ const CoachPlay = ({ user }) => {
 
       const data = await confirmResponse.json();
       if (!ownsSession()) return;
+      if (data.coach_moving) {
+        waitForTheCoachAgain(sessionId, data);
+        return;
+      }
       
       if (!confirmResponse.ok) {
         toast.error(data.detail || "Move failed");
@@ -3745,6 +3821,10 @@ const CoachPlay = ({ user }) => {
       });
       const data = await response.json();
       if (!ownsSession()) return false;
+      if (data.coach_moving) {
+        waitForTheCoachAgain(sessionId, data);
+        return false;
+      }
       if (!response.ok || data.success === false) {
         toast.error(data.detail || data.message || "Move failed. Try another move.");
         setCurrentFen(flowPendingMove?.fenBefore || currentFen);
@@ -4372,7 +4452,6 @@ const CoachPlay = ({ user }) => {
     setGameStarted(false);
     setGameOver(false);
     setGameResult(null);
-    setSessionReflection(null);
     setSummary(null);
     setCprResult(null);
     setPlayerIdentity(null);
@@ -4914,6 +4993,7 @@ const CoachPlay = ({ user }) => {
           />
         ) : (
         <CoachPlaySidebar
+          user={user}
           session={session}
           practiceVerdict={practiceVerdict}
           practiceObjective={practiceMode ? practicePosition : null}
@@ -5064,18 +5144,6 @@ const CoachPlay = ({ user }) => {
         />
       )}
 
-      {/* Session Goal Reflection Card (Phase 1, 2026-07-09) */}
-      {!unifiedExperience && sessionReflection && (
-        <SessionReflectionCard
-          sessionId={session?.session_id}
-          reflection={sessionReflection}
-          onClose={() => {
-            setSessionReflection(null);
-            setGameResult(null);
-            setGameOver(false);
-          }}
-        />
-      )}
     </Layout>
   );
 };

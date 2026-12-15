@@ -97,9 +97,19 @@ def _session_facts(session: Mapping[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+# A Yes/No question is about the idea its catalogue row names.
+_NOTICE_IDEA = {"CG-08-01": "fork", "CG-09-01": "mate_patterns", "CG-08-25": "piece_safety"}
+
+
 def _probe_idea(item) -> Optional[str]:
-    return {"concept_discrimination": "fork", "opponent_reply": "opponent_reply",
-            "board_move": "threat_response"}.get(getattr(item, "task", None))
+    task = getattr(item, "task", None)
+    if task == "concept_discrimination":
+        for row in getattr(item, "row_ids", ()) or ():
+            if row in _NOTICE_IDEA:
+                return _NOTICE_IDEA[row]
+        return None
+    return {"opponent_reply": "opponent_reply",
+            "board_move": "threat_response"}.get(task)
 
 
 def _level_of(rating: Any) -> Optional[str]:

@@ -200,6 +200,29 @@ def _quick_eval_warm_sync(fen_before: str, move_san: str, user_color: str, depth
             "cp_loss": cp_loss, "pv_after_played": pv_after_played, "pv_after_best": pv_after_best}
 
 
+def player_notation(fen_before: str, stored_move: str) -> str:
+    """The move written the way a player writes it.
+
+    A coach session stores the move in engine notation -- "d2d4", "e1g1".
+    python-chess reads that as SAN without complaining, so nothing ever
+    failed and the string travelled unchanged to the student's card, which
+    read "YOUR MOVE d2d4" beside "Best: d4". It also meant the card could
+    not tell that the move played WAS the best move, because "d2d4" never
+    equals "d4".
+
+    Returns the stored string unchanged when the position cannot be read,
+    so a caption is never lost over a question of notation.
+    """
+    for read in (lambda b: b.parse_san(stored_move),
+                 lambda b: chess.Move.from_uci(stored_move)):
+        try:
+            board = chess.Board(fen_before)
+            return board.san(read(board))
+        except Exception:
+            continue
+    return stored_move
+
+
 async def quick_stockfish_eval(fen_before: str, move_san: str, user_color: str, depth: int = 12) -> dict:
     """
     Quick Stockfish evaluation for a move. Returns best_move, eval_before, eval_after, cp_loss.
@@ -915,17 +938,28 @@ async def generate_move_coaching(
     board_after = board_before.copy()
     board_after.push(move)
 
-    # Determine severity
+    # Determine severity.
+    #
+    # The same ladder the badge uses, not a second one. This read its own
+    # fixed ladder (<30 good, <100 inaccuracy, <250 mistake) while the card's
+    # badge asked quality_for_loss, which knows the student's band. Measured
+    # 2026-12-14 over 14 cp values: the two disagreed for at least one band at
+    # 13 of them. The tester read "Inaccuracy" on the badge and "This was a
+    # mistake" underneath it, which is cp_loss 100-130 for an 800.
+    #
+    # One consequence, approved: R18 has no inaccuracy variants, so a move the
+    # band calls an inaccuracy now gets no Socratic words rather than words
+    # that contradict the badge.
     if not is_user_move:
         severity = "context"
-    elif cp_loss < 30:
-        severity = "good"
-    elif cp_loss < 100:
-        severity = "inaccuracy"
-    elif cp_loss < 250:
-        severity = "mistake"
     else:
-        severity = "blunder"
+        from services.realtime_coaching_feedback import quality_for_loss
+        # max(0, ...) because quality_for_loss reads its argument as a loss
+        # whatever its sign (-abs). A move that GAINED score arrives here as a
+        # negative cp_loss and must not come back graded as a loss of the same
+        # size -- the old ladder called anything under 30 good, negatives
+        # included.
+        severity = quality_for_loss(max(0, cp_loss or 0), int(user_rating or 1200))
 
     # Override: known opening book moves should not be flagged
     if is_user_move and severity in ("inaccuracy", "mistake") and phase == "opening":
@@ -1272,16 +1306,19 @@ async def generate_move_coaching(
         mate_confirmed = True
         try:
             from services.threat_verifier import (
-                _get_singleton_engine,
+                verifier_engine,
                 position_allows_forced_mate,
             )
-            engine = _get_singleton_engine()
-            if engine is not None:
-                mate_confirmed = position_allows_forced_mate(
-                    fen_after_played_move=board_after.fen(),
-                    losing_side=board_before.turn,
-                    engine=engine,
-                )
+            # Borrowed for this check and handed straight back. It used to be a
+            # module-level singleton this path drove concurrently with every
+            # other student's card; see verifier_engine's docstring.
+            with verifier_engine() as engine:
+                if engine is not None:
+                    mate_confirmed = position_allows_forced_mate(
+                        fen_after_played_move=board_after.fen(),
+                        losing_side=board_before.turn,
+                        engine=engine,
+                    )
         except Exception as exc:
             logger.debug(f"[V5] mate verifier skipped: {exc}")
 

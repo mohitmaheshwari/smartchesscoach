@@ -43,3 +43,20 @@ def _clear_coaching_facts_cache():
     clear_facts_cache()
     yield
     clear_facts_cache()
+
+
+@pytest.fixture(autouse=True)
+def _practice_grading_without_an_engine(monkeypatch):
+    """Practice grading asks an engine whether a move outside the stored answers
+    is just as good (verified_puzzle_runtime._as_good_as_the_answer). Whether a
+    test passes must not depend on Stockfish being installed, so every test
+    grades from the stored answers alone. A test that wants the engine's
+    answer patches the function itself."""
+    try:
+        from services import verified_puzzle_runtime
+    except Exception:                                      # noqa: BLE001
+        yield
+        return
+    monkeypatch.setattr(verified_puzzle_runtime, "_as_good_as_the_answer",
+                        lambda *args, **kwargs: False)
+    yield

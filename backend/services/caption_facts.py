@@ -988,6 +988,7 @@ _OPENING_MAX_MOVE_MID_PIECES = 15   # if piece_count >= 24
 # universally reusable. Renderers consume the booleans, not the threshold.
 EVAL_WINNING_THRESHOLD_CP = 200    # user_is_winning when user_eval_after >= +200cp
 EVAL_LOSING_THRESHOLD_CP = -200    # user_is_losing  when user_eval_after <= -200cp
+WALKED_INTO_MATE_CP = 3000         # an eval this far down is a mate (services/severity.MATE_SENTINEL_CP)
 
 # Exchange loss threshold — for is_exchange_losing flag (Phase 2).
 # A move whose SEE loses more than this counts as a material-losing
@@ -998,6 +999,35 @@ EXCHANGE_LOSS_THRESHOLD_CP = 50
 # ────────────────────────────────────────────────────────────────────
 # Helpers (private — no chess judgment, just data)
 # ────────────────────────────────────────────────────────────────────
+
+
+def _fork_wins(board: "chess.Board", move: "chess.Move",
+               board_before: "chess.Board" = None, played: "chess.Move" = None,
+               line: Optional[List[str]] = None, targets: Optional[List[str]] = None) -> bool:
+    """The stored reply is a fork that wins material: the fork prover shows it
+    wins whatever the answer (position_reasons.is_proved_fork), or the stored
+    line really loses one of the forked pieces (line_balance.lost_or_not).
+    `board` is after the move played; `line` is the stored line after it."""
+    from services.line_balance import LOST, lost_or_not
+    from services.position_reasons import is_proved_fork
+
+    try:
+        if is_proved_fork(board, move):
+            return True
+        if board_before is None or played is None or not line or not targets:
+            return False
+        moves = [board_before.san(played), *[str(s) for s in line]]
+        squares = {chess.parse_square(sq) for sq in targets}
+        walk = board_before.copy(stack=False)
+        for i, san in enumerate(moves):
+            step = walk.parse_san(san)
+            if i % 2 == 1 and step.to_square in squares and walk.piece_at(step.to_square) is not None:
+                return lost_or_not(board_before.fen(), moves, i)[0] == LOST
+            walk.push(step)
+    except Exception:
+        return False
+    return False
+
 
 def _normalize_san(san: str) -> str:
     """Strip annotation suffixes (!, ?, +, #) so equality comparisons work."""
@@ -10604,6 +10634,35 @@ def forked_pair(board_after: chess.Board, square: int):
     return (hits[0][1], hits[0][2]), (hits[1][1], hits[1][2])
 
 
+def everything_it_hits(board_after: chess.Board, square: int):
+    """Every enemy piece the piece on `square` hits that a fork is about:
+    the king, and anything worth a knight or more. [(name, square), ...],
+    the king first, then the most valuable. None when fewer than two.
+
+    forked_pair names two and leaves the king to the check, so a knight
+    that checks the king on g1 and hits the queen on d4 and the rook on e1
+    came out as "checks your king and attacks your rook" on the card and
+    "forks the queen and the rook" on the step below it (tester,
+    2026-12-14, 0c5081ef move 24). A player should read every piece once.
+    """
+    piece = board_after.piece_at(square)
+    if piece is None:
+        return None
+    hits = []
+    for target in board_after.attacks(square):
+        found = board_after.piece_at(target)
+        if found is None or found.color == piece.color:
+            continue
+        value = 10_000 if found.piece_type == chess.KING else PIECE_VALUE_CP.get(found.piece_type, 0)
+        if value < PIECE_VALUE_CP[chess.KNIGHT]:
+            continue
+        hits.append((value, PIECE_TYPE_NAMES.get(found.piece_type, "piece"), chess.square_name(target)))
+    if len(hits) < 2:
+        return None
+    hits.sort(key=lambda h: -h[0])
+    return [(name, sq) for _, name, sq in hits]
+
+
 def _line_fork_payoff(
     board: chess.Board, move: chess.Move, line: Optional[Sequence[str]]
 ):
@@ -12194,8 +12253,15 @@ def extract_facts(
                                 name = PIECE_TYPE_NAMES.get(pc.piece_type, "piece")
                                 _targets.append((name, chess.SQUARE_NAMES[sq], val))
                 # Need 2+ targets to be a fork. Sort by value desc so
-                # the more impressive target is named first.
-                if len(_targets) >= 2:
+                # the more impressive target is named first. Two pieces
+                # attacked is not yet a fork: the card names one only when
+                # the fork prover shows it wins material whatever they
+                # reply (position_reasons.is_proved_fork). 5a26ab68: "Bd3
+                # allows Nc5 forking your queen on a4 and bishop on d3",
+                # and the stored line goes Nc5 Qc2, guarding the bishop.
+                if len(_targets) >= 2 and _fork_wins(
+                        board_after, opp_mv, board_before, played_move,
+                        list(pv_after_played or []), [t[1] for t in _targets if t[0] != "king"]):
                     _targets.sort(key=lambda t: -t[2])
                     opp_reply_creates_fork = True
                     fork_target_1 = _targets[0][0]
@@ -12502,6 +12568,16 @@ def extract_facts(
         and user_eval_before <= EVAL_LOSING_THRESHOLD_CP
         and user_eval_after <= EVAL_LOSING_THRESHOLD_CP
     )
+    # The move let a forced mate in that was not there before. A card on it
+    # must never say "doesn't change much here", however lost the game was
+    # (88fa1cf8 44.Ra4, mate in 13: the card read exactly that). The same
+    # walked-into-mate test grades the move (services/severity.py).
+    walked_into_mate = (
+        user_eval_before is not None
+        and user_eval_after is not None
+        and user_eval_after <= -WALKED_INTO_MATE_CP
+        and user_eval_before > -WALKED_INTO_MATE_CP
+    )
 
     # ── Move-history facts ─────────────────────────────────────────────
     move_index = len(move_history_san)  # 0-based ply index of the played move
@@ -12710,6 +12786,7 @@ def extract_facts(
         # GAME-STATE FLAGS (purely eval-derived)
         "user_is_winning": user_is_winning,
         "user_is_losing": user_is_losing,
+        "walked_into_mate": walked_into_mate,
 
         # SESSION CONTEXT (not chess truth — caller-supplied). Optional;
         # rules with perspective-specific voicing read this to flip "you"

@@ -3,7 +3,11 @@
  *
  * 25-puzzle diagnostic that measures chess understanding, not engine-move compliance.
  * Grading: consequence-based (UNDERSTOOD/PARTIAL/MISSING based on move outcome).
- * UI: concept progress chips + per-puzzle verdict + results breakdown per-concept.
+ * UI: the first lesson's look (/welcome, components/firstLesson/Stage): the
+ * question, the board, the coach's one-line reply after every answer, and the
+ * student moves on when ready. After a miss the board shows their move in grey
+ * and the right move in green; both the move and the line come from the
+ * server (frozen engine grades and board facts), never from an LLM.
  *
  * Spec: docs/diagnostic_v2_scope.md
  */
@@ -14,16 +18,35 @@ import { Chess } from "chess.js";
 import { API } from "@/App";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
 import LichessBoard from "@/components/LichessBoard";
-import ChessLoader from "@/components/ChessLoader";
-import Layout from "@/components/Layout";
-import { Button } from "@/components/ui/button";
-import { ArrowRight, CheckCircle2, AlertCircle, TrendingUp } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import Stage from "@/components/firstLesson/Stage";
+
+const pair = (uci) => (uci && uci.length >= 4 ? [uci.slice(0, 2), uci.slice(2, 4)] : null);
+
+/** The right move's squares: the server's UCI, or its SAN read on the board. */
+function rightSquares(fen, uci, san) {
+  if (pair(uci)) return pair(uci);
+  if (!san) return null;
+  try {
+    const m = new Chess(fen).move(san);
+    return m ? [m.from, m.to] : null;
+  } catch {
+    return null;
+  }
+}
+
+const HEAD = {
+  UNDERSTOOD: "That’s it.",
+  PARTIAL: "You found part of it.",
+  UNGRADED: "I’m not sure about that one.",
+  MISSING: "Not quite. Here’s the move.",
+};
 
 const DiagnosticPuzzles = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // Nothing went wrong: there are just no positions at this level yet.
+  const [notice, setNotice] = useState(null);
   const [puzzle, setPuzzle] = useState(null);
   // The answer used to appear and then the board swapped 2s later with no
   // way to move on sooner. The payload is parked here so the reveal can be
@@ -36,10 +59,14 @@ const DiagnosticPuzzles = () => {
   const pendingNextRef = useRef(null);
   const advanceTimerRef = useRef(null);
   const [puzzleNumber, setPuzzleNumber] = useState(1);
-  const [verdict, setVerdict] = useState(null); // {verdict, explanation, cp_loss, concept_progress}
+  const [verdict, setVerdict] = useState(null); // {verdict, why, mine, right}
   const [diagnosis, setDiagnosis] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [conceptProgress, setConceptProgress] = useState({}); // per-concept verdicts
+  // Which idea of how many (v2 only); null when the server does not say.
+  const [ideas, setIdeas] = useState(null);
+  // When this position appeared, so the answer is saved with how long it took.
+  const shownAtRef = useRef(Date.now());
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   // The unmount cleanup below closes over its first render, so it needs a ref
   // rather than the state value to know whether a diagnosis already exists.
@@ -87,7 +114,7 @@ const DiagnosticPuzzles = () => {
           return;
         }
         if (data.status === "no_pool") {
-          setError(data.message || "No puzzles available yet.");
+          setNotice(data.message || "There are no positions at your level yet.");
           setLoading(false);
           return;
         }
@@ -102,6 +129,7 @@ const DiagnosticPuzzles = () => {
           }
           setPuzzle(data.puzzle);
           setPuzzleNumber(data.current_index || 1);
+          if (data.concepts_total) setIdeas({ number: data.concept_number || 1, total: data.concepts_total });
           setLoading(false);
           return;
         }
@@ -234,6 +262,9 @@ const DiagnosticPuzzles = () => {
     } else {
       setPuzzle(pending.data.puzzle);
       setPuzzleNumber((n) => pending.data.current_index || pending.data.puzzle_number || n);
+      if (pending.data.concepts_total) {
+        setIdeas({ number: pending.data.concept_number || 1, total: pending.data.concepts_total });
+      }
     }
     setVerdict(null);
     setPlayedFen(null);
@@ -244,6 +275,7 @@ const DiagnosticPuzzles = () => {
   useEffect(() => () => {
     if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
   }, []);
+  useEffect(() => { shownAtRef.current = Date.now(); }, [puzzle]);
 
   const handleMove = async (moveData) => {
     if (!puzzle || submitting) return;
@@ -264,6 +296,7 @@ const DiagnosticPuzzles = () => {
         body: JSON.stringify({
           puzzle_id: puzzle.puzzle_id,
           user_move_san: san,
+          elapsed_s: Math.round((Date.now() - shownAtRef.current) / 100) / 10,
         }),
       });
       if (!res.ok) {
@@ -308,9 +341,13 @@ const DiagnosticPuzzles = () => {
         // The older question set answers with is_correct, not a verdict.
         verdict: data.verdict || (data.is_correct === true ? "UNDERSTOOD"
           : data.is_correct === false ? "MISSING" : "UNGRADED"),
-        explanation: data.explanation
-          || (data.is_correct === false && data.best_move_san
-            ? `The move was ${data.best_move_san}.` : null),
+        // The line under the move: only what a check proved on this board
+        // (server: proved_reason). Nothing proved, nothing said.
+        why: data.why_right || null,
+        // Drawn on the board when they differ: theirs in grey, the engine's
+        // in green. A different good move is welcomed and shown the same way.
+        mine: [played.from, played.to],
+        right: rightSquares(puzzle.fen, data.best_move_uci, data.best_move_san),
       });
 
       // Update concept progress
@@ -320,15 +357,16 @@ const DiagnosticPuzzles = () => {
 
       if (data.status === "complete") {
         track(ANALYTICS_EVENTS.DIAGNOSTIC_COMPLETED, { exited_early: false, puzzle_count: puzzleNumber });
-        // Hold the verdict, then reveal the diagnosis.
+        // Hold the verdict until they have read it, then the diagnosis.
         pendingNextRef.current = { type: "complete", data };
-        advanceTimerRef.current = setTimeout(applyPending, 2400);
+        setSubmitting(false);
         return;
       }
 
-      // Move to the next puzzle after the reveal, or as soon as they ask.
+      // The next position comes when they ask for it: reading speed is not
+      // uniform, and a reply that disappears on a timer is not a reply.
       pendingNextRef.current = { type: "next", data };
-      advanceTimerRef.current = setTimeout(applyPending, 2400);
+      setSubmitting(false);
     } catch (e) {
       setError("Network error submitting your answer.");
       setSubmitting(false);
@@ -356,32 +394,43 @@ const DiagnosticPuzzles = () => {
     navigate("/home");
   };
 
+  const finishEarly = () => {
+    track(ANALYTICS_EVENTS.DIAGNOSTIC_EXIT_INTENT_SHOWN, { puzzle_number: puzzleNumber });
+    setShowExitConfirm(true);
+  };
+
   // ──────────────────────────────────────────────────────────────
-  // Loading state
+  // Loading, error and "between positions" states
   // ──────────────────────────────────────────────────────────────
-  if (loading) {
+  if (notice) {
     return (
-      <Layout>
-        <div className="min-h-[60vh] flex flex-col items-center justify-center">
-          <ChessLoader label="Choosing a few positions that will help me understand you." />
+      <Stage key="diag-notice" title="Let’s start from your games instead." lead={notice} testId="diagnostic-notice">
+        <div className="fl-actions">
+          <button type="button" className="fl-btn" onClick={() => navigate("/home")}>
+            Continue to home
+          </button>
         </div>
-      </Layout>
+      </Stage>
     );
   }
 
-  // ──────────────────────────────────────────────────────────────
-  // Error state
-  // ──────────────────────────────────────────────────────────────
+  if (loading || (!error && !diagnosis && !puzzle)) {
+    return (
+      <Stage key="diag-loading" title="Choosing a few positions for you." testId="diagnostic-loading">
+        <p className="fl-note">This takes a moment.</p>
+      </Stage>
+    );
+  }
+
   if (error) {
     return (
-      <Layout>
-        <div className="min-h-[60vh] flex flex-col items-center justify-center px-6 max-w-md mx-auto text-center">
-          <p className="text-sm text-foreground/85">{error}</p>
-          <Button className="mt-6" onClick={() => navigate("/home")}>
+      <Stage key="diag-error" title="Something went wrong on my side." lead={error} testId="diagnostic-error">
+        <div className="fl-actions">
+          <button type="button" className="fl-btn" onClick={() => navigate("/home")}>
             Continue to home
-          </Button>
+          </button>
         </div>
-      </Layout>
+      </Stage>
     );
   }
 
@@ -405,128 +454,86 @@ const DiagnosticPuzzles = () => {
     };
 
     return (
-      <Layout>
-        <div className="experience-page experience-diagnostic-page cg-page max-w-3xl">
-          <div className="cg-hero mb-8">
-            <p className="cg-eyebrow">
-              {hasReadout ? "I’ve seen enough to begin" : "Thanks for playing those through"}
-            </p>
-            <h1 className="cg-title">
-              {hasReadout
-                ? "Here’s what I understand about your chess."
-                : "I need a little more before I can read your chess."}
-            </h1>
-            {/* A floor stop is a finished diagnostic, not a failed one. It
-                says so plainly, because the alternative reading -- "it gave
-                up on me" -- is the one a player arrives at unaided. */}
-            {floorStop && (
-              <p className="text-sm text-muted-foreground mb-3">
-                I stopped early. I have what I need: we start from the
-                fundamentals, and that is a normal place to start.
-              </p>
-            )}
-            <p className="cg-lede">
-              {summary ||
-                (hasReadout
-                  ? ""
-                  : "Those positions were not enough for me to say something honest about how you play. Play a game with me and I will build it from your own moves.")}
-            </p>
-            {rating_estimate?.low && rating_estimate?.high && (
-              <p className="text-sm text-muted-foreground mt-3">
-                From what I saw, you are playing somewhere around{" "}
-                <span className="text-foreground font-medium">
-                  {rating_estimate.low}–{rating_estimate.high}
-                </span>
-                . It is a starting read, not a verdict.
-              </p>
-            )}
-          </div>
+      <Stage
+        key="diag-result"
+        eyebrow={hasReadout ? "I’ve seen enough to begin" : "Thanks for playing those through"}
+        title={hasReadout
+          ? "Here’s what I understand about your chess."
+          : "I need a little more before I can read your chess."}
+        testId="diagnostic-result"
+      >
+        {/* A floor stop is a finished diagnostic, not a failed one. It says
+            so plainly, because the alternative reading -- "it gave up on
+            me" -- is the one a player arrives at unaided. */}
+        {floorStop && (
+          <p className="fl-note">
+            I stopped early. I have what I need: we start from the
+            fundamentals, and that is a normal place to start.
+          </p>
+        )}
+        <p className="fl-lead">
+          {summary ||
+            (hasReadout
+              ? ""
+              : "Those positions were not enough for me to say something honest about how you play. Play a game with me and I will build it from your own moves.")}
+        </p>
+        {rating_estimate?.low && rating_estimate?.high && (
+          <p className="fl-note">
+            From what I saw, you are playing somewhere around{" "}
+            {rating_estimate.low}–{rating_estimate.high}. It is a starting read, not a verdict.
+          </p>
+        )}
 
-          {/* Per-concept breakdown */}
-          {hasReadout && (
-          <div className="space-y-3 mb-8">
-            <p className="cg-eyebrow mb-3">
-              What we’ll build on
-            </p>
+        {hasReadout && (
+          <ul className="fl-ideas" aria-label="What we’ll build on">
             {sortedConcepts.map(([key, concept]) => (
-              <div
-                key={key}
-                className="cg-panel !p-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1">
-                    <div className="flex items-start justify-between gap-4">
-                      <span className="text-sm font-medium text-foreground">
-                        {concept.display_name || key.replace(/_/g, " ")}
-                      </span>
-                      <span className="text-xs text-muted-foreground text-right">
-                        {levelLabel[concept.level]}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <li key={key}>
+                <span>{concept.display_name || key.replace(/_/g, " ")}</span>
+                <span className="fl-ideas-level">{levelLabel[concept.level]}</span>
+              </li>
             ))}
-          </div>
-          )}
+          </ul>
+        )}
 
-          {next && (
-            <div className="cg-coach-card mb-8" data-testid="diagnostic-next">
-              <div className="flex items-start gap-3">
-                <TrendingUp className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-[11px] uppercase tracking-[0.22em] font-semibold text-amber-700 mb-1">
-                    {next.kind === "lesson" ? "Where we’ll start" : "What’s next"}
-                  </p>
-                  <p className="text-[13px] text-foreground leading-snug">
-                    <span className="font-medium">{next.name}.</span> {next.say}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-col sm:flex-row gap-3">
-            <Button
-              variant="default"
-              className="cg-primary-action sm:flex-1"
-              onClick={() => {
-                track(ANALYTICS_EVENTS.DIAGNOSTIC_TRAINING_STARTED, { headline_gap: headline_gap || null });
-                if (next?.practice_href) navigate(next.practice_href);
-                else if (!hasReadout) navigate("/play-with-coach");
-                else navigate("/training");
-              }}
-              data-testid="diagnostic-start-training"
-            >
-              {hasReadout ? "Start with your coach" : "Play a game with me"}
-              <ArrowRight className="w-4 h-4 ml-1.5" />
-            </Button>
-            <Button
-              variant="outline"
-              className="sm:flex-1"
-              onClick={() => navigate("/home")}
-              data-testid="diagnostic-continue-home"
-            >
-              Take me home
-            </Button>
+        {next && (
+          <div className="fl-goal" data-testid="diagnostic-next">
+            <p className="fl-note fl-eyebrow">
+              {next.kind === "lesson" ? "Where we’ll start" : "What’s next"}
+            </p>
+            <p><strong>{next.name}.</strong> {next.say}</p>
           </div>
+        )}
+
+        <div className="fl-actions">
+          <button
+            type="button"
+            className="fl-btn"
+            onClick={() => {
+              track(ANALYTICS_EVENTS.DIAGNOSTIC_TRAINING_STARTED, { headline_gap: headline_gap || null });
+              if (next?.practice_href) navigate(next.practice_href);
+              else if (!hasReadout) navigate("/play-with-coach");
+              else navigate("/training");
+            }}
+            data-testid="diagnostic-start-training"
+          >
+            {hasReadout ? "Start with your coach" : "Play a game with me"}
+          </button>
+          <button
+            type="button"
+            className="fl-btn fl-btn-ghost"
+            onClick={() => navigate("/home")}
+            data-testid="diagnostic-continue-home"
+          >
+            Take me home
+          </button>
         </div>
-      </Layout>
+      </Stage>
     );
   }
 
   // ──────────────────────────────────────────────────────────────
   // Puzzle screen (during diagnostic)
   // ──────────────────────────────────────────────────────────────
-  if (!puzzle) {
-    return (
-      <Layout>
-        <div className="min-h-[60vh] flex items-center justify-center">
-          <ChessLoader />
-        </div>
-      </Layout>
-    );
-  }
 
   // Whose move it is, taken from the position itself. The server states it,
   // but the board must never be able to contradict the board: a missing field
@@ -543,207 +550,114 @@ const DiagnosticPuzzles = () => {
   const orientation =
     (puzzle.user_color || sideToMove || "white") === "black" ? "black" : "white";
 
+  // After an answer the board goes back to the position asked, with their
+  // move in grey and the right one in green, so the two can be compared.
+  const arrows = [];
+  if (verdict) {
+    const same = verdict.right && verdict.mine
+      && verdict.right[0] === verdict.mine[0] && verdict.right[1] === verdict.mine[1];
+    if (verdict.right && !same) {
+      if (verdict.mine) arrows.push([verdict.mine[0], verdict.mine[1], "palegrey"]);
+      arrows.push([verdict.right[0], verdict.right[1], "green"]);
+    }
+  }
+  let head = null;
+  if (verdict) {
+    head = HEAD[verdict.verdict] || HEAD.UNGRADED;
+    if (verdict.verdict === "UNDERSTOOD" && arrows.length) head = "That works too.";
+    // Never promise a move the board does not show.
+    if (verdict.verdict === "MISSING" && !arrows.length) head = "Not quite.";
+  }
+
+  const board = (
+    <div className="fl-board">
+      <LichessBoard
+        key={`${puzzle.puzzle_id || puzzleNumber}-${verdict ? "after" : "before"}`}
+        ref={boardRef}
+        fen={verdict && arrows.length ? puzzle.fen : (playedFen || puzzle.fen)}
+        lastMove={verdict && arrows.length ? null : playedSquares}
+        orientation={orientation}
+        interactive={!verdict && !submitting}
+        viewOnly={!!verdict || submitting}
+        onMove={handleMove}
+        arrows={arrows}
+        vividArrows
+        disableArrows={arrows.length === 0}
+        showCoordinates={false}
+        edgeCoordinates
+      />
+    </div>
+  );
+
+  const youPlay = `You’re playing ${orientation === "black" ? "Black" : "White"}.`;
+
   return (
-    <Layout>
-      <div className="experience-page experience-diagnostic-page cg-page cg-page--wide">
-        {/* Header */}
-        <div className="flex items-baseline justify-between mb-5">
-          <div>
-            <p className="cg-eyebrow !mb-1">
-              {puzzle?.concept_label || "Let me watch how you think"}
-            </p>
-            <h1 className="text-xl font-serif font-medium text-foreground mt-0.5">
-              {puzzle?.question || "What would you play here?"}
-            </h1>
-            {puzzle?.multi_move && puzzle?.total_steps > 1 && (
-              <p className="text-[12px] text-muted-foreground mt-1">
-                Move {puzzle.step} of {puzzle.total_steps}
-              </p>
-            )}
-          </div>
-          <button
-            onClick={() => {
-              track(ANALYTICS_EVENTS.DIAGNOSTIC_EXIT_INTENT_SHOWN, { puzzle_number: puzzleNumber });
-              setShowExitConfirm(true);
-            }}
-            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-            data-testid="diagnostic-skip-btn"
-          >
-            Finish early
-          </button>
+    <>
+      <Stage
+        key={`diag-${puzzle.puzzle_id || puzzleNumber}`}
+        eyebrow={puzzle.concept_label || "Let me watch how you think"}
+        title={puzzle.question || "What would you play here?"}
+        lead={`${youPlay} Make your move on the board.`}
+        aside={board}
+        testId="diagnostic-position"
+        onSkip={finishEarly}
+        skipLabel="Finish for now"
+        skipTestId="diagnostic-skip-btn"
+      >
+        {puzzle.multi_move && puzzle.total_steps > 1 && !verdict && (
+          <p className="fl-note">Move {puzzle.step} of {puzzle.total_steps}</p>
+        )}
+        <div aria-live="polite">
+          {verdict && (
+            <div className="fl-said" data-testid="diagnostic-reply" key={`said-${puzzleNumber}`}>
+              <p className="fl-said-head">{head}</p>
+              {verdict.why && <p data-testid="diagnostic-why">{verdict.why}</p>}
+            </div>
+          )}
         </div>
-
-        {/* Board + side info */}
-        <div className="flex flex-col lg:flex-row gap-6">
-          <div className="flex-1">
-            {/* Keyed on the puzzle so a new position fades in rather than
-                the pieces silently rearranging under the cursor. */}
-            <motion.div
-              key={puzzle.puzzle_id || puzzleNumber}
-              initial={{ opacity: 0, scale: 0.985 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-              className="w-full max-w-[560px] aspect-square mx-auto relative">
-              <LichessBoard
-                ref={boardRef}
-                fen={playedFen || puzzle.fen}
-                lastMove={playedSquares}
-                orientation={orientation}
-                interactive={!verdict && !submitting}
-                viewOnly={!!verdict || submitting}
-                onMove={handleMove}
-              />
-
-              {/* The answer lands where the eyes already are. The sidebar
-                  card still carries the reasoning; this is only the yes/no,
-                  so it reads before the sentence is read. */}
-              <AnimatePresence>
-                {verdict && (
-                  <motion.div
-                    key={`verdict-${puzzleNumber}`}
-                    className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.18 } }}
-                  >
-                    <motion.div
-                      className={`flex items-center gap-2.5 rounded-full px-5 py-3 shadow-lg backdrop-blur-sm border ${
-                        verdict.verdict === "UNDERSTOOD"
-                          ? "bg-emerald-500/95 border-emerald-300 text-white"
-                          : verdict.verdict !== "MISSING"
-                            ? "bg-amber-500/95 border-amber-300 text-white"
-                            : "bg-rose-500/95 border-rose-300 text-white"
-                      }`}
-                      initial={{ scale: 0.6, opacity: 0, y: 8 }}
-                      animate={{ scale: 1, opacity: 1, y: 0 }}
-                      transition={{ type: "spring", stiffness: 420, damping: 24 }}
-                    >
-                      {verdict.verdict === "UNDERSTOOD" ? (
-                        <CheckCircle2 className="w-6 h-6" />
-                      ) : (
-                        <AlertCircle className="w-6 h-6" />
-                      )}
-                      <span className="text-[15px] font-semibold tracking-tight">
-                        {verdict.verdict === "UNDERSTOOD"
-                          ? "Correct"
-                          : verdict.verdict === "PARTIAL"
-                            ? "Partly"
-                            : verdict.verdict === "UNGRADED"
-                              ? "Let’s move on"
-                              : "Not this one"}
-                      </span>
-                    </motion.div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
+        {verdict && (
+          <div className="fl-actions">
+            <button type="button" className="fl-btn" onClick={applyPending} data-testid="diagnostic-next-btn">
+              {pendingNextRef.current?.type === "complete" ? "See what I found" : "Next position"}
+            </button>
           </div>
+        )}
+        <p className="fl-count">
+          {ideas && <span data-testid="diagnostic-progress">Idea {ideas.number} of {ideas.total}</span>}
+          {!verdict && <span>No timer. Play the move you would really play.</span>}
+        </p>
+      </Stage>
 
-          <div className="lg:w-72">
-            {verdict ? (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: 0.12 }}
-                className={`rounded-lg border p-4 ${
-                  verdict.verdict === "UNDERSTOOD"
-                    ? "border-emerald-500/40 bg-emerald-500/5"
-                    : verdict.verdict !== "MISSING"
-                      ? "border-amber-500/40 bg-amber-500/5"
-                      : "border-rose-500/40 bg-rose-500/5"
-                }`}
-              >
-                <div className="flex items-center gap-2 mb-2">
-                  {verdict.verdict === "UNDERSTOOD" ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0" />
-                  ) : verdict.verdict !== "MISSING" ? (
-                    <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-5 h-5 text-rose-500 flex-shrink-0" />
-                  )}
-                  <span
-                    className={`text-sm font-semibold ${
-                      verdict.verdict === "UNDERSTOOD"
-                        ? "text-emerald-600"
-                        : verdict.verdict !== "MISSING"
-                          ? "text-amber-600"
-                          : "text-rose-600"
-                    }`}
-                  >
-                    {verdict.verdict === "UNDERSTOOD"
-                      ? "Yes—that idea works"
-                      : verdict.verdict === "PARTIAL"
-                        ? "You found part of it"
-                        : verdict.verdict === "UNGRADED"
-                          ? "I’m not sure about that one"
-                          : "Let’s look once more"}
-                  </span>
-                </div>
-                <p className="text-[13px] text-foreground leading-snug">
-                  {verdict.explanation}
-                </p>
-                {/* The reveal is 2.4s. Reading speed is not uniform, so it
-                    can be ended early rather than sat through. */}
-                <button
-                  type="button"
-                  onClick={applyPending}
-                  className="mt-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  Next
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            ) : (
-              <div className="rounded-lg border border-border p-4 bg-card">
-                <p className="text-[10.5px] uppercase tracking-[0.22em] font-semibold text-muted-foreground mb-2">
-                  Take your time
-                </p>
-                <p className="text-sm text-foreground/85">
-                  {sideToMove === "black" ? "Black" : "White"} to move.
-                </p>
-                <p className="text-xs text-muted-foreground mt-3 leading-relaxed">
-                  Pick the move you would really play. There is no timer. I’m listening for how you understand the position, not how quickly you answer.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Exit-intent confirmation — explains the cost of stopping early
-          instead of silently discarding the rest of the read. No
-          gamification/guilt language, just what actually happens. */}
+      {/* Exit-intent confirmation: what actually happens, no guilt. */}
       {showExitConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center px-4">
-          <div className="w-full max-w-sm rounded-lg border border-border bg-card p-5 shadow-xl">
-            <h2 className="text-[15px] font-serif font-medium text-foreground mb-2">
-              Finish the diagnostic?
-            </h2>
-            <p className="text-[13px] text-muted-foreground leading-relaxed mb-4">
-              I can already begin a plan from what you’ve shown me. A few more positions will help me distinguish an unfamiliar idea from a simple oversight.
+        <div className="fl fl-dialog-back" role="dialog" aria-modal="true" aria-labelledby="diag-exit-h">
+          <div className="fl-dialog">
+            <h2 className="fl-h" id="diag-exit-h"><span>Finish for now?</span></h2>
+            <p className="fl-note">
+              I can already begin a plan from what you’ve shown me. A few more positions will help me tell an unfamiliar idea from a simple oversight.
             </p>
-            <div className="flex gap-2">
-              <Button
-                variant="default"
-                className="flex-1"
+            <div className="fl-actions">
+              <button
+                type="button"
+                className="fl-btn"
                 onClick={() => setShowExitConfirm(false)}
                 data-testid="diagnostic-exit-cancel"
               >
                 Show me another position
-              </Button>
-              <Button
-                variant="outline"
-                className="flex-1"
+              </button>
+              <button
+                type="button"
+                className="fl-btn fl-btn-ghost"
                 onClick={handleExit}
                 data-testid="diagnostic-exit-confirm"
               >
-                Exit anyway
-              </Button>
+                Finish now
+              </button>
             </div>
           </div>
         </div>
       )}
-    </Layout>
+    </>
   );
 };
 

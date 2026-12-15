@@ -74,7 +74,9 @@ import CoachSession from "@/components/coach/CoachSession";
 import CoachAction from "@/components/Lab/CoachAction";
 import CoachMovePanel from "@/components/coach/CoachMovePanel";
 import CanonicalReviewFocus from "@/components/experience/CanonicalReviewFocus";
+import focusAgreesWith from "@/lib/focusAgreesWith";
 import WatchWithCoach from "@/components/review/WatchWithCoach";
+import FindFirst, { FindResult, findMoment, scrollToReason } from "@/components/review/FindFirst";
 import useIsPhone from "@/hooks/useIsPhone";
 import usePageTwo from "@/pwc2/usePageTwo";
 import useRememberedChoice from "@/hooks/useRememberedChoice";
@@ -387,7 +389,21 @@ const LabV2 = ({ user }) => {
   const initialMoveParam = searchParams.get("move");
   const prescriptionParam = searchParams.get("prescription");
   const resumeParam = searchParams.get("resume");
+  // A link from Home 2 or Progress 2 asks for the new review. Honoured only
+  // for an account that has it, and only once: "Back to the usual review"
+  // still works after it.
+  const askedForNew = searchParams.get("review") === "new";
+  useEffect(() => {
+    if (askedForNew && reviewTwo === true && !wantsNew) setWantsNew(true);
+  }, [askedForNew, reviewTwo]); // eslint-disable-line react-hooks/exhaustive-deps
   const [initialMoveHandled, setInitialMoveHandled] = useState(false);
+  // The daily plan's "Find the better move" row adds find=1: the move is
+  // asked for before the review shows it (components/review/FindFirst).
+  // Without find=1 the page opens exactly as before.
+  const askedToFind = searchParams.get("find") === "1" && !!initialMoveParam;
+  const [findGuess, setFindGuess] = useState(null);
+  // After the guess, a phone scrolls to the card that gives the reason.
+  useEffect(() => (findGuess && isPhone ? scrollToReason() : undefined), [findGuess, isPhone]);
   const [positionObject, setPositionObject] = useState(() => fenToPositionObject(START_FEN));
   const [boardOrientation, setBoardOrientation] = useState("white");
   const [lastMoveSquares, setLastMoveSquares] = useState({});
@@ -1313,6 +1329,8 @@ const LabV2 = ({ user }) => {
   // The new review (Mohit, 2026-12-10): down a phone, side by side on a computer,
   // for the page-2 account. It is a second page, so the review he knows opens
   // until he asks for it, on each of the two.
+  // Find first: until he has guessed, nothing that names the answer shows.
+  const findingFirst = askedToFind && !findGuess && !!findMoment(analysis, initialMoveParam);
   const phoneTwoOffered = reviewTwo === true && viewMode === "decrypt";
   const phoneTwo = phoneTwoOffered && wantsNew;
   const reviewSwitch = phoneTwoOffered && (
@@ -1344,7 +1362,7 @@ const LabV2 = ({ user }) => {
                 </Button>
               );
 
-  const coachWords = (
+  const coachWords = (opening) => (
     <>
           {/* One coach sentence leads; detailed analysis stays behind the game.
               The new phone review opens with its own. */}
@@ -1358,7 +1376,7 @@ const LabV2 = ({ user }) => {
               </p>
             </div>
           )}
-          {coachingContext && (
+          {coachingContext && (!phoneTwo || focusAgreesWith(opening, coachingContext)) && (
             <div className="px-5 pb-4 pt-1 max-w-[900px]">
               <CanonicalReviewFocus
                 context={coachingContext}
@@ -1373,9 +1391,9 @@ const LabV2 = ({ user }) => {
   );
 
   // In the new review the game comes first, so this waits under the move list.
-  const reviewEnd = phoneTwo ? (
+  const reviewEnd = phoneTwo ? (opening) => (
     <div className={isPhone ? "-mx-4 pt-2" : "-mx-5 pt-2"} data-testid="review-end">
-      {coachWords}
+      {coachWords(opening)}
       <div className="flex items-center gap-3 px-5 [&>*]:h-11 [&>*]:flex-1">
         <Button size="sm" variant="outline" onClick={() => { setViewMode("habits"); window.scrollTo(0, 0); }}
                 className="text-xs gap-1.5" data-testid="habits-view-btn">
@@ -1467,14 +1485,25 @@ const LabV2 = ({ user }) => {
             </div>
           </div>
           
-          {coachWords}
+          {!findingFirst && coachWords()}
         </div>
         )}
 
         {/* MAIN CONTENT - Conditional based on viewMode */}
-        {viewMode === "decrypt" ? (
+        {findingFirst ? (
+          <div className="flex-1 overflow-auto">
+            <FindFirst
+              gameId={gameId}
+              analysis={analysis}
+              moveNumber={initialMoveParam}
+              userColor={userColor}
+              onGuessed={(result) => { setFindGuess(result); setViewMode("decrypt"); }}
+            />
+          </div>
+        ) : viewMode === "decrypt" ? (
           /* Game Decryption View - Step-by-step explanations */
           <div className="flex-1 overflow-auto">
+            {askedToFind && findGuess && <FindResult result={findGuess} />}
             <GameDecryptionV5
               key={`${gameId}:${initialMoveParam || "start"}`}
               gameId={gameId}

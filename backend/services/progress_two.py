@@ -51,6 +51,10 @@ WHY_HE_LOSES = {
     "time_management": "your clock ran out while the position was still fine",
 }
 
+# Games played here against the coach. Progress 2 leaves them out; Home's
+# talk reads them (coordinator, 14 Dec), saying it was a game with the coach.
+COACH_PLATFORMS = ("coach", "chessguru")
+
 _GAME = {"_id": 0, "game_id": 1, "result": 1, "user_color": 1, "platform": 1,
          "played_at_utc": 1, "opening": 1}
 _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
@@ -58,7 +62,14 @@ _MOVE = {"_id": 0, "game_id": 1, "ply": 1, "move_number": 1, "color": 1,
          "missed_pattern": 1, "subtype": 1, "severity": 1,
          # The two stored facts a note may quote, both of them the same ones
          # services/progress_student.py counts for this page's numbers.
-         "missed_free_piece": 1, "ignored_opponent_threat": 1}
+         "missed_free_piece": 1, "ignored_opponent_threat": 1,
+         # The board-proved tactics of this move (move_observation_deriver,
+         # v21). Only an ALLOWED forced mate is read from it: a mate longer
+         # than one move cannot be proved by the board alone.
+         "tactic_tags": 1,
+         # His clock on this move (move_observation_deriver v9), so a talk can
+         # offer "I had very little time left" only when it is true.
+         "time_spent_seconds": 1, "time_left_seconds": 1, "time_flag": 1}
 
 _WORST_FIRST = {"critical": 0, "moderate": 1, "minor": 2}
 
@@ -74,6 +85,15 @@ _SAME_AS = {"fork": "missed_tactic", "pin": "missed_tactic", "skewer": "missed_t
 def same_topic(a: Any, b: Any) -> bool:
     one, two = str(a or ""), str(b or "")
     return bool(one) and bool(two) and _SAME_AS.get(one, one) == _SAME_AS.get(two, two)
+
+
+def is_about(one: Mapping[str, Any], topic: Any) -> bool:
+    """Is this moment about the thing just named? A move that allowed mate is
+    about his king, whatever label the detector gave it: "a piece was sitting
+    where it could be taken. Here is one of them" over a mate would be false."""
+    if one.get("mate"):
+        return same_topic("king_safety", topic)
+    return same_topic(one.get("pattern"), topic)
 
 
 def named_topic(page: Mapping[str, Any], evidence: Mapping[str, Any]) -> str:
@@ -112,11 +132,101 @@ def _said(board: chess.Board, move: chess.Move) -> Optional[str]:
 # --------------------------------------------------------------------------
 # one moment: a position out of his game, and the move he played in it
 # --------------------------------------------------------------------------
+def can_be_won(board: chess.Board, square: int) -> bool:
+    """Can the side to move take the piece on `square` and come out ahead?
+
+    Every legal capture on that square is played out, recaptures included
+    (`caption_facts.legal_exchange_gain`), so a king cannot take a guarded
+    piece and a pinned piece cannot take at all. Counting attackers did
+    neither: after Rxf7 in r3r1k1/1p3Rbp/... the only "attacker" of f7 was a
+    king that could not legally take it, and the note said the rook could be
+    taken (Mohit, 13 Dec). Home 2's follow-up reads the same answer.
+    """
+    from services.caption_facts import legal_exchange_gain
+
+    piece = board.piece_at(square)
+    if piece is None or piece.color == board.turn or piece.piece_type == chess.KING:
+        return False
+    try:
+        return legal_exchange_gain(board, square, board.turn) > 0
+    except ValueError:
+        return False
+
+
+_SIDE = {chess.WHITE: "White", chess.BLACK: "Black"}
+_RANK = {0: "1st", 1: "2nd", 2: "3rd", 3: "4th", 4: "5th", 5: "6th", 6: "7th", 7: "8th"}
+
+
+def _line_of(move: chess.Move) -> Optional[str]:
+    """"the e-file" when the mating piece comes straight down a file, "the 1st
+    rank" along a rank, else None (a diagonal or a knight has no plain name)."""
+    if chess.square_file(move.from_square) == chess.square_file(move.to_square):
+        return f"the {chess.FILE_NAMES[chess.square_file(move.to_square)]}-file"
+    if chess.square_rank(move.from_square) == chess.square_rank(move.to_square):
+        return f"the {_RANK[chess.square_rank(move.to_square)]} rank"
+    return None
+
+
+def allowed_mate(row: Mapping[str, Any], board: chess.Board,
+                 played: chess.Move) -> Optional[Dict[str, Any]]:
+    """The checkmate his move let them have, or None.
+
+    Mate in one is read off the board after his move. A longer mate is said
+    only when the stored, board-verified `tactic_tags` carry an ALLOWED
+    forced mate for this move (the engine's reply, proved by
+    services/tactic_tags), and its first move is legal on this board.
+    """
+    from services.mate_lesson import back_rank_seal
+    from services.tactic_opportunity import mate_in_one_moves
+
+    after = board.copy(stack=False)
+    after.push(played)
+    me = board.turn
+    king = after.king(me)
+
+    def boxed(move: chess.Move) -> bool:
+        mated = after.copy(stack=False)
+        mated.push(move)
+        return king is not None and back_rank_seal(mated, move, king, me) >= 2
+
+    mates = mate_in_one_moves(after)
+    if mates:
+        # A back-rank mate is the one with a lesson a student can recognise.
+        move = next((m for m in mates if boxed(m)), mates[0])
+        return {"san": after.san(move).rstrip("+#"), "uci": move.uci(), "in_one": True,
+                "back_rank": boxed(move), "line": _line_of(move), "by": _SIDE[not me]}
+
+    for tag in row.get("tactic_tags") or []:
+        if not isinstance(tag, Mapping) or tag.get("kind") != "allowed":
+            continue
+        if tag.get("motif") not in ("forced_mate", "back_rank_mate"):
+            continue
+        try:
+            move = after.parse_san(str(tag.get("move") or ""))
+        except ValueError:
+            continue
+        return {"san": after.san(move).rstrip("+#"), "uci": move.uci(), "in_one": False,
+                "back_rank": tag.get("motif") == "back_rank_mate",
+                "line": None, "by": _SIDE[not me]}
+    return None
+
+
+def mate_note(mate: Mapping[str, Any]) -> str:
+    """What the student is told under the board, for an 800-1200 player."""
+    if mate.get("in_one") and mate.get("back_rank"):
+        return (f"Here they can mate you on your back rank with {mate['san']}: "
+                "your own pawns box your king in.")
+    if mate.get("in_one"):
+        return f"Here they can checkmate you with {mate['san']}."
+    if mate.get("back_rank"):
+        return (f"From here they can force checkmate on your back rank, "
+                f"starting with {mate['san']}.")
+    return f"From here they can force checkmate, starting with {mate['san']}."
+
+
 def _left_loose(board: chess.Board, played: chess.Move) -> Optional[str]:
     """"knight on e5": the piece he just moved, standing where it can be taken
-    for nothing. None when the board does not show that."""
-    from services.first_steps import is_hanging
-
+    and won. None when the board does not show that."""
     from services.first_steps import VALUE
 
     mine = board.piece_at(played.from_square)
@@ -127,12 +237,25 @@ def _left_loose(board: chess.Board, played: chess.Move) -> Optional[str]:
         return None
     nxt = board.copy(stack=False)
     nxt.push(played)
-    if not is_hanging(nxt, played.to_square):
+    if not can_be_won(nxt, played.to_square):
         return None
     piece = nxt.piece_at(played.to_square)
     if piece is None or piece.piece_type == chess.PAWN:
         return None
     return f"{chess.piece_name(piece.piece_type)} on {chess.square_name(played.to_square)}"
+
+
+def ignored_threat_note(fen: str, played: chess.Move, san: str) -> str:
+    """"Their knight on h4 was attacking your pawn on g2, and Nd6 left it
+    there." Empty unless the board proves it: a piece of his was loose before
+    his move (their last move's threat) and is still loose after it."""
+    from services.home_two_student import _ignored
+
+    threat = _ignored({"fen": fen, "played": {"uci": played.uci(), "san": san}})
+    if not threat:
+        return ""
+    return (f"Their {threat['theirs']} on {threat['from']} was attacking your "
+            f"{threat['his']} on {threat['to']}, and {san} left it there.")
 
 
 def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
@@ -158,16 +281,23 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
     # Every note below is either read off this board or quotes one stored
     # field by name. Nothing is inferred from the `missed_pattern` label
     # alone: it says something went wrong on this move, not what.
+    mate = allowed_mate(row, board, played)   # mate first: it ends the game
     took = taken_piece(row, after)            # his opponent really took it
     loose = _left_loose(board, played)        # checked on the position after
-    if took:
+    if mate:
+        note = mate_note(mate)
+    elif took:
         note = f"Your {took} could be taken, and it was."
     elif loose:
         note = f"Your {loose} could be taken here."
     elif row.get("missed_free_piece"):
         note = "There was a piece here you could have taken for nothing."
-    elif row.get("ignored_opponent_threat"):
-        note = "They had just threatened something, and this move let it happen."
+    elif ignored_threat_note(fen, played, san):
+        # Named from the board, the same check Home 2's answer "I did not see
+        # their knight was attacking my pawn" rests on. The stored flag alone
+        # said "they had just threatened something", which names nothing
+        # (MASTER_COACHING_EXPERIENCE.md section 24).
+        note = ignored_threat_note(fen, played, san)
     else:
         # A detector flagged the move, which is why this moment is here. What
         # exactly went wrong is not something this line may claim.
@@ -190,10 +320,20 @@ def moment(row: Mapping[str, Any], after: Optional[Mapping[str, Any]],
         "orientation": "black" if (row.get("color") or game.get("user_color")) == "black" else "white",
         "played": {"uci": str(uci), "san": san},
         "note": note,
+        # The mate his move allowed, when there was one. Home 2's question,
+        # reply and habit are about this instead of the detector's label.
+        "mate": mate,
         "topic": _topic_of(row),
         "when": when,
+        # A game played here against the coach (Home's talk only reads these).
+        "with_me": game.get("platform") in COACH_PLATFORMS,
         "words": f"your game on {when}" if when else "one of your games",
         "href": href,
+        # As stored, or None: read by home_two_student._clock_choices only.
+        "clock": ({"spent": row.get("time_spent_seconds"), "left": row.get("time_left_seconds"),
+                   "flag": row.get("time_flag")}
+                  if any(row.get(k) is not None for k in ("time_spent_seconds", "time_left_seconds", "time_flag"))
+                  else None),
     }
 
 
@@ -243,7 +383,7 @@ def moments_from(games: Sequence[Mapping[str, Any]],
             nxt = next((m for m in moves if (m.get("ply") or 0) > (row.get("ply") or 0)), None)
             one = moment(row, nxt, game, "m?")
             if one:
-                one["about"] = same_topic(one["pattern"], topic)
+                one["about"] = is_about(one, topic)
                 found.append((age, one))
                 break
 
@@ -260,8 +400,10 @@ def moments_from(games: Sequence[Mapping[str, Any]],
     return out
 
 
-async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+async def games_and_moves(db: Any, user_id: str,
+                          with_coach_games: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """His newest read games and what went wrong in them, newest game first.
+    `with_coach_games`: also his games against the coach (Home's talk).
 
     Bounded reads only: `games` by date, then `move_observations` for those
     game ids. Both pages build their moments out of this one pair, so neither
@@ -274,7 +416,7 @@ async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], 
         {"user_id": user_id, "is_analyzed": True}, _GAME,
     ).sort("played_at_utc", -1).limit(MOMENT_GAMES + 8).to_list(None)
     games = [g for g in dedupe_games(without_variants(found))
-             if g.get("platform") not in ("coach", "chessguru")][:MOMENT_GAMES]
+             if with_coach_games or g.get("platform") not in COACH_PLATFORMS][:MOMENT_GAMES]
     if not games:
         return [], []
     rows = await db.move_observations.find(
@@ -287,9 +429,59 @@ async def games_and_moves(db: Any, user_id: str) -> Tuple[List[Dict[str, Any]], 
 
 async def read_moments(db: Any, user_id: str, most: int = MOST_MOMENTS,
                        topic: str = "", skip: Sequence[tuple] = (),
-                       order: str = "topic") -> List[Dict[str, Any]]:
-    games, rows = await games_and_moves(db, user_id)
-    return moments_from(games, rows, most, topic, skip, order)
+                       order: str = "topic", with_coach_games: bool = False) -> List[Dict[str, Any]]:
+    from services import moment_reason
+
+    games, rows = await games_and_moves(db, user_id, with_coach_games=with_coach_games)
+    found = moments_from(games, rows, most, topic, skip, order)
+    tell_apart(found, games)
+    # The review card's proved reason for each move, so the lesson is about
+    # what happened on this board and is the same on every page.
+    await moment_reason.attach(db, found)
+    return found
+
+
+_OUTCOME_WORDS = {"win": "your win", "loss": "your loss", "draw": "your draw"}
+
+
+def tell_apart(moments: Sequence[Dict[str, Any]],
+               games: Sequence[Mapping[str, Any]]) -> None:
+    """Moments from different games played on the same day all read "your
+    game on 12 November", and the student cannot tell which is which (tester,
+    14 Dec, #18). Say which game each one was, from the game record: the
+    result and the colour, and the opening if that is still not enough.
+    Moments from the same game keep the same words: they are the same game."""
+    from collections import defaultdict
+
+    from services.game_outcome import user_outcome
+
+    by_id = {str(g.get("game_id")): g for g in games}
+    games_on: Dict[str, set] = defaultdict(set)
+    for one in moments:
+        if one.get("when"):
+            games_on[one["when"]].add(one.get("game_id"))
+
+    def said(one: Mapping[str, Any], with_opening: bool) -> str:
+        game = by_id.get(str(one.get("game_id"))) or {}
+        words = _OUTCOME_WORDS.get(user_outcome(game), "your game")
+        side = str(game.get("user_color") or "").lower()
+        if side in ("white", "black"):
+            words += f" as {side.capitalize()}"
+        opening = game.get("opening")
+        if isinstance(opening, Mapping):
+            opening = opening.get("name")
+        if with_opening and isinstance(opening, str) and opening.strip():
+            words += f" in the {opening.split(':')[0].strip()}"
+        return f"{words} on {one['when']}"
+
+    for when, ids in games_on.items():
+        if len(ids) < 2:
+            continue
+        same_day = [one for one in moments if one.get("when") == when]
+        short = {one.get("game_id"): said(one, False) for one in same_day}
+        clash = len(set(short.values())) < len(ids)
+        for one in same_day:
+            one["words"] = said(one, True) if clash else short[one.get("game_id")]
 
 
 async def newest_moment(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
@@ -415,6 +607,57 @@ def says_back(here: Mapping[str, Any],
     return [h2.HEARD_TYPED, mine]
 
 
+def words_back(one: Mapping[str, Any], said: str,
+               elsewhere: Sequence[Mapping[str, Any]] = ()) -> Dict[str, Any]:
+    """What the coach says back to what he typed about this move, read on the
+    board (services/said_on_board; HOME_AND_MY_COACH.md section 16). Before
+    14 Dec this page said "Thank you. That tells me more than the move does."
+    to anything at all -- the Qd4 bug.
+
+    This page asks one question and has no board to answer on, so the reply
+    is said in words: what his claim was, settled on the board; then what
+    they could do; then the habit, unless Home 2 is saying it tonight.
+    {"lines": [...], "read": the answer code}.
+    """
+    from services import home_two_student as h2
+    from services.said_on_board import claim
+
+    c = claim(str(one.get("fen") or ""), str((one.get("played") or {}).get("uci") or ""), said)
+    code = c.get("code") or "unread"
+    first = h2._said_line(code, c)
+    if code == "considered":
+        first = f"So you were choosing between {c['said_move']} and {c['san']}."
+    elif code in ("missed", "unsure"):
+        first = h2.HEARD[code]
+    elif not first:
+        first = h2.KEPT
+    lines = [first]
+    them = h2.taker(one)
+    mate = one.get("mate") or None
+    lead = "But it was their move first. " if (code.startswith("aim_") and c.get("true")) else ""
+    if mate:
+        lines.append(f"{lead}They had checkmate there.".strip())
+    elif them:
+        lines.append(f"{lead}Their {them['theirs']} on {them['from']} could take your {them['his']}.".strip())
+    lines += says_back(one, elsewhere)[1:]
+    return {"lines": [x for x in lines if x], "read": code}
+
+
+async def moment_for(db: Any, user_id: str, game_id: Any, ply: Any) -> Optional[Dict[str, Any]]:
+    """The moment for one move of his, built again from the stored game and
+    move row: two indexed reads (user_id + game_id, user_id + game_id + ply)."""
+    try:
+        ply_value = int(ply)
+    except (TypeError, ValueError):
+        return None
+    game = await db.games.find_one({"user_id": user_id, "game_id": str(game_id)}, _GAME)
+    row = await db.move_observations.find_one(
+        {"user_id": user_id, "game_id": str(game_id), "ply": ply_value}, _MOVE)
+    if not game or not row:
+        return None
+    return moment(row, None, game, "said")
+
+
 def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
             moments: Sequence[Mapping[str, Any]],
             elsewhere: Sequence[Mapping[str, Any]] = ()) -> Optional[Dict[str, Any]]:
@@ -427,7 +670,7 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
     # The words and the boards must agree about what has just been named.
     named = named_topic(page, evidence)
     for one in moments:
-        one["about"] = same_topic(one.get("pattern"), named)
+        one["about"] = is_about(one, named)
     said = _opinion(page, evidence)
     if not said:
         return None
@@ -452,6 +695,10 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
             # it rides with the question rather than costing a second read
             # of his games when he answers.
             "reply": says_back(shown, elsewhere),
+            # Which move the question is about, so his answer can be read on
+            # that board when he sends it (words_back).
+            "game_id": shown.get("game_id"),
+            "ply": shown.get("ply"),
         },
         # One step off this page, and it is a game: the board above already
         # carries "Open your game on ...", so the thing left to offer is the
@@ -459,12 +706,24 @@ def compose(page: Mapping[str, Any], evidence: Mapping[str, Any],
         "next": {
             # "that" is the thing to do differently, so without one the
             # sentence points at nothing (ad, 10 Dec).
-            "text": (f"Next time, {what_to_do}. The place to practise that is a game."
+            "text": (f"Next time, {_as_clause(what_to_do)} The place to practise that is a game."
                      if what_to_do else "Shall we play a game?"),
             "href": "/play-with-coach-2",
             "label": "Play a game",
         },
     }
+
+
+def _as_clause(sentence: str) -> str:
+    """A whole sentence, ready to follow "Next time, ".
+
+    what_to_do is written as its own sentence ("After choosing your move, ask:
+    can they take the piece I just moved?"), and pasted in whole it read
+    "Next time, After choosing ... moved?." (report_2026-12-14, item 17)."""
+    text = " ".join(str(sentence or "").split())
+    if text[:1].isupper() and not text.startswith(("I ", "I'")):
+        text = text[0].lower() + text[1:]
+    return text if text[-1:] in ".?!" else text + "."
 
 
 # --------------------------------------------------------------------------
@@ -555,18 +814,53 @@ async def story(db: Any, user_id: str) -> Optional[Dict[str, Any]]:
                                skip=[key_of(one) for one in elsewhere])
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: moments unavailable (%s)", str(exc)[:160])
-    return compose(page, evidence, moments, elsewhere)
+    out = compose(page, evidence, moments, elsewhere)
+    if out:
+        try:
+            await keep_answer(db, user_id, out)
+        except Exception as exc:                               # noqa: BLE001
+            logger.warning("progress_two: answer unread (%s)", str(exc)[:160])
+    return out
+
+
+THANKS = "Thank you — I have that now."
+
+
+async def keep_answer(db: Any, user_id: str, out: Dict[str, Any]) -> None:
+    """What he already typed to this question, and the coach's reply to it,
+    so a reload shows them instead of an empty box (tester report 14 Dec,
+    item 3; Home 2 keeps its answers since R76). Read from the same row
+    save_said wrote; the reply is read on the board again, as when he sent
+    it. An answer about another position is not this question's."""
+    ask = out.get("ask") or {}
+    if not ask.get("id"):
+        return
+    doc = await db.reflection_sessions.find_one(
+        {"reflection_id": f"{SURFACE}_typed_{ask['id']}_{user_id}", "user_id": user_id},
+        {"_id": 0, "answer": 1, "coaching.position_fen": 1})
+    said = str((doc or {}).get("answer") or "").strip()
+    if not said:
+        return
+    one = (out.get("moments") or {}).get(out.get("show")) or {}
+    fen = str(((doc or {}).get("coaching") or {}).get("position_fen") or "")
+    if fen and fen != str(one.get("fen") or ""):
+        return
+    back = words_back(one, said) if one and ask.get("game_id") else None
+    lines = (back or {}).get("lines") or [x for x in ask.get("reply") or [] if x] or [THANKS]
+    ask["answered"] = {"said": said, "reply": lines}
 
 
 async def save_said(db: Any, user_id: str, question_id: str,
-                    question: str, said: str) -> Dict[str, Any]:
+                    question: str, said: str,
+                    one: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """What the student typed, in the store the rest of the coach already reads.
 
     The same collection, kind and shape as every other answer
     (services/coaching_conversation_runtime), with `input_mode: "typed"` as the
     only difference, so Game Review, Play With Coach and Coach Chat read this
     exactly as they read a tapped option. No new store. Nothing here grades or
-    parses the words.
+    parses the words -- except, when `one` (the move asked about) is given,
+    reading them on that board for the reply (words_back).
     """
     from services.coaching_conversation_runtime import REFLECTION_KIND, _evidence_class
 
@@ -580,17 +874,24 @@ async def save_said(db: Any, user_id: str, question_id: str,
     except Exception as exc:                                   # noqa: BLE001
         logger.warning("progress_two: evidence class unavailable (%s)", str(exc)[:160])
         evidence_class = "unknown"
+    back = words_back(one, words) if one else None
+    coaching = {"about": f"how they play ({question})", "position_fen": str((one or {}).get("fen") or ""),
+                "input_mode": "typed", "student_option": words}
+    if back:
+        coaching["read"] = back["read"]
     await db.reflection_sessions.update_one(
         {"reflection_id": rid},
         {"$set": {"reflection_id": rid, "schema_version": SCHEMA_VERSION,
                   "reflection_kind": REFLECTION_KIND, "surface": SURFACE,
                   "user_id": user_id, "updated_at": now, "insight": question_id,
                   "answer": words, "question": question, "evidence_class": evidence_class,
-                  "coaching": {"about": f"how they play ({question})", "position_fen": "",
-                               "input_mode": "typed", "student_option": words}},
+                  "coaching": coaching},
          "$setOnInsert": {"created_at": now}},
         upsert=True,
     )
     # No promise about what happens next: whether another surface reads this is
     # not something this function can know.
-    return {"saved": True, "thanks": "Thank you — that helps me more than the moves do."}
+    out = {"saved": True, "thanks": "Thank you — that helps me more than the moves do."}
+    if back:
+        out["reply"] = back["lines"]
+    return out

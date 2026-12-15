@@ -20,10 +20,12 @@ import { BETTER, Board, PLAYED } from "@/components/coachfile/CoachFileBlocks";
 const sentence = (t) => (/[.?!]$/.test(t) ? t : `${t}.`);
 
 const ORDER_WORDS = ["First", "Then", "After that"];
-// Rating points are the one figure the plan states: the claim Mohit asked for
-// ("reach +200"), computed from the player's own games on the server.
-const fmt = (n) => `${n > 0 ? "+" : ""}${n}`;
-const GOAL = 200;
+// No rating points. The server's `stake` was the score recomputed as if every
+// game a step touched had been drawn or won: a predicted rating gain, which
+// the master spec (14 Dec, section 7) rules out. The page says the chess
+// instead, and how many games, in words.
+const GAME_WORDS = ["", "one", "two"];
+const gamesWords = (n) => (n >= 3 ? "several" : GAME_WORDS[n] || "");
 const STATE_ICON = { better: TrendingDown, kept: Check, worse: TrendingUp, same: Minus, waiting: Clock };
 
 /** Records a piece of this week's work: the plan's adherence record.
@@ -122,11 +124,13 @@ function WeekWork({ step, done: initial }) {
   );
 }
 
-function Step({ step, index, check, notation, done }) {
+function Step({ step, index, check, notation, done, alone = false }) {
   // The step being trained shows "Since you started" instead: the two read
   // different windows, and side by side they said "Same as before" and
   // "Waiting for games" about the same step.
-  const showCheck = step.training && check?.title;
+  // "Waiting for games" and "Same as before" are system notes, not chess;
+  // they stay silent here as they do in the state badge below.
+  const showCheck = step.training && check?.title && check.state !== "waiting" && check.state !== "same";
   const Icon = showCheck ? null : STATE_ICON[step.state] || null;
   const whereUrl = step.work?.find?.[0]?.url || step.review_url;
   return (
@@ -141,14 +145,10 @@ function Step({ step, index, check, notation, done }) {
       data-testid="coach-plan-step"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="cg-eyebrow">{ORDER_WORDS[index] || "Then"}</span>
+        {/* Alone, it is not "First" of anything. */}
+        {!alone && <span className="cg-eyebrow">{ORDER_WORDS[index] || "Then"}</span>}
         {step.this_week && (
           <span className="rounded-full bg-primary/15 px-2 py-0.5 text-meta font-medium text-primary">This week</span>
-        )}
-        {step.stake?.high > 0 && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-meta font-medium text-foreground/80" data-testid="coach-plan-step-stake">
-            Worth up to {fmt(step.stake.high)}
-          </span>
         )}
         {/* "Same as before" and "Waiting for games" say nothing about chess
             and read as system notes. Only a CHANGE is worth a player's
@@ -218,7 +218,11 @@ function Step({ step, index, check, notation, done }) {
   );
 }
 
-export default function CoachPlanCard({ flush = false }) {
+/* `oneStep` (Home 3): only the step being worked on now. The steps after it
+   stay hidden until they are the one being worked on (tester, 14 Dec: the
+   plan, one tap from the day's one lesson, still listed "THEN: Missing
+   skewers"). */
+export default function CoachPlanCard({ flush = false, oneStep = false }) {
   const file = useCoachFile();
   const viewed = useRef(false);
   const stepCount = file?.plan?.steps?.length || 0;
@@ -258,6 +262,8 @@ export default function CoachPlanCard({ flush = false }) {
   const plan = file.plan;
   if (!plan?.steps?.length) return null;
   const notation = file.notation !== false;
+  const current = plan.steps.find((s) => s.this_week) || plan.steps[0];
+  const steps = oneStep ? [current] : plan.steps;
   return (
     <section
       className={flush ? "" : "mb-10 rounded-panel border border-border/70 bg-card p-6 shadow-e2 md:p-8"}
@@ -272,16 +278,12 @@ export default function CoachPlanCard({ flush = false }) {
           ))}
         </div>
       )}
-      {plan.stake?.high > 0 && (
+      {/* "These came up ... as you fix them": it speaks of all the steps. */}
+      {plan.stake?.games > 0 && !oneStep && (
         <div className="mt-5 rounded-card border border-primary/30 bg-primary/[0.05] p-4" data-testid="coach-plan-stake">
           <p className="text-body text-foreground">
-            From your recent games, these steps are worth about{" "}
-            <span className="font-semibold">{fmt(plan.stake.low)} to {fmt(plan.stake.high)}</span> rating points.
-          </p>
-          <p className="mt-1 text-note text-muted-foreground">
-            {plan.stake.high >= GOAL
-              ? "Fix them and the next level is within reach."
-              : `That is part of the way to ${fmt(GOAL)}. As you fix these, your coach finds the next ones.`}
+            These came up in {gamesWords(plan.stake.games)} of your recent games.
+            They are the way up: as you fix them, your coach finds the next ones.
           </p>
         </div>
       )}
@@ -291,14 +293,16 @@ export default function CoachPlanCard({ flush = false }) {
           {plan.last_week.words}
         </p>
       )}
-      <p className="mt-8 text-note font-semibold text-foreground">To reach the next level, in this order:</p>
-      <ol className="mt-4 space-y-6">
-        {plan.steps.map((s, i) => (
+      {!oneStep && <p className="mt-8 text-note font-semibold text-foreground">To reach the next level, in this order:</p>}
+      <ol className={oneStep ? "mt-6" : "mt-4 space-y-6"}>
+        {steps.map((s, i) => (
           <Step key={`${s.kind}-${s.title}`} step={s} index={i} check={plan.check} notation={notation}
-            done={file.week?.done?.[s.key]} />
+            done={file.week?.done?.[s.key]} alone={oneStep} />
         ))}
       </ol>
-      {plan.guard && (
+      {/* The guard ("Stop after a long run of games") is a second piece of
+          advice beside the step, so it stays off a page with one lesson. */}
+      {plan.guard && !oneStep && (
         <p className="mt-5 text-note text-muted-foreground" data-testid="coach-plan-guard">
           <span className="font-semibold text-foreground/85">{plan.guard.title}.</span> {plan.guard.text}
         </p>

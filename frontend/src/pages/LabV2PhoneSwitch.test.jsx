@@ -19,7 +19,9 @@ jest.mock("@/components/Layout", () => ({ children }) => <div>{children}</div>, 
 jest.mock("@/components/LichessBoard", () => ({ fen }) => <div data-testid="lab-board">{fen}</div>, { virtual: true });
 jest.mock("@/components/FeedbackModal", () => () => null, { virtual: true });
 jest.mock("@/components/GameDecryptionV5", () => ({ phoneTwo, wide, reviewEnd }) => (
-  <div data-testid="decrypt-view" data-new={String(Boolean(phoneTwo))} data-wide={String(Boolean(wide))}>{reviewEnd}</div>
+  <div data-testid="decrypt-view" data-new={String(Boolean(phoneTwo))} data-wide={String(Boolean(wide))}>
+    {reviewEnd?.({ words: [], moments: [], closing: "Look at every check.", about: "king_safety" })}
+  </div>
 ), { virtual: true });
 jest.mock("@/components/Lab/CoachInsightPanel", () => () => null, { virtual: true });
 jest.mock("@/components/coach/CoachSession", () => () => null, { virtual: true });

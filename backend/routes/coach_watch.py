@@ -47,9 +47,8 @@ def set_db(database):
 async def _enabled(user: User) -> bool:
     """Watch is open to every signed-in student (Mohit, 2026-12-09: no per-user gates).
 
-    Was: only users with feature_flags.watch_with_coach.enabled. What each student costs is
-    bounded in the worker instead: automatic builds only for students active in the last
-    week, under a daily dollar cap; a game the student presses is always built."""
+    Was: only users with feature_flags.watch_with_coach.enabled. Since 2026-12-14 the
+    worker builds only games a student presses (no automatic builds), which bounds the cost."""
     return user is not None
 
 
@@ -59,6 +58,49 @@ async def _owned_game(game_id: str, user: User) -> Dict[str, Any]:
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
     return game
+
+
+_KEY = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)+$")
+
+
+def _opening(g: Dict[str, Any]) -> str:
+    """The opening's name for a student to read, never a code key.
+
+    A Play with Coach game stores the curriculum KEY in opening_name, and the list
+    showed "italian_game" and "italian_game_black" (report_2026-12-14). The
+    curriculum's own name is used for a key; a key it does not know shows nothing."""
+    from services.opening_unified_source import display_name
+    raw = str(g.get("opening_name") or "").strip()
+    named = display_name(g.get("opening_key") or "") or display_name(raw)
+    if named:
+        return named
+    return "" if _KEY.match(raw) else raw
+
+
+def _pgn_rating(pgn: str, color: str) -> bool:
+    """Whether the PGN carries the player's own rating (what the worker reads first)."""
+    tag = "WhiteElo" if color == "white" else "BlackElo"
+    return bool(re.search(r'\[' + tag + r'\s+"\d+"\]', pgn or ""))
+
+
+async def _rating_for(game_id: str) -> Dict[str, Any]:
+    """The student's rating for a game whose PGN has none, to store on its queue row.
+
+    A Play with Coach game's PGN is moves only, and the worker stopped at "no rating
+    for the player in the PGN": every coach game failed that way in the PC worker's
+    log (8 of 8 since 2026-12-03, report_2026-12-14 counted 7 on screen), and 29
+    other games too. The worker still reads the PGN's own rating first; this is used
+    only when there is none. {} when the PGN has one or no rating can be found."""
+    try:
+        g = await db.games.find_one({"game_id": game_id}, {"_id": 0, "user_id": 1, "pgn": 1, "user_color": 1})
+        if not g or _pgn_rating(g.get("pgn") or "", (g.get("user_color") or "").lower()):
+            return {}
+        from services.rating_resolver import resolve_coaching_rating
+        rating = (await resolve_coaching_rating(db, g.get("user_id"))).get("rating")
+        return {"viewer_rating": int(rating)} if rating else {}
+    except Exception:  # noqa: BLE001 - the press still queues; the worker says why it failed
+        logger.exception("watch: rating for %s", game_id)
+        return {}
 
 
 _speed_cache: Dict[str, Any] = {"at": 0.0, "speed": None}
@@ -73,19 +115,68 @@ async def _speed() -> Dict[str, float]:
     return _speed_cache["speed"]
 
 
+# Mohit 2026-12-14: "games should be moved in watch only when user asks for it".
+# The worker builds only rows a student pressed. Rows it queued by itself before
+# that day (source "latest") are never built, so they must not show as "preparing"
+# or count as games ahead; one already running when the change went live is still
+# shown until its lease runs out.
+
+
+def _waiting(q: Dict[str, Any] | None) -> bool:
+    """Is this queue row going to be built: asked for, or being built right now."""
+    q = q or {}
+    status = q.get("status")
+    if q.get("source") == "pressed":
+        return status in ("queued", "running")
+    if status == "running":
+        return (q.get("lease_until") or "") > datetime.now(timezone.utc).isoformat()
+    return False
+
+
+def _pressed_order(q: Dict[str, Any]) -> str:
+    return q.get("pressed_at") or q.get("created_at") or ""
+
+
+def _ahead_query(q: Dict[str, Any]) -> Dict[str, Any]:
+    """Rows the worker takes before this one, in the worker's own order.
+
+    scripts/watch_session_worker.py claims only pressed rows, earliest press
+    first; a running row is ahead of everything waiting.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    return {"$or": [{"status": "running", "source": "pressed"},
+                    {"status": "running", "lease_until": {"$gt": now}},
+                    {"status": "queued", "source": "pressed", "pressed_at": {"$lt": _pressed_order(q)}}]}
+
+
+async def _busy() -> int:
+    """Games being built or asked for: what a new press would wait behind."""
+    now = datetime.now(timezone.utc).isoformat()
+    return await db.watch_queue.count_documents(
+        {"$or": [{"status": {"$in": ["queued", "running"]}, "source": "pressed"},
+                 {"status": "running", "lease_until": {"$gt": now}}]})
+
+
+async def _press(game_id: str, now: str, extra: Dict[str, Any] | None = None) -> bool:
+    """A row the worker queued by itself becomes the student's own when they press.
+
+    Was (2026-12-14 morning): opening the page also did this. Opening is not
+    asking; only the press counts."""
+    res = await db.watch_queue.update_one(
+        {"game_id": game_id, "source": {"$ne": "pressed"},
+         # an automatic build that died half-way (its lease ran out) is taken too
+         "$or": [{"status": "queued"}, {"status": "running", "lease_until": {"$lt": now}}]},
+        {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None,
+                  **(extra or {})}})
+    return bool(getattr(res, "modified_count", 0))
+
+
 async def _progress(q: Dict[str, Any]) -> Dict[str, Any]:
     try:
         worker = await db.watch_worker.find_one({"_id": "pc"}, {"_id": 0})
         ahead = 0
         if q.get("status") == "queued":
-            # Rows the worker takes first: running ones, then pressed before ours (presses go first).
-            mine_pressed = q.get("source") == "pressed"
-            ahead = await db.watch_queue.count_documents({"$or": [
-                {"status": "running"},
-                {"status": "queued", "source": "pressed", "pressed_at": {"$lt": q.get("pressed_at") or ""}},
-                *([] if mine_pressed else [{"status": "queued", "source": {"$ne": "pressed"},
-                                            "created_at": {"$lt": q.get("created_at") or ""}}]),
-            ]})
+            ahead = await db.watch_queue.count_documents(_ahead_query(q))
         return progress.estimate(q, worker, await _speed(), ahead)
     except Exception:  # noqa: BLE001 - the card falls back to the plain "preparing" text
         logger.exception("watch progress for %s", q.get("game_id"))
@@ -101,13 +192,14 @@ async def _state(game_id: str) -> Dict[str, Any]:
     doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0})
     q = await db.watch_queue.find_one({"game_id": game_id}, {"_id": 0})
     status = (q or {}).get("status")
+    waiting = _waiting(q)
     # An old session being remade: show the progress, not the old session.
-    if doc and not (_stale(doc) and status in ("queued", "running")):
+    if doc and not (_stale(doc) and waiting):
         session = public_session(doc)
         # A game whose stops all had to be left out did have moments: never "no mistakes".
         state = "ready" if session["stops"] else ("no_lesson" if doc.get("stops") else "no_moment")
         return {"state": state, "session": session, "old_rules": _stale(doc)}
-    if status in ("queued", "running"):
+    if waiting:
         return {"state": "preparing", "progress": await _progress(q)}
     if status == "failed":
         return {"state": "failed"}
@@ -162,7 +254,7 @@ async def watch_games(user: User = Depends(get_current_user)):
         {**user_scope_filter(user)},
         {"_id": 0, "game_id": 1, "user_color": 1, "opponent_name": 1, "opponent": 1, "opponent_rating": 1,
          "result": 1, "played_at_utc": 1, "date_played": 1, "time_control": 1, "platform": 1,
-         "opening_name": 1, "imported_at": 1, "pgn": 1},
+         "opening_name": 1, "opening_key": 1, "imported_at": 1, "pgn": 1},
     ).sort("imported_at", -1).limit(GAMES_LIMIT).to_list(GAMES_LIMIT)
     games = without_variants(games)
     ids = [g["game_id"] for g in games]
@@ -172,7 +264,7 @@ async def watch_games(user: User = Depends(get_current_user)):
     queue = {d["game_id"]: d async for d in db.watch_queue.find({"game_id": {"$in": ids}}, {"_id": 0})}
     worker = await db.watch_worker.find_one({"_id": "pc"}, {"_id": 0})
     speed = await _speed()
-    busy = await db.watch_queue.count_documents({"status": {"$in": ["queued", "running"]}})
+    busy = await _busy()
     out = []
     for g in games:
         gid, doc, q = g["game_id"], sessions.get(g["game_id"]), queue.get(g["game_id"]) or {}
@@ -180,8 +272,8 @@ async def watch_games(user: User = Depends(get_current_user)):
         row = {"game_id": gid, "user_color": g.get("user_color"),
                "opponent": g.get("opponent_name") or g.get("opponent"), "opponent_rating": g.get("opponent_rating"),
                "result": _result_for(g), "played_at": g.get("played_at_utc") or g.get("date_played"),
-               "time_control": g.get("time_control"), "opening": g.get("opening_name")}
-        if status in ("queued", "running") and (not doc or _stale(doc)):
+               "time_control": g.get("time_control"), "opening": _opening(g)}
+        if _waiting(q) and (not doc or _stale(doc)):
             row.update(state="preparing", progress=await _progress(q))
         elif doc:
             n, had = shown[gid], int((doc.get("counts") or {}).get("stops") or 0)
@@ -291,16 +383,22 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
     game = await _owned_game(game_id, user)
-    current = await _state(game_id)
     now = datetime.now(timezone.utc).isoformat()
+    current = await _state(game_id)
+    if current["state"] in ("ready", "no_moment", "no_lesson", "unsupported") and not current.get("old_rules"):
+        return current
+    rating = await _rating_for(game_id)
+    # A row the worker queued by itself before 2026-12-14: the press makes it the student's.
+    if await _press(game_id, now, rating):
+        return await _state(game_id)
     if current.get("old_rules"):
         # Made under older stop rules: a press remakes it (the old one shows until the new one lands).
         await db.watch_queue.update_one(
             {"game_id": game_id, "status": {"$nin": ["queued", "running"]}},
             {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None,
-                      "attempts": 0}})
+                      "attempts": 0, **rating}})
         return await _state(game_id)
-    if current["state"] in ("ready", "no_moment", "no_lesson", "preparing", "unsupported"):
+    if current["state"] == "preparing":
         return current
     await db.watch_queue.update_one(
         {"game_id": game_id},
@@ -311,7 +409,7 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
     await db.watch_queue.update_one(
         {"game_id": game_id, "status": {"$nin": ["queued", "running", "done"]},
          "attempts": {"$lt": MAX_PRESSED_RETRIES}},
-        {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None}})
+        {"$set": {"status": "queued", "source": "pressed", "pressed_at": now, "lease_until": None, **rating}})
     return await _state(game_id)
 
 

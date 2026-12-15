@@ -106,13 +106,17 @@ def test_a_mate_allowed_once_in_a_lost_game_is_not_why_it_was_lost():
 def test_the_piece_lost_is_read_off_the_board():
     from services.game_coach_summary import _hung_piece
 
-    # The better move was a bishop's; what went was the rook, then the queen.
+    # The better move was a bishop's; what went was the queen. The rook on c5
+    # was not hung: 17.Bxa8 wins a rook straight back, and the whole stored
+    # line has to leave a piece lost (services/line_balance.py).
     assert _hung_piece({"fen_before": "r2qk2r/4bppp/5n2/1Rp1n3/8/P2P2P1/4PPBP/2BQ1RK1 w kq - 0 16",
                         "san": "Rxc5", "best_move": "Bf4",
-                        "pv_after_played": ["Bxc5", "Bxa8"]}) == "a rook"
+                        "pv_after_played": ["Bxc5", "Bxa8", "Qxa8", "d4", "Bd6", "dxe5",
+                                            "Bxe5", "Qb3", "O-O"]}) == ""
     assert _hung_piece({"fen_before": "q3k2r/4bppp/6n1/8/3PP3/P5P1/5P1P/3Q1RK1 w k - 1 22",
                         "san": "Qa4+", "best_move": "h4",
-                        "pv_after_played": ["Qxa4", "Re1"]}) == "your queen"
+                        "pv_after_played": ["Qxa4", "Re1", "O-O", "h4", "h5", "Rb1", "Kh8",
+                                            "Kg2", "Qxd4", "Rb5", "Qxe4+", "Kg1"]}) == "your queen"
     # Walking into mate loses no piece, and an unknown line claims nothing.
     assert _hung_piece({"fen_before": "5rk1/4bppp/P7/8/4q3/6P1/3n1PKP/5R2 w - - 3 29",
                         "san": "Kg1", "best_move": "f3", "pv_after_played": ["Nf3+", "Kh1"]}) == ""

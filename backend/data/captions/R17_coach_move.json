@@ -22,7 +22,11 @@
     "coach_v2_sub_checks": "v2 sub_scores.checks pass-through (>0 means coach has check available)",
     "is_check": "Coach's move gave check",
     "is_capture": "Coach's move was a capture",
-    "phase": "opening / middlegame / endgame"
+    "phase": "opening / middlegame / endgame",
+    "student_nothing_is_attacked": "Proved from the board by services/quiet_board_proof.py: no piece of the student's stands on a square the coach attacks, the coach has no capture that wins a pawn or more, and no check and no knight or queen fork. False whenever it is not proved. Only the variants gated on it may say so.",
+    "coach_best_reply_takes_the_loose_piece": "Proved by ONE search from the position after the coach's move, run when the move was played (TeachingMoveSelectorV2.student_best_reply, depth 10, full strength): the student's best reply is a capture of the square the static exchange count calls free. The square, not the move -- the card never says which piece takes. False when the search did not run or chose a move that is not a capture of that square. Only the variants that tell a student to go and take something may gate on it.",
+    "coach_was_in_check": "True when the coach was in check before this move, so the reply was forced by the rules, not chosen. Proved from the board.",
+    "coach_reply_count": "How many legal moves the coach had. Counted with python-chess."
   },
   "requires": [
     "played_san"
@@ -33,7 +37,12 @@
     }
   },
   "select_variant": [
-    { "when": { "is_checkmate": true }, "variant": "coach_delivers_mate" },
+    {
+      "when": {
+        "is_checkmate": true
+      },
+      "variant": "coach_delivers_mate"
+    },
     {
       "when": {
         "is_capture": true,
@@ -44,13 +53,15 @@
     {
       "when": {
         "coach_move_is_sound": false,
-        "coach_left_piece_loose": true
+        "coach_left_piece_loose": true,
+        "coach_best_reply_takes_the_loose_piece": true
       },
       "variant": "coach_left_loose"
     },
     {
       "when": {
-        "coach_move_is_sound": false
+        "coach_move_is_sound": false,
+        "coach_best_reply_takes_the_loose_piece": true
       },
       "variant": "coach_overreach"
     },
@@ -112,9 +123,22 @@
     },
     {
       "when": {
+        "coach_intent": "threat_awareness",
+        "student_nothing_is_attacked": true
+      },
+      "variant": "coach_threat_general_quiet"
+    },
+    {
+      "when": {
         "coach_intent": "threat_awareness"
       },
       "variant": "coach_threat_general"
+    },
+    {
+      "when": {
+        "coach_was_in_check": true
+      },
+      "variant": "coach_forced_out_of_check"
     },
     {
       "when": {
@@ -175,6 +199,12 @@
         "moving_piece_type": "pawn"
       },
       "variant": "coach_pawn_quiet"
+    },
+    {
+      "when": {
+        "student_nothing_is_attacked": true
+      },
+      "variant": "coach_quiet_repositioning_quiet"
     },
     {
       "variant": "coach_quiet_repositioning"
@@ -245,7 +275,7 @@
       "explanation": "{played_san} — the coach improves its position.",
       "plan": "",
       "teaching_point": "After the opponent moves, the position has changed — a quick re-scan keeps you from missing what their move did.",
-      "hint_for_user": "Nothing of yours is attacked. So which of your pieces is doing the least right now?"
+      "hint_for_user": "Before you pick a move: what did my last move change? Then ask which of your pieces is doing the least right now."
     },
     "coach_retreat": {
       "explanation": "{played_san} — the coach pulls its {coach_retreat_piece} back off {coach_retreat_from}; you were attacking it there.",
@@ -299,7 +329,25 @@
       "explanation": "{played_san} — improving the piece's position.",
       "plan": "Strong players make small improvements between bigger plans — every move should make some piece better.",
       "teaching_point": "Not every move needs to be a tactical strike — quiet positioning compounds into a winning position.",
-      "hint_for_user": "No threats on the board. Which of your pieces is placed worst, and where would it rather be?"
+      "hint_for_user": "Before you reply: what does my last move make possible for me? Then ask which of your pieces is placed worst."
+    },
+    "coach_threat_general_quiet": {
+      "explanation": "{played_san} — the coach improves its position.",
+      "plan": "",
+      "teaching_point": "After the opponent moves, the position has changed — a quick re-scan keeps you from missing what their move did.",
+      "hint_for_user": "Nothing of yours is attacked. So which of your pieces is doing the least right now?"
+    },
+    "coach_quiet_repositioning_quiet": {
+      "explanation": "{played_san} — improving the piece's position.",
+      "plan": "Strong players make small improvements between bigger plans — every move should make some piece better.",
+      "teaching_point": "Not every move needs to be a tactical strike — quiet positioning compounds into a winning position.",
+      "hint_for_user": "Nothing of yours is attacked. So which of your pieces is placed worst, and where would it rather be?"
+    },
+    "coach_forced_out_of_check": {
+      "explanation": "{played_san} — the coach had to answer the check.",
+      "plan": "",
+      "teaching_point": "A move out of check is not a plan. The side in check plays what the rules allow, so read it as time you won, not as a threat.",
+      "hint_for_user": "You gave the check, so the move is yours again. What does it open up?"
     }
   }
 }

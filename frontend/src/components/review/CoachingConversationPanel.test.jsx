@@ -32,6 +32,7 @@ describe("when the coach has nothing to show", () => {
   test("a coach that chose to be quiet calls the move fine only when the engine did", () => {
     show({ engineSaysFine: false });
     expect(host.textContent).not.toMatch(/fine/i);
+    expect(host.textContent).not.toMatch(/nothing to add/i);   // the card speaks; the coach stays quiet
     expect(host.querySelector("button")).toBeNull();
     show({ engineSaysFine: true });
     expect(host.textContent).toContain("This move was fine");

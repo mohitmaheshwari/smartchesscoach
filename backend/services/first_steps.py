@@ -89,7 +89,9 @@ MISTAKE_WORDS = {
     "defended_target": "You can take it, but it is protected. You would be taken straight back.",
     "not_capture": "That move doesn't take anything. Look for a piece you can take.",
     "not_free": "That piece is protected, so it isn't free. Find one with no protector.",
-    "still_hanging": "Something of yours can still be taken for free. Look again before you move.",
+    # "In danger", not "taken for free": is_hanging also counts a protected
+    # piece that a cheaper one attacks, lost in a bad trade, not for nothing.
+    "still_hanging": "Something of yours is still in danger. Look again before you move.",
     "not_defended": "That piece still has no protector. Find a move that guards it.",
     "not_castle": "To castle, move the king two squares towards the rook.",
     "not_develop": "Bring out a knight or a bishop, towards the middle of the board.",
@@ -124,7 +126,13 @@ def class_by_id(class_id: str) -> Optional[Dict[str, Any]]:
 
 
 def item_by_id(cls: Mapping[str, Any], item_id: str) -> Optional[Dict[str, Any]]:
-    return next((it for it in cls["items"] if it["id"] == item_id), None)
+    found = next((it for it in cls["items"] if it["id"] == item_id), None)
+    if found is None and str(item_id).startswith("real-"):
+        # A habit look back's position from a real game (services/habit_positions.py).
+        from services import habit_positions as hp
+
+        found = hp.item_by_id(item_id) if hp.belongs(cls["id"], item_id) else None
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -293,17 +301,26 @@ def _is_free_capture(board: chess.Board, move: chess.Move) -> bool:
 
 def is_hanging(board: chess.Board, square: int) -> bool:
     """The other side attacks it and nobody protects it, or a cheaper piece
-    attacks it. Pawns count: a pawn given away is still given away."""
+    attacks it. Pawns count: a pawn given away is still given away.
+
+    Decided by legal captures on that square (caption_facts.legal_exchange_gain,
+    the check the game review uses), not by attacker values: VALUE is
+    redefined further down with the king worth 0, which let a king "win" a
+    protected piece, and an attacker that cannot legally take (pinned) still
+    counted."""
+    from services.caption_facts import legal_exchange_gain
+
     piece = board.piece_at(square)
     if piece is None or piece.piece_type == chess.KING:
         return False
-    attackers = board.attackers(not piece.color, square)
-    if not attackers:
+    if not board.attackers(not piece.color, square):
         return False
-    if not is_defended(board, square):
-        return True
-    cheapest = min(VALUE[board.piece_at(a).piece_type] for a in attackers)
-    return cheapest < VALUE[piece.piece_type]
+    work = board.copy(stack=False)
+    if work.turn == piece.color:
+        # "If it were their move": could they win it?
+        work.turn = not piece.color
+        work.ep_square = None
+    return legal_exchange_gain(work, square, work.turn) > 0
 
 
 def _anything_hanging(board: chess.Board, color: bool) -> bool:

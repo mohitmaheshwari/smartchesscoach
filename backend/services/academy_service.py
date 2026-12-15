@@ -519,6 +519,72 @@ def _class_section(name: str, classes: Mapping[str, Any]) -> Dict[str, Any]:
             "boards": []}
 
 
+# The habits coach memory carries for a child (coaching_relationship.
+# ACADEMY_TOPIC), and the words for each (coordinator-approved 14 and 15 Dec).
+CARRY_HABIT_WORDS = {"piece_safety": "not moving a piece where it can be taken",
+                     "opponent_threats": "not leaving a piece where it is attacked"}
+
+
+def carry_section(name: str, item: Optional[Mapping[str, Any]],
+                  habit_shown: bool = False, games_read: bool = False) -> Optional[Dict[str, Any]]:
+    """How long the child has worked on the habit, and what this week's games
+    showed, from coach memory's week carry item. None when there is nothing
+    to carry.
+
+    Only this week's own games count (`this_week`, the independent chances in
+    the games first read by this week's checks), never the watch's running
+    total since the advice. "Kept it safe each time" needs at least
+    IMPROVING_MIN_CHANCES chances; fewer says it was not tested enough. Never
+    says the coaching caused anything. No digit (approved wording, 14 Dec).
+
+    `habit_shown`: the report's own habit section already says a piece habit
+    "happened in more than one game this week". That count comes from this
+    module's slips, not coach memory's, so the two can disagree; the line
+    about this week is then kept only when it agrees (some or every time),
+    and otherwise left to the habit section above, so the page never says
+    both "it happened" and "kept it safe each time".
+
+    `games_read`: the report read games this week (its own Monday week; coach
+    memory's is the last seven days). "No games were read this week" is then
+    left out rather than said next to "played on a few days"."""
+    from services.coaching_relationship import IMPROVING_MIN_CHANCES
+
+    if not item or item.get("postponed"):
+        return None
+    habit = CARRY_HABIT_WORDS.get(item.get("key") or "")
+    if not habit:
+        return None
+    weeks = max(1, int(item.get("weeks") or 1))
+    if weeks == 1:
+        headline = f"{name} started working on this this week: {habit}."
+    else:
+        headline = f"{name} has been working on this for {number_word(weeks).lower()} weeks: {habit}."
+
+    this_week = item.get("this_week")
+    if this_week is None:
+        line = "No games were read this week. We will look again next week."
+    else:
+        chances = int(this_week.get("chances") or 0)
+        handled = int(this_week.get("handled") or 0)
+        missed = int(this_week.get("missed") or 0)
+        if not chances:
+            line = "This week's games did not test it, so there is nothing new to say yet."
+        elif not missed:
+            line = (f"In this week's games, {name} kept the piece safe each time it came up."
+                    if chances >= IMPROVING_MIN_CHANCES else
+                    "This week's games did not test it enough to say yet.")
+        elif not handled:
+            line = "In this week's games, it still happened each time it came up. We will keep working on it."
+        else:
+            line = f"In this week's games, {name} kept it safe some of the time, not every time."
+    agrees = this_week is not None and int(this_week.get("missed") or 0) > 0
+    keep = agrees or not habit_shown
+    if this_week is None and games_read:
+        keep = False
+    return {"kind": "carry", "eyebrow": "Week by week", "headline": headline,
+            "lines": [line] if keep else [], "boards": []}
+
+
 def report_blocked(week: Mapping[str, Any]) -> Optional[str]:
     """Why this week cannot go to a parent yet, in words, or None.
 
@@ -535,8 +601,12 @@ def report_blocked(week: Mapping[str, Any]) -> Optional[str]:
 
 def render_report(week: Mapping[str, Any], *, child_name: str, batch_name: str = "",
                   coach_name: str = "", coach_note: str = "",
-                  better_moves: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """The parent's page, as words and boards. No digit anywhere."""
+                  better_moves: Optional[Mapping[str, str]] = None,
+                  carry: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """The parent's page, as words and boards. No digit anywhere.
+
+    `carry` is the child's carried habit from coach memory's week
+    (coaching_relationship.week_carry); see carry_section."""
     name = (child_name or "Your child").strip()
     games = week.get("games") or {}
     better_moves = better_moves or {}
@@ -606,6 +676,11 @@ def render_report(week: Mapping[str, Any], *, child_name: str, batch_name: str =
         # "no habit stood out" under an eyebrow promising one (ad, 10 Dec).
         # The question below still gives the family something to do.
         question = "Before you move, can that piece be taken?"
+
+    habit_shown = bool(habit and habit.get("id") in HABIT_WORDS and not (count == 0 and in_class))
+    carried = carry_section(name, carry, habit_shown, games_read=bool(int(games.get("analysed") or 0)))
+    if carried:
+        out["sections"].append(carried)
 
     # The coach's plan, once the coach has approved it (scope 2d and
     # amendment A). One sentence; no digit, no detector name, no promise.

@@ -24,13 +24,14 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 import chess
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from routes.auth import User, get_current_user
 from services import academy_service as svc
+from services import coaching_relationship as coach_memory
 from services.account_deletion import delete_user_rows
 from services import first_steps as fs
 
@@ -83,6 +84,8 @@ async def ensure_indexes(database) -> None:
         [("class_token", 1)], unique=True, partialFilterExpression={"class_token": {"$type": "string"}})
     await database[fs.SESSIONS].create_index([("session_id", 1)], unique=True)
     await database[fs.SESSIONS].create_index([("student_id", 1), ("started_at", 1)])
+    # A signed-in student taking the classes on their own (routes/first_steps.py).
+    await database[fs.SESSIONS].create_index([("user_id", 1), ("started_at", 1)])
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +294,10 @@ async def build_week(student: Dict[str, Any], start=None, with_plan: bool = True
     await db[svc.WEEKS].update_one({"student_id": student["student_id"],
                                     "week_start": start.isoformat()},
                                    {"$set": row}, upsert=True)
+    # A child never opens Home, where the watch usually runs: judge the habit a
+    # report named against the games read since. Never raises.
+    if student.get("child_user_id"):
+        await coach_memory.academy_watch(db, student["child_user_id"])
     return row
 
 
@@ -577,6 +584,27 @@ async def batch_view(batch_id: str, user: User = Depends(get_current_user)):
             "week_start": start, "summary": summary, "topic": svc.class_topic(weeks), "rows": rows}
 
 
+async def _carry_for(student: Mapping[str, Any],
+                     week_row: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The child's carried habit from coach memory's week, for the report's
+    "Week by week" section, or None: the topic of this week's habit when it
+    is carried, else the first carried habit the report has words for
+    (academy_service.CARRY_HABIT_WORDS). Reads only; never raises: a report
+    goes out without the section rather than not at all."""
+    try:
+        child = student.get("child_user_id")
+        if not child:
+            return None
+        week = await coach_memory.week(db, child)
+        carried = [c for c in week.get("carry") or [] if c.get("key") in svc.CARRY_HABIT_WORDS]
+        habit = ((week_row or {}).get("habit") or {}).get("id")
+        wanted = coach_memory.ACADEMY_TOPIC.get(habit)
+        return next((c for c in carried if c.get("key") == wanted), carried[0] if carried else None)
+    except Exception as exc:                                   # noqa: BLE001
+        logger.warning("academy: coach memory week unread (%s)", str(exc)[:160])
+        return None
+
+
 @router.get("/student/{student_id}")
 async def student_view(student_id: str, user: User = Depends(get_current_user)):
     student = await _student_for(user, student_id)
@@ -591,7 +619,8 @@ async def student_view(student_id: str, user: User = Depends(get_current_user)):
         preview = svc.render_report(week, child_name=student["display_name"],
                                     batch_name=(batch or {}).get("name", ""),
                                     coach_name=(batch or {}).get("coach_name", ""),
-                                    better_moves=week.get("better_moves"))
+                                    better_moves=week.get("better_moves"),
+                                    carry=await _carry_for(student, week))
         preview["blocked"] = svc.report_blocked(week)
     academy = student["academy"]
     await _class_token(student)
@@ -752,11 +781,16 @@ async def approve_report(student_id: str, payload: Dict[str, Any] = Body(default
     rendered = svc.render_report(week, child_name=student["display_name"],
                                  batch_name=batch.get("name", ""),
                                  coach_name=batch.get("coach_name", ""), coach_note=note,
-                                 better_moves=week.get("better_moves"))
+                                 better_moves=week.get("better_moves"),
+                                 carry=await _carry_for(student, week))
     report = {"report_id": svc.new_id("rep"), "student_id": student_id, "week_start": start,
               "payload": rendered, "coach_note": note, "approved_by": user.user_id,
               "approved_by_name": user.name, "approved_at": _now(), "opens": 0}
     await db[svc.REPORTS].insert_one(dict(report))
+    # The report is the coach's word on the habit: coach memory starts watching
+    # it. Never raises.
+    await coach_memory.academy_report_sent(db, student.get("child_user_id"),
+                                           (week.get("habit") or {}).get("id"), report["report_id"])
     return {"ok": True, "report_id": report["report_id"], "link": _links(student)["report"],
             "whatsapp": svc.whatsapp_link(student["parent_phone"],
                                           _report_message(student, student["academy"],
@@ -1039,6 +1073,8 @@ async def homework_start(token: str):
                "opponent_rating": int(homework.get("opponent_rating") or 1200),
                "moves": [], "status": "playing", "started_at": _now()}
     await db[svc.ATTEMPTS].insert_one(dict(attempt))
+    await coach_memory.academy_homework(db, student.get("child_user_id"), homework,
+                                        attempt["attempt_id"], finished=False)
     return _attempt_view(attempt)
 
 
@@ -1056,7 +1092,7 @@ async def _finish(attempt: Dict[str, Any], board: chess.Board) -> str:
 
 @router.post("/homework/{token}/move")
 async def homework_move(token: str, payload: Dict[str, Any] = Body(...)):
-    student, _, _ = await _homework_context(token)
+    student, homework, _ = await _homework_context(token)
     attempt = await db[svc.ATTEMPTS].find_one({"attempt_id": payload.get("attempt_id"),
                                                "student_id": student["student_id"]}, {"_id": 0})
     if not attempt or attempt["status"] != "playing":
@@ -1095,6 +1131,9 @@ async def homework_move(token: str, payload: Dict[str, Any] = Body(...)):
     if status != "playing":
         update["finished_at"] = _now()
     await db[svc.ATTEMPTS].update_one({"attempt_id": attempt["attempt_id"]}, {"$set": update})
+    if status != "playing":
+        await coach_memory.academy_homework(db, student.get("child_user_id"), homework,
+                                            attempt["attempt_id"], finished=True)
     return {**_attempt_view({**attempt, **update}), "reply": reply}
 
 
@@ -1454,6 +1493,12 @@ async def _open_session(student: Dict[str, Any], session_id: Any) -> Dict[str, A
 async def class_answer(token: str, payload: Dict[str, Any] = Body(...)):
     student = await _class_child(token)
     session = await _open_session(student, payload.get("session_id"))
+    return await answer_on_session(session, payload)
+
+
+async def answer_on_session(session: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Grade one answer on an open class session, whoever's it is: an academy
+    child's class link or a signed-in student (routes/first_steps.py)."""
     ref = session["items"][session["index"]]
     if payload.get("item_id") != ref["item_id"]:
         raise HTTPException(409, "That question has moved on. Reload the class.")
@@ -1527,6 +1572,10 @@ async def class_retry(token: str, payload: Dict[str, Any] = Body(...)):
     """Play a stars level or a game again. Earlier tries stay counted."""
     student = await _class_child(token)
     session = await _open_session(student, payload.get("session_id"))
+    return await retry_on_session(session)
+
+
+async def retry_on_session(session: Dict[str, Any]) -> Dict[str, Any]:
     ref = session["items"][session["index"]]
     item = _item_content(ref)
     st = dict(session["item_state"].get(ref["item_id"]) or {})
@@ -1543,6 +1592,12 @@ async def class_retry(token: str, payload: Dict[str, Any] = Body(...)):
 async def class_next(token: str, payload: Dict[str, Any] = Body(...)):
     student = await _class_child(token)
     session = await _open_session(student, payload.get("session_id"))
+    moved = await next_on_session(session)
+    return moved if moved is not None else await _finish_class(student, session)
+
+
+async def next_on_session(session: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Move to the next item. None when the class is over: the caller finishes it."""
     ref = session["items"][session["index"]]
     if not (session["item_state"].get(ref["item_id"]) or {}).get("finished"):
         raise HTTPException(409, "Finish this one first.")
@@ -1552,7 +1607,15 @@ async def class_next(token: str, payload: Dict[str, Any] = Body(...)):
                                          {"$set": {"index": index, "updated_at": _now()}})
         session["index"] = index
         return _session_view(session)
-    return await _finish_class(student, session)
+    return None
+
+
+def class_passed(session: Dict[str, Any]) -> bool:
+    """Every check item solved without being shown the answer."""
+    states = session["item_state"]
+    tests = [r for r in session["items"] if not r.get("warm") and _item_content(r).get("test")]
+    return all((states.get(r["item_id"]) or {}).get("solved")
+               and not (states.get(r["item_id"]) or {}).get("revealed") for r in tests)
 
 
 async def _finish_class(student: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
@@ -1572,9 +1635,7 @@ async def _finish_class(student: Dict[str, Any], session: Dict[str, Any]) -> Dic
                    "next": first["title"], "level": level}
     else:
         cls = fs.class_by_id(session["class_id"])
-        tests = [r for r in session["items"] if not r.get("warm") and _item_content(r).get("test")]
-        passed = all((states.get(r["item_id"]) or {}).get("solved")
-                     and not (states.get(r["item_id"]) or {}).get("revealed") for r in tests)
+        passed = class_passed(session)
         later = [c for c in fs.classes() if c["order"] > cls["order"]]
         nxt = (later[0] if later else None) if passed else cls
         update["passed"] = passed

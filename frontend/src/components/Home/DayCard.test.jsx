@@ -28,11 +28,11 @@ const DAY = {
   week: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => ({ day: `d${i}`, label, state: i === 0 ? "done" : "none", today: i === 2 })),
 };
 
-async function render(body) {
+async function render(body, props = {}) {
   global.fetch = jest.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).includes("/tick") ? { ok: true } : body) }));
   const host = document.createElement("div");
   document.body.appendChild(host);
-  await act(async () => { createRoot(host).render(<DayCard />); });
+  await act(async () => { createRoot(host).render(<DayCard {...props} />); });
   return host;
 }
 
@@ -71,4 +71,27 @@ test("a tick the server rejects does not stay done, and opening is tracked", asy
   expect(track).toHaveBeenCalledWith("DAY_TASK_OPENED", expect.objectContaining({ content_kind: "fix" }));
   expect(host.querySelector('[data-testid="day-task-fix"] [aria-label="done"]')).toBeNull();
   expect(track).toHaveBeenCalledWith("DAY_CARD_VIEWED", expect.objectContaining({ total_items: 3, position_index: 1 }));
+});
+
+
+const ROOK_DAY = {
+  ...DAY, stage: "rules",
+  tasks: [{ id: "steps:rook", slot: "new", kind: "steps", action: "class", title: "How the rook moves",
+    text: "The rook goes in straight lines until something is in the way.", url: "/learn-the-moves?class=rook", done: false }],
+};
+
+test("a First Steps day tells Home its stage, waits for the class to tick, and is not called a plan step", async () => {
+  const onStage = jest.fn();
+  const host = await render(ROOK_DAY, { flush: true, onStage });
+  expect(onStage).toHaveBeenLastCalledWith("rules");
+  expect(host.textContent).not.toContain("step one of your plan");
+  await act(async () => { host.querySelector('[data-testid="day-task-new"] a').click(); });
+  expect(global.fetch.mock.calls.some(([url]) => String(url).includes("/daily-plan/tick"))).toBe(false);
+});
+
+test("an ordinary day keeps the plan line and has no stage", async () => {
+  const onStage = jest.fn();
+  const host = await render(DAY, { flush: true, onStage });
+  expect(onStage).toHaveBeenLastCalledWith(null);
+  expect(host.textContent).toContain("From step one of your plan, below.");
 });

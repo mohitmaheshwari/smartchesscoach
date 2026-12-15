@@ -18,6 +18,11 @@
       "source_template": "R_PROMOTED_trap:{trap_name_slug}"
     },
     {
+      "rule": "R_PROMOTED_trap_bait",
+      "when": {"trap_record.bait_taken": true, "trap_record.name": "present"},
+      "source_template": "R_PROMOTED_trap_bait:{trap_name_slug}"
+    },
+    {
       "rule": "R_PROMOTED_trap_defense",
       "when": {
         "trap_record.this_move_by_user": true,

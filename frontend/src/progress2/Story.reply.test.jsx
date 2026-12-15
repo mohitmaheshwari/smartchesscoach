@@ -75,6 +75,19 @@ describe("what the coach says when he has answered", () => {
     expect(host.querySelector('[data-testid="progress-two-next"]')).toBeTruthy();
   });
 
+  test("what he typed is answered as read on the board, not with the fixed words", async () => {
+    // The Qd4 bug (14 Dec): the server now reads his words on the move and
+    // its reply wins over the words that came with the question.
+    await answer(["Thank you. That tells me more than the move does."],
+      async () => ({ saved: true, reply: [
+        "You are right. If they did nothing, Qxf2# would be checkmate.",
+        "But it was their move first. Their knight on f3 could take your queen."] }));
+    const said = host.querySelector('[data-testid="progress-two-reply"]').textContent;
+    expect(said).toContain("Qxf2# would be checkmate");
+    expect(said).toContain("Their knight on f3 could take your queen");
+    expect(said).not.toContain("That tells me more than the move does");
+  });
+
   test("one line is one paragraph, so the habit is not run into the thanks", async () => {
     await answer(["Thank you.", "The habit."]);
     const ps = host.querySelectorAll('[data-testid="progress-two-reply"] p');
@@ -85,6 +98,19 @@ describe("what the coach says when he has answered", () => {
     await answer(undefined, async () => ({ saved: true, thanks: "Noted." }));
     expect(host.querySelector('[data-testid="progress-two-reply"]').textContent)
       .toBe("Noted.");
+  });
+
+  test("after a reload his answer and the reply are still there, with no empty box", async () => {
+    const kept = { ...story(["Thank you."]) };
+    kept.ask = { ...kept.ask, answered: { said: "I was forking their queen and rook",
+      reply: ["Your knight on f7 attacks their queen on d8, but not their rook."] } };
+    const send = jest.fn();
+    await act(async () => { root.render(<Story story={kept} onAnswer={send} />); });
+    expect(host.querySelector("#progress-two-answer")).toBeNull();
+    expect(host.textContent).toContain("I was forking their queen and rook");
+    expect(host.querySelector('[data-testid="progress-two-reply"]').textContent)
+      .toBe("Your knight on f7 attacks their queen on d8, but not their rook.");
+    expect(send).not.toHaveBeenCalled();
   });
 
   test("a send that fails says so and keeps his words", async () => {

@@ -88,9 +88,12 @@ function Next({ todo }) {
 }
 
 function Ask({ ask, todo, onSend }) {
-  const [said, setSaid] = useState("");
-  const [state, setState] = useState("open");          // open | sending | sent | failed
-  const [reply, setReply] = useState([]);
+  /* What he already typed here, with the coach's reply, comes back with the
+     story (progress_two.keep_answer), so a reload does not forget it. */
+  const kept = ask.answered && ask.answered.said ? ask.answered : null;
+  const [said, setSaid] = useState(kept ? kept.said : "");
+  const [state, setState] = useState(kept ? "sent" : "open");   // open | sending | sent | failed
+  const [reply, setReply] = useState(kept ? (kept.reply || []).filter(Boolean) : []);
 
   const send = async (e) => {
     e.preventDefault();
@@ -98,12 +101,12 @@ function Ask({ ask, todo, onSend }) {
     setState("sending");
     try {
       const back = await onSend(ask.id, said.trim());
-      /* What the coach says back comes with the question, because it is the
-         coach's own words about this student's moment and does not depend on
-         what he typed. A receipt from the server is the fallback, and before
-         this it was all there was: "Thank you — I have that now." to anything
-         at all (ad, 10 Dec). */
-      const lines = (ask.reply || []).filter(Boolean);
+      /* What the coach says back to what he typed, read on the board by the
+         server (progress_two.words_back). The words that came with the
+         question are the fallback for an older server, and a receipt after
+         that (ad, 10 Dec; Qd4 bug, 14 Dec). */
+      const read = ((back && back.reply) || []).filter(Boolean);
+      const lines = read.length ? read : (ask.reply || []).filter(Boolean);
       setReply(lines.length ? lines
         : [(back && back.thanks) || "Thank you — I have that now."]);
       setState("sent");

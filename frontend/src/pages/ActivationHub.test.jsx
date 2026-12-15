@@ -7,9 +7,10 @@ const mockNavigate = jest.fn();
 const mockTrack = jest.fn();
 
 let mockCameFrom;
+let mockSearch = "";
 jest.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
-  useLocation: () => ({ state: mockCameFrom ? { from: mockCameFrom } : null }),
+  useLocation: () => ({ state: mockCameFrom ? { from: mockCameFrom } : null, search: mockSearch }),
 }), { virtual: true });
 jest.mock("@/App", () => ({ API: "https://api.test/api" }), { virtual: true });
 jest.mock("@/lib/analytics", () => ({
@@ -23,9 +24,13 @@ jest.mock("@/components/LichessBoard", () => (props) => (
     data-fen={props.fen}
     data-side={props.orientation}
     data-arrows={JSON.stringify(props.arrows || [])}
-    onClick={() => props.onMove && props.onMove({ san: "exf4", from: "e3", to: "f4" })}
+    onClick={() => {
+      if (props.onMove) props.onMove({ san: "exf4", from: "e3", to: "f4" });
+      if (props.onSquareClick) props.onSquareClick("d4");
+    }}
   />
 ), { virtual: true });
+jest.mock("@/components/room/roomSound", () => ({ woodClick: () => {} }), { virtual: true });
 
 const NOTICE = { item_id: "n1", task: "concept_discrimination", moment: "notice", fen: "n-fen",
   side_to_move: "white", prompt: "Can you win material with a knight fork here?", context_move: "" };
@@ -56,6 +61,7 @@ describe("the first lesson", () => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     mockNavigate.mockReset();
     mockCameFrom = null;
+    mockSearch = "";
     mockTrack.mockReset();
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -122,11 +128,13 @@ describe("the first lesson", () => {
   const finishedWith = () => JSON.parse(finished()[0][1].body);
   const text = () => container.textContent;
 
-  const toMoments = async () => {
+  const toMoments = async (level = null) => {
     await open();
     await click("meet-start");
     await click("hub-motivation-get_stronger");
     await click("why-continue");
+    if (level) await click(`hub-level-${level}`);
+    await click("level-continue");
   };
   const toConnect = async () => { await toMoments(); await click("moment-enough"); };
   const connect = async () => { type("chesscom-input", "ExamplePlayer"); await click("connect-submit"); };
@@ -158,6 +166,9 @@ describe("the first lesson", () => {
     await open();
     await click("meet-start");
     await click("why-continue");
+    expect(el("scene-level")).not.toBeNull();
+    expect(el("level-continue").textContent).toBe("I’d rather not say");
+    await click("level-continue");
     expect(el("scene-moments")).not.toBeNull();
   });
 
@@ -168,6 +179,19 @@ describe("the first lesson", () => {
   });
 
   // ── the positions ─────────────────────────────────────────────────────
+
+  test("a notice question says what it is about, from the server", async () => {
+    server["/diagnostic/probe/next"] = [{ item: { ...NOTICE, item_id: "n9", prompt: "Can you checkmate in one move here?",
+      note: "Checkmate means the king is attacked and has no way out." } }, { item: null }];
+    await toMoments();
+    expect(el("moment-note").textContent).toBe("Checkmate means the king is attacked and has no way out.");
+    expect(text()).not.toContain("A fork is");
+  });
+
+  test("an older response with no note keeps the fork line", async () => {
+    await toMoments();
+    expect(el("moment-note").textContent).toContain("A fork is one piece attacking two things at once.");
+  });
 
   test("three positions, each explained only after it is answered", async () => {
     await toMoments();
@@ -771,6 +795,65 @@ describe("the first lesson", () => {
     expect(text()).toContain("I’m reading it move by move now.");
   });
 
+  // ── the moment proved from the opening, said before the rest is read ───
+
+  const EARLY = {
+    item_id: "fd_early", moment: "reply", you_are: "black", move_number: 10,
+    san: "Nb4", played: { fen: "after-nb4", uci: "c6b4" },
+    ideas: [], prompt: "Now sit on the other side of the board. What can they play?",
+    fen: "after-nb4", side_to_move: "white", context_move: "c6b4",
+  };
+
+  test("a moment proved before the review is ready says so without claiming to be still reading", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing", first_moment: EARLY };
+    await wake();
+    expect(el("reading-first-moment")).not.toBeNull();
+    expect(text()).toContain("Nb4");
+    expect(text()).toContain("move 10");
+    // The engine has read every move by the time this is said (R131), so the
+    // note must not claim it is still reading.
+    expect(text()).toContain("I’m writing up the rest of this game.");
+    expect(text()).not.toContain("still reading the rest");
+    const board = el("reading-first-moment").querySelector('[data-testid="board"]');
+    expect(board.getAttribute("data-fen")).toBe("after-nb4");
+    expect(board.getAttribute("data-side")).toBe("black");
+  });
+
+  test("it asks nothing: no question and nothing to answer until the game is read", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing", first_moment: EARLY };
+    await wake();
+    // The prompt the server sent with the moment belongs to the next scene.
+    expect(text()).not.toContain("What can they play?");
+    expect(el("reading-first-moment").querySelectorAll("button").length).toBe(1);
+    expect(el("scene-discovery")).toBeNull();
+  });
+
+  test("with nothing proved yet the page says only what the queue says", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing" };
+    await wake();
+    expect(el("reading-first-moment")).toBeNull();
+    expect(text()).toContain("I’m reading it move by move now.");
+  });
+
+  test("once the whole game is read the waiting moment gives way to the question", async () => {
+    await toConnect();
+    await connect();
+    server["/games/game_123/analysis-status"] = { status: "processing", first_moment: EARLY };
+    await wake();
+    expect(el("reading-first-moment")).not.toBeNull();
+    server["/games/game_123/analysis-status"] = { status: "analyzed" };
+    await wake();
+    expect(el("reading-first-moment")).toBeNull();
+    await click("open-first-game");
+    expect(el("scene-discovery")).not.toBeNull();
+  });
+
   test("a game that is gone offers another way to start", async () => {
     await toConnect();
     await connect();
@@ -838,5 +921,143 @@ describe("the first lesson", () => {
     await open(<Onboarding />);
     expect(el("scene-connect")).not.toBeNull();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+  // ── where they are with chess decides what comes first ───────────────
+
+  const ROOK_MEET = { id: "rook-meet", kind: "tap_piece", fen: "8/8/8/8/3R4/8/1B6/8 w - - 0 1",
+    say: "Tap the rook.", sub: "It moves in straight lines.", part: "Meet the rook" };
+  const stepsView = (current, extra = {}) => ({
+    session_id: "cls_1", kind: "class", class_id: "rook", title: "The rook", index: 0, count: 7,
+    current, ...extra,
+  });
+
+  test("the level is asked before any position, and saved before the first one is chosen", async () => {
+    await toMoments("know_rules");
+    const saves = bodies("/settings/profile");
+    expect(saves.some((b) => b.self_assessed_level === "know_rules" && b.still_in_lesson)).toBe(true);
+    const savedAt = global.fetch.mock.calls.findIndex(([url, o]) => String(url).includes("/settings/profile")
+      && JSON.parse(o.body).self_assessed_level === "know_rules");
+    const askedAt = global.fetch.mock.calls.findIndex(([url]) => String(url).includes("/diagnostic/probe/next"));
+    expect(savedAt).toBeGreaterThan(-1);
+    expect(savedAt).toBeLessThan(askedAt);
+    expect(el("scene-moments")).not.toBeNull();
+  });
+
+  test("someone who wants to learn chess is taught the moves, never given a puzzle", async () => {
+    server["/first-steps/start"] = stepsView(ROOK_MEET);
+    server["/first-steps/answer"] = { result: { outcome: "right", say: "Yes, that’s the rook." },
+      session: stepsView({ ...ROOK_MEET, finished: true }) };
+    await open();
+    await click("meet-start");
+    await click("hub-motivation-enjoy_learning");
+    await click("why-continue");
+    await click("hub-level-learning_moves");
+    expect(el("level-reply").textContent).toMatch(/how the pieces move/);
+    expect(el("level-continue").textContent).toBe("Teach me the moves");
+    await click("level-continue");
+    expect(el("scene-steps")).not.toBeNull();
+    expect(text()).toContain("Tap the rook.");
+    expect(text()).toContain("Step 1 of 7");
+    expect(calls("/diagnostic/probe")).toHaveLength(0);
+    await click("board");
+    expect(bodies("/first-steps/answer")[0]).toEqual({ session_id: "cls_1", item_id: "rook-meet", answer: { square: "d4" } });
+    expect(el("steps-said").textContent).toContain("Yes, that’s the rook.");
+    expect(el("steps-next")).not.toBeNull();
+  });
+
+  test("a finished class says what was learnt and offers the next one or home", async () => {
+    server["/first-steps/start"] = stepsView(ROOK_MEET);
+    server["/first-steps/answer"] = { result: { outcome: "right", say: "Yes." },
+      session: stepsView({ ...ROOK_MEET, finished: true }) };
+    server["/first-steps/next"] = stepsView(null, { index: 7, finished_at: "now", summary: {
+      say: "You now know how the rook moves.", passed: true, steps: 7, first_try: 6,
+      next: "The bishop", rule: "The rook goes in straight lines." } });
+    await toMoments("learning_moves");
+    await click("board");
+    await click("steps-next");
+    expect(el("scene-steps-done")).not.toBeNull();
+    expect(text()).toContain("You now know how the rook moves.");
+    expect(el("steps-rule").textContent).toContain("straight lines");
+    expect(el("steps-next-class").textContent).toBe("Next: the bishop");
+    await click("steps-home");
+    expect(mockNavigate).toHaveBeenCalledWith("/home", { state: { fromActivationHub: true } });
+    expect(finishedWith().self_assessed_level).toBe("learning_moves");
+  });
+
+  test("without an online account, a learner is offered the moves, not puzzles", async () => {
+    server["/first-steps/start"] = stepsView(ROOK_MEET);
+    await toConnect();
+    await click("hub-no-account");
+    await click("hub-self-level-learning_moves");
+    expect(el("hub-diagnostic")).toBeNull();
+    await click("hub-learn");
+    expect(el("scene-steps")).not.toBeNull();
+  });
+
+  test("a level already given is not asked again", async () => {
+    await toMoments("plays_regularly");
+    await click("moment-enough");
+    await click("hub-no-account");
+    expect(el("hub-self-level-plays_regularly")).toBeNull();
+    await click("hub-diagnostic");
+    expect(finishedWith().self_assessed_level).toBe("plays_regularly");
+  });
+
+  test("/learn-the-moves opens the classes even after onboarding is over", async () => {
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET);
+    await open(<ActivationHub startAt="steps" />);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(el("scene-steps")).not.toBeNull();
+  });
+
+  test("from the day card, the class it names opens, and leaving never says they are new", async () => {
+    mockSearch = "?class=captures";
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET, { class_id: "captures" });
+    server["/first-steps/answer"] = { result: { outcome: "right", say: "Yes." },
+      session: stepsView({ ...ROOK_MEET, finished: true }) };
+    server["/first-steps/next"] = stepsView(null, { index: 7, finished_at: "now", summary: {
+      say: "You now know how to spot every capture.", passed: true, steps: 9, first_try: 9,
+      next: "What is attacked?", next_id: "threats", rule: "Before every move, look at everything you can take." } });
+    await open(<ActivationHub startAt="steps" />);
+    expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: false }]);
+    await click("board");
+    await click("steps-next");
+    // "Next" opens the next class in the order, never the rook again.
+    await click("steps-next-class");
+    expect(bodies("/first-steps/start").pop()).toEqual({ class_id: "threats", recall: false });
+    await click("board");
+    await click("steps-next");
+    await click("steps-home");
+    expect(mockNavigate).toHaveBeenCalledWith("/home");
+    expect(calls("/settings/profile").filter(([, o]) => "self_assessed_level" in JSON.parse(o.body))).toEqual([]);
+  });
+
+  test("a look back from the day card asks for the recall item only", async () => {
+    mockSearch = "?class=captures&recall=1";
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET, { kind: "recall", count: 1 });
+    await open(<ActivationHub startAt="steps" />);
+    expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: true }]);
+  });
+
+  test("a habit look back asks for the real-game position the day card picked", async () => {
+    mockSearch = "?class=captures&recall=1&item=real-win_free-00d6g";
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET, { kind: "recall", count: 1 });
+    await open(<ActivationHub startAt="steps" />);
+    expect(bodies("/first-steps/start")).toEqual([{ class_id: "captures", recall: true, item: "real-win_free-00d6g" }]);
+  });
+
+  test("a habit's practice asks for the three real-game positions the day card picked", async () => {
+    mockSearch = "?class=captures&practice=1&items=real-win_free-00d6g,real-win_free-007OE,real-save-0AaC0";
+    server["/onboarding/status"] = { needs_onboarding: false };
+    server["/first-steps/start"] = stepsView(ROOK_MEET, { kind: "practice", count: 3 });
+    await open(<ActivationHub startAt="steps" />);
+    expect(bodies("/first-steps/start")).toEqual([{
+      class_id: "captures", recall: false, practice: true,
+      items: ["real-win_free-00d6g", "real-win_free-007OE", "real-save-0AaC0"],
+    }]);
   });
 });

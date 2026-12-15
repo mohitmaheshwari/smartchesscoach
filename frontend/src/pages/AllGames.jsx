@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { CURRICULUM_ROUTES } from "@/lib/personalCurriculum";
 import { ANALYTICS_EVENTS, track } from "@/lib/analytics";
+import { isNamedOpening } from "@/components/openings/openingNames";
 
 const resultWord = (g) => {
   const r = String(g.result || "").toLowerCase().trim();
@@ -243,7 +244,8 @@ const AllGames = ({ user }) => {
                   : g.opponent && g.opponent !== "Opponent"
                   ? ` vs ${g.opponent}`
                   : ""}
-                {g.opening ? (
+                {/* "Racing Kings - None" and "Undefined" are not openings to show. */}
+                {isNamedOpening(g.opening) ? (
                   <span className="text-[10px] text-muted-foreground/40 ml-2">{g.opening}</span>
                 ) : null}
               </div>

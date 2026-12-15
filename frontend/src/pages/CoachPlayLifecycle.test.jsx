@@ -74,9 +74,6 @@ jest.mock("@/components/coach/CoachTimelinePanel", () => () => null, { virtual: 
 jest.mock("@/components/coach/CommentaryPanel", () => () => null, { virtual: true });
 jest.mock("@/components/coach/PredictMovePanel", () => () => null, { virtual: true });
 jest.mock("@/components/coach/RateMovePanel", () => () => null, { virtual: true });
-jest.mock("@/components/coach/SessionReflectionCard", () => ({ sessionId, reflection }) => (
-  <div data-testid="reflection-card">{sessionId}:{reflection?.title || "reflection"}</div>
-), { virtual: true });
 jest.mock("framer-motion", () => ({
   motion: new Proxy({}, { get: () => ({ children, ...props }) => <div {...props}>{children}</div> }),
 }));
@@ -758,18 +755,23 @@ describe("CoachPlay lifecycle ownership", () => {
     expect(container.querySelector("[data-testid='board-fen']").textContent).toBe(newFen);
   });
 
-  test("new game removes the completed session reflection", async () => {
+  test("the end of a game puts nothing over the coach's words", async () => {
+    /* There was a popup here. It covered the board and everything the coach
+       had just said, to report a number nothing measured: "0 of 1 tactical
+       opportunities found (0%)" and "Keep Working" to a student who had just
+       won by checkmate, because three of its four focus areas read
+       mission_scoreboard keys that are written nowhere (ad, 10 Dec). It is
+       gone, and so is the endpoint behind it -- which is what this asks. */
     const fen = "8/8/8/8/8/8/4K3/6k1 w - - 0 1";
+    const asked = [];
     global.fetch = jest.fn((url) => {
+      asked.push(String(url));
       if (url.endsWith("/coach/play/active")) {
         return Promise.resolve(response({ active_sessions: [{ session_id: "session-1" }] }));
       }
       if (url.endsWith("/coach/play/state/session-1")) return Promise.resolve(response(state("session-1", fen)));
       if (url.endsWith("/coach/play/end")) {
         return Promise.resolve(response({ summary: {}, cpr: {}, identity: {} }));
-      }
-      if (url.endsWith("/coach/play/session-reflection/session-1")) {
-        return Promise.resolve(response({ reflection: { title: "Old lesson" } }));
       }
       if (url.endsWith("/coach/play/improvement-proof")) return Promise.resolve(response({ show_proof: false }));
       return fallback(url);
@@ -779,11 +781,18 @@ describe("CoachPlay lifecycle ownership", () => {
     await flush();
     act(() => container.querySelector("[data-testid='resign-game']").click());
     await flush();
-    expect(container.querySelector("[data-testid='reflection-card']")?.textContent).toContain("Old lesson");
 
+    expect(asked.filter((url) => url.includes("session-reflection"))).toEqual([]);
+    expect(container.querySelector("[data-testid='reflection-card']")).toBeNull();
+    expect(container.textContent).not.toMatch(/Keep Working|0 of 1|Goal Achieved/);
+    // And the coach is still there, with this game's session under it.
+    expect(container.querySelector("[data-testid='sidebar-session']").textContent)
+      .toBe("session-1");
+
+    // A new game still starts from nothing in hand.
     act(() => container.querySelector("[data-testid='new-game']").click());
     await flush();
-    expect(container.querySelector("[data-testid='reflection-card']")).toBeNull();
+    expect(container.querySelector("[data-testid='board-session']").textContent).toBe("none");
   });
 
   test("unified postgame owns the resignation message without a legacy toast", async () => {

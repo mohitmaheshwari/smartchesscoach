@@ -50,7 +50,45 @@ def public_session_document(session_payload: Dict[str, Any]) -> Dict[str, Any]:
         visible["coaching_context"] = student_view_of_context(
             visible["coaching_context"]
         )
+    if visible.get("home_lesson"):
+        visible["coaching_context"] = show_home_lesson(
+            visible.get("coaching_context"), visible["home_lesson"])
     return visible
+
+
+def checkpoint_may_run(primary_focus: Dict[str, Any],
+                       home_lesson: Optional[Dict[str, Any]]) -> bool:
+    """The destination-safety checkpoint runs on a verified focus, and stays
+    quiet for a game opened on a different Home 2 lesson, so the student
+    hears one lesson."""
+    from services.analysis_completion_evidence import (
+        pwc_checkpoint_focus_available,
+    )
+
+    return bool(pwc_checkpoint_focus_available(primary_focus or {})
+                and (not home_lesson or home_lesson.get("piece_safety")))
+
+
+def show_home_lesson(context: Optional[Dict[str, Any]],
+                     lesson: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """A game opened from Home 2's "Play a game" says the lesson Home 2 just
+    taught, under the name and in the words Home 2 used.
+
+    Pure, and for the student's eyes only: the saved focus, the opponent's
+    teaching focus, the scoreboard and the progress records keep reading the
+    stored context exactly as it was (coordinator, 14 Dec, option A)."""
+    if not isinstance(lesson, dict) or not lesson.get("instruction_text"):
+        return context
+    said = {"label": lesson.get("label"),
+            "instruction_text": lesson["instruction_text"],
+            "instruction_source": "home_2_lesson"}
+    if not isinstance(context, dict):
+        # No saved focus: the lesson is all the game has to say.
+        return {"primary_focus": said}
+    primary = context.get("primary_focus")
+    if not isinstance(primary, dict):
+        return dict(context, primary_focus=said)
+    return dict(context, primary_focus=dict(primary, **said))
 
 
 class SessionStatus(str, Enum):
@@ -166,6 +204,10 @@ class CoachGameSession:
     # focus_bridge rather than chaining from this stored copy.
     coaching_context: Optional[Dict] = None
 
+    # The lesson Home 2 taught just before "Play a game" opened this session:
+    # {key, label, instruction_text, piece_safety}. None for every other game.
+    home_lesson: Optional[Dict] = None
+
     # Async coaching state
     coach_move_pending: bool = False  # Whether coach is still thinking
     last_coach_move: Optional[Dict] = None  # Last move made by coach
@@ -194,7 +236,22 @@ class CoachGameSession:
     coaching_decisions: List[Dict] = field(default_factory=list)
     coaching_help_events: List[Dict] = field(default_factory=list)
     unified_journey: Dict = field(default_factory=dict)
+    # The Apply row this game was started from ({"id", "day"}; HOME_AND_MY_
+    # COACH piece 6). On the dataclass for the same reason: a resign replaces
+    # the whole document, and the day plan reads this after the game ends.
+    day_task: Dict = field(default_factory=dict)
     
+    # What this game is a practice OF: {"fen", "user_color", "lesson_key",
+    # "objective_key"} from opening_practice_play.session_fields, or empty when
+    # the game is not one. On the dataclass for the same reason as day_task
+    # above, and it was not: a $set wrote it (routes/coach_play.py), from_dict
+    # filtered it out as unknown, and _save_session's replace_one then erased
+    # it -- so every /coach/play/end, resign or normal, wiped the field and
+    # /coach/play/opening-practice/card went silent on a game that WAS one.
+    # Proved by the round trip, not read off the code: see
+    # tests/test_a_finished_game_remembers_it_was_a_practice.py
+    opening_practice: Dict = field(default_factory=dict)
+
     # Proactive Opening Teaching State
     opening_to_teach: Optional[str] = None  # Opening key to teach this game
     opening_teaching_moves: List[str] = field(default_factory=list)  # Moves to guide player through
@@ -230,6 +287,8 @@ class CoachGameSession:
             data['ended_at'] = self.ended_at.isoformat()
         if not self.pwc2:
             data.pop('pwc2')
+        if not self.home_lesson:
+            data.pop('home_lesson')
         return data
 
     def to_public_dict(self) -> Dict:
@@ -283,6 +342,7 @@ async def start_coach_session(
     experience_version: str = "legacy",
     pwc_v2_shadow_enabled: bool = False,
     pwc2: bool = False,
+    home_lesson: Optional[Dict[str, Any]] = None,
 ) -> CoachGameSession:
     """
     Start a new Play With Coach session.
@@ -381,8 +441,34 @@ async def start_coach_session(
     # Strength may be re-estimated from how someone plays. Register may not:
     # addressing an intermediate player as a beginner is wrong regardless of
     # how badly the last ten games went.
-    coaching_rating = int(user_rating)
+    # The register comes from the canonical resolver, not from this path's own
+    # read. get_user_rating_from_games takes the MEAN of the last 10 games with
+    # every platform mixed together; resolve_coaching_rating takes the MEDIAN
+    # of the last 3 on one chosen platform, and drops a platform that has gone
+    # stale. One tester's end screen showed "your 1200" beside "usual level
+    # 1407" while Home said 1321 -- three numbers for one player, because three
+    # places each worked it out their own way (report_2026-12-14).
+    #
+    # Resolved ONCE, here, and stored on the session. Every surface that grades
+    # a move or chooses how to speak reads the stored number.
+    # Kept because the move-quality override below REASSIGNS user_rating. The
+    # register's fallback has to be the imported number, not a strength
+    # estimate taken from the last ten games -- that is the whole split.
+    imported_rating, imported_rating_source = int(user_rating), rating_source
+
+    coaching_rating = imported_rating
     coaching_rating_source = rating_source
+    try:
+        from services.rating_resolver import resolve_coaching_rating
+        _resolved = await resolve_coaching_rating(db, user_id)
+        if int(_resolved.get("rating") or 0) > 0:
+            coaching_rating = int(_resolved["rating"])
+            coaching_rating_source = _resolved.get("source") or "recent_game_median"
+    except Exception as _rr_exc:
+        # A rating lookup must never stop someone starting a game.
+        logger.warning(
+            "[coach_play] coaching rating lookup failed for %s: %s", user_id, _rr_exc
+        )
 
     # Move-quality override (flag-gated, docs/move_quality_rating_scope.md): the
     # coach's OWN read of strength from how the user plays — not the platform Elo,
@@ -399,10 +485,21 @@ async def start_coach_session(
     except Exception as _mq_exc:
         logger.warning(f"[move_quality_rating] fell back to imported: {_mq_exc}")
 
-    # Register never drops below the imported rating. The move-quality read can
-    # lower the OPPONENT (user_rating) as much as the evidence supports.
-    if coaching_rating < int(user_rating):
-        coaching_rating = int(user_rating)
+    # The register is the resolver's number and nothing overwrites it.
+    #
+    # This used to read "register never drops below the imported rating", which
+    # it needed when the register was a copy of user_rating made a few lines
+    # up: the guard let it rise with a higher move-quality read. It is not a
+    # copy any more, and leaving the guard in would let the move-quality read
+    # overwrite the canonically resolved number -- which is the one thing this
+    # change exists to stop. The split it protected is intact: strength may
+    # still be re-estimated downward from recent play, the register may not --
+    # and the fallback below reads the IMPORTED rating, captured before the
+    # override ran. Reading user_rating here would hand the register the very
+    # 984 that the 1490-rapid player was addressed as a beginner for.
+    if coaching_rating <= 0:
+        coaching_rating = imported_rating
+        coaching_rating_source = imported_rating_source
 
     # Log for debugging
     logger.info(
@@ -506,6 +603,14 @@ async def start_coach_session(
         except Exception as e:
             logger.warning(f"session_goal derivation failed for {user_id}: {e}")
 
+    # Opened from Home 2: today's goal is the lesson Home 2 just taught.
+    if home_lesson and game_mode == "coach":
+        session_goal = dict(
+            session_goal or {},
+            text=home_lesson["instruction_text"],
+            source="home_2_lesson",
+        )
+
     # 2026-07-03 (P3): warm greeting from session_greeting_service (uses focus + last-session)
     session_greeting: Optional[Dict] = None
     if coaching_context is None:
@@ -540,7 +645,6 @@ async def start_coach_session(
 
     from services.analysis_completion_evidence import (
         effective_pwc_evidence_mode,
-        pwc_checkpoint_focus_available,
     )
 
     primary_focus = (
@@ -549,7 +653,7 @@ async def start_coach_session(
     effective_evidence_mode = effective_pwc_evidence_mode(
         evidence_mode,
         game_mode=game_mode,
-        has_verified_focus=pwc_checkpoint_focus_available(primary_focus),
+        has_verified_focus=checkpoint_may_run(primary_focus, home_lesson),
     )
 
     session = CoachGameSession(
@@ -582,6 +686,7 @@ async def start_coach_session(
         experience_version=experience_version,
         pwc_v2_shadow_enabled=bool(pwc_v2_shadow_enabled),
         pwc2=bool(pwc2),
+        home_lesson=dict(home_lesson) if home_lesson else None,
     )
 
     logger.info(f"[start_coach_session] Created session with game_mode={session.game_mode}")
@@ -922,8 +1027,15 @@ async def get_session_state(
                 trap_valid = False
             
             if guidance:
+                # The NAME, not the key. The coach panel printed the key with
+                # its underscores swapped for spaces, so a student playing
+                # White read "Italian Game Black" over his own game
+                # (report_2026-12-14). "" when the curriculum has no name for
+                # the key: the panel then shows nothing, which is honest.
+                from services.opening_unified_source import display_name
                 opening_guidance = {
                     "opening_key": opening_key,
+                    "opening_name": display_name(opening_key),
                     "teaching_active": True,
                     "move_index": teaching_index,
                     "guidance": guidance,

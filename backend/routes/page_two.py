@@ -18,7 +18,8 @@ router = APIRouter()
 
 # Every page-2 surface, by the name the frontend knows it as. Add a line
 # here when a surface is built; the gate itself stays one decision.
-PAGE_TWO_SURFACES = ["home_2", "play_2", "progress_2", "review_2"]
+PAGE_TWO_SURFACES = ["home_2", "home_3", "play_2", "progress_2", "review_2", "my_coach",
+                      "home_dashboard"]
 
 
 @router.get("/page-two")

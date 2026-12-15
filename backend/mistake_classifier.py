@@ -802,16 +802,22 @@ def detect_walked_into_fork(board_before: chess.Board, board_after: chess.Board,
     forks_after = find_forks(board_after, opponent)
     
     forks_before_squares = {f["attacker_square"] for f in forks_before}
-    
+
+    fresh = []
     for fork in forks_after:
         if fork["attacker_square"] not in forks_before_squares:
-            return fork
+            fresh.append(fork)
+            continue
         # Also check if same attacker but now attacks MORE valuable pieces
         for old_fork in forks_before:
             if old_fork["attacker_square"] == fork["attacker_square"]:
                 if fork["total_value"] > old_fork["total_value"] + 2:
-                    return fork
-    
+                    fresh.append(fork)
+
+    proved = _fork_worth_naming(board_after, fresh, opponent, user_color)
+    if proved:
+        return proved
+
     # NEW: Check if opponent's response creates a fork
     # This catches cases like: User plays Bxc5, opponent plays b4 (pawn fork)
     if opponent_response:
@@ -819,22 +825,118 @@ def detect_walked_into_fork(board_before: chess.Board, board_after: chess.Board,
             board_after_response = board_after.copy()
             move = board_after_response.parse_san(opponent_response)
             board_after_response.push(move)
-            
+
             # Check for forks after opponent's response
             forks_after_response = find_forks(board_after_response, opponent)
-            
-            for fork in forks_after_response:
-                # This is a fork created by opponent's response
+
+            # The response has been played, so it is the STUDENT to move; the
+            # fork still has to win something, proved the same way.
+            proved = _fork_worth_naming(
+                board_after_response, forks_after_response, opponent,
+                user_color,
+            )
+            if proved:
                 return {
-                    **fork,
+                    **proved,
                     "created_by_response": True,
                     "response_move": opponent_response,
                     "message": f"After {opponent_response}, opponent forks your pieces"
                 }
         except (ValueError, chess.IllegalMoveError, chess.InvalidMoveError):
             pass
-    
+
     return None
+
+
+def _with_side_to_move(board: chess.Board,
+                       side: chess.Color) -> Optional[chess.Board]:
+    """The same position with `side` to move, or None when that is not a legal
+    position to reason from.
+
+    legal_exchange_gain refuses a hypothetical side to move, on purpose: a
+    capture the side to move cannot actually play is not evidence. Flipping
+    with a null move is not safe either -- a null move while the mover is in
+    check leaves the other king capturable, and every exchange counted from
+    there is nonsense. So flip the flag and check the result.
+    """
+    flipped = board.copy(stack=False)
+    flipped.turn = side
+    flipped.ep_square = None
+    if flipped.was_into_check() or not flipped.is_valid():
+        return None
+    return flipped
+
+
+def _fork_worth_naming(board: chess.Board, found: List[Dict],
+                       opponent: chess.Color,
+                       user_color: chess.Color) -> Optional[Dict]:
+    """The one fork that is really why the move was bad, or None.
+
+    A tester was told "Move 5. Nd5 (blunder): Opponent can now fork your
+    pieces with knight" (report_2026-12-14). The geometry was real -- a knight
+    on b4 hitting d5, a2 and c2 -- but every way of cashing it loses the
+    knight: ...Nxd5 exd5 is knight for knight, and ...Nxc2+ Qxc2 is a knight
+    for a pawn. The student could also simply take the knight on b4 for a
+    clear piece. "Fork" named the shape and asked nothing about the price.
+
+    Three things have to hold now, all played out on the board with
+    python-chess and summed, never counted by eye:
+
+      1. the forking piece cannot simply be taken for profit -- a fork you
+         win a piece for is not a reason the student's move was bad;
+      2. at least one forked target really falls: playing the capture and
+         every recapture on that square leaves the opponent ahead;
+      3. what it wins is worth saying -- at least 100 centipawns, so a fork
+         that nets a tempo or an even trade stays quiet.
+
+    Works on either side's turn: _with_side_to_move puts the board on the
+    turn each question needs, so the same proof serves the immediate fork and
+    the one the opponent's reply creates.
+    """
+    from services.caption_facts import legal_exchange_gain
+
+    if not found:
+        return None
+
+    best: Optional[Dict] = None
+    for fork in found:
+        try:
+            attacker_sq = chess.parse_square(fork["attacker_square"])
+        except Exception:
+            continue
+
+        # 1. the forking piece must not simply hang.
+        student_turn = _with_side_to_move(board, user_color)
+        if student_turn is not None:
+            try:
+                if legal_exchange_gain(student_turn, attacker_sq, user_color) > 0:
+                    continue
+            except Exception:
+                continue
+
+        # 2 and 3. does any forked target actually fall?
+        opponent_turn = _with_side_to_move(board, opponent)
+        if opponent_turn is None:
+            continue
+        wins = 0
+        wins_square = None
+        for target in fork.get("targets") or []:
+            square = target.get("square")
+            if not square:
+                continue
+            try:
+                gain = legal_exchange_gain(
+                    opponent_turn, chess.parse_square(square), opponent)
+            except Exception:
+                continue
+            if gain > wins:
+                wins, wins_square = gain, square
+        if wins < 100:
+            continue
+        if best is None or wins > best["wins_centipawns"]:
+            best = {**fork, "wins_centipawns": wins, "wins_square": wins_square}
+
+    return best
 
 
 def detect_walked_into_pin(board_before: chess.Board, board_after: chess.Board,
@@ -958,15 +1060,111 @@ def detect_walked_into_skewer(board_before: chess.Board, board_after: chess.Boar
     
     if not skewers_after:
         return None
-    
+
     # Check for NEW skewers
     before_attackers = {s["attacker_square"] for s in skewers_before}
-    
-    for skewer in skewers_after:
-        if skewer["attacker_square"] not in before_attackers:
-            return skewer
-    
-    return None
+
+    fresh = [s for s in skewers_after
+             if s["attacker_square"] not in before_attackers]
+    return _skewer_worth_naming(board_after, fresh, opponent, user_color)
+
+
+def _skewer_worth_naming(board_after: chess.Board, found: List[Dict],
+                         opponent: chess.Color,
+                         user_color: chess.Color) -> Optional[Dict]:
+    """The one skewer that is really why the move was bad, or None.
+
+    A tester played Bxh7, a bishop for a pawn, and the end screen said
+    "Opponent can now skewer your bishop" (report_2026-12-14). find_skewers
+    had matched a shape: rook h8, bishop h7 in front, and a pawn on h2 five
+    squares further down the file. The answer was simply Rxh7. Nothing behind
+    anything fell. The shape was there; the skewer was not.
+
+    So a skewer is only named when the line is played out and the piece
+    BEHIND really falls:
+
+      1. the attacker can start it -- taking the front piece is legal;
+      2. the attacker does not simply hang on the square it lands on;
+      3. after EVERY legal answer the student has, the piece behind is still
+         winnable, and for more than the opponent's best plain capture.
+         Otherwise the plain capture is the whole story, and "they take your
+         bishop" is the sentence the student should read.
+
+    Condition 3 is what the h7 case fails: the plain capture (the bishop,
+    300cp) IS the reason, and the pawn behind is worth 0 after Rxh7.
+
+    Everything is played and summed with python-chess, never counted by eye.
+    """
+    from services.caption_facts import legal_exchange_gain
+
+    if not found:
+        return None
+
+    start = _with_side_to_move(board_after, opponent)
+    if start is None:
+        return None
+
+    plain = 0
+    for square in {m.to_square for m in start.legal_moves
+                   if start.is_capture(m)}:
+        try:
+            plain = max(plain, legal_exchange_gain(start, square, opponent))
+        except Exception:
+            return None
+
+    best: Optional[Dict] = None
+    for skewer in found:
+        front = skewer.get("front_piece") or {}
+        behind = skewer.get("behind_piece") or {}
+        if not front.get("square") or not behind.get("square"):
+            continue
+        try:
+            attacker_sq = chess.parse_square(skewer["attacker_square"])
+            front_sq = chess.parse_square(front["square"])
+            behind_sq = chess.parse_square(behind["square"])
+        except Exception:
+            continue
+
+        # 1. the attacker has to be able to start it.
+        take = chess.Move(attacker_sq, front_sq)
+        if take not in start.legal_moves:
+            continue
+        after_take = start.copy()
+        after_take.push(take)
+
+        # 2. the piece behind must fall whatever the student answers.
+        # NOT "the attacker must not hang here", which is the right question
+        # for a discovered attack and the wrong one for a skewer: the whole
+        # point of a skewer is that the attacker takes the front piece and is
+        # often recaptured. What has to be proved is the NET, below.
+        replies = list(after_take.legal_moves)
+        if not replies:
+            continue  # mate is a bigger claim, and it is said elsewhere
+        worst = None
+        for reply in replies:
+            answered = after_take.copy()
+            answered.push(reply)
+            if answered.piece_at(behind_sq) is None:
+                worst = 0           # saved, or taken off the board
+                break
+            try:
+                gain = legal_exchange_gain(answered, behind_sq, opponent)
+            except Exception:
+                worst = 0
+                break
+            worst = gain if worst is None else min(worst, gain)
+            if worst <= 0:
+                break
+        if worst is None or worst < max(plain, 100):
+            continue
+        if best is None or worst > best["wins_centipawns"]:
+            best = {
+                **skewer,
+                "wins_centipawns": worst,
+                "best_plain_capture_centipawns": plain,
+            }
+
+    return best
 
 
 def detect_walked_into_discovered_attack(board_before: chess.Board, board_after: chess.Board,
@@ -1000,11 +1198,104 @@ def detect_walked_into_discovered_attack(board_before: chess.Board, board_after:
     before_moves = {d["move"] for d in discovered_before}
     new_discovered = [d for d in discovered_after if d["move"] not in before_moves]
     
-    if new_discovered:
-        # Return the most dangerous one
-        return new_discovered[0]
-    
-    return None
+    if not new_discovered:
+        return None
+
+    return _discovered_attack_worth_naming(
+        board_after, new_discovered, opponent, user_color
+    )
+
+
+def _discovered_attack_worth_naming(board_after: chess.Board, found: List[Dict],
+                                    opponent: chess.Color,
+                                    user_color: chess.Color) -> Optional[Dict]:
+    """The one discovered attack that is really why the move was bad.
+
+    A tester was told "Move 5. Ng5 (blunder): Opponent can now execute a
+    discovered attack with their pawn" when the answer was hxg5, which simply
+    took the knight -- and the in-game card had said exactly that
+    (report_2026-12-14, item b). The detector returned the first line any
+    legal move of the opponent's happened to unveil, with nothing asked about
+    whether playing it won anything, or whether a plain capture won more.
+
+    Three things have to hold now, all on the board:
+
+      1. it is a discovered CHECK -- the revealed attack falls on the king,
+         which is what makes it forcing. A quiet discovered attack is not:
+         the student moves next and can simply save the piece, so "can now
+         execute" is not something this is able to prove;
+      2. the piece that stepped aside cannot simply be taken for profit;
+      3. after every legal answer to the check the opponent still wins the
+         piece that the moved one now attacks, and wins at least as much as
+         their best plain capture. Otherwise the plain capture is the reason
+         the move was bad, and that is the sentence the student should read.
+
+    On a discovered check the material does not come from `discovered_target`
+    -- that is the king -- but from `moving_piece_threats`, what the piece
+    that stepped aside now hits.
+    """
+    from services.caption_facts import legal_exchange_gain
+
+    plain = 0
+    for square in {m.to_square for m in board_after.legal_moves
+                   if board_after.is_capture(m)}:
+        try:
+            plain = max(plain, legal_exchange_gain(board_after, square, opponent))
+        except Exception:
+            return None
+
+    # "Return the most dangerous one" was the comment here, but the callers
+    # built this list by walking the opponent's legal moves and extending it,
+    # so its order is the move generator's. Pick by what is proved instead.
+    best: Optional[Dict] = None
+
+    for attack in found:
+        if not attack.get("is_discovered_check"):
+            continue
+        try:
+            move = chess.Move.from_uci(attack["move"])
+            if move not in board_after.legal_moves:
+                continue
+            after = board_after.copy()
+            after.push(move)
+            # 2. the piece that stepped aside must not simply hang.
+            if legal_exchange_gain(after, move.to_square, user_color) > 0:
+                continue
+            # 3. what it now attacks -- the dearest of them.
+            threats = [t for t in attack.get("moving_piece_threats") or []
+                       if t.get("square")]
+            if not threats:
+                continue
+            dearest = max(threats, key=lambda t: t.get("value", 0))
+            target = chess.parse_square(dearest["square"])
+            replies = list(after.legal_moves)
+            if not replies:
+                continue  # mate is a bigger claim, and it is said elsewhere
+            worst_case = None
+            for reply in replies:
+                answered = after.copy()
+                answered.push(reply)
+                if answered.piece_at(target) is None:
+                    worst_case = 0      # saved, or taken off the board
+                    break
+                gain = legal_exchange_gain(answered, target, opponent)
+                worst_case = gain if worst_case is None else min(worst_case, gain)
+                if worst_case <= 0:
+                    break
+            if worst_case is None or worst_case < max(plain, 100):
+                continue
+            if best is None or worst_case > best["wins_centipawns"]:
+                best = {
+                    **attack,
+                    "wins_piece": dearest.get("piece"),
+                    "wins_square": dearest.get("square"),
+                    "wins_centipawns": worst_case,
+                    "best_plain_capture_centipawns": plain,
+                }
+        except Exception:
+            continue
+
+    return best
 
 
 def detect_missed_discovered_attack(board_before: chess.Board, best_move: str,
@@ -1461,7 +1752,20 @@ def classify_mistake(
         mistake_type = MistakeType.WALKED_INTO_DISCOVERED_ATTACK
         pattern_details["discovered_attack"] = walked_into_discovered
         moving_piece = walked_into_discovered.get("moving_piece", {}).get("piece", "piece")
-        pattern_details["reason"] = f"Opponent can now execute a discovered attack with their {moving_piece}"
+        # The detector proved a check and named the piece that falls after it,
+        # so say both. "Executes a discovered attack with their pawn" told a
+        # tester nothing he could check, and in his game it was not even true.
+        won = walked_into_discovered.get("wins_piece")
+        at = walked_into_discovered.get("wins_square")
+        if won and at:
+            pattern_details["reason"] = (
+                f"They can play {walked_into_discovered.get('move_san')}: it is "
+                f"check, and then their {moving_piece} takes your {won} on {at}"
+            )
+        else:
+            pattern_details["reason"] = (
+                f"Their {moving_piece} can move away with check and win material"
+            )
     
     # Rule 4: MISSED_FORK - could have forked but didn't
     elif missed_fork and eval_drop > 1.5:

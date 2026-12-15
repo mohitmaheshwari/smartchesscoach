@@ -216,24 +216,26 @@ def _generate_game_story(evals, user_color, user_won, is_draw, was_winning, max_
 
     # ── EXTRACT SIGNALS ──
 
-    # Critical move: single highest cp_loss
+    # His biggest slip: his own moves only (the opponent's are in `evals` too).
     critical = None
     critical_cp = 0
     for e in evals:
+        if e.get("is_opponent_move"):
+            continue
         cp = e.get("cp_loss", 0) or 0
         if cp > critical_cp:
             critical_cp = cp
             critical = e
 
-    # Collapse point
+    # The move that decided the game: the one rule every line reads
+    # (student_evidence.deciding_move). It used to be "the first move he stood
+    # below -1.5", which names the move AFTER the one that lost it.
+    from services.student_evidence import deciding_move
+    decided = deciding_move(evals, user_color)
     collapse_move = None
     lost_winning = was_winning and not user_won and not is_draw
-    if was_winning:
-        for e in evals:
-            ev = e.get("eval_before", 0)
-            user_ev = ev if user_is_white else -ev
-            if user_ev < -150 and not collapse_move:
-                collapse_move = e.get("move_number", 0)
+    if was_winning and decided:
+        collapse_move = decided.get("move_number")
 
     # Cognitive gaps in THIS game only (one per type, not per move)
     game_gaps = {}
@@ -330,11 +332,11 @@ def _generate_game_story(evals, user_color, user_won, is_draw, was_winning, max_
         return "Had a winning position but couldn't convert."
 
     # ═══ PRIORITY 3: SINGLE CRITICAL MOVE ═══
-    if not user_won and not is_draw and blunders == 1 and critical:
-        mn = critical.get("move_number", "?")
+    if not user_won and not is_draw and blunders == 1 and decided:
+        mn = decided.get("move_number", "?")
         if behavior_text:
             return f"One mistake on move {mn} cost the game. {behavior_text}"
-        return f"One mistake on move {mn} {phase} decided the game."
+        return f"One mistake on move {mn} {_phase_label(mn)} decided the game."
 
     # ═══ PRIORITY 4: PATTERN IN THIS GAME ═══
     if pattern_active and not user_won and behavior_text:
@@ -1000,19 +1002,18 @@ async def _build_lab_coaching(db, user_id, enriched_games, pattern_history, anal
         gid = g.get("game_id", "")
         a = analyses.get(gid, {})
         evals = a.get("stockfish_analysis", {}).get("move_evaluations", [])
-        critical_move_num = None
-        critical_fen = None
-        critical_best = None
-        critical_played = None
-        critical_cp = 0
-        for ev in evals:
-            cp = ev.get("cp_loss", 0) or 0
-            if cp > critical_cp:
-                critical_cp = cp
-                critical_move_num = ev.get("move_number")
-                critical_fen = ev.get("fen_before", "")
-                critical_best = ev.get("best_move", "")
-                critical_played = ev.get("move", "")
+        # One turning point per game, from one rule, for every line on the
+        # row and for the review it opens (student_evidence.deciding_move).
+        # Not the biggest single drop: that can be a move the opponent failed
+        # to punish, or the opponent's own move. No deciding move (a win, a
+        # slow loss), no turning point.
+        from services.student_evidence import deciding_move
+        decided = deciding_move(evals, g.get("user_color") or "white") or {}
+        critical_move_num = decided.get("move_number")
+        critical_fen = decided.get("fen_before") or None
+        critical_best = decided.get("best_move") or None
+        critical_played = decided.get("move") or None
+        critical_cp = decided.get("cp_loss") or 0
 
         # Platform detection with fallback cascade
         raw_platform = g.get("platform") or g.get("source") or ""
@@ -3558,6 +3559,7 @@ async def _record_engine2_skill(user_id: str, skill_id: str, outcome: str) -> di
 
     kind = node.get("kind", "concept")
     memory = await get_or_create_memory(db, user_id)
+    first_time = not any(s.skill_id == skill_id for s in memory.learning.skills)
     before_learned = skill_id in (
         memory.learning.openings_learned
         + memory.learning.traps_learned
@@ -3585,6 +3587,11 @@ async def _record_engine2_skill(user_id: str, skill_id: str, outcome: str) -> di
         {"$set": _memory_to_doc(memory)},
         upsert=True,
     )
+
+    # The curriculum's learning step in coach memory (never raises).
+    from services.curriculum_map import record_skill_step
+
+    await record_skill_step(db, user_id, skill_id, outcome, first_time, node.get("content_ref"))
 
     # Look up the skill's updated state
     skill = next((s for s in memory.learning.skills if s.skill_id == skill_id), None)

@@ -108,6 +108,15 @@ def _detail(row: Mapping[str, Any], topic: str, taken: Optional[str] = None) -> 
     return ""
 
 
+def _where(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """The game and move an example came from, so a page can open it there."""
+    try:
+        move = int(str(row.get("fen_before") or "").split()[5])
+    except (IndexError, ValueError):
+        move = None
+    return {"game_id": row.get("game_id"), "move": move}
+
+
 def _turning_move(rows: Sequence[Mapping[str, Any]], color: str) -> Optional[int]:
     """Index of the move after which he never stood level again, or None."""
     evals = [mover_eval(r.get("eval_before"), color) for r in rows]
@@ -117,6 +126,20 @@ def _turning_move(rows: Sequence[Mapping[str, Any]], color: str) -> Optional[int
     if last is None or last + 1 >= len(evals) or evals[last + 1] > LOST_CP:
         return None
     return last if (rows[last].get("cp_loss") or 0) >= DECIDING_CP else None
+
+
+def deciding_move(evals: Sequence[Mapping[str, Any]], color: str) -> Optional[Mapping[str, Any]]:
+    """His move after which he never stood level again, or None.
+
+    `evals` is a game's stored move_evaluations, both sides; only his own
+    moves count. The one answer every line about a game's turning point
+    reads: the Games list said "let it slip on move 22" (the biggest single
+    drop, 22.Nd2, after which the opponent missed the win), "Winning until
+    move 25" (the first move he stood below -1.5) and opened the review on
+    move 25, for a game lost by 24.Nxf1 (report, 15 Dec)."""
+    rows = [e for e in evals or () if not e.get("is_opponent_move")]
+    i = _turning_move(rows, color or "white")
+    return rows[i] if i is not None else None
 
 
 def _ran_out_of_time(game: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> bool:
@@ -134,6 +157,7 @@ def losses(games: Sequence[Mapping[str, Any]],
     if len(lost) < MIN_LOST:
         return None
     found: Dict[str, List[str]] = defaultdict(list)      # topic -> detail, newest first
+    where: Dict[str, Dict[str, Any]] = {}                 # topic -> its newest example
     for game in lost:
         moves = rows.get(game["game_id"]) or []
         if _ran_out_of_time(game, moves):
@@ -147,12 +171,13 @@ def losses(games: Sequence[Mapping[str, Any]],
             topic = "piece_safety"
         if topic:
             found[topic].append(_detail(moves[i], topic, taken))
+            where.setdefault(topic, _where(moves[i]))
     out: Dict[str, Any] = {"window": len(games), "lost": len(lost), "cause": None}
     if found:
         topic, details = max(found.items(), key=lambda kv: len(kv[1]))
         if len(details) >= EVIDENCE_GAMES and len(details) * 5 >= len(lost):
             out["cause"] = {"topic": topic, "in_games": len(details), "what": _WHAT[topic],
-                            "detail": details[0]}
+                            "detail": details[0], **where.get(topic, {})}
     return out
 
 
@@ -170,7 +195,7 @@ def own_games(games: Sequence[Mapping[str, Any]],
             if not detail:
                 continue
             entry = out.setdefault(topic, {"in_games": 0, "of_games": len(games),
-                                           "detail": detail})
+                                           "detail": detail, **_where(row)})
             if topic not in seen:
                 seen.add(topic)
                 entry["in_games"] += 1

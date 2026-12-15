@@ -183,17 +183,13 @@ const MistakeBreakdown = ({ mistakes }) => {
 /**
  * Habit Progress Component
  */
-const HabitProgress = ({ habits }) => {
+export const HabitProgress = ({ habits }) => {
   const { violations, improved, still_weak } = habits;
   
-  const habitLabels = {
-    early_queen: "Early queen moves",
-    one_move_blunder: "One-move blunders",
-    impatience: "Rushing moves",
-    time_management: "Time management",
-    calculation_errors: "Calculation errors"
-  };
-  
+  // The server sends each habit's name (coach_memory.student_facing_name).
+  // A row that still reads like one of our ids is not shown at all.
+  const shown = (improved || []).filter((h) => h && !/_/.test(h) && /[A-Z]/.test(h[0]));
+
   return (
     <div className="space-y-3">
       <h4 className="text-sm font-medium flex items-center gap-2">
@@ -201,14 +197,14 @@ const HabitProgress = ({ habits }) => {
         Habit Check
       </h4>
       
-      {improved?.length > 0 && (
+      {shown.length > 0 && (
         <div className="p-3 rounded-lg bg-green-500/10 border border-green-500/20">
           <p className="text-xs font-medium text-green-400 mb-1">Improvements!</p>
           <ul className="text-xs text-muted-foreground">
-            {improved.map((h, i) => (
+            {shown.map((h, i) => (
               <li key={i} className="flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-green-400" />
-                {habitLabels[h] || h} - avoided this game!
+                {h} - avoided this game!
               </li>
             ))}
           </ul>
@@ -229,7 +225,7 @@ const HabitProgress = ({ habits }) => {
         </div>
       )}
       
-      {!improved?.length && !violations?.length && (
+      {!shown.length && !violations?.length && (
         <p className="text-xs text-muted-foreground">No habit data for this game yet.</p>
       )}
     </div>
@@ -331,9 +327,11 @@ const CoachMemoryInsights = ({ memory }) => {
         )}
       </h4>
       
-      {memory.coach_knows_you && (
+      {/* Not "I'm starting to understand your style" — the coach has the
+          games, not the person. Say what it has. */}
+      {memory.coach_knows_you && memory.games_together > 0 && (
         <p className="text-xs text-muted-foreground italic">
-          I&apos;m starting to understand your style...
+          I have your last {memory.games_together} games here to look back on.
         </p>
       )}
       
@@ -467,26 +465,38 @@ const PostGameLesson = ({
           <CoachMemoryInsights memory={analysis.memory} />
         )}
 
-        {/* Accuracy Bar */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium">Accuracy</span>
-            <span className="text-sm font-bold">{analysis.accuracy}%</span>
+        {/* Accuracy Bar — only when the engine judged enough of the game.
+            A null accuracy would render as "null%", and before the server
+            started withholding it, an unjudged game rendered as 100%. */}
+        {typeof analysis.accuracy === "number" && (
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-medium">Accuracy</span>
+              <span className="text-sm font-bold">{analysis.accuracy}%</span>
+            </div>
+            <Progress value={analysis.accuracy} className="h-2" />
           </div>
-          <Progress value={analysis.accuracy} className="h-2" />
-        </div>
+        )}
 
         {/* Performance Rating */}
         {analysis.performance_rating && (
-          <PerformanceRatingCard 
-            rating={analysis.performance_rating} 
+          <PerformanceRatingCard
+            rating={analysis.performance_rating}
             userRating={userRating}
           />
         )}
 
-        {/* Mistakes */}
-        {analysis.mistakes && (
+        {/* Mistakes. A count is a statement about the moves the engine
+            looked at; with none looked at there is nothing to count, and
+            three zeros read as "you made no mistakes". That is how a hung
+            queen came back as "0 Blunders". */}
+        {analysis.judged_moves > 0 && analysis.mistakes && (
           <MistakeBreakdown mistakes={analysis.mistakes} />
+        )}
+        {!analysis.judged_moves && (
+          <p className="text-sm text-muted-foreground" data-testid="postgame-not-judged">
+            I didn’t get a close enough look at this one to score it.
+          </p>
         )}
 
         {/* Habits */}

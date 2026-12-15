@@ -47,7 +47,9 @@ export default function ProgressTwo({ user }) {
   }, [user?.user_id, tries]);
 
   /* What the student typed, in their own words. It lands in the store the
-     rest of the coach already reads; this page does not grade it. */
+     rest of the coach already reads. The move it is about goes with it, so
+     the server reads his words on that board and answers them (14 Dec: it
+     used to thank him and say the same thing to anything). */
   const onAnswer = useCallback(async (questionId, said) => {
     const res = await fetch(`${API}/progress-2/said`, {
       method: "POST",
@@ -57,6 +59,8 @@ export default function ProgressTwo({ user }) {
         question_id: questionId,
         question: story?.ask?.question || "",
         said,
+        game_id: story?.ask?.game_id ?? null,
+        ply: story?.ask?.ply ?? null,
       }),
     });
     if (!res.ok) throw new Error("not saved");

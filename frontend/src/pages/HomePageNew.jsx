@@ -66,6 +66,9 @@ export default function HomePageNew({ user }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [hasGames, setHasGames] = useState(false);
+  // The day card's stage: "rules" hides the game and diagnostic buttons below
+  // it. undefined until the card has answered, so they never flash first.
+  const [dayStage, setDayStage] = useState(undefined);
   const [diagnosticStatus, setDiagnosticStatus] = useState(null);
   const [lastSession, setLastSession] = useState(null);
   const [activeFocus, setActiveFocus] = useState(null);
@@ -337,6 +340,8 @@ export default function HomePageNew({ user }) {
   }
 
   if (!hasGames) {
+    // Waits for the day card only where there is one (coach pages).
+    const rulesStage = dayStage === "rules" || (Boolean(user?.coach_pages) && dayStage === undefined);
     return (
       <Layout user={user}>
         <div className="cg-page" data-testid="home-page">
@@ -348,9 +353,18 @@ export default function HomePageNew({ user }) {
               <p className="text-muted-foreground/60 text-meta uppercase tracking-[0.22em]">{formatWhen()}</p>
             </div>
 
+            {/* Today, for a student with no games yet (curriculum map, First
+                Steps): the next class to learn, e.g. how the rook moves for
+                someone who said they are new to chess. Without this a student
+                with no games never saw the day card at all. DayCard renders
+                nothing until the day has tasks, panel included. */}
+            {user?.coach_pages && <DayCard onStage={setDayStage} />}
+
             {/* ─── DIAGNOSTIC CTA (ONBOARDING) ─── */}
+            {/* Not while he is still learning how the pieces move (the day
+                card's "rules" stage): positions and a game need the rules. */}
             {(() => {
-              const shouldShow = diagnosticStatus && diagnosticStatus.status !== "complete" && diagnosticStatus.status !== "superseded";
+              const shouldShow = !rulesStage && diagnosticStatus && diagnosticStatus.status !== "complete" && diagnosticStatus.status !== "superseded";
               return shouldShow;
             })() && (
               <section>
@@ -376,6 +390,7 @@ export default function HomePageNew({ user }) {
               </section>
             )}
 
+            {!rulesStage && (
             <section>
               <div className="cg-hero">
                 <p className="cg-eyebrow">Our first session</p>
@@ -398,6 +413,7 @@ export default function HomePageNew({ user }) {
               </div>
               </div>
             </section>
+            )}
 
             <section className="pt-8 border-t border-border/60">
               <p className="text-meta uppercase tracking-[0.22em] text-muted-foreground font-semibold mb-3">

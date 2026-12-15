@@ -119,6 +119,14 @@ async def _solved_ids(db, user_id: str) -> set:
     return out
 
 
+async def _attempted_ids(db, user_id: str) -> set:
+    out = set()
+    async for row in db.puzzle_attempts.find(
+            {"user_id": user_id, "puzzle_id": {"$regex": "^lichess_puzzles:"}}, {"_id": 0, "puzzle_id": 1}):
+        out.add(str(row["puzzle_id"]))
+    return out
+
+
 async def get_drill_positions(db, user_id: str, motif: str,
                               limit: int = 10) -> Dict[str, Any]:
     """Positions for one motif, own games first. The answer is never included.
@@ -387,18 +395,24 @@ async def get_themed_positions(db, user_id: str, topic: str,
     import chess
 
     from services.topic_practice_themes import (
-        blurb_for, daily_theme, mongo_query, question_for_themes, theme_question,
+        blurb_for, daily_theme, mongo_query, question_for_position, theme_question,
+        topic_point,
     )
 
     query = mongo_query(topic, await _rating_for(db, user_id))
     if not query:
         return {"ok": False, "reason": "no_themes_for_topic", "positions": []}
 
-    solved = await _solved_ids(db, user_id)
     spec = spec_or_fallback(topic)
     # A daily-plan idea (docs/daily_coach_plan_scope.md) asks its own question
     # and no reason: the topic specs' reasons were written for other topics.
     lesson = daily_theme(topic)
+    # A daily-plan idea never repeats a puzzle he has TRIED, right or wrong:
+    # the answer is shown with every verdict, so a second try is not his own
+    # work, and the curriculum's look back must be a position he has never
+    # seen (services/curriculum_map.py). Other topics keep skipping only
+    # what he solved.
+    solved = await (_attempted_ids(db, user_id) if lesson else _solved_ids(db, user_id))
     out: List[Dict[str, Any]] = []
     seen = 0
     async for doc in db.lichess_puzzles.find(query, {
@@ -422,15 +436,22 @@ async def get_themed_positions(db, user_id: str, topic: str,
             board.push(setup)
         except Exception:
             continue
+        # The theme is only a label: the board must carry the topic. A
+        # defensiveMove puzzle that wins a bishop is not king safety
+        # (topic_practice_themes.king_point).
+        fits, why = topic_point(topic, board, moves[THEME_ANSWER_INDEX:])
+        if not fits:
+            continue
         out.append({
             "position_id": position_id,
             "fen": board.fen(),
             "to_move": "white" if board.turn == chess.WHITE else "black",
             "source": "lichess",
-            # From the THEME, not the topic: a defensiveMove puzzle promises
-            # that the answer is defensive and nothing about whose king is
-            # where. See topic_practice_themes.question_for_themes.
-            "question": theme_question(lesson) if lesson else question_for_themes(doc.get("themes")),
+            # From what the board proved, else the THEME, never the topic: a
+            # defensiveMove puzzle promises that the answer is defensive and
+            # nothing about whose king is where.
+            "question": (theme_question(lesson) if lesson
+                         else question_for_position(doc.get("themes"), why)),
             "task_line": "" if lesson else spec.task_line_for(spec.accepts),
             "reason_prompt": "" if lesson else spec.reason_prompt,
             "reason_options": [] if lesson else [{"id": o.id, "label": o.label}
@@ -457,7 +478,14 @@ async def _rating_for(db, user_id: str):
     game = await db.games.find_one(
         {"user_id": user_id, "user_rating": {"$ne": None}},
         {"_id": 0, "user_rating": 1}, sort=[("played_at_utc", -1)])
-    return (game or {}).get("user_rating")
+    if (game or {}).get("user_rating"):
+        return game["user_rating"]
+    # No rated game: the day card's level (his coach file, else what he told
+    # us at /welcome), so the drill a card opens is at the card's level, not
+    # at a fixed 1200 (journey proof, 14 Dec).
+    from services.daily_plan import student_level
+
+    return await student_level(db, user_id)
 
 
 async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
@@ -482,7 +510,7 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
     answer = moves[THEME_ANSWER_INDEX]
     correct = str(move_uci) == answer
 
-    await db.puzzle_attempts.insert_one({
+    inserted = await db.puzzle_attempts.insert_one({
         "user_id": user_id,
         "puzzle_id": position_id,
         "move_uci": str(move_uci),
@@ -498,4 +526,6 @@ async def grade_themed(db, user_id: str, position_id: str, move_uci: str,
     except Exception:
         answer_san = ""
     return {"ok": True, "correct": bool(correct), "answer_san": answer_san,
-            "answer_uci": answer if answer_san else ""}
+            "answer_uci": answer if answer_san else "",
+            # The proof a learning step points at (services/curriculum_map.record_learning_step).
+            "attempt_id": str(getattr(inserted, "inserted_id", "") or "")}

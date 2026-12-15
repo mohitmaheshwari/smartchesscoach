@@ -5,27 +5,23 @@ import pytest
 from services.caption_pipeline import MoveInputs
 from services.distilled_caption_service import _facts_caption
 from services.tactic_caption import (
-    what_the_capture_costs, without_false_free_pieces, without_false_piece_losses)
+    describe, what_the_capture_costs)
+from services.piece_claims import hold_caption
 
 
-def _allowed():
-    return [{"motif": "free_piece", "kind": "allowed", "at_ply": 0},
-            {"motif": "fork", "kind": "missed", "at_ply": 0}]
-
-
-def _kept(fen, played, line):
-    return [t["motif"] for t in without_false_free_pieces(
-        _allowed(), fen_before=fen, played_san=played, best_san=None,
-        pv_after_played=line, pv_after_best=[])]
+def _free(fen, played, reply, square, piece, line):
+    tag = {"motif": "free_piece", "kind": "allowed", "at_ply": 0, "move": reply,
+           "facts": {"captured_square": square, "captured_piece": piece}}
+    return describe(tag, fen_before=fen, played_san=played, mover_is_user=True,
+                    better_san=None, line=line)[0]
 
 
 def test_the_knight_that_opened_the_diagonal_was_not_free():
     # 15.Nxe5 of a51c794e: the knight that takes back left c6, so Bxa8 wins a rook.
-    fen = "r2qk2r/4bppp/2n2n2/1Rp1N3/8/P2P2P1/4PPBP/2BQ1RK1 b kq - 0 15"
     before = "r2qk2r/4bppp/2n2n2/1Rp1p3/8/P2P1NP1/4PPBP/2BQ1RK1 w kq - 0 15"
-    assert chess.Board(fen).is_valid() and chess.Board(before).is_valid()
+    assert chess.Board(before).is_valid()
     line = ["Nxe5", "Bxa8", "Qxa8", "Rxc5"]
-    assert _kept(before, "Nxe5", line) == ["fork"]
+    assert _free(before, "Nxe5", "Nxe5", "e5", "knight", line) is None
     said = what_the_capture_costs(before, "Nxe5", line)
     assert "free" not in (said or "") and "pawn" not in (said or "")
 
@@ -33,7 +29,7 @@ def test_the_knight_that_opened_the_diagonal_was_not_free():
 def test_a_piece_the_line_never_gives_back_is_still_free():
     fen = "r3k2r/1p1nbp1b/1qp2p1p/p2p1P2/3P2PN/2N4P/PPP1Q3/2K1RB1R b kq - 2 15"
     line = ["Qxe7", "Rhe8", "Qxe8", "Rxe8", "Rxe8+", "Kc7", "Nf3", "Ne5"]
-    assert _kept(fen, "O-O-O", line) == ["free_piece", "fork"]
+    assert "free piece" in (_free(fen, "O-O-O", "Qxe7", "e7", "bishop", line) or "")
 
 
 @pytest.mark.parametrize("fen,played,line,said", [
@@ -47,23 +43,26 @@ def test_a_piece_the_line_never_gives_back_is_still_free():
      "Rxd7 gives up your rook for their knight."),
     ("r1b2rk1/p1q1bppp/5n2/3Np3/8/3B1Q1P/PPPB1PP1/R4RK1 b - - 0 15", "Bb7",
      ["Nxc7", "Bxf3", "Nxa8", "Bxa8", "Rfe1", "e4", "Bf1", "Rc8"],
-     "Bb7 lets Nxc7 take your queen on c7. You take their queen back, but it costs you "
-     "a rook for a knight."),
+     "After Bb7, Nxc7 takes your queen on c7. You take their queen back, but in the end "
+     "that is your rook for their knight."),
     ("1r5k/6p1/4Q2p/p2n4/2q5/P2N3P/1P2RPP1/6K1 w - - 1 31", "Re5",
      ["Qxd3", "Rxd5", "Qb1+", "Kh2", "Qxb2", "Qe5", "Qxe5+", "Rxe5"],
-     "Re5 lets Qxd3 take your knight on d3. You take their knight in return."),
+     "After Re5, Qxd3 takes your knight on d3. You take their knight in return."),
 ])
 def test_the_card_says_what_the_capture_costs(fen, played, line, said):
     assert what_the_capture_costs(fen, played, line) == said
 
 
-def test_a_rook_for_a_bishop_is_not_a_rook_won():
-    fen = "rnbq1rk1/pp3p1p/4pbp1/3p4/8/3PBB2/PPPN1PPP/R2Q1RK1 w - - 2 13"
-    line = ["Bxa1", "Qxa1", "f6", "h4", "Rf7", "c4", "Nc6", "Re1"]
-    assert without_false_piece_losses(
-        "b3 lets Bxa1 win your rook on a1. c3 was better.", fen_before=fen,
-        played_san="b3", pv_after_played=line) == (
-        "b3 lets Bxa1 take your rook on a1. It costs you a rook for a bishop. c3 was better.")
+def test_a_card_never_goes_blank():
+    # 24.Kxd5 of saved game 1: no line is stored, and the knight on c7 hangs
+    # after it, so "for nothing" cannot be proved. The card keeps the capture.
+    held = hold_caption(
+        "Kxd5 wins the knight for nothing \u2014 nothing of theirs guards it. "
+        "When an enemy piece sits with no defender, take it.",
+        fen_before="2r5/ppN2k2/3p2pq/3np3/2K3b1/3P1n2/PPP2P1P/R7 w - - 5 24",
+        played_san="Kxd5", best_san=None, pv_after_played=[], pv_after_best=[],
+        reader_is_mover=True, ask=False)
+    assert held == "Kxd5 takes the knight."
 
 
 def _inputs(fen, san, is_user, **more):

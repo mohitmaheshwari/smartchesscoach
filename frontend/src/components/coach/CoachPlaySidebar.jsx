@@ -946,6 +946,8 @@ const LegacyChatMessages = ({
 
 /* ── Main Sidebar Component ── */
 const CoachPlaySidebar = ({
+  /* who is looking: only staff see the debug export under a finished game */
+  user,
   /* game state */
   session,
   /* objective practice: the position the coach chose, and its verdict on the
@@ -1103,9 +1105,16 @@ const CoachPlaySidebar = ({
                 Your coach
               </p>
               <div className="flex items-center gap-3">
-                {openingGuidance?.opening_key && (
-                  <span className="text-[11px] text-muted-foreground/70 font-mono tabular-nums capitalize">
-                    {openingGuidance.opening_key.replace(/_/g, " ")}
+                {/* The opening's NAME, never its key. This used to swap the
+                    key's underscores for spaces and let CSS capitalize it, so
+                    the key italian_game_black reached the screen as "Italian
+                    Game Black" — over the game of a student playing White
+                    (report_2026-12-14). A key is not a name, and when the
+                    curriculum has no name for one the honest thing to show is
+                    nothing. */}
+                {openingGuidance?.opening_name && (
+                  <span className="text-[11px] text-muted-foreground/70">
+                    {openingGuidance.opening_name}
                   </span>
                 )}
                 {/* On a phone the bar at the foot of the sheet is out of
@@ -2003,8 +2012,11 @@ const CoachPlaySidebar = ({
         </div>
       )}
 
-      {/* Export Session Button — for debugging */}
-      {session && gameOver && (
+      {/* Export Session Button -- for debugging, and for us only. It was
+          under every student's game, labelled "(Debug)", downloading a JSON
+          file of their session (ad, 10 Dec). Same role check the rest of the
+          app uses for staff-only controls. */}
+      {session && gameOver && (user?.role === "super_admin" || user?.role === "admin") && (
         <div className="px-4 pt-3">
           <ExportSessionButton sessionId={session.session_id} />
         </div>

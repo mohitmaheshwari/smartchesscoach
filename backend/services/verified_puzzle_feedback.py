@@ -226,12 +226,17 @@ def _specific_context(
             detector_fact.get("winning_reply_uci"),
         )
         best_effect = _move_effect(board, focus_uci)
+        original = _legal_move(board, original_uci)
+        # "Even when a move gives check" was said after ...Qe5, which gives
+        # none (report_2026-12-14, item 7). Only a checking move earns it.
+        gave_check = original is not None and board.gives_check(original)
         return (
             f"The original move {original_san} put the {piece} on {square}, "
             f"where {reply_san} could take it. {best_effect} It avoids "
             f"putting the {piece} on that unsafe square.",
-            "Even when a move gives check, look at the square where your piece "
-            "lands and calculate every way the opponent can capture it.",
+            ("Even when a move gives check, look" if gave_check else "Before you move, look")
+            + " at the square where your piece lands and calculate every way "
+            "the opponent can capture it.",
         )
     if concept == "piece_safety.trapped_piece":
         piece, square = fact.get("piece"), fact.get("square")
@@ -496,13 +501,40 @@ def build_verified_puzzle_feedback(
     }
 
 
+_LEFT_CHECK_ORDER = (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT)
+
+
+def piece_left_to_be_won(board: chess.Board, move: chess.Move) -> Optional[tuple]:
+    """After `move`, the most valuable piece of the mover's that the opponent
+    can win, as (piece name, square name), or None when none can be.
+
+    Every piece left on the board, not only the one moved: after ...a6 the
+    queen on d6 was still attacked by Nb5, and the drill said a6 left nothing
+    to be won (tester, 14 Dec). Same exact-exchange count and floor as the
+    destination detector, so the two never disagree about one square."""
+    from services.destination_safety_detector import SEE_FLOOR_CP, _exact_exchange_gain
+
+    mover = board.turn
+    after = board.copy(stack=False)
+    after.push(move)
+    for piece_type in _LEFT_CHECK_ORDER:
+        for square in sorted(after.pieces(piece_type, mover)):
+            if _exact_exchange_gain(after, square) >= SEE_FLOOR_CP:
+                return chess.piece_name(piece_type), chess.square_name(square)
+    return None
+
+
 def build_verified_puzzle_retry_feedback(
     puzzle: Mapping[str, Any],
     played_uci: str,
     *,
     primary_uci: Optional[str] = None,
+    answer_is_better: bool = True,
 ) -> Dict[str, str]:
     """Coach one unsuccessful try without leaking the frozen answer.
+
+    `answer_is_better` is False when no engine measured the two moves: then
+    nothing here may say a stronger move exists.
 
     A concept drill has two independent truths: whether the learner found the
     stored continuation, and whether their move repeated the named mistake.
@@ -525,11 +557,20 @@ def build_verified_puzzle_retry_feedback(
         concept_result = str(concept_grade.get("status") or "unmeasured")
         piece = str(concept_grade.get("moved_piece") or "piece")
         destination = str(concept_grade.get("destination") or "its destination")
-        if concept_result == "pass":
+        left = piece_left_to_be_won(board, move) if concept_result != "fail" else None
+        if left:
+            # A piece left behind can be won: never call the move safe.
+            why = (
+                f"After {played_san}, your {left[0]} on {left[1]} can still be won. "
+                "Look at every piece the opponent attacks, not only the one you move."
+            )
+        elif concept_result == "pass":
             why = (
                 f"{played_san} keeps your {piece} safe on {destination}, so your "
-                "piece-safety check was sound. There is still a stronger move "
-                "in this position."
+                "piece-safety check was sound. "
+                + ("There is still a stronger move in this position."
+                   if answer_is_better else
+                   "This position is built around a different move.")
             )
         elif concept_result == "fail":
             why = (
@@ -537,8 +578,9 @@ def build_verified_puzzle_retry_feedback(
                 "That repeats the exact mistake this drill is helping you stop."
             )
         else:
+            # Said only after piece_left_to_be_won found nothing.
             why = (
-                f"{played_san} does not leave a major piece on a square where it "
+                f"{played_san} does not leave a piece on a square where it "
                 "can be won, but it is not the continuation this position is "
                 "built to teach."
             )

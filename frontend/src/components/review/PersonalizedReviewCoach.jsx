@@ -389,9 +389,11 @@ export default function PersonalizedReviewCoach({
   const answer = answers[event.event_id];
   const tapMoment = tapByEvent.get(event.event_id);
   const tapAnswer = tapAnswers[event.event_id];
-  const selectedLabel = prompt?.options?.find(
+  const selectedOption = prompt?.options?.find(
     (option) => option.id === answer?.selected_option_id
-  )?.label;
+  );
+  const selectedLabel = selectedOption?.label;
+  const selectedReply = (selectedOption?.reply || "").trim();
   const canReveal = tapMoment ? Boolean(tapAnswer) : (!prompt || Boolean(answer));
   // A line-reading card's principle and arrows belong to the stored line
   // ("count every recapture to the end"), not to the engine's reason, so
@@ -422,7 +424,7 @@ export default function PersonalizedReviewCoach({
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800 dark:text-emerald-300">
-            {ROLE_LABELS[chapter.role] || "A moment worth understanding"}
+            {event.teaching?.moment_label || ROLE_LABELS[chapter.role] || "A moment worth understanding"}
           </p>
           <p className="mt-1 text-sm text-slate-500 dark:text-zinc-400">
             Move {event.move.number} · {event.move.san}
@@ -558,6 +560,14 @@ export default function PersonalizedReviewCoach({
                   What you told me
                 </p>
                 <p className="mt-1 text-sm text-violet-950 dark:text-violet-300">{selectedLabel}</p>
+                {selectedReply && (
+                  <p
+                    className="mt-2 text-sm leading-6 text-slate-700 dark:text-zinc-300"
+                    data-testid="personalized-answer-reply"
+                  >
+                    {selectedReply}
+                  </p>
+                )}
               </div>
             )}
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800 dark:text-emerald-300">

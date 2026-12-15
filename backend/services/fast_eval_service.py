@@ -16,52 +16,229 @@ Strategy:
 import chess
 import chess.engine
 import logging
+import os
+import queue
 import time
 import threading
 from typing import Optional, Dict, Tuple
 from config import STOCKFISH_PATH
+from services.realtime_coaching_feedback import quality_for_loss
 
 logger = logging.getLogger(__name__)
 
 # ─── WARM ENGINE POOL ─────────────────────────────────────────────
+#
+# This used to be ONE module-global engine shared by every caller. The
+# production backend runs `uvicorn server:app` with no --workers
+# (docker/supervisord.conf:15, Dockerfile.backend:56), so that was one engine
+# for every student at once, and evaluate_unified_pending hands fast_eval to a
+# thread executor -- students moving at the same moment really did arrive at
+# the same engine at the same moment. UCI is one command at a time, and
+# python-chess funnels every analyse() through one protocol event loop, so
+# concurrent callers did not merely queue. Measured locally
+# (concurrency_table.py, 6.Qg4 from game 90c6f085, a real 883cp blunder):
+#
+#   1 caller  -- 1453ms, graded 1/1, named 1/1
+#   2 callers --  235ms median, graded 2/2
+#   4 callers --  one call never came back; the rest returned in 16ms
+#   8 callers --  all eight returned in under 16ms, none graded
+#
+# A 16ms answer is not a search. Past two callers the protocol broke
+# (asyncio InvalidStateError raised from inside chess/engine.py's own
+# callbacks) and the engine never healed, because only EngineTerminatedError
+# reached _restart_engine -- every other failure was swallowed into a result.
+#
+# One engine per in-flight caller, checked out for the whole call, is the fix.
+# Each is Threads: 1, exactly as before, so the pool costs cores only while
+# students are actually moving.
 
 _engine_lock = threading.Lock()
-_warm_engine: Optional[chess.engine.SimpleEngine] = None
+# LIFO: the most recently used engine comes back first, so a quiet box keeps
+# re-using one warm process instead of rotating coldly through all of them.
+_engine_pool: "queue.LifoQueue" = queue.LifoQueue()
+_engines_made = 0
+
+# Sized from cores, overridable per deployment. The cap matters more than the
+# exact number: each engine is one Stockfish thread, and the backend container
+# shares its box with the website.
+_POOL_SIZE = max(1, int(os.getenv("FAST_EVAL_ENGINES") or 0)
+                 or min(4, max(1, (os.cpu_count() or 2) - 1)))
+
+# Marks an engine this module made, so an engine handed in by a test's
+# patched _get_engine is never pushed into the real pool.
+_POOL_MARK = "_fast_eval_pooled"
+
+# How long a caller waits for a busy pool before giving up. Waiting for ever
+# was the first version, and it had one way to hang that no code review of the
+# borrowers can rule out: an engine that WEDGES is never handed back, because a
+# hang raises nothing for `broken=True` to catch. Enough wedges and every
+# student waits for ever. Five seconds is longer than any legitimate single
+# card (measured p50 2.7s at eight simultaneous callers) and short enough that a
+# wedge surfaces as one honest "not evaluated" instead of a dead page.
+_POOL_WAIT_S = float(os.getenv("FAST_EVAL_ENGINE_WAIT_S") or 5.0)
+
+
+class EnginePoolBusy(RuntimeError):
+    """No engine came free in time. Every caller already treats a failure here
+    as 'cannot evaluate' -- an honest stub, a quiet verifier, or the coach's
+    own private-engine fallback."""
+
+
+# A thread that already holds an engine gets the SAME one back if it borrows
+# again, instead of queueing behind itself. No borrower nests today -- every
+# `with warm_engine_scope` body was read, the only one that calls out
+# (coach_blunder_guard.select_sound_coach_move) does not borrow, and no body
+# holds an engine across an `await` -- but a future call site that nests would
+# otherwise deadlock the whole site, and one thread cannot run two searches at
+# once, so sharing within a thread is safe where sharing across threads is not.
+_held = threading.local()
+
+
+def _spawn_engine() -> chess.engine.SimpleEngine:
+    """Start one Stockfish, configured exactly as the single engine was."""
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
+        engine.configure({"Threads": 1, "Hash": 64})
+    except Exception as e:
+        logger.error(f"Fast eval: Failed to start Stockfish: {e}")
+        raise
+    try:
+        setattr(engine, _POOL_MARK, True)
+    except Exception:  # pragma: no cover - SimpleEngine takes attributes
+        pass
+    logger.info("Fast eval: Stockfish engine warmed up")
+    return engine
 
 
 def _get_engine() -> chess.engine.SimpleEngine:
-    """Get or create warm Stockfish instance."""
-    global _warm_engine
-    with _engine_lock:
-        if _warm_engine is None:
+    """Check out a warm engine. The caller MUST hand it back.
+
+    Kept under its original name because it is the seam the tests patch and
+    the one fast_eval_lines imports. What changed is that the answer is now
+    one engine OUT OF A POOL rather than the single shared process, and that
+    it is on loan until _release_engine takes it back.
+    """
+    global _engines_made
+
+    # Already holding one on this thread? Lend it again rather than queue
+    # behind ourselves. See the _held comment above.
+    if getattr(_held, "engine", None) is not None:
+        _held.depth += 1
+        return _held.engine
+
+    engine = None
+    try:
+        engine = _engine_pool.get_nowait()
+    except queue.Empty:
+        pass
+
+    if engine is None:
+        with _engine_lock:
+            room = _engines_made < _POOL_SIZE
+            if room:
+                _engines_made += 1
+        if room:
             try:
-                _warm_engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
-                _warm_engine.configure({"Threads": 1, "Hash": 64})
-                logger.info("Fast eval: Stockfish engine warmed up")
-            except Exception as e:
-                logger.error(f"Fast eval: Failed to start Stockfish: {e}")
+                engine = _spawn_engine()
+            except Exception:
+                with _engine_lock:
+                    _engines_made -= 1
                 raise
-        return _warm_engine
+        else:
+            # Every engine is busy. Waiting here is the honest cost: the caller
+            # queues for a whole engine instead of interleaving commands into
+            # one. It gives up rather than waiting for ever -- see _POOL_WAIT_S.
+            try:
+                engine = _engine_pool.get(timeout=_POOL_WAIT_S)
+            except queue.Empty:
+                raise EnginePoolBusy(
+                    f"no Stockfish free after {_POOL_WAIT_S:.0f}s "
+                    f"({_POOL_SIZE} in the pool)"
+                ) from None
+
+    _held.engine = engine
+    _held.depth = 1
+    return engine
+
+
+def _release_engine(engine, broken: bool = False) -> None:
+    """Hand a checked-out engine back, or throw it away if it misbehaved.
+
+    `broken` covers ANY exception that escaped while this engine was on loan,
+    not just EngineTerminatedError. That is deliberate: the old code only
+    restarted on EngineTerminatedError, so a corrupted protocol -- which
+    raises plain InvalidStateError -- was returned to service and poisoned
+    every later call for the life of the process.
+
+    A thread that borrowed the same engine more than once gives it back on the
+    OUTERMOST release only, so an inner borrower cannot hand away an engine the
+    outer one is still using. `broken` from any depth still discards it.
+    """
+    global _engines_made
+    if not getattr(engine, _POOL_MARK, False):
+        return  # not ours (a test's scripted engine); nothing to give back
+
+    if getattr(_held, "engine", None) is engine:
+        _held.depth = getattr(_held, "depth", 1) - 1
+        if broken:
+            _held.depth = 0  # nobody may keep using an engine we are killing
+        if _held.depth > 0:
+            return
+        _held.engine = None
+
+    if not broken:
+        _engine_pool.put(engine)
+        return
+
+    # Unmark it BEFORE killing it, so any later release of the same object --
+    # an outer borrower finishing after an inner one broke, or a plain double
+    # release -- reads it as "not ours" and cannot put a dead engine back into
+    # the pool for the next student.
+    try:
+        setattr(engine, _POOL_MARK, False)
+    except Exception:  # pragma: no cover
+        pass
+    with _engine_lock:
+        _engines_made -= 1
+    try:
+        engine.quit()
+    except Exception:
+        # Same leak as StockfishEngine.stop(): a wedged engine refuses to
+        # quit and the process is orphaned. close() kills the transport so it
+        # cannot outlive us.
+        try:
+            engine.close()
+        except Exception:
+            logger.warning("fast_eval engine would not close", exc_info=True)
 
 
 def _restart_engine():
-    """Restart engine if it crashes."""
-    global _warm_engine
-    with _engine_lock:
-        if _warm_engine:
-            _dead, _warm_engine = _warm_engine, None
+    """Throw away every idle pooled engine.
+
+    Kept for the callers that import it. Under the pool a crashed engine is
+    discarded by its own caller through _release_engine(broken=True), so this
+    no longer has to be the crash path -- it only drains what is idle, and
+    engines still on loan are discarded when their own calls finish.
+    """
+    global _engines_made
+    while True:
+        try:
+            dead = _engine_pool.get_nowait()
+        except queue.Empty:
+            break
+        try:
+            setattr(dead, _POOL_MARK, False)  # cannot be re-pooled once killed
+        except Exception:  # pragma: no cover
+            pass
+        with _engine_lock:
+            _engines_made -= 1
+        try:
+            dead.quit()
+        except Exception:
             try:
-                _dead.quit()
+                dead.close()
             except Exception:
-                # Same leak as StockfishEngine.stop(): a wedged engine refuses
-                # to quit and the process is orphaned. close() kills the
-                # transport so it cannot outlive us.
-                try:
-                    _dead.close()
-                except Exception:
-                    logger.warning("fast_eval engine would not close", exc_info=True)
-        _warm_engine = None
-    return _get_engine()
+                logger.warning("fast_eval engine would not close", exc_info=True)
 
 
 # ─── FAST EVAL ────────────────────────────────────────────────────
@@ -85,6 +262,7 @@ def fast_eval(
     fen_before: str,
     uci_move: str,
     cached_eval_before: Optional[float] = None,
+    user_rating: int = 1200,
 ) -> Dict:
     """
     2-pass fast evaluation.
@@ -97,7 +275,8 @@ def fast_eval(
             "eval_before": float,  # centipawns / 100
             "eval_after": float,
             "cp_loss": int,  # always positive, from side-to-move perspective
-            "best_move": str,  # SAN
+            "best_move": str,  # SAN; "" when the student played the top move
+            "played_is_best": bool,  # the move IS this search's first choice
             "move_quality": str,  # good/inaccuracy/mistake/blunder
             "depth": int,
             "nodes": int,
@@ -105,6 +284,8 @@ def fast_eval(
         }
     """
     start = time.monotonic()
+    engine = None
+    broke = False
 
     try:
         board_before = chess.Board(fen_before)
@@ -116,15 +297,14 @@ def fast_eval(
         side_to_move = board_before.turn  # WHITE or BLACK
         engine = _get_engine()
 
-        # ─── EVAL BEFORE (use cache or quick compute) ─────
-        best_move_san = ""
-        if cached_eval_before is not None:
-            eval_before = cached_eval_before
-        else:
-            # One search answers both "how was it before?" and "what was
-            # best?", so a caller without a cached score pays no extra pass.
-            eval_before, best_move_san = _quick_eval_and_best(
-                engine, board_before, PASS_A_NODES)
+        # ─── EVAL BEFORE AND BEST MOVE: ONE SEARCH ─────
+        # The cached score is not used when it would split the pair. A cached
+        # eval_before with a separately searched best move is how the card came
+        # to name a move its own numbers score worse.
+        before_score, best_move_uci, best_move_san = _search_before(
+            engine, board_before, PASS_A_NODES)
+        eval_before = (before_score if before_score is not None
+                       else (cached_eval_before if cached_eval_before is not None else 0.0))
 
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
@@ -139,44 +319,101 @@ def fast_eval(
 
         eval_after = _quick_eval(engine, board_after, PASS_A_NODES)
 
-        # ─── BEST MOVE ─────
-        if not best_move_san:
-            try:
-                info_best = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_A_NODES))
-                if info_best.get("pv"):
-                    best_move_san = board_before.san(info_best["pv"][0])
-            except Exception:
-                pass
-
         elapsed = (time.monotonic() - start) * 1000
         if elapsed > HARD_TIMEOUT_MS:
-            return _build_result(eval_before, eval_after, best_move_san, side_to_move, 8, PASS_A_NODES, elapsed)
+            return _build_result(eval_before, eval_after, best_move_san, side_to_move,
+                                 8, PASS_A_NODES, elapsed,
+                                 played_is_best=(best_move_uci == uci_move),
+                                 user_rating=user_rating)
 
-        # ─── PASS B: Only if risky ─────
+        # ─── PASS B ─────
         cp_loss_raw = _compute_cp_loss(eval_before, eval_after, side_to_move)
+        deep_pass_ran = False
 
-        if cp_loss_raw >= 80:  # Looks like a mistake — verify deeper
+        # Deeper whenever PASS A is about to make a CLAIM: the student did not
+        # play its first choice, and its loss is big enough at this student's
+        # rating to put a better move in front of them.
+        #
+        # PASS A is not steady enough to make that claim. Measured on the four
+        # moves the tester reported (game 90c6f085, report_2026-12-14,
+        # "Retest after releases 96-98"), 8 runs of each unchanged position:
+        # at 80,000 nodes the engine's own first choice flips between runs --
+        # Nc3/Nf3 on move 3, f4/Nf3 on move 6, Be3/Rb1/Rg3 on move 14 -- and
+        # the card printed that flip as "Best:". All four had a PASS A loss
+        # under 80, so none of them was ever looked at again.
+        #
+        # With this branch, over the same 8 runs: 3.Nc3, 6.f4 and 7.Nf3 name
+        # a better move 0/8 at every band (before: three false "Best:" lines),
+        # and 14.Be3 names Rb1 or nothing -- never e5, which was the move the
+        # card actually showed and which a 1,000,000-node search scores WORSE
+        # than the move played.
+        #
+        # The rating test is what keeps the cost down. A plain "not the top
+        # move" would deepen a large share of all moves -- how large is not
+        # measured, but a student at this level plays something other than the
+        # engine's first choice often -- and PASS B is 150,000 nodes. A move
+        # whose loss is under the student's own band is one the card says
+        # nothing about anyway, so there is no claim to verify and no reason
+        # to pay for the search. Same grader as the card's, so the two can
+        # never disagree about what counts as cheap.
+        _pass_a_would_name_a_move = (
+            best_move_uci != uci_move
+            and quality_for_loss(cp_loss_raw, user_rating)
+            not in ("excellent", "good")
+        )
+        if cp_loss_raw >= 80 or _pass_a_would_name_a_move:
             eval_after_deep = _quick_eval(engine, board_after, PASS_B_NODES)
             eval_after = eval_after_deep
 
-            # Re-eval best move deeper too
-            try:
-                info_deep = engine.analyse(board_before, chess.engine.Limit(nodes=PASS_B_NODES))
-                if info_deep.get("pv"):
-                    best_move_san = board_before.san(info_deep["pv"][0])
-            except Exception:
-                pass
+            # The position BEFORE is re-searched at the same depth, from the
+            # same call that gives the deeper best move. Pass B used to deepen
+            # only the after-score and the best move, so the loss compared a
+            # shallow before with a deep after and the "better" move came from
+            # a search the grade never saw.
+            deep_score, deep_uci, deep_san = _search_before(
+                engine, board_before, PASS_B_NODES)
+            if deep_score is not None:
+                eval_before = deep_score
+            if deep_san:
+                best_move_uci, best_move_san = deep_uci, deep_san
+            deep_pass_ran = True
+
+        # ─── THE GAP ─────
+        # One search scoring the named move and the played move as roots, so
+        # the two numbers can honestly be subtracted. Under MIN_NAMING_GAP_CP
+        # the card says nothing and grades the move good -- the search cannot
+        # tell those two moves apart, so there is no better move to name. See
+        # MIN_NAMING_GAP_CP for the measurement.
+        gap_cp = None
+        if deep_pass_ran and best_move_uci and best_move_uci != uci_move:
+            gap_cp = _gap_between(engine, board_before, best_move_uci,
+                                  uci_move, PASS_B_NODES)
 
         elapsed = (time.monotonic() - start) * 1000
-        return _build_result(eval_before, eval_after, best_move_san, side_to_move, 10, PASS_B_NODES, elapsed)
+        return _build_result(eval_before, eval_after, best_move_san, side_to_move,
+                             10 if deep_pass_ran else 8,
+                             PASS_B_NODES if deep_pass_ran else PASS_A_NODES,
+                             elapsed,
+                             played_is_best=(best_move_uci == uci_move),
+                             user_rating=user_rating,
+                             deep_pass_ran=deep_pass_ran,
+                             gap_cp=gap_cp)
 
     except chess.engine.EngineTerminatedError:
-        logger.warning("Fast eval: engine crashed, restarting")
-        _restart_engine()
+        logger.warning("Fast eval: engine crashed, discarding it")
+        broke = True
         return _timeout_result(cached_eval_before)
     except Exception as e:
         logger.error(f"Fast eval failed: {e}")
+        # Suspect, not just unlucky. Before the pool, only a terminated engine
+        # was replaced, so a protocol that had started raising plain
+        # InvalidStateError stayed in service and every later card came back
+        # unevaluated for the life of the process.
+        broke = True
         return _timeout_result(cached_eval_before)
+    finally:
+        if engine is not None:
+            _release_engine(engine, broken=broke)
 
 
 def _white_pawns(info: Dict) -> float:
@@ -190,24 +427,144 @@ def _white_pawns(info: Dict) -> float:
     return cp / 100.0 if cp is not None else 0.0
 
 
+def _fresh_search() -> dict:
+    """Kwargs that make the next analyse start from an empty table.
+
+    Engines come from a shared pool, so the one that grades this move has
+    usually just searched a DIFFERENT position for another student, and
+    Stockfish keeps that work in its transposition table. The next search
+    then starts from someone else's hash and returns a different number.
+
+    Measured on one position at PASS_B_NODES, the table dirtied by another
+    position before each call: the gap came back 12, 6, 5, 10, 12 and -1
+    centipawns. One run put the "better" move BELOW the played one. With the
+    table cleared: 12 six times out of six. smartchesscoach-86 saw 16, 14 and
+    then 71 on the tester's Qd5 vs Qd7, where 71 crosses MIN_NAMING_GAP_CP --
+    so the same position could name a move on one request and stay quiet on
+    the next, purely by who held the engine before.
+
+    A fresh ``game`` object makes python-chess send ucinewgame and wait for
+    isready. That is the portable UCI reset; Stockfish's "Clear Hash" button
+    is equally stable (spread 0 both ways) but engine-specific, and measured
+    slower -- 336ms against 314ms, with 293ms for no reset at all.
+
+    One grade must not depend on who used the engine before, so every search
+    behind a card takes this, not only the gap.
+    """
+    return {"game": object()}
+
+
 def _quick_eval(engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int) -> float:
     """Get eval in centipawns/100 (from White's perspective)."""
     try:
-        return _white_pawns(engine.analyse(board, chess.engine.Limit(nodes=nodes)))
+        return _white_pawns(engine.analyse(
+            board, chess.engine.Limit(nodes=nodes), **_fresh_search()))
     except Exception:
         return 0.0
 
 
-def _quick_eval_and_best(
+def _search_before(
     engine: chess.engine.SimpleEngine, board: chess.Board, nodes: int,
-) -> Tuple[float, str]:
-    """`_quick_eval`, plus the best move (SAN, or "") the same search found."""
+) -> Tuple[Optional[float], str, str]:
+    """One search of the position: (score in pawns, best UCI, best SAN).
+
+    The score and the best move MUST come from the same search. When they did
+    not, the card could name a "better" move the card's own numbers score
+    worse — the tester's 20.Qb5+ at -6.60 with "Best: Qc4" at -7.20
+    (report_2026-12-14, R81-84 retest). The score is None when the search
+    failed, so a caller can tell "no answer" from "zero".
+    """
     try:
-        info = engine.analyse(board, chess.engine.Limit(nodes=nodes))
-        pv = info.get("pv")
-        return _white_pawns(info), (board.san(pv[0]) if pv else "")
+        info = engine.analyse(
+            board, chess.engine.Limit(nodes=nodes), **_fresh_search())
     except Exception:
-        return 0.0, ""
+        return None, "", ""
+    pv = info.get("pv") or []
+    if not pv:
+        return _white_pawns(info), "", ""
+    return _white_pawns(info), pv[0].uci(), board.san(pv[0])
+
+
+# Below this, the card names no better move and grades the move good.
+#
+# Measured on 14.Be3, the tester's own quiet move, the SAME unchanged position,
+# multipv=5, three runs at each budget, root moves compared inside ONE search:
+#
+#   80,000 nodes    top = Rb1, Rb1, Rb1      Be3 outside the top 5 twice
+#   150,000 nodes   top = Rg3, Be3, Rg3      Be3 +0cp, -8cp, -23cp
+#   400,000 nodes   top = Rb1, Rg3, Rb1      Be3 -5cp, -16cp, -16cp
+#   1,000,000       top = Rb1, Rb1, Rb1      Be3 outside the top 5 twice
+#
+# The engine's own first choice flips at EVERY budget, a million nodes
+# included, and the top three candidates sit 10-40cp apart. So a "better move"
+# inside that spread is not a finding, it is the search disagreeing with
+# itself: on that position the card named Rb1, which a 1,000,000-node
+# multipv search scores 11cp off the top against Be3's 8cp -- worse than the
+# move the student actually played.
+#
+# 50 is the coordinator's number (2026-12-14), above the 40cp spread measured
+# here. It is deliberately ONE number for every band, and it floors every band:
+# the measured first non-good loss is 31cp at 600-800, 21 at 1000-1200, 11 at
+# 1400-1600 and 6 at 1800+, so all nine bands get quieter, not just the strong
+# ones. See report_2026-12-14 and
+# memory/project_pass_a_cannot_name_a_best_move.md.
+MIN_NAMING_GAP_CP = 50
+
+
+def _gap_between(
+    engine: chess.engine.SimpleEngine,
+    board_before: chess.Board,
+    best_uci: str,
+    played_uci: str,
+    nodes: int,
+) -> Optional[int]:
+    """How much better is `best_uci` than `played_uci`, in ONE search?
+
+    Both moves are scored as roots of the SAME search, which is the only frame
+    in which the two numbers can be subtracted. cp_loss compares a search of
+    the position BEFORE with a search of the position AFTER -- a ply deeper and
+    from the other side -- and that frame inflates (see
+    memory/project_eval_after_frame_is_inconsistent.md).
+
+    Returns None when the engine could not answer, which a caller must read as
+    "nobody knows", never as "the gap is small".
+    """
+    try:
+        roots = [chess.Move.from_uci(best_uci), chess.Move.from_uci(played_uci)]
+    except Exception:
+        return None
+    if roots[0] == roots[1]:
+        return 0
+    if any(m not in board_before.legal_moves for m in roots):
+        return None
+    try:
+        infos = engine.analyse(
+            board_before, chess.engine.Limit(nodes=nodes),
+            multipv=2, root_moves=roots, **_fresh_search(),
+        )
+    except Exception:
+        return None
+    if not isinstance(infos, list):
+        infos = [infos]
+
+    scored = {}
+    for info in infos:
+        pv = info.get("pv") or []
+        if not pv:
+            continue
+        # The score is read from the MOVER's side, so a gap is positive when
+        # the first move really is the better one, for Black as for White.
+        score = info.get("score")
+        if score is None:
+            continue
+        pov = score.pov(board_before.turn)
+        scored[pv[0].uci()] = pov.score(mate_score=10000)
+
+    if best_uci not in scored or played_uci not in scored:
+        return None
+    if scored[best_uci] is None or scored[played_uci] is None:
+        return None
+    return int(scored[best_uci] - scored[played_uci])
 
 
 def _compute_cp_loss(eval_before: float, eval_after: float, side_to_move: chess.Color) -> int:
@@ -218,33 +575,85 @@ def _compute_cp_loss(eval_before: float, eval_after: float, side_to_move: chess.
         return max(0, int((eval_after - eval_before) * 100))
 
 
-def _classify_quality(cp_loss: int) -> str:
-    if cp_loss >= 300:
-        return "blunder"
-    if cp_loss >= 120:
-        return "mistake"
-    if cp_loss >= 60:
-        return "inaccuracy"
-    return "good"
-
-
 def _build_result(
     eval_before: float, eval_after: float, best_move: str,
-    side_to_move: chess.Color, depth: int, nodes: int, elapsed_ms: float
+    side_to_move: chess.Color, depth: int, nodes: int, elapsed_ms: float,
+    played_is_best: bool = False, user_rating: int = 1200,
+    deep_pass_ran: bool = False, gap_cp: Optional[int] = None,
 ) -> Dict:
+    if played_is_best:
+        # The search that produced eval_before chose this very move, so
+        # eval_before IS the engine's score for the position after it. Two
+        # separate searches of the two positions disagree by a few centipawns,
+        # and that noise is what graded the engine's own first choice an
+        # "Inaccuracy" on the tester's 9.Qb3 (report_2026-12-14, R81-84).
+        eval_after = eval_before
     cp_loss = _compute_cp_loss(eval_before, eval_after, side_to_move)
+    # depth 0 means the search did not happen. A cp_loss of 0 then means
+    # "we compared a position with itself", not "the move was fine".
+    #
+    # quality_for_loss, not a ladder of this file's own: a fixed 300/120/60
+    # was a THIRD grader beside quality_for_change and postgame_analysis,
+    # and it graded an 800 and an 1900 alike.
+    quality = (quality_for_loss(cp_loss, user_rating) if depth > 0
+               else UNKNOWN_QUALITY)
+
+    # ─── THE GAP DECIDES BOTH, OR NEITHER ─────
+    # `gap_cp` is the named move and the played move scored as roots of ONE
+    # search (_gap_between). Under MIN_NAMING_GAP_CP the search cannot tell the
+    # two moves apart, so there is nothing to name AND nothing to mark down:
+    # the grade goes to "good" as well, because "Inaccuracy" with no reason
+    # beside it is the worst of both. One quantity, one answer.
+    #
+    # It only ever makes a card QUIETER. A gap at or above the floor changes
+    # nothing, and gap_cp None -- the engine could not answer -- changes
+    # nothing either, because "nobody knows" must never read as "it was fine".
+    gap_closed_the_card = (
+        gap_cp is not None
+        and gap_cp < MIN_NAMING_GAP_CP
+        and quality not in ("excellent", "good", UNKNOWN_QUALITY)
+    )
+    if gap_closed_the_card:
+        quality = "good"
+        cp_loss = max(0, gap_cp)
+
     return {
         "eval_before": round(eval_before, 2),
         "eval_after": round(eval_after, 2),
         "cp_loss": cp_loss,
-        "best_move": best_move,
-        # depth 0 means the search did not happen. A cp_loss of 0 then means
-        # "we compared a position with itself", not "the move was fine".
-        "move_quality": (_classify_quality(cp_loss) if depth > 0
-                         else UNKNOWN_QUALITY),
+        # TWO fields, because two questions are being asked.
+        #
+        # best_move is what to put in front of the STUDENT, so it is blank
+        # unless the move actually cost them something at their own rating.
+        # On the tester's 10.Nxc3 the card said "Best: a3" over a move that
+        # lost nothing: at this depth the engine simply preferred another
+        # move by a few centipawns, and naming it tells the student their
+        # good move was not good (report_2026-12-14, R81-84 retest).
+        #
+        # It is also blank unless the DEEPER pass is what named it. PASS A's
+        # own first choice flips between runs of the same position, and that
+        # flip is what the card printed as "Best:" on 3.Nc3, 6.f4 and 7.Nf3
+        # (report_2026-12-14, "Retest after releases 96-98"). So when the
+        # deeper pass did not run -- the budget went before it could -- the
+        # card says nothing rather than repeating a guess. Silence is the
+        # safe answer here; a named move is a claim.
+        "best_move": (
+            "" if (quality in ("excellent", "good") or not deep_pass_ran)
+            else best_move
+        ),
+        # engine_top_move is the engine's first choice whatever the grade.
+        # The deviation critique reads it (routes/coach_play.py:6711) to ask
+        # whether a cheap move was still off-plan, and must keep working.
+        "engine_top_move": best_move,
+        "played_is_best": played_is_best,
+        "move_quality": quality,
         "depth": depth,
         "nodes": nodes,
         "elapsed_ms": round(elapsed_ms, 1),
+        # The one-search gap between the named move and the played move, or
+        # None when it was not asked for or could not be answered. Reported so
+        # a quiet card can be explained without re-running the search.
+        "gap_cp": gap_cp,
     }
 
 
@@ -266,6 +675,8 @@ def _timeout_result(cached_eval: Optional[float] = None) -> Dict:
         "eval_after": cached_eval or 0.0,
         "cp_loss": 0,
         "best_move": "",
+        "engine_top_move": "",
+        "played_is_best": False,
         "move_quality": UNKNOWN_QUALITY,
         "depth": 0,
         "nodes": 0,
@@ -416,13 +827,20 @@ def detect_signals_fast(
             signals["is_first_major_swing"] = not had_prior_swing
 
     # Strong non-obvious move
-    if move_quality == "good" and eval_result.get("best_move"):
+    #
+    # `played_is_best` is the search's own answer. The SAN comparison below it
+    # is kept for callers that pre-date the flag, but it can no longer be the
+    # only test: fast_eval now blanks best_move exactly WHEN the student played
+    # the top move, so a string compare would never match again.
+    if move_quality in ("good", "excellent") and (
+        eval_result.get("played_is_best") or eval_result.get("best_move")
+    ):
         played_move = board_after.peek() if board_after.move_stack else None
         if played_move:
             try:
-                best_san = eval_result["best_move"]
+                best_san = eval_result.get("best_move") or ""
                 played_san = board_before.san(played_move)
-                if played_san == best_san:
+                if eval_result.get("played_is_best") or played_san == best_san:
                     signals["is_strong_move"] = True
                     is_recapture = (board_before.is_capture(played_move) and
                                     board_before.move_stack and

@@ -244,8 +244,8 @@ export const qf3StoryMoment = {
    "san": "Qg3"
   },
   "lines": [
-   "He didn't take it. He played O-O.",
-   "Then you played Ne2, he played d5, and you played exd5. Your queen was still on f3.",
+   "They didn't take it. They played O-O.",
+   "Then you played Ne2, they played d5, and you played exd5. Your queen was still on f3.",
    "Then you played Qg3, and it got away."
   ]
  },

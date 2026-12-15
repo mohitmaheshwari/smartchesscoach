@@ -1,0 +1,85 @@
+/**
+ * The Home dashboard's colours (HOME_AND_MY_COACH brief, section 43).
+ *
+ * Scoped to `.cg-home-dash`, never to :root, the same way coach-palette.css
+ * scopes its palette: the page keeps using the app's own bg-card /
+ * text-foreground / bg-primary classes and only the values change here.
+ *
+ *   page #F4F0E6   card #FEFDF9   ink #29382B   secondary #697364
+ *   green #64834D  sage #E5ECDA   gold #A38D45  border #DDDCD2
+ *
+ * The brief's green is 4.2:1 on the card, under the 4.5:1 floor for small
+ * text, so words and the button use a deeper green (#557440, 5.3:1 with
+ * white); the brief's green stays for icons and fills.
+ */
+
+.cg-home-dash {
+  --hd-page: 43 39% 93%;
+  --hd-green: 94 26% 41%;
+  --hd-green-text: 96 29% 35%;
+  --hd-sage: 83 32% 89%;
+  --hd-gold: 46 41% 45%;
+
+  --background: var(--hd-page);
+  --foreground: 128 15% 19%;
+  --card: 48 71% 99%;
+  --card-foreground: 128 15% 19%;
+  --muted: var(--hd-sage);
+  --muted-foreground: 100 7% 42%;
+  --primary: var(--hd-green-text);
+  --primary-foreground: 0 0% 100%;
+  --border: 55 14% 85%;
+  --ring: var(--hd-green);
+
+  color: hsl(var(--foreground));
+  font-family: 'Manrope VF', 'Manrope', system-ui, sans-serif;
+}
+
+/* Dark: the same greens lifted so they read on a dark green-black page. */
+.dark .cg-home-dash {
+  --hd-page: 105 12% 9%;
+  --hd-green: 94 34% 62%;
+  --hd-green-text: 94 40% 68%;
+  --hd-sage: 100 16% 19%;
+  --hd-gold: 45 50% 62%;
+
+  --foreground: 48 30% 92%;
+  --card: 105 12% 13%;
+  --card-foreground: 48 30% 92%;
+  --muted-foreground: 95 9% 68%;
+  --primary-foreground: 105 12% 9%;
+  --border: 100 9% 24%;
+}
+
+.cg-home-dash .hd-panel {
+  background: hsl(var(--hd-page));
+}
+
+.cg-home-dash .hd-label {
+  color: hsl(var(--hd-green-text));
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cg-home-dash .hd-eyebrow {
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.cg-home-dash .hd-icon {
+  background: hsl(var(--hd-sage));
+  color: hsl(var(--hd-green));
+}
+
+.cg-home-dash .hd-title {
+  font-family: 'Fraunces', Georgia, serif;
+}
+
+.cg-home-dash .hd-gold {
+  color: hsl(var(--hd-gold));
+}

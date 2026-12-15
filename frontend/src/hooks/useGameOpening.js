@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 
 import { API } from "@/App";
 
-const NOTHING = { words: [], moments: [], closing: null, more: [] };
+const NOTHING = { words: [], moments: [], closing: null, about: null, more: [] };
 
 /**
  * What the coach says before opening a game, the moves those sentences name,
- * and the line to end on (backend/services/game_opening_words.py).
+ * the line to end on and what that line is about (backend/services/game_opening_words.py).
  * Null while it is on its way. Anything that goes wrong is "nothing to say":
  * the review then opens on the board and steps move by move.
  */
@@ -31,6 +31,7 @@ export default function useGameOpening(gameId, enabled) {
           words: plan?.opening_words || [],
           moments: plan?.opening_moments || [],
           closing: plan?.opening_closing || null,
+          about: plan?.opening_about || null,
           more: plan?.opening_more || [],
         };
       } catch {

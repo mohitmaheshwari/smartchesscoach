@@ -11,7 +11,8 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
-import { badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
+import { ownStepSentence } from "../lib/ownStep";
+import { badgeDetail, badgesForCard, resolveBadgeTier } from "../lib/moveBadge";
 import { thoughtReasons } from "../lib/thoughtReasons";
 import { shouldTranscribeLine } from "../lib/coachLine";
 import { COACH_STUDY_LABEL, FAULTED_SEVERITIES, isCoachStudyCard, isFaultedCard, namesMoveInText, whyButtonLabel }
@@ -1016,6 +1017,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   // on one sentence. The arrows still go one move at a time.
   const opening = useGameOpening(gameId, phoneTwo);
   const named = useMemo(() => namedMoments(opening?.moments, decryptionData), [opening, decryptionData]);
+  // What the page puts under the move list, told the game's own lesson.
+  const end = typeof reviewEnd === "function" ? reviewEnd(opening) : reviewEnd;
   const walk = placeOnWalk(named, currentMoveIndex);
   const [walkDone, setWalkDone] = useState(false);
   useEffect(() => { setWalkDone(false); }, [currentMoveIndex, gameId]);
@@ -1308,8 +1311,8 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
   if (loading) return (
     <div className="flex flex-col items-center justify-center h-96" data-testid="decryption-loading">
       <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
-      <span className="mt-3 text-gray-500 dark:text-zinc-400">Your coach is analyzing every move...</span>
-      <span className="mt-1 text-gray-400 text-sm">This takes about 45 seconds for V5 analysis</span>
+      <span className="mt-3 text-gray-500 dark:text-zinc-400">Your coach is going through every move...</span>
+      <span className="mt-1 text-gray-400 text-sm">This can take a minute the first time.</span>
     </div>
   );
 
@@ -1990,7 +1993,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
             {!wide && evalGraph}
             {reviewExtras}
             {gameHighlights}
-            {reviewEnd}
+            {end}
           </PhoneGameOpening>
           {moveList}
         </>
@@ -2007,7 +2010,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
           {moveList}
           {reviewExtras}
           {gameHighlights}
-          {reviewEnd}
+          {end}
         </>
       )}
       </div>
@@ -2099,7 +2102,7 @@ const GameDecryptionV5 = ({ gameId, analysis, pgn, userColor, onBack, coachSumma
         <div className="text-xs text-gray-400 text-center">
           Arrow keys: left/right navigate • Click moves in explanation to see on board
         </div>
-        {reviewEnd}
+        {end}
       </div>
     </div>
     </>
@@ -2707,13 +2710,15 @@ const MoveCoachingCardV5 = ({
                     <span
                       key={i}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-meta font-medium ${bg}`}
-                      title={`${b.label} — ${b.subtype_short}${b.cp_loss ? ` (${b.cp_loss}cp lost)` : ""}`}
+                      title={b.label}
                     >
                       <span>{b.emoji}</span>
                       <span>{b.label}</span>
-                      {b.subtype_short && b.subtype_short.toLowerCase() !== (b.label || "").toLowerCase() && (
-                        <span className="opacity-70">· {b.subtype_short}</span>
-                      )}
+                      {/* Only a card's own reason carries a second half a student
+                          reads ("attack first"). The analysis tags ("seq. miscalc",
+                          "missed tactic", "4.0s") are our names for things, and the
+                          tester read them as internal text (2026-12-14). */}
+                      {badgeDetail(b) && <span className="opacity-70">· {badgeDetail(b)}</span>}
                     </span>
                   );
                 })}
@@ -2823,6 +2828,13 @@ const MoveCoachingCardV5 = ({
                 neighbour's. */}
             <ArrowNarration move={move} />
           </div>
+        )}
+        {/* A card the coach left without words says what its own move did,
+            from the board (lib/ownStep.js). */}
+        {!move.narrative && ownStepSentence(move) && (
+          <p className="leading-relaxed text-zinc-700 dark:text-zinc-300" data-testid="move-own-step">
+            {ownStepSentence(move)}
+          </p>
         )}
 
         {/* ─── SOCRATIC COACHING (rating-aware, computed but never

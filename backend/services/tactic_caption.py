@@ -21,6 +21,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import chess
 
+from services.line_balance import LOST, NOT_LOST, lost_or_not
+
 _NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
          chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king"}
 
@@ -28,6 +30,8 @@ _NAME = {chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
 LESSON = {
     "fork": "Before you move, look for a move that attacks two things at once.",
     "free_piece": "Before you move, check which pieces have nothing guarding them.",
+    # A "free piece" the line wins back: what was really given for what.
+    "uneven_trade": "Before you take or leave a piece, count what you give and what you get back.",
     "forced_mate": "Look at every check first: one of them can end the game.",
     "back_rank_mate": "A king shut in behind its own pawns can be mated on the back rank.",
     "discovered_attack": "When a piece moves, check what the piece behind it now attacks.",
@@ -51,6 +55,37 @@ def _piece_name(board: chess.Board, square: Optional[str]) -> Optional[str]:
     except ValueError:
         return None
     return _NAME.get(p.piece_type) if p else None
+
+
+def free_piece_holds(tag: Dict[str, Any], *, fen_before: str, played_san: str,
+                     line: Sequence[str]) -> Tuple[str, Optional[str]]:
+    """("lost", None) when the whole stored line leaves the free piece lost;
+    ("uneven", what comes back) when the line wins something back but the
+    side still gives clearly more ("a bishop" for a rook); ("no", None) when
+    the line gives it back, trades, or cannot tell (services/piece_claims.py).
+
+    a51c794e 16.Rxc5: "your rook on c5 has nothing guarding it, and their
+    bishop takes it" was true of one move; four moves later the student had
+    their rook back, so the card may not call the rook free."""
+    from services.piece_claims import what_comes_back
+
+    move = tag.get("move") or ""
+    full = ([played_san, *line] if tag.get("kind") == "allowed" else list(line))
+    at = 1 if tag.get("kind") == "allowed" else 0
+    if len(full) <= at or str(full[at]) != move:
+        return "no", None
+    word = lost_or_not(fen_before, full, at)[0]
+    if word == LOST:
+        return "lost", None
+    back = what_comes_back(fen_before, full, at) if word == NOT_LOST else None
+    return ("uneven", back) if back else ("no", None)
+
+
+def lesson_for(tag: Dict[str, Any], sentence: Optional[str]) -> str:
+    """The tactic's own lesson, for the words the card ships with."""
+    if tag.get("motif") == "free_piece" and sentence and " get only " in sentence:
+        return LESSON["uneven_trade"]
+    return LESSON.get(tag.get("motif"), "")
 
 
 def _arrow(a: str, b: str, colour: str) -> Dict[str, Any]:
@@ -88,26 +123,6 @@ def pick_tag(tags: List[Dict[str, Any]], story: Optional[str]) -> Optional[Dict[
     return None
 
 
-def without_false_free_pieces(tags: List[Dict[str, Any]], *, fen_before: str,
-                              played_san: str, best_san: Optional[str],
-                              pv_after_played: Sequence[str],
-                              pv_after_best: Sequence[str]) -> List[Dict[str, Any]]:
-    """The tags, less every "free piece" the stored line does not bear out.
-
-    The tag only knows that nothing takes back on that square. 15.Nxe5 of
-    a51c794e was called a free knight for Black, and 16.Bxa8 won a rook for
-    it: the capturing knight had opened the diagonal.
-    """
-    from services.line_balance import LOST, lost_or_not
-    real = {}
-    for kind, first, rest, at in (("allowed", played_san, pv_after_played, 1),
-                                  ("missed", best_san, pv_after_best, 0)):
-        real[kind] = first and lost_or_not(
-            fen_before, [first, *(rest or ())], at)[0] == LOST
-    return [t for t in tags or [] if t.get("motif") != "free_piece"
-            or real.get(t.get("kind"), True)]
-
-
 _WORTH = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 
 
@@ -128,7 +143,7 @@ def what_the_capture_costs(fen_before: str, played_san: str,
         board.push(move)
     played, reply = takes[0], takes[1]
     mine = _NAME[reply[2]]
-    start = f"{played[0]} lets {reply[0]} take your {mine} on {chess.square_name(reply[1])}."
+    start = f"After {played[0]}, {reply[0]} takes your {mine} on {chess.square_name(reply[1])}."
     later = any(i % 2 == 0 and t[2] and t[2] != chess.PAWN
                 for i, t in enumerate(takes) if i)
     if played[2] and played[1] == reply[1]:              # "Nxe5 lets Nxe5 take" says nothing
@@ -163,9 +178,9 @@ def what_the_capture_costs(fen_before: str, played_san: str,
             lost.remove(same)
             won.remove(piece)
     if len(lost) == len(won) == 1 and _WORTH[lost[0]] > _WORTH[won[0]]:
-        cost = f"it costs you a {_NAME[lost[0]]} for a {_NAME[won[0]]}."
-        return start + (f" You take their {mine} back, but {cost}"
-                        if upto == reply[2] else f" I{cost[1:]}")
+        cost = f"that is your {_NAME[lost[0]]} for their {_NAME[won[0]]}."
+        return start + (f" You take their {mine} back, but in the end {cost}"
+                        if upto == reply[2] else f" In the end, {cost}")
     if sum(_WORTH[p] for p in lost) > sum(_WORTH[p] for p in won) + 1:
         return None
     if upto:
@@ -173,16 +188,6 @@ def what_the_capture_costs(fen_before: str, played_san: str,
     if played[2] and played[2] != chess.PAWN:
         return start + f" You took their {_NAME[played[2]]} first."
     return None
-
-
-def without_false_piece_losses(caption: str, *, fen_before: str, played_san: str,
-                               pv_after_played: Sequence[str]) -> str:
-    """The card, with "lets Bxa1 win your rook" put right when the stored line
-    gives the rook back or a fair price for it."""
-    said = re.match(rf"{re.escape(played_san)} (?:lets \S+ win your \w+ on \w\d"
-                    r"|leaves your \w+(?: on \w\d)? with nothing guarding it[^.]*)\.", caption or "")
-    cost = said and what_the_capture_costs(fen_before, played_san, pv_after_played)
-    return cost + caption[said.end():] if cost else caption
 
 
 def _how_it_ends(board: chess.Board, line: Sequence[str]) -> str:
@@ -239,23 +244,51 @@ def describe(tag: Dict[str, Any], *, fen_before: str, played_san: str,
         names = [(_piece_name(tafter, s), s) for s in targets]
         if len(names) < 2 or not all(n for n, _ in names):
             return None, []
-        def _hit(name, sq):
-            return (f"checks {other} king on {sq}" if name == "king"
-                    else f"attacks {other} {name} on {sq}")
-        # A king target is said first ("checks ... and attacks ...").
-        names.sort(key=lambda n: n[0] != "king")
+        # Every piece it hits, once: the step under the card names the same
+        # list (caption_facts.everything_it_hits), so the card cannot say
+        # "your king and your rook" above "the queen and the rook".
+        from services.caption_facts import everything_it_hits
+        for n, sq in everything_it_hits(tafter, tmove.to_square) or []:
+            if sq not in {s for _, s in names}:
+                names.append((n, sq))
+        _rank = {"king": 0, "queen": 1, "rook": 2, "bishop": 3, "knight": 3}
+        names.sort(key=lambda n: _rank.get(n[0], 4))
         captured = tboard.piece_at(tmove.to_square) if tboard.is_capture(tmove) else None
         lead = (f"{own} {mover_piece} takes {other} {_NAME[captured.piece_type]} on {to}, then "
                 if captured else f"{own} {mover_piece} on {to} ")
-        body = f"{lead}{_hit(*names[0])} and {_hit(*names[1])} at once"
+        hit = [f"{other} {n} on {sq}" for n, sq in names if n != "king"]
+        hit_said = hit[0] if len(hit) == 1 else ", ".join(hit[:-1]) + f" and {hit[-1]}"
+        king = next((sq for n, sq in names if n == "king"), None)
+        body = (f"{lead}checks {other} king on {king} and attacks {hit_said}" if king
+                else f"{lead}attacks {hit_said}") + " at once"
         arrows = [_arrow(frm, to, "blue")] + [_arrow(to, s, "green" if reader_plays_it else "red") for _, s in names]
     elif motif == "free_piece":
         sq = facts.get("captured_square")
         name = facts.get("captured_piece") or _piece_name(tboard, sq)
         if not sq or not name:
             return None, []
-        body = f"{other} {name} on {sq} has nothing guarding it, and {own} {mover_piece} takes it"
+        held, back = free_piece_holds(tag, fen_before=fen_before, played_san=played_san,
+                                      line=line)
+        if held == "no":
+            return None, []
         arrows = [_arrow(frm, sq, "blue" if reader_plays_it else "red")]
+        if held == "uneven":
+            # Taken, and something comes back, but less than it was worth.
+            loser = "you" if other == "your" else "they"
+            body = (f"{own} {mover_piece} takes {other} {name} on {sq}, and {loser} get only {back}"
+                    + ("" if " for " in back else " back"))
+            if mover_is_user and kind == "allowed":
+                sentence = f"After {played_san}, {body}."
+                if better_san and better_san != played_san:
+                    sentence += f" {better_san} was better."
+            elif mover_is_user:
+                sentence = f"You missed {move}: {body}."
+            elif kind == "missed":
+                sentence = f"Your opponent missed {move}: {body}."
+            else:
+                sentence = f"Their {played_san} lets you play {move}: {body}."
+            return sentence, (arrows if kind == "allowed" else [])
+        body = f"{other} {name} on {sq} has nothing guarding it, and {own} {mover_piece} takes it"
     elif motif in ("forced_mate", "back_rank_mate"):
         how = " on the back rank" if motif == "back_rank_mate" else ""
         check = " with check" if tafter.is_check() else ""

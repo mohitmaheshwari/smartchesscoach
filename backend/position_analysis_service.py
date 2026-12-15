@@ -439,6 +439,19 @@ def generate_verified_insight(
     return insights
 
 
+def _seriousness(eval_change: float) -> str:
+    """Words for the size of the mistake. No engine number reaches the model:
+    it repeated "8.3 pawns of advantage" to a student (report_2026-12-14)."""
+    loss = abs(eval_change or 0)
+    if loss >= 4:
+        return "This was a major mistake."
+    if loss >= 2.5:
+        return "This was a serious mistake."
+    if loss >= 1:
+        return "This was a mistake."
+    return "This was a small inaccuracy."
+
+
 def build_llm_prompt_with_facts(
     fen: str,
     user_move: str, 
@@ -480,8 +493,8 @@ Black pieces: {black_pieces}
 - After this move, it attacks: {[f"{a['piece']} on {a['square']}" for a in best_analysis.get('attacks_after_move', [])] or 'nothing significant'}
 - Gives check: {best_analysis.get('is_check')}
 
-=== EVALUATION CHANGE ===
-The student's move cost approximately {abs(eval_change):.1f} pawns of advantage.
+=== HOW SERIOUS ===
+{_seriousness(eval_change)} Never give a number of pawns or points.
 
 Based ONLY on these verified facts, write a friendly 2-sentence explanation for:
 1. "impact": What happened because of the student's move (use the actual facts above)

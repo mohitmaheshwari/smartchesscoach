@@ -1244,6 +1244,9 @@ def _process_job(db, job):
     retry_count = job.get("retry_count", 0)
     
     logger.info(f"[START] Processing game {game_id} for user {user_id} (attempt {retry_count + 1}/{MAX_RETRIES})")
+    # A new student sits watching this. The clock from claiming the row to the
+    # moment is_analyzed lets the page open IS their wait, so it is recorded.
+    job_started = time.time()
     
     try:
         # Get the game data
@@ -1306,7 +1309,7 @@ def _process_job(db, job):
             stockfish_result = analyze_game_with_stockfish(
                 pgn,
                 user_color=user_color,
-                depth=STOCKFISH_DEPTH
+                depth=STOCKFISH_DEPTH,
             )
         except Exception as sf_error:
             logger.error(f"[STOCKFISH ERROR] {game_id}: {sf_error}")
@@ -1357,6 +1360,31 @@ def _process_job(db, job):
             return False
         
         logger.info(f"[VALIDATION] Passed for {game_id}: {total_moves} moves, {accuracy}% accuracy, {blunders} blunders")
+
+        # A new student is watching this page. The engine has now read every
+        # move, so the moment exists -- and everything below is enrichment
+        # nobody is waiting on, which cost 3.7 to 7.4 seconds on the five
+        # first games measured on prod on 2026-12-14. Say it here.
+        #
+        # This replaces reading the first 24 and then 48 plies ahead of the
+        # game. Measured on 2026-12-14 over 16 of a real student's games, the
+        # moment was inside the first 24 plies in 2 of them, and reading the
+        # opening first cost 44% more on a game where it proved nothing.
+        from services.first_game import FIRST_GAME_PRIORITY
+        early_moment = None
+        words_at = 0.0
+        if (job.get("priority") or 0) >= FIRST_GAME_PRIORITY:
+            try:
+                from services.first_moment import publish_from_moves
+                early_moment = publish_from_moves(db, game, move_evaluations)
+                words_at = time.time() - job_started
+                logger.info("[first-moment] %s: %s at %.1fs",
+                            game_id,
+                            "said" if early_moment else "nothing provable in this game",
+                            words_at)
+            except Exception as _fm_err:
+                # The student waits for the finished page, as before.
+                logger.warning(f"[first-moment] {game_id}: {_fm_err}")
         
         # =========================================================================
         # PHASE 2: BEHAVIORAL INTERPRETATION (NEW)
@@ -2083,6 +2111,11 @@ def _process_job(db, job):
             "analyzed_at": datetime.now(timezone.utc),
             "created_at": datetime.now(timezone.utc),
             "analysis_duration_seconds": elapsed,
+            # Engines used for this game, and what the parallel pass cost.
+            # services/first_game.py sends a first game to the express worker,
+            # which is given more of them; this says what it really got.
+            "engine_workers": stockfish_result.get("engine_workers"),
+            "prefetch_seconds": stockfish_result.get("prefetch_seconds"),
             "worker_id": WORKER_ID,
             "engine_version": ANALYSIS_ENGINE_VERSION
         }
@@ -2264,6 +2297,26 @@ def _process_job(db, job):
                 "analyzed_at": datetime.now(timezone.utc),
             }},
         )
+
+        # The student's wait, split. Written after is_analyzed because the
+        # moment the page may open is the end of it. Never fails the analysis.
+        try:
+            _to_ready = time.time() - job_started
+            db.game_analyses.update_one(
+                {"game_id": game_id, "user_id": user_id},
+                {"$set": {"analysis_timings": {
+                    # When the student's first words appeared, and whether
+                    # this game had anything provable to say at all.
+                    "words_at_seconds": round(words_at, 2),
+                    "words_said": bool(early_moment),
+                    "engine_seconds": round(elapsed, 2),
+                    "after_engine_seconds": round(_to_ready - elapsed, 2),
+                    "to_ready_seconds": round(_to_ready, 2),
+                    "priority": job.get("priority") or 0,
+                }}},
+            )
+        except Exception as _t_err:
+            logger.warning(f"[timings] {game_id}: {_t_err}")
 
         # Pattern decay + prescription auto-close (2026-07-14 rewire).
         # OLD behavior computed decay for the single new game with EMPTY puzzle

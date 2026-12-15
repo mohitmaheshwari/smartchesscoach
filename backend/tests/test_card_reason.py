@@ -697,9 +697,20 @@ class TestVaguePraise:
             "Bc4 lets hxg5 win your knight on g5. Nf3 was better — it puts your knight on a "
             "square where your queen on d1 defends it and no enemy pawn attacks it.",
             "rnbqkb1r/ppp2pp1/3p1n1p/4p1N1/4P3/8/PPPP1P1P/RNBQKBR1 w Qkq - 0 7", "Bc4", "Nf3",
-            ["hxg5", "d4", "Nc6", "d5"], ["c5", "Bc4", "Bg4", "Nc3"],
+            ["hxg5", "d3", "Be7", "Nc3", "O-O", "h3", "c6"], ["c5", "Bc4", "Bg4", "Nc3"],
         ) == ("Bc4 lets hxg5 win your knight on g5. Nf3 was better — it moves your knight to "
               "safety.")
+
+    def test_a_line_that_stops_before_the_knight_is_settled_gives_no_reason(self):
+        """The same card with a line that ends on d5, where White threatens to
+        win the knight back: line_balance cannot tell, so no reason is put
+        after the better move (services/piece_claims.py)."""
+        said = self.say(
+            "Bc4 lets hxg5 win your knight on g5. Nf3 was better — it puts your knight on a "
+            "square where your queen on d1 defends it and no enemy pawn attacks it.",
+            "rnbqkb1r/ppp2pp1/3p1n1p/4p1N1/4P3/8/PPPP1P1P/RNBQKBR1 w Qkq - 0 7", "Bc4", "Nf3",
+            ["hxg5", "d4", "Nc6", "d5"], ["c5", "Bc4", "Bg4", "Nc3"])
+        assert "to safety" not in said
 
     def test_the_bishop_steps_out_of_the_fork(self):
         assert self.say(

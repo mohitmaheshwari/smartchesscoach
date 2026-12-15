@@ -76,21 +76,30 @@ function TaskAction({ task, onOpen }) {
   );
 }
 
-export default function DayCard({ flush = false }) {
+/** `onStage(stage)`: the day's stage once loaded ("rules" while he is still
+ *  learning how the pieces move, "first_game", or null), so Home can hide
+ *  what a student in that stage cannot use yet. */
+export default function DayCard({ flush = false, onStage }) {
   const [data, setData] = useState(null);
   const viewed = useRef(false);
+  const stageRef = useRef(onStage);
+  stageRef.current = onStage;
 
   const load = useCallback(async () => {
     try {
       const res = await fetch(`${API}/daily-plan?tz=${encodeURIComponent(timeZone())}`, { credentials: "include" });
-      if (!res.ok) return;
+      if (!res.ok) { stageRef.current?.(null); return; }
       setData(await res.json());
     } catch {
       /* Home renders without the day card. */
+      stageRef.current?.(null);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (data && stageRef.current) stageRef.current(data.stage || null);
+  }, [data]);
 
   // Exposure: the day card was on screen, with how much of it was done
   // (docs/coaching_intelligence_scope.md, 1a).
@@ -107,7 +116,10 @@ export default function DayCard({ flush = false }) {
 
   const onOpen = (task) => {
     track(ANALYTICS_EVENTS.DAY_TASK_OPENED, { content_kind: task.slot, type: task.kind, action_kind: task.action });
-    if (task.action === "puzzles" || task.action === "games") return;  // ticked by proof, not by opening
+    // Ticked by proof, not by opening (a First Steps class: a finished session).
+    // "Find the better move": a guess on the board (ticks: "attempt").
+    if (task.action === "puzzles" || task.action === "games" || task.action === "class"
+        || task.ticks === "attempt") return;
     setData((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, done: true } : t)) }));
     post("/daily-plan/tick", { task_id: task.id }).then((ok) => {
       if (!ok) setData((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, done: false } : t)) }));
@@ -134,7 +146,8 @@ export default function DayCard({ flush = false }) {
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <p className="cg-eyebrow">{data.all_done ? "Today · done" : "Today"}</p>
-          {flush && (
+          {/* A First Steps class is not a step of the plan below. */}
+          {flush && !data.tasks.some((t) => t.kind === "steps") && (
             <p className="mt-1 text-meta text-muted-foreground">From step one of your plan, below.</p>
           )}
         </div>

@@ -875,7 +875,7 @@ def _we_get_it_back(inp) -> str:
             return f"You took their {theirs} first, so it is an even trade."
         return f"You took their {theirs} first, so it is your {P[lost]} for their {theirs}."
     if len(line) > 1 and line[1] == inp.played_san and lost_or_not(fen, line, 1)[0] == NOT_LOST:
-        return "Nothing takes back, but you can win a piece in return. Look for it."
+        return "But you can win a piece in return. Look for it."
     return ""
 
 
@@ -939,7 +939,7 @@ def _facts_caption(inp):
             free = "can take back" if guarded else "guards it"
             but = _they_get_it_back(inp, after) if cap != "pawn" else ""
             if but:
-                return (f"{san} takes the {cap}, and nothing of theirs {free}. {but}", "facts:capture_free")
+                return (f"{san} takes the {cap}, and it cannot be taken back. {but}", "facts:capture_free")
             return (f"{san} wins the {cap} for nothing — nothing of theirs {free}. When an enemy piece sits with no defender, take it.", "facts:capture_free")
         if gain >= A_PIECE_AHEAD:
             return (f"{san} takes the {cap}. T{dn[1:]} can take back, but you still come out ahead.", "facts:capture_ahead")

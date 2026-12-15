@@ -26,6 +26,7 @@ import chess
 
 # Active Recall Integration (pedagogical Q&A enrichment)
 from services.active_recall_integration import enrich_coaching_with_active_recall
+from services.coach_memory import student_facing_name
 
 logger = logging.getLogger(__name__)
 
@@ -406,6 +407,107 @@ def classify_move(eval_before: float, eval_after: float, user_color: str) -> str
         return "inaccuracy"
     else:
         return "good"
+
+
+def decision_grades_played_move(item, move_index: int, played_uci: str) -> bool:
+    """Does this `coaching_decisions` row grade the move the student PLAYED?
+
+    `/evaluate-pending` pushes one row per (move_index, uci) -- its
+    `move_key`. A student who picks a piece up, sees the evaluation and puts
+    it back leaves a row at the same index for a move they never played.
+    Matching on move_index alone took the LAST row at that index, so the end
+    screen could report a move the student only considered: a clean played
+    move reading as an inaccuracy because the candidate beside it was one
+    (report_2026-12-14, "Retest after releases 96-98", game 90c6f085 -- 6.f4
+    and 7.Nf3 were both the engine's top move and both cards were clean, yet
+    the screen counted them as inaccuracies losing 0.3 and 0.2 pawns).
+
+    Two cases still match on the index alone, because there is nothing to
+    compare and leaving the move ungraded is the worse answer: a row written
+    before `move_key` existed, and a stored move that carries no `uci`.
+    """
+    if not isinstance(item, dict):
+        return False
+    if item.get("move_index") != move_index:
+        return False
+    if not played_uci:
+        return True
+    key = str(item.get("move_key") or "")
+    if ":" not in key:
+        return True
+    return key.rsplit(":", 1)[1].lower() == played_uci.lower()
+
+
+def coaching_rating_of(session_doc) -> int:
+    """The one number that grades this student's moves and sets the register.
+
+    Resolved once at session start by services.rating_resolver.resolve_
+    coaching_rating (median of the last three games on one platform) and
+    stored on the session, so every surface reads the same figure. A tester's
+    end screen said "your 1200" beside "usual level 1407" while Home said
+    1321: three places, three answers (report_2026-12-14).
+
+    NOT session_doc["user_rating"]. That is the OPPONENT's strength, which
+    move_quality_rating may lower from recent play. The two were split on
+    purpose -- a 1490-rapid player whose strength resolved to 984 was being
+    addressed as a beginner, because the beginner register is gated on the
+    rating being under 1000. Strength may be re-estimated; register may not.
+
+    Falls back to user_rating for sessions started before the register was
+    stored, then to 1200.
+    """
+    session_doc = session_doc or {}
+    for key in ("coaching_rating", "user_rating"):
+        try:
+            value = int(session_doc.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return 1200
+
+
+def quality_after_deviation_critique(board_before, move, eval_result, cp_loss_val, move_quality):
+    """Upgrade a cheap-but-off-plan move from "good" to what it really is.
+
+    fast_eval grades purely by cp_loss. The /v5/interactive-feedback critique
+    pipeline grades by DEVIATION TYPE, so a small-cp move that is off plan
+    (a3 when the position needs development) comes back "good" from one and
+    "inaccuracy" from the other, and the student watches the badge flicker.
+    Run the critique here and take the worse answer.
+
+    It reads `engine_top_move`, never `best_move`. This exists precisely for
+    the move that cost the student nothing, and `best_move` is blank for such
+    a move -- so reading it would switch the critique off for the only moves
+    it is for. Returns the quality to show, unchanged when nothing fires.
+    """
+    if move_quality != "good":
+        return move_quality
+    best_san = eval_result.get("engine_top_move") or eval_result.get("best_move")
+    if not best_san:
+        return move_quality
+    try:
+        from services.move_critique import classify_move as _cm_classify, DeviationType as _DT
+
+        try:
+            best_move_obj = board_before.parse_san(best_san)
+        except Exception:
+            return move_quality
+        if best_move_obj == move:
+            return move_quality
+        critique = _cm_classify(
+            board_before, move, board_before.san(move),
+            best_move_obj, best_san,
+            cp_loss=cp_loss_val,
+        )
+        if critique.deviation_type in (_DT.WALKED_INTO, _DT.TACTICAL_MISS):
+            return "mistake"
+        if critique.deviation_type in (_DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE):
+            return "inaccuracy"
+        # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
+    except Exception as _e:
+        logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+    return move_quality
 
 
 # ==================== MODELS ====================
@@ -1161,6 +1263,90 @@ async def submit_coach_feedback(
 
 
 
+COACH_MOVING_TEXT = "Your coach is still choosing a move. One moment."
+
+
+async def _coach_is_moving_answer(session_doc: Dict[str, Any], move: str):
+    """The answer to a student move sent while the coach still owes its reply.
+
+    Tester, 2026-12-14, game 40f8b01f: a deploy killed the reply to 6.c3. The page
+    gave up waiting after a minute and said "Your turn", and every move after that
+    hit a board where Black was to move: IllegalMoveError, a 500, the move "ignored"
+    -- and nothing restarted the coach, because only GET /state did that. Now the
+    move routes restart it too and say the coach is moving (409, `coach_moving`), so
+    the page goes back to waiting instead of the game dying. The student's move
+    that the coach owes a reply to is already stored and is the one answered.
+
+    None when the coach owes nothing: the move goes on as before.
+    """
+    from fastapi.responses import JSONResponse
+    from services import coach_turn_recovery as recovery
+
+    reason = recovery.coach_owes_a_move(session_doc)
+    if not reason or reason.startswith("not resumable"):
+        return None
+    await _resume_the_coachs_turn_if_owed(session_doc)
+    history = session_doc.get("move_history") or []
+    last = history[-1] if history else {}
+    return JSONResponse(status_code=409, content={
+        "detail": COACH_MOVING_TEXT,
+        "coach_moving": True,
+        "awaiting_coach": True,
+        # A resend of the move already stored is not lost: it is the move the
+        # coach is answering.
+        "user_move_recorded": (last or {}).get("move") == move,
+        "current_fen": session_doc.get("current_fen"),
+    })
+
+
+async def _resume_the_coachs_turn_if_owed(session_doc: Dict[str, Any]) -> bool:
+    """Re-queue the coach's reply when a restart lost the task that owed it.
+
+    The reply runs as `asyncio.create_task(_process_move_and_respond(...))`,
+    so a deploy mid-game kills it and `coach_move_pending` stays True with
+    nothing left to clear it — the tester lost 2 of 4 games that way on
+    2026-12-14. Safe to call on any read: `services.coach_turn_recovery`
+    decides from the stored POSITION (not the flag alone) whether the coach
+    really is to move, holds off for RESUME_AFTER_S so a running task is not
+    duplicated, and the move itself still lands through
+    _append_move_atomically's expected_history_length check, which no
+    duplicate can pass twice.
+
+    Returns True when a resume was queued. Never raises.
+    """
+    try:
+        from services import coach_turn_recovery as recovery
+
+        if not recovery.resume_is_due(session_doc):
+            return False
+        kwargs = recovery.resume_arguments(session_doc)
+        if not kwargs:
+            return False
+
+        session_id = kwargs["session_id"]
+        recovery.mark_resuming(session_id)
+
+        async def _run():
+            try:
+                await _process_move_and_respond(**kwargs)
+            except Exception as exc:
+                logger.error(f"[RESUME] coach reply failed for {session_id}: {exc}")
+            finally:
+                recovery.clear_resuming(session_id)
+
+        logger.info(
+            "[RESUME] re-queuing the coach's reply for %s after %s",
+            session_id[:8], kwargs["user_move"],
+        )
+        # _asyncio: the module-level alias. A bare `asyncio` is not bound at
+        # module scope here (only inside functions that import it locally).
+        _asyncio.create_task(_run())
+        return True
+    except Exception as exc:
+        logger.info(f"[RESUME] check failed (non-critical): {exc}")
+        return False
+
+
 @router.get("/state/{session_id}")
 async def get_coach_play_state(
     session_id: str,
@@ -1190,6 +1376,11 @@ async def get_coach_play_state(
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
     
+    # A deploy kills the asyncio task that owes this game the coach's reply.
+    # Whoever asks for the state next re-queues it, so a game survives a
+    # restart instead of sitting on "Your turn" forever.
+    await _resume_the_coachs_turn_if_owed(session_doc)
+
     state = await get_session_state(db, session_id)
     if not state:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -1386,6 +1577,10 @@ async def get_coach_play_move_feedback(
         raise HTTPException(status_code=404, detail="Session not found")
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
+
+    # The client polls this while it waits for the coach. If a deploy killed
+    # the task that owes the reply, that wait would never end — re-queue it.
+    await _resume_the_coachs_turn_if_owed(session_doc)
 
     # Play Mode: no coaching captions. Return empty feedback for pure chess.
     if session_doc.get("game_mode") == "play":
@@ -1961,12 +2156,15 @@ async def end_coach_play_session(
                 if ended_session.get("pwc2"):
                     from services import unified_pwc_coaching_2
 
+                    from services import coach_game_idea
+
                     unified_pwc_coaching_2.attach_unified_postgame_to_end_result(
                         result=result,
                         session_doc=ended_session,
                         review_href=await _review_once_written(
                             user.user_id, ended_session
                         ),
+                        idea=await coach_game_idea.for_session(db, user.user_id, ended_session),
                     )
                 elif ended_session.get("experience_version") == "unified_v1":
                     _unified_coaching(ended_session).attach_unified_postgame_to_end_result(
@@ -2044,7 +2242,7 @@ async def get_postgame_analysis(
             move_history=session_doc.get("move_history", []),
             evaluations=evaluations,
             game_result=session_doc.get("result", "draw"),
-            user_rating=session_doc.get("user_rating", 1200),
+            user_rating=coaching_rating_of(session_doc),
             user_color=session_doc.get("user_color", "white"),
             time_controls=session_doc.get("time_controls")
         )
@@ -2053,13 +2251,18 @@ async def get_postgame_analysis(
         result = {
             "session_id": analysis.session_id,
             "game_result": analysis.game_result,
+            # Both are null when the engine did not judge enough of the
+            # game. The end screen shows nothing rather than a number built
+            # out of moves nobody looked at.
             "performance_rating": {
                 "estimated": analysis.performance_rating.estimated_rating,
                 "confidence": analysis.performance_rating.confidence,
                 "vs_actual": analysis.performance_rating.comparison_to_actual,
                 "factors": analysis.performance_rating.key_factors
-            },
+            } if analysis.performance_rating else None,
             "accuracy": analysis.accuracy_percentage,
+            "judged_moves": analysis.judged_moves,
+            "student_moves": analysis.student_moves,
             "mistakes": {
                 "blunders": analysis.total_blunders,
                 "mistakes": analysis.total_mistakes,
@@ -2085,8 +2288,10 @@ async def get_postgame_analysis(
                     }
                     for v in analysis.habit_violations
                 ],
-                "improved": analysis.habits_improved,
-                "still_weak": analysis.habits_still_weak
+                # Names, not our ids: the end screen printed "overconfidence"
+                # (report_2026-12-14). One naming rule, in coach_memory.
+                "improved": [n for n in map(student_facing_name, analysis.habits_improved or []) if n],
+                "still_weak": [n for n in map(student_facing_name, analysis.habits_still_weak or []) if n],
             },
             # MEMORY INSIGHTS - This is what makes the coach feel human
             "memory": {
@@ -2360,7 +2565,8 @@ async def coach_chat_message(
         logger.error(f"Error in coach chat: {e}")
         raise HTTPException(status_code=500, detail="The coach could not answer.")
     return {"success": True, "response": answer["text"],
-            "source": answer["source"], "subject": answer["subject"]}
+            "source": answer["source"], "subject": answer["subject"],
+            "link": answer.get("link")}
 
 
 async def _append_move_atomically(
@@ -2654,6 +2860,9 @@ async def confirm_risky_move(
         raise HTTPException(status_code=404, detail="Session not found")
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
+    coach_moving = await _coach_is_moving_answer(session_doc, move)
+    if coach_moving is not None:
+        return coach_moving
 
     time_spent = request.get("time_spent", 0)
     try:
@@ -3857,7 +4066,8 @@ async def get_interactive_coaching(
     if db is None:
         raise HTTPException(status_code=500, detail="Database not initialized")
     
-    from services.shared_coaching_v5 import generate_move_coaching, CoachingContext, quick_stockfish_eval
+    from services.shared_coaching_v5 import (generate_move_coaching, CoachingContext,
+                                              quick_stockfish_eval, player_notation)
     from services.player_habits_service import generate_behavioral_coaching, get_player_profile
     
     session_id = request.get("session_id")
@@ -3924,9 +4134,13 @@ async def get_interactive_coaching(
     if phase in (None, "user_move") and last_user_move and last_user_move.get("fen_before"):
         try:
             fen_before = last_user_move["fen_before"]
-            move_san = last_user_move["move"]
+            # The session writes the move in engine notation ("d2d4"). Keep
+            # that string for matching rows written by the same hand, and say
+            # it the way a player would everywhere a person reads it.
+            move_stored = last_user_move["move"]
             board = chess.Board(fen_before)
-            move = board.parse_san(move_san)
+            move = board.parse_san(move_stored)
+            move_san = player_notation(fen_before, move_stored)
             
             # Client-supplied eval first (browser WASM) — instant, skips the server
             # recompute. Then stored analysis data, then the evaluations list, then
@@ -3947,7 +4161,7 @@ async def get_interactive_coaching(
             # Fallback: check evaluations list
             if not best_move and evaluations:
                 for ev in reversed(evaluations):
-                    if ev.get("move") == move_san and ev.get("by") == "player":
+                    if ev.get("move") in (move_stored, move_san) and ev.get("by") == "player":
                         best_move = ev.get("best_move")
                         eval_before, eval_after = white_scores(
                             ev, user_color
@@ -4431,7 +4645,7 @@ async def get_interactive_coaching(
                 opponent_last_move=opp_last_move,
                 opening_match=opening_match,
                 coach_intent=_coach_intent,
-                user_rating=session_doc.get("user_rating", 1200),
+                user_rating=coaching_rating_of(session_doc),
                 move_history_san=_mhist_v5,
                 strong_openings=_strong_v5,
                 player_style=_style_v5,
@@ -4518,7 +4732,7 @@ async def get_interactive_coaching(
                         coach_intent=_coach_intent,
                         phase=phase_str,
                         cp_loss=cp_loss,
-                        user_rating=session_doc.get("user_rating", 1200),
+                        user_rating=coaching_rating_of(session_doc),
                         pv_after_played=pv_after_played,
                         move_history_san=_mh_san,
                         best_move_san=best_move,
@@ -4917,6 +5131,8 @@ async def get_interactive_coaching(
                     "teaching_goal": last_coach_move.get("teaching_intent"),
                     "why_instructive": last_coach_move.get("why_instructive"),
                     "v2_breakdown": last_coach_move.get("v2_breakdown", {}),
+                    # Carried from the search run when the move was played.
+                    "student_best_reply_uci": last_coach_move.get("student_best_reply_uci"),
                 }
 
             # ─── Coach-move narration via central layer (PR-5, 2026-05-26) ───
@@ -5388,7 +5604,7 @@ async def get_v5_session_moves_coaching(
                         is_user_move=is_user_move,
                         context=context,
                         user_color=user_color,
-                        user_rating=session_doc.get("user_rating", 1200),
+                        user_rating=coaching_rating_of(session_doc),
                         move_history_san=list(replay_history_san),
                         strong_openings=_strong_replay,
                         player_style=_style_replay,
@@ -6225,7 +6441,7 @@ async def evaluate_pending_move(
                 session_doc=session_doc,
                 fen_before=fen_before,
                 uci=uci,
-                user_rating=int(session_doc.get("user_rating") or user_rating or 1200),
+                user_rating=coaching_rating_of(session_doc),
             )
             engine_evidence = unified_response.pop("_engineEvidence", {})
             unified_decision = unified_response.get("coachingDecision") or {}
@@ -6281,6 +6497,10 @@ async def evaluate_pending_move(
                     "caption_verified": bool(
                         (unified_decision.get("proof") or {}).get("caption_verified")
                     ),
+                    # Which proof the words rest on ("reason_<kind>"): the end
+                    # of the game teaches the idea it proves
+                    # (services/coach_game_idea.py).
+                    "rule_name": (unified_decision.get("proof") or {}).get("rule_name"),
                     "experience_version": UNIFIED_V1_EXPERIENCE,
                     "proposed_at": decision_created_at,
                     "delivered_at": decision_created_at if visible_layer else None,
@@ -6467,7 +6687,11 @@ async def evaluate_pending_move(
         # event loop and stall the /state + /messages polls. 2026-06-24.
         import asyncio as _asyncio
         eval_result = await _asyncio.get_event_loop().run_in_executor(
-            None, fast_eval, fen_before, uci, cached_eval)
+            None, fast_eval, fen_before, uci, cached_eval,
+            # The same rating the unified path resolves at :6295. fast_eval
+            # grades the move now, so it needs the student's band: its own
+            # 300/120/60 ladder graded an 800 and an 1900 alike.
+            coaching_rating_of(session_doc))
 
         # If fast_eval failed (all zeros), log it
         if eval_result.get("depth", 0) == 0 and eval_result.get("elapsed_ms", 0) > 500:
@@ -6631,38 +6855,40 @@ async def evaluate_pending_move(
                 move_quality = "good"  # internal only — see reported_quality
 
         # ─── UNIFY WITH CRITIQUE TAXONOMY ─────
-        # fast_eval classifies purely by cp_loss. But the /v5/interactive-feedback
-        # critique pipeline uses DEVIATION TYPE — so a small-cp move that's
-        # off-plan (e.g. a3 flank push when position needs development) gets
-        # tagged "good" here but "inaccuracy" there. This produces a visible
-        # flicker in the UI. Fix: run the critique now and upgrade severity
-        # when it detects a teaching-worthy deviation.
-        if eval_is_valid and move_quality == "good" and eval_result.get("best_move"):
-            try:
-                from services.move_critique import classify_move as _cm_classify, DeviationType as _DT
-                _best_san = eval_result["best_move"]
-                _best_move_obj = None
-                try:
-                    _best_move_obj = board_before.parse_san(_best_san)
-                except Exception:
-                    _best_move_obj = None
-                if _best_move_obj is not None and _best_move_obj != move:
-                    _critique = _cm_classify(
-                        board_before, move, board_before.san(move),
-                        _best_move_obj, _best_san,
-                        cp_loss=cp_loss_val,
-                    )
-                    if _critique.deviation_type in (
-                        _DT.WALKED_INTO, _DT.TACTICAL_MISS,
-                    ):
-                        move_quality = "mistake"
-                    elif _critique.deviation_type in (
-                        _DT.PRINCIPLE_MISS, _DT.RIGHT_IDEA_WRONG_SQUARE,
-                    ):
-                        move_quality = "inaccuracy"
-                    # ON_PLAN_NUDGE, DIRECTIONLESS, BEST_MOVE stay "good"
-            except Exception as _e:
-                logger.debug(f"[FAST-EVAL] critique upgrade skipped: {_e}")
+        # The badge on the board and the words under it are the same grade.
+        # reported_quality is "good" here too (this needs move_quality ==
+        # "good" and a valid eval, and only the invalid-eval branch parts
+        # them), so the upgrade has to reach both or the student reads a tick
+        # over a sentence calling the move a mistake.
+        if eval_is_valid:
+            _upgraded = quality_after_deviation_critique(
+                board_before, move, eval_result, cp_loss_val, move_quality,
+            )
+            if _upgraded != move_quality:
+                move_quality = reported_quality = _upgraded
+
+        # ─── A MISSED MATE IN ONE IS NEVER "GOOD" ─────
+        # The tester was shown Qe6+ badged "Good" on a card that named Qh5#
+        # as the best move (report_2026-12-14, item 1). Mate scores make
+        # cp_loss unreliable in exactly these positions, so the badge is
+        # decided on the board instead: if a mate in one was there and the
+        # move played did not mate, it is not a good move, whatever the
+        # number said. check_mate_in_1 is the same is_checkmate() walk the
+        # verification layer already uses.
+        try:
+            from chess_verification_layer import quality_after_missed_mate
+            _was_called = (move_quality, reported_quality)
+            move_quality = quality_after_missed_mate(board_before, board_after, move_quality)
+            reported_quality = quality_after_missed_mate(
+                board_before, board_after, reported_quality)
+            if (move_quality, reported_quality) != _was_called:
+                logger.info(
+                    f"[FAST-EVAL] mate was on the board and the move played did "
+                    f"not mate; {_was_called} -> {(move_quality, reported_quality)}"
+                )
+        except Exception as _e:
+            logger.debug(f"[FAST-EVAL] missed-mate check skipped: {_e}")
+
         move_history = session_doc.get("move_history", [])
         move_number = len(move_history) // 2 + 1
         move_idx = len(move_history) - 1
@@ -8236,6 +8462,10 @@ async def start_play_with_coach(
     teaching_focus = request.get("teaching_focus", None)  # e.g. "tactics", "king_safety", "endgame_technique"
     training_focus_cognitive_gap = request.get("training_focus_cognitive_gap", None)  # Active training plan's cognitive gap
     geometry_focus_requested = request.get("geometry_focus", None)
+    # Opened from Home 2's "Play a game": the key of the lesson it just taught.
+    # Checked against Home 2's own list; the words never come from the browser.
+    from services.home_two_student import lesson_for
+    home_lesson = lesson_for(request.get("home_lesson"))
 
     # Validate user_color
     if user_color not in ["white", "black"]:
@@ -8343,6 +8573,8 @@ async def start_play_with_coach(
             experience_version=experience_version,
             pwc_v2_shadow_enabled=pwc_v2_shadow_enabled,
             pwc2=pwc2,
+            # A lesson is coaching: a pure game says nothing (Play Mode).
+            home_lesson=home_lesson if game_mode == "coach" else None,
         )
 
         # Practising an opening from one position (T1 section 7).
@@ -8353,6 +8585,19 @@ async def start_play_with_coach(
             await db.coach_sessions.update_one(
                 {"session_id": session.session_id},
                 {"$set": {"opening_practice": opening_practice}},
+            )
+
+        # Started from today's Apply row (HOME_AND_MY_COACH scope, piece 6):
+        # the day plan ticks that row when this game ends, not when the row
+        # was opened (daily_plan.applied_games_ended). Checked against the
+        # student's own day plan; anything else is ignored.
+        from services.daily_plan import day_task_of
+        day_task = await day_task_of(db, user.user_id, request.get("day_task"))
+        if day_task:
+            session.day_task = day_task
+            await db.coach_sessions.update_one(
+                {"session_id": session.session_id},
+                {"$set": {"day_task": day_task}},
             )
 
         if experience_version == UNIFIED_V1_EXPERIENCE:
@@ -8588,6 +8833,11 @@ async def start_play_with_coach(
             if await _pilot_is_open_for(user.user_id):
                 from coach_play.session_coaching import session_objective
                 _objective = await session_objective(db, user.user_id)
+                if home_lesson and _objective.get("has_objective"):
+                    # The coach's first words are the Home 2 lesson, not a
+                    # second one (tester, 14 Dec).
+                    _objective = dict(
+                        _objective, opening_line=home_lesson["instruction_text"])
                 await db.coach_sessions.update_one(
                     {"session_id": session.session_id},
                     {"$set": {"session_objective": _objective}},
@@ -8773,6 +9023,9 @@ async def start_play_with_coach(
         visible_coaching_context = coaching_context_visible_in_mode(
             canonical_session_context, game_mode
         )
+        from coach_play.coach_game_session import show_home_lesson
+        visible_coaching_context = show_home_lesson(
+            visible_coaching_context, session.home_lesson)
         if visible_coaching_context is not None:
             canonical_primary = visible_coaching_context.get("primary_focus")
             if canonical_primary and canonical_primary.get("instruction_text"):
@@ -8794,6 +9047,8 @@ async def start_play_with_coach(
             welcome_message = message
         logger.info(f"[start_play_with_coach] session.to_dict() has game_mode: {'game_mode' in session_dict}")
         logger.info(f"[start_play_with_coach] session.game_mode attribute: {session.game_mode}")
+        from services.coaching_relationship import pwc_started  # coach memory: practice started
+        await pwc_started(db, user.user_id, request.get("home_lesson"), session.session_id)
         return {
             "success": True,
             "session_id": session.session_id,
@@ -8872,6 +9127,9 @@ async def make_coach_play_move(
         raise HTTPException(status_code=404, detail="Session not found")
     if session_doc.get("user_id") != user.user_id:
         raise HTTPException(status_code=403, detail="Not your session")
+    coach_moving = await _coach_is_moving_answer(session_doc, move)
+    if coach_moving is not None:
+        return coach_moving
 
     # Store context - ensure FEN is never null
     fen_before = session_doc.get("current_fen")
@@ -9010,6 +9268,24 @@ async def make_coach_play_move(
         # That made the frontend (which re-reads session.result on refresh)
         # fall back to "Draw" even after a user mate.
         game_over = board.is_game_over()
+        # `board` is one FEN plus one push, so its move stack is one deep and
+        # python-chess cannot see a repetition in it, whatever happened. Ask
+        # the session's own moves (report_2026-12-14, item e).
+        drawn_outright = None
+        if not game_over:
+            try:
+                from services.coach_game_board import (
+                    board_with_history, drawn_without_a_claim,
+                )
+                # move_history above is session_doc's own list and the move
+                # just played is already appended to it, so nothing to add.
+                drawn_outright = drawn_without_a_claim(
+                    board_with_history(session_doc)
+                )
+            except Exception as exc:
+                logger.debug("[COACH] repetition check skipped: %s", str(exc)[:120])
+            if drawn_outright:
+                game_over = True
         result = None
         if game_over:
             if board.is_checkmate():
@@ -9019,6 +9295,7 @@ async def make_coach_play_move(
                 or board.is_insufficient_material()
                 or board.is_seventyfive_moves()
                 or board.is_fivefold_repetition()
+                or drawn_outright
             ):
                 result = "draw"
 
@@ -9377,6 +9654,9 @@ async def _promote_session_to_game(
         or session.get("created_at")
     ) or completed_at_iso
     from services.helped_games import coach_named_threats
+    from services.opening_unified_source import (
+        display_name as _opening_display_name,
+    )
 
     game_doc = {
         "game_id": game_id,
@@ -9397,7 +9677,16 @@ async def _promote_session_to_game(
         **({"coach_helped": True} if coach_named_threats(session) else {}),
         "opponent_name": "Coach",
         "time_control": "untimed",
-        "opening": opening_name.replace("_", " ").title() if opening_name else "",
+        # The curriculum's name first. `opening_name` falls back to
+        # `opening_to_teach`, which is a KEY, so title-casing it wrote
+        # "Italian Game Black" onto the game record (report_2026-12-14). A
+        # real name is left exactly as the curriculum spells it.
+        "opening": (
+            _opening_display_name(opening_key)
+            or _opening_display_name(opening_name)
+            or opening_name
+            or ""
+        ),
         "opening_name": opening_name,
         "opening_key": opening_key,
         "white_player": "You" if user_color == "white" else "Coach",
@@ -9593,7 +9882,22 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
     after whoever just moved, and checkmate there means the side to move is
     mated. Callers tell us who that is via `user_is_mated`.
     """
-    if not board.is_game_over():
+    # A repetition is invisible to the board this is usually handed: it is
+    # rebuilt from one FEN each request, and python-chess answers every
+    # repetition question from the move stack. So the session's own moves are
+    # replayed to ask that one question. A tester repeated Rh7+ Kg8 Rg7+ Kh8
+    # five times and the game went on (report_2026-12-14, item e).
+    drawn_outright = None
+    try:
+        from services.coach_game_board import board_with_history, drawn_without_a_claim
+        if board.move_stack and len(board.move_stack) > 1:
+            drawn_outright = drawn_without_a_claim(board)
+        if drawn_outright is None and surface_session:
+            drawn_outright = drawn_without_a_claim(board_with_history(surface_session))
+    except Exception as exc:
+        logger.debug("[coach_play] repetition check skipped: %s", str(exc)[:120])
+
+    if not board.is_game_over() and not drawn_outright:
         return update
     # Every finished game says how it ended and how long it was
     # (docs/coaching_intelligence_scope.md, 1b). Plies are counted from the
@@ -9605,10 +9909,8 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
         update["termination_reason"] = "stalemate"
     elif board.is_insufficient_material():
         update["termination_reason"] = "insufficient_material"
-    elif board.is_seventyfive_moves():
-        update["termination_reason"] = "seventyfive_moves"
-    elif board.is_fivefold_repetition():
-        update["termination_reason"] = "fivefold_repetition"
+    elif drawn_outright:
+        update["termination_reason"] = drawn_outright
     if board.is_checkmate():
         update["status"] = "completed"
         # No silent default. A caller that does not say who was mated gets a
@@ -9622,7 +9924,10 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
                 "[coach_play] game over stamped without _user_is_mated; "
                 "result left unset rather than guessed"
             )
-    elif board.is_stalemate() or board.is_insufficient_material():
+    elif board.is_stalemate() or board.is_insufficient_material() or drawn_outright:
+        # Repetition and the move count used to set a termination_reason and
+        # leave the game active with no result -- the reason was stamped and
+        # the game went on anyway.
         update["status"] = "completed"
         update["result"] = "draw"
     update.pop("_user_is_mated", None)
@@ -9635,11 +9940,38 @@ def apply_game_over_to_update(board, update: dict, surface_session: dict | None 
     return update
 
 
-async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, move_history: list) -> bool:
+async def _apply_coach_move(
+    db,
+    session_id: str,
+    fen: str,
+    coach_move_san: str,
+    move_history: list,
+    teaching_context: Optional[dict] = None,
+) -> bool:
     """
     ONE function to apply a coach move. ALL paths use this.
     Sets: current_fen, move_history, coach_move_pending, last_coach_move, status.
     Returns True if successful.
+
+    ``teaching_context`` is why the coach chose THIS move, from
+    ``PedagogicalOpponent.get_teaching_context()``. It is optional because not
+    every caller has one: a scripted opening reply and a finishing move are
+    picked without the selector, so they get None.
+
+    Pass it ONLY for the move it actually describes. ``last_teaching_context``
+    keeps whatever the previous call left in it, so handing it over after a
+    scripted or finishing move would attach a chess claim about a different
+    move -- the same class of bug the stale-intent guard in
+    coach_opponent.py already fixes inside the selector.
+
+    Why this parameter exists: Play with Coach 2 goes through
+    ``_unified_coach_turn``, which never read the context, so every unified
+    coach move reached the caption layer with no intent at all. The card then
+    fell through to a weaker true sentence -- "Bd7 attacks your queen on c6,
+    and it has no defender" instead of "the coach left one of its pieces
+    loose, look for the capture" -- even though the engine search for the
+    student's best reply had already run and been thrown away
+    (report_2026-12-14 items R99 and R100).
     """
     import chess as _chess
     try:
@@ -9665,6 +9997,25 @@ async def _apply_coach_move(db, session_id: str, fen: str, coach_move_san: str, 
             "fen_after": fen_after,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        # Same keys, same spellings, as the legacy writer further down this
+        # file. get_interactive_coaching reads the move_history ENTRY (not the
+        # last_coach_move summary field), so one shape has to serve both paths
+        # or the card quality depends on which pipeline played the move.
+        if teaching_context:
+            entry.update({
+                "teaching_goal": teaching_context.get("teaching_goal"),
+                "is_best_move": teaching_context.get("is_best_move", True),
+                "teaching_intent": teaching_context.get("teaching_goal"),
+                "intent_reason": teaching_context.get("intent_reason"),
+                "why_instructive": teaching_context.get("why_instructive"),
+                "v2": teaching_context.get("v2", False),
+                # What the student should actually do about this move, from one
+                # search at the time it was played. Absent means nobody
+                # searched -- never "go ahead".
+                "student_best_reply": teaching_context.get("student_best_reply"),
+                "student_best_reply_uci": teaching_context.get(
+                    "student_best_reply_uci"),
+            })
 
         update = {
             "coach_move_pending": False,
@@ -9980,7 +10331,7 @@ async def _promote_and_analyze_completed_game(db, session_id: str, user_id: str)
             move_history=move_history,
             evaluations=session_doc.get("evaluations", []),
             game_result=session_doc.get("result"),
-            user_rating=session_doc.get("user_rating", 1200),
+            user_rating=coaching_rating_of(session_doc),
             user_color=session_doc.get("user_color", "white"),
             time_controls=session_doc.get("time_controls"),
         )
@@ -10080,13 +10431,34 @@ async def _unified_coach_turn(
             -1,
         )
         decisions = session_doc.get("coaching_decisions") or []
+        played_uci = ""
+        if 0 <= user_index < len(move_history):
+            played_uci = str(move_history[user_index].get("uci") or "").lower()
+
+        def _is_this_move(item) -> bool:
+            return decision_grades_played_move(item, user_index, played_uci)
+
+        # The unified decision first -- it is the one the student's card was
+        # written from. Failing that, ANY decision that graded this move,
+        # including the background fallback: the end screen counts the rows
+        # written here, so a move graded for the card and not written here
+        # reads as a move nobody looked at (report_2026-12-14, item c).
         evidence = next(
             (
                 item
                 for item in reversed(decisions)
                 if item.get("source") == "pwc_unified_v1"
-                and item.get("move_index") == user_index
+                and _is_this_move(item)
                 and item.get("eval_valid")
+            ),
+            None,
+        ) or next(
+            (
+                item
+                for item in reversed(decisions)
+                if _is_this_move(item)
+                and item.get("eval_valid")
+                and item.get("move_quality")
             ),
             None,
         )
@@ -10176,8 +10548,15 @@ async def _unified_coach_turn(
             from services.finish_the_game import finishing_move
 
             coach_move_san = await _asyncio.to_thread(finishing_move, fen_after_user)
+        # Only the selector knows WHY the move was chosen. A scripted opening
+        # reply and a finishing move are picked without it, and
+        # last_teaching_context still holds the PREVIOUS move's reasons, so
+        # those two must carry no context at all rather than a stale one.
+        teaching_context = None
         if not coach_move_san:
             coach_move_san = await opponent.get_move(fen_after_user)
+            if coach_move_san:
+                teaching_context = opponent.get_teaching_context() or None
         if not coach_move_san:
             raise RuntimeError("opponent returned no legal reply")
 
@@ -10194,6 +10573,7 @@ async def _unified_coach_turn(
             fen_after_user,
             coach_move_san,
             fresh.get("move_history") or [],
+            teaching_context=teaching_context,
         )
         if not landed:
             return
@@ -10383,15 +10763,23 @@ async def _process_move_and_respond_inner(
                     except Exception:
                         pass
 
-                # The grader reads White's side; `analysis` is the student's.
-                graded = white_scores(
-                    {**analysis, "move": user_move}, user_color
-                ) or (0, 0)
-                move_history[i]["evaluation"] = _classify_move(
-                    *graded,
-                    user_color,
-                    user_rating=session_doc.get("user_rating", 1200),
-                )
+                # The grade the student was shown stands. This used to
+                # overwrite it with one worked out here, from a second search
+                # of the same position -- so the end screen could contradict
+                # the card the student had already read (report_2026-12-14,
+                # game 5d6a5e94: cards 1/3/1, end screen 4/1/4). It fills in
+                # only where the live card never wrote one, which is the
+                # legacy path's own grade.
+                if not move_history[i].get("evaluation"):
+                    # The grader reads White's side; `analysis` is the student's.
+                    graded = white_scores(
+                        {**analysis, "move": user_move}, user_color
+                    ) or (0, 0)
+                    move_history[i]["evaluation"] = _classify_move(
+                        *graded,
+                        user_color,
+                        user_rating=coaching_rating_of(session_doc),
+                    )
                 # 2026-07-24: stamp criticality onto the move so
                 # mission_scoreboard's is_focus_moment (time_management
                 # branch specifically) has something real to read. This
@@ -10408,15 +10796,24 @@ async def _process_move_and_respond_inner(
 
         # Store evaluations list for post-game analysis
         evaluations = session_doc.get("evaluations", [])
-        evaluations.append({
+        _row = {
             "move_number": move_number,
             "move": user_move,
             "by": "player",
             "score": analysis.get("eval_after", 0),
             "eval_before": analysis.get("eval_before", 0),
             "eval_after": analysis.get("eval_after", 0),
-            "best_move": analysis.get("best_move")
-        })
+            "best_move": analysis.get("best_move"),
+        }
+        if 0 <= _eval_index < len(move_history):
+            # Which move this is about. Without it the end screen could only
+            # match the row by notation, and this very game played Nc3 twice
+            # (report_2026-12-14, game 5d6a5e94) -- the first Nc3 then took
+            # the second one's numbers. The grade travels with it so the
+            # screen never has to work one out.
+            _row["move_index"] = _eval_index
+            _row["move_quality"] = move_history[_eval_index].get("evaluation")
+        evaluations.append(_row)
 
         # This block ENRICHES one existing entry (eval_before/eval_after/
         # evaluation/is_critical) -- it does not append. Writing the whole array
@@ -10483,14 +10880,22 @@ async def _process_move_and_respond_inner(
                     "eval_after": analysis.get("eval_after"),
                 }) or 0
 
-                if bg_cp_loss >= 300:
-                    bg_quality = "blunder"
-                elif bg_cp_loss >= 120:
-                    bg_quality = "mistake"
-                elif bg_cp_loss >= 60:
-                    bg_quality = "inaccuracy"
-                else:
-                    bg_quality = "good"
+                # ─── ONE GRADE ─────
+                # This block used to carry its own cp bands (300/120/60),
+                # rating-blind, while the live decision graded the same move
+                # by the student's rating band. That is how the tester's end
+                # screen read "3 Blunders, 0 Mistakes" over a game whose card
+                # had called 19.Qg8+ a mistake (report_2026-12-14, item c):
+                # two graders, one game.
+                #
+                # quality_for_loss and not _classify_move_quality: that one
+                # wants evals from White's side and flips them by user_color,
+                # while the evals in `analysis` are already from the student's
+                # side (that is what student_loss above reads), so a Black
+                # student's game would be flipped twice. Both go through the
+                # same bands.
+                from services.realtime_coaching_feedback import quality_for_loss
+                bg_quality = quality_for_loss(bg_cp_loss, int(user_rating or 1200))
 
                 bg_layer = "silent"
                 bg_text = None
@@ -11802,6 +12207,12 @@ async def _process_move_and_respond_inner(
                         "intent_reason": teaching_context.get("intent_reason"),
                         "why_instructive": teaching_context.get("why_instructive"),
                         "v2": teaching_context.get("v2", False),
+                        # What the student should actually do about this move,
+                        # from one search at the time it was played. The cards
+                        # that tell a student to go and take something read it.
+                        # Absent means nobody searched -- never "go ahead".
+                        "student_best_reply": teaching_context.get("student_best_reply"),
+                        "student_best_reply_uci": teaching_context.get("student_best_reply_uci"),
                     })
                     
                     # === COACH MOVE SNAPSHOT: Dump everything ===
@@ -12169,6 +12580,11 @@ async def _process_move_and_respond_inner(
                         "coach_move_pending": False,
                         "last_coach_move": {
                             "move": coach_move,
+                            # The other two writers of this field store `san`
+                            # too, and the panel reads san before move. One
+                            # writer leaving it out is a name waiting to go
+                            # missing.
+                            "san": coach_move,
                             "uci": chess_move.uci(),
                             "timestamp": datetime.now(timezone.utc).isoformat(),
                             "explanation": get_coach_move_explanation(coach_move, fen_after_user, fen_after_coach, len(move_history) // 2),
@@ -12306,7 +12722,7 @@ async def _process_move_and_respond_inner(
                                 move_history=move_history,
                                 evaluations=evaluations,
                                 game_result=result,
-                                user_rating=session_doc.get("user_rating", 1200),
+                                user_rating=coaching_rating_of(session_doc),
                                 user_color=session_doc.get("user_color", "white"),
                                 time_controls=session_doc.get("time_controls"),
                             )
@@ -12390,6 +12806,8 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
     # again before saying them kept the student waiting at the one moment they
     # listen hardest; that work follows behind, where the game ended.
     if session.get("pwc2"):
+        from services import coach_game_idea
+
         return {
             "has_data": True,
             "session_id": session_id,
@@ -12397,6 +12815,7 @@ async def get_postgame_reflection(session_id: str, user: User = Depends(get_curr
             "unified_summary": _unified_coaching(session).build_unified_postgame_summary(
                 session_doc=session,
                 review_href=await _review_once_written(user.user_id, session),
+                idea=await coach_game_idea.for_session(db, user.user_id, session),
             ),
         }
 
@@ -12830,43 +13249,6 @@ async def export_session(session_id: str, user=Depends(get_current_user)):
     }
 
     return export
-
-
-@router.get("/session-reflection/{session_id}")
-@_trace_pwc_endpoint("GET /coach/play/session-reflection", _pwc_get_db)
-async def get_session_goal_reflection(session_id: str, user: User = Depends(get_current_user)):
-    """
-    Post-game session goal reflection (Phase 1, 2026-07-09).
-
-    Computes whether the player achieved their session goal and provides
-    evidence-based feedback. Returns reflection data for the UI card.
-    """
-    global db
-
-    try:
-        # Get session
-        session = await db.coach_sessions.find_one(
-            {"session_id": session_id, "user_id": user.user_id},
-            {"_id": 0}
-        )
-        if not session:
-            raise HTTPException(status_code=404, detail="Session not found")
-
-        # Compute reflection
-        from services.session_reflection_service import compute_session_reflection
-
-        reflection = compute_session_reflection(session)
-
-        if not reflection:
-            # No reflection data available (no session goal set)
-            return {"reflection": None}
-
-        return {"reflection": reflection}
-
-    except Exception as e:
-        logger.warning(f"Session reflection failed for {session_id}: {e}")
-        # Reflection is optional; return empty if it fails
-        return {"reflection": None}
 
 
 # ─────────────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ import { callApi, readingState } from "@/lib/firstLesson";
 import Stage from "./Stage";
 import useMoment from "./useMoment";
 import { MomentAnswer, MomentBoard, momentQuestion } from "./Moment";
+import FirstMoment from "./FirstMoment";
 
 const POLL_MS = 2000;
 // A request that a locked phone froze may never end. Give up and ask again.
@@ -31,6 +32,8 @@ export default function ReadingScene({ gameId, wasLoss, found, note, since, onOp
   const state = readingState(status);
   const ready = state === "ready";
   const failed = state === "failed";
+  // Proved from the opening while the rest of the game is still being read.
+  const early = !ready && !failed ? status?.first_moment : null;
 
   const began = useRef(since || Date.now());
 
@@ -81,8 +84,9 @@ export default function ReadingScene({ gameId, wasLoss, found, note, since, onOp
       : "I’m reading your games.";
   const lead = ready ? `It’s ${which}. Let’s look at it together.`
     : failed ? "That one’s on me, not on you. We can start another way."
-      : slow ? "This one is taking longer than usual. You can close this page. I’ll keep reading, and we’ll carry on when you come back."
-        : "This can take a few minutes. You can close this page. I’ll keep reading, and we’ll carry on when you come back.";
+      : early ? "I’ll have the whole game shortly. You can close this page — I’ll keep reading, and we’ll carry on when you come back."
+        : slow ? "This one is taking longer than usual. You can close this page. I’ll keep reading, and we’ll carry on when you come back."
+          : "This can take a few minutes. You can close this page. I’ll keep reading, and we’ll carry on when you come back.";
 
   return (
     <Stage
@@ -103,6 +107,9 @@ export default function ReadingScene({ gameId, wasLoss, found, note, since, onOp
 
       {/* One site's name was not there. Said beside the games they do have. */}
       {note && <p className="fl-note" data-testid="connect-note">{note}</p>}
+
+      {/* Something true about their own game, before the whole read is in. */}
+      {early && !trying && <FirstMoment item={early} />}
 
       {ready && (
         <div className="fl-actions">

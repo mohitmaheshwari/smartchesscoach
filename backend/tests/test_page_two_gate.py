@@ -39,6 +39,18 @@ def test_the_env_var_replaces_the_default_rather_than_adding_to_it():
         del os.environ["PAGE_TWO_EMAILS"]
 
 
+def test_the_default_lets_in_mohit_and_the_test_login():
+    saved = os.environ.pop("PAGE_TWO_EMAILS", None)
+    try:
+        assert page_two_on_for_email("bhutramohit@gmail.com") is True
+        assert page_two_on_for_email("Coach-Test@ChessGuru.ai") is True
+        assert page_two_on(who("coach-test@chessguru.ai")) is True
+        assert page_two_on_for_email("someone@example.com") is False
+    finally:
+        if saved is not None:
+            os.environ["PAGE_TWO_EMAILS"] = saved
+
+
 if __name__ == "__main__":
     import traceback
     failed = 0

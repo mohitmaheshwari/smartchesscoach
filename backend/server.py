@@ -473,6 +473,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error initializing home answer indexes: {e}")
 
+    # The coach's memory: one topic document per (student, topic). The unique
+    # index must exist before the first write, or two concurrent first writes
+    # make two documents.
+    try:
+        from services.coaching_relationship import ensure_indexes as ensure_coaching_topic_indexes
+        await ensure_coaching_topic_indexes(db)
+    except Exception as e:
+        logger.error(f"Error initializing coaching topic indexes: {e}")
+
     _background_sync_task = asyncio.create_task(background_sync_loop())
     logger.info("Background sync scheduler started (6 hour interval)")
 
@@ -828,6 +837,10 @@ app.include_router(admin_lesson_evidence_routes.router, prefix="/api")
 from routes import academy as academy_routes  # noqa: E402
 academy_routes.set_db(db)
 app.include_router(academy_routes.router, prefix="/api")
+# First Steps for a signed-in student who is new to chess (/welcome). Shares
+# the academy's class sessions and grading; see routes/first_steps.py.
+from routes import first_steps as first_steps_routes  # noqa: E402
+app.include_router(first_steps_routes.router, prefix="/api")
 # The coach plan: costliest problem, the child's tap reflection, one rule.
 # docs/coach_assistant_plan_scope.md (signed 2026-11-09).
 from routes import academy_coach_plan as academy_plan_routes  # noqa: E402
@@ -862,6 +875,22 @@ app.include_router(home_routes.router, prefix="/api")
 from routes import home_two as home_two_routes  # noqa: E402
 home_two_routes.set_db(db)
 app.include_router(home_two_routes.router, prefix="/api")
+# Home 3: Home 1's day and plan with Home 2's conversation, page-2 gate only.
+from routes import home_three as home_three_routes  # noqa: E402
+home_three_routes.set_db(db)
+app.include_router(home_three_routes.router, prefix="/api")
+# My Coach: the classroom page (HOME_AND_MY_COACH scope, piece 3), page-2 gate.
+from routes import my_coach as my_coach_routes  # noqa: E402
+my_coach_routes.set_db(db)
+app.include_router(my_coach_routes.router, prefix="/api")
+# The Home dashboard (HOME_AND_MY_COACH scope, piece 5), page-2 gate.
+from routes import home_dashboard as home_dashboard_routes  # noqa: E402
+home_dashboard_routes.set_db(db)
+app.include_router(home_dashboard_routes.router, prefix="/api")
+# The coach's memory of the student: what to talk about next, and what happened.
+from routes import coach_relationship as coach_relationship_routes  # noqa: E402
+coach_relationship_routes.set_db(db)
+app.include_router(coach_relationship_routes.router, prefix="/api")
 # Progress 2: the owner's second Progress, the coach's story of one student.
 from routes import progress_two as progress_two_routes  # noqa: E402
 progress_two_routes.set_db(db)

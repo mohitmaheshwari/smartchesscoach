@@ -139,7 +139,11 @@ def test_the_register_is_computed_after_the_fallback_not_before():
     """
     src = _src(SESSION)
     fallback = src.index("if rating_source == 'default':")
-    register = src.index("coaching_rating = int(user_rating)")
+    # The register's first assignment. This read `coaching_rating = int(
+    # user_rating)` until 2026-12-14, when the register stopped being a copy
+    # of user_rating: the imported number is now captured on its own line,
+    # because the move-quality override below reassigns user_rating.
+    register = src.index("coaching_rating = imported_rating")
     assert fallback < register, (
         "the self-assessed rating must be resolved before the register is set"
     )
@@ -149,7 +153,7 @@ def test_a_broken_lookup_never_stops_a_game_starting():
     """Starting a game matters more than calibrating it perfectly."""
     src = _src(SESSION)
     block = src[src.index("if rating_source == 'default':"):]
-    block = block[:block.index("coaching_rating = int(user_rating)")]
+    block = block[:block.index("coaching_rating = imported_rating")]
     assert "except Exception" in block, (
         "the fallback must not be able to break session creation"
     )

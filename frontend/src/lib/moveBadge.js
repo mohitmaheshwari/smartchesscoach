@@ -97,6 +97,19 @@ export function resolveBadgeTier(move) {
 /** The tags a review card may show. A tag that names a reason has to be the
  *  reason the note gives (the server says which: services/card_reason.py), and
  *  the tags are the student's own, so the opponent's card carries none. */
+/** The second half of a tag, when a student should read it, else "".
+ *
+ * Only a card's own reason carries one ("Missed chance · attack first"). The
+ * analysis tags -- "seq. miscalc", "missed tactic", a time spent like "4.0s"
+ * -- are our names for things; the tester read them as internal text
+ * (2026-12-14). Those badges carry a subtype_key or are time badges.
+ */
+export function badgeDetail(b) {
+  const d = b?.subtype_short;
+  if (!d || b.subtype_key || b.kind === "time") return "";
+  return d.toLowerCase() === String(b.label || "").toLowerCase() ? "" : d;
+}
+
 export function badgesForCard(move, badges) {
   if (!move?.is_user_move) return [];
   const reason = move.card_reason;

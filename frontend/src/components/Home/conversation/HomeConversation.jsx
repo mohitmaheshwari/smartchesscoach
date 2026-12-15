@@ -18,6 +18,8 @@
  * pressure test (df): say, moment, ask, student, test, error.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import newReviewHref from "../../../lib/newReviewLink";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Link } from "react-router-dom";
 
@@ -184,7 +186,7 @@ function Moment({ turn, canMove, onMove }) {
         )}
         {view.href && (
           <Link
-            to={view.href}
+            to={newReviewHref(view.href)}
             data-testid="home-talk-open-game"
             className="text-note text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
           >
@@ -243,7 +245,20 @@ function Ask({ turn, answered, busy, onChoose, onSay }) {
 
   return (
     <div>
-      <p className="cg-editorial text-lead leading-relaxed text-foreground">{turn.text}</p>
+      {turn.text && <p className="cg-editorial text-lead leading-relaxed text-foreground">{turn.text}</p>}
+
+      {/* "go": buttons that only lead somewhere (a day with no move to talk
+          about names today's step), so there is no answer box under them. */}
+      {!answered && turn.input === "go" && (
+        <div className="mt-5 flex flex-wrap gap-2.5">
+          {(turn.choices || []).filter((c) => c.href).map((choice) => (
+            <Link key={choice.id} to={choice.href} data-testid="home-talk-go"
+              className="inline-flex min-h-[44px] items-center rounded-control border border-border px-5 py-2.5 text-note font-semibold text-foreground transition-colors hover:border-primary hover:text-primary">
+              {choice.label}
+            </Link>
+          ))}
+        </div>
+      )}
 
       {!answered && turn.input === "choice" && (
         <>
@@ -323,7 +338,7 @@ function played(turn, move) {
 }
 
 export default function HomeConversation({ talk, answerPath = "/home/conversation/answer",
-                                          onFirstTouch, onDone }) {
+                                          onFirstTouch, onDone, surface, boardHost }) {
   const [talkTurns, setTurns] = useState(talk?.turns || []);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(null);
@@ -354,7 +369,8 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversation_id: talk.id, ...body }),
+        // `surface`: the page the talk is on, for coach memory's events.
+        body: JSON.stringify({ conversation_id: talk.id, ...body, ...(surface ? { surface } : {}) }),
       });
       if (!res.ok) throw new Error(String(res.status));
       const next = await res.json();
@@ -368,7 +384,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
     } finally {
       if (live.current) setBusy(false);
     }
-  }, [busy, talk, answerPath, onFirstTouch, onDone]);
+  }, [busy, talk, answerPath, onFirstTouch, onDone, surface]);
 
   /* Everything above the student's last answer is history; everything below
      it is still open. A moment and the question under it are one unit, so
@@ -414,17 +430,42 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
      off the top of the screen, unseen. */
   const anchorAt = useMemo(() => {
     if (liveFrom <= 0) return -1;
+    // With the board drawn beside the talk it never leaves the screen.
+    if (boardHost) return liveFrom;
     const redraw = talkTurns.slice(liveFrom, shown)
       .find((t) => t.kind === "moment" && t.replaces);
     const at = redraw ? talkTurns.findIndex((t) => t.id === redraw.replaces) : -1;
     return at >= 0 ? at : liveFrom;
-  }, [talkTurns, shown, liveFrom]);
+  }, [talkTurns, shown, liveFrom, boardHost]);
 
   if (!talkTurns.length) return null;
 
   const turns = talkTurns.slice(0, shown);
   const drawnElsewhere = (t) => t.kind === "moment" && t.replaces
     && turns.some((o) => o.id === t.replaces);
+  /* `boardHost` (My Coach, desktop): a place beside the talk where the board
+     lives. The latest moment is drawn there and the column keeps only words,
+     so there is still one board on screen. Without it nothing changes. */
+  let hosted = null;
+  if (boardHost) {
+    let hostAt = -1;
+    turns.forEach((t, i) => { if (t.kind === "moment" && !drawnElsewhere(t)) hostAt = i; });
+    if (hostAt >= 0) {
+      const t = turns[hostAt];
+      const at = redrawn.has(t.id) ? redrawn.get(t.id) : hostAt;
+      const live = turns[at] || t;
+      hosted = createPortal(
+        <div data-testid="home-talk-hosted-board">
+          <Moment
+            turn={live}
+            canMove={at >= liveFrom && live.input === "move" && !busy}
+            onMove={(move) => answer(played(live, move))}
+          />
+        </div>,
+        boardHost,
+      );
+    }
+  }
 
   return (
     <section
@@ -455,6 +496,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
                and the move goes to that turn, not to the one it replaced. */
             const at = redrawn.has(turn.id) ? redrawn.get(turn.id) : i;
             const live = turns[at] || turn;
+            if (boardHost) return null;  // drawn beside the talk, below
             return (
               <Turn key={key} anchor={i === anchorAt} pullUp={anchorAt < liveFrom ? turns.length : 0}>
                 <Moment
@@ -492,6 +534,7 @@ export default function HomeConversation({ talk, answerPath = "/home/conversatio
           return null;
         })}
       </AnimatePresence>
+      {hosted}
 
       {/* Something went wrong on the way to the coach. The student keeps
           their answer and can send it again. */}

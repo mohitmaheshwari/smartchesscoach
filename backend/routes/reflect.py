@@ -26,6 +26,7 @@ from typing import Optional, List
 from datetime import datetime, timezone
 import uuid
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +238,57 @@ async def get_contextual_tags_endpoint(data: ContextualTagsRequest, user: User =
     return result
 
 
+_PAWN_NUMBER_RX = re.compile(r"\b\d+(?:\.\d+)?\s*pawns?\b|\bpawns? (?:of|worth of) advantage\b", re.I)
+
+
+def _engine_line(fen: str, user_move_san: str, plies: int = 6) -> List[str]:
+    """The move played and the engine's best play after it, in SAN. [] if unknown."""
+    import chess
+    import chess.engine
+    from services.engine_pool import warm_engine_scope
+    from services.fast_eval_service import PASS_B_NODES
+
+    try:
+        board = chess.Board(fen)
+        played = board.parse_san(user_move_san)
+        line = [board.san(played)]
+        board.push(played)
+        if board.is_game_over():
+            return line
+        with warm_engine_scope(full_strength=True) as engine:
+            info = engine.analyse(board, chess.engine.Limit(nodes=PASS_B_NODES))
+        for move in (info.get("pv") or [])[:plies]:
+            line.append(board.san(move))
+            board.push(move)
+        return line
+    except Exception as exc:  # noqa: BLE001 - no line means we cannot tell
+        logger.info("reflect: no engine line for %s: %s", user_move_san, type(exc).__name__)
+        return []
+
+
+def piece_simply_taken(fen: str, line: List[str]) -> Optional[str]:
+    """"On e5 your queen can be taken by the knight on f3." -- or None.
+
+    Read off the board (line_balance.lost_or_not), never from the model. The
+    tester's ...Qe5 was explained as "less control of the center ... 8.3
+    pawns" when the knight on f3 simply took the queen (report_2026-12-14,
+    item 5)."""
+    import chess
+    from services.line_balance import LOST, lost_or_not
+
+    verdict, piece = lost_or_not(fen, line, taken_at=1)
+    if verdict != LOST or not piece:
+        return None
+    board = chess.Board(fen)
+    board.push_san(line[0])
+    reply = board.parse_san(line[1])
+    taker = board.piece_at(reply.from_square)
+    if taker is None:
+        return None
+    return (f"On {chess.square_name(reply.to_square)} your {piece} can be taken by the "
+            f"{chess.piece_name(taker.piece_type)} on {chess.square_name(reply.from_square)}.")
+
+
 @router.post("/explain-moment")
 async def explain_moment(data: MomentExplanationRequest, user: User = Depends(get_current_user)):
     """
@@ -253,6 +305,19 @@ async def explain_moment(data: MomentExplanationRequest, user: User = Depends(ge
             data.best_move,
             data.eval_change
         )
+
+        # Step 1b: a piece that is simply taken IS the explanation, and the
+        # board says it, not the model.
+        import asyncio
+        line = await asyncio.to_thread(_engine_line, data.fen, data.user_move)
+        taken = piece_simply_taken(data.fen, line) if line else None
+        if taken:
+            return {
+                "impact": taken,
+                "better_plan": verified["verified_better_plan"],
+                "verified": True,
+                "source": "board",
+            }
         
         # Step 2: Get LLM to elaborate on verified facts (optional enhancement)
         prompt = build_llm_prompt_with_facts(
@@ -286,6 +351,10 @@ async def explain_moment(data: MomentExplanationRequest, user: User = Depends(ge
                 verified["position_facts"]
             )
             
+            # No engine number reaches a student ("8.3 pawns of advantage").
+            if _PAWN_NUMBER_RX.search(json.dumps(llm_result)):
+                is_valid, errors = False, ["pawn number in the text"]
+
             if is_valid:
                 return {
                     "impact": llm_result.get("impact", verified["verified_impact"]),

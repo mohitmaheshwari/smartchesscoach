@@ -256,6 +256,41 @@ describe("UnifiedCoachPanel", () => {
     expect(buttons).toEqual(["Practise this check", "Play again"]);
   });
 
+  test("every finished game ends on one idea, said as a principle", () => {
+    renderPanel({
+      gameOver: true,
+      gameResult: "loss",
+      summary: {
+        has_data: true,
+        unified_summary: {
+          focus_label: "Piece safety",
+          story: "The move that cost you most was Ng5.",
+          idea: {
+            case: "new",
+            lead: null,
+            headline: "Today's idea: Find unprotected pieces.",
+            principle: "A piece with no protector is loose. Keep yours protected and hunt theirs.",
+            proof: "On move 3 you played Ng5. After it, I could take your knight on g5.",
+            action: { label: "Learn it now", href: "/learn-the-moves?class=loose_pieces" },
+          },
+          next_action: { label: "Learn it now", href: "/learn-the-moves?class=loose_pieces" },
+        },
+      },
+    });
+    const idea = container.querySelector('[data-testid="unified-game-idea"]');
+    expect(idea.getAttribute("data-case")).toBe("new");
+    expect(idea.textContent).toContain("Today's idea: Find unprotected pieces.");
+    expect(idea.textContent).toContain("A piece with no protector is loose.");
+    expect(idea.textContent).toContain("On move 3 you played Ng5.");
+    expect(container.textContent).toContain("Thanks for the game.");
+    expect(container.textContent).not.toContain("Good game.");
+    // The move alone and the plan's label are not said as well.
+    expect(container.textContent).not.toContain("cost you most");
+    expect(container.textContent).not.toContain("Today’s work");
+    const buttons = [...container.querySelectorAll("button")].map((b) => b.textContent);
+    expect(buttons).toEqual(["Learn it now", "Play again"]);
+  });
+
   test("an answer the student asked for owns the panel", () => {
     const props = renderPanel({
       helpAnswer: { action: "explain_last_move", answer: "I moved my rook to e8." },

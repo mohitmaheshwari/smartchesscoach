@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 _TOPIC_BADGE = {
     "piece_safety":       ("🎯", "Piece safety",       "piece safety"),
     "king_safety":        ("👑", "King safety",        "king safety"),
-    "missed_tactic":      ("⚔",  "Tactical",           "tactic"),
+    "missed_tactic":      ("⚔",  "Tactic",             "tactic"),
     "tactical_oversight": ("👁", "Tactical oversight", "oversight"),
     "calculation_depth":  ("🧮", "Calculation",        "calculation"),
     "piece_activity":     ("🏃", "Piece activity",     "activity"),
@@ -38,8 +38,8 @@ _TIME_BADGE = {
     # "impulse" on an absolute 3-second rule, and 14.6% of those moves were
     # actually at or slower than the player's own pace.
     "impulsive_critical":    ("⏱", "Moved fast",             "played fast"),
-    "time_pressure_blunder": ("⏱", "Time — pressure",        "under 30s left"),
-    "slow_paralysis":        ("⏱", "Time — paralysis",       "burned clock"),
+    "time_pressure_blunder": ("⏱", "Low on time",            "under 30s left"),
+    "slow_paralysis":        ("⏱", "Long think",             "burned clock"),
 }
 
 

@@ -75,7 +75,15 @@ from services.severity import classify_severity_practical
 #
 # v9, 2026-12-10: a win that let a quicker mate go by is no longer titled
 # "A clean win".
-SCHEMA_VERSION = "game_story.v13"
+#
+# v15, 2026-12-13: the opening's "X was better" carries the reason the card
+# for that move proves, or asks the student what the better move does.
+#
+# v16, 2026-12-13: a reason that says a piece is taken holds only when
+# line_balance says the stored line leaves it lost; a game the opponent's
+# mistake decided says what the answer did (or what was missed) and ends on
+# a lesson.
+SCHEMA_VERSION = "game_story.v16"
 
 MAX_MOMENTS = 3          # the headline plus two
 MAX_SPANS = 2
@@ -616,6 +624,7 @@ def attach_plan(
         story["plan"]["opening_words"] = said["words"]
         story["plan"]["opening_moments"] = said["moments"]
         story["plan"]["opening_closing"] = said["closing"]
+        story["plan"]["opening_about"] = said["about"]
         story["plan"]["opening_more"] = said["more"]
         story["tags"] = derive_game_tags(ledger, story["plan"], game=game, observations=observations)
     except Exception:

@@ -204,3 +204,9 @@
 .cg-coach-surface .cg-wrap.orientation-black coords :nth-child(odd) {
   color: rgb(110 86 63);
 }
+
+/* My Coach, desktop: the talk's board sits beside the words, sticky, and is
+   as big as the left panel allows while still fitting the window height. */
+.cg-coach-surface.cg-my-coach-board .cg-talk-board {
+  max-width: min(100%, calc(100vh - 8rem));
+}

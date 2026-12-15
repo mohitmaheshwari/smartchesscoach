@@ -170,3 +170,19 @@ test("tapping an empty square in a move item says what to do", async () => {
   expect(container.textContent).toContain("Tap one of your pieces first.");
   expect(global.fetch).toHaveBeenCalledTimes(1);
 });
+
+test("in a position where Black is to move, he moves the black pieces", async () => {
+  mockParams = { token: "tok" };
+  const move = { ...SESSION, current: { id: "real-win_free-x", part: "Look back", kind: "move_goal", flip: true,
+    fen: "7r/8/8/8/8/8/8/7R b - - 0 1", say: "One position from a real game.", sub: "", finished: false } };
+  global.fetch = jest.fn(() => reply({ child_name: "Aarav", placed: true, open: move, classes: [] }));
+  await act(async () => { root.render(<FirstStepsClass />); });
+  await flush();
+  await act(async () => { container.querySelector("[data-sq=h1]").click(); });   // a white rook: not his
+  expect(container.textContent).toContain("Tap one of your pieces first.");
+  await act(async () => { container.querySelector("[data-sq=h8]").click(); });
+  await act(async () => { container.querySelector("[data-sq=e5]").click(); });
+  await flush();
+  const sent = global.fetch.mock.calls.map(([, o]) => (o && o.body) || "").filter((b) => b.includes("h8e5"));
+  expect(sent).toHaveLength(1);
+});

@@ -114,4 +114,10 @@ async def themed_attempt(payload: Dict[str, Any] = Body(...),
     if not result.get("ok"):
         raise HTTPException(status_code=400,
                             detail="That position could not be graded.")
+    # A curriculum idea's answer is a learning step in coach memory
+    # (services/curriculum_map.record_learning_step; it never raises).
+    from services.curriculum_map import record_learning_step
+
+    await record_learning_step(db, user.user_id, payload.get("topic"), position_id,
+                               bool(result.get("correct")), result.get("attempt_id"))
     return result
