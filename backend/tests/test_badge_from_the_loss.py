@@ -288,7 +288,6 @@ def test_a_position_from_the_students_game_is_never_called_book(
     assert _stored_grade(monkeypatch, module_name, RESET_MIDDLEGAME,
                          "g1f3", 100, own_position) == "mistake"
     # The badge's fallback (no card grade yet) follows the same rule.
-    from routes.coach_play import card_grade_row  # noqa: F401  (route loads)
     from services.shared_coaching_v5 import book_rule_applies
     assert _badge(chess.Board(RESET_MIDDLEGAME), "Nf3", "h3", 100, 1800,
                   phase="opening", book_allowed=book_rule_applies(own_position),
