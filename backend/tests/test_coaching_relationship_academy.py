@@ -45,7 +45,8 @@ def _parent(week):
 
 
 def test_the_habits_map_to_the_topics_that_count_them():
-    assert cr.ACADEMY_TOPIC == {"piece_left_takeable": "piece_safety"}
+    assert cr.ACADEMY_TOPIC == {"piece_left_takeable": "piece_safety",
+                                "piece_left_attacked": "opponent_threats"}
     for key in cr.ACADEMY_TOPIC.values():
         assert cr.chance_field_exists(key)
 
@@ -60,8 +61,6 @@ def test_homework_is_practice_only_when_the_slip_is_the_habit():
 async def test_an_unknown_habit_or_no_report_writes_nothing():
     db = _DB()
     assert await cr.academy_report_sent(db, CHILD, "something_else", "rep_1") == []
-    # A piece left where it was attacked is not a king topic: nothing yet.
-    assert await cr.academy_report_sent(db, CHILD, "piece_left_attacked", "rep_1") == []
     assert await cr.academy_report_sent(db, CHILD, None, "rep_1") == []
     assert await cr.academy_report_sent(db, CHILD, "piece_left_takeable", None) == []
     assert await cr.academy_homework(db, CHILD, QUIET, "try_1", finished=True) is None
@@ -136,3 +135,11 @@ async def test_three_weekly_reports_for_one_child(stubs):
     # The same build run again: the games are not judged twice.
     assert await cr.academy_watch(db, CHILD, now=built3 + timedelta(hours=2)) == {}
     assert _types(db).count("reassessed") == 2
+
+
+@pytest.mark.asyncio
+async def test_a_piece_left_attacked_is_their_threats_never_the_king():
+    db = _DB()
+    assert await cr.academy_report_sent(db, CHILD, "piece_left_attacked", "rep_9", now=WEEK1) \
+        == ["presented", "advice_given"]
+    assert [d["topic_key"] for d in db["coaching_topics"].docs] == ["opponent_threats"]

@@ -82,6 +82,9 @@ def _usable_habit_rule(rule: Optional[str]) -> Optional[str]:
 OBJECTIVE_TITLES: Dict[str, str] = {
     "piece_safety": "Keeping your pieces safe",
     "king_safety": "Answering threats to your king",
+    # Their move attacks one of your pieces (coaching_relationship counts it
+    # from responded_to_threat / ignored_opponent_threat; coordinator, 15 Dec).
+    "opponent_threats": "Answering their threats",
     "missed_tactic": "Spotting what you can win",
     "time_management": "Giving the hard moves more time",
 }

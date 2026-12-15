@@ -102,3 +102,31 @@ def test_no_games_read_is_not_said_when_the_report_read_games():
         ["No games were read this week. We will look again next week."]
     out = svc.render_report({"games": {"count": 3, "days": 2, "analysed": 3}}, child_name="Asha", carry=_item())
     assert next(x for x in out["sections"] if x["kind"] == "carry")["lines"] == []
+
+
+def test_a_piece_left_attacked_has_its_own_words():
+    says = _says(_item(key="opponent_threats", weeks=3, this_week=_week(1, 0, 1)))
+    assert says == ["Asha has been working on this for three weeks: not leaving a piece where it is attacked.",
+                    "In this week's games, it still happened each time it came up. We will keep working on it."]
+    assert svc.carry_section("Asha", _item(key="king_safety")) is None
+
+
+def test_the_report_carries_the_habit_it_names_this_week(monkeypatch):
+    """routes/academy._carry_for: this week's habit's topic first, else the
+    first carried habit the report has words for."""
+    import asyncio
+    from routes import academy as route
+    from services import coaching_relationship as cr
+
+    carry = [{"key": "king_safety"}, {"key": "piece_safety"}, {"key": "opponent_threats"}]
+
+    async def week(db, user_id, now=None):
+        return {"carry": carry}
+    monkeypatch.setattr(cr, "week", week)
+    student = {"child_user_id": "c1"}
+    pick = lambda row: asyncio.run(route._carry_for(student, row))
+    assert pick({"habit": {"id": "piece_left_attacked"}})["key"] == "opponent_threats"
+    assert pick({"habit": {"id": "piece_left_takeable"}})["key"] == "piece_safety"
+    assert pick({"habit": None})["key"] == "piece_safety"
+    assert pick(None)["key"] == "piece_safety"
+    assert asyncio.run(route._carry_for({}, None)) is None
