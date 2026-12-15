@@ -298,8 +298,12 @@ def extract_facts(
     # Signature: find_X(board, color) returns attacks against `color`
     pins_on_them = _find_pins(board_after, them)
     pins_on_us = _find_pins(board_after, us)
-    skewers_on_them = _find_skewers(board_after, them)
-    skewers_on_us = _find_skewers(board_after, us)
+    # find_skewers(board, color) is the one exception to the line above: it
+    # returns skewers BY `color`, against the other side. Read the other way
+    # round, a student's own winning skewer (Ra1+ taking the rook behind the
+    # king) became "allows opponent skewer".
+    skewers_on_them = _find_skewers(board_after, us)
+    skewers_on_us = _find_skewers(board_after, them)
     # discovered attacks BY a color — pass side that could execute
     discovered_us = _find_discovered(board_after, us, move)
     discovered_them = _find_discovered(board_after, them)

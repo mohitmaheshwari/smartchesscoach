@@ -1,6 +1,7 @@
 """Today's tasks: the daily coach plan (docs/daily_coach_plan_scope.md).
 
-Each day a player gets a short list, fixed when the day starts:
+Each day a player gets a short list. Steps he has not started are picked
+again on every open (the living plan, `_repicked`); what he touched stays:
   fix       - this week's plan work from his own games (or his last game)
   new       - one new thing a day, never one already done: a tactic idea from
               the Lichess ladder (data/daily_themes.json), a trap his own games
@@ -1092,6 +1093,154 @@ async def applied_games_ended(db, user_id: str, day: str, tasks: Sequence[Mappin
     return {r["day_task"]["id"] for r in rows if (r.get("day_task") or {}).get("id")}
 
 
+# --------------------------------------------------------------------------
+# The living plan (coordinator, 15 Dec: "each day should not be built once")
+# --------------------------------------------------------------------------
+# On every open the steps not yet started are picked again, with the same
+# pickers that built the day, so a new game, a slip, a coach game or a rule
+# change (R133) shows at once. What the student has touched never moves: a
+# done step, the step he is in (session.activity), the steps the session
+# finished, and an Apply row a coach game was started from. A step picked
+# again with the same id keeps its stored copy, so nothing flickers.
+SLOT_ORDER = ("fix", "new", "look_back", "play")
+_USE_PREP = object()
+
+
+def _slim_game(game: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The teaching game the day was built with, enough to build it again
+    (game_task, pick_new, curriculum). prepare_game replaces the prepared one
+    after the day is built; the day keeps its own."""
+    if not game or not game.get("puzzle_id"):
+        return None
+    idea = game.get("idea") or {}
+    return {"puzzle_id": game["puzzle_id"], "opening": game.get("opening"),
+            "idea": {"key": idea.get("key"), "title": idea.get("title")}}
+
+
+async def _picks(db, user_id: str, file: Mapping[str, Any], week_done: Mapping[str, Any], day: date,
+                 now: datetime, game: Any = _USE_PREP):
+    """(history, game, plan, tasks): the day as the pickers make it. `game`:
+    the day's own teaching game; by default the one prepared in the background."""
+    history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
+                                        {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
+    priority, prepared, rec = await _knowledge_and_game(db, user_id, file, history)
+    if game is _USE_PREP:
+        game = prepared
+    elif game and f"game:{game.get('puzzle_id')}" in done_new_ids(history):
+        game = None
+    plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
+    return history, game, plan, build_tasks(file, week_done, history, day, game, priority, plan, due)
+
+
+async def _started_apply(db, user_id: str, day: str, tasks: Sequence[Mapping[str, Any]]) -> set:
+    """Apply task ids a coach game was started from today (coach_sessions.day_task),
+    ended or not."""
+    ids = [t.get("id") for t in tasks if t.get("slot") == "play" and t.get("id")]
+    if not ids:
+        return set()
+    rows = await db.coach_sessions.find({"user_id": user_id, "day_task.day": day, "day_task.id": {"$in": ids}},
+                                        {"_id": 0, "day_task": 1}).to_list(None)
+    return {r["day_task"]["id"] for r in rows if (r.get("day_task") or {}).get("id")}
+
+
+def touched_ids(doc: Mapping[str, Any], started: Iterable[str] = ()) -> set:
+    """The steps the student has touched today: never picked again."""
+    session = doc.get("session") or {}
+    ids = {t.get("id") for t in doc.get("tasks") or [] if t.get("done_at")}
+    ids |= set(session.get("done") or []) | set(started)
+    if session.get("activity"):
+        ids.add(session["activity"])
+    return {i for i in ids if i}
+
+
+def merge_tasks(stored: Sequence[Mapping[str, Any]], fresh: Sequence[Mapping[str, Any]], keep: set,
+                size: Optional[str]) -> List[Dict[str, Any]]:
+    """Today's rows after a re-pick, slot by slot in build_tasks' order.
+
+    A slot with a touched row keeps its stored rows. Otherwise the fresh pick
+    takes it; a fresh pick with the stored row's id keeps the stored copy, and
+    a slot the pickers leave empty now is dropped. A row in a slot the day did
+    not have is added only while every touched row stays on the card."""
+    by_slot: Dict[str, List[Mapping[str, Any]]] = {}
+    for t in stored:
+        by_slot.setdefault(t.get("slot"), []).append(t)
+    fresh_by_slot = {t.get("slot"): t for t in fresh}
+    slots = list(SLOT_ORDER) + [s for s in by_slot if s not in SLOT_ORDER]
+    out: List[Dict[str, Any]] = []
+    added: List[Dict[str, Any]] = []
+    for slot in slots:
+        mine = by_slot.get(slot) or []
+        if any(t.get("id") in keep for t in mine) or slot not in SLOT_ORDER:
+            out.extend(dict(t) for t in mine)
+            continue
+        pick = fresh_by_slot.get(slot)
+        if not pick or any(t.get("id") == pick.get("id") for t in out):
+            continue
+        same = next((t for t in mine if t.get("id") == pick.get("id")), None)
+        row = dict(same) if same is not None else dict(pick)
+        out.append(row)
+        if not mine:
+            added.append(row)
+    shown_n = SIZES.get(size, SIZES[DEFAULT_SIZE])
+
+    def hidden() -> bool:
+        return any(t.get("id") in keep for t in out[shown_n:])
+
+    while added and hidden():
+        out.remove(added.pop())
+    return out
+
+
+async def _repicked(db, user_id: str, doc: Dict[str, Any], file: Mapping[str, Any],
+                    week_done: Mapping[str, Any], day: date, now: datetime, store: bool) -> Dict[str, Any]:
+    """The stored day with its untouched steps picked again (see SLOT_ORDER).
+
+    The pickers see the clock of the day's build, so the time alone never
+    changes a step: only what happened does. The write is guarded on the
+    rows and session it was read with, so a tick or a session call from
+    another tab that lands in between is never lost: that open then shows
+    the stored day, and the next open picks again."""
+    stored = list(doc.get("tasks") or [])
+    try:
+        started = await _started_apply(db, user_id, doc["day"], stored)
+        keep = touched_ids(doc, started)
+        game = doc["plan_game"] if "plan_game" in doc else _USE_PREP
+        built_at = _aware_time(doc.get("created_at")) or now
+        _, game, plan, fresh = await _picks(db, user_id, file, week_done, day, built_at, game)
+    except Exception:                                          # noqa: BLE001
+        logger.exception("daily plan: re-pick failed for %s", user_id)
+        return doc
+    if plan is None:
+        # The curriculum could not be read: keep the day rather than fall
+        # back to the old ladder in the middle of it.
+        return doc
+    kept_new = next((t for t in stored if t.get("slot") == "new" and t.get("id") in keep), None)
+    if kept_new and plan.get("stage") not in ("rules", "first_game"):
+        # Apply follows the NEW the card keeps (a trap's practice game).
+        fresh = [t for t in fresh if t.get("slot") != "play"] + [{**pick_play(file, kept_new), "slot": "play"}]
+    tasks = merge_tasks(stored, fresh, keep, doc.get("size"))
+    update: Dict[str, Any] = {}
+    if tasks != stored:
+        update["tasks"] = tasks
+    # CONTRACT: coach memory reads daily_plans {user_id, day}.look_backs_due.
+    looks = plan.get("look_backs_due") or []
+    if looks != (doc.get("look_backs_due") or []):
+        update["look_backs_due"] = looks
+    if plan.get("stage") != doc.get("stage"):
+        update["stage"] = plan.get("stage")
+    if "plan_game" not in doc:
+        update["plan_game"] = _slim_game(game)
+    if not update:
+        return doc
+    if store:
+        guard: Dict[str, Any] = {"user_id": user_id, "day": doc["day"], "tasks": stored}
+        guard["session"] = doc["session"] if "session" in doc else {"$exists": False}
+        res = await db[COLLECTION].update_one(guard, {"$set": update})
+        if not getattr(res, "matched_count", 0):
+            return await db[COLLECTION].find_one({"user_id": user_id, "day": doc["day"]}, {"_id": 0}) or doc
+    return {**doc, **update}
+
+
 async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime] = None,
                 store: bool = True) -> Dict[str, Any]:
     """Today's plan, made on the first call of the day, with fresh ticks, and the week.
@@ -1109,15 +1258,15 @@ async def today(db, user_id: str, tz_name: Optional[str], now: Optional[datetime
         return {"state": "building"}
     week_done = await pcf.week_activity(db, user_id, now=now)
     doc = await db[COLLECTION].find_one({"user_id": user_id, "day": day.isoformat()}, {"_id": 0})
+    if doc:
+        # The day is not built once: steps not yet started are picked again
+        # on every open (living plan, coordinator 15 Dec).
+        doc = await _repicked(db, user_id, doc, file, week_done, day, now, store)
     if not doc:
-        history = await db[COLLECTION].find({"user_id": user_id, "day": {"$lt": day.isoformat()}},
-                                            {"_id": 0, "day": 1, "size": 1, "tasks": 1}).sort("day", -1).limit(60).to_list(None)
-        priority, game, rec = await _knowledge_and_game(db, user_id, file, history)
-        plan, due = await curriculum(db, user_id, file.get("rating"), history, day, rec, priority, game, now=now)
+        history, game, plan, tasks = await _picks(db, user_id, file, week_done, day, now)
         doc = {"user_id": user_id, "day": day.isoformat(), "tz": str(getattr(tz, "key", DEFAULT_TZ)),
                "size": (history[0].get("size") if history else None) or DEFAULT_SIZE,
-               "tasks": build_tasks(file, week_done, history, day, game, priority, plan, due),
-               "created_at": now}
+               "tasks": tasks, "plan_game": _slim_game(game), "created_at": now}
         if plan is not None:
             # CONTRACT: coach memory reads daily_plans {user_id, day}.look_backs_due
             # directly (feat/coach-memory-followup, 14 Dec). Renaming this field
