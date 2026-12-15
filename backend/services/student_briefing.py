@@ -50,6 +50,9 @@ def move_verdict(facts: MomentFacts) -> str:
     return "much_worse" if gap >= CLEARLY_WORSE_CP else "a_bit_worse"
 
 
+# "Can you show me one game where that happened?"
+SHOW_A_GAME_RX = re.compile(
+    r"\b(?:show|give|find|which|what)\b[^.?!]*\bgames?\b|\bone of my games\b", re.I)
 HIS_WORK_RX = re.compile(
     r"\b(?:work\w*|focus|rule|improve|practi[cs]e|goal|weakness\w*)\b", re.I)
 # What he is working on, as something a board can show. The same join the
@@ -225,13 +228,22 @@ def for_this_question(student: StudentContext, question: str = "",
         habit = {}
     losses = read.pop("losses", None)
     own_games = read.pop("own_games", None) or {}
-    if not losses or not asks_why_he_loses(question, in_a_game):
+    asked_why = asks_why_he_loses(question, in_a_game)
+    if not losses or not asked_why:
         losses = None
     elif losses.get("cause"):
         # What lost him games IS the answer. His objective joins it only when it
         # is the same thing.
         if _topic((objective or {}).get("topic_key")) != losses["cause"]["topic"]:
             objective = None
+    elif objective:
+        # No one cause counted across his losses is not "no answer" (Mohit,
+        # 12-10: no minimum games, no statistics before the coach has a view).
+        # What the coach chose for him from his games is that view, and the
+        # other pages already say it. The chat said "I can't tell you one
+        # thing that explains those losses" (report_2026-12-14, item 10).
+        losses = None
+        read["why_from_his_objective"] = True
     if losses:                         # "keeps costing him" is not an answer to this
         habit = {}
     if habit:
@@ -240,7 +252,8 @@ def for_this_question(student: StudentContext, question: str = "",
         read["losses"] = losses
     mine = own_games.get(_topic((objective or {}).get("topic_key")))
     if mine and not losses and (
-            not in_a_game or HIS_WORK_RX.search(question)):
+            not in_a_game or HIS_WORK_RX.search(question) or asked_why
+            or SHOW_A_GAME_RX.search(question)):
         read["own_game"] = mine
         if read.get("habit"):              # the same thing, counted once
             read["habit"] = {"label": read["habit"].get("label"),
@@ -326,6 +339,12 @@ def _objective_note(student: StudentContext) -> str:
                    "his last one.")
     elif habit.get("label"):
         note += "\n  The only evidence for it is the mistake listed above."
+    if read.get("why_from_his_objective"):
+        note += ("\n  HE ASKED WHY HE KEEPS LOSING. Nobody has counted one thing across "
+                 "all his losses, so give no count and do not call it the reason for all "
+                 "of them. What you chose for him from his games is your honest view of "
+                 "what to fix first: say that plainly, as your view"
+                 + (", and bring in his own game." if read.get("own_game") else "."))
     else:
         note += ("\n  Say what to do, not what he does. You have not seen it in his "
                  "games, so do not say you have, and do not give it as a reason he "

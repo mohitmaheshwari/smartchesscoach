@@ -161,24 +161,69 @@ def test_the_count_is_said_as_it_was_counted(text, check):
     assert (not got) if check is None else (check in got), got
 
 
-def test_with_nothing_shared_he_is_told_so():
-    student = knows(KING_STUDENT, losses={"window": 30, "lost": 12, "cause": None})
+# No one cause counted across his losses is not "no answer" (Mohit, 12-10: no
+# minimum games before the coach has a view). The chat said "I can't tell you
+# one thing that explains those losses" (report_2026-12-14, item 10); the
+# answer is what the coach chose for him from his games, with his own game.
+KING_GAME = {"king_safety": {"in_games": 7, "of_games": 30, "game_id": "g7", "move": 19,
+             "detail": "In one of his games, with Black, his king was under attack and "
+                       "he played Qe7."}}
+
+
+def test_with_nothing_counted_he_hears_what_to_fix_first():
+    student = knows(KING_STUDENT, losses={"window": 30, "lost": 12, "cause": None},
+                    own_games=KING_GAME)
     given = told(WHY, student)
-    assert "no one thing keeps" in given and "keeps costing him" not in given
-    assert "unproved_reason" in said("Each was lost for a different reason.", student=student)
-    assert not said("You lost 12 of the last 30 games I read, and no one thing keeps "
-                    "deciding them.", student=student)
+    assert "no one thing keeps" not in given
+    assert "Answering threats to your king" in given and "Qe7" in given
+    assert "HE ASKED WHY HE KEEPS LOSING" in given and "give no count" in given
+    # inside a game too, when he asks about his games
+    who = cc.for_this_question(student, "Why do I keep losing games?", in_a_game=True)
+    assert "Qe7" in cc.student_briefing(who)
+    assert cc.game_link(who) == "/game/g7?move=19"
 
 
-@pytest.mark.parametrize("cause", [CAUSE, None, {**CAUSE, "topic": "time_management",
-                                                 "what": se._WHAT["time_management"],
-                                                 "detail": ""}])
+def test_show_me_a_game_brings_his_game_and_its_link():
+    student = knows(KING_STUDENT, own_games=KING_GAME)
+    question = "Can you show me one game where that happened?"
+    who = cc.for_this_question(student, question, in_a_game=True)
+    assert "Qe7" in cc.student_briefing(who)
+    assert cc.game_link(who) == "/game/g7?move=19"
+
+
+def test_a_counted_cause_links_its_own_game():
+    cause = {**CAUSE, "game_id": "g3", "move": 23}
+    student = knows(KING_STUDENT, losses={"window": 30, "lost": 11, "cause": cause})
+    assert cc.game_link(cc.for_this_question(student, WHY)) == "/game/g3?move=23"
+
+
+def test_evidence_remembers_the_game_and_move():
+    why = evidence(*[lost_game(i) for i in range(6)])["losses"]
+    assert why["cause"]["game_id"] == "g0" and why["cause"]["move"] == 4
+
+
+@pytest.mark.parametrize("cause", [CAUSE, {**CAUSE, "topic": "time_management",
+                                           "what": se._WHAT["time_management"],
+                                           "detail": ""}])
 def test_with_no_model_the_answer_is_the_same_truth(cause):
     student = knows(KING_STUDENT, losses={"window": 30, "lost": 11, "cause": cause})
     who = cc.for_this_question(student, WHY)
     text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None, read=None,
                            question=WHY)
     assert "11 games you lost" in text and not said(text, student=student), text
+    assert " he " not in text and " his " not in text
+
+
+def test_with_no_model_and_no_count_the_answer_is_his_objective():
+    student = knows(KING_STUDENT, losses={"window": 30, "lost": 11, "cause": None},
+                    own_games=KING_GAME)
+    who = cc.for_this_question(student, WHY)
+    text = cc.plain_answer(student=who, subject=cc.Subject("none"), facts=None, read=None,
+                           question=WHY)
+    assert text.startswith("From your games, the thing I'd fix first is"), text
+    assert "your king was under attack and you played Qe7" in text
+    assert "can't be sure" not in text and "no one thing" not in text
+    assert not said(text, student=student), said(text, student=student)
     assert " he " not in text and " his " not in text
 
 

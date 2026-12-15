@@ -68,7 +68,7 @@ const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => 
       if (!res.ok) throw new Error(`chat ${res.status}`);
       const data = await res.json();
       if (!data.response) throw new Error("empty answer");
-      reply = { role: "coach", content: data.response, fen };
+      reply = { role: "coach", content: data.response, fen, link: data.link || null };
     } catch (error) {
       console.error("Coach chat failed:", error);
       reply = {
@@ -174,6 +174,19 @@ const CoachChat = ({ sessionId, open, onOpenChange, gameOver = false, fen }) => 
                   />
                 )}
               </p>
+              {/* The game the answer talks about (coach_chat.game_link). A new tab:
+                  the game being played stays where it is. */}
+              {msg.link && !msg.failed && (
+                <a
+                  href={msg.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1.5 inline-flex min-h-[44px] items-center text-sm font-medium text-primary underline-offset-4 hover:underline"
+                  data-testid="coach-chat-game-link"
+                >
+                  Open that game
+                </a>
+              )}
               {msg.failed && index === messages.length - 1 && (
                 <button
                   type="button"
