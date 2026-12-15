@@ -59,6 +59,13 @@ class MistakeType(Enum):
     MISSED_DISCOVERED_ATTACK = "missed_discovered_attack"
     WALKED_INTO_FORK = "walked_into_fork"
     WALKED_INTO_PIN = "walked_into_pin"
+    # Reachable in name only, on current evidence: detect_walked_into_skewer
+    # routes every shape through _skewer_worth_naming, and over 23,887
+    # positions from 400 real games that prover named 0 of 796 new skewer
+    # shapes (2026-12-15). In the "walked into" frame the attacker is to move,
+    # so either taking the front piece pays -- which is a capture, not a
+    # skewer -- or nothing forces the front piece to move. The type and its
+    # caption stay so nothing silently changes meaning; the proof is the rule.
     WALKED_INTO_SKEWER = "walked_into_skewer"
     WALKED_INTO_DISCOVERED_ATTACK = "walked_into_discovered_attack"
     EXPLOITED_OVERLOADED_DEFENDER = "exploited_overloaded_defender"
@@ -1094,23 +1101,41 @@ def _skewer_worth_naming(board_after: chess.Board, found: List[Dict],
     300cp) IS the reason, and the pawn behind is worth 0 after Rxh7.
 
     Everything is played and summed with python-chess, never counted by eye.
+
+    A skewer that gives CHECK is proved differently, and has to be: the front
+    piece is the king, so there is no "can the attacker take it" step and no
+    plain capture to weigh the skewer against. The king is already in check
+    and must answer; what has to be proved is only that the piece behind still
+    falls afterwards. Without this branch the prover flipped the board to the
+    attacker, found the checked king capturable, and refused -- so every
+    checking skewer, the strongest kind, went unnamed (Game Review, 2026-12-15;
+    the flip is _with_side_to_move, and it is right to refuse for every other
+    question).
     """
     from services.caption_facts import legal_exchange_gain
 
     if not found:
         return None
 
-    start = _with_side_to_move(board_after, opponent)
-    if start is None:
-        return None
+    # The skewer is already on the board when the side being skewered is to
+    # move and in check.
+    checking = board_after.turn != opponent and board_after.is_check()
 
-    plain = 0
-    for square in {m.to_square for m in start.legal_moves
-                   if start.is_capture(m)}:
-        try:
-            plain = max(plain, legal_exchange_gain(start, square, opponent))
-        except Exception:
+    if checking:
+        start = board_after
+        plain = 0
+    else:
+        start = _with_side_to_move(board_after, opponent)
+        if start is None:
             return None
+
+        plain = 0
+        for square in {m.to_square for m in start.legal_moves
+                       if start.is_capture(m)}:
+            try:
+                plain = max(plain, legal_exchange_gain(start, square, opponent))
+            except Exception:
+                return None
 
     best: Optional[Dict] = None
     for skewer in found:
@@ -1125,12 +1150,19 @@ def _skewer_worth_naming(board_after: chess.Board, found: List[Dict],
         except Exception:
             continue
 
-        # 1. the attacker has to be able to start it.
-        take = chess.Move(attacker_sq, front_sq)
-        if take not in start.legal_moves:
-            continue
-        after_take = start.copy()
-        after_take.push(take)
+        # 1. the attacker has to be able to start it -- unless the check has
+        #    already started it, in which case the front piece is the king in
+        #    check and it is forced to move.
+        if checking:
+            if front_sq != start.king(start.turn):
+                continue
+            after_take = start
+        else:
+            take = chess.Move(attacker_sq, front_sq)
+            if take not in start.legal_moves:
+                continue
+            after_take = start.copy()
+            after_take.push(take)
 
         # 2. the piece behind must fall whatever the student answers.
         # NOT "the attacker must not hang here", which is the right question
