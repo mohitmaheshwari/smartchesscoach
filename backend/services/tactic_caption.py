@@ -16,6 +16,7 @@ notation except the played move, the better move and the reader's own answer.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import chess
@@ -119,6 +120,73 @@ def pick_tag(tags: List[Dict[str, Any]], story: Optional[str]) -> Optional[Dict[
             for t in pool:
                 if t["kind"] == kind:
                     return t
+    return None
+
+
+_WORTH = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+
+
+def what_the_capture_costs(fen_before: str, played_san: str,
+                           line: Sequence[str]) -> Optional[str]:
+    """"Bb7 lets Nxc7 take your queen. You take their queen back, but it costs
+    you a rook for a knight." -- for a reply that takes a piece the stored line
+    does not leave lost. None when the line says nothing of the kind."""
+    from services.line_balance import NOT_LOST, lost_or_not
+    if not line or lost_or_not(fen_before, [played_san, *line], 1)[0] != NOT_LOST:
+        return None
+    board = chess.Board(fen_before)
+    takes = []                              # (san, square, the piece type taken)
+    for san in [played_san, *line]:
+        move = board.parse_san(san)
+        takes.append((board.san(move), move.to_square, board.piece_type_at(move.to_square)
+                      if not board.is_en_passant(move) else chess.PAWN))
+        board.push(move)
+    played, reply = takes[0], takes[1]
+    mine = _NAME[reply[2]]
+    start = f"After {played[0]}, {reply[0]} takes your {mine} on {chess.square_name(reply[1])}."
+    later = any(i % 2 == 0 and t[2] and t[2] != chess.PAWN
+                for i, t in enumerate(takes) if i)
+    if played[2] and played[1] == reply[1]:              # "Nxe5 lets Nxe5 take" says nothing
+        start = f"After {played[0]}, they take your {mine} on {chess.square_name(reply[1])}."
+    if played[2] and played[1] == reply[1] and (
+            _WORTH[played[2]] >= _WORTH[reply[2]] or not later):
+        theirs = _NAME[played[2]]
+        if theirs == mine:
+            return f"{played[0]} trades {mine}s."
+        if abs(_WORTH[played[2]] - _WORTH[reply[2]]) == 0:
+            return f"{played[0]} trades your {mine} for their {theirs}."
+        return (f"{played[0]} gives up your {mine} for their {theirs}."
+                if _WORTH[played[2]] < _WORTH[reply[2]] else
+                f"{played[0]} wins a {theirs} for your {mine}.")
+    # Up to our first capture of a piece that they do not answer by taking.
+    lost, won, upto = [reply[2]], [], None
+    if played[2] and played[2] != chess.PAWN:
+        won.append(played[2])
+    for i in range(2, len(takes)):
+        got = takes[i][2]
+        if got and got != chess.PAWN:
+            (won if i % 2 == 0 else lost).append(got)
+            if i % 2 == 0 and upto is None:
+                upto = got
+        if i % 2 == 0 and got and not (i + 1 < len(takes) and takes[i + 1][2]):
+            break
+    # Like for like goes out, the piece that took ours last of all.
+    taker = next((t[2] for t in takes[2:] if t[2] and t[1] == reply[1]), None)
+    for piece in sorted(won, key=lambda p: p == taker):
+        same = next((p for p in lost if _WORTH[p] == _WORTH[piece]), None)
+        if same:
+            lost.remove(same)
+            won.remove(piece)
+    if len(lost) == len(won) == 1 and _WORTH[lost[0]] > _WORTH[won[0]]:
+        cost = f"that is your {_NAME[lost[0]]} for their {_NAME[won[0]]}."
+        return start + (f" You take their {mine} back, but in the end {cost}"
+                        if upto == reply[2] else f" In the end, {cost}")
+    if sum(_WORTH[p] for p in lost) > sum(_WORTH[p] for p in won) + 1:
+        return None
+    if upto:
+        return start + f" You take their {_NAME[upto]} in return."
+    if played[2] and played[2] != chess.PAWN:
+        return start + f" You took their {_NAME[played[2]]} first."
     return None
 
 

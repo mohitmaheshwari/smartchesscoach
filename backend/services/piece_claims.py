@@ -345,7 +345,25 @@ def hold_caption(caption: Optional[str], *, fen_before: str, played_san: str,
     out = [s for s in out if claims(s) or not _FREE_LESSON.search(s)]
     if lesson and _FREE_LESSON.search(lesson):
         lesson = _UNEVEN_LESSON if uneven else None
+    if not out:
+        # Never a blank card: the capture itself is still true.
+        out = [_what_it_took(fen_before, played_san, reader_is_mover)]
     return " ".join(out + ([lesson] if lesson else [])).strip()
+
+
+def _what_it_took(fen_before: str, played_san: str, reader_is_mover: bool) -> str:
+    """"Kxd5 takes the knight." -- what the move did, with no claim about after."""
+    try:
+        board = chess.Board(fen_before)
+        move = board.parse_san(played_san)
+        kind = (chess.PAWN if board.is_en_passant(move)
+                else board.piece_type_at(move.to_square))
+    except ValueError:
+        kind = None
+    if not kind:
+        return f"Count what each side can take after {played_san}."
+    whose = "the" if reader_is_mover else "your"
+    return f"{played_san} takes {whose} {chess.piece_name(kind)}."
 
 
 def _better_reason(fen_before, played_san, best_san, pv_after_played, pv_after_best):

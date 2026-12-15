@@ -1926,8 +1926,22 @@ def _what_follows(before, played, best, pv_after_played, pv_after_best):
                     and _takes_net(before, boards) < 200):
                 more = 0                         # they are only taking back
         if more > max(gain, 99) and _takes_net(before, boards) >= max(gain, 0) + 100:
+            # What it cost them: "That is your queen for their rook."
+            mine, theirs = at.piece_type_at(then.to_square), None
+            if boards[1].is_capture(ours):
+                if not after.is_capture(reply):
+                    theirs = boards[1].piece_type_at(ours.to_square)
+            elif len(line := list(pv_after_played)) > 3:
+                fourth = _parse(boards[3], line[3])
+                if fourth is not None and fourth.to_square == then.to_square:
+                    theirs = boards[3].piece_type_at(then.to_square)
+            tail = ""
+            if theirs == mine != chess.PAWN:
+                tail = f" The {chess.piece_name(mine)}s are traded."
+            elif theirs and theirs != chess.PAWN and mine in (chess.ROOK, chess.QUEEN):
+                tail = f" That is your {chess.piece_name(mine)} for their {chess.piece_name(theirs)}."
             return (f"{lead} After {_plain_san(boards[1], line[1])}, "
-                    f"{at.san(then).rstrip('+#')} takes your {_at(at, then.to_square)}."), True
+                    f"{at.san(then).rstrip('+#')} takes your {_at(at, then.to_square)}.{tail}"), True
         prey = [sq for sq in boards[3].attacks(then.to_square)
                 if (p := boards[3].piece_at(sq)) is not None and p.color == us
                 and p.piece_type != chess.KING

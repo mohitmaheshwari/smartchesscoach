@@ -1217,9 +1217,12 @@ async def lesson_look_backs_due(db, user_id: str, now: datetime, tz_name: Option
     .look_backs_due, written by daily_plan.today(); curriculum window,
     14 Dec). A day not made yet means nothing is due here: the curriculum's
     fuller fallback is a heavier read than a Home load should pay, and no
-    second schedule is kept in this file. A lesson already practised today
-    (any learning step on its topic) is left out, because the stored set is
-    fixed when the day is made."""
+    second schedule is kept in this file. The stored set is not fixed for
+    the day: since the living plan (R136), daily_plan.today() picks the
+    not-started steps again on every open and re-stores it, so this reads it
+    fresh each call and keeps no copy. A lesson already practised today (any
+    learning step on its topic) is still left out: a Home load can come
+    before the plan's next re-pick, and the check costs nothing."""
     from services import daily_plan as dp
 
     tz = dp.zone(tz_name)
