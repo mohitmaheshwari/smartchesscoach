@@ -357,6 +357,24 @@ describe("WatchWithCoach", () => {
     expect(q("watch-stop").textContent).toContain(stop.beats[1].say);
   });
 
+  it("tells the server when Show me shows the lines of the student's own stop", async () => {
+    const posts = [];
+    global.fetch = jest.fn((url, opts) => {
+      if (opts?.method === "POST" && url.includes("/line-shown")) posts.push([url, JSON.parse(opts.body)]);
+      const body = url.endsWith("/availability") ? { available: true } : FIXTURE;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    const stop = FIXTURE.session.stops[0];
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    await click("watch-show-me");
+    expect(stop.is_user).toBe(true);
+    expect(posts).toEqual([[`https://api.test/coach/watch/${FIXTURE.session.game_id}/line-shown`, { ply: stop.ply }]]);
+  });
+
   it("sends the help each stop showed: the stop alone, a named idea, or a move to consider", () => {
     expect(stopHelp({ kinds: [] })).toBe("stop_cued");
     expect(stopHelp({ kinds: ["opening"] })).toBe("stop_cued");

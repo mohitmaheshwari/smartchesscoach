@@ -100,6 +100,10 @@ EVENT_TYPES = frozenset((
     "advice_given", "practice_assigned", "practice_started", "practice_completed",
     "skipped", "postponed", "dismissed", "monitoring", "reassessed", "applied",
     "repeated", "improving", "resolved", "reopened", "checkpoint_checked",
+    # A Watch stop's lines were shown ("Show me") before any try: no answer, no
+    # lifecycle state (a "seen" would turn a resolved topic back), only the fact
+    # that a later try there had the answer in front of it. Step 6b.
+    "line_shown",
 ) + LEARNING_EVENTS)
 # The only events a page may send. Every other event is written by the server
 # inside the endpoint where the thing happened, so no page can record

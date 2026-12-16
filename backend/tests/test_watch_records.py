@@ -232,3 +232,52 @@ def test_every_surface_now_keeps_its_help_code_and_still_one_event_per_item():
     _run(am.record_answer(db, UID, "lesson:theme:pin", item_id="p2", correct=True,
                           help_state="unknown_thing", surface="game_review_find", ref_kind="solve_attempt"))
     assert all("help" not in e for e in _events(db, "lesson:theme:pin"))
+
+
+# ---- "Show me" before any try (coordinator ruling, Step 6b) ------------------------------
+
+def test_show_me_keeps_that_the_line_was_shown_with_no_answer():
+    db = _db()
+    assert _run(am.watch_line_shown(db, UID, "g1", 19, FEN)) == {"lesson:theme:fork": True}
+    evs = _events(db, "lesson:theme:fork")
+    assert [(e["type"], e.get("answer"), e["ref"]["id"]) for e in evs] == [("line_shown", None, "g1:19")]
+    doc = next(d for d in db.coaching_topics.docs if d["topic_key"] == "lesson:theme:fork")
+    assert am.earlier_answers(doc, am.WATCH_SURFACE) == []          # not an answer
+    assert _run(am.watch_line_shown(db, UID, "g1", 19, FEN)) == {"lesson:theme:fork": False}  # reload
+
+
+def test_a_first_try_after_show_me_keeps_answer():
+    db = _db()
+    _run(am.watch_line_shown(db, UID, "g1", 19, FEN))
+    _run(am.watch_answered(db, UID, "g1", 19, FEN, "best"))
+    answers = [e for e in _events(db, "lesson:theme:fork") if e.get("answer")]
+    assert answers and {e.get("help") for e in answers} == {"answer"}
+    # Another stop of the same game is not touched by it.
+    db.move_observations.docs.append({"user_id": UID, "game_id": "g1", "move_number": 12,
+                                      "fen_before": FEN[:-4] + "0 12",
+                                      "tactic_tags": [{"kind": "missed", "motif": "fork"}]})
+    _run(am.watch_answered(db, UID, "g1", 23, FEN[:-4] + "0 12", "best"))
+    other = [e for e in _events(db, "lesson:theme:fork") if (e.get("ref") or {}).get("id") == "g1:23"]
+    assert other and {e.get("help") for e in other} == {"stop_cued"}
+
+
+def test_show_me_never_moves_the_topics_state():
+    from services import coaching_relationship as cr
+    db = _db()
+    _run(cr.record(db, UID, "lesson:theme:fork", "resolved", "watch"))
+    _run(am.watch_line_shown(db, UID, "g1", 19, FEN))
+    doc = next(d for d in db.coaching_topics.docs if d["topic_key"] == "lesson:theme:fork")
+    assert cr.state_of(doc["events"]) == "resolved"
+    assert "line_shown" not in cr.STATE_EVENTS and "line_shown" not in cr.CLIENT_EVENTS
+
+
+def test_the_show_me_route_keeps_only_the_students_own_stop(route):
+    cw, db = route
+    out = _run(cw.line_shown("g1", cw.LineShown(ply=19), SimpleNamespace(user_id=UID)))
+    assert out == {"kept": True}
+    assert [e["type"] for e in _events(db, "lesson:theme:fork")] == ["line_shown"]
+    db.coaching_topics.docs.clear()
+    assert _run(cw.line_shown("g1", cw.LineShown(ply=20), SimpleNamespace(user_id=UID))) == {"kept": False}
+    assert _run(cw.line_shown("g1", cw.LineShown(ply=19), SimpleNamespace(user_id="admin_viewing"))) == {"kept": False}
+    assert _run(cw.line_shown("model:x", cw.LineShown(ply=19), SimpleNamespace(user_id=UID))) == {"kept": False}
+    assert db.coaching_topics.docs == []

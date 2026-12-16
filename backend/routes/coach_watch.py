@@ -440,6 +440,29 @@ def _judge_try_sync(fen: str, san: str, mover_is_user: bool, lines: Dict[str, An
         return judge_try(eng, fen, san, mover_is_user, lines)
 
 
+class LineShown(BaseModel):
+    ply: int
+
+
+@router.post("/{game_id}/line-shown")
+async def line_shown(game_id: str, body: LineShown, user: User = Depends(get_current_user)):
+    """The student pressed "Show me" at a stop of his own game before trying a move.
+    Kept so a later try there is recorded as having seen the answer (Step 6b)."""
+    if game_id.startswith("model:") or not await _enabled(user):
+        return {"kept": False}
+    owner = (await _owned_game(game_id, user)).get("user_id")
+    doc = await db.watch_sessions.find_one({"game_id": game_id}, {"_id": 0, "stops": 1})
+    stop = next((s for s in (doc or {}).get("stops") or []
+                 if s.get("ply") == body.ply and s.get("status") == "passed"), None)
+    if not stop:
+        raise HTTPException(status_code=404, detail="No stop at this move")
+    if not (stop.get("is_user") and owner and owner == user.user_id):
+        return {"kept": False}
+    from services.answer_memory import watch_line_shown
+    kept = await watch_line_shown(db, user.user_id, game_id, body.ply, stop["fen"])
+    return {"kept": any(kept.values())}
+
+
 @router.post("/{game_id}/try")
 async def try_move(game_id: str, body: TryMove, user: User = Depends(get_current_user)):
     """The viewer moved a piece at a stop: how good the move is, and the line after it."""

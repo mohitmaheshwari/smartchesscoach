@@ -792,6 +792,15 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
 
   const showMe = () => {
     track(ANALYTICS_EVENTS.WATCH_STOP_ANSWERED, { stop_index: stopIdx + 1, action: "show_me" });
+    // Step 6b: the lines were shown before any try at the student's own stop, so a later
+    // try here is kept as having seen the answer. Fire and forget: the lesson goes on.
+    if (stop?.is_user && !String(session.game_id || "").startsWith("model:")) {
+      fetch(`${API}/coach/watch/${session.game_id}/line-shown`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ply: stop.ply }),
+      }).catch(() => {});
+    }
     setAnswering(false);
     setBeatIdx(1);
   };

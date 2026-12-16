@@ -373,6 +373,36 @@ async def watch_stop_ideas(db, user_id: str, game_id: str, fen: Any) -> List[str
     return [k for k in missed_ideas(row.get("tactic_tags") or []) if f"theme:{k}" in ideas]
 
 
+def _line_was_shown(doc: Optional[Mapping[str, Any]], item_id: str) -> bool:
+    return any(ev.get("type") == "line_shown" and ev.get("surface") == WATCH_SURFACE
+               and (ev.get("ref") or {}).get("id") == item_id
+               for ev in (doc or {}).get("events") or [])
+
+
+async def watch_line_shown(db, user_id: str, game_id: str, ply: Any, fen: Any,
+                           now: Optional[datetime] = None) -> Dict[str, bool]:
+    """"Show me" at a stop of the student's own game, before any try: keep that
+    the lines were shown, under each idea the stop proved, so a later first try
+    there is kept as help "answer". No answer code and no lifecycle state.
+    Returns {topic: written}. Never raises."""
+    try:
+        from services import coaching_relationship as cr
+
+        if not game_id or str(game_id).startswith("model:"):
+            return {}
+        now = _aware(now) or datetime.now(timezone.utc)
+        ref = {"kind": "game_move", "id": f"{game_id}:{ply}"}
+        out: Dict[str, bool] = {}
+        for idea in await watch_stop_ideas(db, user_id, game_id, fen):
+            topic = f"lesson:theme:{idea}"
+            out[topic] = await cr.record_once(db, user_id, topic, "line_shown", WATCH_SURFACE,
+                                              ref=ref, now=now) is not None
+        return out
+    except Exception:                                          # noqa: BLE001
+        logger.exception("watch line shown not kept for %s", user_id)
+        return {}
+
+
 async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tier: Any,
                          kinds: Any = (), shown: Any = None,
                          now: Optional[datetime] = None) -> Dict[str, List[str]]:
@@ -383,7 +413,7 @@ async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tie
     Always helped: a stop is a cue at the least. So a Watch answer is
     right_with_help or wrong, never right_alone, and can never prove the idea
     is known. A try at a stop he answered before (a later visit; the page takes
-    one move per stop and then shows the lines) is a retry: help "answer"."""
+    one move per stop and then shows the lines) is a retry, and so is a try after "Show me" showed the lines (watch_line_shown): help "answer"."""
     try:
         from services import coaching_relationship as cr
 
@@ -396,7 +426,8 @@ async def watch_answered(db, user_id: str, game_id: str, ply: Any, fen: Any, tie
             topic = f"lesson:theme:{idea}"
             doc = await db[cr.COLLECTION].find_one({"user_id": user_id, "topic_key": topic},
                                                    {"_id": 0, "events": 1})
-            retry = any(a["puzzle_id"] == item_id for a in earlier_answers(doc, WATCH_SURFACE))
+            retry = (any(a["puzzle_id"] == item_id for a in earlier_answers(doc, WATCH_SURFACE))
+                     or _line_was_shown(doc, item_id))
             help_state = watch_help(kinds, shown, retry)
             out[topic] = await record_answer(db, user_id, topic, item_id=item_id, correct=correct,
                                              help_state=help_state, surface=WATCH_SURFACE,
