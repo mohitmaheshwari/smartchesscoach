@@ -173,9 +173,24 @@ already an env value, so no code), watch it, then open it to all.
 1. **Rollout: all students in one step.** Point `/play-with-coach` at coach2 and
    delete the old page.
 2. **Trap pick: the traps they walked into** (`trap_exposure.by_trap`).
+3. **The pick is not a fixed rule. The AI chooses, it varies, and the system
+   remembers.** Mohit's words, answering 6.1: *"I would need AI to adapt it
+   randomly and store it what is taught and learnt, you know??"*
 
-Sections 1-7 are written against those two answers. Section 6 carries one
-measured challenge to answer 2 — see 6.1 before signing off.
+Answer 3 replaces the three options 6.1 offered. It is not a fallback ladder.
+It says: the coach decides what to teach this student next, the choice is not
+the same thing every time, and every lesson taught and every sign of learning
+is written down so the next choice knows about it.
+
+**The one line that answer 3 does not change:** the AI picks *among* lessons the
+student's own data supports, and never invents the chess. It chooses which of
+the real candidates to raise and how to say it; the trap name, the square, the
+count and the line all come from the library and the board, checked before the
+words are shown (standing rule: the LLM writes English, never chess). "Randomly"
+means the student does not get the same lesson read back at them on every visit
+— not that the coach picks a lesson their games do not point at.
+
+Sections 1-7 are written against all three answers.
 
 ---
 
@@ -187,12 +202,18 @@ this". The 55 trap lessons and 6 endgame lessons that exist can only be reached
 from a browse list on the old page.
 
 After this change there is one Play with Coach — the new room — and the coach
-opens it by naming the one trap this student has actually fallen into, in its
-own words, from their own games. Not a list of 55. One thing, because the
-student's games point at it.
+opens it by naming one thing to teach, in its own words, drawn from this
+student's own games. Not a list of 55. One thing, chosen by the coach.
 
-The opening side already works this way. This gives traps the same treatment
-and makes the new room the only room.
+The coach does not pick it from a fixed rule. It looks at what this student's
+games point at, at what it has already taught them, and at whether they showed
+they learnt it — and then it picks, varying what it raises so the same student
+does not get the same line read back on every visit. What it teaches and what
+the student shows afterwards are both written down, so the next visit starts
+from what happened and not from scratch.
+
+The opening side already works this way. This gives traps the same treatment,
+gives the coach a memory of the teaching, and makes the new room the only room.
 
 ## 2. What the user sees
 
@@ -216,9 +237,16 @@ The door, for a student whose games show a trap (S09's real data, 4 fires):
 └─────────────────────────┴──────────────────────────────────┘
 ```
 
-For a student with no trap in their games, the third line is simply not there.
-No "you have no traps" message, no empty state, no padded list. The door stays
-as it is today.
+A trap they walked into is one candidate, not the only one. For a student with
+no trap in their games — which is six of twelve in the cohort, including all
+three demo students (6.1) — the coach raises whatever else their data does
+support: a trap that lives in an opening they actually play, or an opening idea
+the opening side already picks. If nothing is supported, there is no line. No
+"you have no traps" message, no empty state, no padded list.
+
+On a second visit the coach does not repeat itself. If it taught the Fried Liver
+last time it says so and moves on, or asks whether it stuck — because the
+teaching is written down (section 3), so it knows.
 
 The words are the coach's. The trap, the square and the count come from the
 student's own analysed games, and the line is checked against the board before
@@ -235,6 +263,29 @@ it is shown.
 - One new backend read: the trap this student has actually walked into, from
   `trap_exposure.by_trap`, resolved to a `practice_key` the teaching engine
   already accepts (`POST /api/coach/play/teaching/start`, `trap_key`).
+- **The candidate set, not a rule.** The door assembles every lesson this
+  student's data supports — traps they walked into, traps in the openings they
+  play, the opening idea the opening side already picks — and hands that set to
+  the coach to choose from. One is raised. The rest are not shown.
+- **The choice varies.** A lesson already taught and not yet shown learnt is not
+  raised again the same way; a lesson shown learnt is not raised again at all
+  until the watchlist says it slipped. What makes it vary is the memory below,
+  not a random number.
+- **What is taught and what is learnt is written down — into the store that
+  already exists.** `coaching_topics`
+  (`backend/services/coaching_relationship.py:46`) is one document per (student,
+  topic) holding a timestamped list of lifecycle events. It already carries the
+  vocabulary this needs: `presented`, `practice_started`, `practice_completed`
+  for the teaching, and the `LEARNING_EVENTS` ladder — `introduced`,
+  `practised_with_help`, `shown_independently`, `recalled`, `applied_in_game`
+  (`:91`) — for the learning. It already has the Play-with-Coach hook:
+  `pwc_started()` (`:1065`) writes `practice_started` against the topic a lesson
+  belongs to, and `pwc_completions()` (`:1092`) closes it. **No new collection.**
+  V1 writes `presented` when the door names a lesson and `introduced` when the
+  student opens it, through the existing `record()` / `record_once()`.
+- **The pick reads that store.** `read_topics()` (`:741`) and `knows_idea()`
+  (`:541`) already answer "have we taught this, and did they do it alone?"
+  The door calls them before it chooses.
 - The coach's sentence naming that trap, written by the LLM in English, with
   the trap name, the square and the count supplied by the data — never by the
   LLM (standing rule).
@@ -267,6 +318,15 @@ it is shown.
 - A student who has walked into a trap sees the coach name it on the door, and
   the trap named is one their own games contain. Checked per student, not in
   aggregate.
+- **Every student who has anything to teach gets a line.** Measured per student
+  across the 12-student cohort, not in aggregate. Six of twelve have no trap
+  fire at all, so exposure-only would show them nothing; answer 3 says the coach
+  finds something else their data supports. The criterion is: for each of the 12,
+  either a line the data supports, or a stated reason there is none.
+- **The coach does not repeat itself.** Open the door twice for the same student
+  and the second visit either raises something else or refers to what was taught.
+  Proved by the `coaching_topics` events written between the two visits, not by
+  reading the two sentences.
 - **0 of the lines name a trap the board does not support.** This is a gate, not
   a target: one wrong line fails the release.
 - Every student reaches Play with Coach after the route change — measured as
@@ -277,19 +337,28 @@ it is shown.
 
 ## 6. Open questions
 
-**6.1 The trap-pick rule has data for half the students. (Blocking.)**
+**6.1 The trap-pick rule has data for half the students. — ANSWERED by Mohit,
+16 Dec. Not with a fallback ladder.**
 
-- **Question:** should the door fall back to the traps that live in the openings
-  the student actually plays, when they have walked into none?
-- **Why unresolved:** Mohit chose "traps they walked into". Measured on the
-  12-student cohort copy, that rule is silent for half of them:
-  non-empty `trap_fires` in **11 of 466** analysed games; **6 of 12** students
-  have any at all; the most any one has is 4 fires across 3 games; and **none of
-  S04, S10 or S12** — the three demo students — has a single one. So on his own
-  demo accounts this door would never appear.
-- **Unblocking step:** Mohit's call at sign-off. Exposure-first with the opening
-  fallback second is my recommendation; exposure-only is a smaller, honester V1
-  that shows nothing to six of twelve students.
+- **The measurement that raised it:** on the 12-student cohort copy, non-empty
+  `trap_fires` in **11 of 466** analysed games; **6 of 12** students have any at
+  all; the most any one has is 4 fires across 3 games; and **none of S04, S10 or
+  S12** — the three demo students — has a single one. Exposure-only would show
+  nothing on Mohit's own demo accounts.
+- **Mohit's answer:** *"I would need AI to adapt it randomly and store it what is
+  taught and learnt, you know??"* He declined all three options offered. The
+  door is not a precedence rule at all: the coach chooses from the candidates
+  the data supports, varies what it raises, and both the teaching and the signs
+  of learning are stored — see decision 3 and section 3.
+- **What that closes:** the "silent for six of twelve" problem, because a trap
+  fire is now one candidate among several rather than the only key.
+- **What it leaves open, and I would rather ask than assume:** "randomly" is read
+  here as *do not repeat yourself*, driven by what the memory says was already
+  taught — not as a coin flip over lessons the data does not support. If Mohit
+  meant literal randomness among equally-supported candidates, say so and the
+  variation becomes a shuffle over that set; the store and the candidate set are
+  unchanged either way. **Not blocking** — both readings build the same two
+  pieces, and only the tie-break differs.
 
 **6.2 Do students' games point at an endgame lesson? — MEASURED, answer: 2 of 6.**
 
@@ -326,9 +395,16 @@ it is shown.
       `practice_key`.
 - [x] The teaching engine already accepts `trap_key`
       (`routes/coach_play.py:3149-3163`).
-- [ ] **6.1 answered by Mohit** — the pick rule is the product here.
-- [ ] 6.2 measured, so endgames are either in V1 or out of it for a stated
-      reason.
+- [x] **6.1 answered by Mohit, 16 Dec** — the AI chooses from the supported
+      candidates, varies what it raises, and the teaching and the learning are
+      stored. Decision 3.
+- [x] 6.2 measured, so endgames are either in V1 or out of it for a stated
+      reason — measured 2 of 6, endgames out, map filed.
+- [x] **The store exists and takes this without a new collection** — verified in
+      `backend/services/coaching_relationship.py`: `coaching_topics` (`:46`),
+      the `LEARNING_EVENTS` ladder (`:91`), `pwc_started()` (`:1065`),
+      `pwc_completions()` (`:1092`), `read_topics()` (`:741`),
+      `knows_idea()` (`:541`).
 - [ ] The local proof stack up on the cohort copy, so the door can be shown on a
       real student's data before anyone sees it.
 - [ ] **Mohit's explicit sign-off on this document.**
