@@ -153,6 +153,19 @@ const STOP_KIND = {
   opening: "The opening", known_trap: "A known trap", looks_free: "Why not take?", model: "A master game",
 };
 
+/**
+ * The help this stop showed before the student's move, kept with the answer (Step 6b;
+ * the server's answer_memory.watch_help, which never lets it go lower). The first beat is
+ * only a question, so the labels above are what can help: "Why not take?" names a move
+ * (hint), "A known trap" names the idea, anything else is the stop alone.
+ */
+export function stopHelp(stop) {
+  const kinds = new Set(stop?.kinds || []);
+  if (kinds.has("looks_free")) return "hint";
+  if (kinds.has("known_trap")) return "idea_named";
+  return "stop_cued";
+}
+
 /** "Carlsen vs Dubov, Lindores Abbey 2020" from the model game's facts. */
 const surname = (name) => (name || "").split(",")[0].trim();
 function modelTitle(model) {
@@ -389,7 +402,8 @@ export function WatchOverlay({ gameId, userColor, onClose, backLabel = "Back to 
          role="dialog" aria-modal="true" aria-label="Watch with coach" data-testid="watch-overlay">
       <MotionConfig reducedMotion="user">
       {ready ? (
-        <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} backLabel={backLabel} />
+        <WatchPlayer session={data.session} userColor={userColor} onClose={onClose} backLabel={backLabel}
+                     followUp={data.follow_up} />
       ) : (
         <>
           <TopBar onClose={onClose} />
@@ -541,7 +555,7 @@ function ProgressTrack({ ply, lastPly, stops, stopIdx, phase }) {
   );
 }
 
-function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review" }) {
+function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the review", followUp = null }) {
   const stops = session.stops || [];
   const model = session.model || null;
   const game = useMemo(() => replayUci(null, session.moves || []), [session.moves]);
@@ -756,7 +770,7 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
     fetch(`${API}/coach/watch/${session.game_id}/try`, {
       method: "POST", credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ply: stop.ply, san: m.san }),
+      body: JSON.stringify({ ply: stop.ply, san: m.san, help: stopHelp(stop) }),
     })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
       .then((body) => {
@@ -778,6 +792,15 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
 
   const showMe = () => {
     track(ANALYTICS_EVENTS.WATCH_STOP_ANSWERED, { stop_index: stopIdx + 1, action: "show_me" });
+    // Step 6b: the lines were shown before any try at the student's own stop, so a later
+    // try here is kept as having seen the answer. Fire and forget: the lesson goes on.
+    if (stop?.is_user && !String(session.game_id || "").startsWith("model:")) {
+      fetch(`${API}/coach/watch/${session.game_id}/line-shown`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ply: stop.ply }),
+      }).catch(() => {});
+    }
     setAnswering(false);
     setBeatIdx(1);
   };
@@ -1081,6 +1104,20 @@ function WatchPlayer({ session, userColor, onClose, backLabel = "Back to the rev
                       </TiltCard>
                     ))}
                   </ul>
+                )}
+                {Array.isArray(followUp) && followUp.length > 0 && (
+                  // Step 6, F2: one puzzle like each idea the student's own stops proved.
+                  <div className="space-y-3" data-testid="watch-follow-up">
+                    <div className={`${EYEBROW} text-primary`}>Try one like it</div>
+                    <div className="flex flex-wrap gap-2">
+                      {followUp.map((f) => (
+                        <a key={f.idea} href={f.url} data-testid="watch-follow-up-link"
+                           className={`${PILL} inline-flex items-center border border-border bg-card hover:bg-muted`}>
+                          {f.title} <ArrowRight className="w-4 h-4" />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 {trapToKnow && (
                   <motion.div className="space-y-3 rounded-card border border-amber-500/30 bg-amber-500/10 p-4"

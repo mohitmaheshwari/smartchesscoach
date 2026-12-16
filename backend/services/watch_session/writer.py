@@ -201,6 +201,10 @@ def _why_rows(fen: Optional[str], line: Dict[str, Any], mover_is_user: bool) -> 
     for i, (san, p) in enumerate(zip(line["line_san"], line_purposes_san(fen, line["line_san"], user))):
         # A mate threat is not handed to the writer: the mate check (narrator_claim_verifier)
         # holds any mate word a line's own mate does not back. The move card says it.
+        # An outpost only on the line's first move: the claim verifier backs "no pawn can
+        # chase" only for the first moves it is given (narrator_claim_verifier._check_outpost).
+        if p and p["kind"] == "outpost" and i > 0:
+            continue
         if p and p["kind"] != "threatens_mate":
             text = _PIECE_ON.sub(lambda m: _keep_square(m, start, user), p["text"])
             out.append(f"{san} by {_who((i % 2 == 0) == mover_is_user)}: {text}")

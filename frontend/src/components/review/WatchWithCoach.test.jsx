@@ -6,7 +6,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import WatchWithCoach from "./WatchWithCoach";
+import WatchWithCoach, { stopHelp } from "./WatchWithCoach";
 import spokenChess from "./spokenChess";
 import { beatPieces, stepArrows, stepsOfLine } from "./watchSteps";
 import FIXTURE from "./watchSession.fixture.json";
@@ -288,6 +288,35 @@ describe("WatchWithCoach", () => {
     }
   });
 
+  it("ends on one 'Try one like it' link per idea the server sends, and none without", async () => {
+    const NO_STOPS = { state: "ready", session: { game_id: "g", user_color: "white", stops: [],
+                                                  moves: ["e2e4", "e7e5", "g1f3"] } };
+    mockApi({ available: true, watch: { ...NO_STOPS, follow_up: [
+      { idea: "fork", title: "Fork", url: "/training/theme/theme-fork?count=1" },
+    ] } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    expect(q("watch-follow-up").textContent).toContain("Try one like it");
+    const links = document.querySelectorAll('[data-testid="watch-follow-up-link"]');
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute("href")).toBe("/training/theme/theme-fork?count=1");
+    expect(links[0].textContent).toContain("Fork");
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    mockApi({ available: true, watch: { ...NO_STOPS, follow_up: [] } });
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    expect(q("watch-end")).not.toBeNull();
+    expect(q("watch-follow-up")).toBeNull();
+  });
+
   it("lets the player answer by moving a piece", async () => {
     mockApi({ available: true, watch: FIXTURE });
     await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
@@ -320,11 +349,39 @@ describe("WatchWithCoach", () => {
     await click("watch-answer-move");
     await act(async () => { global.mockBoardProps.onMove({ san: "Bb3", fen: stop.fen }); });
     await flush();
-    expect(tries).toEqual([{ ply: stop.ply, san: "Bb3" }]);
+    expect(tries).toEqual([{ ply: stop.ply, san: "Bb3", help: stopHelp(stop) }]);
+    expect(tries[0].help).toBe("stop_cued");              // this stop names no idea
     expect(q("watch-try-say").textContent).toBe(reading.say);
     expect(q("watch-next-beat")).toBeNull();               // the coach's lines wait
     await click("watch-try-continue");
     expect(q("watch-stop").textContent).toContain(stop.beats[1].say);
+  });
+
+  it("tells the server when Show me shows the lines of the student's own stop", async () => {
+    const posts = [];
+    global.fetch = jest.fn((url, opts) => {
+      if (opts?.method === "POST" && url.includes("/line-shown")) posts.push([url, JSON.parse(opts.body)]);
+      const body = url.endsWith("/availability") ? { available: true } : FIXTURE;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    });
+    const stop = FIXTURE.session.stops[0];
+    await act(async () => { root.render(<WatchWithCoach gameId="g" userColor="white" />); });
+    await flush();
+    await click("watch-open");
+    await flush();
+    await click("watch-skip");
+    await click("watch-show-me");
+    expect(stop.is_user).toBe(true);
+    expect(posts).toEqual([[`https://api.test/coach/watch/${FIXTURE.session.game_id}/line-shown`, { ply: stop.ply }]]);
+  });
+
+  it("sends the help each stop showed: the stop alone, a named idea, or a move to consider", () => {
+    expect(stopHelp({ kinds: [] })).toBe("stop_cued");
+    expect(stopHelp({ kinds: ["opening"] })).toBe("stop_cued");
+    expect(stopHelp({ kinds: ["known_trap"] })).toBe("idea_named");
+    expect(stopHelp({ kinds: ["looks_free"] })).toBe("hint");
+    expect(stopHelp({ kinds: ["known_trap", "looks_free"] })).toBe("hint");
+    expect(stopHelp(null)).toBe("stop_cued");
   });
 
   it("falls back to the coach's lines when the move cannot be read", async () => {
