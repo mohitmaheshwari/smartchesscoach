@@ -54,9 +54,11 @@ async def test_trap_offer_uses_exact_current_line_match():
         user_id='user_test'
     )
 
+    # The Siberian Trap was quarantined 16 Dec 2026 (its own 6...Qa5 loses), so
+    # the opening offer still comes but carries no trap.
     assert offer is not None
-    assert offer['trap_name'] == 'Siberian Trap'
-    assert offer['trap_available'] is True
+    assert offer['trap_name'] is None
+    assert offer['trap_available'] is False
 
 
 @pytest.mark.asyncio
