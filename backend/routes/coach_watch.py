@@ -370,19 +370,23 @@ async def get_model(fen: str, color: str, move: str | None = None, user: User = 
     return {"state": "ready", "session": session}
 
 
+async def _with_follow_up(state: Dict[str, Any], game: Dict[str, Any], game_id: str) -> Dict[str, Any]:
+    """"Try one like it" on the closing card: only ideas the student's own stops
+    proved (answer_memory.watch_follow_ups). Step 6, F2. On GET and POST alike:
+    the page opens a session with the POST (WatchWithCoach.jsx WatchOverlay)."""
+    if state.get("state") == "ready":
+        from services.answer_memory import watch_follow_ups
+        state["follow_up"] = await watch_follow_ups(
+            db, game.get("user_id"), game_id, state["session"].get("stops") or [])
+    return state
+
+
 @router.get("/{game_id}")
 async def get_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
     game = await _owned_game(game_id, user)
-    state = await _state(game_id)
-    if state.get("state") == "ready":
-        # "Try one like it" on the closing card: only ideas the student's own
-        # stops proved (answer_memory.watch_follow_ups). Step 6, F2.
-        from services.answer_memory import watch_follow_ups
-        state["follow_up"] = await watch_follow_ups(
-            db, game.get("user_id"), game_id, state["session"].get("stops") or [])
-    return state
+    return await _with_follow_up(await _state(game_id), game, game_id)
 
 
 @router.post("/{game_id}")
@@ -390,6 +394,11 @@ async def request_watch(game_id: str, user: User = Depends(get_current_user)):
     if not await _enabled(user):
         raise HTTPException(status_code=404, detail="Not available")
     game = await _owned_game(game_id, user)
+    return await _with_follow_up(await _request(game_id, game), game, game_id)
+
+
+async def _request(game_id: str, game: Dict[str, Any]) -> Dict[str, Any]:
+    """The press: queue the game unless its session is ready or on its way."""
     now = datetime.now(timezone.utc).isoformat()
     current = await _state(game_id)
     if current["state"] in ("ready", "no_moment", "no_lesson", "unsupported") and not current.get("old_rules"):

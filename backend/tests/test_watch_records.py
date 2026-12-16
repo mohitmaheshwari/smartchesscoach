@@ -281,3 +281,17 @@ def test_the_show_me_route_keeps_only_the_students_own_stop(route):
     assert _run(cw.line_shown("g1", cw.LineShown(ply=19), SimpleNamespace(user_id="admin_viewing"))) == {"kept": False}
     assert _run(cw.line_shown("model:x", cw.LineShown(ply=19), SimpleNamespace(user_id=UID))) == {"kept": False}
     assert db.coaching_topics.docs == []
+
+
+def test_the_post_the_page_opens_with_carries_the_follow_ups_too(route, monkeypatch):
+    # Found on the local stack, 16 Dec: WatchOverlay opens a session with the POST, and
+    # only the GET carried follow_up, so the closing card never showed "Try one like it".
+    cw, db = route
+
+    async def ready(game_id):
+        return {"state": "ready", "session": {"stops": [{"is_user": True, "fen": FEN}]}}
+
+    monkeypatch.setattr(cw, "_state", ready)
+    for call in (cw.request_watch, cw.get_watch):
+        out = _run(call("g1", SimpleNamespace(user_id=UID)))
+        assert [f["idea"] for f in out["follow_up"]] == ["fork"], call.__name__
