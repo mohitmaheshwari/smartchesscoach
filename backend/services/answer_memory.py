@@ -327,8 +327,8 @@ def watch_stop_help(kinds: Any) -> str:
     kinds = set(kinds or ())
     if "looks_free" in kinds:
         return "hint"
-    if "known_trap" in kinds:
-        return "idea_named"
+    if "known_trap" in kinds or "their_gift" in kinds:
+        return "idea_named"      # "Your opponent just moved ... Is there something here for you?"
     return HELP_STOP_CUED
 
 

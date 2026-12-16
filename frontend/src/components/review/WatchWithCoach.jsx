@@ -154,6 +154,7 @@ function styleFor(stop, board, isModel = false) {
 
 const STOP_KIND = {
   opening: "The opening", known_trap: "A known trap", looks_free: "Why not take?", model: "A master game",
+  their_gift: "Their mistake",
 };
 
 /**
@@ -165,7 +166,7 @@ const STOP_KIND = {
 export function stopHelp(stop) {
   const kinds = new Set(stop?.kinds || []);
   if (kinds.has("looks_free")) return "hint";
-  if (kinds.has("known_trap")) return "idea_named";
+  if (kinds.has("known_trap") || kinds.has("their_gift")) return "idea_named";
   return "stop_cued";
 }
 

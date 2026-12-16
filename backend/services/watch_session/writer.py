@@ -87,6 +87,7 @@ Hard rules:
 - NO PATTERN NAMED (every line says "none proved" for named patterns): say which move was better and who is better at the end of each line, and the reasons from "why moves in this line are played", as the facts say. Give no other reason, plan or threat.
 - MATE wording: about a line where the side that plays its first move is mated later, say that first move "allows mate" (for example "Qxh2 allows mate: Qd8+, Qf6+ and Qf8#"). About a line where the side that plays its first move mates later, say it "forces mate". Use "checkmate" only for a move that is itself mate.
 - LOOKS-FREE stops (a line marked "this capture looks free" or "this capture looks like a fair trade"): beat 1 is ONLY the question why that capture was not played, naming it exactly as written in the facts: "Why didn't you play Qxb2?" or "Why didn't your opponent play Qxb2?". Say it looks free, or that it looks like a fair trade, exactly as its facts say, then play that capture's line and say what goes wrong, only as its facts say (what is taken, check, fork, a trapped piece, a pawn making a queen, mate). When the facts say a move traps a piece, say which piece is trapped and that it has no safe square. Then say what was played in the game instead. When the viewer is the one who did not take it, say it was right not to. Say "mate" only in beats on the capture's board, and in "remember". Never call the capture good or a good try.
+- THEIR MISTAKE stops (the facts have "your opponent's last move"): their last move gave the viewer a chance, and the viewer did not take it. The lesson is to look at what their last move allows. Beat 1 is ONLY "What would you play here?" (it is replaced by a fixed question). In the next beat say their last move gave you a chance, naming it only as the facts word it (their piece and the square, never as a move name), and show the best move and what it does. Then say what you played instead. The "remember" line uses the "When they ..." shape about their kind of move.
 - WHAT THIS STUDENT IS WORKING ON (the facts have a "student" section): it names the one difficulty this student is already working on, and the rule they are practising. It tells you which idea to put first; it is never a chess claim about this position. If a line in these facts shows that same difficulty, say in one short sentence that this is the thing they are working on, and let their rule guide what the "remember" line asks them to check. If these facts do not show it, ignore the whole section and say nothing about it: never force the link. Never say how often they do it or in how many games, never say "you always" or "you often", and never say the difficulty happened in this game unless a line in these facts shows it. Never put it in beat 1.
 
 For each beat, "board" says which line the board plays while you speak (position = the stop position, no move), and "upto" says how many moves of that line are on the board by the end of the beat (0 = none)."""
@@ -436,6 +437,12 @@ def packet(stop: Dict[str, Any], *, student: Optional[Dict[str, Any]] = None) ->
                 d["this capture looks like a fair trade: on the board it loses nothing at once, but it was "
                   "not played in the game. This line shows why it fails. Never call it free"] = True
         p[f"line starting {b['san']} (board: {b['label']})"] = d
+    tm = stop.get("their_move")
+    if tm and "their_gift" in (stop.get("kinds") or []):
+        took = f", taking your {tm['took']}" if tm.get("took") else ""
+        p["your opponent's last move"] = (
+            f"your opponent moved their {tm['piece']} to {tm['to']}{took}. That move cost them: it gave you a "
+            f"chance, and the best move here takes it. Name it only as their {tm['piece']} and the square {tm['to']}")
     bad, _ = _bad_and_better(stop)
     if bad:
         p[f"why {bad['san']} {'cost' if 'played' == bad['label'] else 'would cost'} something"] = (
@@ -645,6 +652,8 @@ def code_checks(ans: Dict[str, Any], stop: Dict[str, Any], user_color: str) -> L
     allowed = _moves_in_packet(stop)
     landed = {re.findall(r"[a-h][1-8]", m)[-1] for m in allowed if re.findall(r"[a-h][1-8]", m)}
     landed |= _why_squares(stop)
+    if stop.get("their_move"):
+        landed.add(stop["their_move"]["to"])
     beats = ans.get("beats", [])
     unplayable = board_problem(stop, beats)
     if unplayable:
@@ -706,6 +715,19 @@ def model_check(ans: Dict[str, Any], facts: Dict[str, Any], ask: Ask, model: str
              "detail": f"{p.get('sentence')} — {p.get('why')}"} for p in out.get("problems") or []], cost
 
 
+def gift_question(stop: Dict[str, Any]) -> Optional[str]:
+    """The fixed first question of a their-mistake stop, from the board: the move is named by its
+    piece and square, so the student looks at what it allows (Step 7, Mohit 2026-12-16)."""
+    tm = stop.get("their_move")
+    if not tm or "their_gift" not in (stop.get("kinds") or []):
+        return None
+    if tm.get("took"):
+        did = f"just took your {tm['took']} on {tm['to']} with their {tm['piece']}"
+    else:
+        did = f"just moved their {tm['piece']} to {tm['to']}"
+    return f"Your opponent {did}. Is there something here for you?"
+
+
 def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = WRITER_MODEL,
                checker_model: Optional[str] = CHECKER_MODEL,
                student: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -721,6 +743,9 @@ def write_stop(stop: Dict[str, Any], user_color: str, ask: Ask, *, model: str = 
         nonlocal cost
         ans, c = ask(writer_system(model), prompt, SCHEMA, model)
         ans = _settle(ans)
+        q = gift_question(stop)
+        if q and ans.get("beats"):
+            ans["beats"][0] = {**ans["beats"][0], "say": q, "board": "position", "upto": 0}
         cost += c or 0
         probs = code_checks(ans, stop, user_color)
         if not probs and checker_model:

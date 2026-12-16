@@ -14,6 +14,10 @@ signed in docs/coach_session_engine_scope.md section 3.
                   the board, where the loss is material, mate, or a piece trapped
                   within the opponent's first three moves. Nothing else: no other bad
                   moves nobody played, no "trap you could have set".
+  their mistake   (Mohit, 2026-12-16, Step 7: "add stops for the chances their mistake gave
+                  the student") the viewer's move right after an opponent's move that cost
+                  them, when the viewer did not take the chance: asked from the viewer's
+                  chair, "is there something here for you?", in place of the opponent's stop.
 
 Numbers are the probe's. Where they came from:
   MIN_PLY 12      Maia has no move history, so its opening picks are weak (Round 1).
@@ -139,6 +143,7 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Positions worth trying, in priority order: looks-free captures first (most
     tempting first), then costly moves of either side (costliest first)."""
     free_rows, costly = [], []
+    by_ply = {r["ply"]: r for r in rows}
     for r in rows:
         L = {k: clip(v) for k, v in r["loss"].items()}
         H, M = r["H"], r["played"]
@@ -158,6 +163,13 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         # The good move to show: the stronger players' move when it is good, else the
         # best move. 2026-12-04, game 70d16650: Ne4 threw away +3, but stronger
         # players would have played it too, so requiring H != played hid it.
+        if r["is_user"] and _handed(by_ply.get(r["ply"] - 1), r) and r["B"] and M != r["B"] and lm >= FAIL:
+            # Their last move gave the viewer a chance and the viewer did not take it. Still
+            # better afterwards or not, the chance is the lesson (it is not "nothing at stake").
+            if not (r["best_cp"] >= 700 and r["best_cp"] - lm >= 500):
+                costly.append({**r, "kinds": ["their_gift"], "good_move": r["B"], "good_label": "best",
+                               "weight": lm - L.get(r["B"], 0)})
+                continue
         good, label = (H, "stronger") if lh <= GOOD else (r["B"], "best")
         # Both sides (Mohit, 2026-12-09: "coach should watch all the mistakes and
         # blunders, both sides"). Was: the viewer's moves only.
@@ -166,9 +178,35 @@ def _candidates(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 continue              # nothing at stake: winning big, and the move played still wins
             costly.append({**r, "kinds": ["played_vs_stronger"], "good_move": good, "good_label": label,
                            "weight": lm - L.get(good, 0)})
+    # One stop for one chance: the viewer's own chair, not also the opponent's move before it.
+    gifts = {c["ply"] for c in costly if c["kinds"] == ["their_gift"]}
+    costly = [c for c in costly if c["kinds"] == ["their_gift"] or c["ply"] + 1 not in gifts]
     free_rows.sort(key=lambda r: -r["weight"])
     costly.sort(key=lambda r: -r["weight"])
     return free_rows + costly
+
+
+def _handed(prev: Optional[Dict[str, Any]], r: Dict[str, Any]) -> bool:
+    """The opponent's move just before r cost them, and r's side to move now has a real chance."""
+    if not prev or prev["is_user"] or prev["ply"] != r["ply"] - 1:
+        return False
+    return clip(prev["loss"].get(prev["played"], 0)) >= FAIL and r["best_cp"] >= FAIL
+
+
+def their_move(game: Sequence[chess.Move], ply: int) -> Optional[Dict[str, Any]]:
+    """The opponent's move that led to the stop at `ply`: its piece, square and what it took."""
+    if ply < 1 or ply > len(game):
+        return None
+    b = chess.Board()
+    for mv in game[:ply - 1]:
+        b.push(mv)
+    mv = game[ply - 1]
+    piece = b.piece_at(mv.from_square)
+    taken = b.piece_at(mv.to_square) if b.is_capture(mv) and not b.is_en_passant(mv) else (
+        chess.Piece(chess.PAWN, not b.turn) if b.is_en_passant(mv) else None)
+    return {"san": b.san(mv), "piece": chess.piece_name(piece.piece_type),
+            "to": chess.square_name(mv.to_square),
+            "took": chess.piece_name(taken.piece_type) if taken else None}
 
 
 def pick_stops(rows: List[Dict[str, Any]], game: Sequence[chess.Move], eng: Optional[chess.engine.SimpleEngine],
@@ -273,6 +311,7 @@ def _judge(eng: chess.engine.SimpleEngine, r: Dict[str, Any], game: Sequence[che
         "is_user": r["is_user"], "kinds": [kind], "weight": r["weight"], "levels": r["levels"],
         "best_san": board.san(chess.Move.from_uci(r["B"])) if r["B"] else None,
         "branches": [played, alt], "trap": None,
+        **({"their_move": their_move(game, r["ply"])} if kind == "their_gift" else {}),
         # What the capture wins on the exchange, so the words say "wins material at
         # once" only when it does (an even trade is told as a trade).
         "capture_gain": (see_gain(board, chess.Move.from_uci(other[0])) if kind == "looks_free" else None),
