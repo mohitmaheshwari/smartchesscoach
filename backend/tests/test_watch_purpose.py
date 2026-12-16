@@ -70,3 +70,75 @@ def test_getting_ready_for_a_move_the_line_then_plays_and_running_after_it_lands
     assert t[0] == "getting ready to bring the rook to f1, where it would attack your queen on f2"
     assert t[2] == "attacking your queen on f2"
     assert t[3] == "moving your queen out of attack"      # the rook already came: not "before it comes"
+
+
+# Step 6, F3: the outpost words appear only when the outpost prover fires.
+# Sveshnikov Sicilian after 9...gxf6, White to move: 10.Nd5 is the textbook outpost.
+SVESHNIKOV = "r1bqkb1r/5p1p/p1np1p2/1p2p3/4P3/N1N5/PPP2PPP/R2QKB1R w KQkq - 0 10"
+OUTPOST_WORDS = "where no pawn can chase it away"
+
+
+def test_a_knight_on_an_outpost_is_named():
+    assert _texts(SVESHNIKOV, "Nd5", chess.WHITE) == ["moving your knight to d5, " + OUTPOST_WORDS]
+    assert _texts(SVESHNIKOV, "Nd5", chess.BLACK) == ["moving their knight to d5, " + OUTPOST_WORDS]
+
+
+def _edit(fen, put=(), remove=(), move_number=None):
+    b = chess.Board(fen)
+    for sq, piece in put:
+        b.set_piece_at(sq, piece)
+    for sq in remove:
+        b.remove_piece_at(sq)
+    if move_number is not None:
+        b.fullmove_number = move_number
+    return b.fen()
+
+
+def test_no_outpost_words_when_a_pawn_could_still_chase_the_knight():
+    fen = _edit(SVESHNIKOV, put=[(chess.C7, chess.Piece(chess.PAWN, chess.BLACK))])
+    assert OUTPOST_WORDS not in str(_texts(fen, "Nd5", chess.WHITE))
+
+
+def test_no_outpost_words_when_no_pawn_of_ours_holds_the_square():
+    fen = _edit(SVESHNIKOV, remove=[chess.E4])
+    assert OUTPOST_WORDS not in str(_texts(fen, "Nd5", chess.WHITE))
+
+
+def test_no_outpost_words_outside_what_the_graded_detector_covers():
+    # Same board at move 5: the board check alone would say yes, but the detector
+    # that was graded only covers the middlegame, so nothing is said.
+    from services.caption_concept_sentences import p_knight_outpost
+    fen = _edit(SVESHNIKOV, move_number=5)
+    b = chess.Board(fen)
+    assert p_knight_outpost(b, b.parse_san("Nd5"), chess.WHITE)
+    assert OUTPOST_WORDS not in str(_texts(fen, "Nd5", chess.WHITE))
+
+
+def test_a_knight_move_that_is_no_outpost_never_gets_the_words():
+    for fen, line in ((chess.STARTING_FEN, "e4 e5 Nf3 Nc6 Nc3 Nf6"), (PIRC, "c3 a6 Qd2 Bg4 Be2 Re8")):
+        assert OUTPOST_WORDS not in str(_texts(fen, line, chess.WHITE))
+
+
+def test_the_writer_gets_the_outpost_only_on_a_lines_first_move_and_the_verifier_backs_it():
+    from services.narrator_claim_verifier import verify_caption
+    from services.watch_session.writer import _why_rows
+
+    first = _why_rows(SVESHNIKOV, {"line_san": ["Nd5", "Bg7"]}, True)
+    assert first and first[0] == "Nd5 by you: moving your knight to d5, " + OUTPOST_WORDS
+    # Two moves in, the same knight jump is not handed to the writer.
+    later = _why_rows(SVESHNIKOV, {"line_san": ["Bd3", "Bg7", "Nd5"]}, True)
+    assert OUTPOST_WORDS not in str(later)
+
+    facts = {"fen_before": SVESHNIKOV, "move_san": "Nd5", "pv_after_played": ["Bg7"],
+             "best_move_san": "Nd5", "pv_after_best": ["Bg7"], "is_user_move": True, "user_color": "white"}
+    said = "Nd5 moves your knight to d5, " + OUTPOST_WORDS + "."
+    assert not [x for x in verify_caption(said, facts, strict_v2=True) if x.get("check") == "outpost"]
+
+
+def test_a_knight_on_the_rim_is_no_outpost():
+    # Board check: a white knight on b5, held by the a4 pawn, no black a- or c-pawn left.
+    fen = "r1bqkb1r/5p1p/3p1n2/4p3/P3P3/2N5/1PP2PPP/R1BQKB1R w KQkq - 0 10"
+    from services.caption_concept_sentences import p_knight_outpost
+    b = chess.Board(fen)
+    assert p_knight_outpost(b, b.parse_san("Nb5"), chess.WHITE)
+    assert OUTPOST_WORDS not in str(_texts(fen, "Nb5", chess.WHITE))

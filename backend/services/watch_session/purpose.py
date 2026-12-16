@@ -7,7 +7,7 @@ them, that kind of relative why".
 Every reason here is a board fact about the position before and after the move, never a
 guess: a mate it threatens, a piece it attacks that cannot simply stay, a pin, a piece it
 takes out of attack or protects, a next move it makes safe (named only when the line
-itself answers it or plays it), a rook on an open file, castling, a piece's first move,
+itself answers it or plays it), a rook on an open file, a knight on an outpost, castling, a piece's first move,
 check. A move with none of these gets no reason: silence beats an invented plan.
 
 A next move a reason looks ahead to is said as a piece going to a square ("push the pawn
@@ -175,6 +175,29 @@ def _prepares(before: chess.Board, after: chess.Board, side: chess.Color, rest: 
     return best
 
 
+def _outpost(before: chess.Board, mv: chess.Move) -> bool:
+    """A knight posted where no enemy pawn can ever chase it, held by its own pawn.
+
+    Both checks must agree: the outpost detector graded CAPTION (detector_quality.py,
+    concept_knight_outpost: 94 of 94 fires board-checked), and the board check of the
+    very words said (caption_concept_sentences.p_knight_outpost). Step 6, F3."""
+    piece = before.piece_at(mv.from_square)
+    if piece is None or piece.piece_type != chess.KNIGHT:
+        return False
+    # Files c to f only: the claim verifier's outpost (narrator_claim_verifier._move_is_outpost)
+    # says a rim knight is no outpost, and the words must pass it.
+    if not 2 <= chess.square_file(mv.to_square) <= 5:
+        return False
+    try:
+        from services.caption_concept_sentences import p_knight_outpost
+        from services.decryption_voice.middlegame_patterns import detect_middlegame_pattern
+
+        hit = detect_middlegame_pattern(before, mv, piece, before.fullmove_number, True)
+        return bool(hit and hit.get("name") == "knight_outpost") and p_knight_outpost(before, mv, piece.color)
+    except Exception:          # noqa: BLE001 - a check that cannot run proves nothing
+        return False
+
+
 def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: Sequence[chess.Move] = (),
                  prev_prep: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The one reason move `mv` is played in `before`, said for the viewer (`user`'s side
@@ -263,6 +286,12 @@ def move_purpose(before: chess.Board, mv: chess.Move, user: chess.Color, rest: S
         return {"kind": "castles", "text": f"getting {me} king safe"}
     if after.is_check():
         return {"kind": "check", "text": "giving check"}
+    if moved is not None and not in_danger(after, mv.to_square) and _outpost(before, mv):
+        # "to d5", never "your knight on d5": the writer drops the square from "<piece> on
+        # <square>" when the piece is not there at the stop (writer._keep_square).
+        return {"kind": "outpost", "text": f"moving {me} knight to {chess.square_name(mv.to_square)}, "
+                                           f"where no pawn can chase it away",
+                "square": chess.square_name(mv.to_square)}
     if moved is not None and moved.piece_type == chess.ROOK and chess.square_file(mv.from_square) != chess.square_file(mv.to_square):
         f = chess.square_file(mv.to_square)
         if not any(after.piece_type_at(chess.square(f, r)) == chess.PAWN for r in range(8)):
