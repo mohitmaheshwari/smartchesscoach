@@ -82,7 +82,7 @@ def test_endgame_lessons_are_legal_outside_positions():
         assert alb.board_facts(c["fen"], c["expected"]["move_uci"]) is not None
 
 
-def _draft(steps, why="In {convert_won_games.games} of your {games} games you were winning."):
+def _draft(steps, why="You {convert_won_games.often} reach a winning game."):
     return {"need_key": "convert_won_games", "need_title": "Finishing a won game",
             "position_tag": "convert_won_games", "why": why,
             "idea": "Look at every check and capture first.", "steps": steps}
@@ -104,7 +104,7 @@ def test_validate_drops_failed_claims_and_never_takes_moves_from_writer():
     assert lesson["steps"][0]["expected_answer"]["move_san"] == "Qd8#"
     assert not lesson["shown"]  # fewer than MIN_STEPS
     assert len(lesson["dropped"]) == 3
-    assert lesson["why"] == "In 1 of your 2 games you were winning."
+    assert lesson["why"] == "You often reach a winning game."
 
 
 def test_numbers_must_come_from_evidence():
@@ -114,10 +114,19 @@ def test_numbers_must_come_from_evidence():
              for n in (23, 24, 25)]
     ok = alb.validate_lesson(_draft(steps), cands, "S", ["G1"], alb.evidence_summary(games, cands))
     assert ok["shown"], ok["not_shown_reasons"]
-    bad = alb.validate_lesson(_draft(steps, why="You lost 13 won games."), cands, "S", ["G1"],
-                              alb.evidence_summary(games, cands))
-    assert not bad["shown"]
-    assert any("number" in r for r in bad["not_shown_reasons"])
+    for why in ("You lost 13 won games.", "In {convert_won_games.games} games you were winning."):
+        bad = alb.validate_lesson(_draft(steps, why=why), cands, "S", ["G1"],
+                                  alb.evidence_summary(games, cands))
+        assert not bad["shown"]
+        assert any("number" in r for r in bad["not_shown_reasons"]), bad["not_shown_reasons"]
+
+
+def test_student_text_is_plain_english():
+    assert alb.plain_text_failures("Look at every check first.") == []
+    assert alb.plain_text_failures("You won 60% of these.")
+    assert alb.plain_text_failures("The engine likes this move.")
+    assert alb.plain_text_failures("This is a very long sentence that keeps going and going past twelve words.")
+    assert alb.plain_text_failures("Prophylactic thinking matters.")
 
 
 def test_other_students_game_is_dropped():

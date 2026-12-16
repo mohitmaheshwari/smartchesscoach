@@ -58,7 +58,7 @@ def _lesson(shown=True):
     return {
         "shown": shown, "version": "v", "need_key": "convert_won_games",
         "need_title": "Finishing a game you are winning",
-        "why": "In 13 of your 40 games you were winning. More text.",
+        "why": "You often reach a winning game. More text.",
         "idea": "Slow down.",
         "steps": [
             {"candidate_id": "G1:m23", "question": "Which check?", "hint": "",
@@ -90,7 +90,7 @@ def test_day_card_follows_answers_to_the_next_step_and_finishes():
     asyncio.run(ai_lessons.save_lesson(db, "S", _lesson(), now=T0))
     e = asyncio.run(ai_lessons.lesson_for_today(db, "S", "2026-12-16"))
     assert e["url"] == "/game/G1?move=23&find=1" and e["finished_at"] is None
-    assert e["text"] == "In 13 of your 40 games you were winning."
+    assert e["text"] == "You often reach a winning game."
     doc = db["coaching_topics"].docs[0]
     t1 = datetime(2026, 12, 16, 11, tzinfo=timezone.utc)
     doc["events"] = [{"type": "introduced", "answer": "wrong", "at": t1,

@@ -133,6 +133,38 @@ WORD_CLAIMS = (
     (re.compile(r"\bknight\b", re.I), lambda f: f.get("best_piece") == "knight"),
     (re.compile(r"\bbishop\b", re.I), lambda f: f.get("best_piece") == "bishop"),
 )
+# Mohit's standing rule for anything a player reads: simple English, no
+# numbers, ever (memory feedback_published_text_simple_english; pattern of
+# tests/test_punish_rate_coaching.py::test_words_stay_simple). Counts choose a
+# word ("often"); they are never rendered.
+JARGON = ("material", "initiative", "prophylaxis", "tempo", "zwischenzug",
+          "fianchetto", "outpost", "counterplay", "compensation", "engine", "centipawn")
+MAX_SENTENCE_WORDS = 12
+MAX_WORD_LETTERS = 10
+
+
+def often_word(share: float) -> str:
+    return "often" if share >= 0.25 else ("sometimes" if share >= 0.10 else "now and then")
+
+
+def plain_text_failures(text: Any) -> List[str]:
+    text = str(text or "")
+    out = []
+    if re.search(r"[0-9%]", text):
+        out.append("a number reaches the player")
+    low = text.lower()
+    out += [f"jargon '{t}'" for t in JARGON if t in low]
+    for sentence in [x for x in re.split(r"[.?!]", text) if x.strip()]:
+        if len(sentence.split()) > MAX_SENTENCE_WORDS:
+            out.append(f"sentence over {MAX_SENTENCE_WORDS} words")
+            break
+    for word in re.findall(r"[A-Za-z'\-]+", text):
+        if len(word.strip("'-")) > MAX_WORD_LETTERS:
+            out.append(f"word over {MAX_WORD_LETTERS} letters: {word}")
+            break
+    return out
+
+
 _PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)(?:\.([a-z0-9_]+))?\}")
 _DIGIT_RE = re.compile(r"\d")
 _NEED_KEY_RE = re.compile(r"^[a-z][a-z_]{2,39}$")
@@ -479,6 +511,13 @@ def evidence_summary(games: Sequence[Mapping[str, Any]], candidates: Sequence[Ma
             "best_is_check_or_capture": sum(
                 1 for c in rows if c["facts"].get("best_gives_check") or c["facts"].get("best_is_capture")),
         }
+    total = max(summary["games"], 1)
+    for tag, row in summary["by_tag"].items():
+        pos = max(row["positions"], 1)
+        row["often"] = often_word(row["games"] / total)
+        row["games_lost_often"] = often_word(row["games_lost"] / total)
+        for k in ("best_is_pawn_move", "best_is_check_or_capture", "clock_under_60s", "best_pawn_played_piece"):
+            row[f"{k}_often"] = often_word(row[k] / pos)
     return summary
 
 
@@ -498,11 +537,12 @@ def fill_numbers(text: Any, summary: Mapping[str, Any]) -> tuple:
 
     def sub(m):
         a, b = m.group(1), m.group(2)
-        if b is None and a in summary and isinstance(summary[a], int):
-            return str(summary[a])
         val = ((summary.get("by_tag") or {}).get(a) or {}).get(b) if b else None
-        if isinstance(val, int):
-            return str(val)
+        if isinstance(val, str) and b.endswith("often"):
+            return val
+        if isinstance(val, int) or (b is None and a in summary):
+            fails.append(f"{m.group(0)} would put a number in front of the player; use a *_often word")
+            return m.group(0)
         fails.append(f"unknown evidence field {m.group(0)}")
         return m.group(0)
 
@@ -568,7 +608,7 @@ def writer_prompt(profile_lines: Sequence[str], summary: Mapping[str, Any],
             "need_key": "snake_case name of what you teach",
             "need_title": "short plain-English title",
             "position_tag": "one of " + ", ".join(TAGS),
-            "why": "1-2 sentences: why this student, from the evidence. Never type a digit: write numbers as {games} or {tag.field} from evidence",
+            "why": "short sentences, simple words, why this student. No numbers ever: say how often with {tag.often} or {tag.<count>_often}",
             "idea": "the idea in plain words, 2-3 sentences, no moves",
             "steps": [{"candidate_id": "id from candidates", "question": "what to ask", "hint": "a nudge, no moves; words like check, capture, pawn, passed pawn, king, quiet, mate are checked against the expected move"}],
         },
@@ -642,6 +682,7 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
         filled, nfails = fill_numbers(draft.get(field), summary)
         head_text[field] = filled
         head_fail += [f"{field}: {f}" for f in nfails]
+        head_fail += [f"{field}: {f}" for f in plain_text_failures(filled)]
         if not filled.strip():
             head_fail.append(f"{field} is empty")
         elif has_chess_notation(filled):
@@ -668,6 +709,7 @@ def validate_lesson(draft: Mapping[str, Any], candidates: Sequence[Mapping[str, 
             filled, nfails = fill_numbers(st.get(field), summary)
             texts[field] = filled.strip()
             why_drop += [f"{field}: {f}" for f in nfails]
+            why_drop += [f"{field}: {f}" for f in plain_text_failures(filled)]
             if has_chess_notation(filled):
                 why_drop.append(f"{field} contains chess notation")
             if cand is not None:
