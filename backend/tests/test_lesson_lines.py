@@ -1,0 +1,110 @@
+"""A bad lesson line must not come back (Milestone 1, Step 3b).
+
+Three guards over the lines the app serves (traps.json, both practice modes,
+and the endgame theory tree):
+
+1. Board, always: every start position is legal (board.is_valid(): the side
+   not to move is not in check, both kings are present) and every move is legal.
+2. Evidence, always: every served line has a passing engine record in
+   data/lesson_line_evidence.json for exactly its current moves.  Editing a
+   line without re-running scripts/validate_lesson_lines.py --write-evidence
+   fails here.  A trap that cannot pass is switched off with
+   publication_status "quarantined" (curriculum_content_validator stops
+   serving it) and needs no record.
+3. Engine, when STOCKFISH_PATH is set: re-grade every served line now.
+"""
+
+import json
+import os
+import shlex
+import sys
+from pathlib import Path
+
+import chess
+import chess.engine
+import pytest
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
+
+from services.lesson_line_validation import (  # noqa: E402
+    EVIDENCE_PATH,
+    TRAPS_PATH,
+    all_lines,
+    grade_line,
+    legality_failures,
+    open_engine,
+)
+
+
+def _quarantined_trap_ids():
+    out = set()
+    for family, traps in json.loads(TRAPS_PATH.read_text(encoding="utf-8")).items():
+        if str(family).startswith("_") or not isinstance(traps, list):
+            continue
+        for trap in traps:
+            if isinstance(trap, dict) and trap.get("publication_status") == "quarantined":
+                out.add(f"{family}/{trap.get('practice_key') or trap.get('name')}")
+    return out
+
+
+def _served_lines():
+    off = _quarantined_trap_ids()
+    return [
+        line for line in all_lines()
+        if not (line.source == "traps" and line.key.rsplit(":", 1)[0] in off)
+    ]
+
+
+def test_there_are_lines_to_check():
+    sources = {line.source for line in _served_lines()}
+    assert sources == {"traps", "theory_tree"}
+
+
+def test_every_start_position_is_legal():
+    bad = [line.key for line in all_lines() if not chess.Board(line.start_fen).is_valid()]
+    assert bad == []
+
+
+def test_an_illegal_start_is_caught():
+    # The old endgames.json rook lesson: the rook on e2 already checks the
+    # king on e5 with White to move.  Engines crash on such positions.
+    from services.lesson_line_validation import LessonLine
+
+    line = LessonLine(source="traps", key="probe", start_fen="8/8/8/4k3/8/8/4R3/4K3 w - - 0 1",
+                      moves=["Re4+"], student_color="white", graded_from=0)
+    assert legality_failures(line)[0]["problem"] == "illegal_start_position"
+
+
+def test_every_move_is_legal():
+    bad = [f for line in all_lines() for f in legality_failures(line)]
+    assert bad == []
+
+
+def test_every_served_line_has_passing_engine_evidence():
+    evidence = json.loads(EVIDENCE_PATH.read_text(encoding="utf-8"))["lines"]
+    problems = []
+    for line in _served_lines():
+        name = f"{line.source}:{line.key}"
+        record = evidence.get(name)
+        if record is None:
+            problems.append(f"{name}: no engine record")
+        elif record["line_hash"] != line.line_hash():
+            problems.append(f"{name}: line changed since its engine check")
+        elif not record["passed"]:
+            problems.append(f"{name}: engine check failed ({record['failures']} failures)")
+    assert problems == []
+
+
+@pytest.mark.skipif(not os.environ.get("STOCKFISH_PATH"), reason="STOCKFISH_PATH not set")
+def test_engine_regrades_every_served_line():
+    engine = open_engine(shlex.split(os.environ["STOCKFISH_PATH"]))
+    try:
+        limit = chess.engine.Limit(depth=int(os.environ.get("LESSON_LINE_DEPTH", "16")))
+        failures = [
+            f for line in _served_lines()
+            for f in grade_line(line, engine, limit)["failures"]
+        ]
+    finally:
+        engine.quit()
+    assert failures == []
